@@ -5,7 +5,7 @@
 // the three.js values (ThreeConstants); ColorSpace is the Ravia enum. Like three.js, changing a property does not
 // bump Version: set NeedsUpdate after sampler or pixel changes (Offset/Repeat/Rotation/Center reach the GPU every
 // frame through Matrix). Not ported: isTexture, setValues (use object initializers), toJSON, updateRanges,
-// onUpdate, renderTarget/isRenderTargetTexture/isArrayTexture, pmremVersion/needsPMREMUpdate (F2d), normalized,
+// onUpdate, renderTarget/isRenderTargetTexture/isArrayTexture, normalized,
 // depth. userData is copied by reference (three.js deep-clones it through JSON). Dispose queues a texture release in
 // every renderer that uploaded it (the three.js 'dispose' event the renderer listens to) and does not free the
 // shared TextureSource.
@@ -111,7 +111,7 @@ public partial class Texture
     /// </summary>
     public List<TextureImage> Mipmaps { get; set; } = [];
 
-    /// <summary>How the image is applied (default <see cref="ThreeConstants.UVMapping"/>; other mappings are stored only in F2b).</summary>
+    /// <summary>How the image is applied (default <see cref="ThreeConstants.UVMapping"/>).</summary>
     public int Mapping { get; set; }
 
     /// <summary>The UV set the texture reads: 0 = <c>uv</c> (default), 1 = <c>uv1</c>.</summary>
@@ -202,8 +202,29 @@ public partial class Texture
             {
                 Version++;
                 Source.NeedsUpdate = true;
+                if (this is CanvasTexture or VideoTexture) WakeConsumers();
             }
         }
+    }
+
+    /// <summary>Revision of explicit environment filtering requests.</summary>
+    public int PMREMVersion { get; private set; }
+
+    /// <summary>Requests a fresh environment filter pass on the next render. Set on the UI thread.</summary>
+    public bool NeedsPMREMUpdate
+    {
+        set
+        {
+            if (!value) return;
+            PMREMVersion++;
+            WakeConsumers();
+        }
+    }
+
+    private void WakeConsumers()
+    {
+        for (RendererSlot? slot = RendererSlots; slot is not null; slot = slot.Next)
+            slot.Owner.RequestRedraw();
     }
 
     /// <summary>Whether <see cref="Dispose"/> has been called.</summary>

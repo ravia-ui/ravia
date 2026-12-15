@@ -14,13 +14,15 @@ struct BasicOut {
     @location(1) position_view: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) uv1: vec2<f32>,
+    @location(4) normal: vec3f,
 }
 
-fn basic_vertex(position: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, uv1: vec2<f32>) -> BasicOut {
+fn basic_vertex(position: vec3<f32>, normal: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, uv1: vec2<f32>) -> BasicOut {
     var out: BasicOut;
     let p = draw.model_view * vec4<f32>(position, 1.0);
     out.clip = camera.projection * p;
     out.position_view = p.xyz;
+    out.normal=normalize(draw.normal_matrix*normal);
     out.vertex_color = color;
     out.uv = uv;
     out.uv1 = uv1;
@@ -28,8 +30,9 @@ fn basic_vertex(position: vec3<f32>, color: vec4<f32>, uv: vec2<f32>, uv1: vec2<
 }
 
 @fragment
-fn fs_basic(in: BasicOut) -> @location(0) vec4<f32> {
+fn fs_basic(in: BasicOut, @builtin(front_facing) front:bool) -> @location(0) vec4<f32> {
     // Every map is sampled first (uniform control flow, before the alpha test).
+    let strength=map_specular(in.uv,in.uv1).r;
     let map_texel = map_map(in.uv, in.uv1);
     let alpha_texel = map_alpha(in.uv, in.uv1);
     let ao_texel = map_ao(in.uv, in.uv1);
@@ -50,6 +53,8 @@ fn fs_basic(in: BasicOut) -> @location(0) vec4<f32> {
     if HAS_MAP_LIGHT {
         indirect = light_texel.rgb * maps.light_map_intensity * 0.3183098861837907;
     }
-    let outgoing = diffuse.rgb * indirect * select(1.0, ao, HAS_MAP_AO);
+    let v=select(normalize(-in.position_view),vec3f(0,0,1),camera.projection[3][3]==1.0);
+    let n=negate_on_back_side(normalize(in.normal),front);
+    let outgoing = legacy_reflection(diffuse.rgb * indirect * select(1.0, ao, HAS_MAP_AO),n,v,strength);
     return apply_fog(max(vec4<f32>(outgoing, diffuse.a), vec4<f32>(0.0)), in.position_view);
 }

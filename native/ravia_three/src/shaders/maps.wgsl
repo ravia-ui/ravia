@@ -106,3 +106,15 @@ fn matcap_uv(v: vec3<f32>, n: vec3<f32>) -> vec2<f32> {
     let y = cross(v, x);
     return vec2<f32>(dot(x, n), dot(y, n)) * 0.495 + vec2<f32>(0.5);
 }
+
+// r186 NormalMapNode applies scale before choosing the frame. Object-space maps already
+// encode the full local normal and skip tangent packing, reconstruction and side correction.
+fn apply_normal_map(texel: vec4f, n: vec3f, d: Derivatives, flat: bool, front: bool) -> vec3f {
+    let object_space = (maps._r4 & 1u) != 0u;
+    let rg = !object_space && (maps._r3 & 1u) != 0u;
+    let mapn = unpack_normal_map(texel, maps.normal_scale, rg, flat, front);
+    if object_space {
+        return normalize(draw.normal_matrix * mapn);
+    }
+    return perturb_normal_2_arb(mapn, n, d, flat, front);
+}

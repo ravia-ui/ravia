@@ -1,8 +1,7 @@
 // Ported from three.js r186 (src/materials/MeshNormalMaterial.js), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 //
-// Maps (bumpMap/bumpScale, normalMap/normalMapType/normalScale, displacementMap/displacementScale/displacementBias)
-// are stored only in M10b F2b (plan D6: drawing them counts one error; wired in F2d). Not ported: isMeshNormalMaterial, setValues.
+// Not ported: isMeshNormalMaterial, setValues.
 // The classic three.js class has no fog property, but r186 WebGPURenderer node materials default fog to true, so
 // normal materials are fogged there (plan m10b A9); Ravia follows WebGPURenderer.
 
@@ -43,7 +42,7 @@ public class MeshNormalMaterial : Material
     public bool Fog { get; set; } = true;
 
     /// <summary>
-    /// The bump map: a height field (red channel) that perturbs the shading normal; ignored when a normal map is set (non-colour data) (three.js <c>bumpMap</c>; default <see langword="null"/>). Stored only in F2b (drawing it counts one error; wired in F2d). Copied by reference; the material never
+    /// The bump map: a height field (red channel) that perturbs the shading normal; ignored when a normal map is set (non-colour data) (three.js <c>bumpMap</c>; default <see langword="null"/>). Copied by reference; the material never
     /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
     /// </summary>
     public Texture? BumpMap
@@ -56,7 +55,7 @@ public class MeshNormalMaterial : Material
     public float BumpScale { get; set; } = 1;
 
     /// <summary>
-    /// The tangent-space normal map that perturbs the shading normal (non-colour data) (three.js <c>normalMap</c>; default <see langword="null"/>). Stored only in F2b (drawing it counts one error; wired in F2d). Copied by reference; the material never
+    /// The tangent-space normal map that perturbs the shading normal (non-colour data) (three.js <c>normalMap</c>; default <see langword="null"/>). Copied by reference; the material never
     /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
     /// </summary>
     public Texture? NormalMap
@@ -65,7 +64,7 @@ public class MeshNormalMaterial : Material
         set => SetMap(ref _normalMap, value);
     }
 
-    /// <summary>The type of normal map (default <see cref="Three.NormalMapType.TangentSpace"/>; object space renders as tangent space and counts one error, plan m10b F2b). Bumps <see cref="Material.Version"/> on change.</summary>
+    /// <summary>The type of normal map (default <see cref="Three.NormalMapType.TangentSpace"/>). Bumps <see cref="Material.Version"/> on change.</summary>
     public NormalMapType NormalMapType
     {
         get => _normalMapType;
@@ -76,7 +75,7 @@ public class MeshNormalMaterial : Material
     public ref Vector2 NormalScale => ref _normalScale;
 
     /// <summary>
-    /// The displacement map: moves vertices along their normals by its red channel (non-colour data) (three.js <c>displacementMap</c>; default <see langword="null"/>). Stored only in F2b (drawing it counts one error; wired in F2d). Copied by reference; the material never
+    /// The displacement map: moves vertices along their normals by its red channel (non-colour data) (three.js <c>displacementMap</c>; default <see langword="null"/>). Copied by reference; the material never
     /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
     /// </summary>
     public Texture? DisplacementMap

@@ -173,6 +173,10 @@ Elements dispose what they create: the default geometry and material of a `<Mesh
 
 Sources are `ImageSource` values, such as `ImageSource.FromEmbedded(typeof(App).Assembly, "assets/color.png")`, not URL strings. The material element never disposes a texture you pass in. See [Textures](/three/textures/) for colour spaces, UV transforms and GPU memory.
 
+## Environment and dynamic maps
+
+Pass a texture to `ThreeCanvas.Environment` for scene lighting. Use `Background` for the sky and `EnvMap` on a material for its own reflection. See [Environments and reflections](/three/environments/). For a label or movie, pass a [CanvasTexture or VideoTexture](/three/dynamic-textures/) to `Map` and dispose it when the owner unmounts.
+
 ## Not available yet
 
 | R3F feature | In Ravia |
@@ -181,7 +185,6 @@ Sources are `ImageSource` values, such as `ImageSource.FromEmbedded(typeof(App).
 | `useThree` | `OnCreated` and `FrameState.State` give you the same `ThreeState` |
 | `attach`, dashed props (`position-x`), extending with `extend` | Not planned; set properties in `OnFrame` or on `.Object` |
 | `shadows`, `castShadow`, `receiveShadow` | [ThreeCanvas.Shadows, CastShadow, ReceiveShadow](/three/shadows/) |
-| Environment maps | Later `M10b` steps |
 | Other drei helpers, `<Suspense>` | Not ported |
 
 See also [Your first scene](/three/first-scene/) for the imperative API the elements are built on, and [Coming from three.js](/three/threejs-to-ravia/) for how the renderer and GPU memory work.

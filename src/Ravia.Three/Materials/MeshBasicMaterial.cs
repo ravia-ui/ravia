@@ -1,8 +1,8 @@
 // Ported from three.js r186 (src/materials/MeshBasicMaterial.js), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 //
-// Maps (M10b F2b): map, lightMap/lightMapIntensity, aoMap/aoMapIntensity, specularMap (environment only: stored),
-// alphaMap. Map presence bumps Version (pipeline key). envMap/envMapRotation and combine arrive in F2d.
+// Maps (M10b F2b): map, lightMap/lightMapIntensity, aoMap/aoMapIntensity, specularMap (environment only),
+// alphaMap. Map presence bumps Version (pipeline key).
 // Not ported: isMeshBasicMaterial, setValues (use object initializers).
 
 namespace Ravia.Three;
@@ -10,6 +10,22 @@ namespace Ravia.Three;
 /// <summary>A material for drawing geometries in a simple shaded (flat or wireframe) way, unaffected by lights (three.js <c>MeshBasicMaterial</c>).</summary>
 public class MeshBasicMaterial : Material
 {
+    private Texture? _envMap;
+    private Euler _envMapRotation = new();
+
+    /// <summary>Explicit reflection or refraction source. The material borrows this texture.</summary>
+    public Texture? EnvMap
+    {
+        get => _envMap;
+        set => SetMap(ref _envMap, value);
+    }
+
+    /// <summary>World-space orientation of the explicit environment, in radians.</summary>
+    public ref Euler EnvMapRotation => ref _envMapRotation;
+
+    /// <summary>Reflection combination operation. Defaults to multiplication.</summary>
+    public int Combine { get; set; }
+
     private Color _color = new();
     private bool _wireframe;
     private Texture? _map;
@@ -86,7 +102,7 @@ public class MeshBasicMaterial : Material
     public float AoMapIntensity { get; set; } = 1;
 
     /// <summary>
-    /// The specular map; its red channel scales the specular highlight (Phong) or the environment reflection (Basic, Lambert: stored until F2d) (three.js <c>specularMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// The specular map; its red channel scales the specular highlight (Phong) or the environment reflection (Basic, Lambert) (three.js <c>specularMap</c>; default <see langword="null"/>). Copied by reference; the material never
     /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
     /// </summary>
     public Texture? SpecularMap
@@ -111,6 +127,9 @@ public class MeshBasicMaterial : Material
         base.Copy(source);
         if (source is MeshBasicMaterial m)
         {
+            EnvMap = m.EnvMap;
+            _envMapRotation = m._envMapRotation;
+            Combine = m.Combine;
             _color = m._color;
             Reflectivity = m.Reflectivity;
             RefractionRatio = m.RefractionRatio;

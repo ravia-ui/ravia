@@ -236,16 +236,11 @@ public sealed class TextureFixtureTests
         Material material = Create(type);
         Type cls = material.GetType();
 
-        // Every r186 map property exists, is a nullable Texture and defaults to null (envMap arrives in F2d).
+        // Every r186 map property exists, is a nullable Texture and defaults to null.
         var maps = new List<PropertyInfo>();
         foreach (JsonElement name in e.GetProperty("maps").EnumerateArray())
         {
             string js = name.GetString()!;
-            if (js == "envMap")
-            {
-                continue;
-            }
-
             PropertyInfo? p = cls.GetProperty(char.ToUpperInvariant(js[0]) + js[1..]);
             Assert.True(p is not null, $"{type}.{js} missing");
             Assert.Equal(typeof(Texture), p.PropertyType);

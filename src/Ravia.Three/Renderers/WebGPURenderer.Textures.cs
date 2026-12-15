@@ -50,15 +50,19 @@ public partial class WebGPURenderer
     /// <summary>Purges every GPU texture; <paramref name="redraw"/> asks for a frame (explicit calls only).</summary>
     internal void PurgeTextures(bool redraw)
     {
+        RequireOutsideRender();
         if (_disposed)
         {
             return;
         }
 
         if (_native?.PurgeTextures() == ThreeNativeStatus.Ok) RefreshRenderInfo();
+        _tracker.PurgeDynamic();
+        _tracker.PurgeGenerated();
         _tracker.PurgeTextures();
         Info.Memory.Textures = 0;
         Info.Memory.TextureBytes = 0;
+        Info.Memory.TextureWorkBytes = _tracker.WorkBytes;
         PurgedWithoutRedraw = !redraw;
         if (redraw)
         {
@@ -123,6 +127,7 @@ public partial class WebGPURenderer
 
     private void ApplyTextureState(in RaviaThreeInfo info)
     {
+        Info.Memory.TextureWorkBytes = _tracker.WorkBytes;
         bool overBudget = _tracker.TexturesOverBudget;
         Info.Memory.TexturesOverBudget = overBudget;
         Info.Flags = info.Flags | (overBudget ? ThreeAbi.InfoTexturesOverBudget : 0);

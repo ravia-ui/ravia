@@ -12,6 +12,9 @@
 
 // Pipeline-overridable per key (plan m10b A6): derivative normals and whether the geometry
 // has a `normal` attribute (r186 getGeometryRoughness returns 0 without one).
+// r186 omits discard when alphaTest is disabled. A dormant discard changes
+// MSAA helper invocations and the normal derivatives at grazing angles on Metal.
+override ALPHA_TEST: bool = false;
 override FLAT_SHADING: bool = false;
 override HAS_NORMAL: bool = true;
 // BumpMapNode is disabled for wireframe rendering (r186).
@@ -62,7 +65,8 @@ fn lit_vertex(position_local: vec3<f32>, normal: vec3<f32>, color: vec4<f32>, uv
     let p = draw.model_view * vec4<f32>(position, 1.0);
     out.clip = camera.projection * p;
     out.position_view = p.xyz;
-    out.normal_view = draw.normal_matrix * normal;
+    // r186 transformNormalToView normalizes before interpolation, including under nonuniform scale.
+    out.normal_view = normalize(draw.normal_matrix * normal);
     out.vertex_color = color;
     out.uv = uv;
     out.uv1 = uv1;
@@ -149,9 +153,7 @@ fn lit_surface(in: LitOut, front_facing: bool) -> Surface {
     s.geometry_roughness = select(0.0, max(dxy.x, max(dxy.y, dxy.z)), HAS_NORMAL);
     s.n = n;
     if HAS_MAP_NORMAL {
-        let rg = (maps._r3 & 1u) != 0u;
-        let mapn = unpack_normal_map(normal_texel, maps.normal_scale, rg, FLAT_SHADING, front_facing);
-        s.n = perturb_normal_2_arb(mapn, n, d, FLAT_SHADING, front_facing);
+        s.n = apply_normal_map(normal_texel, n, d, FLAT_SHADING, front_facing);
     } else if HAS_MAP_BUMP && !WIREFRAME {
         let dhdxy = vec2<f32>(bump_dx - bump_ll, bump_dy - bump_ll) * maps.bump_scale;
         s.n = perturb_normal_arb(n, d.q0, d.q1, dhdxy, front_facing);
@@ -179,7 +181,7 @@ fn lit_surface(in: LitOut, front_facing: bool) -> Surface {
 // vec4(outgoingLight, a).max(0), fog, opaque alpha.
 fn lit_output(outgoing: vec3<f32>, s: Surface) -> vec4<f32> {
     let alpha_test = draw.params.x;
-    if alpha_test > 0.0 && s.diffuse.a <= alpha_test {
+    if ALPHA_TEST && s.diffuse.a <= alpha_test {
         discard;
     }
     var color = apply_fog(max(vec4<f32>(outgoing, s.diffuse.a), vec4<f32>(0.0)), s.position_view);

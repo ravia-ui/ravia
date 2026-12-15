@@ -85,6 +85,25 @@ public class TextureSource
     /// </summary>
     internal DecodedImageHandle? DecodedImage { get; set; }
 
+    internal List<WeakReference<CubeTexture>>? PendingCubes { get; set; }
+    /// <summary>Face metadata survives a purge. The first face also supplies Data.</summary>
+    internal TextureImage[]? Faces { get; set; }
+    internal EnvironmentDecode? EnvironmentDecode { get; set; }
+    internal EnvironmentPixels? EnvironmentPixels { get; set; }
+    internal int DecodedType { get; set; } = ThreeConstants.UnsignedByteType;
+    internal int LoadSerial { get; set; }
+    internal bool HasPixels => DecodedImage is not null || EnvironmentPixels is not null;
+
+    internal DecodedSourceImage? GetDecodedImage(int face = 0)
+    {
+        if (EnvironmentPixels is { } pixels && (uint)face < (uint)pixels.Views.Length)
+        {
+            return pixels.Views[face];
+        }
+
+        return face == 0 && DecodedImage is { } image ? new DecodedSourceImage(image, image.Width, image.Height) : null;
+    }
+
     /// <summary>The failure of the last load or re-fetch (<see cref="TextureLoadState.Failed"/>), for <c>onError</c>.</summary>
     internal Exception? LoadError { get; set; }
 

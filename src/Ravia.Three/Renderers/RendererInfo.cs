@@ -130,6 +130,9 @@ public sealed class RendererMemoryInfo
     /// <summary>GPU bytes of this renderer's resident textures (mip chains included, plan F2b D10 formula).</summary>
     public long TextureBytes { get; internal set; }
 
+    /// <summary>Bytes reserved by this renderer for staged uploads and texture preparation.</summary>
+    public long TextureWorkBytes { get; internal set; }
+
     /// <summary>
     /// Whether a texture drawn by the last render was skipped by the process texture budget (it samples a 1 × 1 default
     /// until bytes are freed; <see cref="WebGPURenderer.MaxTextureBytes"/>).

@@ -39,3 +39,26 @@ npm run textures:check   # renders them twice in memory: both runs and the files
 - `GoldenSceneTests` (macOS only) compares Ravia's native render against them with an OKLab ΔE metric. Regenerate only when the scenes, three.js revision or reference Chrome change, and say so in the commit.
 
 three.js is MIT-licensed (`node_modules/three/LICENSE`); see `src/Ravia.Three/THIRD-PARTY-NOTICES.md`.
+
+## HDR scenes and material maps (schema 3)
+
+Run these commands from this directory after restoring the pinned packages. The second render goes into an ignored directory. Both renders must agree before refreshing the fixture hashes.
+
+```bash
+node make-environments.mjs
+names=webgl_materials_envmaps_hdr,webgl_materials_standard,webgl_materials_physical,webgl_materials_toon,webgl_materials_matcap,env_room,env_blur,env_legacy,env_cube_axes,env_object_normal,env_normal_maps,env_depth_maps
+node render-goldens.mjs --only "$names"
+node render-goldens.mjs --only "$names" --out tmp/f2d-reference
+for scene in tmp/f2d-reference/*.png; do
+    cmp "$scene" "../../tests/Ravia.Three.Tests/Goldens/three-r186/${scene##*/}" || exit 1
+done
+node dump-fixtures.mjs --environments-only
+```
+
+The seven Radiance files are generated from integer coordinates in this repository. The 128 × 128 faces have distinct colours, a vertical gradient, off-axis lights and one to six white bars at the top left in +X, −X, +Y, −Y, +Z, −Z order. The 512 × 256 studio panorama uses four of those patterns. The reference loader decodes the files in the browser. The managed tests decode the same files through Ravia's loaders. The fixture `environments.json` pins the SHA-256 digests of the inputs and rendered PNGs along with the r186 defaults.
+
+An `environmentSetup` object selects the F2d harness. It can name a `sky` and `lighting`, specify background blur, intensity and XYZ Euler rotations, and set `sigma` for the room capture. Scene and material texture references share four renderer-local names. `#studio` is the panorama, `#cube` is the raw HDR cube, `#filtered` is its CubeUV target, and `#room` is a filtered RoomEnvironment capture. Existing names continue to reference the file-level texture dictionary.
+
+- [webgl_materials_envmaps_hdr](https://raw.githubusercontent.com/mrdoob/three.js/r186/examples/webgl_materials_envmaps_hdr.html) uses the HDR branch with project-owned faces, a fixed rotation of (0.30, 0.65, 0), roughness 0.15, metalness 1 and the debug floor visible. It runs under the common WebGPU harness with ACES and no GUI, orbit controls or time input.
+- The Standard and Physical scenes reuse the geometry and materials of `materials_standard_grid` and `materials_physical`. Panorama lighting replaces the direct lights. Two Physical materials use a cube override, an independent rotation and the UV1 occlusion map. The Toon and Matcap scenes retain the objects and lights from `toon_gradient_3tone` and `matcap_clay` under a rotated panorama.
+- Focused cases cover a room capture, sky blur, Basic/Lambert/Phong mixing, cube orientation, object-space normals, bump and displacement, and WebGL Depth cutouts. Only the Depth scene selects WebGL. All twelve use the default comparison limit. On 2026-12-15 both r186 passes yielded identical PNGs for each scene.

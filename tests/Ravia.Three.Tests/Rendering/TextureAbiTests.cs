@@ -15,12 +15,12 @@ public sealed class TextureAbiTests
     [Fact]
     public void Sizes_MatchPlan()
     {
-        Assert.Equal(4u, ThreeAbi.AbiVersion);
+        Assert.Equal(5u, ThreeAbi.AbiVersion);
         Assert.Equal(64, Unsafe.SizeOf<RaviaThreeTexture>());
         Assert.Equal(32, Unsafe.SizeOf<RaviaThreeMapEntry>());
         Assert.Equal(704, Unsafe.SizeOf<RaviaThreeMaterialMaps>());
         Assert.Equal(72, Unsafe.SizeOf<RaviaThreeInfo>());
-        Assert.Equal(344, Unsafe.SizeOf<RaviaThreeFrameDesc>());
+        Assert.Equal(360, Unsafe.SizeOf<RaviaThreeFrameDesc>());
         Assert.Equal(36, Unsafe.SizeOf<RaviaThreeAbiSizes>());
     }
 
@@ -96,7 +96,7 @@ public sealed class TextureAbiTests
         Assert.Equal(64u, sizes.Texture);
         Assert.Equal(704u, sizes.MaterialMaps);
         Assert.Equal(72u, sizes.Info);
-        Assert.Equal(344u, sizes.FrameDesc);
+        Assert.Equal(360u, sizes.FrameDesc);
     }
 
     [Fact]

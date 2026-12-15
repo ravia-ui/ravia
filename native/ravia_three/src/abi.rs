@@ -11,7 +11,9 @@
 use std::mem::{align_of, offset_of, size_of};
 
 /// ABI version carried in [`RaviaThreeFrameDesc::abi_version`].
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
+/// A cached device is ready to accept dynamic resources.
+pub const INFO_DEVICE_READY: u32 = 1 << 16;
 
 pub use crate::shadow_abi::RaviaThreeShadow;
 
@@ -497,7 +499,7 @@ pub struct RaviaThreeInfo {
     pub texture_bytes: u64,
 }
 
-/// One `renderer.render(scene, camera)` flush. 344 B.
+/// One `renderer.render(scene, camera)` flush. 360 B.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct RaviaThreeFrameDesc {
@@ -571,6 +573,12 @@ pub struct RaviaThreeFrameDesc {
     pub shadow_count: u32,
     /// Disabled, Basic, PCF or VSM.
     pub shadow_mode: u32,
+    /// Pointer to the environment record table.
+    pub environment: u64,
+    /// Number of environment records.
+    pub environment_count: u32,
+    /// Reserved for future revisions.
+    pub environment_reserved: u32,
 }
 
 /// Sizes of the flush structs, for C# parity checks (`ravia_three_abi_sizes`). 36 B.
@@ -587,7 +595,7 @@ pub struct RaviaThreeAbiSizes {
     pub release: u32,
     /// `size_of::<RaviaThreeInfo>()` (72).
     pub info: u32,
-    /// `size_of::<RaviaThreeFrameDesc>()` (344).
+    /// `size_of::<RaviaThreeFrameDesc>()` (360).
     pub frame_desc: u32,
     /// `size_of::<RaviaThreeLight>()` (96).
     pub light: u32,
@@ -651,14 +659,15 @@ assert_layout!(RaviaThreeMaterialMaps, 704, 4;
     material @ 0, mask @ 4, normal_scale @ 8, clearcoat_normal_scale @ 16, bump_scale @ 24,
     displacement_scale @ 28, displacement_bias @ 32, ao_map_intensity @ 36,
     light_map_intensity @ 40, reserved_f @ 44, reserved @ 56, maps @ 64);
-assert_layout!(RaviaThreeFrameDesc, 344, 8;
+assert_layout!(RaviaThreeFrameDesc, 360, 8;
     abi_version @ 0, struct_size @ 4, view @ 8, projection @ 72, clear @ 136, flags @ 152,
     tone_mapping @ 156, exposure @ 160, output_color_space @ 164, pixel_ratio @ 168, width @ 172,
     height @ 176, reserved @ 180, items @ 184, item_count @ 192, material_count @ 196,
     materials @ 200, uploads @ 208, upload_count @ 216, release_count @ 220, releases @ 224,
     info_out @ 232, lights @ 240, light_count @ 248, fog_kind @ 252, fog_color @ 256,
     fog_params @ 272, reserved2 @ 288, textures @ 304, texture_count @ 312,
-    material_map_count @ 316, material_maps @ 320, shadows @ 328, shadow_count @ 336, shadow_mode @ 340);
+    material_map_count @ 316, material_maps @ 320, shadows @ 328, shadow_count @ 336, shadow_mode @ 340,
+    environment @ 344, environment_count @ 352, environment_reserved @ 356);
 assert_layout!(RaviaThreeAbiSizes, 36, 4;
     draw_item @ 0, material_record @ 4, upload @ 8, release @ 12, info @ 16, frame_desc @ 20,
     light @ 24, texture @ 28, material_maps @ 32);
@@ -694,6 +703,7 @@ pub struct FrameInput<'a> {
     pub(crate) materials: &'a [RaviaThreeMaterialRecord],
     pub(crate) uploads: &'a [RaviaThreeUpload],
     pub(crate) releases: &'a [RaviaThreeRelease],
+    pub(crate) environment: &'a [crate::environment_abi::Record],
     pub(crate) shadows: &'a [RaviaThreeShadow],
     pub(crate) lights: &'a [RaviaThreeLight],
     pub(crate) textures: &'a [RaviaThreeTexture],
@@ -707,7 +717,8 @@ impl<'a> FrameInput<'a> {
     /// # Safety
     /// Every non-null array pointer in `desc` must reference `count` initialised records, and every
     /// upload's and texture's `data` must reference `byte_len` readable bytes, all valid and
-    /// unmodified for `'a`.
+    /// unmodified for `'a`. Nested environment descriptors must be readable and result cells must
+    /// be live, exclusively writable, and disjoint from every input and other output.
     ///
     /// # Errors
     /// [`SubmitError::InvalidArgument`] when validation fails.
@@ -718,8 +729,9 @@ impl<'a> FrameInput<'a> {
         }
         // SAFETY: Forwarded caller contract for each array.
         unsafe {
-            Ok(Self {
+            let frame = Self {
                 desc,
+                environment: slice(desc.environment, desc.environment_count)?,
                 items: slice(desc.items, desc.item_count)?,
                 materials: slice(desc.materials, desc.material_count)?,
                 uploads: slice(desc.uploads, desc.upload_count)?,
@@ -728,7 +740,9 @@ impl<'a> FrameInput<'a> {
                 lights: slice(desc.lights, desc.light_count)?,
                 textures: slice(desc.textures, desc.texture_count)?,
                 material_maps: slice(desc.material_maps, desc.material_map_count)?,
-            })
+            };
+            frame.validate_environment()?;
+            Ok(frame)
         }
     }
 
@@ -755,6 +769,7 @@ impl<'a> FrameInput<'a> {
             uploads,
             releases,
             lights: &[],
+            environment: &[],
             shadows: &[],
             textures: &[],
             material_maps: &[],
@@ -829,7 +844,7 @@ unsafe fn record_bytes<'a>(data: u64, byte_len: u64) -> Option<&'a [u8]> {
         return Some(&[]);
     }
     let ptr = usize::try_from(data).ok()? as *const u8;
-    if ptr.is_null() || isize::try_from(len).is_err() {
+    if ptr.is_null() || isize::try_from(len).is_err() || (ptr as usize).checked_add(len).is_none() {
         return None;
     }
     // SAFETY: Caller contract (`FrameInput::from_raw`/`new`/`with_textures` are unsafe and require
@@ -842,6 +857,7 @@ fn validate_header(desc: &RaviaThreeFrameDesc) -> Result<(), SubmitError> {
     let ok = desc.abi_version == ABI_VERSION
         && desc.struct_size as usize == size_of::<RaviaThreeFrameDesc>()
         && desc.reserved == 0
+        && desc.environment_reserved == 0
         && desc.reserved2 == [0; 4]
         && desc.shadow_mode <= 3
         && desc.fog_kind <= FOG_EXP2

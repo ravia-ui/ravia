@@ -16,7 +16,19 @@ internal sealed record GoldenScene(
     GoldenFog? Fog = null,
     int? ToneMapping = null,
     float? Exposure = null,
-    GoldenShadowMap? ShadowMap = null);
+    GoldenShadowMap? ShadowMap = null,
+    GoldenEnvironment? EnvironmentSetup = null);
+
+/// <summary>Schema 3. Special names #studio, #cube, #filtered and #room are resolved per renderer.</summary>
+internal sealed record GoldenEnvironment(
+    string? Sky = null,
+    string? Lighting = null,
+    float BackgroundIntensity = 1,
+    float BackgroundBlurriness = 0,
+    float[]? BackgroundRotation = null,
+    float EnvironmentIntensity = 1,
+    float[]? EnvironmentRotation = null,
+    float Sigma = 0);
 
 internal sealed record GoldenShadowMap(bool Enabled, int Type);
 internal sealed record GoldenProjection(float Near, float Far, float Left = -5, float Right = 5, float Top = 5, float Bottom = -5);
@@ -118,7 +130,13 @@ internal sealed record GoldenMaterial(
     float? DisplacementScale = null,
     float? DisplacementBias = null,
     float? AoMapIntensity = null,
-    float? LightMapIntensity = null)
+    float? LightMapIntensity = null,
+    int NormalMapType = 0,
+    string? EnvMap = null,
+    float[]? EnvMapRotation = null,
+    float EnvMapIntensity = 1,
+    int Combine = 0,
+    float Reflectivity = 1)
 {
     /// <summary>The texture names this material references (schema 2 map properties).</summary>
     public IEnumerable<string> TextureNames() =>
@@ -126,7 +144,7 @@ internal sealed record GoldenMaterial(
         {
             Map, AlphaMap, AoMap, LightMap, EmissiveMap, NormalMap, BumpMap, DisplacementMap, RoughnessMap, MetalnessMap,
             SpecularMap, GradientMap, Matcap, ClearcoatMap, ClearcoatRoughnessMap, ClearcoatNormalMap, SheenColorMap,
-            SheenRoughnessMap, SpecularIntensityMap, SpecularColorMap,
+            SheenRoughnessMap, SpecularIntensityMap, SpecularColorMap, EnvMap,
         }.OfType<string>();
 }
 
@@ -191,12 +209,14 @@ internal static class GoldenScenes
         scene.Objects.Any(o => o.Material is { } m && m.TextureNames().Any());
 
     /// <summary>Names of the untextured scenes (F1b/F2a goldens) as xUnit theory data.</summary>
-    public static TheoryData<string> Names() => NamesWhere(s => s.ShadowMap is null && !IsTextured(s));
+    public static TheoryData<string> Names() => NamesWhere(s => s.ShadowMap is null && s.EnvironmentSetup is null && !IsTextured(s));
 
     /// <summary>Names of the textured scenes (F2b row 4) as xUnit theory data.</summary>
-    public static TheoryData<string> TexturedNames() => NamesWhere(s => s.ShadowMap is null && IsTextured(s));
+    public static TheoryData<string> TexturedNames() => NamesWhere(s => s.ShadowMap is null && s.EnvironmentSetup is null && IsTextured(s));
 
     public static TheoryData<string> ShadowNames() => NamesWhere(s => s.ShadowMap is not null);
+
+    public static TheoryData<string> EnvironmentNames() => NamesWhere(s => s.EnvironmentSetup is not null);
 
     private static TheoryData<string> NamesWhere(Func<GoldenScene, bool> predicate)
     {
@@ -214,7 +234,7 @@ internal static class GoldenScenes
     /// by <paramref name="loadImage"/> (given the absolute file path) and then configured from their description;
     /// inline data textures are built here. Each texture name yields one <see cref="Texture"/> per build.
     /// </summary>
-    public static (Scene Scene, Camera Camera) Build(GoldenScene desc, Func<string, Texture>? loadImage = null)
+    public static (Scene Scene, Camera Camera) Build(GoldenScene desc, Func<string, Texture>? loadImage = null, GoldenSources? sources = null)
     {
         var textures = new Dictionary<string, Texture>(StringComparer.Ordinal);
         Texture? Tex(string? name)
@@ -224,10 +244,16 @@ internal static class GoldenScenes
                 return null;
             }
 
+            if (name.StartsWith('#'))
+            {
+                return sources?.Resolve(name) ?? throw new InvalidDataException(name);
+            }
+
             if (!textures.TryGetValue(name, out Texture? texture))
             {
                 texture = TextureOf(Textures[name], loadImage);
                 textures[name] = texture;
+                sources?.Track(texture);
             }
 
             return texture;
@@ -237,6 +263,17 @@ internal static class GoldenScenes
         if (desc.Background is { } bg)
         {
             scene.Background = new Color(bg);
+        }
+
+        if (desc.EnvironmentSetup is { } env)
+        {
+            if (env.Sky is { } sky) scene.Background = Tex(sky)!;
+            scene.Environment = Tex(env.Lighting);
+            scene.BackgroundBlurriness = env.BackgroundBlurriness;
+            scene.BackgroundIntensity = env.BackgroundIntensity;
+            scene.EnvironmentIntensity = env.EnvironmentIntensity;
+            SetEuler(ref scene.BackgroundRotation, env.BackgroundRotation);
+            SetEuler(ref scene.EnvironmentRotation, env.EnvironmentRotation);
         }
 
         if (desc.Fog is { } fog)
@@ -458,14 +495,39 @@ internal static class GoldenScenes
                 basic.LightMap = tex(m.LightMap);
                 basic.LightMapIntensity = m.LightMapIntensity ?? 1;
                 basic.SpecularMap = tex(m.SpecularMap);
+                basic.EnvMap = tex(m.EnvMap);
+                basic.Combine = m.Combine;
+                basic.Reflectivity = m.Reflectivity;
+                SetEuler(ref basic.EnvMapRotation, m.EnvMapRotation);
                 material = basic;
                 break;
             case "MeshNormal":
-                material = new MeshNormalMaterial { Wireframe = m.Wireframe ?? false, FlatShading = m.FlatShading ?? false };
+                var normal = new MeshNormalMaterial
+                {
+                    Wireframe = m.Wireframe ?? false,
+                    FlatShading = m.FlatShading ?? false,
+                    NormalMap = tex(m.NormalMap),
+                    NormalMapType = (NormalMapType)m.NormalMapType,
+                    BumpMap = tex(m.BumpMap),
+                    BumpScale = m.BumpScale ?? 1,
+                    DisplacementMap = tex(m.DisplacementMap),
+                    DisplacementScale = m.DisplacementScale ?? 1,
+                    DisplacementBias = m.DisplacementBias ?? 0,
+                };
+                SetVector(ref normal.NormalScale, m.NormalScale);
+                material = normal;
                 break;
             case "MeshDepth":
                 // Plan delta Q3: the golden comes from r186 WebGLRenderer (scene "renderer": "webgl").
-                material = new MeshDepthMaterial { Wireframe = m.Wireframe ?? false };
+                material = new MeshDepthMaterial
+                {
+                    Wireframe = m.Wireframe ?? false,
+                    Map = tex(m.Map),
+                    AlphaMap = tex(m.AlphaMap),
+                    DisplacementMap = tex(m.DisplacementMap),
+                    DisplacementScale = m.DisplacementScale ?? 1,
+                    DisplacementBias = m.DisplacementBias ?? 0,
+                };
                 break;
             case "MeshLambert":
                 var lambert = new MeshLambertMaterial { Wireframe = m.Wireframe ?? false, FlatShading = m.FlatShading ?? false };
@@ -480,7 +542,12 @@ internal static class GoldenScenes
                 lambert.LightMapIntensity = m.LightMapIntensity ?? 1;
                 lambert.EmissiveMap = tex(m.EmissiveMap);
                 lambert.SpecularMap = tex(m.SpecularMap);
+                lambert.EnvMap = tex(m.EnvMap);
+                lambert.Combine = m.Combine;
+                lambert.Reflectivity = m.Reflectivity;
+                SetEuler(ref lambert.EnvMapRotation, m.EnvMapRotation);
                 lambert.NormalMap = tex(m.NormalMap);
+                lambert.NormalMapType = (NormalMapType)m.NormalMapType;
                 SetVector(ref lambert.NormalScale, m.NormalScale);
                 lambert.BumpMap = tex(m.BumpMap);
                 lambert.BumpScale = m.BumpScale ?? 1;
@@ -504,7 +571,12 @@ internal static class GoldenScenes
                 phong.LightMapIntensity = m.LightMapIntensity ?? 1;
                 phong.EmissiveMap = tex(m.EmissiveMap);
                 phong.SpecularMap = tex(m.SpecularMap);
+                phong.EnvMap = tex(m.EnvMap);
+                phong.Combine = m.Combine;
+                phong.Reflectivity = m.Reflectivity;
+                SetEuler(ref phong.EnvMapRotation, m.EnvMapRotation);
                 phong.NormalMap = tex(m.NormalMap);
+                phong.NormalMapType = (NormalMapType)m.NormalMapType;
                 SetVector(ref phong.NormalScale, m.NormalScale);
                 phong.BumpMap = tex(m.BumpMap);
                 phong.BumpScale = m.BumpScale ?? 1;
@@ -550,6 +622,7 @@ internal static class GoldenScenes
                 toon.LightMapIntensity = m.LightMapIntensity ?? 1;
                 toon.EmissiveMap = tex(m.EmissiveMap);
                 toon.NormalMap = tex(m.NormalMap);
+                toon.NormalMapType = (NormalMapType)m.NormalMapType;
                 SetVector(ref toon.NormalScale, m.NormalScale);
                 toon.BumpMap = tex(m.BumpMap);
                 toon.BumpScale = m.BumpScale ?? 1;
@@ -565,6 +638,7 @@ internal static class GoldenScenes
                 matcap.Map = tex(m.Map);
                 matcap.AlphaMap = tex(m.AlphaMap);
                 matcap.NormalMap = tex(m.NormalMap);
+                matcap.NormalMapType = (NormalMapType)m.NormalMapType;
                 SetVector(ref matcap.NormalScale, m.NormalScale);
                 matcap.BumpMap = tex(m.BumpMap);
                 matcap.BumpScale = m.BumpScale ?? 1;
@@ -600,6 +674,9 @@ internal static class GoldenScenes
         s.EmissiveIntensity = m.EmissiveIntensity ?? 1;
         s.Roughness = m.Roughness ?? 1;
         s.Metalness = m.Metalness ?? 0;
+        s.EnvMap = tex(m.EnvMap);
+        s.EnvMapIntensity = m.EnvMapIntensity;
+        SetEuler(ref s.EnvMapRotation, m.EnvMapRotation);
         s.Map = tex(m.Map);
         s.AlphaMap = tex(m.AlphaMap);
         s.AoMap = tex(m.AoMap);
@@ -610,6 +687,7 @@ internal static class GoldenScenes
         s.RoughnessMap = tex(m.RoughnessMap);
         s.MetalnessMap = tex(m.MetalnessMap);
         s.NormalMap = tex(m.NormalMap);
+        s.NormalMapType = (NormalMapType)m.NormalMapType;
         SetVector(ref s.NormalScale, m.NormalScale);
         s.BumpMap = tex(m.BumpMap);
         s.BumpScale = m.BumpScale ?? 1;
@@ -672,6 +750,14 @@ internal static class GoldenScenes
         if (v is { } xy)
         {
             target.Set(xy[0], xy[1]);
+        }
+    }
+
+    private static void SetEuler(ref Euler target, float[]? angles)
+    {
+        if (angles is { } xyz)
+        {
+            target.Set(xyz[0], xyz[1], xyz[2]);
         }
     }
 

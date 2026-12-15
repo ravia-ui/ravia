@@ -1,14 +1,26 @@
 // Ported from three.js r186 (src/materials/MeshStandardMaterial.js), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 //
-// Maps (M10b F2b): every Tier-1 map of the r186 class; map presence bumps Version (pipeline key). envMap arrives
-// in F2d. Not ported: isMeshStandardMaterial, setValues (use object initializers), defines.
+// Maps (M10b F2b): every Tier-1 map of the r186 class; map presence bumps Version (pipeline key). Not ported: isMeshStandardMaterial, setValues (use object initializers), defines.
 
 namespace Ravia.Three;
 
 /// <summary>A physically based metallic-roughness material (three.js <c>MeshStandardMaterial</c>).</summary>
 public class MeshStandardMaterial : Material
 {
+    private Texture? _envMap;
+    private Euler _envMapRotation = new();
+
+    /// <summary>Explicit reflection or refraction source. The material borrows this texture.</summary>
+    public Texture? EnvMap
+    {
+        get => _envMap;
+        set => SetMap(ref _envMap, value);
+    }
+
+    /// <summary>World-space orientation of the explicit environment, in radians.</summary>
+    public ref Euler EnvMapRotation => ref _envMapRotation;
+
     private Color _color = new();
     private Color _emissive = new(0x000000);
     private bool _wireframe;
@@ -44,7 +56,7 @@ public class MeshStandardMaterial : Material
     /// <summary>The intensity of the emissive light (default 1).</summary>
     public float EmissiveIntensity { get; set; } = 1;
 
-    /// <summary>Scales the effect of the environment map (default 1; environment maps arrive in F2d).</summary>
+    /// <summary>Scales the effect of the environment map (default 1).</summary>
     public float EnvMapIntensity { get; set; } = 1;
 
     /// <summary>Whether the geometry is rendered as wireframe (default <see langword="false"/>). Bumps <see cref="Material.Version"/> on change.</summary>
@@ -198,6 +210,8 @@ public class MeshStandardMaterial : Material
         base.Copy(source);
         if (source is MeshStandardMaterial m)
         {
+            EnvMap = m.EnvMap;
+            _envMapRotation = m._envMapRotation;
             _color = m._color;
             _emissive = m._emissive;
             EmissiveIntensity = m.EmissiveIntensity;

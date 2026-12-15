@@ -15,8 +15,8 @@ use crate::abi::{
     MAP_CLEARCOAT_ROUGHNESS, MAP_COUNT, MAP_DISPLACEMENT, MAP_EMISSIVE, MAP_GRADIENT, MAP_LIGHT,
     MAP_MAP, MAP_MATCAP, MAP_METALNESS, MAP_NORMAL, MAP_NO_TEXTURE, MAP_ROUGHNESS, MAP_SHEEN_COLOR,
     MAP_SHEEN_ROUGHNESS, MAP_SPECULAR, MAP_SPECULAR_COLOR, MAP_SPECULAR_INTENSITY, MATERIAL_BASIC,
-    MATERIAL_LAMBERT, MATERIAL_MATCAP, MATERIAL_PHONG, MATERIAL_PHYSICAL, MATERIAL_STANDARD,
-    MATERIAL_TOON,
+    MATERIAL_DEPTH, MATERIAL_LAMBERT, MATERIAL_MATCAP, MATERIAL_NORMAL, MATERIAL_PHONG,
+    MATERIAL_PHYSICAL, MATERIAL_STANDARD, MATERIAL_TOON,
 };
 use crate::map_shader::texture_binding;
 use crate::resources::MAX_SLOTS;
@@ -64,7 +64,7 @@ const fn bits(maps: &[u32]) -> u32 {
     mask
 }
 
-const BASIC_MAPS: u32 = bits(&[MAP_MAP, MAP_ALPHA, MAP_AO, MAP_LIGHT]);
+const BASIC_MAPS: u32 = bits(&[MAP_MAP, MAP_ALPHA, MAP_AO, MAP_LIGHT, MAP_SPECULAR]);
 const LAMBERT_MAPS: u32 = bits(&[
     MAP_MAP,
     MAP_ALPHA,
@@ -77,13 +77,14 @@ const LAMBERT_MAPS: u32 = bits(&[
 ]);
 const STANDARD_MAPS: u32 = LAMBERT_MAPS | bits(&[MAP_METALNESS, MAP_ROUGHNESS]);
 
-/// Map bits a material kind samples (plan F2b §6.3 table); Depth and Normal sample none in F2b.
+/// Supported material-map bits before D12 filtering.
 #[must_use]
 pub const fn allowed_maps(kind: u32) -> u32 {
     match kind {
         MATERIAL_BASIC => BASIC_MAPS,
-        MATERIAL_LAMBERT => LAMBERT_MAPS,
-        MATERIAL_PHONG => LAMBERT_MAPS | bits(&[MAP_SPECULAR]),
+        MATERIAL_DEPTH => bits(&[MAP_MAP, MAP_ALPHA, MAP_DISPLACEMENT]),
+        MATERIAL_NORMAL => bits(&[MAP_NORMAL, MAP_BUMP, MAP_DISPLACEMENT]),
+        MATERIAL_LAMBERT | MATERIAL_PHONG => LAMBERT_MAPS | bits(&[MAP_SPECULAR]),
         MATERIAL_TOON => LAMBERT_MAPS | bits(&[MAP_GRADIENT]),
         MATERIAL_MATCAP => bits(&[
             MAP_MAP,
@@ -234,6 +235,10 @@ pub struct MaterialMaps {
 }
 
 impl MaterialMaps {
+    pub(crate) fn record(&self, slot: u32) -> Option<&RaviaThreeMaterialMaps> {
+        self.slots.get(slot as usize)?.as_ref().map(|s| &s.record)
+    }
+
     /// Group-2 bind groups alive.
     pub fn bind_group_count(&self) -> usize {
         self.slots.iter().flatten().map(|s| s.groups.len()).sum()
@@ -269,7 +274,9 @@ impl MaterialMaps {
         let valid = rec.material < MAX_SLOTS
             && rec.mask >> MAP_COUNT == 0
             && rec.reserved_f.iter().all(|f| f.to_bits() == 0)
-            && rec.reserved == [0; 2]
+            && rec.reserved[0] == 0
+            && (rec.reserved[1] == 0
+                || (rec.reserved[1] == 1 && rec.mask & (1 << MAP_NORMAL) != 0))
             && floats.iter().all(|f| f.is_finite())
             && rec
                 .maps

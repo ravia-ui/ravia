@@ -10,7 +10,7 @@ namespace Ravia.Three.Interop;
 internal static partial class ThreeAbi
 {
     /// <summary>ABI version carried in <see cref="RaviaThreeFrameDesc.AbiVersion"/>.</summary>
-    internal const uint AbiVersion = 4;
+    internal const uint AbiVersion = 5;
 
     /// <summary>Draw item flag: the object is frustum culled.</summary>
     internal const uint ItemFrustumCulled = 1u << 0;
@@ -358,14 +358,14 @@ internal struct RaviaThreeInfo
     public ulong TextureBytes;
 }
 
-/// <summary>One <c>renderer.render(scene, camera)</c> flush (<c>RaviaThreeFrameDesc</c>, 344 B).</summary>
+/// <summary>One <c>renderer.render(scene, camera)</c> flush (<c>RaviaThreeFrameDesc</c>, 360 B).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct RaviaThreeFrameDesc
 {
     /// <summary>Must be <see cref="ThreeAbi.AbiVersion"/>.</summary>
     public uint AbiVersion;
 
-    /// <summary>Must be the size of this struct (344).</summary>
+    /// <summary>Must be the size of this struct (360).</summary>
     public uint StructSize;
 
     /// <summary><c>camera.matrixWorldInverse</c>, column-major.</summary>
@@ -466,6 +466,12 @@ internal unsafe struct RaviaThreeFrameDesc
 
     /// <summary>Disabled, Basic, PCF or VSM.</summary>
     public uint ShadowMode;
+    /// <summary>Address of the v5 environment table.</summary>
+    public ulong Environment;
+    /// <summary>Number of environment records.</summary>
+    public uint EnvironmentCount;
+    /// <summary>Must be zero.</summary>
+    public uint EnvironmentReserved;
 }
 
 /// <summary>Sizes of the flush structs reported by <c>ravia_three_abi_sizes</c> (36 B).</summary>

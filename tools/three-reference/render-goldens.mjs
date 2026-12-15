@@ -20,10 +20,11 @@ const pngDir = arg('--out') ? path.resolve(arg('--out')) : outDir;
 const chromePath = arg('--chrome') ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const file = JSON.parse(fs.readFileSync(path.join(outDir, 'scenes.json'), 'utf8'));
-// Schema 2: every scene receives the file-level texture dictionary (golden.js loads only the ones it references).
+// Schema 2 and 3: every scene receives the file-level texture dictionary (golden.js loads only the ones it references).
 const scenes = file.scenes.filter((s) => !only || only.includes(s.name)).map((s) => ({ ...s, textures: file.textures ?? {} }));
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
+if (only && scenes.length !== new Set(only).size) throw new Error('Unrecognized scene in --only');
+const types = { '.hdr': 'application/octet-stream', '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
 const server = http.createServer((req, res) => {
   // /goldens/<path> serves the goldens folder (schema-2 scene textures); everything else the harness folder.
   const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);

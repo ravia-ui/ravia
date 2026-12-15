@@ -31,7 +31,7 @@ public sealed class DeclarativeSceneTests
         Assert.Equal(new BoxGeometryParameters(1, 2, 3, 1, 1, 1), Assert.IsType<BoxGeometry>(page.MeshElement.Object.Geometry).Parameters);
         Assert.Equal(new Color("orange"), Assert.IsType<MeshBasicMaterial>(page.MeshElement.Object.Material).Color);
         Assert.Equal(new Vector3(1, 2, 3), page.MeshElement.Object.Position);
-        Assert.Equal(new Color(0x101010), StateOf(page).Scene.Background);
+        Assert.Equal(new Color(0x101010), StateOf(page).Scene.Background?.Color);
     }
 
     [Fact]

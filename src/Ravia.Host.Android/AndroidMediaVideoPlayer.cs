@@ -123,7 +123,9 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
         }
 
         double clamped = Math.Max(0.0, DurationSeconds > 0.0 ? Math.Min(positionSeconds, DurationSeconds) : positionSeconds);
-        _mediaPlayer.SeekTo((int)Math.Round(clamped * 1000.0));
+        // The one-argument overload jumps back to a sync frame, losing the paused
+        // image when a purged surface seeks back to its saved presentation time.
+        _mediaPlayer.SeekTo((long)Math.Round(clamped * 1000.0), MediaPlayerSeekMode.Closest);
         PositionSeconds = clamped;
         _hasPendingImage = !_drmProtected;
         _invalidationHost?.RequestVideoRedraw();
@@ -157,17 +159,18 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
             return false;
         }
 
-        Image.Plane[]? planes = image.GetPlanes();
-        if (planes is null || planes.Length < 3)
-        {
-            return false;
-        }
-
+        Image.Plane[]? planes = null;
         ByteBuffer? yBuf = null;
         ByteBuffer? uBuf = null;
         ByteBuffer? vBuf = null;
         try
         {
+            planes = image.GetPlanes();
+            if (planes is null || planes.Length < 3 || planes[0] is null || planes[1] is null || planes[2] is null)
+            {
+                return false;
+            }
+
             int width = image.Width;
             int height = image.Height;
             if (width <= 0 || height <= 0)
@@ -264,12 +267,24 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
         }
         finally
         {
-            yBuf?.Dispose();
-            uBuf?.Dispose();
-            vBuf?.Dispose();
-            for (int i = 0; i < planes.Length; i++)
+            try
             {
-                planes[i]?.Dispose();
+                // Return the decoder buffer after the synchronous upload. Disposing the JNI
+                // wrapper alone leaves the image acquired and stalls playback at maxImages.
+                image.Close();
+            }
+            finally
+            {
+                yBuf?.Dispose();
+                uBuf?.Dispose();
+                vBuf?.Dispose();
+                if (planes is not null)
+                {
+                    foreach (Image.Plane plane in planes)
+                    {
+                        plane?.Dispose();
+                    }
+                }
             }
         }
     }

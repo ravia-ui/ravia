@@ -4,6 +4,13 @@
 (npm `three@0.186.0`), used under the MIT License reproduced below. Ported files carry a header naming
 their three.js source file.
 
+The r186 ports also include environment lighting and dynamic texture APIs from
+`src/textures/`, `src/loaders/CubeTextureLoader.js`, `examples/jsm/loaders/HDRLoader.js` and
+`examples/jsm/environments/RoomEnvironment.js`. The native lighting shaders and six-view capture
+adapt `src/renderers/common/extras/PMREMGenerator.js`, `src/nodes/pmrem/`,
+`src/nodes/lighting/EnvironmentNode.js` and the r186 physical and basic lighting models.
+The reference HDR panorama and cube faces are deterministic project-generated fixtures.
+
 Ported areas:
 
 - `src/constants.js` → `Constants.cs` (enums with the three.js numeric values)

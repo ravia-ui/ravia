@@ -164,10 +164,17 @@ public enum NormalMapType
 /// </summary>
 public static class ThreeConstants
 {
+    /// <summary>Multiply outgoing light by reflected color.</summary>
+    public const int MultiplyOperation = 0;
+    /// <summary>Blend outgoing light with reflected color.</summary>
+    public const int MixOperation = 1;
+    /// <summary>Add reflected light.</summary>
+    public const int AddOperation = 2;
+
     /// <summary>Standard UV mapping, the default (three.js <c>UVMapping = 300</c>).</summary>
     public const int UVMapping = 300;
 
-    /// <summary>Cube reflection mapping (three.js <c>CubeReflectionMapping = 301</c>; stored, environment maps arrive in F2d).</summary>
+    /// <summary>Cube reflection mapping (three.js <c>CubeReflectionMapping = 301</c>).</summary>
     public const int CubeReflectionMapping = 301;
 
     /// <summary>Cube refraction mapping (three.js <c>CubeRefractionMapping = 302</c>; stored).</summary>

@@ -2,7 +2,9 @@
 // Usage: npm ci && npm run fixtures   (writes tests/Ravia.Three.Tests/Fixtures/three-r186/*.json)
 // three.js is MIT-licensed (see node_modules/three/LICENSE); the generated numbers are test data.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
@@ -707,6 +709,37 @@ function textureFixtures() {
 
 }
 
+// F2d sources, PMREM parameters and image hashes. Run after generating the reference PNGs.
+function environmentFixtures() {
+
+	const directory = join( outDir, '..', '..', 'Goldens', 'three-r186' );
+	const { scenes } = JSON.parse( readFileSync( join( directory, 'scenes.json' ), 'utf8' ) );
+	const files = [ 'studio', 'px', 'nx', 'py', 'ny', 'pz', 'nz' ].map( name => 'textures/' + name + '.hdr' );
+	for ( const scene of scenes ) if ( scene.environmentSetup ) files.push( scene.name + '.png' );
+	const hashes = Object.fromEntries( files.map( file => [
+		file, createHash( 'sha256' ).update( readFileSync( join( directory, file ) ) ).digest( 'hex' )
+	] ) );
+	const cube = new THREE.CubeTexture();
+	const scene = new THREE.Scene();
+	const basic = new THREE.MeshBasicMaterial();
+	write( 'environments', {
+		hashes,
+		cubeMapping: cube.mapping,
+		cubeFlipY: cube.flipY,
+		hdrType: new HDRLoader().type,
+		backgroundIntensity: scene.backgroundIntensity,
+		backgroundBlurriness: scene.backgroundBlurriness,
+		environmentIntensity: scene.environmentIntensity,
+		combine: basic.combine,
+		reflectivity: basic.reflectivity,
+		refractionRatio: basic.refractionRatio,
+		envMapIntensity: new THREE.MeshStandardMaterial().envMapIntensity,
+	} );
+
+}
+
+environmentFixtures();
+if ( process.argv.includes( '--environments-only' ) ) process.exit( 0 );
 mathFixtures();
 colorFixtures();
 cameraFixtures();

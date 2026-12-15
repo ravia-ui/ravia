@@ -178,6 +178,7 @@ fn maps_uniform_layout() {
     let source = [
         include_str!("shaders/common.wgsl"),
         include_str!("shaders/maps.wgsl"),
+        "var<private> maps: MaterialMaps;",
     ]
     .concat();
     let module = parse(&source);
@@ -265,6 +266,11 @@ fn maps_uniform_layout() {
 fn masks_in_use() -> Vec<(MeshModule, u32)> {
     let bits = |maps: &[u32]| maps.iter().fold(0u32, |m, i| m | (1 << i));
     let mut out = vec![
+        (MeshModule::Normal, 0),
+        (MeshModule::Depth, 0),
+        (MeshModule::Normal, bits(&[MAP_BUMP, MAP_DISPLACEMENT])),
+        (MeshModule::Normal, bits(&[MAP_NORMAL, MAP_DISPLACEMENT])),
+        (MeshModule::Depth, allowed_maps(MATERIAL_DEPTH)),
         (MeshModule::Basic, 0),
         (MeshModule::Basic, bits(&[MAP_MAP])),
         (MeshModule::Basic, bits(&[MAP_MAP, MAP_ALPHA])),
@@ -334,19 +340,21 @@ fn generated_modules_pass_naga_validation() {
 #[test]
 fn kind_table_and_d12_drop_order() {
     let all = (1u32 << MAP_COUNT) - 1;
-    // Depth and Normal sample no maps in F2b (stored only).
-    assert_eq!(effective_mask(MATERIAL_DEPTH, all), (0, MAP_COUNT as u32));
-    assert_eq!(effective_mask(MATERIAL_NORMAL, all).0, 0);
-    // Basic: map, alpha, ao, light (specularMap is env-only).
+    assert_eq!(
+        effective_mask(MATERIAL_DEPTH, all).0,
+        (1 << MAP_MAP) | (1 << MAP_ALPHA) | (1 << MAP_DISPLACEMENT)
+    );
+    assert_eq!(
+        effective_mask(MATERIAL_NORMAL, all).0,
+        (1 << MAP_NORMAL) | (1 << MAP_DISPLACEMENT)
+    );
     assert_eq!(
         effective_mask(MATERIAL_BASIC, all).0,
-        (1 << MAP_MAP) | (1 << MAP_ALPHA) | (1 << MAP_AO) | (1 << MAP_LIGHT)
+        (1 << MAP_MAP) | (1 << MAP_ALPHA) | (1 << MAP_AO) | (1 << MAP_LIGHT) | (1 << MAP_SPECULAR)
     );
-    assert_eq!(
-        allowed_maps(MATERIAL_PHONG) & (1 << MAP_SPECULAR),
-        1 << MAP_SPECULAR
-    );
-    assert_eq!(allowed_maps(MATERIAL_LAMBERT) & (1 << MAP_SPECULAR), 0);
+    for kind in [MATERIAL_PHONG, MATERIAL_LAMBERT] {
+        assert_eq!(allowed_maps(kind) & (1 << MAP_SPECULAR), 1 << MAP_SPECULAR);
+    }
     assert_eq!(allowed_maps(MATERIAL_MATCAP) & (1 << MAP_AO), 0);
     // A bump map next to a normal map is not bound (r186 ignores it).
     let bump_normal = (1 << MAP_BUMP) | (1 << MAP_NORMAL);
@@ -1049,10 +1057,12 @@ fn failed_generated_pipeline_is_cached_as_failed_and_keeps_no_module() {
     let h = warmed(4);
     let mut pipelines = Pipelines::new(&h.device, &h.queue).expect("pipelines");
     let key = PipelineKey {
+        environment: 0,
         kind: MATERIAL_BASIC,
         side: 0,
         negative_determinant: false,
         blend: false,
+        alpha_test: false,
         depth_test: true,
         depth_write: true,
         wireframe: false,
@@ -1137,4 +1147,93 @@ fn back_references_follow_rebuilt_evicted_and_released_groups() {
         "released material leaves no back-reference"
     );
     assert_eq!(maps.sampler_count(), 0);
+}
+
+#[test]
+fn object_space_requires_an_active_normal_and_no_other_reserved_flags() {
+    let mut store = crate::material_maps::MaterialMaps::default();
+    let mut record = maps_record(1, &[(MAP_NORMAL, 1)]);
+    record.reserved[1] = 1;
+    assert_eq!(store.apply(&record), 0);
+    record.reserved[1] = 2;
+    assert_eq!(store.apply(&record), 1);
+    record.reserved[1] = 1;
+    record.mask = 0;
+    assert_eq!(store.apply(&record), 1);
+}
+
+#[test]
+fn physical_eleven_maps_shadow_projector_and_environment_fit_together() {
+    let (mut h, mut desc) = quad_harness(true);
+    desc.shadow_mode = 2;
+    let (mut light, mut shadow) = crate::tests_shadows::request(0, crate::abi::LIGHT_SPOT);
+    light.flags = 3;
+    shadow.map_slot = 1;
+    shadow.width = 32;
+    shadow.height = 32;
+    let lights = [light];
+    let shadows = [shadow];
+    let selected = effective_mask(
+        MATERIAL_PHYSICAL,
+        allowed_maps(MATERIAL_PHYSICAL) & !(1 << MAP_BUMP),
+    )
+    .0;
+    assert_eq!((selected & !(1 << MAP_DISPLACEMENT)).count_ones(), 11);
+    let entries: Vec<_> = (0..MAP_COUNT as u32)
+        .filter(|m| selected & (1 << m) != 0)
+        .map(|m| (m, 1))
+        .collect();
+    let mut maps = maps_record(1, &entries);
+    maps.displacement_scale = 0.;
+    let textures = [texture_record(1, 1, 1, TEX_RGBA8, &[255; 4])];
+    let mut mat = material(1, MATERIAL_PHYSICAL, WHITE, 0);
+    mat.params[2] = [0.5, 0., 0., 0.];
+    mat.params[6] = [1.5, 0., 0., 0.];
+    let mut draw = quad_item(1);
+    draw.flags |= 0b1100;
+    let items = [draw];
+    h.submit_textured(&desc, &items, &[mat], &[], &[], &textures, &[maps]);
+    let mut result = 0;
+    let mut binding = crate::environment_abi::Record {
+        kind: 2,
+        slot: 1,
+        source: 2,
+        flags: 306,
+        ..Default::default()
+    };
+    binding.p[3] = 1.;
+    binding.p[4] = 1.;
+    let rows = [
+        binding,
+        crate::environment_abi::Record {
+            kind: 4,
+            slot: 2,
+            source: 1,
+            flags: 1,
+            a: 16,
+            result: std::ptr::from_mut(&mut result) as u64,
+            ..Default::default()
+        },
+    ];
+    let mut warm = None;
+    for i in 0..5 {
+        // SAFETY: all arrays and the exclusive job result are live until submit returns.
+        let input = unsafe {
+            FrameInput::new(&desc, &items, &[], &[], &[])
+                .expect("frame")
+                .with_lights(&lights)
+                .with_shadows(&shadows)
+                .with_environment(&rows[..if i == 0 { 2 } else { 1 }])
+                .expect("records")
+        };
+        let info = h.renderer.submit(&input).expect("submit");
+        assert_eq!(info.errors, 0);
+        h.render().expect("full downlevel layout");
+        assert_eq!(result, 1);
+        assert_eq!((h.renderer.query_info().flags >> 8) & 255, 1);
+        assert_eq!(
+            *warm.get_or_insert_with(|| h.renderer.frame_capacities()),
+            h.renderer.frame_capacities()
+        );
+    }
 }

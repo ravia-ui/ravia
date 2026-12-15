@@ -15,6 +15,8 @@ namespace Ravia.Three;
 internal sealed class TextureSlot(ResourceTracker owner, uint id, Texture texture)
     : RendererSlot(owner, id)
 {
+    internal long AvailableFrame = -1;
+    internal TextureSource? DeferredClaim;
     private readonly WeakReference<Texture> _texture = new(texture);
 
     /// <inheritdoc/>
@@ -141,7 +143,7 @@ internal sealed unsafe partial class ResourceTracker
         }
     }
 
-    /// <summary>Errors C# counted this frame (unsupported texture data, Depth/Normal maps, object-space normal maps).</summary>
+    /// <summary>Errors C# counted this frame (unsupported texture data or invalid texture usage).</summary>
     internal int FrameErrors { get; set; }
 
     /// <summary>Whether a texture drawn this frame is skipped by the budget (plan D10 <c>TexturesOverBudget</c>).</summary>
@@ -205,7 +207,14 @@ internal sealed unsafe partial class ResourceTracker
     /// </summary>
     internal uint PrepareTexture(Texture texture, DrawListWriter writer)
     {
+        if (texture is CubeTexture)
+        {
+            FrameErrors++;
+            return ThreeAbi.MapNoTexture;
+        }
+
         TextureSlot slot = GetTextureSlot(texture);
+        if (Capturing) _dependencies.Add(slot);
         if (slot.FrameStamp == Frame)
         {
             return slot.Id;
@@ -213,6 +222,18 @@ internal sealed unsafe partial class ResourceTracker
 
         slot.FrameStamp = Frame;
         slot.LastUsed = TextureBudget.RenderCounter;
+        if (texture is CanvasTexture or VideoTexture)
+        {
+            PrepareDynamic(slot, texture, writer);
+            return slot.Id;
+        }
+
+        if (texture is EnvironmentSource generated)
+        {
+            PrepareGenerated(slot, generated, writer);
+            return slot.Id;
+        }
+
         TextureSource source = texture.Source;
         TextureImage? image = source.Data;
         Array? data = image?.Data;
@@ -255,6 +276,7 @@ internal sealed unsafe partial class ResourceTracker
             (fromLoader ? slot.Generation != source.DecodeGeneration : slot.SourceVersion != source.Version);
         if (!needFull)
         {
+            slot.AvailableFrame = Frame;
             if (texture.Version != slot.Version)
             {
                 WriteRecord(writer, slot, texture, pixels, 0, 0);
@@ -282,11 +304,11 @@ internal sealed unsafe partial class ResourceTracker
             return slot.Id;
         }
 
-        DecodedImageHandle? decoded = null;
+        DecodedSourceImage? decoded = null;
         if (fromLoader)
         {
-            decoded = source.DecodedImage;
-            if (decoded is null || decoded.IsClosed || decoded.Width != image.Width || decoded.Height != image.Height)
+            decoded = source.GetDecodedImage();
+            if (decoded is not { } view || view.Handle.IsClosed || view.Width != image.Width || view.Height != image.Height)
             {
                 if (slot.Resident && slot.SourceId != source.Id) InvalidatePixels(slot, writer);
                 // Freed after the other renderers uploaded it, over budget, purged or a pixel property changed: re-fetch.
@@ -316,12 +338,12 @@ internal sealed unsafe partial class ResourceTracker
 
         ulong pointer;
         ulong length;
-        if (decoded is not null)
+        if (decoded is { } borrowed)
         {
             bool added = false;
-            decoded.DangerousAddRef(ref added);
-            writer.AddDecodedRef(decoded);
-            if (!decoded.TryGetPixels(out pointer, out length))
+            borrowed.Handle.DangerousAddRef(ref added);
+            writer.AddDecodedRef(borrowed.Handle);
+            if (!borrowed.TryGetPixels(out pointer, out length))
             {
                 RestoreBytes(slot, previousBytes, previousCounted);
                 if (slot.Resident) InvalidatePixels(slot, writer);
@@ -337,6 +359,7 @@ internal sealed unsafe partial class ResourceTracker
             length = (ulong)InputBytes(pixels.Format, pixels.Width, pixels.Height);
         }
 
+        slot.AvailableFrame = Frame;
         WriteRecord(writer, slot, texture, pixels, pointer, length);
         AddStaged(new StagedTexture(slot, true, pixels, texture.Version, source, previousBytes, previousCounted, decoded is null ? null : source));
         return slot.Id;
@@ -487,6 +510,7 @@ internal sealed unsafe partial class ResourceTracker
     /// </summary>
     private void CommitTextures(bool deferred, uint rejected)
     {
+        EndCubes(deferred, abandoned: false);
         if (!deferred && rejected > 0)
         {
             ReconcileRejected(rejected);
@@ -496,6 +520,8 @@ internal sealed unsafe partial class ResourceTracker
         {
             ref StagedTexture s = ref _staged[i];
             TextureSlot slot = s.Slot;
+            if (slot.DeferredClaim is not null && slot.DeferredClaim != s.Claimed) ReleaseClaim(slot);
+            slot.DeferredClaim = deferred ? s.Claimed : null;
             if (s.Dropped)
             {
                 // Rejected or evicted by ReconcileRejected: native holds nothing for this record, so the claim ends
@@ -617,12 +643,16 @@ internal sealed unsafe partial class ResourceTracker
     /// <summary>Rolls back the staged texture records of a frame that did not reach the native renderer.</summary>
     private void AbandonTextures()
     {
+        EndCubes(deferred: true, abandoned: true);
         for (int i = 0; i < _stagedCount; i++)
         {
             ref StagedTexture s = ref _staged[i];
             if (s.Full)
             {
                 RestoreBytes(s.Slot, s.PreviousBytes, s.PreviousCounted);
+                if (s.Claimed is { } claimed) DecodeScheduler.Unclaim(claimed, this);
+                if (s.Slot.DeferredClaim is not null && s.Slot.DeferredClaim != s.Claimed) ReleaseClaim(s.Slot);
+                s.Slot.DeferredClaim = null;
             }
 
             s = default;
@@ -650,11 +680,19 @@ internal sealed unsafe partial class ResourceTracker
     /// Native holds nothing for <paramref name="slot"/> any more (purge, device change): returns its bytes and forgets
     /// them, so a release requeued by a later failed submit (<see cref="RequeuedTexture"/>) never re-counts them.
     /// </summary>
-    private static void DropBytes(TextureSlot slot)
+    private void DropBytes(TextureSlot slot)
     {
+        ReleaseClaim(slot);
         TextureBudget.Uncount(slot);
         slot.Bytes = 0;
         slot.Resident = false;
+    }
+
+    private void ReleaseClaim(TextureSlot slot)
+    {
+        if (slot.DeferredClaim is not { } source) return;
+        slot.DeferredClaim = null;
+        DecodeScheduler.Unclaim(source, this);
     }
 
     /// <summary>A texture release reached the native renderer: return its bytes and recycle the id.</summary>
@@ -662,6 +700,7 @@ internal sealed unsafe partial class ResourceTracker
     {
         if (release.Texture is { } slot)
         {
+            ReleaseClaim(slot);
             TextureBudget.Uncount(slot);
             slot.Resident = false;
         }
@@ -681,11 +720,14 @@ internal sealed unsafe partial class ResourceTracker
     /// <summary>The renderer was disposed: its native textures are gone, so every counted byte is returned.</summary>
     private void DisposeTextures()
     {
+        PurgeDynamic();
+        PurgeGenerated();
         AbandonTextures();
         for (int i = 0; i < _textures.Length; i++)
         {
             if (_textures[i] is { } slot)
             {
+                ReleaseClaim(slot);
                 TextureBudget.Uncount(slot);
                 if (slot.Target is { } texture)
                 {
@@ -702,6 +744,7 @@ internal sealed unsafe partial class ResourceTracker
             {
                 if (_pendingReleases[i].Texture is { } pending)
                 {
+                    ReleaseClaim(pending);
                     TextureBudget.Uncount(pending);
                 }
             }
@@ -711,6 +754,7 @@ internal sealed unsafe partial class ResourceTracker
         {
             if (_sentReleases[i].Texture is { } sent)
             {
+                ReleaseClaim(sent);
                 TextureBudget.Uncount(sent);
             }
         }
@@ -779,7 +823,17 @@ internal sealed unsafe partial class ResourceTracker
         uint format;
         if (data is null)
         {
-            format = ThreeAbi.TexRgba8;
+            format = texture.Source.DecodedType switch
+            {
+                ThreeConstants.HalfFloatType => ThreeAbi.TexRgba16F,
+                ThreeConstants.FloatType => ThreeAbi.TexRgba32F,
+                _ => ThreeAbi.TexRgba8,
+            };
+            if (texture.Source.EnvironmentDecode is not null &&
+                (texture.Type != texture.Source.DecodedType || texture.Format != ThreeConstants.RGBAFormat))
+            {
+                return false;
+            }
         }
         else if (!TryDataFormat(texture, data, out format))
         {

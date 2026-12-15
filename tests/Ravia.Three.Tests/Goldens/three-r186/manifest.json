@@ -742,6 +742,158 @@
         "architecture": "metal-3",
         "description": ""
       }
+    },
+    "webgl_materials_envmaps_hdr": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      },
+      "chrome": "Chrome/159.0.8154.59"
+    },
+    "webgl_materials_standard": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      },
+      "chrome": "Chrome/159.0.8154.59"
+    },
+    "webgl_materials_physical": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      },
+      "chrome": "Chrome/159.0.8154.59"
+    },
+    "webgl_materials_toon": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      },
+      "chrome": "Chrome/159.0.8154.59"
+    },
+    "webgl_materials_matcap": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      },
+      "chrome": "Chrome/159.0.8154.59"
+    },
+    "env_room": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      },
+      "chrome": "Chrome/159.0.8154.59"
+    },
+    "env_blur": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      },
+      "chrome": "Chrome/159.0.8154.59"
+    },
+    "env_legacy": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      },
+      "chrome": "Chrome/159.0.8154.59"
+    },
+    "env_cube_axes": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      },
+      "chrome": "Chrome/159.0.8154.59"
+    },
+    "env_object_normal": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      },
+      "chrome": "Chrome/159.0.8154.59"
+    },
+    "env_normal_maps": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      },
+      "chrome": "Chrome/159.0.8154.59"
+    },
+    "env_depth_maps": {
+      "renderer": "webgl",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": null,
+      "chrome": "Chrome/159.0.8154.59"
     }
   }
 }

@@ -62,6 +62,7 @@ public partial class WebGPURenderer
         record.Slot = materialSlot.Id;
         _tracker.PrepareMaterial(materialSlot, in record, _writer);
         MaterialMapsBuilder.Prepare(material, materialSlot, _tracker, _writer);
+        WriteEnvironment(material, materialSlot.Id);
 
         if (geometry.BoundingSphere is null)
         {
@@ -152,7 +153,7 @@ public partial class WebGPURenderer
                 break;
         }
 
-        CollectShadow(light, rec, world);
+        if (_scope == 0) CollectShadow(light, rec, world);
     }
 
     private static Vector3 TowardsLight(in Vector3 world, Object3D target)

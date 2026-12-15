@@ -31,10 +31,26 @@ impl Renderer {
     /// per submit per drawn material.
     #[allow(clippy::too_many_lines)] // one linear flush; helpers would only move state around
     pub fn submit(&mut self, input: &FrameInput<'_>) -> Result<RaviaThreeInfo, SubmitError> {
-        let desc = input.desc;
-        if input.shadows.len() > input.lights.len() || input.shadows.len() > 1 << 24 {
+        input.validate_environment()?;
+        if input
+            .environment
+            .iter()
+            .any(|r| r.kind == 6 && !self.valid_stage(r))
+        {
             return Err(SubmitError::InvalidArgument);
         }
+        if input.environment.iter().any(|r| r.kind == 5) {
+            input.validate_dependencies(Some(&self.maps))?;
+        }
+        let desc = input.desc;
+        let main = input.environment.iter().find(|r| r.kind == 5);
+        let lights = &input.lights[..main.map_or(input.lights.len(), |r| r.c as usize)];
+        let items = &input.items[..main.map_or(input.items.len(), |r| r.a as usize)];
+        if input.shadows.len() > lights.len() || input.shadows.len() > 1 << 24 {
+            return Err(SubmitError::InvalidArgument);
+        }
+        self.environment.failed_inputs.clear();
+        self.environment.pending_inputs.clear();
         let mut info = RaviaThreeInfo::default();
         let mut errors = std::mem::take(&mut self.pending_errors);
         self.calls = self.calls.wrapping_add(1);
@@ -48,6 +64,8 @@ impl Renderer {
         for release in input.releases {
             let ok = match release.kind {
                 RELEASE_TEXTURE => {
+                    self.environment.background.invalidate();
+                    self.shadows.forget_environments();
                     self.shadows.filters.forget(release.slot);
                     let applied = self.textures.release(release.slot);
                     if applied.gpu_changed {
@@ -66,7 +84,16 @@ impl Renderer {
             errors += u32::from(!ok);
         }
         if let Some(gpu) = &self.gpu {
-            for texture in input.textures {
+            for (index, texture) in input.textures.iter().enumerate() {
+                if input
+                    .environment
+                    .iter()
+                    .any(|r| r.kind == 3 && (r.a as usize..r.cube_end()).contains(&index))
+                {
+                    continue;
+                }
+                self.environment.background.invalidate();
+                self.shadows.forget_environments();
                 self.shadows.filters.forget(texture.slot);
                 let data = input.texture_bytes(texture);
                 let applied = self.textures.apply(&gpu.device, &gpu.queue, texture, data);
@@ -74,21 +101,90 @@ impl Renderer {
                     self.maps.forget_texture(texture.slot);
                 }
                 if !applied.ok {
+                    self.environment.failed_inputs.push(texture.slot);
                     info.textures_rejected += 1;
                     errors += 1;
                 }
             }
-            self.textures.finish(&gpu.device, &gpu.queue);
+
             for upload in input.uploads {
                 let data = input.upload_bytes(upload);
                 errors += u32::from(!self.resources.upload(&gpu.device, &gpu.queue, upload, data));
             }
-        } else if !input.uploads.is_empty() || !input.textures.is_empty() {
+            for row in input.environment {
+                let previous = self.textures.get_any(row.slot).map(|t| (t.id, t.sampler));
+                let success = match row.kind {
+                    3 => self.gpu.as_ref().is_some_and(|g| {
+                        self.textures.upload_cube(&g.device, &g.queue, input, row)
+                    }),
+                    6 => input
+                        .dynamic_descriptor(row)
+                        .is_some_and(|rec| self.publish_dynamic(row.slot, row.c, row.d, rec)),
+                    _ => continue,
+                };
+                if success {
+                    if previous != self.textures.get_any(row.slot).map(|t| (t.id, t.sampler)) {
+                        self.shadows.filters.forget(row.slot);
+                        self.shadows.forget_environments();
+                        self.environment.background.invalidate();
+                        self.maps.forget_texture(row.slot);
+                    }
+                } else {
+                    self.environment.failed_inputs.push(row.slot);
+                    errors += 1;
+                }
+                input.write_result(row, if success { 1 } else { 2 });
+            }
+            if let Some(gpu) = &self.gpu {
+                self.textures.finish(&gpu.device, &gpu.queue);
+            }
+            for row in input.environment.iter().filter(|r| r.kind == 4) {
+                // Do not publish a new filter generation based on stale or incomplete inputs.
+                let failed = |id| self.environment.failed_inputs.contains(&id);
+                let missing = |id| {
+                    self.textures.get_any(id).is_none()
+                        || self.environment.pending_inputs.contains(&id)
+                };
+                let (rejected, waiting) = if row.flags == 3 {
+                    (
+                        self.capture_inputs_match(input, row.c, failed),
+                        self.capture_inputs_match(input, row.c, missing),
+                    )
+                } else {
+                    (failed(row.source), missing(row.source))
+                };
+                if waiting && !rejected {
+                    input.write_result(row, 0);
+                    self.environment.pending_inputs.push(row.slot);
+                    continue;
+                }
+                let success = !rejected && self.bake(input, row);
+                if !success {
+                    self.environment.failed_inputs.push(row.slot);
+                }
+                input.write_result(row, if success { 1 } else { 2 });
+                errors += u32::from(!success);
+            }
+        } else if !input.uploads.is_empty()
+            || !input.textures.is_empty()
+            || input
+                .environment
+                .iter()
+                .any(|r| matches!(r.kind, 3 | 4 | 6))
+        {
+            for row in input
+                .environment
+                .iter()
+                .filter(|r| matches!(r.kind, 3 | 4 | 6))
+            {
+                input.write_result(row, 0);
+            }
             info.flags |= INFO_UPLOADS_DEFERRED;
         }
 
+        self.environment.load(input.environment, 0);
         errors += self.lights.collect(
-            input.lights,
+            lights,
             &desc.view,
             desc.fog_kind,
             desc.fog_color,
@@ -104,7 +200,7 @@ impl Renderer {
         self.items.clear();
         self.opaque.clear();
         self.transparent.clear();
-        for (seq, item) in input.items.iter().enumerate() {
+        for (seq, item) in items.iter().enumerate() {
             let finite = item.world.iter().chain(&item.sphere).all(|v| v.is_finite());
             if item.flags & !15 != 0
                 || item.geometry >= MAX_SLOTS
@@ -218,6 +314,8 @@ impl Renderer {
     /// returns their bytes (`ravia_three_renderer_purge_textures`, plan F2b D9/D10). C# marks its
     /// textures non-resident and re-uploads them lazily.
     pub fn purge_textures(&mut self) {
+        self.dynamic.clear();
+        self.environment.background = crate::background::Sky::default();
         self.shadows.discard();
         self.textures.purge();
         self.maps.purge();

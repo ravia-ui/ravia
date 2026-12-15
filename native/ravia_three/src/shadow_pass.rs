@@ -310,6 +310,7 @@ fn depth_pass(
                 bits |= VertexLayout::UV1;
             }
             let key = PipelineKey {
+                environment: 0,
                 kind: CASTER,
                 side: if ctx.lights.uniform.mode[1] == 3 || m.side == SIDE_DOUBLE {
                     m.side
@@ -318,6 +319,7 @@ fn depth_pass(
                 },
                 negative_determinant: item.flags & ITEM_NEGATIVE_DETERMINANT != 0,
                 blend: false,
+                alpha_test: false,
                 depth_test: true,
                 depth_write: true,
                 wireframe: false,

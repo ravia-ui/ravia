@@ -38,6 +38,7 @@
     <ProjectReference Include="../../../src/Ravia.Testing/Ravia.Testing.csproj" />
     <ProjectReference Include="../../../src/Ravia.Diagnostics/Ravia.Diagnostics.csproj" />
     <ProjectReference Include="../../../src/Ravia.Three/Ravia.Three.csproj" />
+    <ProjectReference Include="../../../src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />
     <ProjectReference Include="../../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
     <ProjectReference Include="../../../src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj"
                       Condition="'$(RaviaSkipAnalyzers)' != 'true'"

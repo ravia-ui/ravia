@@ -15,6 +15,10 @@ use crate::abi::{ffi_catch, RaviaStatus};
 use crate::gpu::three_producer::ThreeRendererShared;
 use crate::image_decode::RaviaDecodedImage;
 
+mod dynamic;
+#[cfg(test)]
+mod tests_dynamic;
+
 type RendererBox = Arc<ThreeRendererShared>;
 
 /// Resolves a renderer handle (as carried in `RaviaNativeProducerArgs::handle`) to a new `Arc`.
@@ -103,7 +107,7 @@ pub unsafe extern "C" fn ravia_three_renderer_set_clear_color(
 ///
 /// # Safety
 /// `renderer` must be a live handle from [`ravia_three_renderer_create`]; `desc` must be null or
-/// point to a readable `RaviaThreeFrameDesc` whose non-null array pointers reference `count`
+/// point to a readable pair of u32s and, for a matching header, a full `RaviaThreeFrameDesc` whose non-null array pointers reference `count`
 /// records and whose uploads' `data` reference `byte_len` bytes, all valid for the call;
 /// `info_out` must be null or a writable, aligned `RaviaThreeInfo`.
 #[no_mangle]
@@ -116,6 +120,13 @@ pub unsafe extern "C" fn ravia_three_renderer_submit(
             return Err(RaviaStatus::NullPointer);
         }
         let shared = shared_from_handle(renderer as u64).map_err(|_| RaviaStatus::NullPointer)?;
+        // SAFETY: Only the common two-word header is required until the version and size agree.
+        let [version, size] = unsafe { desc.cast::<[u32; 2]>().read() };
+        if version != ravia_three::abi::ABI_VERSION
+            || size as usize != std::mem::size_of::<RaviaThreeFrameDesc>()
+        {
+            return Err(RaviaStatus::InvalidArgument);
+        }
         // SAFETY: Non-null aligned descriptor readable for the call (caller contract).
         let desc = unsafe { &*desc };
         let info_out = usize::try_from(desc.info_out).map_err(|_| RaviaStatus::InvalidArgument)?
@@ -456,9 +467,9 @@ mod tests {
             sizes.frame_desc as usize,
             std::mem::size_of::<RaviaThreeFrameDesc>()
         );
-        // ABI v4 (plan F2c §6): 344-byte descriptor, 72-byte info, 64-byte texture record and
+        // ABI v5 (plan F2d §5): 360-byte descriptor, 72-byte info, 64-byte texture record and
         // 704-byte material-maps record.
-        assert_eq!(ABI_VERSION, 4);
+        assert_eq!(ABI_VERSION, 5);
         assert_eq!(
             [
                 sizes.frame_desc,
@@ -466,7 +477,7 @@ mod tests {
                 sizes.texture,
                 sizes.material_maps
             ],
-            [344, 72, 64, 704]
+            [360, 72, 64, 704]
         );
     }
 

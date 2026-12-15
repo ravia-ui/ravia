@@ -5,6 +5,12 @@
 //! The native 3D renderer: `submit` (flush ABI → validated, culled, sorted draw list, in
 //! `submit.rs`) and `render` (HDR scene pass + output pass into a viewport target).
 
+#[path = "capture.rs"]
+mod capture;
+#[path = "mesh_pass.rs"]
+mod mesh_pass;
+use mesh_pass::MeshPass;
+
 use std::fmt;
 
 use crate::abi::{
@@ -160,8 +166,11 @@ pub struct Renderer {
     device_key: Option<u64>,
     pub(crate) gpu: Option<Gpu>,
     pub(crate) resources: Resources,
+    pub(crate) environment: crate::environment::Environment,
+    pub(crate) dynamic: crate::dynamic::Stages,
     pub(crate) textures: Textures,
     pub(crate) maps: MaterialMaps,
+    pool: &'static BudgetPool,
     targets: Targets,
     pub(crate) shadows: crate::shadow_gpu::Cache,
     pub(crate) frame: Option<FrameState>,
@@ -201,8 +210,11 @@ impl Renderer {
             device_key: None,
             gpu: None,
             resources: Resources::default(),
+            environment: crate::environment::Environment::default(),
+            dynamic: crate::dynamic::Stages::default(),
             textures: Textures::default(),
             maps: MaterialMaps::default(),
+            pool,
             targets: Targets::new(pool),
             shadows: crate::shadow_gpu::Cache::new(pool),
             frame: None,
@@ -276,6 +288,8 @@ impl Renderer {
     pub fn reset_gpu_state(&mut self) {
         self.gpu = None;
         self.resources.drop_gpu();
+        self.environment = crate::environment::Environment::default();
+        self.dynamic.clear();
         self.textures.drop_gpu();
         self.maps.drop_gpu();
         self.shadows.reset();
@@ -302,6 +316,9 @@ impl Renderer {
     ) {
         info.geometries = self.resources.geometry_count();
         info.materials = self.resources.material_count();
+        if self.gpu.is_some() {
+            info.flags |= crate::abi::INFO_DEVICE_READY;
+        }
         info.textures = self.textures.count();
         info.texture_bytes = self.textures.bytes();
         info.sample_count = self
@@ -398,6 +415,12 @@ impl Renderer {
                     ],
                     pad: {
                         let mut pad = material.params;
+                        self.environment.write(
+                            item.material,
+                            material.kind,
+                            &self.textures,
+                            &mut pad,
+                        );
                         pad[27] = f32::from(u8::from(item.flags & 8 != 0));
                         pad
                     },
@@ -505,6 +528,7 @@ impl Renderer {
             textures,
             maps,
             targets,
+            environment,
             shadows,
             casters,
             items,
@@ -622,87 +646,21 @@ impl Renderer {
                 });
             pass.set_viewport(0.0, 0.0, used_w as f32, used_h as f32, 0.0, 1.0);
             pass.set_scissor_rect(0, 0, used_w, used_h);
-            pass.set_bind_group(0, &pipelines.frame.group, &[]);
-            for (slot, draw) in draws.iter().enumerate() {
-                if slot as u64 >= usable_slots {
-                    break;
-                }
-                let item = &items[draw.item as usize];
-                let (Some(material), Some(geometry)) = (
-                    resources.material(item.material),
-                    resources.geometry(item.geometry),
-                ) else {
-                    continue;
-                };
-                let Some(position) = geometry.position.as_ref() else {
-                    continue;
-                };
-                let Some(range) =
-                    geometry.draw_range(item.draw_start, item.draw_count, draw.wireframe)
-                else {
-                    continue;
-                };
-                let draw_maps = maps.draw_maps(item.material, material.kind);
-                let key = pipeline_key(material, geometry, item, draw, target_samples, draw_maps);
-                let maps_layout = (key.maps != 0).then(|| maps.layout(device, key.maps));
-                match pipelines.get(device, &key, maps_layout) {
-                    (Some(pipeline), _) => pass.set_pipeline(pipeline),
-                    (None, created) => {
-                        *pending_errors += u32::from(created);
-                        continue;
-                    }
-                }
-                if key.maps != 0 {
-                    // Group 2: the material's maps uniform + textures (material_maps.rs).
-                    let Some(group) =
-                        maps.bind(device, queue, textures, item.material, material.kind)
-                    else {
-                        continue;
-                    };
-                    pass.set_bind_group(2, group, &[]);
-                }
-                if key.lit() {
-                    if key.maps == 0 {
-                        pass.set_bind_group(2, &pipelines.shadow.empty, &[]);
-                    }
-                    pass.set_bind_group(3, shadows.bind(pipelines, lights.uniform.mode[1]), &[]);
-                }
-                pass.set_bind_group(
-                    1,
-                    &pipelines.draw_group,
-                    &[(slot as u64 * UNIFORM_SLOT) as u32],
-                );
-                pass.set_vertex_buffer(0, position.buffer.slice(..));
-                // Slots: position 0, then normal, colour, uv, uv1, each only when its layout bit is
-                // set (plan F2b D5).
-                let mut slot_index = 1;
-                for (bound, attr) in [
-                    (key.layout.normal(), &geometry.normal),
-                    (key.layout.color() != 0, &geometry.color),
-                    (key.layout.uv(), &geometry.uv),
-                    (key.layout.uv1(), &geometry.uv1),
-                ] {
-                    if bound {
-                        if let Some(attr) = attr.as_ref() {
-                            pass.set_vertex_buffer(slot_index, attr.buffer.slice(..));
-                        }
-                        slot_index += 1;
-                    }
-                }
-                let span = range.first..range.first + range.count;
-                if draw.wireframe {
-                    let Some(wire) = geometry.wire.as_ref() else {
-                        continue;
-                    };
-                    pass.set_index_buffer(wire.buffer.slice(..), wire.format);
-                    pass.draw_indexed(span, 0, 0..1);
-                } else if let Some(index) = geometry.index.as_ref() {
-                    pass.set_index_buffer(index.buffer.slice(..), index.format);
-                    pass.draw_indexed(span, 0, 0..1);
-                } else {
-                    pass.draw(span, 0..1);
-                }
+            MeshPass {
+                device,
+                queue,
+                pipelines,
+                resources,
+                textures,
+                environment,
+                maps,
+                shadows,
+                items,
+                draws,
+                lights,
+                pending_errors,
             }
+            .encode(&mut pass, &state.camera, target_samples, usable_slots);
         }
 
         let exact = used_w == frame.width_px && used_h == frame.height_px;
@@ -832,11 +790,7 @@ const fn pipeline_key(
         uv |= VertexLayout::UV1;
     }
     let layout = match material.kind {
-        MATERIAL_BASIC => VertexLayout(color | uv),
-        MATERIAL_DEPTH => VertexLayout::POSITION,
-        // MeshNormalMaterial ignores vertex colours; flat shading derives its normals.
-        MATERIAL_NORMAL if material.flat_shading() => VertexLayout::POSITION,
-        MATERIAL_NORMAL => VertexLayout(normal),
+        MATERIAL_DEPTH | MATERIAL_NORMAL => VertexLayout(normal | uv),
         // Lit kinds keep the normal attribute under flat shading: r186 getGeometryRoughness
         // still tests for it, and the matcap/lit stages read it when not flat.
         _ => VertexLayout(normal | color | uv),
@@ -846,6 +800,10 @@ const fn pipeline_key(
         side: draw.side,
         negative_determinant: item.flags & ITEM_NEGATIVE_DETERMINANT != 0,
         blend: material.transparent(),
+        alpha_test: !matches!(
+            material.kind,
+            MATERIAL_BASIC | MATERIAL_NORMAL | MATERIAL_DEPTH
+        ) && material.alpha_test > 0.0,
         depth_test: material.depth_test(),
         depth_write: material.depth_write(),
         wireframe: draw.wireframe,
@@ -853,6 +811,7 @@ const fn pipeline_key(
             && material.kind != MATERIAL_DEPTH
             && material.flat_shading(),
         layout,
+        environment: 0,
         samples,
         maps: maps.mask,
     }

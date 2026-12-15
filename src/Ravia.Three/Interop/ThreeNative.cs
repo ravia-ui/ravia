@@ -22,6 +22,12 @@ internal enum ThreeNativeStatus : uint
     /// <summary>The device cannot run the renderer.</summary>
     Unsupported = 16,
 
+    /// <summary>A staging request exceeded its allocation.</summary>
+    BudgetExceeded = 14,
+
+    /// <summary>No import path supports this frame.</summary>
+    UnsupportedFormat = 15,
+
     /// <summary>A Rust panic was caught at the FFI boundary.</summary>
     InternalPanic = 255,
 }

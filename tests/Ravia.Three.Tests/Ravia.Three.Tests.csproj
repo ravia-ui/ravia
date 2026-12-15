@@ -35,6 +35,7 @@
     <ProjectReference Include="../../src/Ravia.Testing/Ravia.Testing.csproj" />
     <ProjectReference Include="../../src/Ravia.Three/Ravia.Three.csproj" />
     <ProjectReference Include="../../src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
     <ProjectReference Include="../../samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj"
                       OutputItemType="Analyzer"

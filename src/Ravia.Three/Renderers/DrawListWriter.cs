@@ -14,7 +14,7 @@ namespace Ravia.Three;
 /// (<see cref="AddPin"/>) and a decoded image is borrowed with a <see cref="SafeHandle.DangerousAddRef"/>
 /// (<see cref="AddDecodedRef"/>); <see cref="ReleasePins"/> undoes both after the submit (and on every abandon path).
 /// </remarks>
-internal sealed unsafe class DrawListWriter : IDisposable
+internal sealed unsafe partial class DrawListWriter : IDisposable
 {
     private NativeList<RaviaThreeDrawItem> _items;
     private NativeList<RaviaThreeMaterialRecord> _materials;
@@ -26,7 +26,7 @@ internal sealed unsafe class DrawListWriter : IDisposable
     private NativeList<RaviaThreeMaterialMaps> _materialMaps;
     private GCHandle[] _pins = [];
     private int _pinCount;
-    private DecodedImageHandle?[] _decodedRefs = [];
+    private SafeHandle?[] _decodedRefs = [];
     private int _decodedRefCount;
     private byte* _staging;
     private nuint _stagingCapacity;
@@ -64,7 +64,8 @@ internal sealed unsafe class DrawListWriter : IDisposable
     /// <summary>Total capacity in bytes of every buffer (steady-state growth checks).</summary>
     public nuint CapacityBytes =>
         _items.CapacityBytes + _materials.CapacityBytes + _uploads.CapacityBytes + _releases.CapacityBytes + _lights.CapacityBytes + _shadows.CapacityBytes +
-        _textures.CapacityBytes + _materialMaps.CapacityBytes + _stagingCapacity;
+        _textures.CapacityBytes + _materialMaps.CapacityBytes + _stagingCapacity +
+        _environment.CapacityBytes + _results.CapacityBytes + _dynamicDescriptors.CapacityBytes;
 
     /// <summary>Clears every buffer for a new frame (capacity kept).</summary>
     public void Reset()
@@ -77,6 +78,7 @@ internal sealed unsafe class DrawListWriter : IDisposable
         _shadows.Count = 0;
         _textures.Count = 0;
         _materialMaps.Count = 0;
+        ResetEnvironment();
         _stagingLength = 0;
         ReleasePins();
     }
@@ -115,7 +117,7 @@ internal sealed unsafe class DrawListWriter : IDisposable
     }
 
     /// <summary>Records a decoded image whose <see cref="SafeHandle.DangerousAddRef"/> is released by <see cref="ReleasePins"/>.</summary>
-    public void AddDecodedRef(DecodedImageHandle handle)
+    public void AddDecodedRef(SafeHandle handle)
     {
         if (_decodedRefCount == _decodedRefs.Length)
         {
@@ -213,6 +215,7 @@ internal sealed unsafe class DrawListWriter : IDisposable
         _shadows.Free();
         _textures.Free();
         _materialMaps.Free();
+        DisposeEnvironment();
         ReleasePins();
         NativeMemory.Free(_staging);
         _staging = null;

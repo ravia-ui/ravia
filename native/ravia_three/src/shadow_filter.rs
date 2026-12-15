@@ -153,7 +153,10 @@ impl Filters {
                 next[i] = None;
                 continue;
             };
-            if self.sources[k].as_ref().is_none_or(|v| v.sig != sig) {
+            if self.sources[k]
+                .as_ref()
+                .is_none_or(|v| v.sig.id != sig.id || v.sig.sampler != sig.sampler)
+            {
                 self.creations += 1;
                 let sampler = ctx.device.create_sampler(&t.sampler.descriptor());
                 self.sources[k] = Some(Source {

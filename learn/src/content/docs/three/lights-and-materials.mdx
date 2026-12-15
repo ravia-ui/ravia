@@ -54,10 +54,9 @@ Every material has an element with the same name (`<MeshStandardMaterial Roughne
 
 Every material also takes texture maps (`Map`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `AoMap`, the Toon `GradientMap`, the `Matcap` image, …); see [Textures](/three/textures/).
 
-Some parameters are stored but not drawn yet:
+To light metal surfaces, add an [environment](/three/environments/) to the scene or set a material’s `EnvMap`. The two can use different surroundings.
 
-- **Environment lighting** (`EnvMap`, `Scene.Environment`): without it, metals look dark, as they do in three.js. It arrives with the HDR environments step.
-- `MeshPhysicalMaterial`'s `Transmission`, `Thickness`, `Attenuation*`, `Iridescence*`, `Anisotropy*` and `Dispersion` keep their values but don't change the image yet.
+`MeshPhysicalMaterial`'s `Transmission`, `Thickness`, `Attenuation*`, `Iridescence*`, `Anisotropy*` and `Dispersion` keep their values but don't change the image yet.
 
 ## Fog
 

@@ -1,7 +1,6 @@
 // Ported from three.js r186 (src/materials/nodes/*NodeMaterial.js map wiring, src/nodes/accessors/MaterialNode.js
 // normal/bump selection, src/nodes/accessors/TextureNode.js updateMatrix), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
-using System.Diagnostics;
 using Ravia.Three.Interop;
 
 namespace Ravia.Three;
@@ -13,21 +12,17 @@ namespace Ravia.Three;
 /// </summary>
 /// <remarks>
 /// As r186 a bump map is ignored when a normal map is set (<c>MaterialNode.js</c>), so it is neither sent nor uploaded.
-/// <see cref="MeshDepthMaterial"/> / <see cref="MeshNormalMaterial"/> maps are stored only in F2b (each set one counts one
-/// error per render); an object-space normal map renders as tangent space and counts one error.
+/// Object-space normals select the shared shader's view transform using the second reserved ABI v5 word.
 /// </remarks>
 internal static unsafe class MaterialMapsBuilder
 {
-    private static bool s_warnedStoredOnly;
-    private static bool s_warnedObjectSpace;
-
     /// <summary>
     /// Builds and (when it changed) writes the maps record of <paramref name="material"/> in material slot
     /// <paramref name="slot"/>; also counts the C# map errors of this frame.
     /// </summary>
     public static void Prepare(Material material, MaterialSlot slot, ResourceTracker tracker, DrawListWriter writer)
     {
-        if (slot.MapsFrameStamp == tracker.Frame)
+        if (slot.MapsFrameStamp == tracker.Frame && !tracker.Capturing)
         {
             return;
         }
@@ -56,10 +51,20 @@ internal static unsafe class MaterialMapsBuilder
                 b.Add(ref maps, ThreeAbi.MapAlpha, basic.AlphaMap);
                 b.Add(ref maps, ThreeAbi.MapAo, basic.AoMap);
                 b.Add(ref maps, ThreeAbi.MapLight, basic.LightMap);
+                if (basic.EnvMap is not null)
+                {
+                    b.Add(ref maps, ThreeAbi.MapSpecular, basic.SpecularMap);
+                }
+
                 maps.AoMapIntensity = basic.AoMapIntensity;
                 maps.LightMapIntensity = basic.LightMapIntensity;
                 break;
             case MeshLambertMaterial m:
+                if (m.EnvMap is not null)
+                {
+                    b.Add(ref maps, ThreeAbi.MapSpecular, m.SpecularMap);
+                }
+
                 b.Common(ref maps, m.Map, m.AlphaMap, m.AoMap, m.AoMapIntensity, m.LightMap, m.LightMapIntensity, m.EmissiveMap);
                 b.Surface(ref maps, m.NormalMap, m.NormalMapType, m.NormalScale, m.BumpMap, m.BumpScale);
                 b.Displacement(ref maps, m.DisplacementMap, m.DisplacementScale, m.DisplacementBias);
@@ -104,31 +109,17 @@ internal static unsafe class MaterialMapsBuilder
 
                 break;
             case MeshDepthMaterial d:
-                StoredOnly(tracker, d.Map, d.AlphaMap, d.DisplacementMap);
+                b.Add(ref maps, ThreeAbi.MapMap, d.Map);
+                b.Add(ref maps, ThreeAbi.MapAlpha, d.AlphaMap);
+                b.Displacement(ref maps, d.DisplacementMap, d.DisplacementScale, d.DisplacementBias);
                 break;
             case MeshNormalMaterial n:
-                StoredOnly(tracker, n.NormalMap, n.BumpMap, n.DisplacementMap);
+                b.Surface(ref maps, n.NormalMap, n.NormalMapType, n.NormalScale, n.BumpMap, n.BumpScale);
+                b.Displacement(ref maps, n.DisplacementMap, n.DisplacementScale, n.DisplacementBias);
                 break;
         }
 
         tracker.PrepareMaps(slot, in maps, writer);
-    }
-
-    /// <summary>Depth/Normal material maps are stored only in F2b: each set one counts one error (plan D6).</summary>
-    private static void StoredOnly(ResourceTracker tracker, Texture? a, Texture? b, Texture? c)
-    {
-        int count = (a is null ? 0 : 1) + (b is null ? 0 : 1) + (c is null ? 0 : 1);
-        if (count == 0)
-        {
-            return;
-        }
-
-        tracker.FrameErrors += count;
-        if (!s_warnedStoredOnly)
-        {
-            s_warnedStoredOnly = true;
-            Debug.WriteLine("THREE.WebGPURenderer: MeshDepthMaterial / MeshNormalMaterial maps are not rendered yet (F2d).");
-        }
     }
 
     /// <summary>Writes one map entry per present texture.</summary>
@@ -161,15 +152,9 @@ internal static unsafe class MaterialMapsBuilder
             if (normal is not null)
             {
                 Add(ref maps, ThreeAbi.MapNormal, normal);
-                if (type == NormalMapType.ObjectSpace)
+                if (type == NormalMapType.ObjectSpace && (maps.Mask & (1u << ThreeAbi.MapNormal)) != 0)
                 {
-                    // Partial (plan §2): object-space normal maps render as tangent space.
-                    _tracker.FrameErrors++;
-                    if (!s_warnedObjectSpace)
-                    {
-                        s_warnedObjectSpace = true;
-                        Debug.WriteLine("THREE.WebGPURenderer: ObjectSpaceNormalMap renders as TangentSpaceNormalMap.");
-                    }
+                    maps.Reserved[1] = 1;
                 }
             }
             else
@@ -203,6 +188,11 @@ internal static unsafe class MaterialMapsBuilder
 
             ref RaviaThreeMapEntry entry = ref maps.Maps[index];
             entry.Texture = _tracker.PrepareTexture(texture, _writer);
+            if (entry.Texture == ThreeAbi.MapNoTexture)
+            {
+                return;
+            }
+
             entry.Channel = (uint)texture.Channel;
             ref Matrix3 m = ref texture.Matrix;
             entry.UvMatrix[0] = m.Elements[0];

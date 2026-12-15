@@ -5,48 +5,49 @@
 // MeshNormalMaterial: packed view-space normal, treated as sRGB and converted to linear
 // (it round-trips through the output pass), alpha = opacity.
 
+override WIREFRAME: bool = false;
+
 struct NormalOut {
-    @builtin(position) clip: vec4<f32>,
-    @location(0) normal_view: vec3<f32>,
-    @location(1) position_view: vec3<f32>,
+    @builtin(position) clip: vec4f,
+    @location(0) normal_view: vec3f,
+    @location(1) position_view: vec3f,
+    @location(2) uv: vec2f,
+    @location(3) uv1: vec2f,
 }
 
-fn normal_vertex(position: vec3<f32>, normal: vec3<f32>) -> NormalOut {
-    var out: NormalOut;
-    let p = draw.model_view * vec4<f32>(position, 1.0);
-    out.clip = camera.projection * p;
-    out.position_view = p.xyz;
-    out.normal_view = draw.normal_matrix * normal;
-    return out;
+fn normal_vertex(position: vec3f, normal: vec3f, uv: vec2f, uv1: vec2f) -> NormalOut {
+    var displaced = position;
+    if HAS_MAP_DISPLACEMENT {
+        displaced += normalize(normal) * (map_displacement(uv, uv1).r * maps.displacement_scale + maps.displacement_bias);
+    }
+    let p = draw.model_view * vec4f(displaced, 1.0);
+    return NormalOut(camera.projection * p, draw.normal_matrix * normal, p.xyz, uv, uv1);
 }
 
-@vertex
-fn vs_normal(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) -> NormalOut {
-    return normal_vertex(position, normal);
-}
-
-// r186 normalLocal: a geometry without a `normal` attribute uses vec3(0, 1, 0).
-@vertex
-fn vs_normal_missing(@location(0) position: vec3<f32>) -> NormalOut {
-    return normal_vertex(position, vec3<f32>(0.0, 1.0, 0.0));
-}
-
-// r186 node materials fog MeshNormalMaterial too (NodeMaterial.fog = true, plan m10b A9).
-fn normal_color(n: vec3<f32>, position_view: vec3<f32>) -> vec4<f32> {
-    let rgb = srgb_transfer_eotf(n * 0.5 + vec3<f32>(0.5));
-    return apply_fog(max(vec4<f32>(rgb, draw.color.a), vec4<f32>(0.0)), position_view);
+fn normal_color(in: NormalOut, front: bool, flat: bool) -> vec4f {
+    let d = Derivatives(dpdx(in.position_view), -dpdy(in.position_view), dpdx(in.uv), -dpdy(in.uv));
+    var n = negate_on_back_side(normalize(in.normal_view), front);
+    if flat {
+        n = normalize(cross(d.q0, d.q1));
+    }
+    if HAS_MAP_NORMAL {
+        n = apply_normal_map(map_normal(in.uv, in.uv1), n, d, flat, front);
+    } else if HAS_MAP_BUMP && !WIREFRAME {
+        let ll = map_bump_at(in.uv).r;
+        let dx = map_bump_at(in.uv + d.st0).r - ll;
+        let dy = map_bump_at(in.uv + d.st1).r - ll;
+        n = perturb_normal_arb(n, d.q0, d.q1, vec2f(dx, dy) * maps.bump_scale, front);
+    }
+    let rgb = srgb_transfer_eotf(n * 0.5 + vec3f(0.5));
+    return apply_fog(max(vec4f(rgb, draw.color.a), vec4f(0.0)), in.position_view);
 }
 
 @fragment
-fn fs_normal(in: NormalOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
-    let n = negate_on_back_side(normalize(in.normal_view), front_facing);
-    return normal_color(n, in.position_view);
+fn fs_normal(in: NormalOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+    return normal_color(in, front, false);
 }
 
-// r186 normalFlat: positionView.dFdx().cross(positionView.dFdy()).normalize(), with the WGSL
-// builder's `dFdy` → `- dpdy` mapping. Flat normals are never negated on back faces.
 @fragment
-fn fs_normal_flat(in: NormalOut) -> @location(0) vec4<f32> {
-    let n = normalize(cross(dpdx(in.position_view), -dpdy(in.position_view)));
-    return normal_color(n, in.position_view);
+fn fs_normal_flat(in: NormalOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+    return normal_color(in, front, true);
 }

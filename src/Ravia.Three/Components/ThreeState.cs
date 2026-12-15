@@ -312,6 +312,7 @@ public sealed class ThreeState
             }
         }
 
+        if (FrameLoop == FrameLoop.Never) Renderer.ManualVideoDelta = delta;
         Renderer.Render(Scene, Camera);
     }
 

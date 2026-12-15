@@ -23,7 +23,7 @@ public sealed class ThreeCanvas : RaviaComponent
     private bool _antialias;
     private bool _alpha;
     private CanvasCamera? _camera;
-    private Color? _appliedBackground;
+    private SceneBackground? _appliedBackground;
     private bool _backgroundApplied;
     private ToneMapping? _appliedToneMapping;
 
@@ -55,9 +55,9 @@ public sealed class ThreeCanvas : RaviaComponent
     [Parameter]
     public bool Alpha { get; set; } = true;
 
-    /// <summary>Scene background colour (<c>scene.background</c>); <see langword="null"/> keeps it clear.</summary>
+    /// <summary>Scene background colour or texture (<c>scene.background</c>); <see langword="null"/> keeps it clear.</summary>
     [Parameter]
-    public Color? Background { get; set; }
+    public SceneBackground? Background { get; set; }
 
     /// <summary>
     /// Output tone mapping (R3F v9 default <see cref="THREE.ToneMapping.ACESFilmic"/>). As in r186 the whole HDR image is
@@ -283,16 +283,76 @@ public sealed class ThreeCanvas : RaviaComponent
         return true;
     }
 
+
+    private Texture? _appliedEnvironment;
+    /// <summary>Sets <see cref="Scene.Environment"/> on the canvas scene.</summary>
+    [Parameter]
+    public Texture? Environment { get; set; }
+
+    private float _appliedBackgroundBlurriness;
+    /// <summary>Sets <see cref="Scene.BackgroundBlurriness"/> on the canvas scene.</summary>
+    [Parameter]
+    public float BackgroundBlurriness { get; set; }
+
+    private float _appliedBackgroundIntensity;
+    /// <summary>Sets <see cref="Scene.BackgroundIntensity"/> on the canvas scene.</summary>
+    [Parameter]
+    public float BackgroundIntensity { get; set; } = 1;
+
+    private float _appliedEnvironmentIntensity;
+    /// <summary>Sets <see cref="Scene.EnvironmentIntensity"/> on the canvas scene.</summary>
+    [Parameter]
+    public float EnvironmentIntensity { get; set; } = 1;
+
+    private Euler _appliedBackgroundRotation;
+    /// <summary>Sets <see cref="Scene.BackgroundRotation"/> on the canvas scene.</summary>
+    [Parameter]
+    public Euler BackgroundRotation { get; set; } = new();
+
+    private Euler _appliedEnvironmentRotation;
+    /// <summary>Sets <see cref="Scene.EnvironmentRotation"/> on the canvas scene.</summary>
+    [Parameter]
+    public Euler EnvironmentRotation { get; set; } = new();
+
     private bool ApplyBackground(ThreeState state)
     {
-        if (_backgroundApplied && Nullable.Equals(_appliedBackground, Background))
+        bool changed = false;
+        if (!_backgroundApplied || !Nullable.Equals(_appliedBackground, Background))
         {
-            return false;
+            state.Scene.Background = _appliedBackground = Background;
+            changed = true;
         }
-
+        if (!_backgroundApplied || !ReferenceEquals(_appliedEnvironment, Environment))
+        {
+            state.Scene.Environment = _appliedEnvironment = Environment;
+            changed = true;
+        }
+        if (!_backgroundApplied || !_appliedBackgroundBlurriness.Equals(BackgroundBlurriness))
+        {
+            state.Scene.BackgroundBlurriness = _appliedBackgroundBlurriness = BackgroundBlurriness;
+            changed = true;
+        }
+        if (!_backgroundApplied || !_appliedBackgroundIntensity.Equals(BackgroundIntensity))
+        {
+            state.Scene.BackgroundIntensity = _appliedBackgroundIntensity = BackgroundIntensity;
+            changed = true;
+        }
+        if (!_backgroundApplied || !_appliedEnvironmentIntensity.Equals(EnvironmentIntensity))
+        {
+            state.Scene.EnvironmentIntensity = _appliedEnvironmentIntensity = EnvironmentIntensity;
+            changed = true;
+        }
+        if (!_backgroundApplied || !_appliedBackgroundRotation.Equals(BackgroundRotation))
+        {
+            state.Scene.BackgroundRotation = _appliedBackgroundRotation = BackgroundRotation;
+            changed = true;
+        }
+        if (!_backgroundApplied || !_appliedEnvironmentRotation.Equals(EnvironmentRotation))
+        {
+            state.Scene.EnvironmentRotation = _appliedEnvironmentRotation = EnvironmentRotation;
+            changed = true;
+        }
         _backgroundApplied = true;
-        _appliedBackground = Background;
-        state.Scene.Background = Background;
-        return true;
+        return changed;
     }
 }

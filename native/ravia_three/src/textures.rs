@@ -188,6 +188,14 @@ pub const fn mip_levels(width: u32, height: u32) -> u32 {
     }
 }
 
+const fn requested_levels(rec: &RaviaThreeTexture) -> u32 {
+    if rec.flags & TEXF_GENERATE_MIPMAPS != 0 {
+        mip_levels(rec.width, rec.height)
+    } else {
+        1
+    }
+}
+
 /// D10 accounting: Σ levels `max(1, w >> l) · max(1, h >> l) · bpp`.
 #[must_use]
 pub fn texture_bytes(width: u32, height: u32, levels: u32, bpp: u32) -> u64 {
@@ -244,6 +252,10 @@ const fn premultiply(c: u8, a: u8) -> u8 {
 
 /// A resident texture.
 pub struct TextureSlot {
+    /// A six-layer cubemap, never valid as a 2D material map.
+    pub cube: bool,
+    pub generated: bool,
+    pub(crate) mip_views: std::sync::OnceLock<Vec<(wgpu::TextureView, wgpu::BindGroup)>>,
     /// The GPU texture (all mip levels).
     pub texture: wgpu::Texture,
     /// The default view bound by group-2 bind groups.
@@ -269,6 +281,22 @@ pub struct TextureSlot {
 }
 
 impl TextureSlot {
+    pub(crate) const fn valid_environment(&self, mapping: u32) -> bool {
+        if mapping == 306 {
+            !self.cube
+                && self.height >= 64
+                && self.height.is_power_of_two()
+                && self.width
+                    == 3 * if self.height < 448 {
+                        112
+                    } else {
+                        self.height / 4
+                    }
+        } else {
+            self.cube == matches!(mapping, 301 | 302)
+        }
+    }
+
     /// Creates the GPU texture of a pixel record (mip-mapped textures are render attachments so
     /// `mipmaps.rs` can blit into them).
     fn create(
@@ -301,6 +329,9 @@ impl TextureSlot {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Self {
+            generated: false,
+            mip_views: std::sync::OnceLock::new(),
+            cube: false,
             texture,
             view,
             id,
@@ -336,6 +367,8 @@ const TEST_USAGE: wgpu::TextureUsages = if cfg!(test) {
 /// The texture table of one renderer.
 #[derive(Default)]
 pub struct Textures {
+    #[cfg(test)]
+    pub(crate) fail_replacement: bool,
     slots: Vec<Option<TextureSlot>>,
     count: u32,
     bytes: u64,
@@ -360,6 +393,10 @@ impl Textures {
 
     /// The resident texture of `slot`.
     pub fn get(&self, slot: u32) -> Option<&TextureSlot> {
+        self.get_any(slot).filter(|t| !t.cube)
+    }
+
+    pub(crate) fn get_any(&self, slot: u32) -> Option<&TextureSlot> {
         self.slots.get(slot as usize)?.as_ref()
     }
 
@@ -450,11 +487,7 @@ impl Textures {
         {
             return rejected(self);
         }
-        let levels = if rec.flags & TEXF_GENERATE_MIPMAPS != 0 {
-            mip_levels(rec.width, rec.height)
-        } else {
-            1
-        };
+        let levels = requested_levels(rec);
         if rec.data == 0 && rec.byte_len == 0 {
             // State-only: the resident texture must have the same size, format and mip count.
             let Some(Some(slot)) = self.slots.get_mut(rec.slot as usize) else {
@@ -484,7 +517,8 @@ impl Textures {
             self.slots.resize_with(index + 1, || None);
         }
         let reuse = self.slots[index].as_ref().is_some_and(|s| {
-            s.width == rec.width
+            !s.cube
+                && s.width == rec.width
                 && s.height == rec.height
                 && s.texture.format() == format
                 && s.levels == levels
@@ -505,7 +539,7 @@ impl Textures {
         slot.color_space = rec.color_space;
         slot.version = rec.version;
         slot.sampler = sampler;
-        write_level0(queue, &slot.texture, rec, info, data, &mut self.row);
+        write_level0(queue, &slot.texture, rec, info, data, &mut self.row, 0);
         if levels > 1 {
             self.mip_queue.push(rec.slot);
         }
@@ -533,8 +567,7 @@ impl Textures {
             queue,
             mip_queue
                 .iter()
-                .filter_map(|&s| slots.get(s as usize)?.as_ref())
-                .map(|s| &s.texture),
+                .filter_map(|&s| slots.get(s as usize)?.as_ref()),
         );
         mip_queue.clear();
     }
@@ -549,6 +582,7 @@ fn write_level0(
     info: FormatInfo,
     data: &[u8],
     row: &mut Vec<u8>,
+    z: u32,
 ) {
     let flip = rec.flags & TEXF_FLIP_Y != 0;
     let premultiplied = rec.flags & TEXF_PREMULTIPLY_ALPHA != 0 && rec.format == TEX_RGBA8;
@@ -560,7 +594,7 @@ fn write_level0(
             wgpu::TexelCopyTextureInfo {
                 texture,
                 mip_level: 0,
-                origin: wgpu::Origin3d { x: 0, y, z: 0 },
+                origin: wgpu::Origin3d { x: 0, y, z },
                 aspect: wgpu::TextureAspect::All,
             },
             bytes,
@@ -606,5 +640,225 @@ fn write_level0(
             }));
         }
         write(row, dst_y, 1);
+    }
+}
+
+impl Textures {
+    /// Copies the converted level into stable storage. The existing finish pass generates mips.
+    pub(crate) fn copy_dynamic(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        rec: &RaviaThreeTexture,
+        src: &wgpu::Texture,
+    ) -> bool {
+        let (Some(format), Some(sampler)) = (
+            gpu_format(rec.format, rec.color_space),
+            SamplerKey::from_record(rec),
+        ) else {
+            return false;
+        };
+        if rec.slot >= MAX_SLOTS
+            || rec.format != TEX_RGBA8
+            || rec.width != src.width()
+            || rec.height != src.height()
+            || rec.data != 0
+            || rec.byte_len != 0
+            || src.format() != format
+            || !src.usage().contains(wgpu::TextureUsages::COPY_SRC)
+            || rec.flags & !(TEXF_FLIP_Y | TEXF_GENERATE_MIPMAPS | TEXF_PREMULTIPLY_ALPHA) != 0
+        {
+            return false;
+        }
+        let levels = requested_levels(rec);
+        let index = rec.slot as usize;
+        if !self.get(rec.slot).is_some_and(|s| {
+            s.width == rec.width
+                && s.height == rec.height
+                && s.texture.format() == format
+                && s.levels == levels
+                && !s.cube
+                && !s.generated
+        }) {
+            let id = self.next_id();
+            let candidate = crate::shadow_gpu::checked(device, || {
+                let target = TextureSlot::create(device, rec, format, levels, 4, id, sampler);
+                let mut encoder =
+                    device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                encoder.copy_texture_to_texture(
+                    src.as_image_copy(),
+                    target.texture.as_image_copy(),
+                    src.size(),
+                );
+                queue.submit([encoder.finish()]);
+                if levels > 1 {
+                    self.mipmaps
+                        .get_or_insert_with(|| MipGenerator::new(device))
+                        .generate(device, queue, std::iter::once(&target));
+                }
+                target
+            });
+            let Some(candidate) = candidate else {
+                return false;
+            };
+            #[cfg(test)]
+            if self.fail_replacement {
+                return false;
+            }
+            self.install(rec.slot, candidate);
+            return true;
+        }
+        let Some(s) = self.slots[index].as_mut() else {
+            return false;
+        };
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("three dynamic publish"),
+        });
+        encoder.copy_texture_to_texture(src.as_image_copy(), s.texture.as_image_copy(), src.size());
+        queue.submit([encoder.finish()]);
+        s.sampler = sampler;
+        s.version = rec.version;
+        if levels > 1 {
+            self.mip_queue.push(rec.slot);
+        }
+        true
+    }
+}
+
+impl Textures {
+    pub(crate) fn install(&mut self, slot: u32, candidate: TextureSlot) {
+        let index = slot as usize;
+        if index >= self.slots.len() {
+            self.slots.resize_with(index + 1, || None);
+        }
+        self.take(slot);
+        self.count += 1;
+        self.bytes += candidate.bytes;
+        self.slots[index] = Some(candidate);
+    }
+
+    fn update_cube_sampler(
+        &mut self,
+        rec: &RaviaThreeTexture,
+        format: wgpu::TextureFormat,
+        sampler: SamplerKey,
+        levels: u32,
+    ) -> bool {
+        let Some(Some(s)) = self.slots.get_mut(rec.slot as usize) else {
+            return false;
+        };
+        if !s.cube || s.width != rec.width || s.texture.format() != format || s.levels != levels {
+            return false;
+        }
+        s.sampler = sampler;
+        s.version = rec.version;
+        true
+    }
+    pub(crate) fn upload_cube(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        input: &crate::FrameInput<'_>,
+        row: &crate::environment_abi::Record,
+    ) -> bool {
+        let Some(faces) = input.textures.get(row.a as usize..row.cube_end()) else {
+            return false;
+        };
+        let Some(rec) = faces.first() else {
+            return false;
+        };
+        let (Some(info), Some(format), Some(sampler)) = (
+            format_info(rec.format),
+            gpu_format(rec.format, rec.color_space),
+            SamplerKey::from_record(rec),
+        ) else {
+            return false;
+        };
+        if !matches!(rec.format, TEX_RGBA8 | TEX_RGBA16F)
+            || rec.width > device.limits().max_texture_dimension_2d
+            || rec.flags & !(TEXF_FLIP_Y | TEXF_GENERATE_MIPMAPS | TEXF_PREMULTIPLY_ALPHA) != 0
+        {
+            return false;
+        }
+        let levels = requested_levels(rec);
+        if row.flags == 1 {
+            return self.update_cube_sampler(rec, format, sampler, levels);
+        }
+        let expected = rec.width as usize * rec.height as usize * info.input_bpp as usize;
+        if faces
+            .iter()
+            .any(|f| input.texture_bytes(f).is_none_or(|d| d.len() != expected))
+        {
+            return false;
+        }
+        let candidate = crate::shadow_gpu::checked(device, || {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("three cube"),
+                size: wgpu::Extent3d {
+                    width: rec.width,
+                    height: rec.height,
+                    depth_or_array_layers: 6,
+                },
+                mip_level_count: levels,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | TEST_USAGE,
+                view_formats: &[],
+            });
+            for (layer, face) in faces.iter().enumerate() {
+                let data = input.texture_bytes(face)?;
+                write_level0(
+                    queue,
+                    &texture,
+                    face,
+                    info,
+                    data,
+                    &mut self.row,
+                    layer as u32,
+                );
+            }
+            let view = texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::Cube),
+                ..Default::default()
+            });
+            let id = self.next_id();
+            let candidate = TextureSlot {
+                texture,
+                view,
+                generated: false,
+                mip_views: std::sync::OnceLock::new(),
+                cube: true,
+                id,
+                width: rec.width,
+                height: rec.height,
+                format: rec.format,
+                color_space: rec.color_space,
+                levels,
+                bytes: 6 * texture_bytes(rec.width, rec.height, levels, info.gpu_bpp),
+                version: rec.version,
+                sampler,
+            };
+            if levels > 1 {
+                self.mipmaps
+                    .get_or_insert_with(|| MipGenerator::new(device))
+                    .generate(device, queue, std::iter::once(&candidate));
+            } else {
+                queue.submit([]);
+            }
+            Some(candidate)
+        });
+        let Some(Some(candidate)) = candidate else {
+            return false;
+        };
+        #[cfg(test)]
+        if self.fail_replacement {
+            return false;
+        }
+        self.install(row.slot, candidate);
+        true
     }
 }

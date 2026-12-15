@@ -1,8 +1,7 @@
 // Ported from three.js r186 (src/materials/MeshDepthMaterial.js), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 //
-// Maps (map, alphaMap, displacementMap/displacementScale/displacementBias) are stored only in M10b F2b (plan D6:
-// drawing them counts one error; wired in F2d). Not ported: isMeshDepthMaterial, setValues. Ravia also bumps Version when DepthPacking changes (shader key).
+// Not ported: isMeshDepthMaterial, setValues. Ravia also bumps Version when DepthPacking changes (shader key).
 
 namespace Ravia.Three;
 
@@ -36,7 +35,7 @@ public class MeshDepthMaterial : Material
     public float WireframeLinewidth { get; set; } = 1;
 
     /// <summary>
-    /// The colour map (colour data: assign <see cref="ColorSpace.SRGB"/>); multiplied by the material colour (three.js <c>map</c>; default <see langword="null"/>). Stored only in F2b (drawing it counts one error; wired in F2d). Copied by reference; the material never
+    /// The colour map (colour data: assign <see cref="ColorSpace.SRGB"/>); multiplied by the material colour (three.js <c>map</c>; default <see langword="null"/>). Copied by reference; the material never
     /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
     /// </summary>
     public Texture? Map
@@ -46,7 +45,7 @@ public class MeshDepthMaterial : Material
     }
 
     /// <summary>
-    /// The alpha map: its first channel scales the opacity (non-colour data) (three.js <c>alphaMap</c>; default <see langword="null"/>). Stored only in F2b (drawing it counts one error; wired in F2d). Copied by reference; the material never
+    /// The alpha map: its green channel scales the opacity (non-colour data) (three.js <c>alphaMap</c>; default <see langword="null"/>). Copied by reference; the material never
     /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
     /// </summary>
     public Texture? AlphaMap
@@ -56,7 +55,7 @@ public class MeshDepthMaterial : Material
     }
 
     /// <summary>
-    /// The displacement map: moves vertices along their normals by its red channel (non-colour data) (three.js <c>displacementMap</c>; default <see langword="null"/>). Stored only in F2b (drawing it counts one error; wired in F2d). Copied by reference; the material never
+    /// The displacement map: moves vertices along their normals by its red channel (non-colour data) (three.js <c>displacementMap</c>; default <see langword="null"/>). Copied by reference; the material never
     /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
     /// </summary>
     public Texture? DisplacementMap

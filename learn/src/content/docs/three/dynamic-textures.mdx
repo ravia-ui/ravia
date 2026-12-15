@@ -1,0 +1,37 @@
+---
+title: Canvas and video textures
+description: Draw a label on a 3D surface or play a video on a mesh using Ravia Canvas and Ravia.Video.
+---
+
+Open **Dynamic textures** in the M10 sample. Pause the film and choose **Redraw label**. Only the label should change. Choose **Inspect** to read the frame, import and label draw counts without keeping an idle scene awake.
+
+## Draw on a mesh
+
+Create a `CanvasTexture` once. The callback draws into an offscreen Ravia Canvas using physical pixel dimensions. Use `Ravia` for `CanvasDrawContext` and `Ravia.Three` for the texture and material.
+
+[!code-csharp[LaneFEnvironmentSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFEnvironmentSnippets.cs#Label)]
+
+The first render draws the label. If the callback reads changing application state, set `label.NeedsUpdate = true` after a change. `SetSize(width, height)` and `SetPalette(in palette)` also request a redraw. Reuse paths and keep the callback allocation-free on the UI thread.
+
+The callback supports text, gradients and paths. It cannot capture a mounted component or borrow images from the host image store. Keep each side within 2048 pixels on mobile or 4096 on desktop. Path layers share a private 16 MiB cache on each renderer that uses paths. If a drawing needs more space than the cache can hold in one frame, the previous image stays visible. Check `renderer.Info.Render.Errors`, reduce the path area and mark the texture dirty again.
+
+## Play a video
+
+Add a reference to `Ravia.Video` and import `Ravia.Video`. The synthetic NV12 source works offline and exercises the same GPU colour conversion as a video frame.
+
+[!code-csharp[LaneFEnvironmentSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFEnvironmentSnippets.cs#Film)]
+
+For a local, unprotected clip, pass its file path and a platform factory. On supported Apple hosts use `RaviaVideo.CreateDefaultFactory()`. On Android create `AndroidRaviaVideo.CreateDefaultFactory(this)` in the activity and pass it to the shared component. The M10 sample shows this wiring. DRM-protected playback requires a secure surface and cannot supply a material.
+
+- Each `VideoTexture` owns its player and starts paused. Share the texture between maps on the same renderer. A clone opens an independent player.
+- `Pause()` keeps the last image. Call `Seek(seconds)` to reposition, even while paused. Playback and pending seeks drive updates in demand mode. A manual view needs explicit renders.
+- The Apple backend can import the YUV planes directly. Android uploads planes. The GPU converts each accepted frame once for all maps. `FrameVersion` counts published frames and `ZeroCopyImportCount` counts successful Apple imports. Video uses linear filtering without mipmaps.
+- A live background can follow each update. [Environment reflections](/three/environments/) stay at their last filtered image until you set `NeedsPMREMUpdate = true` or call `Refresh()` on an explicit target. Filtering every video frame is expensive.
+
+## Lifetime and recovery
+
+Both texture types use the shared [texture budget](/three/textures/). Allow space for the displayed image, the next image and conversion or drawing buffers. Memory pressure can release even a paused image. On reactivation the renderer redraws the Canvas and requests a fresh frame from the player. Keep a seekable source available for paused recovery. The player seeks by time, so the restored image can differ from the paused frame. On Android the player requests the closest frame, which can require decoding from an earlier keyframe.
+
+On Android, use an absolute path for a seekable local file. After a successful frame, pausing keeps the GPU image and releases the decoder so Android can go idle. Keep the file accessible. Resuming, seeking or restoring a purged image reopens the file and can add a short delay. If opening the file or restoring a paused frame takes more than 120 animation ticks in demand mode, the texture reports `VideoPlaybackState.Error` and stops requesting ticks. Call `Play()` or `Seek(seconds)` to retry. Network streams and Apple playback keep their existing player lifecycle.
+
+Remove the maps and call `Dispose()` on the UI thread when the owner unmounts. Disposing a video texture also stops and releases the player. Create a new dynamic texture if you need it again.

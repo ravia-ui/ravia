@@ -92,7 +92,10 @@ fn targets_ladder_steps_samples_then_pixel_ratio_down_to_the_floor() {
     // Removing the cap re-runs the ladder back to full quality.
     h.renderer.set_max_target_bytes(None);
     let info = frame(&mut h, &desc);
-    assert_eq!((info.sample_count, info.flags), (4, 0));
+    assert_eq!(
+        (info.sample_count, info.flags),
+        (4, crate::abi::INFO_DEVICE_READY)
+    );
 }
 
 #[test]
@@ -175,17 +178,23 @@ fn targets_two_renderers_share_the_pool_first_come_first_served() {
     let mut b = harness(512, pool);
 
     let info_a = frame(&mut a, &sized(256.0, true));
-    assert_eq!((info_a.sample_count, info_a.flags), (4, 0));
+    assert_eq!(
+        (info_a.sample_count, info_a.flags),
+        (4, crate::abi::INFO_DEVICE_READY)
+    );
 
     // The second renderer walks its own ladder (1× 786 KB, 0.75 → 192 px 442 KB, 0.5625 → 192-px
     // bucket, floor 0.5 → 128 px 196 KB fits) and never evicts the first.
     let info_b = frame(&mut b, &sized(256.0, true));
     assert_eq!(info_b.sample_count, 1);
     assert!((info_b.pixel_ratio - 0.5).abs() < 1e-6);
-    assert_eq!(info_b.flags, INFO_DEGRADED);
+    assert_eq!(info_b.flags, INFO_DEGRADED | crate::abi::INFO_DEVICE_READY);
     assert_eq!(info_b.target_bytes, square(128, 1));
     let info_a = frame(&mut a, &sized(256.0, true));
-    assert_eq!((info_a.sample_count, info_a.flags), (4, 0));
+    assert_eq!(
+        (info_a.sample_count, info_a.flags),
+        (4, crate::abi::INFO_DEVICE_READY)
+    );
     assert_eq!(pool.reserved(), first_bytes + square(128, 1));
 
     // Dropping a renderer releases its bytes.
@@ -220,7 +229,7 @@ fn targets_degraded_renderer_upgrades_once_the_pool_frees_bytes() {
     let mut b = harness(512, shared);
     frame(&mut a, &sized(256.0, true));
     let info_b = frame(&mut b, &sized(256.0, true));
-    assert_eq!(info_b.flags, INFO_DEGRADED);
+    assert_eq!(info_b.flags, INFO_DEGRADED | crate::abi::INFO_DEVICE_READY);
 
     // Unrelated churn that frees nothing useful does not reallocate.
     let allocations = b.renderer.target_allocations();
@@ -230,7 +239,10 @@ fn targets_degraded_renderer_upgrades_once_the_pool_frees_bytes() {
     // The route switch completes: the first renderer drops, the second upgrades on its next render.
     drop(a);
     let info_b = frame(&mut b, &sized(256.0, true));
-    assert_eq!((info_b.sample_count, info_b.flags), (4, 0));
+    assert_eq!(
+        (info_b.sample_count, info_b.flags),
+        (4, crate::abi::INFO_DEVICE_READY)
+    );
     assert!((info_b.pixel_ratio - 1.0).abs() < 1e-6);
     assert_eq!(shared.reserved(), first_bytes);
 
@@ -243,7 +255,10 @@ fn targets_degraded_renderer_upgrades_once_the_pool_frees_bytes() {
     assert_ne!(info_d.flags & INFO_OVER_BUDGET, 0);
     drop(c);
     let info_d = frame(&mut d, &sized(256.0, true));
-    assert_eq!((info_d.sample_count, info_d.flags), (4, 0));
+    assert_eq!(
+        (info_d.sample_count, info_d.flags),
+        (4, crate::abi::INFO_DEVICE_READY)
+    );
 }
 
 #[test]
@@ -286,12 +301,15 @@ fn targets_forced_floor_clears_over_budget_once_the_floor_fits() {
     let mut b = harness(512, tight);
     let desc = sized(256.0, true);
     frame(&mut a, &desc);
-    assert_eq!(a.renderer.query_info().flags, INFO_DEGRADED);
+    assert_eq!(
+        a.renderer.query_info().flags,
+        INFO_DEGRADED | crate::abi::INFO_DEVICE_READY
+    );
     assert_ne!(frame(&mut b, &desc).flags & INFO_OVER_BUDGET, 0);
     drop(a);
     // Only the floor fits now: re-reserved through the budget, `over_budget` clears.
     let info = frame(&mut b, &desc);
-    assert_eq!(info.flags, INFO_DEGRADED);
+    assert_eq!(info.flags, INFO_DEGRADED | crate::abi::INFO_DEVICE_READY);
     assert_eq!(tight.reserved(), square(128, 1));
     let allocations = b.renderer.target_allocations();
     for _ in 0..5 {
@@ -307,7 +325,10 @@ fn targets_device_refused_rung_is_not_retried_until_the_device_changes() {
     h.renderer.targets_mut().fail_samples_above = Some(1);
     let desc = sized(256.0, true);
     let info = frame(&mut h, &desc);
-    assert_eq!((info.sample_count, info.flags), (1, INFO_DEGRADED));
+    assert_eq!(
+        (info.sample_count, info.flags),
+        (1, INFO_DEGRADED | crate::abi::INFO_DEVICE_READY)
+    );
     assert_eq!(h.renderer.targets_mut().failed_allocations(), 1);
     assert!(h.renderer.targets_mut().remembers_failed_rung());
     let allocations = h.renderer.target_allocations();
@@ -332,6 +353,9 @@ fn targets_device_refused_rung_is_not_retried_until_the_device_changes() {
     h.renderer.targets_mut().fail_samples_above = None;
     h.key += 1;
     let info = frame(&mut h, &desc);
-    assert_eq!((info.sample_count, info.flags), (4, 0));
+    assert_eq!(
+        (info.sample_count, info.flags),
+        (4, crate::abi::INFO_DEVICE_READY)
+    );
     assert!(!h.renderer.targets_mut().remembers_failed_rung());
 }

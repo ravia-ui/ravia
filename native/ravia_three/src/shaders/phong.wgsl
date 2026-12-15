@@ -24,7 +24,7 @@ fn fs_lambert(in: LitOut, @builtin(front_facing) front_facing: bool) -> @locatio
         let light = direct_light(i, s);
         direct += clamp(dot(s.n, light.direction), 0.0, 1.0) * light.color * brdf;
     }
-    return lit_output(direct + indirect_lambert(s, brdf) + draw.lit[0].rgb * s.emissive, s);
+    return lit_output(legacy_reflection(direct + indirect_lambert(s, brdf),s.n,s.v,s.specular_strength) + draw.lit[0].rgb * s.emissive, s);
 }
 
 @fragment
@@ -46,7 +46,7 @@ fn fs_phong(in: LitOut, @builtin(front_facing) front_facing: bool) -> @location(
         let d = (shininess * 0.5 + 1.0) * RECIPROCAL_PI * pow(dot_nh, shininess);
         spec += irradiance * f_schlick(specular, 1.0, dot_vh) * 0.25 * d * s.specular_strength;
     }
-    return lit_output(diffuse + spec + indirect_lambert(s, brdf) + draw.lit[0].rgb * s.emissive, s);
+    return lit_output(legacy_reflection(diffuse + spec + indirect_lambert(s, brdf),s.n,s.v,s.specular_strength) + draw.lit[0].rgb * s.emissive, s);
 }
 
 @fragment

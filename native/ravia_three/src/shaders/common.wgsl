@@ -73,3 +73,19 @@ fn apply_fog(color: vec4<f32>, position_view: vec3<f32>) -> vec4<f32> {
     }
     return vec4<f32>(mix(color.rgb, frame.fog_color.rgb, f), color.a);
 }
+
+// Replaced only in modules whose layout includes bindings 7 and 8.
+fn light_sample(d:vec3f,r:f32)->vec3f { return vec3f(0.0); }
+
+fn legacy_reflection(base:vec3f,n:vec3f,v:vec3f,strength:f32)->vec3f {
+    if draw.lit[6].z==0.0 {return base;}
+    let d=select(reflect(-v,n),refract(-v,n,draw.lit[3].y),draw.lit[6].z==4.0);
+    let sample_color=light_sample(d,0.0)*strength;
+    if draw.lit[3].x==2.0 {return base+sample_color;}
+    let keep=1.0-draw.lit[6].y*strength;
+    return base*keep+select(base*sample_color,sample_color,draw.lit[3].x==1.0);
+}
+
+fn reflection_direction(n:vec3f,v:vec3f,r:f32)->vec3f {
+    return normalize(mix(reflect(-v,n),n,r*r*r*r));
+}

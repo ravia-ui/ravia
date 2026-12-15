@@ -211,7 +211,7 @@ internal unsafe struct RaviaThreeMaterialMaps
     /// <summary>Must be +0.0.</summary>
     public fixed float ReservedF[3];
 
-    /// <summary>Must be 0.</summary>
+    /// <summary>Word 0 bit 0 selects two-channel normals. Word 1 bit 0 selects object space.</summary>
     public fixed uint Reserved[2];
 
     /// <summary>The 20 map entries (<c>ThreeAbi.Map*</c> order), 32 B each.</summary>

@@ -5,6 +5,7 @@
 // at /goldens/, or inline DataTexture data; render-goldens.mjs passes it with every scene) that material map
 // properties reference by name; geometry "uv1": true adds a uv1 attribute equal to uv.
 import * as THREE from 'three/webgpu';
+import { environmentsOf, assignEnvironment } from './environments.js';
 import * as THREEGL from 'three-webgl';
 
 function geometryOf(T, g) {
@@ -56,6 +57,7 @@ function materialOf(T, m, textures) {
   for (const [k, v] of Object.entries(m)) {
     if (k === 'type') continue;
     if (k === 'side') props[k] = SIDES[v];
+    else if (k === 'envMapRotation') props[k] = new T.Euler(...v);
     else if (isMapKey(k)) {
       if (!textures.has(v)) throw new Error(`unknown texture ${v}`);
       props[k] = textures.get(v);
@@ -105,7 +107,7 @@ const TEXTURE_SCALARS = ['colorSpace', 'wrapS', 'wrapT', 'magFilter', 'minFilter
   'premultiplyAlpha', 'rotation', 'channel', 'anisotropy'];
 const TEXTURE_VECTORS = ['repeat', 'offset', 'center'];
 
-async function texturesOf(T, desc) {
+async function texturesOf(T, desc, renderer) {
   const out = new Map();
   const loader = new T.TextureLoader();
   const used = new Set();
@@ -113,7 +115,9 @@ async function texturesOf(T, desc) {
   for (const o of desc.objects ?? []) {
     for (const [k, v] of Object.entries(o.material ?? {})) if (isMapKey(k)) used.add(v);
   }
+  const dispose = desc.environmentSetup ? await environmentsOf(renderer, desc.environmentSetup, used, out) : null;
   for (const name of used) {
+    if (out.has(name)) continue;
     const t = desc.textures?.[name];
     if (!t) throw new Error(`unknown texture ${name}`);
     let texture;
@@ -129,12 +133,13 @@ async function texturesOf(T, desc) {
     texture.needsUpdate = true;
     out.set(name, texture);
   }
-  return out;
+  return { textures: out, dispose };
 }
 
 function buildScene(T, desc, textures) {
   const scene = new T.Scene();
   if (desc.background != null) scene.background = new T.Color(desc.background);
+  if (desc.environmentSetup) assignEnvironment(scene, desc.environmentSetup, textures);
   if (desc.fog) {
     scene.fog = desc.fog.type === 'exp2'
       ? new T.FogExp2(desc.fog.color, desc.fog.density)
@@ -212,11 +217,12 @@ window.renderScene = async (desc) => {
   if (desc.clear) renderer.setClearColor(new T.Color(desc.clear.color), desc.clear.alpha);
   if (desc.toneMapping != null) renderer.toneMapping = desc.toneMapping;
   if (desc.exposure != null) renderer.toneMappingExposure = desc.exposure;
-  const textures = await texturesOf(T, desc);
+  const { textures, dispose } = await texturesOf(T, desc, renderer);
   const scene = buildScene(T, desc, textures);
   const camera = cameraOf(T, desc.camera, w / h);
   renderer.render(scene, camera);           // synchronous submit; read back in the same task
   const pixels = readPixels(renderer.domElement, w, h);
+  dispose?.();
   for (const t of textures.values()) t.dispose();
   renderer.dispose();
   renderer.domElement.remove();

@@ -11,25 +11,28 @@
 struct DepthOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) high_precision_zw: vec2<f32>,
+    @location(1) uv: vec2f,
+    @location(2) uv1: vec2f,
 }
 
-@vertex
-fn vs_depth(@location(0) position: vec3<f32>) -> DepthOut {
-    var out: DepthOut;
-    out.clip = camera.projection * (draw.model_view * vec4<f32>(position, 1.0));
-    out.high_precision_zw = out.clip.zw;
-    return out;
+fn depth_vertex(position: vec3f, normal: vec3f, uv: vec2f, uv1: vec2f) -> DepthOut {
+    var p = position;
+    if HAS_MAP_DISPLACEMENT {
+        p += normalize(normal) * (map_displacement(uv, uv1).r * maps.displacement_scale + maps.displacement_bias);
+    }
+    let clip = camera.projection * (draw.model_view * vec4f(p, 1.0));
+    return DepthOut(clip, clip.zw, uv, uv1);
 }
 
 @fragment
 fn fs_depth(in: DepthOut) -> @location(0) vec4<f32> {
-    // r186 writes `opacity` unconditionally (also for non-transparent materials).
-    let alpha = draw.color.a;
-    let alpha_test = draw.params.x;
-    if alpha_test > 0.0 && alpha <= alpha_test {
+    // WebGL BasicDepthPacking uses the green channel of alphaMap. The cutout changes coverage
+    // but the packed output alpha is the material opacity.
+    let alpha = draw.color.a * map_map(in.uv, in.uv1).a * map_alpha(in.uv, in.uv1).g;
+    if alpha < draw.params.x {
         discard;
     }
     let frag_coord_z = in.high_precision_zw.x / in.high_precision_zw.y;
     let rgb = srgb_transfer_eotf(vec3<f32>(1.0 - frag_coord_z));
-    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), alpha);
+    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), draw.color.a);
 }

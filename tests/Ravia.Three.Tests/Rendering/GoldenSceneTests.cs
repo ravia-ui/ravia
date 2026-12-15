@@ -130,15 +130,20 @@ internal static class GoldenRender
     public static byte[] Render(GoldenScene desc, Action<Scene>? edit, Func<string, Texture>? loadImage = null,
         Action<DrawListWriter>? beforeSubmit = null)
     {
-        (Scene scene, Camera camera) = GoldenScenes.Build(desc, loadImage);
+        using var renderer = new WebGPURenderer(new WebGPURendererParameters { Antialias = true });
+        using var sources = desc.EnvironmentSetup is { } settings ? new GoldenSources(renderer, settings) : null;
+        (Scene scene, Camera camera) = GoldenScenes.Build(desc, loadImage, sources);
         edit?.Invoke(scene);
-        if (loadImage is not null)
+        if (sources is not null)
+        {
+            sources.WaitForDecodes();
+        }
+        else if (loadImage is not null)
         {
             // Plan F2b row 4: the images go through TextureLoader + the D9 decode path; render once they are decoded.
             Textures.DecodeWait.Settled(Textures.DecodeWait.TexturesOf(scene));
         }
 
-        using var renderer = new WebGPURenderer(new WebGPURendererParameters { Antialias = true });
         renderer.TestBeforeSubmit = beforeSubmit;
         if (desc.ShadowMap is { } shadows)
         {
@@ -164,6 +169,13 @@ internal static class GoldenRender
         {
             Assert.Equal(0, renderer.Info.Render.Errors);
             Assert.Equal(Textures.DecodeWait.TexturesOf(scene).Length, (int)renderer.Info.Memory.Textures);
+        }
+
+        if (sources is not null)
+        {
+            Assert.Equal(0, renderer.Info.Render.Errors);
+            Assert.False(renderer.Info.Memory.TexturesOverBudget);
+            sources.AssertPrepared();
         }
 
         return (byte[])harness.Pixels.Clone();

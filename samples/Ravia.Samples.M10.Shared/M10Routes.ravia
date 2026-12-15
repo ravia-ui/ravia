@@ -30,6 +30,16 @@
         <Button OnClick="ShowSpotlight"
                 TestId="route-spotlight"
                 Class="@(_route == SpotlightRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Spotlight</Button>
+        @* Preserve the four-light measurement viewport exactly, including the original wrapping toolbar. *@
+        @if (_route != SpotlightRoute)
+        {
+            <Button OnClick="ShowEnvironments"
+                    TestId="route-environments"
+                    Class="@(_route == EnvironmentsRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Environments</Button>
+            <Button OnClick="ShowDynamicTextures"
+                    TestId="route-dynamic-textures"
+                    Class="@(_route == DynamicTexturesRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Dynamic textures</Button>
+        }
     </Row>
     <Col Class="flex-1 min-h-0 w-full">
         @if (_route == WireframesRoute)
@@ -60,6 +70,14 @@
         {
             <ShadowGallery Spotlight="true" />
         }
+        else if (_route == EnvironmentsRoute)
+        {
+            <Environments />
+        }
+        else if (_route == DynamicTexturesRoute)
+        {
+            <DynamicTextures Factory="@VideoFactory" />
+        }
         else if (_route == TexturesRoute)
         {
             <Textures />
@@ -88,6 +106,18 @@
 
     /// <summary>Shows the Spotlight example.</summary>
     public void ShowSpotlight() => Show(SpotlightRoute);
+
+    private const int EnvironmentsRoute = 9;
+    private const int DynamicTexturesRoute = 10;
+
+    /// <summary>Optional platform factory for the local video sample, supplied by the Android host.</summary>
+    public IVideoPlayerFactory? VideoFactory { get; init; }
+
+    /// <summary>Show the HDR and room lighting controls.</summary>
+    public void ShowEnvironments() => Show(EnvironmentsRoute);
+
+    /// <summary>Show the offscreen Canvas and video maps.</summary>
+    public void ShowDynamicTextures() => Show(DynamicTexturesRoute);
 
     private int _route;
 

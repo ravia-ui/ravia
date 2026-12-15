@@ -7,7 +7,7 @@ namespace Ravia.Three.Tests.Rendering;
 /// <summary>
 /// Must-fail #5 (plan m10b F2b, headless pixels): the C# texture / maps record flow reaches the GPU — UV transforms
 /// without <c>NeedsUpdate</c>, state-only records, re-decode / re-stage on pixel changes, mask changes, pending →
-/// ready, the texture-ready event, absent <c>uv1</c>, D12 drops and stored-only Depth/Normal maps.
+/// ready, the texture-ready event, absent <c>uv1</c>, D12 drops and Depth/Normal maps.
 /// </summary>
 public sealed unsafe class TextureRecordFlowTests
 {
@@ -257,7 +257,7 @@ public sealed unsafe class TextureRecordFlowTests
     }
 
     [Fact]
-    public void DepthAndNormalMaps_CountOneErrorEach_AndRenderUnmapped()
+    public void DepthAndNormalMaps_UploadSharedTextureAndRotateNormals()
     {
         using var rig = new ThreeTestRig(32, 32);
         var t = new DataTexture([255, 0, 0, 255], 1, 1) { NeedsUpdate = true };
@@ -270,23 +270,64 @@ public sealed unsafe class TextureRecordFlowTests
         var probe = new RecordProbe(rig.Renderer);
         rig.RenderWarm(scene, camera);
         rig.Frame();
-        Assert.Equal(5, rig.Renderer.Info.Render.Errors);
+        Assert.Equal(0, rig.Renderer.Info.Render.Errors);
         Assert.Equal(0, probe.Maps);
-        Assert.Equal(0, rig.Renderer.Info.Memory.Textures);
+        Assert.Equal(1, rig.Renderer.Info.Memory.Textures);
         byte[] centre = rig.Centre;
-        Assert.True(centre[2] > 200, Rgb(centre)); // the normal colour (0.5, 0.5, 1)
+        Assert.True(centre[0] > 180 && centre[2] < 100, Rgb(centre));
+        normal.NormalMap = null;
+        rig.Frame();
+        Assert.True(rig.Centre[2] > 200, Rgb(rig.Centre));
     }
 
     [Fact]
-    public void ObjectSpaceNormalMap_CountsOneError()
+    public void ObjectSpaceNormalMap_UsesObjectFrame()
     {
         using var rig = new ThreeTestRig(16, 16);
-        var t = new DataTexture([128, 128, 255, 255], 1, 1) { NeedsUpdate = true };
-        (Scene scene, Camera camera, _) = Plane(new MeshStandardMaterial { NormalMap = t, NormalMapType = NormalMapType.ObjectSpace });
-        scene.Add(new AmbientLight());
+        var t = new DataTexture([255, 128, 128, 255], 1, 1) { NeedsUpdate = true };
+        var material = new MeshNormalMaterial { NormalMap = t, NormalMapType = NormalMapType.ObjectSpace };
+        (Scene scene, Camera camera, _) = Plane(material);
+        var mesh = Assert.IsType<Mesh>(scene.Children[0]);
+        mesh.Rotation.Z = MathF.PI / 2;
         rig.RenderWarm(scene, camera);
+        Assert.Equal(0, rig.Renderer.Info.Render.Errors);
+        byte[] centre = rig.Centre;
+        Assert.True(centre[1] > 240 && centre[0] is > 120 and < 136, Rgb(centre));
+        mesh.Rotation.Z = 0;
         rig.Frame();
-        Assert.Equal(1, rig.Renderer.Info.Render.Errors);
+        Assert.True(rig.Centre[0] > 240, Rgb(rig.Centre));
+    }
+
+    [Fact]
+    public void BasicAndLambertOnlyUseSpecularStrengthWithAnEnvironment()
+    {
+        var tracker = new ResourceTracker();
+        using var writer = new DrawListWriter();
+        try
+        {
+            var map = new DataTexture([64, 0, 0, 255], 1, 1);
+            var basic = new MeshBasicMaterial { SpecularMap = map };
+            var lambert = new MeshLambertMaterial { SpecularMap = map };
+            tracker.BeginFrame(writer);
+            MaterialMapsBuilder.Prepare(basic, tracker.GetMaterialSlot(basic), tracker, writer);
+            MaterialMapsBuilder.Prepare(lambert, tracker.GetMaterialSlot(lambert), tracker, writer);
+            Assert.Equal(0, writer.MaterialMapCount);
+            tracker.Commit(default);
+
+            basic.EnvMap = lambert.EnvMap = new CubeTexture();
+            tracker.BeginFrame(writer);
+            MaterialMapsBuilder.Prepare(basic, tracker.GetMaterialSlot(basic), tracker, writer);
+            MaterialMapsBuilder.Prepare(lambert, tracker.GetMaterialSlot(lambert), tracker, writer);
+            Assert.Equal(2, writer.MaterialMapCount);
+            Assert.Equal(1, writer.TextureCount);
+            Assert.Equal(1u << ThreeAbi.MapSpecular, writer.MaterialMaps[0].Mask);
+            Assert.Equal(1u << ThreeAbi.MapSpecular, writer.MaterialMaps[1].Mask);
+            tracker.Commit(default);
+        }
+        finally
+        {
+            tracker.Dispose();
+        }
     }
 
     [Fact]

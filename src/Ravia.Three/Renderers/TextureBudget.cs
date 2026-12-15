@@ -8,7 +8,7 @@ namespace Ravia.Three;
 /// over, the upload is skipped and the texture samples the 1 × 1 default until bytes are freed.
 /// </summary>
 /// <remarks>UI thread only, like the renderers. Steady-state renders allocate nothing here.</remarks>
-internal static class TextureBudget
+internal static partial class TextureBudget
 {
     /// <summary>Renders (process-wide) a texture must have gone undrawn before the LRU or a Warning may evict it.</summary>
     internal const int IdleRenders = 120;
@@ -84,14 +84,14 @@ internal static class TextureBudget
     internal static bool TryReserve(ResourceTracker requester, TextureSlot slot, long bytes, DrawListWriter writer)
     {
         long own = slot.BytesCounted ? slot.Bytes : 0;
-        if (s_used - own + bytes > s_maxBytes)
+        if (s_used + s_work - own + bytes > s_maxBytes)
         {
             ReclaimOrphans();
         }
 
-        while (s_used - own + bytes > s_maxBytes)
+        while (s_used + s_work - own + bytes > s_maxBytes)
         {
-            if (s_used - s_evicting - own + bytes <= s_maxBytes)
+            if (s_used + s_work - s_evicting - own + bytes <= s_maxBytes)
             {
                 // Enough is already queued for release in other renderers: wait for those releases to apply.
                 return false;
@@ -231,7 +231,7 @@ internal static class TextureBudget
     internal static bool CouldFit(TextureSlot slot, long bytes)
     {
         long own = slot.BytesCounted ? slot.Bytes : 0;
-        long needed = s_used - own + bytes - s_maxBytes;
+        long needed = s_used + s_work - own + bytes - s_maxBytes;
         for (int i = 0; i < s_count && needed > 0; i++)
         {
             TextureSlot candidate = s_slots[i]!;

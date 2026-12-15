@@ -5,7 +5,7 @@
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 
 // MeshStandardMaterial / MeshPhysicalMaterial (clearcoat, sheen, specular, ior) with analytic lights
-// and no environment (indirectSpecular is 0). Params (plan m10b §6.2): lit[0].rgb emissive,
+// and optional PMREM lighting. Params (plan m10b §6.2): lit[0].rgb emissive,
 // lit[2].x roughness, lit[2].y metalness, lit[3] clearcoat / clearcoatRoughness / sheen /
 // sheenRoughness, lit[4].rgb sheenColor, lit[5].x specularIntensity, lit[5].yzw specularColor,
 // lit[6].x ior. Each parameter is multiplied by its map channel (Surface); the light map adds to the
@@ -134,12 +134,34 @@ fn physical_shade(s: Surface, physical: bool) -> vec3<f32> {
         sheen_indirect = irradiance * sheen * sheen_albedo_v * RECIPROCAL_PI;
         indirect_diffuse *= 1.0 - max3(sheen) * sheen_albedo_v;
     }
+    // EnvironmentNode supplies irradiance times PI. The Lambert factor cancels it here.
+    var indirect_specular=vec3f(0);
+    if draw.lit[6].z!=0.0 {
+        let radiance=light_sample(reflection_direction(s.n,s.v,roughness),roughness);
+        let cosine=light_sample(s.n,1.0);
+        let metal_single=s.diffuse.rgb*dfg.x+vec3f(specular_f90*dfg.y);
+        let metal_avg=s.diffuse.rgb+(vec3f(1.0)-s.diffuse.rgb)*0.047619;
+        let metal_multi=metal_single*metal_avg/(vec3f(1.0)-ems*metal_avg);
+        let single=mix(fss_ess,metal_single,metalness);
+        let multi=mix(f_ms,metal_multi,metalness)*ems;
+        let energy=1.0-max3(sheen)*sheen_albedo_v;
+        indirect_diffuse+=diffuse_contribution*(vec3f(1)-fss_ess-f_ms*ems)*cosine*energy;
+        indirect_specular=(radiance*single+cosine*multi)*energy;
+        indirect_specular*=clamp(s.ao-1.0+pow(dot_nv+s.ao,exp2(-1.0-16.0*roughness)),0.0,1.0);
+        sheen_indirect+=cosine*sheen*sheen_albedo_v;
+        if use_clearcoat {
+            let cc_nv=clamp(dot(s.clearcoat_n,s.v),0.0,1.0);
+            let cc_dfg=textureSampleLevel(dfg_lut,dfg_sampler,vec2f(clearcoat_roughness,cc_nv),0.0).rg;
+            let cc_dir=reflection_direction(s.clearcoat_n,s.v,clearcoat_roughness);
+            clearcoat_direct+=light_sample(cc_dir,clearcoat_roughness)*(0.04*cc_dfg.x+cc_dfg.y)*s.ao;
+        }
+    }
     // ambientOcclusion(): indirect diffuse and indirect sheen × AO
     indirect_diffuse *= s.ao;
     sheen_indirect *= s.ao;
 
     // finish(): clearcoat layering, then sheen (indirectSpecular is 0 without an environment)
-    var outgoing = direct_diffuse + indirect_diffuse + direct_specular;
+    var outgoing = direct_diffuse + indirect_diffuse + direct_specular + indirect_specular;
     if use_clearcoat {
         let fcc = f_schlick(vec3<f32>(0.04), 1.0, clamp(dot(s.clearcoat_n, s.v), 0.0, 1.0));
         outgoing = outgoing * (vec3<f32>(1.0) - clearcoat * fcc) + clearcoat_direct * clearcoat;

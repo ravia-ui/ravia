@@ -161,6 +161,8 @@ public partial class WebGPURenderer : IDisposable
     /// <summary>The internal native handle owner (<see langword="null"/> without the three-flavour engine).</summary>
     internal ThreeRenderer? Native => _native;
 
+    internal bool DeviceReady { get; private set; }
+
     /// <summary>Number of successful native submits (a view renders its producer when this changes).</summary>
     internal long SubmitCount { get; private set; }
 
@@ -287,6 +289,42 @@ public partial class WebGPURenderer : IDisposable
         ArgumentNullException.ThrowIfNull(scene);
         ArgumentNullException.ThrowIfNull(camera);
         ObjectDisposedException.ThrowIf(_disposed, this);
+        RequireOutsideRender();
+        _rendering = true;
+        try
+        {
+            RenderCore(scene, camera);
+        }
+        finally
+        {
+            _rendering = false;
+        }
+    }
+
+    internal float? ManualVideoDelta { get; set; }
+    private long _lastManualTime;
+    private bool _rendering;
+
+    private void RequireOutsideRender()
+    {
+        if (_rendering)
+            throw new InvalidOperationException("Cannot reenter or release the renderer while submitting a frame.");
+    }
+
+    private void RenderCore(Object3D scene, Camera camera)
+    {
+        if ((!_inLoop && View?.FrameLoop == FrameLoop.Never) || ManualVideoDelta.HasValue)
+        {
+            long now = Stopwatch.GetTimestamp();
+            float delta = ManualVideoDelta ?? (_lastManualTime == 0 ? 0 : (float)Stopwatch.GetElapsedTime(_lastManualTime, now).TotalSeconds);
+            ManualVideoDelta = null;
+            _lastManualTime = now;
+            TickVideo(delta);
+        }
+        else
+        {
+            _lastManualTime = 0;
+        }
         Info.Calls++;
         Info.Render.Calls++;
         Info.Render.FrameCalls++;
@@ -327,7 +365,7 @@ public partial class WebGPURenderer : IDisposable
         _tracker.BeginFrame(_writer);
         try
         {
-            ProjectObject(scene, camera.Layers, 0);
+            ProjectScene(scene, camera.Layers);
         }
         catch
         {
@@ -340,6 +378,8 @@ public partial class WebGPURenderer : IDisposable
         if (_native is null)
         {
             _writer.ReleasePins();
+            _tracker.EndDynamic(false);
+            _tracker.EndGenerated(false, _writer);
             _tracker.Abandon(requeueReleases: false);
             Info.Render.Errors += _tracker.FrameErrors;
             return;
@@ -358,6 +398,7 @@ public partial class WebGPURenderer : IDisposable
     /// </summary>
     public void Dispose()
     {
+        RequireOutsideRender();
         if (_disposed)
         {
             return;
@@ -369,6 +410,8 @@ public partial class WebGPURenderer : IDisposable
         _loopInvoker = null;
         _lastScene = null;
         _lastCamera = null;
+        _preload.Clear();
+        _filtered.Clear();
         _tracker.Dispose();
         _native?.Dispose();
         _writer.Dispose();
@@ -447,7 +490,12 @@ public partial class WebGPURenderer : IDisposable
         }
 
         ApplyState(in info);
-        return _tracker.Resync(info.ResyncEpoch);
+        DeviceReady = (info.Flags & 0x10000) != 0;
+        if (!_tracker.Resync(info.ResyncEpoch)) return false;
+        _tracker.PurgeDynamic();
+        _tracker.PurgeGenerated();
+        Info.Memory.TextureWorkBytes = _tracker.WorkBytes;
+        return true;
     }
 
     /// <summary>Drops the native GPU state (device lost, tests): the next frames re-upload everything.</summary>
@@ -506,6 +554,8 @@ public partial class WebGPURenderer : IDisposable
     private void AbandonFrame()
     {
         _writer.ReleasePins();
+        _tracker.EndDynamic(false);
+        _tracker.EndGenerated(false, _writer);
         _tracker.Abandon(requeueReleases: true);
     }
 
@@ -569,6 +619,7 @@ public partial class WebGPURenderer : IDisposable
         desc.Shadows = (ulong)_writer.Shadows;
         desc.ShadowCount = (uint)_writer.ShadowCount;
         desc.ShadowMode = _shadowMode;
+        _writer.ResolveEnvironment(ref desc);
         desc.Lights = (ulong)_writer.Lights;
         desc.LightCount = (uint)_writer.LightCount;
         desc.Textures = (ulong)_writer.Textures;
@@ -582,6 +633,11 @@ public partial class WebGPURenderer : IDisposable
         {
             status = _native!.Submit(&desc);
         }
+        catch
+        {
+            AbandonFrame();
+            throw;
+        }
         finally
         {
             // Pinned DataTexture arrays and borrowed decoded images are read during the submit only (plan D9).
@@ -591,12 +647,16 @@ public partial class WebGPURenderer : IDisposable
         Info.Render.Errors += _tracker.FrameErrors;
         if (status != ThreeNativeStatus.Ok)
         {
+            _tracker.EndDynamic(false);
+            _tracker.EndGenerated(false, _writer);
             _tracker.Abandon(requeueReleases: true);
             Info.Render.Errors++;
             Debug.WriteLine($"THREE.WebGPURenderer: native submit failed ({status}).");
             return;
         }
 
+        _tracker.EndDynamic(true);
+        _tracker.EndGenerated(true, _writer);
         _tracker.Commit(in info);
         UploadsPending = (info.Flags & ThreeAbi.InfoUploadsDeferred) != 0;
         SubmitCount++;
@@ -643,7 +703,7 @@ public partial class WebGPURenderer : IDisposable
     /// </summary>
     private unsafe void WriteClear(Object3D scene, float* clear, out bool forceClear)
     {
-        if (scene is Scene { Background: { } background })
+        if (scene is Scene { Background: { Color: { } background } })
         {
             clear[0] = background.R;
             clear[1] = background.G;

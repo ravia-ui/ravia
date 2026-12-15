@@ -96,7 +96,7 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
         Renderer is { IsAvailable: true, IsDisposed: false } renderer &&
         FrameLoop != FrameLoop.Never &&
         !(AttachFailed && FrameLoop != FrameLoop.Always) &&
-        (FrameLoop == FrameLoop.Always || renderer.HasAnimationLoop);
+        (FrameLoop == FrameLoop.Always || renderer.HasAnimationLoop || renderer.WantsVideoTick);
 
     /// <summary>
     /// Asks for a redraw of this view (no relayout): without an animation loop submitting this frame, the
@@ -209,8 +209,13 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
     /// <inheritdoc />
     void IGpuViewport.Tick(float deltaTimeSeconds)
     {
-        _ = deltaTimeSeconds;
-        _host?.RequestRedraw(this);
+        if (FrameLoop == FrameLoop.Never || Renderer is not { IsDisposed: false } renderer) return;
+        bool videoChanged = renderer.TickVideo(deltaTimeSeconds);
+        _invalidated |= videoChanged;
+        if (videoChanged || FrameLoop == FrameLoop.Always || renderer.HasAnimationLoop)
+        {
+            _host?.RequestRedraw(this);
+        }
     }
 
     /// <inheritdoc />
@@ -422,6 +427,7 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
     {
         if (_boundRenderer is not null && ReferenceEquals(_boundRenderer.View, this))
         {
+            _boundRenderer.SuspendVideo();
             _boundRenderer.View = null;
         }
 

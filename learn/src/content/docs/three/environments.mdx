@@ -1,0 +1,57 @@
+---
+title: Environments and reflections
+description: Light a scene with a Radiance panorama, a cubemap or a captured room. Control reflections and backgrounds independently.
+---
+
+Give a metal object something to reflect. Set `Scene.Environment` to light Standard and Physical materials, and `Scene.Background` to show the surroundings behind them. Each setting works on its own. Try **Environments** in the M10 sample to compare the same metal knot under studio lighting and a captured room.
+
+## Start with a panorama
+
+Use `Ravia.Three` and add a reference to `Ravia.Three.Addons` for `Ravia.Three.Addons.Loaders.HDRLoader`. Supply an absolute path to a 2:1 Radiance image. The loader returns a pending texture immediately. Set its mapping before the first render.
+
+[!code-csharp[LaneFEnvironmentSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFEnvironmentSnippets.cs#Panorama)]
+
+Call `renderer.Render(scene, camera)` with the texture attached. A demand-driven view wakes when the image is ready. With a UI synchronization context that dispatches back to the loading thread you can also await `LoadAsync(path, cancellationToken)`. Without that dispatcher use `Load` and keep the view mounted so rendering can apply completions.
+
+The loader reads Radiance RGBE into linear half-float storage. `SetDataType(ThreeConstants.FloatType)` keeps full precision during decode. GPU uploads still use half precision. `RGBELoader` is an obsolete alias. Convert EXR assets to Radiance before loading.
+
+| Goal | Property |
+|---|---|
+| Darken only the sky | Decrease `BackgroundIntensity` from 1 |
+| Soften only the sky | Increase `BackgroundBlurriness` from 0 toward 1 |
+| Turn the sky | Edit `BackgroundRotation` in radians |
+| Turn or scale lighting | Edit `EnvironmentRotation` or `EnvironmentIntensity` |
+| Use a solid colour | Assign a `Color` to `Background` |
+| Use a screen image | Assign a texture with `UVMapping`. Sky rotation and blur have no effect |
+
+The same properties are available on `<ThreeCanvas>`. Assign `null` to clear a background. Existing colour assignments still work. Read the selected colour through `scene.Background?.Color` or the image through `scene.Background?.Texture`.
+
+## Load six faces
+
+Use `CubeTextureLoader` for six square images of matching dimensions, in positive then negative X, Y, Z order. Keep all six in the same format family. The loader publishes a complete cube only after every face succeeds. Use the error callback or the faulted `LoadAsync` task to diagnose a missing or invalid face.
+
+[!code-csharp[LaneFEnvironmentSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFEnvironmentSnippets.cs#Cube)]
+
+You can pass six `ImageSource` values instead of file names. For ordinary colour images set `cube.ColorSpace = ColorSpace.SRGB`. Radiance faces already contain linear colour.
+
+## Prepare a reflection
+
+A rough surface reflects a wider area of the sky than a mirror. The renderer filters the environment into several levels of detail packed into a single texture. Three.js calls this a *prefiltered mipmapped radiance environment map* (PMREM).
+
+First use can stall a frame. To prepare during loading, create a target on the renderer that will draw it. Use `FromEquirectangular` for a panorama, `FromCubemap` for a cube or `FromScene` to capture a scene in six directions. The example takes a `RoomEnvironment` from `Ravia.Three.Addons.Environments`.
+
+[!code-csharp[LaneFEnvironmentSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFEnvironmentSnippets.cs#Room)]
+
+`Prepare()` queues work for the next render with a GPU attached. Draw a loading scene while waiting for `IsReady`. In manual mode advance the renderer yourself. A capture omits shadows and rejects recursive reflections. Keep the input scene alive. A refresh or GPU reset reads its current contents.
+
+Assign `target.Texture` to the scene or override one material. An explicit `EnvMap` takes precedence even while loading. Set it back to `null` to restore the scene lighting for Standard and Physical materials.
+
+[!code-csharp[LaneFEnvironmentSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFEnvironmentSnippets.cs#Override)]
+
+Basic, Lambert and Phong use an explicit panorama or cube for sharp reflections. Use `Reflectivity`, `Combine` and the red channel of `SpecularMap` to control how the reflection mixes with the material. Direct panorama sampling can differ slightly from three.js's intermediate cube filter. Toon and Matcap keep their own shading.
+
+## Refresh and release
+
+- Change intensity or rotation without filtering again. Use `target.Refresh()` after editing a captured scene. For an automatically filtered [dynamic texture](/three/dynamic-textures/), set `NeedsPMREMUpdate = true` when the reflection should change.
+- A filtered texture at the mobile face limit of 256 pixels costs 6 MiB. The desktop limit of 512 costs 24 MiB. Filtering needs the same amount of temporary storage, in addition to the source. These count toward the [texture budget](/three/textures/). Check `Info.Memory.TextureWorkBytes` for working storage.
+- Remove references before disposing a target and its input. The generator can be disposed as soon as the recipe is created. Each target belongs to one renderer. Disposing its output texture also ends the target's lifetime.

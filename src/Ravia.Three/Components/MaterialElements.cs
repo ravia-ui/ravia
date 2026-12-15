@@ -93,7 +93,7 @@ public abstract partial class MaterialElement<TMaterial> : RaviaComponent
     {
         bool fresh = !_applied;
         _applied = true;
-        bool changed = ApplyBase(fresh) | ApplyOwn(fresh) | ApplyMaps(fresh);
+        bool changed = ApplyBase(fresh) | ApplyOwn(fresh) | ApplyMaps(fresh) | ApplyEnvironment(fresh);
         changed |= SyncTarget();
         if (changed && _state is { IsDisposed: false } state)
         {

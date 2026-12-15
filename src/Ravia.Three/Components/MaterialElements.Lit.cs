@@ -52,7 +52,7 @@ public abstract partial class StandardMaterialElement<TMaterial> : MaterialEleme
     [Parameter]
     public float? Metalness { get; set; }
 
-    /// <summary><c>material.envMapIntensity</c> (stored until environments ship in <c>F2d</c>); <see langword="null"/> keeps the value.</summary>
+    /// <summary><c>material.envMapIntensity</c> for the material override; <see langword="null"/> keeps the value.</summary>
     [Parameter]
     public float? EnvMapIntensity { get; set; }
 

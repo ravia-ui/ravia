@@ -1,0 +1,27 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+<Col Class="w-full h-full bg-app p-3 gap-2" AriaLabel="Dynamic textures">
+    <Row Class="gap-2 flex-wrap">
+        <Button OnClick="TogglePlayback" TestId="dyn-play" Class="px-3 py-1.5 rounded-lg bg-accent text-primary text-xs">@(_playing ? "Pause" : "Play")</Button>
+        <Button OnClick="Restart" TestId="dyn-seek" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">Seek to start</Button>
+        <Button OnClick="SwitchSource" TestId="dyn-source" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">@(_synthetic ? "Local clip" : "Synthetic")</Button>
+        <Button OnClick="Redraw" TestId="dyn-redraw" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">Redraw label</Button>
+        <Button OnClick="Purge" TestId="dyn-purge" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">Purge</Button>
+        <Button OnClick="Inspect" TestId="dyn-inspect" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">Inspect</Button>
+    </Row>
+    <Text Class="text-xs text-secondary" TestId="dyn-stats">@($"{Mode} · {Playback} · {Frames} frames · {Imports} imports · {_drawCount} label draws · {Errors} errors")</Text>
+    <ThreeCanvas @ref="Canvas" Camera="@(new() { Position = (0, 0, CameraDistance), Fov = 48 })" Background="@Backdrop" Flat="true"
+                 TestId="dyn-canvas" Class="flex-1 min-h-[120px] rounded-lg overflow-hidden">
+        <Mesh Position="@((0, 0.68f, 0))" Rotation="@((0, -0.15f, 0))">
+            <PlaneGeometry Args="@(3.55f, 2)" />
+            <MeshBasicMaterial Map="@_film" />
+        </Mesh>
+        <Mesh Position="@((0, -1.05f, 0))" Rotation="@((0, 0.15f, 0))">
+            <PlaneGeometry Args="@(3.55f, 0.89f)" />
+            <MeshBasicMaterial Map="@_label" />
+        </Mesh>
+    </ThreeCanvas>
+</Col>

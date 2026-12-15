@@ -49,7 +49,12 @@ internal static class ImageBytesReader
             _ => throw new ArgumentException($"Unsupported image source kind {source.Kind}.", nameof(source)),
         };
 
-        ct.ThrowIfCancellationRequested();
+        if (ct.IsCancellationRequested)
+        {
+            buffer?.Dispose();
+            ct.ThrowIfCancellationRequested();
+        }
+
         return buffer ?? throw new FileNotFoundException($"The image '{source.Location}' could not be read.");
     }
 

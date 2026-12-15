@@ -148,41 +148,54 @@ impl MipGenerator {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        textures: impl Iterator<Item = &'a wgpu::Texture>,
+        textures: impl Iterator<Item = &'a crate::textures::TextureSlot>,
     ) {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("ravia_three_mipmaps"),
         });
-        for texture in textures {
+        for slot in textures {
+            let texture = &slot.texture;
             let pipeline = self.pipeline(device, texture.format()).clone();
-            for level in 1..texture.mip_level_count() {
-                let view = |base: u32| {
-                    texture.create_view(&wgpu::TextureViewDescriptor {
-                        base_mip_level: base,
-                        mip_level_count: Some(1),
-                        ..Default::default()
-                    })
-                };
-                let source = view(level - 1);
-                let target = view(level);
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("ravia_three_mip_group"),
-                    layout: &self.layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(&source),
-                        },
-                    ],
-                });
+            let views = slot.mip_views.get_or_init(|| {
+                let mut views = Vec::new();
+                for layer in 0..texture.depth_or_array_layers() {
+                    for level in 1..texture.mip_level_count() {
+                        let view = |base: u32| {
+                            texture.create_view(&wgpu::TextureViewDescriptor {
+                                dimension: Some(wgpu::TextureViewDimension::D2),
+                                base_array_layer: layer,
+                                array_layer_count: Some(1),
+                                base_mip_level: base,
+                                mip_level_count: Some(1),
+                                ..Default::default()
+                            })
+                        };
+                        let source = view(level - 1);
+                        let target = view(level);
+                        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("ravia_three_mip_group"),
+                            layout: &self.layout,
+                            entries: &[
+                                wgpu::BindGroupEntry {
+                                    binding: 0,
+                                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 1,
+                                    resource: wgpu::BindingResource::TextureView(&source),
+                                },
+                            ],
+                        });
+                        views.push((target, group));
+                    }
+                }
+                views
+            });
+            for (target, group) in views {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("ravia_three_mip_pass"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &target,
+                        view: target,
                         resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -194,7 +207,7 @@ impl MipGenerator {
                     occlusion_query_set: None,
                 });
                 pass.set_pipeline(&pipeline);
-                pass.set_bind_group(0, &group, &[]);
+                pass.set_bind_group(0, group, &[]);
                 pass.draw(0..3, 0..1);
             }
         }

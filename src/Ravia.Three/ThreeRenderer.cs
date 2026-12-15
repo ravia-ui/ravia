@@ -16,6 +16,8 @@ internal sealed unsafe class ThreeRenderer : IDisposable
 {
     private readonly ThreeRendererHandle _handle;
 
+    internal System.Runtime.InteropServices.SafeHandle DynamicHandle => _handle;
+
     private ThreeRenderer(ThreeRendererHandle handle) => _handle = handle;
 
     /// <summary>Whether <see cref="Dispose"/> has run.</summary>
@@ -57,7 +59,17 @@ internal sealed unsafe class ThreeRenderer : IDisposable
             return false;
         }
 
-        renderer = new ThreeRenderer(new ThreeRendererHandle(raw));
+        var handle = new ThreeRendererHandle(raw);
+        RaviaThreeAbiSizes sizes = default;
+        if (ThreeNative.AbiSizes(&sizes) != ThreeNativeStatus.Ok || sizes.FrameDesc != sizeof(RaviaThreeFrameDesc)
+            || sizes.Info != sizeof(RaviaThreeInfo) || sizes.Texture != sizeof(RaviaThreeTexture))
+        {
+            handle.Dispose();
+            System.Diagnostics.Debug.WriteLine("Ravia.Three requires native ABI v5 (360-byte frame). Update both binaries.");
+            return false;
+        }
+
+        renderer = new ThreeRenderer(handle);
         return true;
     }
 

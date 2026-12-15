@@ -1,0 +1,28 @@
+@namespace Ravia.Three.Tests.Components
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+<ThreeCanvas @ref="Canvas" Background="@Backdrop" Environment="@Source" BackgroundIntensity="0.7" EnvironmentIntensity="0.6"
+             BackgroundBlurriness="0.3" BackgroundRotation="@Angle" EnvironmentRotation="@Angle">
+    <Mesh><PlaneGeometry /><MeshBasicMaterial EnvMap="@Source" EnvMapRotation="@Angle" Combine="2" Reflectivity="0.75" RefractionRatio="0.9" /></Mesh>
+    <Mesh><PlaneGeometry /><MeshLambertMaterial EnvMap="@Source" EnvMapRotation="@Angle" /></Mesh>
+    <Mesh><PlaneGeometry /><MeshPhongMaterial EnvMap="@Source" EnvMapRotation="@Angle" /></Mesh>
+    <Mesh><PlaneGeometry /><MeshStandardMaterial EnvMap="@Source" EnvMapIntensity="0.5" EnvMapRotation="@Angle" /></Mesh>
+    <Mesh><PlaneGeometry /><MeshPhysicalMaterial EnvMap="@Source" EnvMapIntensity="0.5" EnvMapRotation="@Angle" /></Mesh>
+</ThreeCanvas>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public THREE.Texture? Source;
+    public THREE.SceneBackground? Backdrop;
+    public THREE.Euler Angle = new();
+
+    public void Update(THREE.Texture? source, float yaw)
+    {
+        Source = source;
+        Backdrop = source is null ? (THREE.SceneBackground?)null : (THREE.SceneBackground)source;
+        Angle.Y = yaw;
+        StateHasChanged();
+    }
+}

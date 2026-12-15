@@ -94,6 +94,7 @@ fn view(texture: &wgpu::Texture, array: bool, layer: u32) -> wgpu::TextureView {
 }
 
 pub struct Bindings {
+    env_layouts: [wgpu::BindGroupLayout; 2],
     pub layout: wgpu::BindGroupLayout,
     pub empty_layout: wgpu::BindGroupLayout,
     pub empty: wgpu::BindGroup,
@@ -111,7 +112,7 @@ impl Bindings {
         let empty_layout = layout(device, &[]);
         let empty = group(device, &empty_layout, []);
         let face = layout(device, &[uniform_entry(0, true, 256)]);
-        let layout = layout(
+        let plain = layout(
             device,
             &[
                 uniform_entry(0, false, 16384),
@@ -123,6 +124,27 @@ impl Bindings {
                 texture_entry(6, false, true),
             ],
         );
+        let env_layouts = [Dim::D2, Dim::Cube].map(|dim| {
+            let mut env = texture_entry(7, false, false);
+            if let wgpu::BindingType::Texture { view_dimension, .. } = &mut env.ty {
+                *view_dimension = dim;
+            }
+            layout(
+                device,
+                &[
+                    uniform_entry(0, false, 16384),
+                    uniform_entry(1, false, 12288),
+                    texture_entry(2, true, false),
+                    sampler_entry(3, true),
+                    texture_entry(4, false, false),
+                    sampler_entry(5, false),
+                    texture_entry(6, false, true),
+                    env,
+                    sampler_entry(8, false),
+                ],
+            )
+        });
+        let layout = plain;
         let metadata = uniform_buffer(device, "shadow metadata", 16384);
         let rects = uniform_buffer(device, "shadow tiles", 12288);
         let linear = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -154,6 +176,7 @@ impl Bindings {
             ],
         );
         Self {
+            env_layouts,
             layout,
             empty_layout,
             empty,
@@ -169,6 +192,7 @@ impl Bindings {
 }
 
 pub struct Attachments {
+    cookies: Option<wgpu::TextureView>,
     pub size: Size,
     pub depth: Option<wgpu::TextureView>,
     pub blur: Option<[wgpu::TextureView; 2]>,
@@ -221,6 +245,7 @@ impl Attachments {
         }
         Some(Self {
             size,
+            cookies,
             depth,
             blur,
             layers,
@@ -244,6 +269,8 @@ pub fn checked<T>(device: &wgpu::Device, create: impl FnOnce() -> T) -> Option<T
 }
 
 pub struct Cache {
+    env_groups:
+        std::collections::HashMap<(u64, bool, crate::textures::SamplerKey), wgpu::BindGroup>,
     pub plan: Plan,
     pub images: Option<Attachments>,
     pub flags: u32,
@@ -264,6 +291,7 @@ impl Cache {
     pub fn new(pool: &'static BudgetPool) -> Self {
         Self {
             pool,
+            env_groups: std::collections::HashMap::new(),
             cap: None,
             refused: Vec::new(),
             request: Vec::new(),
@@ -283,6 +311,7 @@ impl Cache {
         self.images.as_ref().map_or(0, |t| t.size.bytes())
     }
     pub fn discard(&mut self) {
+        self.env_groups.clear();
         self.images = None;
         self.flags = 0;
         self.filters.invalidate();
@@ -361,5 +390,61 @@ impl Cache {
             bytes = size.bytes() - 1;
             self.refused.push(size);
         }
+    }
+}
+
+impl Bindings {
+    pub fn for_environment(&self, kind: u8) -> &wgpu::BindGroupLayout {
+        if kind == 0 {
+            &self.layout
+        } else {
+            &self.env_layouts[usize::from(kind == 1)]
+        }
+    }
+}
+impl Cache {
+    pub fn forget_environments(&mut self) {
+        self.env_groups.clear();
+    }
+    pub fn bind_environment(
+        &mut self,
+        device: &wgpu::Device,
+        b: &Bindings,
+        mode: u32,
+        t: &crate::textures::TextureSlot,
+    ) -> &wgpu::BindGroup {
+        let images = self.images.as_ref();
+        self.env_groups
+            .entry((t.id, mode == 2, t.sampler))
+            .or_insert_with(|| {
+                let sampler = device.create_sampler(&t.sampler.descriptor());
+                group(
+                    device,
+                    &b.env_layouts[usize::from(t.cube)],
+                    [
+                        b.metadata.as_entire_binding(),
+                        b.rects.as_entire_binding(),
+                        Resource::TextureView(
+                            images
+                                .and_then(|i| i.depth.as_ref())
+                                .unwrap_or(&b.fallback[0]),
+                        ),
+                        Resource::Sampler(&b.compare[usize::from(mode == 2)]),
+                        Resource::TextureView(
+                            images
+                                .and_then(|i| i.blur.as_ref())
+                                .map_or(&b.fallback[1], |pair| &pair[1]),
+                        ),
+                        Resource::Sampler(&b.linear),
+                        Resource::TextureView(
+                            images
+                                .and_then(|i| i.cookies.as_ref())
+                                .unwrap_or(&b.fallback[2]),
+                        ),
+                        Resource::TextureView(&t.view),
+                        Resource::Sampler(&sampler),
+                    ],
+                )
+            })
     }
 }

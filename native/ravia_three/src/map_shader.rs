@@ -42,6 +42,10 @@ pub enum MeshModule {
     Basic,
     /// The six lit kinds (`lights.wgsl`, `phong.wgsl`, `physical.wgsl`).
     Lit,
+    /// Mapped linear-depth material.
+    Depth,
+    /// Packed view normals.
+    Normal,
     /// Shadow depth only.
     Caster,
 }
@@ -100,8 +104,7 @@ pub fn write_map_functions(out: &mut String, mask: u32) {
 /// (`normal` (0, 1, 0), white colour, `(0, 0)` UVs).
 pub fn write_vertex_entry(out: &mut String, module: MeshModule, layout: VertexLayout) {
     let mut params = String::from("@location(0) position: vec3<f32>");
-    let lit = module != MeshModule::Basic;
-    if lit && layout.normal() {
+    if layout.normal() {
         params.push_str(", @location(1) normal: vec3<f32>");
     }
     let color = match layout.color() {
@@ -127,15 +130,24 @@ pub fn write_vertex_entry(out: &mut String, module: MeshModule, layout: VertexLa
     } else {
         "vec2<f32>(0.0)"
     };
-    let body = if lit {
-        let normal = if layout.normal() {
-            "normal"
-        } else {
-            "MISSING_NORMAL"
-        };
-        format!("LitOut {{\n    return lit_vertex(position, {normal}, {color}, {uv}, {uv1});")
+    let normal = if layout.normal() {
+        "normal"
     } else {
-        format!("BasicOut {{\n    return basic_vertex(position, {color}, {uv}, {uv1});")
+        "vec3f(0.0, 1.0, 0.0)"
+    };
+    let body = match module {
+        MeshModule::Lit | MeshModule::Caster => {
+            format!("LitOut {{\n    return lit_vertex(position, {normal}, {color}, {uv}, {uv1});")
+        }
+        MeshModule::Basic => format!(
+            "BasicOut {{\n    return basic_vertex(position, {normal}, {color}, {uv}, {uv1});"
+        ),
+        MeshModule::Depth => {
+            format!("DepthOut {{\n    return depth_vertex(position, {normal}, {uv}, {uv1});")
+        }
+        MeshModule::Normal => {
+            format!("NormalOut {{\n    return normal_vertex(position, {normal}, {uv}, {uv1});")
+        }
     };
     let _ = write!(out, "\n@vertex\nfn vs_main({params}) -> {body}\n}}\n");
 }
@@ -145,6 +157,8 @@ pub fn write_vertex_entry(out: &mut String, module: MeshModule, layout: VertexLa
 pub fn module_source(module: MeshModule, mask: u32, layout: VertexLayout) -> String {
     let body = match module {
         MeshModule::Caster => include_str!("shaders/caster.wgsl"),
+        MeshModule::Depth => include_str!("shaders/depth.wgsl"),
+        MeshModule::Normal => include_str!("shaders/normal.wgsl"),
         MeshModule::Basic => include_str!("shaders/basic.wgsl"),
         MeshModule::Lit => concat!(
             include_str!("shaders/lights.wgsl"),

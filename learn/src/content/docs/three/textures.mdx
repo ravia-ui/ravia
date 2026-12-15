@@ -5,6 +5,8 @@ description: "Load images into Ravia.Three textures with TextureLoader or ThreeH
 
 `Ravia.Three` ports the textures of three.js r186: `Texture`, `DataTexture`, `TextureLoader` and every Tier-1 material map, with the same names, defaults and shading. Images are decoded by Ravia's native image decoder on a worker thread and uploaded straight to the GPU, so their pixels never enter the managed heap. Drawing textured meshes allocates nothing per frame.
 
+For reflections and skies see [Environments](/three/environments/). For changing images see [Canvas and video textures](/three/dynamic-textures/).
+
 Use [SpotLight.Map](/three/shadows/) to project a texture from a light.
 
 ## A textured sphere
@@ -79,14 +81,15 @@ Every map is a nullable `Texture` property with the three.js name, and an attrib
 
 | Material | Maps |
 |---|---|
-| `MeshBasicMaterial` | `Map`, `AlphaMap`, `AoMap`, `LightMap`, `SpecularMap` (stored; it only affects environment maps) |
-| `MeshLambertMaterial` | `Map`, `AlphaMap`, `AoMap`, `LightMap`, `EmissiveMap`, `BumpMap`, `NormalMap`, `DisplacementMap` |
-| `MeshPhongMaterial` | as Lambert, plus `SpecularMap` |
-| `MeshToonMaterial` | as Lambert, plus `GradientMap` |
-| `MeshStandardMaterial` | as Lambert, plus `RoughnessMap`, `MetalnessMap` |
+| `MeshBasicMaterial` | `Map`, `AlphaMap`, `AoMap`, `LightMap`, `SpecularMap`, `EnvMap` |
+| `MeshLambertMaterial` | `Map`, `AlphaMap`, `AoMap`, `LightMap`, `EmissiveMap`, `BumpMap`, `NormalMap`, `DisplacementMap`, `SpecularMap`, `EnvMap` |
+| `MeshPhongMaterial` | Same maps as Lambert |
+| `MeshToonMaterial` | Lambert’s maps except `SpecularMap` and `EnvMap`, plus `GradientMap` |
+| `MeshStandardMaterial` | Lambert’s maps except `SpecularMap`, plus `RoughnessMap`, `MetalnessMap` |
 | `MeshPhysicalMaterial` | as Standard, plus `ClearcoatMap`, `ClearcoatRoughnessMap`, `ClearcoatNormalMap`, `SheenColorMap`, `SheenRoughnessMap`, `SpecularIntensityMap`, `SpecularColorMap` |
 | `MeshMatcapMaterial` | `Matcap`, `Map`, `AlphaMap`, `BumpMap`, `NormalMap`, `DisplacementMap` |
-| `MeshDepthMaterial`, `MeshNormalMaterial` | Stored, not drawn yet (see [Partial support](#partial-support)) |
+| `MeshDepthMaterial` | `Map`, `AlphaMap`, `DisplacementMap` |
+| `MeshNormalMaterial` | `NormalMap`, `BumpMap`, `DisplacementMap` |
 
 Each map reads the channels three.js's `WebGPURenderer` reads:
 
@@ -95,13 +98,13 @@ Each map reads the channels three.js's `WebGPURenderer` reads:
 | `Map` | RGBA | multiplies `Color` and `Opacity` |
 | `EmissiveMap` | RGB | multiplies `Emissive` |
 | `LightMap` | RGB | `LightMapIntensity` |
-| `AlphaMap` | R | multiplies `Opacity` |
+| `AlphaMap` | R (G for WebGL-compatible Depth) | multiplies `Opacity` |
 | `AoMap` | R | `AoMapIntensity` |
 | `RoughnessMap` | G | multiplies `Roughness` |
 | `MetalnessMap` | B | multiplies `Metalness` |
-| `SpecularMap` (Phong) | R | multiplies the specular highlight |
+| `SpecularMap` | R | scales Basic, Lambert and Phong reflections and Phong highlights |
 | `BumpMap` | R | `BumpScale` |
-| `NormalMap` | RGB, tangent space | `NormalScale` |
+| `NormalMap` | RGB, tangent or object space | `NormalScale` in tangent space |
 | `DisplacementMap` | R, in the vertex shader | `DisplacementScale`, `DisplacementBias` |
 | `GradientMap` (Toon) | R | |
 | `Matcap` | RGB, at the view-space normal | |
@@ -114,7 +117,7 @@ Because roughness reads G, metalness B and ambient occlusion R, one packed glTF-
 
 Notes:
 
-- Normal maps follow r186: the tangent frame comes from the screen-space derivatives of the first UV set, so geometries need no `tangent` attribute. `NormalMapType.ObjectSpace` draws as tangent space and counts one error.
+- Normal maps follow r186: the tangent frame comes from the screen-space derivatives of the first UV set, so geometries need no `tangent` attribute. For normals encoded in the mesh’s own coordinates, set `NormalMapType.ObjectSpace`.
 - A bump map is ignored when the material also has a normal map, as in three.js.
 - `GradientMap` should use `NearestFilter` for hard toon bands (the `DataTexture` default). Without a gradient map, Toon uses three.js's built-in two-tone ramp.
 - `AlphaMap` combined with `AlphaTest` cuts holes without blending or sorting:
@@ -171,15 +174,13 @@ When an upload would go over the budget, the renderer first releases the least r
 
 `renderer.PurgeTextures()` asks for a frame itself, so a `Demand` canvas renders again and the textures come back right away. The automatic purges (background, critical memory) don't: the textures return at the next frame, or when the app becomes active again.
 
-`texture.Dispose()` frees the texture's GPU copies at each renderer's next `Render`; drawing it again uploads it again.
+For ordinary images `texture.Dispose()` releases GPU copies at each renderer’s next `Render`. A later draw can upload them again. Disposal ends the lifetime of a dynamic texture or generated environment target.
 
 ## Partial support
 
 - **`float[]` data** is uploaded as 16-bit float, so it stays filterable on every GPU. Values beyond ±65504 become infinity, and precision drops to about three decimal digits.
 - **Apple platforms** decode images with premultiplied alpha, which can change the colour of nearly transparent pixels. Keep packed data maps (ORM, for example) fully opaque.
-- **`MeshDepthMaterial` and `MeshNormalMaterial` maps** (`Map`, `AlphaMap`, `NormalMap`, `BumpMap`, `DisplacementMap`) are stored but not drawn yet; each drawn material with one counts one error.
 - **Projective UV matrices** aren't supported (see [UV transforms](#uv-transforms-and-channels)).
-- `Texture.Mapping` other than `UVMapping`, user-supplied `Mipmaps`, `UnpackAlignment` and `InternalFormat` are stored only. Tier-2 maps (transmission, thickness, iridescence, anisotropy) are stored but not drawn.
-- **Coming later:** environment maps, `Scene.Background` textures, `CubeTexture` and `CubeTextureLoader`, HDR loaders, `CanvasTexture` and `VideoTexture` arrive with the environments step; compressed textures (KTX2) and glTF in `M10c`.
+- User-supplied `Mipmaps`, `UnpackAlignment` and `InternalFormat` are stored only. Tier-2 maps (transmission, thickness, iridescence, anisotropy) are stored but not drawn.
 
 See also [Lights and materials](/three/lights-and-materials/), [Coming from React Three Fiber](/three/r3f-to-ravia/) and [Coming from three.js](/three/threejs-to-ravia/).

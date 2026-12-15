@@ -9,7 +9,7 @@ use crate::tests::{box_mesh, frame_desc, item, material, translation, IDENTITY};
 use crate::tests_textures::{texture_record, warmed};
 use crate::textures::Textures;
 
-fn request(index: u32, kind: u32) -> (RaviaThreeLight, RaviaThreeShadow) {
+pub fn request(index: u32, kind: u32) -> (RaviaThreeLight, RaviaThreeShadow) {
     let light = RaviaThreeLight {
         kind,
         flags: 1,
@@ -197,14 +197,14 @@ fn depth_modes_offscreen_caster_and_purge() {
         assert_eq!(h.renderer.casters.len(), if mode == 3 { 2 } else { 1 });
         h.render().unwrap();
         let state = h.renderer.query_info();
-        assert_eq!(state.flags >> 8, 2);
+        assert_eq!(state.flags >> 8 & 255, 2);
         assert_eq!(state.flags & 0x70, 0);
         scene_bytes = state.target_bytes - h.renderer.shadows.bytes();
     }
     h.renderer.purge_textures();
     let state = h.renderer.query_info();
     assert_eq!(state.target_bytes, scene_bytes);
-    assert_eq!(state.flags >> 8, 0);
+    assert_eq!(state.flags >> 8 & 255, 0);
     h.renderer.reset_gpu_state();
     assert_eq!(h.renderer.query_info().target_bytes, 0);
 }
@@ -303,7 +303,7 @@ fn projector_retry_and_steady_state_reordering() {
             let info = h.renderer.submit(&input).unwrap();
             assert_eq!(info.errors, if mode == 2 && i == 1 { 2 } else { 0 });
             h.render().unwrap();
-            assert_eq!(h.renderer.query_info().flags >> 8, 4);
+            assert_eq!(h.renderer.query_info().flags >> 8 & 255, 4);
             h.renderer.shadows.filters.fail_blit = false;
             if i == 3 {
                 warm = Some(h.renderer.frame_capacities());

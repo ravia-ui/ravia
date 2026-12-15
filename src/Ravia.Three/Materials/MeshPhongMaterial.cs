@@ -1,14 +1,29 @@
 // Ported from three.js r186 (src/materials/MeshPhongMaterial.js), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 //
-// Maps (M10b F2b): every Tier-1 map of the r186 class; map presence bumps Version (pipeline key). envMap arrives
-// in F2d. Not ported: isMeshPhongMaterial, setValues (use object initializers), defines.
+// Maps (M10b F2b): every Tier-1 map of the r186 class; map presence bumps Version (pipeline key). Not ported: isMeshPhongMaterial, setValues (use object initializers), defines.
 
 namespace Ravia.Three;
 
 /// <summary>A material for shiny surfaces with specular highlights (Blinn-Phong, three.js <c>MeshPhongMaterial</c>).</summary>
 public class MeshPhongMaterial : Material
 {
+    private Texture? _envMap;
+    private Euler _envMapRotation = new();
+
+    /// <summary>Explicit reflection or refraction source. The material borrows this texture.</summary>
+    public Texture? EnvMap
+    {
+        get => _envMap;
+        set => SetMap(ref _envMap, value);
+    }
+
+    /// <summary>World-space orientation of the explicit environment, in radians.</summary>
+    public ref Euler EnvMapRotation => ref _envMapRotation;
+
+    /// <summary>Reflection combination operation. Defaults to multiplication.</summary>
+    public int Combine { get; set; }
+
     private Color _color = new();
     private Color _emissive = new(0x000000);
     private Color _specular = new(0x111111);
@@ -64,7 +79,7 @@ public class MeshPhongMaterial : Material
     /// <summary>Whether the material is affected by fog (default <see langword="true"/>).</summary>
     public bool Fog { get; set; } = true;
 
-    /// <summary>How much the environment map affects the surface (default 1; environment maps arrive in F2d).</summary>
+    /// <summary>How much the environment map affects the surface (default 1).</summary>
     public float Reflectivity { get; set; } = 1;
 
     /// <summary>The index of refraction of air divided by the material's (default 0.98).</summary>
@@ -166,7 +181,7 @@ public class MeshPhongMaterial : Material
     public float DisplacementBias { get; set; }
 
     /// <summary>
-    /// The specular map; its red channel scales the specular highlight (Phong) or the environment reflection (Basic, Lambert: stored until F2d) (three.js <c>specularMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// The specular map; its red channel scales the specular highlight (Phong) or the environment reflection (Basic, Lambert) (three.js <c>specularMap</c>; default <see langword="null"/>). Copied by reference; the material never
     /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
     /// </summary>
     public Texture? SpecularMap
@@ -191,6 +206,9 @@ public class MeshPhongMaterial : Material
         base.Copy(source);
         if (source is MeshPhongMaterial m)
         {
+            EnvMap = m.EnvMap;
+            _envMapRotation = m._envMapRotation;
+            Combine = m.Combine;
             _color = m._color;
             _emissive = m._emissive;
             EmissiveIntensity = m.EmissiveIntensity;

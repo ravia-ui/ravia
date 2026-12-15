@@ -28,7 +28,7 @@ fn abi_sizes_match_the_plan_tables() {
             sizes.texture,
             sizes.material_maps
         ],
-        [112, 192, 40, 8, 72, 344, 96, 64, 704]
+        [112, 192, 40, 8, 72, 360, 96, 64, 704]
     );
     assert_eq!(std::mem::size_of::<RaviaThreeAbiSizes>(), 36);
 }
@@ -334,10 +334,12 @@ fn frustum_culls_items_outside_the_camera() {
 #[test]
 fn side_maps_to_cull_mode_and_front_face_like_r186() {
     let key = |side, negative_determinant| PipelineKey {
+        environment: 0,
         kind: MATERIAL_NORMAL,
         side,
         negative_determinant,
         blend: false,
+        alpha_test: false,
         depth_test: true,
         depth_write: true,
         wireframe: false,

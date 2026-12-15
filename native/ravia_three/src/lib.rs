@@ -12,14 +12,19 @@
 //! attribution header; see `src/Ravia.Three/THIRD-PARTY-NOTICES.md`.
 
 pub mod abi;
+mod background;
 pub mod budget;
 mod dfg_lut;
+pub mod dynamic;
+mod environment;
+pub mod environment_abi;
 mod frame;
 mod lights;
 mod map_shader;
 mod material_maps;
 mod mipmaps;
 mod pipelines;
+mod pmrem;
 mod renderer;
 mod resources;
 pub mod scene;
@@ -42,6 +47,8 @@ pub use resources::{wireframe_count, wireframe_indices};
 mod tests;
 #[cfg(test)]
 mod tests_depth;
+#[cfg(test)]
+mod tests_environment;
 #[cfg(test)]
 mod tests_lit;
 #[cfg(test)]

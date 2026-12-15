@@ -112,6 +112,8 @@ export default defineConfig({
             { label: 'Lights and materials', slug: 'three/lights-and-materials' },
             { label: 'Textures', slug: 'three/textures' },
             { label: 'Shadows', slug: 'three/shadows' },
+            { label: 'Environments and reflections', slug: 'three/environments' },
+            { label: 'Canvas and video textures', slug: 'three/dynamic-textures' },
             { label: 'Coming from React Three Fiber', slug: 'three/r3f-to-ravia' },
             { label: 'Coming from three.js', slug: 'three/threejs-to-ravia' },
           ],

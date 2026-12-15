@@ -139,6 +139,30 @@ fn lit_materials_render_only_emissive_without_lights() {
 }
 
 #[test]
+fn lit_discard_is_specialized_only_when_crossing_zero() {
+    let mut h = lit_harness();
+    let desc = frame_desc(3.0, [0.0, 0.0, 0.0, 1.0]);
+    let items = [item(1, 1, 1, IDENTITY, 2.0)];
+    let mut mat = lambert(1, 1.0);
+    mat.color[3] = 0.5;
+    mat.params[0][1] = 1.0;
+    let base = h.renderer.frame_capacities().pipelines;
+    for (threshold, visible, variants) in [
+        (0.0, true, 1),
+        (0.6, false, 2),
+        (0.25, true, 2),
+        (0.0, true, 2),
+    ] {
+        mat.version += 1;
+        mat.alpha_test = threshold;
+        assert_eq!(submit_lit(&mut h, &desc, &items, &[mat], &[]).errors, 0);
+        h.render().expect("render");
+        assert_eq!(h.centre()[1] > 100, visible);
+        assert_eq!(h.renderer.frame_capacities().pipelines, base + variants);
+    }
+}
+
+#[test]
 fn ambient_light_scales_lambert_by_reciprocal_pi() {
     let mut h = lit_harness();
     let desc = frame_desc(3.0, [0.0, 0.0, 0.0, 1.0]);

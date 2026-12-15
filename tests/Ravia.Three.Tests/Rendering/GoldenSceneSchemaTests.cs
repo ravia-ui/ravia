@@ -39,7 +39,15 @@ public sealed class GoldenSceneSchemaTests
         {
             foreach (string name in scene.Objects.Where(o => o.Material is not null).SelectMany(o => o.Material!.TextureNames()))
             {
-                Assert.True(GoldenScenes.Textures.ContainsKey(name), $"{scene.Name}: {name}");
+                if (name.StartsWith('#'))
+                {
+                    Assert.NotNull(scene.EnvironmentSetup);
+                    Assert.True(name is "#cube" or "#studio" or "#filtered" or "#room", name);
+                }
+                else
+                {
+                    Assert.True(GoldenScenes.Textures.ContainsKey(name), $"{scene.Name}: {name}");
+                }
             }
         }
 

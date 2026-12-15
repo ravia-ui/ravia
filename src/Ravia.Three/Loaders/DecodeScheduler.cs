@@ -108,10 +108,18 @@ internal static class DecodeScheduler
     /// </summary>
     internal static void EnqueueLoad(DecodeJob job)
     {
+        job.Serial = ++job.Source.LoadSerial;
         job.Source.LoadState = job.Source.Data is null ? TextureLoadState.Loading : TextureLoadState.Reloading;
         lock (s_lock)
         {
             s_queue.Enqueue(job);
+        }
+
+        if (job.Token.IsCancellationRequested)
+        {
+            CancelQueued(job);
+            job.Registration.Dispose();
+            return;
         }
 
         StartQueued();
@@ -177,6 +185,7 @@ internal static class DecodeScheduler
             // The source belongs to the cancelled task's texture only (never returned): no other thread uses it.
             job.Source.LoadState = TextureLoadState.Unloaded;
             _ = job.Completion?.TrySetCanceled(job.Token);
+            job.TypedCompletion?.Cancel(job.Token);
         }
     }
 
@@ -218,7 +227,7 @@ internal static class DecodeScheduler
             return;
         }
 
-        Enqueue(new DecodeJob(source, origin, source.Loader?.Fetcher, CancellationToken.None));
+        Enqueue(new DecodeJob(source, origin, source.EnvironmentDecode?.Fetcher ?? source.Loader?.Fetcher, CancellationToken.None));
     }
 
     /// <summary>A renderer staged the decoded image of <paramref name="source"/> (D9 pending-renderer set).</summary>
@@ -266,6 +275,9 @@ internal static class DecodeScheduler
     {
         DecodedImageHandle? handle = source.DecodedImage;
         source.DecodedImage = null;
+        EnvironmentPixels? pixels = source.EnvironmentPixels;
+        source.EnvironmentPixels = null;
+        pixels?.Dispose();
         source.PendingRenderers?.Clear();
         handle?.Dispose();
         if (unload && source.LoadState == TextureLoadState.Ready)
@@ -280,14 +292,14 @@ internal static class DecodeScheduler
         int freed = 0;
         for (int i = s_decoded.Count - 1; i >= 0; i--)
         {
-            if (s_decoded[i].TryGetTarget(out TextureSource? source) && source.DecodedImage is not null &&
+            if (s_decoded[i].TryGetTarget(out TextureSource? source) && source.HasPixels &&
                 source.PendingRenderers is not { Count: > 0 })
             {
                 FreeDecoded(source, unload: true);
                 freed++;
             }
 
-            if (source?.DecodedImage is null)
+            if (source?.HasPixels != true)
             {
                 s_decoded.RemoveAt(i);
             }
@@ -331,6 +343,13 @@ internal static class DecodeScheduler
     {
         try
         {
+            if (job.Recipe is { } recipe)
+            {
+                job.DecodedEnvironment = await recipe.ReadAsync(job.Token).ConfigureAwait(false);
+                job.DecodeThread = Environment.CurrentManagedThreadId;
+                return;
+            }
+
             using UnmanagedByteBuffer buffer = await ImageBytesReader.ReadAsync(job.Origin, job.Fetcher, MaxEncodedBytes, job.Token)
                 .ConfigureAwait(false);
             job.Token.ThrowIfCancellationRequested();
@@ -354,7 +373,7 @@ internal static class DecodeScheduler
         }
     }
 
-    private static unsafe DecodedImageHandle Decode(UnmanagedByteBuffer buffer, uint maxEdge, out RaviaThreeDecodedImageInfo info)
+    internal static unsafe DecodedImageHandle Decode(UnmanagedByteBuffer buffer, uint maxEdge, out RaviaThreeDecodedImageInfo info)
     {
         nint decoded = 0;
         RaviaThreeDecodedImageInfo meta = default;
@@ -456,16 +475,47 @@ internal static class DecodeScheduler
     private static void Apply(DecodeJob job)
     {
         TextureSource source = job.Source;
-        if (job.Token.IsCancellationRequested)
+        if (source.LoadSerial != job.Serial || (job.Recipe is not null && job.Texture is { } original &&
+            (original.IsDisposed || !ReferenceEquals(original.Source, source))))
         {
             job.Result?.Dispose();
-            source.LoadState = source.DecodedImage is null ? TextureLoadState.Unloaded : TextureLoadState.Ready;
-            _ = TakeWaiters(source);
+            job.DecodedEnvironment?.Dispose();
+            if (source.LoadSerial == job.Serial)
+            {
+                source.LoadState = TextureLoadState.Unloaded;
+                // The original wrapper may be gone while a clone is waiting on this source.
+                if (TakeWaiters(source) is { } retry)
+                {
+                    foreach (var weak in retry)
+                        if (weak.TryGetTarget(out WebGPURenderer? renderer)) renderer.RequestRedraw();
+                }
+            }
+
+            job.TypedCompletion?.Cancel(job.Token);
             _ = job.Completion?.TrySetCanceled(job.Token);
             return;
         }
 
-        if (job.Result is not { } handle)
+        if (job.Token.IsCancellationRequested)
+        {
+            job.Result?.Dispose();
+            job.DecodedEnvironment?.Dispose();
+            source.LoadState = !source.HasPixels ? TextureLoadState.Unloaded : TextureLoadState.Ready;
+            _ = TakeWaiters(source);
+            _ = job.Completion?.TrySetCanceled(job.Token);
+            job.TypedCompletion?.Cancel(job.Token);
+            return;
+        }
+
+        if (job.DecodedEnvironment is { } candidate && (!Admit(candidate.Bytes) ||
+            (source.DecodeGeneration > 0 && source.DecodedType != candidate.Type)))
+        {
+            candidate.Dispose();
+            job.DecodedEnvironment = null;
+            job.Error = new InvalidDataException("Insufficient pending image capacity or changed environment encoding.");
+        }
+
+        if (job.Result is null && job.DecodedEnvironment is null)
         {
             Exception error = job.Error ?? new InvalidDataException("The image could not be decoded.");
             source.LoadState = TextureLoadState.Failed;
@@ -475,15 +525,62 @@ internal static class DecodeScheduler
             s_failed.Add(new WeakReference<TextureSource>(source));
             job.OnError?.Invoke(error);
             _ = job.Completion?.TrySetException(error);
+            job.TypedCompletion?.Fail(error);
             return;
         }
 
         // A re-decode of the same origin to the same size holds the same pixels: resident copies stay valid (moving the
         // generation would make every renderer re-upload, and with two renderers alternating, re-decode forever).
+        TextureImage image;
+        if (job.DecodedEnvironment is { } result)
+        {
+            image = result.Images[0];
+        }
+        else
+        {
+            DecodedImageHandle handle = job.Result!;
+            image = new TextureImage(handle.Width, handle.Height)
+            {
+                NaturalWidth = (int)job.Info.NaturalWidth,
+                NaturalHeight = (int)job.Info.NaturalHeight,
+            };
+        }
+
         bool samePixels = source.DecodeGeneration > 0 && source.Data is { } previous &&
-            previous.Width == handle.Width && previous.Height == handle.Height;
+            previous.Width == image.Width && previous.Height == image.Height;
         FreeDecoded(source, unload: false);
-        source.DecodedImage = handle;
+        source.DecodedImage = job.Result;
+        source.EnvironmentPixels = job.DecodedEnvironment;
+        if (job.DecodedEnvironment is { } environment)
+        {
+            source.DecodedType = environment.Type;
+            if (environment.Images.Length == 6)
+            {
+                source.Faces = environment.Images;
+                if (source.DecodeGeneration == 0)
+                {
+                    if (job.Texture is CubeTexture cube)
+                    {
+                        cube.ApplyDecodeDefaults();
+                    }
+
+                    if (source.PendingCubes is { } clones)
+                    {
+                        foreach (WeakReference<CubeTexture> weak in clones)
+                        {
+                            if (weak.TryGetTarget(out CubeTexture? clone) && ReferenceEquals(clone.Source, source))
+                            {
+                                clone.ApplyDecodeDefaults();
+                            }
+                        }
+
+                        source.PendingCubes = null;
+                    }
+                }
+            }
+        }
+
+        source.Data = image;
         if (!samePixels)
         {
             source.DecodeGeneration++;
@@ -493,22 +590,13 @@ internal static class DecodeScheduler
         source.LastClaimRender = TextureBudget.RenderCounter;
         source.LoadError = null;
         source.DecodeThread = job.DecodeThread;
-        RaviaThreeDecodedImageInfo info = job.Info;
-        if (source.Data is { } image)
+        source.LoadState = TextureLoadState.Ready;
+        s_decoded.RemoveAll(static weak => !weak.TryGetTarget(out TextureSource? value) || !value.HasPixels);
+        if (!ContainsSource(source))
         {
-            image.Width = handle.Width;
-            image.Height = handle.Height;
-        }
-        else
-        {
-            image = new TextureImage(handle.Width, handle.Height);
-            source.Data = image;
+            s_decoded.Add(new WeakReference<TextureSource>(source));
         }
 
-        image.NaturalWidth = (int)info.NaturalWidth;
-        image.NaturalHeight = (int)info.NaturalHeight;
-        source.LoadState = TextureLoadState.Ready;
-        s_decoded.Add(new WeakReference<TextureSource>(source));
         if (job.Texture is { } texture)
         {
             texture.NeedsUpdate = true;
@@ -534,6 +622,7 @@ internal static class DecodeScheduler
         {
             job.OnLoad?.Invoke(loaded);
             _ = job.Completion?.TrySetResult(loaded);
+            job.TypedCompletion?.Succeed(loaded);
         }
     }
 
@@ -568,6 +657,10 @@ internal static class DecodeScheduler
 
             waiters.Add(new WeakReference<WebGPURenderer>(renderer));
         }
+
+        // A worker enqueues before taking the waiter lock. If its snapshot missed this
+        // registration, a completion is already waiting for the UI thread to drain it.
+        if (!s_completions.IsEmpty) renderer.WakeFromAnyThread();
     }
 
     /// <summary>Frees decoded images that no renderer staged for <see cref="TextureBudget.IdleRenders"/> renders (D9).</summary>
@@ -575,7 +668,7 @@ internal static class DecodeScheduler
     {
         for (int i = s_decoded.Count - 1; i >= 0; i--)
         {
-            if (!s_decoded[i].TryGetTarget(out TextureSource? source) || source.DecodedImage is null)
+            if (!s_decoded[i].TryGetTarget(out TextureSource? source) || !source.HasPixels)
             {
                 s_decoded.RemoveAt(i);
             }
@@ -600,14 +693,57 @@ internal static class DecodeScheduler
         StartQueued();
     }
 
-    private static bool GateOpen() => DecodedImageHandle.LiveBytes <= PendingBytesCap;
+    // Pending claims are published on the UI thread only. Active workers retain their independent
+    // per-job limit, so two simultaneous jobs cannot deadlock waiting for each other's partial results.
+    private static bool Admit(long bytes)
+    {
+        while (true)
+        {
+            long retained = 0;
+            lock (s_lock)
+            {
+                foreach (WeakReference<TextureSource> weak in s_decoded)
+                {
+                    if (weak.TryGetTarget(out TextureSource? source))
+                    {
+                        retained += source.EnvironmentPixels?.Bytes ?? source.DecodedImage?.ByteCount ?? 0;
+                    }
+                }
+
+                if (retained + bytes <= PendingBytesCap)
+                {
+                    return true;
+                }
+            }
+
+            if (!FreeOldestUnclaimed())
+            {
+                return false;
+            }
+        }
+    }
+
+    private static bool GateOpen() => DecodedImageHandle.LiveBytes + RadiancePixels.LiveBytes <= PendingBytesCap;
+
+    private static bool ContainsSource(TextureSource source)
+    {
+        foreach (WeakReference<TextureSource> weak in s_decoded)
+        {
+            if (weak.TryGetTarget(out TextureSource? existing) && ReferenceEquals(existing, source))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static bool FreeOldestUnclaimed()
     {
         TextureSource? oldest = null;
         foreach (WeakReference<TextureSource> weak in s_decoded)
         {
-            if (weak.TryGetTarget(out TextureSource? source) && source.DecodedImage is not null &&
+            if (weak.TryGetTarget(out TextureSource? source) && source.HasPixels &&
                 source.PendingRenderers is not { Count: > 0 } && (oldest is null || source.LastClaimRender < oldest.LastClaimRender))
             {
                 oldest = source;
@@ -657,6 +793,11 @@ internal static class DecodeScheduler
 /// <summary>One fetch + decode of a <see cref="TextureSource"/> (plan F2b D9), applied on the UI thread.</summary>
 internal sealed class DecodeJob(TextureSource source, ImageSource origin, IImageFetcher? fetcher, CancellationToken token)
 {
+    internal EnvironmentDecode? Recipe { get; } = source.EnvironmentDecode;
+    internal EnvironmentPixels? DecodedEnvironment { get; set; }
+    internal EnvironmentCompletion? TypedCompletion { get; init; }
+    internal int Serial { get; set; }
+
     /// <summary>The source receiving the decoded image.</summary>
     public TextureSource Source { get; } = source;
 

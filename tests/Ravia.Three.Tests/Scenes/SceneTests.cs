@@ -50,6 +50,6 @@ public sealed class SceneTests
         // A null source background keeps the target's (three.js only copies non-null backgrounds).
         var target = new Scene { Background = new Color(0x112233) };
         target.Copy(new Scene());
-        Assert.Equal(new Color(0x112233), target.Background);
+        Assert.Equal(new Color(0x112233), target.Background?.Color);
     }
 }

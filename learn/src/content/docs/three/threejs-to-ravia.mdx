@@ -75,6 +75,12 @@ Changing a property that changes how a material renders, such as `Side`, `Transp
 - `Offset`, `Repeat` and `Center` are `ref` properties like `Position`: `map.Repeat.Set(2, 2)` changes the texture.
 - GPU texture memory has a process-wide budget, and textures are dropped when the app goes to the background and re-uploaded when they are next drawn.
 
+### Environments and changing images
+
+- Read a background through `scene.Background?.Color` or `scene.Background?.Texture`. Either can be assigned directly to `scene.Background`.
+- Use the Addons `HDRLoader` for a Radiance panorama and the core `CubeTextureLoader` for six faces, including HDR. [PMREMGenerator](/three/environments/) creates a renderer-local target. Preparation runs with a normal render.
+- Replace a browser canvas or video element with an [offscreen Canvas callback or a Ravia.Video player](/three/dynamic-textures/).
+
 ## The frame loop
 
 three.js's `setAnimationLoop` callback runs on every animation frame for as long as the page is open. In Ravia, the `<ThreeView>` showing the renderer runs it, and only while the view is mounted. Pass state and a `static` lambda so the loop allocates nothing: `renderer.SetAnimationLoop(this, static (self, timeMs) => …)`.
