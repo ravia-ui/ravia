@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | 🟡 M10b complete on local `main` through F2d (`f528821`, 2026-12-15). Discuss parallel F3a and F3b before creating worktrees. |
+| **Status** | 🟡 F3a-1 (`5024f78`) and F3b-1 (`3879bcd`) landed on local `main` on 2026-12-16. F3a-2 and F3b-2 are next. |
 | **Owned Paths (Read/Write)** | `native/ravia_three/`, `src/Ravia.Three/`, `src/Ravia.Three.Addons/`, `src/Ravia.Three.Analyzers/`, `src/Ravia.Three.Web/` (`F7`), `src/Ravia.Native.Three.*/`, `tests/Ravia.Three.Tests/`, `samples/Ravia.Samples.M10*/`, `tools/three-reference/`, `learn/src/content/docs/three/`, `learn/snippets/Ravia.Learn.Snippets/LaneF*` (widened from `LaneF*Snippets.cs` by the operator 2026-12-13), `.agents/skills/ravia-three/`, `doc/plans/m10*.plan.md` / `.review.md` (**gitignored, local-only: always written to the main checkout**, see §2.2), `doc/roadmap/three-api-coverage.md`, `doc/roadmap/milestones/m10.md`, and this file |
 | **Shared Files (`F0` only, or integrator while landing on `main`)** | `RaviaUi.slnx`, `native/Cargo.toml`, `native/Cargo.lock`, `native/ravia_native/` (`Cargo.toml`, `ffi_three.rs`, `gpu/three_producer.rs`, viewport ABI files), `src/Ravia/Viewports/`, `src/Ravia.Gpu/` (viewport interop), `src/Ravia.Compiler/` (`<GpuViewport>` emitter), `tools/pack-nuget.sh`, `Makefile`, `learn/astro.config.mjs`, docfx config, `doc/roadmap/roadmap.md`, `doc/roadmap/progress.md` — see [architecture §12.2](../ravia-three-3d-roadmap.md#122-shared-files-outside-lane-f-touched-only-in-f0-or-by-the-integrator-at-merge-time) |
 | **Off-Limits (Read-Only)** | Everything else, notably other lanes' owned paths (`src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `src/Ravia.Web*/` outside `F7`) |
@@ -37,7 +37,7 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
   - [ ] F3a-3 compressed textures
   - [ ] F3a-4 declarative loading, optimization and gallery
 - [ ] **`F3b` — `M10d` Raycasting, controls, pointer events, `<Html>`, 3D a11y** (`lane/f-m10d`, worktree `.worktrees/lane-f2`) — can run in parallel with `F3a`
-  - [x] F3b-1 camera rays, exact mesh hits and native BVH. Verified on macOS, iOS Simulator and Android. F3b-2 events and navigation, F3b-3 editor controls, F3b-4 labels and accessibility, F3b-5 text follow separately.
+  - [x] F3b-1 camera rays, exact mesh hits and native BVH landed on main as `3879bcd` on 2026-12-16 with both approvals. Verified on macOS, iOS Simulator and Android Emulator. F3b-2 events and navigation, F3b-3 editor controls, F3b-4 labels and accessibility, F3b-5 text follow separately.
 - [ ] **`F4` — `M10e` Animation, skinning & instancing at scale** (`lane/f-m10e`)
 - [ ] **`F5` — `M10f` Node materials/TSL, render targets & post-processing** (`lane/f-m10f`)
 - [ ] **`F6` — `M10g` DX, docs & agent close-out** (`lane/f-m10g`)
