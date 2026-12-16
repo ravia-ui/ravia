@@ -44,7 +44,7 @@ These deviations hold everywhere and are not repeated per row:
 | `InterleavedBuffer` / `InterleavedBufferAttribute` | same | Partial | `float` data only |
 | `BufferGeometry` | same | Partial | Morph attributes and indirect draws are Planned (`M10e`). `Dispose()` sets `IsDisposed`; GPU release comes in `F1b`. `ComputeVertexNormals` skips a trailing incomplete triangle (three.js writes NaN there) |
 | `Clock` / `Timer` | same | Deviates | Seconds as `double`, on the `Stopwatch` timeline. `Timer` has no page-visibility handling |
-| `Raycaster` | — | Planned `M10d` | |
+| `Raycaster` | same | Partial | F3b-1. Set, SetFromCamera, IntersectObject(s), reusable List targets, Layers and mesh Intersection data. Optional Prepare for local BVH. Line and Points thresholds reserved for future primitives. No custom raycast override. |
 | `EventDispatcher` | — | Not planned | C# events/callbacks replace it where needed |
 
 ## Scenes, objects and cameras (Tier 1)
@@ -53,7 +53,7 @@ These deviations hold everywhere and are not repeated per row:
 |---|---|---|---|
 | `Scene` | same | Partial | `Background` is `SceneBackground?` with implicit colour and texture assignments. Read via `?.Color` or `?.Texture`. Supports UV, panorama and cube backgrounds, separate blur, intensity and rotation, `Environment`, `EnvironmentIntensity`, `EnvironmentRotation` and both fog modes. `OverrideMaterial` remains unavailable. |
 | `Group` | same | Implemented | |
-| `Mesh` | same | Partial | Single material. Material arrays, morph targets (`M10b`/`M10e`) and `raycast` (`M10d`) are Planned |
+| `Mesh` | same | Partial | Single material. Material arrays, morph targets (`M10b`/`M10e`) are planned. Mesh picking through Raycaster (F3b-1) |
 | `Camera`, `PerspectiveCamera`, `OrthographicCamera` | same | Implemented | Matches r186 in both `WebGL` and `WebGPU` coordinate systems (`CameraFixtureTests`). `ReversedDepth` is set by the renderer |
 | `Line`, `Points`, `Sprite`, `InstancedMesh`, `SkinnedMesh`, `LOD` | — | Planned `M10b`–`M10e` | |
 | `ArrayCamera`, `CubeCamera`, `StereoCamera` | — | Planned `M10f`+ | Tier 2/3 |
@@ -151,7 +151,7 @@ Namespace rule: elements live in `Ravia.Three.Components` with R3F's three.js cl
 | `<boxGeometry args>` … (15 primitives) | `<BoxGeometry Args>` … | Implemented | `Args` is the `…GeometryParameters` record; tuples of any constructor-argument prefix convert (`Args="@(1, 1, 1)"`). Changing `Args` rebuilds and disposes the old geometry. `PolyhedronGeometryParameters` compares its arrays by content, so inline arrays don't rebuild every render |
 | `<meshBasicMaterial>`, `<meshNormalMaterial>`, `<meshDepthMaterial>` | same names | Implemented | Base `Material` parameters (`Side`, `Transparent`, `Opacity`, `DepthTest`, `DepthWrite`, `Visible`, `AlphaTest`, `VertexColors`, `Name`) plus each material's own, including maps and the Basic environment override. Mutated in place, never recreated |
 | `<perspectiveCamera makeDefault>`, `<orthographicCamera makeDefault>` | same names, `MakeDefault` | Implemented | Default cameras stack in mount order; unmounting restores the previous one. The canvas sets perspective aspect and the orthographic frustum (±w/2, ±h/2 logical px, unless `Manual`) each frame |
-| Pointer events (`onClick`, `onPointerOver`, …) | — | Planned `M10d` | Needs raycasting |
+| Pointer events (`onClick`, `onPointerOver`, …) | — | Planned `M10d` | F3b-2 event routing |
 | `attach`, dashed props (`position-x`), `extend`, `args` on objects | — | Not planned | C# typed parameters; set other properties on `.Object` or in `OnFrame` |
 | `<ambientLight>`, `<hemisphereLight>`, `<directionalLight>`, `<pointLight>`, `<spotLight>` | same names | Implemented | `F2a`. `Color`, `Intensity` and each light's own parameters; `Target` takes a position and updates the target's matrix without adding it to the scene. Owned lights are disposed on unmount |
 | `<meshLambertMaterial>`, `<meshPhongMaterial>`, `<meshStandardMaterial>`, `<meshPhysicalMaterial>`, `<meshToonMaterial>`, `<meshMatcapMaterial>` | same names | Implemented | `F2a`. All scalar/colour parameters of the CPU classes; mutated in place. `F2b`: every Tier-1 map parameter (`Map`, `NormalMap`, …, `Matcap`, `GradientMap`) plus `NormalScale`, `NormalMapType`, `BumpScale`, `DisplacementScale/Bias`, `AoMapIntensity`, `LightMapIntensity`, `ClearcoatNormalScale` on every material element (incl. Basic/Normal/Depth); a map is written whenever its reference changes, `null` removes it; the element never owns or disposes a passed texture. `F2d` adds environment parameters on Lambert, Phong, Standard and Physical. |

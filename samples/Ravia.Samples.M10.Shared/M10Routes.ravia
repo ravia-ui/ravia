@@ -42,6 +42,9 @@
             <Button OnClick="ShowLoaderInspect"
                     TestId="route-loader-inspect"
                     Class="@(_route == LoaderInspectRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Inspect glTF</Button>
+            <Button OnClick="ShowPicking"
+                    TestId="route-picking"
+                    Class="@(_route == PickingRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Picking</Button>
         }
     </Row>
     <Col Class="flex-1 min-h-0 w-full">
@@ -84,6 +87,10 @@
         else if (_route == LoaderInspectRoute)
         {
             <LoaderInspect />
+        }
+        else if (_route == PickingRoute)
+        {
+            <InteractivePicking />
         }
         else if (_route == TexturesRoute)
         {
@@ -129,6 +136,11 @@
 
     /// <summary>Show the offscreen Canvas and video maps.</summary>
     public void ShowDynamicTextures() => Show(DynamicTexturesRoute);
+
+    private const int PickingRoute = 301;
+
+    /// <summary>Shows the camera ray demonstration.</summary>
+    public void ShowPicking() => Show(PickingRoute);
 
     private int _route;
 

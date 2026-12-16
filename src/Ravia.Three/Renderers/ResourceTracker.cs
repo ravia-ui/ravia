@@ -116,18 +116,11 @@ internal sealed class GeometrySlot(ResourceTracker owner, uint id, BufferGeometr
     /// </summary>
     internal bool ReleasePending { get; set; }
 
-    /// <summary>Uploaded attribute ids (<c>-1</c> = none), indexed by <see cref="ThreeAbi"/> <c>Attr*</c> (6 ids, v3 adds <c>uv1</c>).</summary>
-    internal readonly int[] AttributeIds = [-1, -1, -1, -1, -1, -1];
-
-    /// <summary>Uploaded attribute versions, indexed like <see cref="AttributeIds"/>.</summary>
-    internal readonly int[] AttributeVersions = [-1, -1, -1, -1, -1, -1];
+    /// <summary>Committed decoded attributes indexed by ThreeAbi.Attr*.</summary>
+    internal readonly AttributeStamp[] Attributes = new AttributeStamp[6];
 
     /// <summary>Forgets every uploaded version so the next frame re-sends all attributes.</summary>
-    internal void ResetUploads()
-    {
-        AttributeIds.AsSpan().Fill(-1);
-        AttributeVersions.AsSpan().Fill(-1);
-    }
+    internal void ResetUploads() => Attributes.AsSpan().Clear();
 }
 
 /// <summary>The last material record accepted for one material slot.</summary>
@@ -439,8 +432,7 @@ internal sealed unsafe partial class ResourceTracker
             for (int i = 0; i < _pendingUploadCount; i++)
             {
                 ref PendingUpload u = ref _pendingUploads[i];
-                u.Slot!.AttributeIds[u.Attribute] = u.Id;
-                u.Slot.AttributeVersions[u.Attribute] = u.Version;
+                u.Slot!.Attributes[u.Attribute] = u.Stamp;
                 u.Slot = null;
             }
         }
@@ -620,7 +612,7 @@ internal sealed unsafe partial class ResourceTracker
     }
 
     private static bool Removed(GeometrySlot slot, uint attr, BufferAttribute? current) =>
-        current is null && slot.AttributeIds[attr] >= 0;
+        current is null && slot.Attributes[attr].Present;
 
     private static bool Same(in RaviaThreeMaterialRecord a, in RaviaThreeMaterialRecord b)
     {
@@ -730,7 +722,7 @@ internal sealed unsafe partial class ResourceTracker
 
     private void Stage(GeometrySlot slot, uint attr, BufferAttribute attribute, DrawListWriter writer)
     {
-        if (slot.AttributeIds[attr] == attribute.Id && slot.AttributeVersions[attr] == attribute.Version)
+        if (slot.Attributes[attr].Matches(attribute))
         {
             return;
         }
@@ -814,8 +806,7 @@ internal sealed unsafe partial class ResourceTracker
         {
             Slot = slot,
             Attribute = (int)attr,
-            Id = attribute.Id,
-            Version = attribute.Version,
+            Stamp = slot.Attributes[attr].Capture(attribute),
         };
     }
 
@@ -838,7 +829,6 @@ internal sealed unsafe partial class ResourceTracker
     {
         public GeometrySlot? Slot;
         public int Attribute;
-        public int Id;
-        public int Version;
+        public AttributeStamp Stamp;
     }
 }

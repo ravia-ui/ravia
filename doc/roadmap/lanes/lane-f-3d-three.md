@@ -32,11 +32,12 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
   - [x] **`F2c`** — shadow maps and `SpotLight.Map` (`lane/f-m10b-c`) — planning **GO** 2026-12-14 after plan-critic and readiness (`m10b-three-lights-pbr-shadows-delta-f2c.plan.md`, C1–C8). Implemented and reviewed. Both routes and the four-light workload verified on macOS NativeAOT, iOS Simulator and Android Emulator. Committed on `main` as `7f0e547` on 2026-12-15 after both approvals. Mandatory physical verification follows under F6.
   - [x] **`F2d`** — PMREM/HDR environments, `CanvasTexture`, `VideoTexture` and remaining maps landed on `main` as `f528821` on 2026-12-15 with both approvals. All 74 reference scenes passed. See `m10b-three-lights-pbr-shadows-delta-f2d.plan.md` §§18–22 for Android recovery, reviews, retries and landing evidence.
 - [ ] **`F3a` — `M10c` glTF & asset pipeline** (`lane/f-m10c`, worktree `.worktrees/lane-f`) — can run in parallel with `F3b`
-  - [ ] F3a-1 document parsing, validation, package resolution and progress (verification in progress)
+  - [x] F3a-1 document parsing, validation, package resolution and progress landed on main as `5024f78` on 2026-12-16 with both approvals.
   - [ ] F3a-2 scene construction, materials, metadata and shared leases
   - [ ] F3a-3 compressed textures
   - [ ] F3a-4 declarative loading, optimization and gallery
 - [ ] **`F3b` — `M10d` Raycasting, controls, pointer events, `<Html>`, 3D a11y** (`lane/f-m10d`, worktree `.worktrees/lane-f2`) — can run in parallel with `F3a`
+  - [x] F3b-1 camera rays, exact mesh hits and native BVH. Verified on macOS, iOS Simulator and Android. F3b-2 events and navigation, F3b-3 editor controls, F3b-4 labels and accessibility, F3b-5 text follow separately.
 - [ ] **`F4` — `M10e` Animation, skinning & instancing at scale** (`lane/f-m10e`)
 - [ ] **`F5` — `M10f` Node materials/TSL, render targets & post-processing** (`lane/f-m10f`)
 - [ ] **`F6` — `M10g` DX, docs & agent close-out** (`lane/f-m10g`)

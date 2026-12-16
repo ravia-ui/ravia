@@ -1,0 +1,31 @@
+---
+title: Pick a mesh with a camera ray
+description: Find the closest triangle, read its coordinates and reuse a result list for repeated queries.
+---
+
+A camera at Z = 5 looks down the negative Z axis. A unit cube centered at the origin has its front face at Z = 0.5. The center ray reaches it after 4.5 world units.
+
+[!code-csharp[LaneFW3bPicking.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3bPicking.cs#CenterRay)]
+
+## Cast repeatedly
+
+Use local viewport coordinates and logical dimensions in the same units. The top left maps to (−1, 1). Update the camera projection after resizing and update world matrices after moving the camera or scene. Rendering also updates those matrices.
+
+[!code-csharp[LaneFW3bPicking.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3bPicking.cs#Reuse)]
+
+The target overloads append to the list and sort it by increasing world distance. Reserve enough capacity for all hits to keep repeated queries allocation-free. Equal distances keep their original order, including two triangles meeting at an edge. Use `IntersectObjects` for several roots.
+
+- `Point` is in world space. `Face` contains source indices and the local winding normal. `Normal` interpolates vertex normals in local space and faces the ray when present.
+- `Uv` and `Uv1` are optional. `Barycoord` gives the weights of the three source vertices.
+- `Near` and `Far` are inclusive world distances. Use `picker.Layers.Set(1)` to query layer 1. Each mesh is tested independently, including hidden meshes and descendants of parents on other layers.
+- Single-material meshes respect the draw range and material side. Groups do not restrict these draws. Wireframe picking uses the triangle surface.
+
+## Prepare a large model
+
+Call `picker.Prepare(mesh.Geometry)` on the owner thread during setup. On a ThreeCanvas call `state.PreparePicking()` after attaching the scene and query `state.Picking`. The canvas disposes its own picker. Dispose standalone pickers yourself.
+
+Preparation copies positions and indices for a native worker. It is optional. Small meshes, busy workers and memory pressure can cause preparation to return false. Exact picking remains available while the hierarchy builds. A transformed clone can reuse the same local hierarchy.
+
+After editing an array, set `NeedsUpdate = true` on its attribute and repeat preparation outside the input loop. Changes to a material side, layer, transform or draw range apply immediately after updating matrices.
+
+Try **Picking** in the M10 sample. Cast the center ray, then switch to an empty layer and back. The sphere stays visible while the result changes.

@@ -1,0 +1,58 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+<Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Camera ray picking">
+    <Text Class="text-xl font-bold text-primary">Camera ray picking</Text>
+    <Text Class="text-sm text-secondary" TestId="pick-status">@Status</Text>
+    <Row Class="gap-2">
+        <Button OnClick="Pick" TestId="pick-ray" Class="px-3 py-2 rounded-lg bg-accent text-primary">Cast center ray</Button>
+        <Button OnClick="Toggle" TestId="pick-layer" Class="px-3 py-2 rounded-lg bg-surface-elevated text-primary">Toggle layer</Button>
+    </Row>
+    <ThreeCanvas OnCreated="Created" Camera="@(new() { Position = (0, 0, 5), Fov = 45 })" TestId="pick-canvas" Class="flex-1 min-h-[140px] rounded-lg overflow-hidden">
+        <Mesh Position="@Offset">
+            <SphereGeometry />
+            <MeshNormalMaterial />
+        </Mesh>
+    </ThreeCanvas>
+</Col>
+
+@code {
+    private static readonly THREE.Vector3 Offset = (.1f, .2f, 0);
+    private readonly List<THREE.Intersection> _hits = new(8);
+    /// <summary>The mounted scene used for picking and geometry updates.</summary>
+    public ThreeState? State { get; private set; }
+    private bool _skip;
+
+    /// <summary>Last center ray result.</summary>
+    public string Status { get; private set; } = "Cast a ray through the center of the view";
+
+    private void Created(ThreeState state)
+    {
+        State = state;
+        state.PreparePicking();
+    }
+
+    /// <summary>Tests the scene with a reused result list.</summary>
+    public void Pick()
+    {
+        if (State is not { IsDisposed: false } state) return;
+        _hits.Clear();
+        state.Picking.SetFromCamera(default, state.Camera);
+        state.Picking.Layers.Set(_skip ? 1 : 0);
+        int before = state.Picking.AcceleratedQueries;
+        state.Picking.IntersectObject(state.Scene, true, _hits);
+        Status = _hits.Count == 0
+            ? (_skip ? "Layer 0 disabled · no hit" : "No hit")
+            : (state.Picking.AcceleratedQueries != before ? "Sphere hit · BVH" : "Sphere hit · exact");
+        StateHasChanged();
+    }
+
+    /// <summary>Switches between the sphere layer and an empty layer.</summary>
+    public void Toggle()
+    {
+        _skip = !_skip;
+        Pick();
+    }
+}

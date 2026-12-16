@@ -164,6 +164,7 @@ public partial class BufferGeometry
     /// <summary>Computes the bounding box from the position attribute (empty without one); reuses the stored box.</summary>
     public void ComputeBoundingBox()
     {
+        _boxStamp = _boxStamp.Capture(GetAttribute("position"));
         if (!_hasBoundingBox)
         {
             _boundingBox = new Box3();
@@ -191,6 +192,7 @@ public partial class BufferGeometry
     /// </summary>
     public void ComputeBoundingSphere()
     {
+        _sphereStamp = _sphereStamp.Capture(GetAttribute("position"));
         if (!_hasBoundingSphere)
         {
             _boundingSphere = new Sphere();
@@ -199,6 +201,7 @@ public partial class BufferGeometry
 
         if (GetAttribute("position") is not { } position)
         {
+            _boundingSphere = new Sphere();
             return;
         }
 

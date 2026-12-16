@@ -17,6 +17,7 @@ use crate::image_decode::RaviaDecodedImage;
 
 mod assets;
 mod dynamic;
+mod picking;
 #[cfg(test)]
 mod tests_dynamic;
 

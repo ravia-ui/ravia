@@ -14,6 +14,7 @@
 pub mod abi;
 mod background;
 pub mod budget;
+pub mod bvh;
 mod dfg_lut;
 pub mod dynamic;
 mod environment;

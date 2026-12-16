@@ -36,6 +36,29 @@ public sealed class ThreeState
     private double _startMs = -1;
     private double _lastMs = -1;
     private Vector2 _size;
+    private Raycaster? _picking;
+
+    /// <summary>Canvas-owned picker. Prepare geometry during scene setup, outside frame and input callbacks.</summary>
+    public Raycaster Picking
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            return _picking ??= new Raycaster { WakeRenderer = Renderer };
+        }
+    }
+
+    /// <summary>
+    /// Schedules optional acceleration for the current scene. Call once after scene setup or replacement,
+    /// outside frame and input loops. Over-budget meshes retain exact picking.
+    /// </summary>
+    public void PreparePicking() => Scene.Traverse(Picking, static (picker, obj) =>
+    {
+        if (obj is THREE.Mesh mesh)
+        {
+            _ = picker.Prepare(mesh.Geometry);
+        }
+    });
 
     internal ThreeState(WebGPURenderer renderer, Scene scene, Camera defaultCamera, bool defaultManual, FrameLoop frameLoop)
     {
@@ -255,6 +278,7 @@ public sealed class ThreeState
         Array.Clear(_subscribers, 0, _subscriberCount);
         _subscriberCount = 0;
         _cameraCount = 0;
+        _picking?.Dispose();
     }
 
     /// <summary>
@@ -319,6 +343,7 @@ public sealed class ThreeState
         }
 
         if (FrameLoop == FrameLoop.Never) Renderer.ManualVideoDelta = delta;
+        _picking?.PublishReady();
         Renderer.Render(Scene, Camera);
     }
 

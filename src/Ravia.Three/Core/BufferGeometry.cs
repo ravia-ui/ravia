@@ -65,6 +65,8 @@ public partial class BufferGeometry
     private readonly List<KeyValuePair<string, BufferAttribute>> _attributes = [];
     private string? _uuid;
     private Box3 _boundingBox;
+    private AttributeStamp _boxStamp;
+    private AttributeStamp _sphereStamp;
     private bool _hasBoundingBox;
     private Sphere _boundingSphere;
     private bool _hasBoundingSphere;
@@ -107,9 +109,10 @@ public partial class BufferGeometry
     /// <summary>The bounding box, or <see langword="null"/> until <see cref="ComputeBoundingBox"/> runs.</summary>
     public Box3? BoundingBox
     {
-        get => _hasBoundingBox ? _boundingBox : null;
+        get => _hasBoundingBox && _boxStamp.Matches(GetAttribute("position")) ? _boundingBox : null;
         set
         {
+            _boxStamp = _boxStamp.Capture(GetAttribute("position"));
             _hasBoundingBox = value.HasValue;
             _boundingBox = value.GetValueOrDefault();
         }
@@ -118,9 +121,10 @@ public partial class BufferGeometry
     /// <summary>The bounding sphere, or <see langword="null"/> until <see cref="ComputeBoundingSphere"/> runs.</summary>
     public Sphere? BoundingSphere
     {
-        get => _hasBoundingSphere ? _boundingSphere : null;
+        get => _hasBoundingSphere && _sphereStamp.Matches(GetAttribute("position")) ? _boundingSphere : null;
         set
         {
+            _sphereStamp = _sphereStamp.Capture(GetAttribute("position"));
             _hasBoundingSphere = value.HasValue;
             _boundingSphere = value.GetValueOrDefault();
         }
@@ -331,9 +335,11 @@ public partial class BufferGeometry
         }
 
         _boundingBox = source._boundingBox;
-        _hasBoundingBox = source._hasBoundingBox;
+        _boxStamp = _boxStamp.Capture(GetAttribute("position"));
+        _hasBoundingBox = source.BoundingBox.HasValue;
         _boundingSphere = source._boundingSphere;
-        _hasBoundingSphere = source._hasBoundingSphere;
+        _sphereStamp = _sphereStamp.Capture(GetAttribute("position"));
+        _hasBoundingSphere = source.BoundingSphere.HasValue;
 
         SetDrawRange(source._drawRange.Start, source._drawRange.Count);
 
