@@ -394,7 +394,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** A freshly scaffolded `dotnet new ravia --web` (or `ravia add web`/`webgpu`) app builds with compile-time tree-shaken CSS, runs full `Ravia.Controls` + `@page`/`<Link>` SPA history + `<Video>` + `Ravia.MapLibre` + browser bridges on both `Ravia.Web` and `Ravia.WebGpu`, passes the on-demand side-by-side parity suite (`make verify-web-parity`) and live Chromium/Playwright E2E (`0 B` steady-state GC, `0.0%` idle CPU), packages via `ravia package web`, and ships `Ravia.Web` + `Ravia.WebGpu` in `make pack` & `make verify-nuget`.
 
-*Status: 🟡 **In progress** ([`milestones/m12.md`](milestones/m12.md) & [`lanes/README.md`](lanes/README.md) — Wave 5A `A5a` ∥ `B6a` ∥ `D5a` (`0d05e70`) and Wave 5B `A5b` ∥ `B6b` ∥ `C5a` (`c10d1e7`) shipped; Wave 5C `C5b` ∥ `D5b` ∥ `E5a` next).*
+*Status: 🟡 **In progress** ([`milestones/m12.md`](milestones/m12.md) & [`lanes/README.md`](lanes/README.md) — Wave 5A `A5a` ∥ `B6a` ∥ `D5a` (`0d05e70`), Wave 5B `A5b` ∥ `B6b` ∥ `C5a` (`c10d1e7`), and Wave 5C `C5b` ∥ `D5b` ∥ `E5a` (`6a49625`) shipped; Wave 5D `M12p` → `E5b` next).*
 
 ---
 
