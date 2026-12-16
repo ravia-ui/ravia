@@ -22,7 +22,8 @@ internal sealed record AddCommandReport(
     bool DryRun,
     bool Modified,
     IReadOnlyList<AddFileEditEntry> Edits,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes,
+    string? WebPackage = null);
 
 /// <summary>Catalog entry emitted by <c>ravia add --list --json</c>.</summary>
 internal sealed record AddCatalogEntryDto(
@@ -32,7 +33,8 @@ internal sealed record AddCatalogEntryDto(
     string CorePackage,
     string? ApplePackage,
     string? AndroidPackage,
-    bool IsTestOnly);
+    bool IsTestOnly,
+    string? WebPackage = null);
 
 /// <summary>Catalog list report emitted by <c>ravia add --list --json</c>.</summary>
 internal sealed record AddCatalogReport(
@@ -74,6 +76,7 @@ internal static partial class AddCommand
             out string? featureName,
             out string? projectArg,
             out string? usageDescriptionOverride,
+            out string? webRendererOverride,
             out bool dryRun,
             out bool noWire,
             out bool force,
@@ -109,6 +112,20 @@ internal static partial class AddCommand
             return 2;
         }
 
+        if (!feature.IsWebHeadFeature && !string.IsNullOrWhiteSpace(webRendererOverride))
+        {
+            await stderr.WriteLineAsync($"Option '--renderer' is only supported with 'ravia add web' or 'ravia add webgpu'.").ConfigureAwait(false);
+            return 2;
+        }
+
+        string effectiveWebRenderer = "html";
+        if (feature.IsWebHeadFeature &&
+            !TryNormalizeWebRendererOption(webRendererOverride, feature.Key, out effectiveWebRenderer, out string? rendererError))
+        {
+            await stderr.WriteLineAsync(rendererError).ConfigureAwait(false);
+            return 2;
+        }
+
         string baseDir = string.IsNullOrWhiteSpace(workingDirectory)
             ? Environment.CurrentDirectory
             : Path.GetFullPath(workingDirectory);
@@ -132,8 +149,12 @@ internal static partial class AddCommand
         var notes = new List<string>();
         bool anyModified = false;
 
-        // 1. Apply csproj edits (core, platform heads, permissions, repo flavor).
-        if (ws.IsSplit)
+        // 1. Companion Web head features (`web` / `webgpu`) or standard csproj edits.
+        if (feature.IsWebHeadFeature)
+        {
+            ApplyWebHeadFeature(ws, feature, effectiveWebRenderer, dryRun, edits, notes, ref anyModified);
+        }
+        else if (ws.IsSplit)
         {
             bool wireCoreOnHeads = !string.IsNullOrEmpty(feature.RepoNativeFlavor);
 
@@ -200,6 +221,8 @@ internal static partial class AddCommand
                     ref anyModified,
                     useExplicitPlatformTfmCondition: false);
             }
+
+            ApplyWebFeatureSyncIfPresent(ws, feature, dryRun, edits, notes, ref anyModified);
         }
         else
         {
@@ -216,10 +239,12 @@ internal static partial class AddCommand
                 edits,
                 ref anyModified,
                 useExplicitPlatformTfmCondition: true);
+
+            ApplyWebFeatureSyncIfPresent(ws, feature, dryRun, edits, notes, ref anyModified);
         }
 
         // 2. Wire App.cs when applicable.
-        if (!noWire && feature.HasAppBuilderWiring)
+        if (!noWire && !feature.IsWebHeadFeature && feature.HasAppBuilderWiring)
         {
             if (ws.IsSplit && feature.IsFederatedHardware)
             {
@@ -249,7 +274,8 @@ internal static partial class AddCommand
             DryRun: dryRun,
             Modified: anyModified,
             Edits: edits,
-            Notes: notes);
+            Notes: notes,
+            WebPackage: feature.WebPackageId);
 
         if (asJson)
         {
@@ -509,7 +535,8 @@ internal static partial class AddCommand
         // Idempotency check: skip if any of this feature's Use* methods are already invoked.
         if ((feature.UseMethod is not null && ContainsMethodInvocation(original, feature.UseMethod)) ||
             (feature.AppleUseMethod is not null && ContainsMethodInvocation(original, feature.AppleUseMethod)) ||
-            (feature.AndroidUseMethod is not null && ContainsMethodInvocation(original, feature.AndroidUseMethod)))
+            (feature.AndroidUseMethod is not null && ContainsMethodInvocation(original, feature.AndroidUseMethod)) ||
+            (feature.WebUseMethod is not null && ContainsMethodInvocation(original, feature.WebUseMethod)))
         {
             return;
         }
@@ -561,6 +588,7 @@ internal static partial class AddCommand
         {
             string androidCall = feature.AndroidUseMethod ?? feature.UseMethod!;
             string appleCall = feature.AppleUseMethod ?? feature.UseMethod!;
+            string webCall = feature.WebUseMethod ?? feature.UseMethod ?? appleCall;
             string fallbackCall = feature.UseMethod ?? appleCall;
 
             var sb = new StringBuilder();
@@ -568,6 +596,8 @@ internal static partial class AddCommand
             sb.Append("        ").Append(paramName).Append('.').Append(androidCall).Append("();").Append(nl);
             sb.Append("#elif IOS").Append(nl);
             sb.Append("        ").Append(paramName).Append('.').Append(appleCall).Append("();").Append(nl);
+            sb.Append("#elif RAVIA_BROWSER").Append(nl);
+            sb.Append("        ").Append(paramName).Append('.').Append(webCall).Append("();").Append(nl);
             sb.Append("#else").Append(nl);
             sb.Append("        if (OperatingSystem.IsMacOS())").Append(nl);
             sb.Append("        {").Append(nl);
@@ -596,7 +626,8 @@ internal static partial class AddCommand
         {
             bool needAndroid = feature.AndroidNamespace is not null && !ContainsUsing(source, feature.AndroidNamespace);
             bool needApple = feature.AppleNamespace is not null && !ContainsUsing(source, feature.AppleNamespace);
-            if (needAndroid || needApple)
+            bool needWeb = feature.WebNamespace is not null && !ContainsUsing(source, feature.WebNamespace);
+            if (needAndroid || needApple || needWeb)
             {
                 sb.Append("#if ANDROID").Append(nl);
                 if (feature.AndroidNamespace is not null)
@@ -608,6 +639,12 @@ internal static partial class AddCommand
                 if (feature.AppleNamespace is not null)
                 {
                     sb.Append("using ").Append(feature.AppleNamespace).Append(';').Append(nl);
+                }
+
+                sb.Append("#elif RAVIA_BROWSER").Append(nl);
+                if (feature.WebNamespace is not null)
+                {
+                    sb.Append("using ").Append(feature.WebNamespace).Append(';').Append(nl);
                 }
 
                 sb.Append("#else").Append(nl);
@@ -700,7 +737,8 @@ internal static partial class AddCommand
                     f.CorePackageId,
                     f.ApplePackageId,
                     f.AndroidPackageId,
-                    f.IsTestOnly))
+                    f.IsTestOnly,
+                    f.WebPackageId))
                 .ToArray();
             var report = new AddCatalogReport("1.0", entries);
             string json = JsonSerializer.Serialize(report, RaviaCliJsonContext.Default.AddCatalogReport);
@@ -749,6 +787,7 @@ internal static partial class AddCommand
         out string? featureName,
         out string? projectArg,
         out string? usageDescription,
+        out string? webRenderer,
         out bool dryRun,
         out bool noWire,
         out bool force,
@@ -760,6 +799,7 @@ internal static partial class AddCommand
         featureName = null;
         projectArg = null;
         usageDescription = null;
+        webRenderer = null;
         dryRun = false;
         noWire = false;
         force = false;
@@ -811,6 +851,16 @@ internal static partial class AddCommand
 
                     usageDescription = args[++i];
                     break;
+                case "--renderer":
+                case "--web-renderer":
+                    if (i + 1 >= args.Count)
+                    {
+                        error = $"Missing value for '{arg}'.";
+                        return false;
+                    }
+
+                    webRenderer = args[++i];
+                    break;
                 default:
                     if (arg.StartsWith("-", StringComparison.Ordinal))
                     {
@@ -842,6 +892,7 @@ internal static partial class AddCommand
         stdout.WriteLine();
         stdout.WriteLine("Options:");
         stdout.WriteLine("  -p, --project <path>             Target .csproj, .slnx, or directory (default: current directory)");
+        stdout.WriteLine("  --renderer <html|webgpu|both>    Web renderer for 'ravia add web|webgpu'");
         stdout.WriteLine("  --usage-description <text>       Custom Apple TCC UsageDescription for injected <RaviaPermission>");
         stdout.WriteLine("  --no-wire                        Skip wiring builder.Use*() in App.cs");
         stdout.WriteLine("  --dry-run                        Preview edits without modifying files");

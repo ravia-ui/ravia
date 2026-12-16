@@ -666,7 +666,14 @@ public sealed unsafe partial class WebGpuInstanceEmitter
         WebGpuImageTable? images,
         uint currentFrame)
     {
-        if (node->Kind != ElementKind.Image || images is null)
+        if (node->Kind != ElementKind.Image)
+        {
+            // Unbound <Video> / <GpuViewport> external surfaces have no WebGPU texture bound yet;
+            // skip emitting a UV=(0..1) image-atlas quad so unrelated packed atlas tiles never bleed through.
+            return;
+        }
+
+        if (images is null)
         {
             EmitInstance(new WebGpuPrimitiveInstance
             {

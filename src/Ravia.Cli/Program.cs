@@ -280,7 +280,7 @@ internal static class RaviaCliApp
         stdout.WriteLine("  add           Add optional Ravia.* packages, platform adapters, <RaviaPermission> items, and App.cs wiring");
         stdout.WriteLine("  doctor        Validate .NET 11, Xcode/iOS/macOS, Android SDK/NDK/JDK/Vulkan AVD, and Rust/UniFFI prerequisites");
         stdout.WriteLine("  run           Build, deploy, tunnel diagnostics, stream logs, LAN QR pair, and Hot Reload across targets");
-        stdout.WriteLine("  package       Bundle NativeAOT apps into signed platform packages (ravia package macos|ios|android)");
+        stdout.WriteLine("  package       Bundle apps into platform packages (ravia package macos|ios|android|web)");
         stdout.WriteLine("  routes        Inspect @page routes and export Apple AASA & Android assetlinks.json well-known manifests");
         stdout.WriteLine("  plugin        Generate or verify Swift 6, Kotlin, and ProGuard stubs from [RaviaNativeModule] (ravia plugin codegen)");
         stdout.WriteLine("  preview       Render [RaviaPreview] components across viewports & themes (PNG, redline, Layout JSON, Lint JSON)");
@@ -288,6 +288,6 @@ internal static class RaviaCliApp
         stdout.WriteLine("  schema        Dump machine-readable Tailwind tokens, primitives, built-in controls, and project components");
         stdout.WriteLine("  mcp           Start the BOM-free stdio MCP server bridged to a live Ravia.Diagnostics endpoint");
         stdout.WriteLine("  devices       List desktop/iOS/Android targets and manage adb/simctl port forwarding, permissions & OS dialogs");
-        stdout.WriteLine("  analyze-size  Inspect NativeAOT Mach-O sections, symbols, .mstat metadata, bundle assets & size-reduction hints");
+        stdout.WriteLine("  analyze-size  Inspect NativeAOT Mach-O or WebAssembly (--web) bundle footprints, compression & budget gates");
     }
 }

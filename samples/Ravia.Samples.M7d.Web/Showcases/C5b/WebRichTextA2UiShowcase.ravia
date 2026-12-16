@@ -1,0 +1,81 @@
+@namespace Ravia.Samples.M7d.Web.Showcases
+@using Ravia.A2Ui
+@using Ravia.Controls
+@using Ravia.RichText
+
+<Col Class="gap-4 p-4 rounded-xl bg-surface-elevated border border-subtle">
+    <Text Class="text-lg font-bold text-primary">RichText Editor, A2UI Surface &amp; DataGrid (C5b)</Text>
+    <Text Class="text-xs text-secondary">Portable WYSIWYG rich-text editor, streaming A2UI v1.0 generative surface, and virtualized DataGrid running identically on HTML and WebGPU.</Text>
+
+    <Col Class="gap-2 p-3 rounded-lg bg-surface border border-subtle">
+        <Row Class="flex-wrap items-center justify-between gap-2">
+            <Text Class="text-sm font-semibold text-primary">1. RichTextEditor (Toolbar, Headings, Lists, Links, Undo/Redo)</Text>
+            <Row Class="flex-wrap items-center gap-2">
+                <Button Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs font-semibold"
+                        OnClick="@ToggleReadOnly"
+                        TestId="c5b-toggle-readonly">
+                    @(_isReadOnly ? "Unlock Editor" : "Read-Only Mode")
+                </Button>
+                <Button Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs font-semibold"
+                        OnClick="@ExportHtml"
+                        TestId="c5b-export-html">
+                    Export HTML
+                </Button>
+                <Button Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs font-semibold"
+                        OnClick="@ExportMarkdown"
+                        TestId="c5b-export-md">
+                    Export Markdown
+                </Button>
+            </Row>
+        </Row>
+
+        <RichTextEditor Document="@_document"
+                        ToolbarMode="@RichTextToolbarMode.Standard"
+                        ReadOnly="@_isReadOnly"
+                        Placeholder="Write rich formatted notes..."
+                        AriaLabel="Release notes rich text editor"
+                        TestId="c5b-rich-editor"
+                        OnDocumentChanged="@_onDocumentChanged"
+                        Class="h-[240px]" />
+
+        <Text Class="text-xs text-secondary" TestId="c5b-export-preview">@_exportPreview</Text>
+    </Col>
+
+    <Col Class="gap-2 p-3 rounded-lg bg-surface border border-subtle">
+        <Row Class="flex-wrap items-center justify-between gap-2">
+            <Text Class="text-sm font-semibold text-primary">2. A2UiSurface (Streaming v1.0, 2-Way Inputs, Custom @@catalogId &amp; userAction)</Text>
+            <Button Class="px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold"
+                    OnClick="@StreamDataUpdate"
+                    TestId="c5b-stream-update">
+                Stream A2UI Update
+            </Button>
+        </Row>
+
+        <A2UiSurface Session="@_a2uiSession"
+                     SurfaceId="c5b_demo"
+                     AriaLabel="Generative agent workspace"
+                     TestId="c5b-a2ui-surface"
+                     OnClientMessage="@_onClientMessage" />
+
+        <Text Class="text-xs text-secondary" TestId="c5b-action-log">@_lastActionLog</Text>
+    </Col>
+
+    <Col Class="gap-2 p-3 rounded-lg bg-surface border border-subtle">
+        <Text Class="text-sm font-semibold text-primary">3. Compact DataGrid (Release Readiness Matrix)</Text>
+        <DataGrid RowCount="4"
+                  ColumnCount="3"
+                  ColumnWidths="@s_gridColumnWidths"
+                  HeaderHeight="32"
+                  RowHeight="32"
+                  AriaLabel="Release readiness metrics"
+                  TestId="c5b-datagrid"
+                  Class="w-full h-[164px] rounded-lg border border-subtle">
+            <ColumnHeaderTemplate Context="hdr">
+                <Text Class="text-xs font-semibold text-primary px-2">@s_gridHeaders[hdr.ColumnIndex]</Text>
+            </ColumnHeaderTemplate>
+            <CellTemplate Context="cell">
+                <Text Class="text-xs text-primary px-2">@s_gridCells[(cell.RowIndex * 3) + cell.ColumnIndex]</Text>
+            </CellTemplate>
+        </DataGrid>
+    </Col>
+</Col>

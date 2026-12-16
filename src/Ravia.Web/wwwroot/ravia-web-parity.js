@@ -768,3 +768,19 @@ export function createMapRegistry() {
         },
     };
 }
+
+export function tryForwardCustomTextKey(el, e, emitDelegatedEvent) {
+    if (!el || !e || e.ctrlKey || e.metaKey || e.altKey || !e.key || e.key.length !== 1) return false;
+    const role = el.getAttribute('role') || '';
+    const isCustomEditable = role === 'textbox' || !!el.querySelector('[role="textbox"]');
+    if (!isCustomEditable) return false;
+    if (e.key === ' ') e.preventDefault();
+    emitDelegatedEvent(el, 251, e.key);
+    return true;
+}
+
+export function preserveFocusOnNonFocusableButton(el, mask, e) {
+    if (el && el.tagName === 'BUTTON' && (mask & EV_FOCUS) === 0 && e && e.button === 0) {
+        e.preventDefault();
+    }
+}

@@ -13,9 +13,11 @@
     <Project Path="src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj" />
     <Project Path="src/Ravia.Maps/Ravia.Maps.csproj" />
     <Project Path="src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
+    <Project Path="src/Ravia.MapLibre.Web/Ravia.MapLibre.Web.csproj" />
     <Project Path="src/Ravia.Three/Ravia.Three.csproj" />
     <Project Path="src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />
     <Project Path="src/Ravia.Video/Ravia.Video.csproj" />
+    <Project Path="src/Ravia.Video.Web/Ravia.Video.Web.csproj" />
     <Project Path="src/Ravia.RichText/Ravia.RichText.csproj" />
     <Project Path="src/Ravia.Sqlite/Ravia.Sqlite.csproj" />
     <Project Path="src/Ravia.Sqlite.Generators/Ravia.Sqlite.Generators.csproj" />
@@ -41,11 +43,13 @@
     <Project Path="src/Ravia.Camera/Ravia.Camera.csproj" />
     <Project Path="src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
     <Project Path="src/Ravia.Camera.Android/Ravia.Camera.Android.csproj" />
+    <Project Path="src/Ravia.Camera.Web/Ravia.Camera.Web.csproj" />
   </Folder>
   <Folder Name="/src/Audio/">
     <Project Path="src/Ravia.Audio/Ravia.Audio.csproj" />
     <Project Path="src/Ravia.Audio.Apple/Ravia.Audio.Apple.csproj" />
     <Project Path="src/Ravia.Audio.Android/Ravia.Audio.Android.csproj" />
+    <Project Path="src/Ravia.Audio.Web/Ravia.Audio.Web.csproj" />
   </Folder>
   <Folder Name="/src/WebView/">
     <Project Path="src/Ravia.WebView/Ravia.WebView.csproj" />

@@ -125,7 +125,7 @@ public sealed class CameraView : RaviaComponent
             return new(new CameraPhotoResult(CameraCaptureStatus.NotRunning, null, 0, 0, default));
         }
 
-        if ((session.Capabilities & CameraCapabilities.Photo) != 0 && options.OutputPath is null)
+        if ((session.Capabilities & CameraCapabilities.Photo) != 0 && options.OutputPath is null && !session.UsesVirtualCapturePaths)
         {
             options = options with
             {
@@ -148,7 +148,7 @@ public sealed class CameraView : RaviaComponent
             return new(CameraCaptureStatus.NotRunning);
         }
 
-        if ((session.Capabilities & CameraCapabilities.Video) != 0 && options.OutputPath is null && !session.IsRecording)
+        if ((session.Capabilities & CameraCapabilities.Video) != 0 && options.OutputPath is null && !session.IsRecording && !session.UsesVirtualCapturePaths)
         {
             options = options with
             {

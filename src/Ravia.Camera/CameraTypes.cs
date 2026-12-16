@@ -210,6 +210,13 @@ public interface ICameraSession : IDisposable
     bool IsRecording => false;
 
     /// <summary>
+    /// <c>true</c> when the session stores captured photos and recordings in virtual URIs (for example browser
+    /// <c>ravia-camera-blob://</c> object URLs) rather than OS filesystem paths, so <see cref="CameraView"/>
+    /// leaves <c>OutputPath</c> as <c>null</c> instead of creating a filesystem cache directory.
+    /// </summary>
+    bool UsesVirtualCapturePaths => false;
+
+    /// <summary>
     /// Captures a still photo to a file (requires <see cref="CameraCapabilities.Photo"/>). Legacy implementations
     /// return <see cref="CameraCaptureStatus.Unsupported"/>.
     /// </summary>

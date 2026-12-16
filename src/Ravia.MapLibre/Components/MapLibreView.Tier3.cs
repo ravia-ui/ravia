@@ -12,6 +12,7 @@ public sealed partial class MapLibreView
     internal static Func<long>? TimestampProviderForTesting;
 
     private readonly MapLibrePopupHost _popupHost = new();
+    internal MapLibrePopupHost PopupHost => _popupHost;
     private bool _isInertiaGlideActive;
     private long _lastPrimaryPanTimestamp;
 

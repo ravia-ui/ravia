@@ -15,7 +15,9 @@ internal static partial class AddCommand
         string? AppCsPath,
         string? DesktopProjectPath,
         string? IosProjectPath,
-        string? AndroidProjectPath);
+        string? AndroidProjectPath,
+        string? WebProjectPath = null,
+        string? SolutionPath = null);
 
     private static bool UsesRaviaRepoRootGate(XElement root)
     {
@@ -116,13 +118,20 @@ internal static partial class AddCommand
     {
         "Ravia.Camera.Apple",
         "Ravia.Camera.Android",
+        "Ravia.Camera.Web",
         "Ravia.Audio.Apple",
+        "Ravia.Audio.Android",
+        "Ravia.Audio.Web",
         "Ravia.WebView.Apple",
         "Ravia.Billing.Apple",
         "Ravia.Billing.Android",
         "Ravia.PushNotifications.Apple",
         "Ravia.PushNotifications.Android",
         "Ravia.MapLibre",
+        "Ravia.MapLibre.Web",
+        "Ravia.Video.Web",
+        "Ravia.Web",
+        "Ravia.WebGpu",
         "Ravia.Rust",
         "Ravia.Sqlite",
         "Ravia.Testing",
@@ -269,6 +278,7 @@ internal static partial class AddCommand
                 : Path.GetFullPath(Path.Combine(baseDir, projectArg));
 
         string? primaryCsproj = null;
+        string? solutionPath = null;
         var discovered = new List<string>();
 
         if (File.Exists(candidate))
@@ -280,6 +290,7 @@ internal static partial class AddCommand
             }
             else if (candidate.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase))
             {
+                solutionPath = candidate;
                 if (!TryReadSlnxProjects(candidate, discovered, out error))
                 {
                     return false;
@@ -304,7 +315,7 @@ internal static partial class AddCommand
                 string[] topSlnx = Directory.GetFiles(candidate, "*.slnx", SearchOption.TopDirectoryOnly);
                 if (topSlnx.Length == 1 && TryReadSlnxProjects(topSlnx[0], discovered, out error))
                 {
-                    // Discovered from solution.
+                    solutionPath = topSlnx[0];
                 }
                 else
                 {
@@ -328,21 +339,40 @@ internal static partial class AddCommand
             return false;
         }
 
-        // Probe sibling split directories when a single split project was passed.
+        // Probe sibling split and companion .Web directories when a single project was passed.
         if (discovered.Count == 1)
         {
             DiscoverSplitSiblings(discovered[0], discovered);
+            DiscoverCompanionWebSiblings(discovered[0], discovered);
         }
 
         string? sharedCsproj = discovered.FirstOrDefault(static p => p.EndsWith(".Shared.csproj", StringComparison.OrdinalIgnoreCase));
         string? desktopCsproj = discovered.FirstOrDefault(static p => p.EndsWith(".Desktop.csproj", StringComparison.OrdinalIgnoreCase));
         string? iosCsproj = discovered.FirstOrDefault(static p => p.EndsWith(".iOS.csproj", StringComparison.OrdinalIgnoreCase));
         string? androidCsproj = discovered.FirstOrDefault(static p => p.EndsWith(".Android.csproj", StringComparison.OrdinalIgnoreCase));
+        string? webCsproj = discovered.FirstOrDefault(static p => p.EndsWith(".Web.csproj", StringComparison.OrdinalIgnoreCase))
+            ?? discovered.FirstOrDefault(IsWebAssemblyProjectFile);
 
-        bool isSplit = sharedCsproj is not null && (desktopCsproj is not null || iosCsproj is not null || androidCsproj is not null);
-        string coreCsproj = isSplit
-            ? sharedCsproj!
-            : primaryCsproj ?? discovered.FirstOrDefault(static p => !p.EndsWith(".Tests.csproj", StringComparison.OrdinalIgnoreCase)) ?? discovered[0];
+        bool isSplit = sharedCsproj is not null && (desktopCsproj is not null || iosCsproj is not null || androidCsproj is not null || webCsproj is not null);
+        string coreCsproj;
+        if (isSplit)
+        {
+            coreCsproj = sharedCsproj!;
+        }
+        else if (primaryCsproj is not null && !IsWebProjectPath(primaryCsproj, webCsproj))
+        {
+            coreCsproj = primaryCsproj;
+        }
+        else
+        {
+            coreCsproj = discovered.FirstOrDefault(p =>
+                    !p.EndsWith(".Tests.csproj", StringComparison.OrdinalIgnoreCase) &&
+                    !IsWebProjectPath(p, webCsproj))
+                ?? primaryCsproj
+                ?? discovered[0];
+        }
+
+        solutionPath ??= FindParentSolutionPath(coreCsproj);
 
         XDocument coreDoc = AssetsGenerator.LoadXmlSafe(coreCsproj);
         bool isTest = coreCsproj.EndsWith(".Tests.csproj", StringComparison.OrdinalIgnoreCase) ||
@@ -365,7 +395,9 @@ internal static partial class AddCommand
             AppCsPath: File.Exists(appCsPath) ? appCsPath : null,
             DesktopProjectPath: desktopCsproj,
             IosProjectPath: iosCsproj,
-            AndroidProjectPath: androidCsproj);
+            AndroidProjectPath: androidCsproj,
+            WebProjectPath: webCsproj,
+            SolutionPath: solutionPath);
         return true;
     }
 
@@ -409,7 +441,7 @@ internal static partial class AddCommand
     private static void DiscoverSplitSiblings(string csprojPath, List<string> discovered)
     {
         string fileName = Path.GetFileName(csprojPath);
-        string[] splitSuffixes = [".Shared.csproj", ".Desktop.csproj", ".iOS.csproj", ".Android.csproj"];
+        string[] splitSuffixes = [".Shared.csproj", ".Desktop.csproj", ".iOS.csproj", ".Android.csproj", ".Web.csproj"];
         string? prefix = null;
         for (int i = 0; i < splitSuffixes.Length; i++)
         {
@@ -442,6 +474,78 @@ internal static partial class AddCommand
                 discovered.Add(candidate);
             }
         }
+    }
+
+    private static void DiscoverCompanionWebSiblings(string csprojPath, List<string> discovered)
+    {
+        string? projDir = Path.GetDirectoryName(csprojPath);
+        string? parentDir = projDir is not null ? Directory.GetParent(projDir)?.FullName : null;
+        if (parentDir is null || !Directory.Exists(parentDir))
+        {
+            return;
+        }
+
+        string stem = Path.GetFileNameWithoutExtension(csprojPath);
+        if (stem.EndsWith(".Web", StringComparison.OrdinalIgnoreCase))
+        {
+            string mainStem = stem[..^".Web".Length];
+            string siblingMain = Path.Combine(parentDir, mainStem, mainStem + ".csproj");
+            if (File.Exists(siblingMain) && !discovered.Contains(siblingMain, StringComparer.OrdinalIgnoreCase))
+            {
+                discovered.Add(siblingMain);
+            }
+        }
+        else if (!stem.EndsWith(".Shared", StringComparison.OrdinalIgnoreCase) &&
+                 !stem.EndsWith(".Desktop", StringComparison.OrdinalIgnoreCase) &&
+                 !stem.EndsWith(".iOS", StringComparison.OrdinalIgnoreCase) &&
+                 !stem.EndsWith(".Android", StringComparison.OrdinalIgnoreCase) &&
+                 !stem.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase))
+        {
+            string webStem = stem + ".Web";
+            string siblingWeb = Path.Combine(parentDir, webStem, webStem + ".csproj");
+            if (File.Exists(siblingWeb) && !discovered.Contains(siblingWeb, StringComparer.OrdinalIgnoreCase))
+            {
+                discovered.Add(siblingWeb);
+            }
+        }
+    }
+
+    private static bool IsWebProjectPath(string csprojPath, string? knownWebCsproj) =>
+        csprojPath.EndsWith(".Web.csproj", StringComparison.OrdinalIgnoreCase) ||
+        (knownWebCsproj is not null && string.Equals(csprojPath, knownWebCsproj, StringComparison.OrdinalIgnoreCase)) ||
+        IsWebAssemblyProjectFile(csprojPath);
+
+    private static bool IsWebAssemblyProjectFile(string csprojPath)
+    {
+        try
+        {
+            XDocument doc = AssetsGenerator.LoadXmlSafe(csprojPath);
+            string sdk = ((string?)doc.Root?.Attribute("Sdk") ?? string.Empty).Trim();
+            if (sdk.Contains("Microsoft.NET.Sdk.WebAssembly", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            string? rid = ReadProperty(doc, "RuntimeIdentifier");
+            return string.Equals(rid, "browser-wasm", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? FindParentSolutionPath(string csprojPath)
+    {
+        string? projDir = Path.GetDirectoryName(csprojPath);
+        string? parentDir = projDir is not null ? Directory.GetParent(projDir)?.FullName : null;
+        if (parentDir is null || !Directory.Exists(parentDir))
+        {
+            return null;
+        }
+
+        string[] slnxs = Directory.GetFiles(parentDir, "*.slnx", SearchOption.TopDirectoryOnly);
+        return slnxs.Length == 1 ? slnxs[0] : null;
     }
 
     private static string? ReadProperty(XDocument doc, string propertyName)

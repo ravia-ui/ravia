@@ -10,6 +10,8 @@
     <_RaviaMapLibreTag>v0.202612.2</_RaviaMapLibreTag>
     <_RaviaMapLibreIsMobile Condition="$(TargetFramework.Contains('-ios')) or $(TargetFramework.Contains('-android')) or '$(RaviaTargetPlatform)' == 'ios' or '$(RaviaTargetPlatform)' == 'android'">true</_RaviaMapLibreIsMobile>
     <_RaviaMapLibreIsMobile Condition="'$(_RaviaMapLibreIsMobile)' == ''">false</_RaviaMapLibreIsMobile>
+    <_RaviaMapLibreIsBrowser Condition="'$(RuntimeIdentifier)' == 'browser-wasm' or $(TargetFramework.Contains('-browser')) or '$(UsingMicrosoftNETSdkWebAssembly)' == 'true' or '$(RaviaTargetPlatform)' == 'web' or '$(RaviaTargetPlatform)' == 'browser'">true</_RaviaMapLibreIsBrowser>
+    <_RaviaMapLibreIsBrowser Condition="'$(_RaviaMapLibreIsBrowser)' == ''">false</_RaviaMapLibreIsBrowser>
 
     <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and '$(RuntimeIdentifier)' == 'osx-arm64'">macos-arm64</_RaviaMapLibreRid>
     <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and '$(RuntimeIdentifier)' == 'osx-x64'">macos-x64</_RaviaMapLibreRid>
@@ -38,7 +40,7 @@
     <_RaviaMapLibreResolvedLib Condition="'$(_RaviaMapLibreResolvedLib)' == '' and '$(_RaviaMapLibreCacheLib)' != '' and Exists('$(_RaviaMapLibreCacheLib)')">$(_RaviaMapLibreCacheLib)</_RaviaMapLibreResolvedLib>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(_RaviaMapLibreIsMobile)' != 'true' and '$(_RaviaMapLibreResolvedLib)' != '' and Exists('$(_RaviaMapLibreResolvedLib)')">
+  <ItemGroup Condition="'$(_RaviaMapLibreIsMobile)' != 'true' and '$(_RaviaMapLibreIsBrowser)' != 'true' and '$(_RaviaMapLibreResolvedLib)' != '' and Exists('$(_RaviaMapLibreResolvedLib)')">
     <Content Include="$(_RaviaMapLibreResolvedLib)">
       <Link>$(_RaviaMapLibreFileName)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

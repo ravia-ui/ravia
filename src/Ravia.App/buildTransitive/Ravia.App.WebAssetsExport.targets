@@ -1,0 +1,46 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaAppWebAssetsExportImported)' != 'true'">
+    <_RaviaAppWebAssetsExportImported>true</_RaviaAppWebAssetsExportImported>
+    <_RaviaWebAssetsExportTargetsPath>$(MSBuildThisFileDirectory)Ravia.App.WebAssetsExport.targets</_RaviaWebAssetsExportTargetsPath>
+    <_RaviaWebAssetsExportDependsOn>PrepareProjectReferences</_RaviaWebAssetsExportDependsOn>
+    <_RaviaWebAssetsExportDependsOn Condition="'$(_RaviaRazorExcludes)' != ''">$(_RaviaWebAssetsExportDependsOn);_RaviaPrepareAssets;_RaviaPrepareFonts;_RaviaPrepareCompilerProperties</_RaviaWebAssetsExportDependsOn>
+  </PropertyGroup>
+
+  <!-- Recursive <RaviaAsset> / <RaviaFont> export protocol so split WebAssembly heads serve & publish shared library assets at _content/<PackageId>/<logicalName>. -->
+  <Target Name="_RaviaGetExportedWebStaticAssets"
+          DependsOnTargets="$(_RaviaWebAssetsExportDependsOn)"
+          Returns="@(_RaviaExportedWebStaticAsset)">
+    <PropertyGroup>
+      <_RaviaExportedWebPkgId Condition="'$(_RaviaPackageId)' != ''">$(_RaviaPackageId)</_RaviaExportedWebPkgId>
+      <_RaviaExportedWebPkgId Condition="'$(_RaviaExportedWebPkgId)' == '' and '$(PackageId)' != ''">$(PackageId)</_RaviaExportedWebPkgId>
+      <_RaviaExportedWebPkgId Condition="'$(_RaviaExportedWebPkgId)' == ''">$(AssemblyName)</_RaviaExportedWebPkgId>
+      <_RaviaExportedWebContentRoot>$([MSBuild]::EnsureTrailingSlash('$(MSBuildProjectDirectory)'))</_RaviaExportedWebContentRoot>
+      <_RaviaWebAssetsForwardProps Condition="'$(AfterMicrosoftNETSdkTargets)' == '' or '$(AfterMicrosoftNETSdkTargets)' == '$(_RaviaWebAssetsExportTargetsPath)'">;AfterMicrosoftNETSdkTargets=$(_RaviaWebAssetsExportTargetsPath)</_RaviaWebAssetsForwardProps>
+    </PropertyGroup>
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedWebStaticAssets"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)$(_RaviaWebAssetsForwardProps)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaExportedWebStaticAsset" />
+    </MSBuild>
+    <ItemGroup Condition="'$(UsingMicrosoftNETSdkWebAssembly)' != 'true' and '$(StaticWebAssetsEnabled)' != 'true'">
+      <_RaviaExportedWebStaticAsset Include="%(_RaviaAssetResolved.FullPath)"
+                                    Condition="'@(_RaviaAssetResolved)' != ''">
+        <WebPackageId>$(_RaviaExportedWebPkgId)</WebPackageId>
+        <WebLogicalName>%(_RaviaAssetResolved._RaviaLogicalName)</WebLogicalName>
+        <WebContentRoot>$(_RaviaExportedWebContentRoot)</WebContentRoot>
+        <RelativePath>_content/$(_RaviaExportedWebPkgId)/%(_RaviaAssetResolved._RaviaLogicalName)</RelativePath>
+      </_RaviaExportedWebStaticAsset>
+      <_RaviaExportedWebStaticAsset Include="%(_RaviaFontResolved.FullPath)"
+                                    Condition="'@(_RaviaFontResolved)' != ''">
+        <WebPackageId>$(_RaviaExportedWebPkgId)</WebPackageId>
+        <WebLogicalName>%(_RaviaFontResolved._RaviaLogicalName)</WebLogicalName>
+        <WebContentRoot>$(_RaviaExportedWebContentRoot)</WebContentRoot>
+        <RelativePath>_content/$(_RaviaExportedWebPkgId)/%(_RaviaFontResolved._RaviaLogicalName)</RelativePath>
+      </_RaviaExportedWebStaticAsset>
+    </ItemGroup>
+  </Target>
+</Project>

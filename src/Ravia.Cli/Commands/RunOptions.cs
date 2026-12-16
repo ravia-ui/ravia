@@ -38,6 +38,8 @@ internal sealed class RunCommandOptions
     public bool Lan { get; init; }
     public bool Qr { get; init; }
     public string? LanHost { get; init; }
+    public string? WebRenderer { get; init; }
+    public bool NoBrowser { get; init; }
     public bool DryRun { get; init; }
     public bool Json { get; init; }
     public bool ShowHelp { get; init; }
@@ -62,7 +64,9 @@ internal sealed record RunCommandDependencies(
     TimeSpan? WatchDebounceWindow = null,
     TimeSpan? DiagnosticsConnectTimeout = null,
     string? WorkingDirectory = null,
-    ILanAddressProvider? LanAddressProvider = null);
+    ILanAddressProvider? LanAddressProvider = null,
+    Action<string>? BrowserLauncher = null,
+    Func<int, IWebDiagnosticsRelay>? WebDiagnosticsRelayFactory = null);
 
 /// <summary>Planned external subprocess invocation serialized in <see cref="RunExecutionPlanReport"/>.</summary>
 internal sealed record RunPlannedCommand(
@@ -91,7 +95,9 @@ internal sealed record RunExecutionPlanReport(
     IReadOnlyList<RunPlannedCommand> Commands,
     IReadOnlyList<string> Warnings,
     bool LanEnabled = false,
-    string? LanHost = null);
+    string? LanHost = null,
+    string? WebRenderer = null,
+    bool LaunchBrowser = false);
 
 /// <summary>Parser and validator for <c>ravia run</c> command-line arguments.</summary>
 internal static class RunOptionsParser
@@ -119,6 +125,8 @@ internal static class RunOptionsParser
         bool lan = false;
         bool qr = false;
         string? lanHost = null;
+        string? webRenderer = null;
+        bool noBrowser = false;
         bool dryRun = false;
         bool json = false;
         bool showHelp = false;
@@ -263,6 +271,26 @@ internal static class RunOptionsParser
                     lan = true;
                     break;
 
+                case "--web-renderer":
+                    if (!TryReadValue(args, ref i, arg, out string? rawRenderer, out error))
+                    {
+                        return false;
+                    }
+
+                    string normalizedRenderer = rawRenderer!.Trim().ToLowerInvariant();
+                    if (normalizedRenderer is not ("html" or "webgpu" or "both"))
+                    {
+                        error = $"Unsupported --web-renderer '{rawRenderer}'. Expected html, webgpu, or both.";
+                        return false;
+                    }
+
+                    webRenderer = normalizedRenderer;
+                    break;
+
+                case "--no-browser":
+                    noBrowser = true;
+                    break;
+
                 case "--dry-run":
                     dryRun = true;
                     break;
@@ -304,6 +332,8 @@ internal static class RunOptionsParser
             Lan = lan,
             Qr = qr,
             LanHost = lanHost,
+            WebRenderer = webRenderer,
+            NoBrowser = noBrowser,
             DryRun = dryRun,
             Json = json,
             ShowHelp = showHelp,

@@ -1,6 +1,7 @@
 @using Ravia.Maps
 @using Ravia.Navigation
 @using Ravia.Samples.M7d.Web.Showcases
+@using Ravia.Samples.M7d.Web.Showcases.D5b
 @using Ravia.Video
 @using Ravia.Web
 @using Ravia.Web.Bridges
@@ -37,6 +38,14 @@
         <Button Class="@(_activeTab == 6 ? "px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated text-secondary text-sm")"
                 OnClick="@SelectControlsNavTab">
             Controls &amp; Nav (C5a)
+        </Button>
+        <Button Class="@(_activeTab == 7 ? "px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated text-secondary text-sm")"
+                OnClick="@SelectRichTextA2UiTab">
+            RichText &amp; A2UI (C5b)
+        </Button>
+        <Button Class="@(_activeTab == 8 ? "px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated text-secondary text-sm")"
+                OnClick="@SelectMediaMapsTab">
+            Media &amp; Maps (D5b)
         </Button>
     </Row>
 
@@ -97,8 +106,16 @@
     {
         <WebDomParityShowcase />
     }
-    else
+    else if (_activeTab == 6)
     {
         <WebControlsNavShowcase />
+    }
+    else if (_activeTab == 7)
+    {
+        <WebRichTextA2UiShowcase />
+    }
+    else
+    {
+        <WebMediaAndMapsShowcase ShowWebGpuExternalSurfaceHint="@IsWebGpuHost" />
     }
 </Col>

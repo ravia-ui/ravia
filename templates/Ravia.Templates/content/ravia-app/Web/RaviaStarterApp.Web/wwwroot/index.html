@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" data-ravia-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="/" />
+    <title>RaviaStarterApp</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="stylesheet" href="./_content/Ravia.Web/ravia-web.css" />
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            min-height: 100vh;
+            background: var(--ravia-app-background, #0a0d12);
+            color: var(--ravia-text-primary, #f8fafc);
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+        #ravia-web-shell {
+            width: 100%;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        #app {
+            width: 100%;
+            flex: 1;
+            min-width: 0;
+        }
+        #ravia-webgpu-canvas {
+            width: 100%;
+            min-height: 100vh;
+            flex: 1;
+            display: block;
+        }
+        .ravia-dual-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 12px;
+            padding: 12px;
+            min-height: 100vh;
+            box-sizing: border-box;
+        }
+        @media (max-width: 960px) {
+            .ravia-dual-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+    </style>
+</head>
+<body>
+<!--#if (webIsBoth)-->
+    <main id="ravia-web-shell" class="ravia-dual-grid">
+        <div id="app"></div>
+        <canvas id="ravia-webgpu-canvas"></canvas>
+    </main>
+<!--#elseif (webIsWebGpuOnly)-->
+    <main id="ravia-web-shell">
+        <canvas id="ravia-webgpu-canvas"></canvas>
+        <div id="app" hidden></div>
+    </main>
+<!--#else-->
+    <main id="ravia-web-shell">
+        <div id="app"></div>
+    </main>
+<!--#endif-->
+    <script type="module" src="./main.js"></script>
+</body>
+</html>

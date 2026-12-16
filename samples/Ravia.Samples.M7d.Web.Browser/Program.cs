@@ -1,7 +1,11 @@
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
+using Ravia.Audio.Web;
 using Ravia.Bridge;
+using Ravia.Camera.Web;
+using Ravia.MapLibre.Web;
 using Ravia.Navigation;
+using Ravia.Video.Web;
 using Ravia.Web;
 using Ravia.Web.Bridges;
 using Ravia.WebGpu;
@@ -30,10 +34,16 @@ public static partial class BrowserEntry
         await BrowserWebDomBackend.EnsureModuleLoadedAsync().ConfigureAwait(false);
         await BrowserJsInteropBridge.EnsureModuleLoadedAsync().ConfigureAwait(false);
         await BrowserWebGpuBackend.EnsureModuleLoadedAsync().ConfigureAwait(false);
+        await WebVideoModule.EnsureLoadedAsync().ConfigureAwait(false);
+        await WebMapLibreModule.EnsureLoadedAsync().ConfigureAwait(false);
+        await WebAudioModule.EnsureLoadedAsync().ConfigureAwait(false);
+        await WebCameraModule.EnsureLoadedAsync().ConfigureAwait(false);
 
         var interop = new BrowserJsInteropBridge();
         var bridges = new RaviaBridgeServices();
         bridges.RegisterBrowserBridges(interop);
+        bridges.UseWebAudio();
+        bridges.UseWebCamera();
 
         var routes = new RouteRegistry();
         routes.Map("/", static _ => new RoutePlaceholderView());
@@ -46,7 +56,10 @@ public static partial class BrowserEntry
         var htmlHost = new RaviaWebHost(domBackend, bridges, navigationController);
         htmlHost.SetDarkTheme(s_isDark);
         domBackend.AttachHost(htmlHost);
-        RaviaWebMediaAdapters.Register(htmlHost);
+        htmlHost.UseWebVideo();
+        htmlHost.UseWebMapLibre();
+        htmlHost.UseWebMaps();
+        htmlHost.UseWebCamera(bridges);
         htmlHost.MountRoot<BrowserShowcaseApp>("ravia-html-root");
 
         var gpuBackend = new BrowserWebGpuBackend();
@@ -55,7 +68,7 @@ public static partial class BrowserEntry
         bool gpuReady = await gpuHost.InitializeAsync("ravia-webgpu-canvas", width: 640f, height: 520f, dpiScale: 2f).ConfigureAwait(false);
         if (gpuReady)
         {
-            gpuHost.MountRoot<BrowserShowcaseApp>();
+            gpuHost.MountRoot(new BrowserShowcaseApp { IsWebGpuHost = true });
         }
 
         interop.AttachBridges(bridges, () =>

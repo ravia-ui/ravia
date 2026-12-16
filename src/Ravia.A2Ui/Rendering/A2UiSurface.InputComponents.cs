@@ -58,7 +58,15 @@ public sealed partial class A2UiSurface
             stableKey,
             flags,
             disabled ? ElementNode.NoEventSlot : ButtonEventSlot);
-        ApplyCommonNodeMetadata(ref b, btnIdx, selfId, stableKey, record, slotEntry);
+        AccessibilityStates btnStates = disabled ? AccessibilityStates.Disabled : AccessibilityStates.None;
+        if (modalTriggerSlot >= 0 &&
+            _slotCache.TryGet(modalTriggerSlotKey, out A2UiSlotEntry? modalTriggerEntry) &&
+            modalTriggerEntry is not null)
+        {
+            btnStates |= modalTriggerEntry.IsModalOpen ? AccessibilityStates.Expanded : AccessibilityStates.Collapsed;
+        }
+
+        ApplyCommonNodeMetadata(ref b, btnIdx, selfId, stableKey, record, slotEntry, extraStates: btnStates);
 
         if (!disabled)
         {
@@ -185,7 +193,15 @@ public sealed partial class A2UiSurface
             b.BindKeyedEvent(selfId, stableKey, TextFieldEventSlot, UiEventKind.Input, new A2UiDispatchKey(slotKey, record.SlotIndex, isNumber ? 1 : 0), s_onTextFieldChanged);
         }
 
-        ApplyCommonNodeMetadata(ref b, inputIdx, selfId, stableKey, record, slotEntry);
+        ApplyCommonNodeMetadata(
+            ref b,
+            inputIdx,
+            selfId,
+            stableKey,
+            record,
+            slotEntry,
+            extraStates: slotEntry.CachedChecksValid ? AccessibilityStates.None : AccessibilityStates.Invalid,
+            fallbackLabel: slotEntry.CachedLabelString);
         EmitCheckErrorIfInvalid(ref b, selfId, stableKey, slotEntry);
         b.CloseCol();
     }
@@ -214,7 +230,17 @@ public sealed partial class A2UiSurface
 
         Style colStyle = global::Ravia.Style.Default with { Direction = FlexDirection.Column, GapRow = 4f };
         ApplyWeight(ref colStyle, record.Weight);
-        _ = b.OpenCol(in colStyle);
+        uint colKey = unchecked(stableKey ^ 0x434F_4C00u);
+        uint colIdx = b.OpenCol(in colStyle, selfId.Value, colKey);
+        if (!slotEntry.CachedChecksValid)
+        {
+            b.SetAccessibilityRole(colIdx, selfId.Value, colKey, AccessibilityRole.Group);
+            string groupLabel = !string.IsNullOrEmpty(slotEntry.CachedA11yLabel)
+                ? slotEntry.CachedA11yLabel
+                : (!string.IsNullOrEmpty(slotEntry.CachedLabelString) ? slotEntry.CachedLabelString : "Checkbox");
+            b.SetAccessibilityLabel(colIdx, selfId.Value, colKey, groupLabel);
+            b.SetAccessibilityState(colIdx, selfId.Value, colKey, AccessibilityStates.Invalid);
+        }
 
         uint callSiteId = unchecked((uint)(record.SlotIndex + 1000));
         if (!b.TryGetChild(selfId, callSiteId, stableKey, out Checkbox? child, out ComponentId childId))
@@ -227,9 +253,10 @@ public sealed partial class A2UiSurface
             ? slotEntry.GetOrCreateRelay(0, this, record.SlotIndex, scopePrefix, props.Value.Path!, slotKey).BoolCallback
             : default;
 
+        string? cbAriaLabel = !string.IsNullOrEmpty(slotEntry.CachedA11yLabel) ? slotEntry.CachedA11yLabel : slotEntry.CachedLabelString;
         bool changed = child.Value != isChecked ||
                        !string.Equals(child.Label, slotEntry.CachedLabelString, StringComparison.Ordinal) ||
-                       !string.Equals(child.AriaLabel, slotEntry.CachedA11yLabel, StringComparison.Ordinal) ||
+                       !string.Equals(child.AriaLabel, cbAriaLabel, StringComparison.Ordinal) ||
                        !string.Equals(child.TestId, slotEntry.CachedTestId, StringComparison.Ordinal) ||
                        !child.ValueChanged.Equals(cb);
 
@@ -237,7 +264,7 @@ public sealed partial class A2UiSurface
         {
             child.Value = isChecked;
             child.Label = slotEntry.CachedLabelString;
-            child.AriaLabel = slotEntry.CachedA11yLabel;
+            child.AriaLabel = cbAriaLabel;
             child.TestId = slotEntry.CachedTestId;
             child.ValueChanged = cb;
         }
@@ -278,7 +305,17 @@ public sealed partial class A2UiSurface
 
         Style colStyle = global::Ravia.Style.Default with { Direction = FlexDirection.Column, GapRow = 4f };
         ApplyWeight(ref colStyle, record.Weight);
-        _ = b.OpenCol(in colStyle);
+        uint colKey = unchecked(stableKey ^ 0x434F_4C00u);
+        uint colIdx = b.OpenCol(in colStyle, selfId.Value, colKey);
+        if (!slotEntry.CachedChecksValid)
+        {
+            b.SetAccessibilityRole(colIdx, selfId.Value, colKey, AccessibilityRole.Group);
+            string groupLabel = !string.IsNullOrEmpty(slotEntry.CachedA11yLabel)
+                ? slotEntry.CachedA11yLabel
+                : (!string.IsNullOrEmpty(slotEntry.CachedLabelString) ? slotEntry.CachedLabelString : "Slider");
+            b.SetAccessibilityLabel(colIdx, selfId.Value, colKey, groupLabel);
+            b.SetAccessibilityState(colIdx, selfId.Value, colKey, AccessibilityStates.Invalid);
+        }
 
         if (slotEntry.CachedLabelUtf8Length > 0)
         {

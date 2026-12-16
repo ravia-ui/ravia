@@ -1,0 +1,40 @@
+<Project>
+  <!--
+    Automatically wires Ravia.MapLibre.Web's lazy ESM static web assets (_content/Ravia.MapLibre.Web/*)
+    into Microsoft.NET.Sdk.WebAssembly consumer projects (works for both NuGet packages and in-repo ProjectReference).
+  -->
+  <Target Name="_RaviaMapLibreWebStaticAssets"
+          BeforeTargets="ResolveProjectStaticWebAssets"
+          DependsOnTargets="ResolveStaticWebAssetsConfiguration"
+          Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true' or '$(StaticWebAssetsEnabled)' == 'true'">
+    <PropertyGroup>
+      <_RaviaMapLibreWebPackagedWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../staticwebassets/'))</_RaviaMapLibreWebPackagedWwwroot>
+      <_RaviaMapLibreWebRepoWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../wwwroot/'))</_RaviaMapLibreWebRepoWwwroot>
+      <_RaviaMapLibreWebAssetRoot Condition="Exists('$(_RaviaMapLibreWebPackagedWwwroot)ravia-web-maplibre.js')">$(_RaviaMapLibreWebPackagedWwwroot)</_RaviaMapLibreWebAssetRoot>
+      <_RaviaMapLibreWebAssetRoot Condition="'$(_RaviaMapLibreWebAssetRoot)' == '' and Exists('$(_RaviaMapLibreWebRepoWwwroot)ravia-web-maplibre.js')">$(_RaviaMapLibreWebRepoWwwroot)</_RaviaMapLibreWebAssetRoot>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_RaviaMapLibreWebAssetRoot)' != ''">
+      <_RaviaMapLibreWebFiles Remove="@(_RaviaMapLibreWebFiles)" />
+      <_RaviaMapLibreWebFiles Include="$(_RaviaMapLibreWebAssetRoot)ravia-web-maplibre.js" RelativePath="_content/Ravia.MapLibre.Web/ravia-web-maplibre.js" />
+      <_RaviaMapLibreWebFiles Include="$(_RaviaMapLibreWebAssetRoot)ravia-web-maplibre-overlays.js" RelativePath="_content/Ravia.MapLibre.Web/ravia-web-maplibre-overlays.js" />
+    </ItemGroup>
+
+    <DefineStaticWebAssets
+      Condition="'@(_RaviaMapLibreWebFiles)' != ''"
+      CandidateAssets="@(_RaviaMapLibreWebFiles)"
+      FingerprintCandidates="false"
+      SourceType="Computed"
+      SourceId="Ravia.MapLibre.Web"
+      AssetKind="All"
+      AssetMode="All"
+      AssetRole="Primary"
+      CopyToOutputDirectory="Never"
+      CopyToPublishDirectory="PreserveNewest"
+      ContentRoot="$(_RaviaMapLibreWebAssetRoot)"
+      BasePath="$(StaticWebAssetBasePath)">
+      <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
+      <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />
+    </DefineStaticWebAssets>
+  </Target>
+</Project>

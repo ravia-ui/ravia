@@ -18,6 +18,7 @@ public sealed partial class BrowserWebDomBackend : IRaviaWebDomBackend
 {
     private const string ModuleName = "ravia-web";
     private const byte SpaLinkClickEventKind = 250;
+    private const byte CustomTextInputEventKind = 251;
     private const int InboundBufferBytes = 64;
     private const byte InboundTagRichEvent = 1;
     private const byte InboundTagViewport = 2;
@@ -240,6 +241,20 @@ public sealed partial class BrowserWebDomBackend : IRaviaWebDomBackend
             }
 
             _ = _attachedHost.DispatchLinkClick(compId, stableKey, slotId, targetPath, replace);
+            return;
+        }
+
+        if (kindByte == CustomTextInputEventKind)
+        {
+            string text = value ?? string.Empty;
+            int maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length);
+            if (_eventUtf8Scratch.Length < maxBytes)
+            {
+                _eventUtf8Scratch = new byte[Math.Max(maxBytes, _eventUtf8Scratch.Length * 2)];
+            }
+
+            int written = Encoding.UTF8.GetBytes(text, _eventUtf8Scratch);
+            _ = _attachedHost.DispatchCustomTextInput(compId, stableKey, _eventUtf8Scratch.AsSpan(0, written));
             return;
         }
 

@@ -186,7 +186,8 @@ internal static class MapLibreNavigationControl
     {
         Style divStyle = global::Ravia.Style.Default with
         {
-            Width = Dimension.Percent(100f),
+            // A percentage here can size the auto-width stack against the entire map.
+            Width = Dimension.Px(ButtonSizePt),
             Height = Dimension.Px(1f),
             Background = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
         };

@@ -45,15 +45,19 @@ internal static class PackageCommand
             case "android":
                 return await PackageAndroidCommand.RunAsync(rest, stdout, stderr, runner, environment, ct).ConfigureAwait(false);
 
+            case "web":
+            case "wasm":
+                return await PackageWebCommand.RunAsync(rest, stdout, stderr, runner, environment, ct).ConfigureAwait(false);
+
             case "windows":
             case "linux":
                 await stderr.WriteLineAsync(
-                    $"Target 'ravia package {target}' is scheduled for hardware-gated milestone M9 (Windows .msix/.exe Authenticode and Linux AppImage/.deb/.desktop). Currently supported: macos, ios, android.").ConfigureAwait(false);
+                    $"Target 'ravia package {target}' is scheduled for hardware-gated milestone M9 (Windows .msix/.exe Authenticode and Linux AppImage/.deb/.desktop). Currently supported: macos, ios, android, web.").ConfigureAwait(false);
                 return 2;
 
             default:
                 await stderr.WriteLineAsync(
-                    $"Unknown package target '{target}'. Supported targets: macos, ios, android (windows/linux planned for M9). Run 'ravia package --help' for usage.").ConfigureAwait(false);
+                    $"Unknown package target '{target}'. Supported targets: macos, ios, android, web (windows/linux planned for M9). Run 'ravia package --help' for usage.").ConfigureAwait(false);
                 return 2;
         }
     }
@@ -68,9 +72,10 @@ internal static class PackageCommand
         stdout.WriteLine("  macos     Assemble a signed/notarized macOS .app bundle with optional .dmg and .pkg archives");
         stdout.WriteLine("  ios       Build, sign, and verify an iOS .ipa archive (Microsoft.iOS.Sdk BuildIpa + codesign)");
         stdout.WriteLine("  android   Build, sign, and verify Android .aab / .apk packages with zero-argv secrets");
+        stdout.WriteLine("  web       Publish trimmed WASM static dist/ with Brotli/Gzip, opt-in PWA, and COOP/COEP host presets");
         stdout.WriteLine("  windows   Planned for hardware-gated milestone M9 (.msix / .exe Authenticode)");
         stdout.WriteLine("  linux     Planned for hardware-gated milestone M9 (AppImage / .deb / .desktop)");
         stdout.WriteLine();
-        stdout.WriteLine("Run 'ravia package macos --help', 'ravia package ios --help', or 'ravia package android --help' for options.");
+        stdout.WriteLine("Run 'ravia package macos --help', 'ravia package ios --help', 'ravia package android --help', or 'ravia package web --help' for options.");
     }
 }

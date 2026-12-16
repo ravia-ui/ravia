@@ -169,6 +169,8 @@ internal sealed record PackageMacOsReport(
 [JsonSerializable(typeof(PackageMacOsReport))]
 [JsonSerializable(typeof(PackageIosReport))]
 [JsonSerializable(typeof(PackageAndroidReport))]
+[JsonSerializable(typeof(PackageWebReport))]
+[JsonSerializable(typeof(PackageWebAssetEntry))]
 [JsonSerializable(typeof(AddCommandReport))]
 [JsonSerializable(typeof(AddFileEditEntry))]
 [JsonSerializable(typeof(AddCatalogReport))]
@@ -195,5 +197,8 @@ internal sealed record PackageMacOsReport(
 [JsonSerializable(typeof(AnalyzeSizeBucketSummary))]
 [JsonSerializable(typeof(AnalyzeSizeAssetEntry))]
 [JsonSerializable(typeof(AnalyzeSizeMstatSummary))]
+[JsonSerializable(typeof(AnalyzeWebSizeReport))]
+[JsonSerializable(typeof(AnalyzeWebSizeCategorySummary))]
+[JsonSerializable(typeof(AnalyzeWebSizeAssetEntry))]
 [JsonSerializable(typeof(OsDialogResult))]
 internal sealed partial class RaviaCliJsonContext : JsonSerializerContext;

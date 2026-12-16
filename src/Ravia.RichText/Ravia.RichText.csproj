@@ -10,5 +10,6 @@
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <ProjectReference Include="../Ravia.Controls/Ravia.Controls.csproj" />
     <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Web.Tests" />
   </ItemGroup>
 </Project>

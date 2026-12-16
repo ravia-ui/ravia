@@ -94,7 +94,7 @@ public sealed partial class LaneDW3aBoundaryAbiAndZeroGcTests
         string root = LaneDW3aTestSupport.LocateRepoRoot();
         string src = Path.Combine(root, "src");
         string[] audioProjects = Directory.GetFiles(src, "Ravia.Audio*.csproj", SearchOption.AllDirectories);
-        Assert.Equal(3, audioProjects.Length);
+        Assert.Equal(4, audioProjects.Length);
         foreach (string csproj in audioProjects)
         {
             string text = File.ReadAllText(csproj);

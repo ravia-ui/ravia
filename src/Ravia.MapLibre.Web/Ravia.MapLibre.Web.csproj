@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.MapLibre.Web</AssemblyName>
+    <RootNamespace>Ravia.MapLibre.Web</RootNamespace>
+    <PackageId>Ravia.MapLibre.Web</PackageId>
+    <Description>Opt-in browser maplibre-gl IMapLibreEngine (M5c.3 parity) and &lt;MapLibreView&gt;/&lt;MapView&gt;/&lt;MapMarker&gt;/&lt;MapPopup&gt; adapters for Ravia.Web (0 B when unreferenced).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Maps/Ravia.Maps.csproj" />
+    <ProjectReference Include="../Ravia.MapLibre/Ravia.MapLibre.csproj" />
+    <ProjectReference Include="../Ravia.Web/Ravia.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive\Ravia.MapLibre.Web.targets" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="buildTransitive\Ravia.MapLibre.Web.targets" Pack="true" PackagePath="build\" />
+    <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
+  </ItemGroup>
+</Project>

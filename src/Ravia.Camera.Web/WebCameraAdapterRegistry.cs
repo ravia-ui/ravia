@@ -1,0 +1,171 @@
+using Ravia.Web;
+
+namespace Ravia.Camera.Web;
+
+/// <summary>
+/// Zero-reflection, zero-GC <see cref="RaviaWebHost"/> adapter registry for <see cref="CameraView"/>,
+/// reconciling the live <see cref="BrowserCameraSession"/> into a muted <c>&lt;video&gt;</c> element bound via
+/// <c>srcObject</c> (<c>source: null</c>) with deterministic self-re-arming post-prune unmount cleanup.
+/// </summary>
+public sealed class WebCameraAdapterRegistry : IDisposable
+{
+    private const uint WrapperStableKey = 0x5743_5752u; // 'WCWR'
+    private const uint PreviewVideoKey = 0x5743_5056u;  // 'WCPV'
+    private static readonly ReadOnlyMemory<byte> s_defaultWrapperClass = "relative w-full h-[240px] rounded-xl overflow-hidden bg-black"u8.ToArray();
+    private static readonly ReadOnlyMemory<byte> s_videoFillClass = "w-full h-full object-cover"u8.ToArray();
+
+    private sealed class CameraMountRecord
+    {
+        public readonly ComponentId ComponentId;
+        public readonly CameraView View;
+        public readonly RenderFragment ReconcileFragment;
+        public BrowserCameraSession? BoundSession;
+
+        public CameraMountRecord(ComponentId componentId, CameraView view)
+        {
+            ComponentId = componentId;
+            View = view;
+            ReconcileFragment = new RenderFragment(
+                this,
+                componentId,
+                static (object owner, scoped ref FrameBuilder fb, ComponentId ownerId, uint _) =>
+                {
+                    var rec = (CameraMountRecord)owner;
+                    rec.View.Render(ref fb, ownerId);
+                });
+        }
+    }
+
+    private readonly RaviaWebHost _host;
+    private readonly Dictionary<uint, CameraMountRecord> _mounts = new();
+    private readonly List<uint> _pruneScratch = new(4);
+    private readonly RaviaCallback _sweepCallback;
+    private ComponentId _armedRootId;
+    private bool _sweepArmed;
+    private bool _disposed;
+
+    internal WebCameraAdapterRegistry(RaviaWebHost host)
+    {
+        _host = host;
+        _sweepCallback = new RaviaCallback(this, static owner => ((WebCameraAdapterRegistry)owner).SweepUnmountedViews());
+    }
+
+    /// <summary>Number of currently mounted <see cref="CameraView"/> instances tracked by this web adapter.</summary>
+    public int MountedViewCount => _mounts.Count;
+
+    internal void RenderCameraView(CameraView view, scoped ref WebTreeBuilder b, ComponentId selfId)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!_mounts.TryGetValue(selfId.Value, out CameraMountRecord? mount))
+        {
+            mount = new CameraMountRecord(selfId, view);
+            _mounts[selfId.Value] = mount;
+        }
+
+        // Reconcile CameraView's session lifecycle & pending callbacks at 0 B GC into scratch FrameArena.
+        b.RenderFragmentIntoScratch(in mount.ReconcileFragment, out FrameArena? _, out uint _, out uint _);
+
+        BrowserCameraSession? browserSession = view.Session as BrowserCameraSession;
+        if (!ReferenceEquals(mount.BoundSession, browserSession))
+        {
+            mount.BoundSession?.UnbindPreviewDom();
+            mount.BoundSession = browserSession;
+        }
+
+        ReadOnlySpan<byte> wrapperClass = b.CurrentChildClassHint.IsEmpty
+            ? s_defaultWrapperClass.Span
+            : b.CurrentChildClassHint;
+
+        _ = b.OpenElement(WebNodeKind.Box, selfId.Value, WrapperStableKey, wrapperClass);
+        // Critical: source MUST be null so ravia-web.js never sets <video src> and clobbers srcObject.
+        b.VideoSurface(
+            selfId.Value,
+            PreviewVideoKey,
+            s_videoFillClass.Span,
+            source: null,
+            showControls: false,
+            autoPlay: true,
+            muted: true,
+            loop: false);
+        b.CloseElement();
+
+        browserSession?.BindPreviewDom(selfId.Value, PreviewVideoKey);
+
+        ArmPostPruneSweep(b.ComponentHost);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        foreach (CameraMountRecord mount in _mounts.Values)
+        {
+            mount.BoundSession?.UnbindPreviewDom();
+            mount.BoundSession = null;
+        }
+
+        _mounts.Clear();
+    }
+
+    private void ArmPostPruneSweep(ComponentHost host)
+    {
+        if (_sweepArmed && host.RootId != _armedRootId)
+        {
+            _sweepArmed = false;
+            SweepUnmountedViews();
+        }
+
+        if (!_sweepArmed && _mounts.Count > 0)
+        {
+            _sweepArmed = true;
+            _armedRootId = host.RootId;
+            host.EnqueuePostPruneCallback(_sweepCallback);
+        }
+    }
+
+    private void SweepUnmountedViews()
+    {
+        _sweepArmed = false;
+        if (_disposed || _mounts.Count == 0)
+        {
+            return;
+        }
+
+        _pruneScratch.Clear();
+        foreach (KeyValuePair<uint, CameraMountRecord> kv in _mounts)
+        {
+            if (!_host.Components.IsMounted(kv.Value.ComponentId))
+            {
+                _pruneScratch.Add(kv.Key);
+            }
+        }
+
+        for (int i = 0; i < _pruneScratch.Count; i++)
+        {
+            uint id = _pruneScratch[i];
+            if (_mounts.TryGetValue(id, out CameraMountRecord? mount))
+            {
+                mount.BoundSession?.UnbindPreviewDom();
+                mount.BoundSession = null;
+                _ = _mounts.Remove(id);
+            }
+        }
+
+        _pruneScratch.Clear();
+
+        // Self-re-arm while active camera views remain so future unmount frames are always swept at 0 B GC.
+        if (_mounts.Count > 0)
+        {
+            ArmPostPruneSweep(_host.Components);
+        }
+    }
+}

@@ -28,6 +28,8 @@ public sealed partial class A2UiSurface
 
         Style textStyle = MapTextVariantStyle(props.Variant);
         ApplyWeight(ref textStyle, record.Weight);
+        byte headingLevel = MapHeadingLevel(props.Variant);
+        bool emitHeading = headingLevel > 0 && !record.Accessibility.Hidden && record.Accessibility.Live == A2UiAccessibilityLive.Off;
 
         if (slotEntry.CachedMarkdownSpans is { Length: > 0 } spans)
         {
@@ -75,12 +77,38 @@ public sealed partial class A2UiSurface
             }
 
             uint richIdx = b.EndRichText();
-            ApplyCommonNodeMetadata(ref b, richIdx, selfId, stableKey, record, slotEntry);
+            if (emitHeading)
+            {
+                b.SetAccessibilityRole(richIdx, selfId.Value, stableKey, AccessibilityRole.Heading);
+            }
+
+            ApplyCommonNodeMetadata(
+                ref b,
+                richIdx,
+                selfId,
+                stableKey,
+                record,
+                slotEntry,
+                fallbackLabel: emitHeading ? slotEntry.CachedPrimaryString : null,
+                headingLevel: emitHeading ? headingLevel : (byte)0);
             return;
         }
 
         uint idx = b.Text(in textStyle, slotEntry.PrimaryUtf8Span, selfId.Value, stableKey);
-        ApplyCommonNodeMetadata(ref b, idx, selfId, stableKey, record, slotEntry);
+        if (emitHeading)
+        {
+            b.SetAccessibilityRole(idx, selfId.Value, stableKey, AccessibilityRole.Heading);
+        }
+
+        ApplyCommonNodeMetadata(
+            ref b,
+            idx,
+            selfId,
+            stableKey,
+            record,
+            slotEntry,
+            fallbackLabel: emitHeading ? slotEntry.CachedPrimaryString : null,
+            headingLevel: emitHeading ? headingLevel : (byte)0);
     }
 
     private void RenderImage(
@@ -123,7 +151,12 @@ public sealed partial class A2UiSurface
             componentId: selfId.Value,
             stableKey: stableKey,
             altText: slotEntry.CachedLabelString);
-        ApplyCommonNodeMetadata(ref b, idx, selfId, stableKey, record, slotEntry);
+        if (!record.Accessibility.Hidden && record.Accessibility.Live == A2UiAccessibilityLive.Off)
+        {
+            b.SetAccessibilityRole(idx, selfId.Value, stableKey, AccessibilityRole.Image);
+        }
+
+        ApplyCommonNodeMetadata(ref b, idx, selfId, stableKey, record, slotEntry, fallbackLabel: slotEntry.CachedLabelString);
     }
 
     private void RenderIcon(
@@ -156,6 +189,13 @@ public sealed partial class A2UiSurface
         uint idx = !string.IsNullOrEmpty(props.CustomSvgPath)
             ? b.IconPath(in iconStyle, props.CustomSvgPath, componentId: selfId.Value, stableKey: stableKey)
             : b.Icon(in iconStyle, slotEntry.CachedIcon, componentId: selfId.Value, stableKey: stableKey);
+        if (!record.Accessibility.Hidden &&
+            record.Accessibility.Live == A2UiAccessibilityLive.Off &&
+            !string.IsNullOrEmpty(slotEntry.CachedA11yLabel))
+        {
+            b.SetAccessibilityRole(idx, selfId.Value, stableKey, AccessibilityRole.Image);
+        }
+
         ApplyCommonNodeMetadata(ref b, idx, selfId, stableKey, record, slotEntry);
     }
 
@@ -211,17 +251,37 @@ public sealed partial class A2UiSurface
             return;
         }
 
-        // Built-in zero-GC media card fallback.
-        uint cardIdx = b.OpenCol(
-            in containerStyle,
-            selfId.Value,
-            stableKey,
-            slotEntry.CachedImageUrlValid ? (InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable) : InteractionFlags.None,
-            slotEntry.CachedImageUrlValid ? VideoOpenEventSlot : ElementNode.NoEventSlot);
-        ApplyCommonNodeMetadata(ref b, cardIdx, selfId, stableKey, record, slotEntry);
+        // Built-in zero-GC media card fallback: use semantic OpenButton when interactive so
+        // both native HTML <button> and WebGPU/Desktop activate once on Click/Enter/Space.
+        uint cardIdx;
         if (slotEntry.CachedImageUrlValid)
         {
+            cardIdx = b.OpenButton(
+                in containerStyle,
+                selfId.Value,
+                stableKey,
+                InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable,
+                VideoOpenEventSlot);
+            ApplyCommonNodeMetadata(ref b, cardIdx, selfId, stableKey, record, slotEntry, fallbackLabel: slotEntry.CachedLabelString);
             b.BindKeyedEvent(selfId, stableKey, VideoOpenEventSlot, UiEventKind.Click, new A2UiDispatchKey(slotKey, record.SlotIndex), s_onVideoOpenClick);
+        }
+        else
+        {
+            cardIdx = b.OpenCol(in containerStyle, selfId.Value, stableKey);
+            if (!record.Accessibility.Hidden && record.Accessibility.Live == A2UiAccessibilityLive.Off)
+            {
+                b.SetAccessibilityRole(cardIdx, selfId.Value, stableKey, AccessibilityRole.Group);
+            }
+
+            ApplyCommonNodeMetadata(
+                ref b,
+                cardIdx,
+                selfId,
+                stableKey,
+                record,
+                slotEntry,
+                extraStates: AccessibilityStates.Disabled,
+                fallbackLabel: slotEntry.CachedLabelString);
         }
 
         Style playIconStyle = global::Ravia.Style.Default with
@@ -246,7 +306,14 @@ public sealed partial class A2UiSurface
             TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
         };
         _ = b.Text(in subStyle, slotEntry.PrimaryUtf8Span);
-        b.CloseCol();
+        if (slotEntry.CachedImageUrlValid)
+        {
+            b.CloseButton();
+        }
+        else
+        {
+            b.CloseCol();
+        }
     }
 
     private void RenderAudioPlayer(
@@ -299,7 +366,12 @@ public sealed partial class A2UiSurface
         }
 
         uint rootIdx = b.OpenRow(in cardStyle, selfId.Value, stableKey);
-        ApplyCommonNodeMetadata(ref b, rootIdx, selfId, stableKey, record, slotEntry);
+        if (!record.Accessibility.Hidden && record.Accessibility.Live == A2UiAccessibilityLive.Off)
+        {
+            b.SetAccessibilityRole(rootIdx, selfId.Value, stableKey, AccessibilityRole.Group);
+        }
+
+        ApplyCommonNodeMetadata(ref b, rootIdx, selfId, stableKey, record, slotEntry, fallbackLabel: slotEntry.CachedLabelString);
 
         uint btnKey = unchecked(stableKey ^ 0x4155_4442u);
         Style btnStyle = global::Ravia.Style.Default with
@@ -322,6 +394,13 @@ public sealed partial class A2UiSurface
                 : InteractionFlags.None,
             slotEntry.CachedImageUrlValid ? AudioToggleEventSlot : ElementNode.NoEventSlot);
         b.SetAccessibilityLabel(btnIdx, selfId.Value, btnKey, slotEntry.AudioIsPlaying ? "Pause audio" : "Play audio");
+        AccessibilityStates audioBtnStates = !slotEntry.CachedImageUrlValid
+            ? AccessibilityStates.Disabled
+            : (slotEntry.AudioIsPlaying ? AccessibilityStates.Selected : AccessibilityStates.None);
+        if (audioBtnStates != AccessibilityStates.None)
+        {
+            b.SetAccessibilityState(btnIdx, selfId.Value, btnKey, audioBtnStates);
+        }
         if (slotEntry.CachedImageUrlValid)
         {
             b.BindKeyedEvent(selfId, btnKey, AudioToggleEventSlot, UiEventKind.Click, new A2UiDispatchKey(slotKey, record.SlotIndex), s_onAudioToggle);
@@ -385,6 +464,16 @@ public sealed partial class A2UiSurface
             EffectiveOptions.OpenUrlHandler?.Invoke(uri);
         }
     }
+
+    private static byte MapHeadingLevel(string? variant) => variant switch
+    {
+        "h1" => 1,
+        "h2" => 2,
+        "h3" => 3,
+        "h4" => 4,
+        "h5" => 5,
+        _ => 0,
+    };
 
     private static Style MapTextVariantStyle(string? variant) => variant switch
     {

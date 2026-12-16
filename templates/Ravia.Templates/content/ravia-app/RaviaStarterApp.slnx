@@ -1,4 +1,7 @@
 <Solution>
   <Project Path="RaviaStarterApp/RaviaStarterApp.csproj" />
+<!--#if (web)-->
+  <Project Path="RaviaStarterApp.Web/RaviaStarterApp.Web.csproj" />
+<!--#endif-->
   <Project Path="RaviaStarterApp.Tests/RaviaStarterApp.Tests.csproj" />
 </Solution>

@@ -263,11 +263,15 @@ public sealed class LaneEW3aRunCommandTests
         Assert.Equal(5921, andDoc.RootElement.GetProperty("diagnosticsPort").GetInt32());
         Assert.Equal(5921, andDoc.RootElement.GetProperty("deviceDiagnosticsPort").GetInt32());
 
-        // Web -> tunnelMode: "none", diagnosticsPort: null
+        // Web Debug -> tunnelMode: "web-relay", diagnosticsPort: 5921; --no-tunnel -> "none", null
         JsonDocument webDoc = await RunDryJsonAsync(["run", wasmCsproj, "-t", "web", "--watch", "--dry-run", "--json"], runner, env, deps);
         Assert.Equal("web", webDoc.RootElement.GetProperty("target").GetString());
-        Assert.Equal("none", webDoc.RootElement.GetProperty("tunnelMode").GetString());
-        Assert.Equal(JsonValueKind.Null, webDoc.RootElement.GetProperty("diagnosticsPort").ValueKind);
+        Assert.Equal("web-relay", webDoc.RootElement.GetProperty("tunnelMode").GetString());
+        Assert.Equal(5921, webDoc.RootElement.GetProperty("diagnosticsPort").GetInt32());
+
+        JsonDocument webNoTunnelDoc = await RunDryJsonAsync(["run", wasmCsproj, "-t", "web", "--no-tunnel", "--dry-run", "--json"], runner, env, deps);
+        Assert.Equal("none", webNoTunnelDoc.RootElement.GetProperty("tunnelMode").GetString());
+        Assert.Equal(JsonValueKind.Null, webNoTunnelDoc.RootElement.GetProperty("diagnosticsPort").ValueKind);
 
         // Zero streaming build/launch processes spawned in --dry-run!
         Assert.Empty(streaming.Started);

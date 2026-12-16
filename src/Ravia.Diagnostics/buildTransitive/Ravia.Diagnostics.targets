@@ -1,5 +1,5 @@
 <Project>
-  <ItemGroup Condition="('$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true') and '$(IsTestProject)' != 'true' and !$(MSBuildProjectName.EndsWith('.Tests')) and ('$(OutputType)' == 'Exe' or '$(RaviaTargetPlatform)' == 'ios' or '$(RaviaTargetPlatform)' == 'android')">
+  <ItemGroup Condition="('$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true') and '$(IsTestProject)' != 'true' and !$(MSBuildProjectName.EndsWith('.Tests')) and '$(RuntimeIdentifier)' != 'browser-wasm' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true' and '$(RaviaTargetPlatform)' != 'browser' and ('$(OutputType)' == 'Exe' or '$(RaviaTargetPlatform)' == 'ios' or '$(RaviaTargetPlatform)' == 'android')">
     <Compile Include="$(MSBuildThisFileDirectory)RaviaDiagnosticsBootstrap.cs" Visible="false" />
   </ItemGroup>
 </Project>

@@ -29,9 +29,11 @@
     <!-- Android manifest path in single-project mode (fallback when single-TFM evaluated after props). -->
     <AndroidManifest Condition="'$(RaviaSingleProject)' == 'true' and '$(RaviaTargetPlatform)' == 'android' and '$(AndroidManifest)' == '' and Exists('$(MSBuildProjectDirectory)/Platforms/Android/AndroidManifest.xml')">Platforms/Android/AndroidManifest.xml</AndroidManifest>
 
-    <!-- Diagnostics & Preview conditional compilation constants. -->
+    <!-- Diagnostics, Preview & Browser WebAssembly conditional compilation constants. -->
     <DefineConstants Condition="'$(EnableRaviaDiagnostics)' == 'true'">$(DefineConstants);RAVIA_DIAGNOSTICS</DefineConstants>
     <DefineConstants Condition="'$(EnableRaviaPreview)' == 'true'">$(DefineConstants);RAVIA_PREVIEW</DefineConstants>
+    <DefineConstants Condition="'$(_RaviaIsWebTarget)' == 'true'">$(DefineConstants);RAVIA_BROWSER</DefineConstants>
+    <RaviaWebDiagnostics Condition="'$(Configuration)' == 'Release' and '$(EnableRaviaDiagnostics)' != 'true'">false</RaviaWebDiagnostics>
 
     <!-- Local repo native artifact paths when RaviaRepoRoot is set. -->
     <_RaviaNativeProfile Condition="'$(Configuration)' == 'Release'">release</_RaviaNativeProfile>
@@ -143,13 +145,38 @@
                       Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
   </ItemGroup>
 
-  <!-- Explicit Ravia.Compiler.targets, Ravia.Diagnostics.targets & Ravia.Rust.targets imports in RaviaRepoRoot mode (ProjectReference does not auto-import buildTransitive). -->
+  <!-- Centralized local RaviaRepoRoot Browser WebAssembly references & import-once targets (avoids double MSB4011 imports). -->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(_RaviaIsWebTarget)' == 'true'">
+    <ProjectReference Remove="$(RaviaRepoRoot)/src/Ravia.Web/Ravia.Web.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Web/Ravia.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(_RaviaIsWebTarget)' == 'true' and ('$(RaviaWebRenderer)' == 'webgpu' or '$(RaviaWebRenderer)' == 'both')">
+    <ProjectReference Remove="$(RaviaRepoRoot)/src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <_RaviaShouldImportWebTargets>false</_RaviaShouldImportWebTargets>
+    <_RaviaShouldImportWebTargets Condition="'$(_RaviaWebTargetsImportedByApp)' != 'true' and '$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(_RaviaIsWebTarget)' == 'true' and Exists('$(RaviaRepoRoot)/src/Ravia.Web/buildTransitive/Ravia.Web.targets')">true</_RaviaShouldImportWebTargets>
+    <_RaviaWebTargetsImportedByApp Condition="'$(_RaviaShouldImportWebTargets)' == 'true'">true</_RaviaWebTargetsImportedByApp>
+
+    <_RaviaShouldImportWebGpuTargets>false</_RaviaShouldImportWebGpuTargets>
+    <_RaviaShouldImportWebGpuTargets Condition="'$(_RaviaWebGpuTargetsImportedByApp)' != 'true' and '$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(_RaviaIsWebTarget)' == 'true' and ('$(RaviaWebRenderer)' == 'webgpu' or '$(RaviaWebRenderer)' == 'both') and Exists('$(RaviaRepoRoot)/src/Ravia.WebGpu/buildTransitive/Ravia.WebGpu.targets')">true</_RaviaShouldImportWebGpuTargets>
+    <_RaviaWebGpuTargetsImportedByApp Condition="'$(_RaviaShouldImportWebGpuTargets)' == 'true'">true</_RaviaWebGpuTargetsImportedByApp>
+  </PropertyGroup>
+
+  <!-- Explicit Ravia.Compiler.targets, Ravia.Diagnostics.targets, Ravia.Rust.targets & Ravia.Web*.targets imports in RaviaRepoRoot mode (ProjectReference does not auto-import buildTransitive). -->
   <Import Project="$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.targets"
           Condition="'$(RaviaRepoRoot)' != '' and Exists('$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.targets')" />
   <Import Project="$(RaviaRepoRoot)/src/Ravia.Diagnostics/buildTransitive/Ravia.Diagnostics.targets"
           Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(_RaviaIsWebTarget)' != 'true' and ('$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true') and Exists('$(RaviaRepoRoot)/src/Ravia.Diagnostics/buildTransitive/Ravia.Diagnostics.targets')" />
   <Import Project="$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.targets"
           Condition="'$(RaviaRepoRoot)' != '' and '$(EnableRaviaRust)' == 'true' and Exists('$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.targets')" />
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.Web/buildTransitive/Ravia.Web.targets"
+          Condition="'$(_RaviaShouldImportWebTargets)' == 'true'" />
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.WebGpu/buildTransitive/Ravia.WebGpu.targets"
+          Condition="'$(_RaviaShouldImportWebGpuTargets)' == 'true'" />
 
   <!-- DirectPInvoke & staticlib linking for local RaviaRepoRoot builds (NuGet mode is handled by Ravia.Native.* packages). -->
   <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(_RaviaEffectiveTargetPlatform)' == ''">
@@ -256,6 +283,48 @@
       <NativeReference Remove="@(NativeReference)"
                        Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
     </ItemGroup>
+  </Target>
+
+  <!-- Recursive <RaviaAsset> / <RaviaFont> export protocol extracted for zero-bloat AfterMicrosoftNETSdkTargets injection into NuGet-mode split libraries. -->
+  <Import Project="$(MSBuildThisFileDirectory)Ravia.App.WebAssetsExport.targets"
+          Condition="'$(_RaviaAppWebAssetsExportImported)' != 'true' and ('$(AfterMicrosoftNETSdkTargets)' == '' or !$(AfterMicrosoftNETSdkTargets.Contains('Ravia.App.WebAssetsExport.targets'))) and Exists('$(MSBuildThisFileDirectory)Ravia.App.WebAssetsExport.targets')" />
+
+  <Target Name="_RaviaAppCollectReferencedWebStaticAssets"
+          BeforeTargets="ResolveProjectStaticWebAssets"
+          DependsOnTargets="PrepareProjectReferences;ResolveStaticWebAssetsConfiguration"
+          Condition="'$(_RaviaWebStaticAssetsCollected)' != 'true' and '$(_RaviaIsWebTarget)' == 'true' and '$(RaviaAppRole)' == 'App' and '$(DesignTimeBuild)' != 'true' and '@(ProjectReference)' != ''">
+    <PropertyGroup>
+      <_RaviaWebStaticAssetsCollected>true</_RaviaWebStaticAssetsCollected>
+      <_RaviaWebAssetsExportTargets Condition="'$(AfterMicrosoftNETSdkTargets)' == '' and Exists('$(MSBuildThisFileDirectory)Ravia.App.WebAssetsExport.targets')">;AfterMicrosoftNETSdkTargets=$(MSBuildThisFileDirectory)Ravia.App.WebAssetsExport.targets</_RaviaWebAssetsExportTargets>
+    </PropertyGroup>
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedWebStaticAssets"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)$(_RaviaWebAssetsExportTargets)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaCollectedWebStaticAsset" />
+    </MSBuild>
+    <RemoveDuplicates Inputs="@(_RaviaCollectedWebStaticAsset)">
+      <Output TaskParameter="Filtered" ItemName="_RaviaCollectedWebStaticAssetDedup" />
+    </RemoveDuplicates>
+    <DefineStaticWebAssets
+      Condition="'@(_RaviaCollectedWebStaticAssetDedup)' != ''"
+      CandidateAssets="@(_RaviaCollectedWebStaticAssetDedup)"
+      FingerprintCandidates="false"
+      SourceType="Computed"
+      SourceId="%(_RaviaCollectedWebStaticAssetDedup.WebPackageId)"
+      AssetKind="All"
+      AssetMode="All"
+      AssetRole="Primary"
+      CopyToOutputDirectory="Never"
+      CopyToPublishDirectory="PreserveNewest"
+      ContentRoot="%(_RaviaCollectedWebStaticAssetDedup.WebContentRoot)"
+      BasePath="/">
+      <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
+      <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />
+    </DefineStaticWebAssets>
   </Target>
 
   <!-- Continuous Native Generation (CNG) entrypoints, manifests, and config-plugin permission validation. -->

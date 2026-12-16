@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Video.Web" />
   </ItemGroup>
 </Project>

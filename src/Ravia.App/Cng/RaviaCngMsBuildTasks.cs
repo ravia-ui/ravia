@@ -293,6 +293,7 @@ public sealed class GenerateRaviaEntrypointsTask : RaviaCngTaskBase
         "Main.g.cs",
         "AppDelegate.g.cs",
         "MainActivity.g.cs",
+        "WebDiagnosticsBridge.g.cs",
     ];
 
     /// <summary>Output directory (<c>$(IntermediateOutputPath)ravia-cng</c>).</summary>
@@ -338,8 +339,26 @@ public sealed class GenerateRaviaEntrypointsTask : RaviaCngTaskBase
     /// <summary>True when <c>Ravia.Web</c> is referenced (required for Browser WASM codegen).</summary>
     public bool HasRaviaWebReference { get; set; }
 
+    /// <summary>True when <c>Ravia.WebGpu</c> is referenced (required when <see cref="WebRenderer"/> is <c>webgpu</c> or <c>both</c>).</summary>
+    public bool HasRaviaWebGpuReference { get; set; }
+
     /// <summary>Browser DOM mount element ID (default <c>app</c>).</summary>
     public string? WebRootElementId { get; set; }
+
+    /// <summary>Browser renderer mode (<c>html</c>, <c>webgpu</c>, or <c>both</c>; default <c>html</c>).</summary>
+    public string? WebRenderer { get; set; }
+
+    /// <summary>Browser WebGPU canvas element ID (default <c>ravia-webgpu-canvas</c>).</summary>
+    public string? WebCanvasElementId { get; set; }
+
+    /// <summary>Whether <c>webgpu</c> renderer falls back to semantic HTML when WebGPU adapter init fails (default <c>true</c>).</summary>
+    public bool WebGpuFallbackToHtml { get; set; } = true;
+
+    /// <summary>True to emit Debug-only <c>WebDiagnosticsBridge.g.cs</c> (always <c>false</c> in Release).</summary>
+    public bool EnableWebDiagnostics { get; set; }
+
+    /// <summary>True on <c>browser-wasm</c> targets to emit fixed-namespace <c>Ravia.Web.Generated.RaviaWebExports</c> <c>[JSExport]</c> bindings.</summary>
+    public bool EmitWebJsExports { get; set; }
 
     /// <summary>Declared <c>RaviaDeepLink</c> items.</summary>
     public ITaskItem[]? DeepLinks { get; set; }
@@ -356,9 +375,10 @@ public sealed class GenerateRaviaEntrypointsTask : RaviaCngTaskBase
     public override bool Execute()
     {
         string tp = (TargetPlatform ?? string.Empty).Trim().ToLowerInvariant();
-        string ns = string.IsNullOrWhiteSpace(RootNamespace)
+        string rawNs = string.IsNullOrWhiteSpace(RootNamespace)
             ? (string.IsNullOrWhiteSpace(AssemblyName) ? "RaviaApp" : AssemblyName.Trim())
             : RootNamespace.Trim();
+        string ns = RaviaWebEntrypointGenerator.SanitizeNamespace(rawNs);
         string entryType = string.IsNullOrWhiteSpace(AppEntryType) ? ns + ".App" : AppEntryType.Trim();
 
         if (!RaviaPermissionCatalog.IsValidCSharpTypeName(entryType))
@@ -384,6 +404,30 @@ public sealed class GenerateRaviaEntrypointsTask : RaviaCngTaskBase
             return false;
         }
 
+        string normalizedWebRenderer = RaviaWebEntrypointGenerator.RendererHtml;
+        if (tp == "browser" && GenerateWebEntrypoint)
+        {
+            if (!RaviaWebEntrypointGenerator.TryNormalizeRenderer(WebRenderer, out normalizedWebRenderer))
+            {
+                LogError("RAV065", $"Invalid RaviaWebRenderer '{WebRenderer}'. Specify 'html', 'webgpu', or 'both'.");
+                return false;
+            }
+
+            if ((normalizedWebRenderer is RaviaWebEntrypointGenerator.RendererWebGpu or RaviaWebEntrypointGenerator.RendererBoth) &&
+                !HasRaviaWebReference)
+            {
+                LogError("RAV065", $"RaviaWebRenderer '{normalizedWebRenderer}' requires a reference to Ravia.Web. Add <PackageReference Include=\"Ravia.Web\" /> or run 'ravia add web'.");
+                return false;
+            }
+
+            if ((normalizedWebRenderer is RaviaWebEntrypointGenerator.RendererWebGpu or RaviaWebEntrypointGenerator.RendererBoth) &&
+                !HasRaviaWebGpuReference)
+            {
+                LogError("RAV065", $"RaviaWebRenderer '{normalizedWebRenderer}' requires a reference to Ravia.WebGpu. Add <PackageReference Include=\"Ravia.WebGpu\" /> or run 'ravia add webgpu'.");
+                return false;
+            }
+        }
+
         var options = new RaviaEntrypointOptions(
             RootNamespace: ns,
             AppEntryType: entryType,
@@ -391,7 +435,12 @@ public sealed class GenerateRaviaEntrypointsTask : RaviaCngTaskBase
             AndroidPackageName: resolved.AndroidPackageName,
             WireMauiEssentials: WireMauiEssentials,
             HasDeepLinks: resolved.DeepLinks.Count > 0,
-            WebRootElementId: string.IsNullOrWhiteSpace(WebRootElementId) ? "app" : WebRootElementId.Trim());
+            WebRootElementId: string.IsNullOrWhiteSpace(WebRootElementId) ? "app" : WebRootElementId.Trim(),
+            WebRenderer: normalizedWebRenderer,
+            WebCanvasElementId: string.IsNullOrWhiteSpace(WebCanvasElementId) ? "ravia-webgpu-canvas" : WebCanvasElementId.Trim(),
+            WebGpuFallbackToHtml: WebGpuFallbackToHtml,
+            EnableWebDiagnostics: EnableWebDiagnostics,
+            EmitWebJsExports: EmitWebJsExports);
 
         var activePaths = new List<string>(2);
         var compileItems = new List<ITaskItem>(2);
@@ -438,7 +487,11 @@ public sealed class GenerateRaviaEntrypointsTask : RaviaCngTaskBase
             case "browser":
                 if (GenerateWebEntrypoint && HasRaviaWebReference)
                 {
-                    Emit("Program.g.cs", RaviaEntrypointGenerator.GenerateWebProgram(options));
+                    Emit("Program.g.cs", RaviaWebEntrypointGenerator.GenerateWebProgram(options));
+                    if (EnableWebDiagnostics)
+                    {
+                        Emit("WebDiagnosticsBridge.g.cs", RaviaWebEntrypointGenerator.GenerateWebDiagnosticsBridge(options));
+                    }
                 }
 
                 break;

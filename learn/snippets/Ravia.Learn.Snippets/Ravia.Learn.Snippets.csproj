@@ -18,6 +18,10 @@
     <ProjectReference Include="../../../src/Ravia.Lottie/Ravia.Lottie.csproj" />
     <ProjectReference Include="../../../src/Ravia.Web/Ravia.Web.csproj" />
     <ProjectReference Include="../../../src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
+    <ProjectReference Include="../../../src/Ravia.Video.Web/Ravia.Video.Web.csproj" />
+    <ProjectReference Include="../../../src/Ravia.MapLibre.Web/Ravia.MapLibre.Web.csproj" />
+    <ProjectReference Include="../../../src/Ravia.Audio.Web/Ravia.Audio.Web.csproj" />
+    <ProjectReference Include="../../../src/Ravia.Camera.Web/Ravia.Camera.Web.csproj" />
     <ProjectReference Include="../../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <ProjectReference Include="../../../src/Ravia.Controls/Ravia.Controls.csproj" />
     <ProjectReference Include="../../../src/Ravia.A2Ui/Ravia.A2Ui.csproj" />

@@ -36,6 +36,8 @@ internal readonly struct A2UiDispatchKey
 /// </summary>
 public sealed partial class A2UiSurface : RaviaComponent
 {
+    internal const uint SurfaceRootKey = 0x4132_5254u;
+
     internal const ushort ButtonEventSlot = 1;
     internal const ushort TabEventSlot = 2;
     internal const ushort ModalTriggerEventSlot = 3;
@@ -73,10 +75,17 @@ public sealed partial class A2UiSurface : RaviaComponent
         ((A2UiSurface)owner).HandleTimeFieldChanged(in key, in e);
     private static readonly KeyedEventThunk<A2UiDispatchKey> s_onVideoOpenClick = static (owner, key, in e) =>
         ((A2UiSurface)owner).HandleVideoOpenClick(in key, in e);
+    private static readonly KeyedEventThunk<A2UiDispatchKey> s_onTabKeyDown = static (owner, key, in e) =>
+        ((A2UiSurface)owner).HandleTabKeyDown(in key, in e);
+    private static readonly KeyedEventThunk<A2UiDispatchKey> s_onChoiceKeyDown = static (owner, key, in e) =>
+        ((A2UiSurface)owner).HandleChoiceKeyDown(in key, in e);
+    private static readonly KeyedEventThunk<A2UiDispatchKey> s_onModalKeyDown = static (owner, key, in e) =>
+        ((A2UiSurface)owner).HandleModalKeyDown(in key, in e);
 
     private readonly A2UiRenderSlotCache _slotCache = new();
     private A2UiSurfaceHandle? _handle;
     private uint _lastSurfaceGeneration;
+    private bool _lastRenderedIsRtl;
 
     /// <summary>Session owning the authoritative catalog, stream ingestion queue, and surface state.</summary>
     [Parameter]
@@ -104,6 +113,14 @@ public sealed partial class A2UiSurface : RaviaComponent
     /// <summary>Optional compile-time Tailwind <c>Class="..."</c> or runtime <see cref="StyleOverride"/> applied to the surface root container.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional accessible name attached to the surface root container (<c>aria-label</c> on Web).</summary>
+    [Parameter]
+    public string? AriaLabel { get; set; }
+
+    /// <summary>Optional deterministic test identifier attached to the surface root container (<c>data-testid</c> on Web).</summary>
+    [Parameter]
+    public string? TestId { get; set; }
 
     private A2UiSurfaceOptions EffectiveOptions => Options ?? Session?.Options ?? A2UiSurfaceOptions.Default;
 
@@ -141,6 +158,8 @@ public sealed partial class A2UiSurface : RaviaComponent
             }
         }
 
+        _lastRenderedIsRtl = b.IsRtl;
+
         Style rootStyle = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Column,
@@ -148,7 +167,17 @@ public sealed partial class A2UiSurface : RaviaComponent
         };
         Style.ApplyTo(ref rootStyle);
 
-        _ = b.OpenCol(in rootStyle);
+        uint surfaceRootIdx = b.OpenCol(in rootStyle, selfId.Value, SurfaceRootKey);
+        if (!string.IsNullOrEmpty(AriaLabel))
+        {
+            b.SetAccessibilityRole(surfaceRootIdx, selfId.Value, SurfaceRootKey, AccessibilityRole.Group);
+            b.SetAccessibilityLabel(surfaceRootIdx, selfId.Value, SurfaceRootKey, AriaLabel);
+        }
+
+        if (!string.IsNullOrEmpty(TestId))
+        {
+            b.SetTestId(surfaceRootIdx, selfId.Value, SurfaceRootKey, TestId);
+        }
 
         A2UiSurfaceState? state = handle?.State;
         if (state is not null)
@@ -393,7 +422,10 @@ public sealed partial class A2UiSurface : RaviaComponent
         ComponentId selfId,
         uint stableKey,
         A2UiComponentRecord record,
-        A2UiSlotEntry slotEntry)
+        A2UiSlotEntry slotEntry,
+        AccessibilityStates extraStates = AccessibilityStates.None,
+        byte headingLevel = 0,
+        string? fallbackLabel = null)
     {
         if (nodeIndex == ElementNode.NoneIndex)
         {
@@ -401,17 +433,37 @@ public sealed partial class A2UiSurface : RaviaComponent
         }
 
         b.SetTestId(nodeIndex, selfId.Value, stableKey, slotEntry.CachedTestId);
+        AccessibilityStates liveState = AccessibilityStates.None;
+        byte effectiveHeadingLevel = headingLevel;
+
         if (!record.Accessibility.Hidden)
         {
-            if (!string.IsNullOrEmpty(slotEntry.CachedA11yLabel))
+            string? effectiveLabel = !string.IsNullOrEmpty(slotEntry.CachedA11yLabel)
+                ? slotEntry.CachedA11yLabel
+                : fallbackLabel;
+            if (!string.IsNullOrEmpty(effectiveLabel))
             {
-                b.SetAccessibilityLabel(nodeIndex, selfId.Value, stableKey, slotEntry.CachedA11yLabel);
+                b.SetAccessibilityLabel(nodeIndex, selfId.Value, stableKey, effectiveLabel);
             }
 
             if (record.Accessibility.Live != A2UiAccessibilityLive.Off)
             {
                 b.SetAccessibilityRole(nodeIndex, selfId.Value, stableKey, AccessibilityRole.Status);
+                effectiveHeadingLevel = 0;
+                liveState = record.Accessibility.Live == A2UiAccessibilityLive.Assertive
+                    ? AccessibilityStates.LiveAssertive
+                    : AccessibilityStates.LivePolite;
             }
+        }
+        else
+        {
+            effectiveHeadingLevel = 0;
+        }
+
+        AccessibilityStates combinedStates = extraStates | liveState;
+        if (combinedStates != AccessibilityStates.None || effectiveHeadingLevel > 0)
+        {
+            b.SetAccessibilityState(nodeIndex, selfId.Value, stableKey, combinedStates, effectiveHeadingLevel);
         }
     }
 
@@ -430,6 +482,7 @@ public sealed partial class A2UiSurface : RaviaComponent
         uint errKey = unchecked(stableKey ^ 0x4552_524Fu);
         uint errIdx = b.Text(in errStyle, slotEntry.CheckErrorUtf8Span, selfId.Value, errKey);
         b.SetAccessibilityRole(errIdx, selfId.Value, errKey, AccessibilityRole.Status);
+        b.SetAccessibilityState(errIdx, selfId.Value, errKey, AccessibilityStates.LiveAssertive | AccessibilityStates.Invalid);
     }
 
     internal A2UiEvalContext CreateEvalContext(A2UiSurfaceState state, string? scopePrefix, A2UiInvocationOrigin origin) =>

@@ -28,19 +28,24 @@ internal sealed record AddFeatureSpec(
     IReadOnlyList<AddFeaturePermission> Permissions,
     bool IsTestOnly = false,
     string? RepoNativeFlavor = null,
-    string? RepoAnalyzerProjectId = null)
+    string? RepoAnalyzerProjectId = null,
+    string? WebPackageId = null,
+    string? WebNamespace = null,
+    string? WebUseMethod = null,
+    bool IsWebHeadFeature = false,
+    bool SupportsWeb = true)
 {
     /// <summary>True when this feature ships separate Apple and Android native adapter packages.</summary>
     public bool IsFederatedHardware => ApplePackageId is not null || AndroidPackageId is not null;
 
     /// <summary>True when this feature wires a <c>builder.Use*()</c> call in <c>App.cs</c>.</summary>
     public bool HasAppBuilderWiring =>
-        UseMethod is not null || AppleUseMethod is not null || AndroidUseMethod is not null;
+        UseMethod is not null || AppleUseMethod is not null || AndroidUseMethod is not null || WebUseMethod is not null;
 }
 
 /// <summary>
-/// Curated 14-feature catalog matching packaged <c>tools/pack-nuget.sh</c> capabilities
-/// (strictly excluding unpackaged <c>lottie</c> and Phase-2 <c>web</c>).
+/// Curated 16-feature catalog matching packaged <c>tools/pack-nuget.sh</c> capabilities plus
+/// M12 Production Web heads (<c>web</c>, <c>webgpu</c>) and <c>W4-A</c> Web adapter metadata.
 /// </summary>
 internal static class AddFeatureCatalog
 {
@@ -62,7 +67,8 @@ internal static class AddFeatureCatalog
             Permissions:
             [
                 new("Camera", "{AppTitle} uses the camera to capture photos and scan codes."),
-            ]),
+            ],
+            WebPackageId: "Ravia.Camera.Web"),
         new(
             Key: "audio",
             Aliases: [],
@@ -79,7 +85,8 @@ internal static class AddFeatureCatalog
             Permissions:
             [
                 new("Microphone", "{AppTitle} uses the microphone to record audio."),
-            ]),
+            ],
+            WebPackageId: "Ravia.Audio.Web"),
         new(
             Key: "webview",
             Aliases: [],
@@ -138,7 +145,8 @@ internal static class AddFeatureCatalog
             UseMethod: "UseVideo",
             AppleUseMethod: null,
             AndroidUseMethod: null,
-            Permissions: []),
+            Permissions: [],
+            WebPackageId: "Ravia.Video.Web"),
         new(
             Key: "maps",
             Aliases: [],
@@ -166,7 +174,8 @@ internal static class AddFeatureCatalog
             UseMethod: null,
             AppleUseMethod: null,
             AndroidUseMethod: null,
-            Permissions: []),
+            Permissions: [],
+            WebPackageId: "Ravia.MapLibre.Web"),
         new(
             Key: "richtext",
             Aliases: ["rich-text"],
@@ -223,7 +232,8 @@ internal static class AddFeatureCatalog
             UseMethod: null,
             AppleUseMethod: null,
             AndroidUseMethod: null,
-            Permissions: []),
+            Permissions: [],
+            SupportsWeb: false),
         new(
             Key: "three",
             Aliases: ["3d"],
@@ -239,7 +249,8 @@ internal static class AddFeatureCatalog
             AndroidUseMethod: null,
             Permissions: [],
             IsTestOnly: false,
-            RepoNativeFlavor: "three"),
+            RepoNativeFlavor: "three",
+            SupportsWeb: false),
         new(
             Key: "testing",
             Aliases: [],
@@ -254,12 +265,43 @@ internal static class AddFeatureCatalog
             AppleUseMethod: null,
             AndroidUseMethod: null,
             Permissions: [],
-            IsTestOnly: true),
+            IsTestOnly: true,
+            SupportsWeb: false),
+        new(
+            Key: "web",
+            Aliases: ["wasm", "browser"],
+            Description: "Companion browser WebAssembly head (<App>.Web) powered by Ravia.Web (Semantic HTML + ARIA + zero-Node DevHost).",
+            CorePackageId: "Ravia.Web",
+            ApplePackageId: null,
+            AndroidPackageId: null,
+            CoreNamespace: "Ravia.Web",
+            AppleNamespace: null,
+            AndroidNamespace: null,
+            UseMethod: null,
+            AppleUseMethod: null,
+            AndroidUseMethod: null,
+            Permissions: [],
+            IsWebHeadFeature: true),
+        new(
+            Key: "webgpu",
+            Aliases: ["web-gpu"],
+            Description: "Companion browser WebAssembly WebGPU canvas renderer (<App>.Web) powered by Ravia.WebGpu with automatic HTML fallback.",
+            CorePackageId: "Ravia.WebGpu",
+            ApplePackageId: null,
+            AndroidPackageId: null,
+            CoreNamespace: "Ravia.WebGpu",
+            AppleNamespace: null,
+            AndroidNamespace: null,
+            UseMethod: null,
+            AppleUseMethod: null,
+            AndroidUseMethod: null,
+            Permissions: [],
+            IsWebHeadFeature: true),
     ];
 
     private static readonly Dictionary<string, AddFeatureSpec> s_lookup = BuildLookup();
 
-    /// <summary>Gets all 14 packaged optional features supported by <c>ravia add</c>.</summary>
+    /// <summary>Gets all 16 packaged optional features supported by <c>ravia add</c>.</summary>
     public static IReadOnlyList<AddFeatureSpec> All => s_features;
 
     /// <summary>Looks up a feature by canonical key or alias (case-insensitive).</summary>

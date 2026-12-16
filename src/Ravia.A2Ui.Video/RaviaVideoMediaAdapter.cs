@@ -60,7 +60,9 @@ public sealed class RaviaVideoMediaAdapter : IA2UiMediaAdapter
             MinHeight = containerStyle.MinHeight,
             FlexGrow = containerStyle.FlexGrow,
         };
-        _ = b.OpenBox(in wrapper);
+        uint wrapperIdx = b.OpenBox(in wrapper, ownerId.Value, stableKey);
+        b.SetAccessibilityRole(wrapperIdx, ownerId.Value, stableKey, AccessibilityRole.Group);
+        b.SetAccessibilityLabel(wrapperIdx, ownerId.Value, stableKey, string.IsNullOrEmpty(title) ? "Video player" : title);
         b.RenderChild(video, childId, paramsChanged: changed);
         b.CloseBox();
         return true;

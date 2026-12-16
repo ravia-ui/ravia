@@ -90,7 +90,12 @@ public sealed record RaviaEntrypointOptions(
     string AndroidPackageName,
     bool WireMauiEssentials,
     bool HasDeepLinks,
-    string WebRootElementId = "app");
+    string WebRootElementId = "app",
+    string WebRenderer = "html",
+    string WebCanvasElementId = "ravia-webgpu-canvas",
+    bool WebGpuFallbackToHtml = true,
+    bool EnableWebDiagnostics = false,
+    bool EmitWebJsExports = false);
 
 /// <summary>Options controlling iOS and Android manifest synthesis in <see cref="RaviaManifestGenerator"/>.</summary>
 public sealed record RaviaManifestOptions(

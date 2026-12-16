@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Video.Web</AssemblyName>
+    <RootNamespace>Ravia.Video.Web</RootNamespace>
+    <PackageId>Ravia.Video.Web</PackageId>
+    <Description>Opt-in browser HTML5 &lt;video&gt;, HLS (native Safari + lazy hls.js), Picture-in-Picture, MediaSession, and VideoController adapter for Ravia.Web (0 B when unreferenced).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" />
+    <ProjectReference Include="../Ravia.Web/Ravia.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive\Ravia.Video.Web.targets" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="buildTransitive\Ravia.Video.Web.targets" Pack="true" PackagePath="build\" />
+    <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
+  </ItemGroup>
+</Project>

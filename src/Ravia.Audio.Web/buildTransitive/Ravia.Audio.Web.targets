@@ -1,0 +1,40 @@
+<Project>
+  <!--
+    Automatically wires Ravia.Audio.Web's lazy ESM static web assets (_content/Ravia.Audio.Web/*)
+    into Microsoft.NET.Sdk.WebAssembly consumer projects (works for both NuGet packages and in-repo ProjectReference).
+  -->
+  <Target Name="_RaviaAudioWebStaticAssets"
+          BeforeTargets="ResolveProjectStaticWebAssets"
+          DependsOnTargets="ResolveStaticWebAssetsConfiguration"
+          Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true' or '$(StaticWebAssetsEnabled)' == 'true'">
+    <PropertyGroup>
+      <_RaviaAudioWebPackagedWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../staticwebassets/'))</_RaviaAudioWebPackagedWwwroot>
+      <_RaviaAudioWebRepoWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../wwwroot/'))</_RaviaAudioWebRepoWwwroot>
+      <_RaviaAudioWebAssetRoot Condition="Exists('$(_RaviaAudioWebPackagedWwwroot)ravia-web-audio.js')">$(_RaviaAudioWebPackagedWwwroot)</_RaviaAudioWebAssetRoot>
+      <_RaviaAudioWebAssetRoot Condition="'$(_RaviaAudioWebAssetRoot)' == '' and Exists('$(_RaviaAudioWebRepoWwwroot)ravia-web-audio.js')">$(_RaviaAudioWebRepoWwwroot)</_RaviaAudioWebAssetRoot>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_RaviaAudioWebAssetRoot)' != ''">
+      <_RaviaAudioWebFiles Remove="@(_RaviaAudioWebFiles)" />
+      <_RaviaAudioWebFiles Include="$(_RaviaAudioWebAssetRoot)ravia-web-audio.js" RelativePath="_content/Ravia.Audio.Web/ravia-web-audio.js" />
+      <_RaviaAudioWebFiles Include="$(_RaviaAudioWebAssetRoot)ravia-web-audio-worklet.js" RelativePath="_content/Ravia.Audio.Web/ravia-web-audio-worklet.js" />
+    </ItemGroup>
+
+    <DefineStaticWebAssets
+      Condition="'@(_RaviaAudioWebFiles)' != ''"
+      CandidateAssets="@(_RaviaAudioWebFiles)"
+      FingerprintCandidates="false"
+      SourceType="Computed"
+      SourceId="Ravia.Audio.Web"
+      AssetKind="All"
+      AssetMode="All"
+      AssetRole="Primary"
+      CopyToOutputDirectory="Never"
+      CopyToPublishDirectory="PreserveNewest"
+      ContentRoot="$(_RaviaAudioWebAssetRoot)"
+      BasePath="$(StaticWebAssetBasePath)">
+      <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
+      <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />
+    </DefineStaticWebAssets>
+  </Target>
+</Project>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Ravia.Camera.Web</RootNamespace>
+    <AssemblyName>Ravia.Camera.Web</AssemblyName>
+    <Description>Opt-in Web camera adapter for Ravia UI — getUserMedia preview, MediaRecorder video, still photo capture, BarcodeDetector, and MicrophoneArbiter coordination.</Description>
+    <IsPackable>true</IsPackable>
+    <PackageId>Ravia.Camera.Web</PackageId>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Ravia\Ravia.csproj" />
+    <ProjectReference Include="..\Ravia.Bridge\Ravia.Bridge.csproj" />
+    <ProjectReference Include="..\Ravia.Camera\Ravia.Camera.csproj" />
+    <ProjectReference Include="..\Ravia.Web\Ravia.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive\Ravia.Camera.Web.targets" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="buildTransitive\Ravia.Camera.Web.targets" Pack="true" PackagePath="build\" />
+    <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
+  </ItemGroup>
+
+</Project>

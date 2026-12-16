@@ -581,7 +581,7 @@ public sealed class M4d2CliAndTemplatesTests
             Assert.True(symbols.TryGetProperty("ravia-repo", out _));
             Assert.True(symbols.TryGetProperty("app-id", out _));
 
-            // Verify the --split source mapping into RaviaStarterApp.Shared excludes CNG-only App.cs.
+            // Verify the --split source mapping into RaviaStarterApp.Shared excludes RaviaStarterApp.csproj while keeping shared App.cs (M12 --split --web CNG).
             JsonElement splitSharedSource = doc.RootElement.GetProperty("sources")
                 .EnumerateArray()
                 .Single(static s =>
@@ -594,7 +594,7 @@ public sealed class M4d2CliAndTemplatesTests
                 .Select(static e => e.GetString() ?? string.Empty)
                 .ToArray();
             Assert.Contains("RaviaStarterApp.csproj", splitExcludes);
-            Assert.Contains("App.cs", splitExcludes);
+            Assert.DoesNotContain("App.cs", splitExcludes);
         }
 
         Assert.False(File.Exists(Path.Combine(templateRoot, "Split", "RaviaStarterApp.Shared", "App.cs")));
@@ -665,7 +665,7 @@ public sealed class M4d2CliAndTemplatesTests
 
             Assert.True(File.Exists(Path.Combine(splitOut, "SplitApp.Shared", "SplitApp.Shared.csproj")));
             Assert.True(File.Exists(Path.Combine(splitOut, "SplitApp.Shared", "AppShell.ravia")));
-            Assert.False(File.Exists(Path.Combine(splitOut, "SplitApp.Shared", "App.cs")));
+            Assert.True(File.Exists(Path.Combine(splitOut, "SplitApp.Shared", "App.cs")));
         }
         finally
         {

@@ -45,6 +45,34 @@ public sealed partial class RaviaWebHost
     }
 
     /// <summary>
+    /// Routes printable character / IME UTF-8 input from non-<c>&lt;input&gt;</c> custom editable surfaces
+    /// (such as <c>&lt;RichTextEditor&gt;</c>) into <see cref="RaviaComponent.HandleTextInput"/> (<c>0 B</c> steady-state GC).
+    /// </summary>
+    public bool DispatchCustomTextInput(uint componentId, uint stableKey, ReadOnlySpan<byte> utf8)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (componentId == 0 || stableKey == 0 || utf8.IsEmpty)
+        {
+            return false;
+        }
+
+        if (!_componentHost.TryGetComponent(new ComponentId(componentId), out RaviaComponent? comp) ||
+            !comp.AcceptsTextInput(stableKey))
+        {
+            return false;
+        }
+
+        bool handled = comp.HandleTextInput(stableKey, utf8);
+        SyncBeforeUnloadGuard();
+        if (NeedsFrame)
+        {
+            NotifyWakeup();
+        }
+
+        return handled;
+    }
+
+    /// <summary>
     /// Synchronizes browser DOM scroll container offsets and measured viewport/content bounds into
     /// <see cref="ComponentHost.ScrollStates"/> so <c>&lt;Virtualize&gt;</c> windowing, <c>OnEndReached</c>,
     /// and <see cref="RaviaScrollController"/> operate with native parity (<c>0 B</c> steady-state GC).

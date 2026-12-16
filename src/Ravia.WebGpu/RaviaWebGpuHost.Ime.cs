@@ -119,6 +119,10 @@ public sealed partial class RaviaWebGpuHost
             snap.FocusedStableKey,
             utf8,
             _componentHost);
+        if (!handled)
+        {
+            handled = _interaction.HandleTextInput(_arena, _componentHost, utf8);
+        }
         SyncImeOverlay();
         if (handled || NeedsFrame)
         {
@@ -318,7 +322,7 @@ public sealed partial class RaviaWebGpuHost
 
                 next = new WebGpuImeOverlayState(
                     isVisible: true,
-                    isMultiline: hasMeta && meta.IsMultiline,
+                    isMultiline: hasMeta ? meta.IsMultiline : true,
                     isPassword: imeState.IsPassword,
                     isReadOnly: imeState.IsReadOnly,
                     hasMarkedText: imeState.HasMarkedText,

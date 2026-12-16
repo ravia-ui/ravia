@@ -60,7 +60,20 @@ public sealed partial class A2UiSurface
         Style colStyle = global::Ravia.Style.Default with { Direction = FlexDirection.Column, GapRow = 6f };
         ApplyWeight(ref colStyle, record.Weight);
         uint rootIdx = b.OpenCol(in colStyle, selfId.Value, stableKey);
-        ApplyCommonNodeMetadata(ref b, rootIdx, selfId, stableKey, record, slotEntry);
+        if (!record.Accessibility.Hidden && record.Accessibility.Live == A2UiAccessibilityLive.Off)
+        {
+            b.SetAccessibilityRole(rootIdx, selfId.Value, stableKey, AccessibilityRole.Group);
+        }
+
+        ApplyCommonNodeMetadata(
+            ref b,
+            rootIdx,
+            selfId,
+            stableKey,
+            record,
+            slotEntry,
+            extraStates: slotEntry.CachedChecksValid ? AccessibilityStates.None : AccessibilityStates.Invalid,
+            fallbackLabel: slotEntry.CachedLabelString);
 
         if (slotEntry.CachedLabelUtf8Length > 0)
         {
@@ -126,7 +139,7 @@ public sealed partial class A2UiSurface
                     TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
                     FontSize = 13f,
                 };
-                _ = b.TextInputUtf8Sync(
+                uint filterIdx = b.TextInputUtf8Sync(
                     in filterStyle,
                     ReadOnlySpan<byte>.Empty,
                     applySyncUtf8: false,
@@ -134,6 +147,7 @@ public sealed partial class A2UiSurface
                     componentId: selfId.Value,
                     stableKey: filterKey,
                     eventSlotId: ChoiceFilterEventSlot);
+                b.SetAccessibilityLabel(filterIdx, selfId.Value, filterKey, "Filter options");
                 b.BindKeyedEvent(selfId, filterKey, ChoiceFilterEventSlot, UiEventKind.Input, new A2UiDispatchKey(slotKey, record.SlotIndex), s_onChoiceFilterChanged);
             }
 
@@ -142,7 +156,21 @@ public sealed partial class A2UiSurface
                 ? global::Ravia.Style.Default with { Direction = FlexDirection.Row, FlexWrap = FlexWrap.Wrap, GapColumn = 6f, GapRow = 6f }
                 : global::Ravia.Style.Default with { Direction = FlexDirection.Column, GapRow = 6f };
 
-            _ = b.OpenBox(in listStyle);
+            uint listKey = ComputeStableKey(record.SlotIndex, unchecked((uint)slotKey), 0x4348_4C53u);
+            uint listIdx = b.OpenBox(in listStyle, selfId.Value, listKey);
+            if (!record.Accessibility.Hidden)
+            {
+                b.SetAccessibilityRole(listIdx, selfId.Value, listKey, AccessibilityRole.Group);
+                string? listLabel = !string.IsNullOrEmpty(slotEntry.CachedA11yLabel)
+                    ? slotEntry.CachedA11yLabel
+                    : slotEntry.CachedLabelString;
+                if (!string.IsNullOrEmpty(listLabel))
+                {
+                    b.SetAccessibilityLabel(listIdx, selfId.Value, listKey, listLabel);
+                }
+            }
+
+            b.SetFocusScope(listIdx, selfId.Value, listKey, FocusScopeMode.Directional2D | FocusScopeMode.Wrap);
             string filter = slotEntry.ChoiceFilterText;
 
             for (int i = 0; i < props.Options.Length; i++)
@@ -185,15 +213,25 @@ public sealed partial class A2UiSurface
                         Background = selected ? ColorToken.FromTheme(ThemeColorId.SurfaceElevated) : ColorToken.Transparent,
                     };
 
+                InteractionFlags optFlags = isMulti
+                    ? (InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple)
+                    : (InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.Ripple);
                 uint optIdx = b.OpenButton(
                     in optStyle,
                     selfId.Value,
                     optKey,
-                    InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple,
+                    optFlags,
                     ChoiceToggleEventSlot);
                 b.SetAccessibilityRole(optIdx, selfId.Value, optKey, AccessibilityRole.CheckBox);
+                b.SetAccessibilityLabel(optIdx, selfId.Value, optKey, opt.Label);
+                b.SetAccessibilityState(optIdx, selfId.Value, optKey, selected ? AccessibilityStates.Checked : AccessibilityStates.None);
                 b.SetAccessibilityValue(optIdx, selfId.Value, optKey, selected ? "Checked"u8 : "Unchecked"u8);
-                b.BindKeyedEvent(selfId, optKey, ChoiceToggleEventSlot, UiEventKind.Click, new A2UiDispatchKey(slotKey, record.SlotIndex, i), s_onChoiceToggle);
+                var optDispatchKey = new A2UiDispatchKey(slotKey, record.SlotIndex, i);
+                b.BindKeyedEvent(selfId, optKey, ChoiceToggleEventSlot, UiEventKind.Click, optDispatchKey, s_onChoiceToggle);
+                if (!isMulti)
+                {
+                    b.BindKeyedEvent(selfId, optKey, ChoiceToggleEventSlot, UiEventKind.KeyDown, optDispatchKey, s_onChoiceKeyDown);
+                }
 
                 if (!isChips)
                 {
@@ -279,7 +317,17 @@ public sealed partial class A2UiSurface
 
         Style colStyle = global::Ravia.Style.Default with { Direction = FlexDirection.Column, GapRow = 4f };
         ApplyWeight(ref colStyle, record.Weight);
-        _ = b.OpenCol(in colStyle);
+        uint colKey = unchecked(stableKey ^ 0x434F_4C00u);
+        uint colIdx = b.OpenCol(in colStyle, selfId.Value, colKey);
+        if (!slotEntry.CachedChecksValid)
+        {
+            b.SetAccessibilityRole(colIdx, selfId.Value, colKey, AccessibilityRole.Group);
+            string groupLabel = !string.IsNullOrEmpty(slotEntry.CachedA11yLabel)
+                ? slotEntry.CachedA11yLabel
+                : (!string.IsNullOrEmpty(slotEntry.CachedLabelString) ? slotEntry.CachedLabelString : "Date and time");
+            b.SetAccessibilityLabel(colIdx, selfId.Value, colKey, groupLabel);
+            b.SetAccessibilityState(colIdx, selfId.Value, colKey, AccessibilityStates.Invalid);
+        }
 
         if (slotEntry.CachedLabelUtf8Length > 0)
         {
@@ -355,9 +403,26 @@ public sealed partial class A2UiSurface
                 stableKey: timeKey,
                 eventSlotId: TimeFieldEventSlot);
             b.BindKeyedEvent(selfId, timeKey, TimeFieldEventSlot, UiEventKind.Input, new A2UiDispatchKey(slotKey, record.SlotIndex), s_onTimeFieldChanged);
+            AccessibilityStates timeInvalidState = slotEntry.CachedChecksValid ? AccessibilityStates.None : AccessibilityStates.Invalid;
             if (!props.EnableDate)
             {
-                ApplyCommonNodeMetadata(ref b, timeIdx, selfId, timeKey, record, slotEntry);
+                ApplyCommonNodeMetadata(
+                    ref b,
+                    timeIdx,
+                    selfId,
+                    timeKey,
+                    record,
+                    slotEntry,
+                    extraStates: timeInvalidState,
+                    fallbackLabel: string.IsNullOrEmpty(slotEntry.CachedLabelString) ? "Time" : slotEntry.CachedLabelString);
+            }
+            else
+            {
+                b.SetAccessibilityLabel(timeIdx, selfId.Value, timeKey, "Time");
+                if (timeInvalidState != AccessibilityStates.None)
+                {
+                    b.SetAccessibilityState(timeIdx, selfId.Value, timeKey, timeInvalidState);
+                }
             }
         }
 
@@ -480,6 +545,142 @@ public sealed partial class A2UiSurface
                 WriteDataScalarFromUi(path, A2UiValue.FromString(optVal), scopePrefix);
             }
         }
+    }
+
+    private void HandleChoiceKeyDown(in A2UiDispatchKey key, in UiEvent e)
+    {
+        if (e.Kind != UiEventKind.KeyDown) return;
+        A2UiSurfaceState? state = _handle?.State;
+        if (state is null || (uint)key.ComponentSlot >= (uint)state.ComponentCount) return;
+
+        A2UiComponentRecord rec = state.GetComponentBySlot(key.ComponentSlot);
+        if (rec.Props is not A2UiChoicePickerProps cp || cp.IsMultiSelect || !cp.Value.IsPath || cp.Options.Length == 0)
+        {
+            return;
+        }
+
+        if (!_slotCache.TryGet(key.SlotKey, out A2UiSlotEntry? entry) || entry is null || entry.CachedSelectOptions is null)
+        {
+            return;
+        }
+
+        string filter = entry.ChoiceFilterText;
+        int optCount = Math.Min(cp.Options.Length, entry.CachedSelectOptions.Length);
+        if (optCount <= 0)
+        {
+            return;
+        }
+
+        // Resolve the currently selected option index from DataModel (0 B GC) so multi-step arrow
+        // navigation advances reliably even when focus remains on the originally focused option.
+        int activeIdx = -1;
+        for (int i = 0; i < optCount; i++)
+        {
+            if (IsChoiceOptionSelected(state, in cp.Value, cp.Options[i].Value, entry.ScopePrefix))
+            {
+                activeIdx = i;
+                break;
+            }
+        }
+
+        if (activeIdx < 0)
+        {
+            activeIdx = key.SubIndex;
+        }
+
+        bool isChips = string.Equals(cp.DisplayStyle, "chips", StringComparison.OrdinalIgnoreCase);
+        int horizontalForward = (isChips && _lastRenderedIsRtl) ? -1 : 1;
+        int targetIdx;
+        switch ((KeyCode)e.KeyCode)
+        {
+            case KeyCode.Down:
+                targetIdx = FindNextVisibleChoiceOption(entry.CachedSelectOptions, optCount, filter, activeIdx, delta: 1);
+                break;
+            case KeyCode.Right:
+                targetIdx = FindNextVisibleChoiceOption(entry.CachedSelectOptions, optCount, filter, activeIdx, delta: horizontalForward);
+                break;
+            case KeyCode.Up:
+                targetIdx = FindNextVisibleChoiceOption(entry.CachedSelectOptions, optCount, filter, activeIdx, delta: -1);
+                break;
+            case KeyCode.Left:
+                targetIdx = FindNextVisibleChoiceOption(entry.CachedSelectOptions, optCount, filter, activeIdx, delta: -horizontalForward);
+                break;
+            case KeyCode.Home:
+                targetIdx = FindEdgeVisibleChoiceOption(entry.CachedSelectOptions, optCount, filter, fromEnd: false);
+                break;
+            case KeyCode.End:
+                targetIdx = FindEdgeVisibleChoiceOption(entry.CachedSelectOptions, optCount, filter, fromEnd: true);
+                break;
+            default:
+                // Never handle Enter/Space here: InteractionController and HTML <button> dispatch Click.
+                return;
+        }
+
+        if (targetIdx < 0 || (uint)targetIdx >= (uint)cp.Options.Length)
+        {
+            return;
+        }
+
+        string optVal = cp.Options[targetIdx].Value;
+        string path = cp.Value.Path!;
+        string? scopePrefix = entry.ScopePrefix;
+        bool existingIsArray = state.DataModel.TryGetValue(path, out A2UiValue existing, out _, scopePrefix) &&
+                               existing.Kind == A2UiValueKind.Array;
+        if (existingIsArray)
+        {
+            string[] single = [optVal];
+            if (state.DataModel.TrySetStringArray(path, single, out _, scopePrefix))
+            {
+                state.BumpVersion();
+                Session?.NotifySurfaceChangedFromUi(state.SurfaceId);
+                StateHasChanged();
+            }
+        }
+        else
+        {
+            WriteDataScalarFromUi(path, A2UiValue.FromString(optVal), scopePrefix);
+        }
+    }
+
+    private static bool IsChoiceOptionVisible(SelectOption opt, string filter) =>
+        string.IsNullOrEmpty(filter) ||
+        opt.Label.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0 ||
+        opt.Value.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+
+    private static int FindNextVisibleChoiceOption(SelectOption[] options, int count, string filter, int start, int delta)
+    {
+        if (count <= 0)
+        {
+            return -1;
+        }
+
+        int cursor = Math.Clamp(start, 0, count - 1);
+        for (int step = 0; step < count; step++)
+        {
+            cursor = (cursor + delta + count) % count;
+            if (IsChoiceOptionVisible(options[cursor], filter))
+            {
+                return cursor;
+            }
+        }
+
+        return -1;
+    }
+
+    private static int FindEdgeVisibleChoiceOption(SelectOption[] options, int count, string filter, bool fromEnd)
+    {
+        int start = fromEnd ? count - 1 : 0;
+        int end = fromEnd ? -1 : count;
+        int step = fromEnd ? -1 : 1;
+        for (int i = start; i != end; i += step)
+        {
+            if (IsChoiceOptionVisible(options[i], filter))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     private void HandleChoiceFilterChanged(in A2UiDispatchKey key, in UiEvent e)

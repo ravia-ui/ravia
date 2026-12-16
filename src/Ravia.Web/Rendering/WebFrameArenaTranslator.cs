@@ -1,5 +1,3 @@
-using System.Text.Unicode;
-
 namespace Ravia.Web;
 
 /// <summary>
@@ -172,10 +170,10 @@ public static class WebFrameArenaTranslator
             string? ovLabel = null;
             bool hasRole = false;
             AccessibilityRole ovRole = default;
-            string? ovValue = null;
+            ReadOnlySpan<byte> ovValueUtf8 = ReadOnlySpan<byte>.Empty;
             if (a11y.Count > 0)
             {
-                _ = a11y.TryGetFullMetadataForNode(nodeIndex, out ovLabel, out _, out hasRole, out ovRole, out ovValue);
+                _ = a11y.TryGetRawMetadataForNode(nodeIndex, out ovLabel, out hasRole, out ovRole, out ovValueUtf8);
             }
 
             bool dismissOutside = (el.Style.Flags & StyleFlags.OverlayDismissOnOutsideClick) != 0;
@@ -241,7 +239,7 @@ public static class WebFrameArenaTranslator
                 ovLabel,
                 hasRole,
                 ovRole,
-                ovValue,
+                ovValueUtf8,
                 ref builder);
         }
         else
@@ -298,6 +296,12 @@ public static class WebFrameArenaTranslator
         if (meta.IsReadOnly) nodeFlags |= WebNodeFlags.IsReadOnly;
 
         _ = a11y.TryGetTestIdForNode(nodeIndex, out string? testId);
+        string? inputLabel = null;
+        if (a11y.Count > 0)
+        {
+            _ = a11y.TryGetRawMetadataForNode(nodeIndex, out inputLabel, out _, out _, out _);
+        }
+
         var node = new WebNode
         {
             Kind = meta.IsMultiline ? WebNodeKind.TextArea : WebNodeKind.TextInput,
@@ -308,6 +312,7 @@ public static class WebFrameArenaTranslator
             StableKey = el.StableKey,
             ClassUtf8 = builder.Tree.AppendUtf8(meta.IsMultiline ? "ravia-textarea"u8 : "ravia-input"u8),
             PrimaryPayloadUtf8 = builder.Tree.AppendUtf8(textUtf8),
+            AriaLabelUtf8 = builder.Tree.AppendString(inputLabel),
             TestIdUtf8 = builder.Tree.AppendString(testId),
         };
         int webIdx = builder.Tree.AddNode(in node);
@@ -407,10 +412,10 @@ public static class WebFrameArenaTranslator
         bool hasRoleOverride = false;
         AccessibilityRole roleOverride = default;
         string? label = null;
-        string? value = null;
+        ReadOnlySpan<byte> valueUtf8 = ReadOnlySpan<byte>.Empty;
         if (a11y.Count > 0)
         {
-            _ = a11y.TryGetFullMetadataForNode(nodeIndex, out label, out _, out hasRoleOverride, out roleOverride, out value);
+            _ = a11y.TryGetRawMetadataForNode(nodeIndex, out label, out hasRoleOverride, out roleOverride, out valueUtf8);
         }
 
         bool hasV2 = a11y.TryGetV2MetadataForNode(
@@ -434,7 +439,7 @@ public static class WebFrameArenaTranslator
             label,
             hasRoleOverride,
             roleOverride,
-            value,
+            valueUtf8,
             ref builder);
     }
 
@@ -452,7 +457,7 @@ public static class WebFrameArenaTranslator
         string? label,
         bool hasRoleOverride,
         AccessibilityRole roleOverride,
-        string? value,
+        ReadOnlySpan<byte> valueUtf8,
         scoped ref WebTreeBuilder builder)
     {
         if (a11y.TryGetTestIdForNode(nodeIndex, out string? testId) && !string.IsNullOrEmpty(testId))
@@ -465,7 +470,7 @@ public static class WebFrameArenaTranslator
             builder.Tree.GetNodeRef(webNodeIdx).AriaLabelUtf8 = builder.Tree.AppendString(label);
         }
 
-        if (hasRoleOverride || hasV2 || !string.IsNullOrEmpty(value))
+        if (hasRoleOverride || hasV2 || !valueUtf8.IsEmpty)
         {
             ref WebNode target = ref builder.Tree.GetNodeRef(webNodeIdx);
             if (hasRoleOverride)
@@ -485,14 +490,9 @@ public static class WebFrameArenaTranslator
                 }
             }
 
-            if (!string.IsNullOrEmpty(value))
+            if (!valueUtf8.IsEmpty)
             {
-                Span<byte> valBuf = stackalloc byte[256];
-                _ = Utf8.FromUtf16(value.AsSpan(), valBuf, out _, out int written, replaceInvalidSequences: true, isFinalBlock: true);
-                if (written > 0)
-                {
-                    target.AriaValueUtf8 = builder.Tree.AppendUtf8(valBuf.Slice(0, written));
-                }
+                target.AriaValueUtf8 = builder.Tree.AppendUtf8(valueUtf8);
             }
         }
 
@@ -542,6 +542,17 @@ public static class WebFrameArenaTranslator
             {
                 target.HasTabIndex = true;
                 target.TabIndex = -1;
+            }
+        }
+
+        if ((el.InteractionFlags & InteractionFlags.Focusable) != 0)
+        {
+            ref WebNode focusTarget = ref builder.Tree.GetNodeRef(webNodeIdx);
+            if (!focusTarget.HasTabIndex &&
+                focusTarget.Kind is not (WebNodeKind.Button or WebNodeKind.TextInput or WebNodeKind.TextArea or WebNodeKind.Anchor))
+            {
+                focusTarget.HasTabIndex = true;
+                focusTarget.TabIndex = 0;
             }
         }
 

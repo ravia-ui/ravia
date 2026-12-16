@@ -22,104 +22,6 @@ public sealed partial class RichTextEditor
         BorderColor = ColorToken.FromTheme(ThemeColorId.FocusRing),
     };
 
-    private static readonly Style ToolbarStyle = Ravia.Style.Default with
-    {
-        Direction = FlexDirection.Row,
-        FlexWrap = FlexWrap.Wrap,
-        AlignItems = AlignItems.Center,
-        GapColumn = 4f,
-        GapRow = 4f,
-        Padding = Edges.Symmetric(6f, 8f),
-        Width = Dimension.Percent(100f),
-        FlexShrink = 0f,
-        Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
-    };
-
-    private static readonly Style ToolbarDividerStyle = Ravia.Style.Default with
-    {
-        Width = Dimension.Percent(100f),
-        Height = Dimension.Px(1f),
-        FlexShrink = 0f,
-        Background = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-    };
-
-    private static readonly Style ToolbarSeparatorStyle = Ravia.Style.Default with
-    {
-        Width = Dimension.Px(1f),
-        Height = Dimension.Px(18f),
-        Margin = Edges.Symmetric(0f, 3f),
-        Background = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-        FlexShrink = 0f,
-    };
-
-    private static readonly Style ToolbarButtonStyle = Ravia.Style.Default with
-    {
-        Direction = FlexDirection.Row,
-        JustifyContent = JustifyContent.Center,
-        AlignItems = AlignItems.Center,
-        Padding = Edges.Symmetric(4f, 8f),
-        BorderRadius = Corners.All(4f),
-        Background = ColorToken.Transparent,
-        TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
-        FontSize = 13f,
-        FontWeight = 600,
-    };
-
-    private static readonly Style ToolbarButtonActiveStyle = ToolbarButtonStyle with
-    {
-        Background = ColorToken.FromTheme(ThemeColorId.AccentMuted),
-        TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
-    };
-
-    private static readonly Style ToolbarButtonDisabledStyle = ToolbarButtonStyle with
-    {
-        TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
-    };
-
-    private static readonly Style LinkBarStyle = Ravia.Style.Default with
-    {
-        Direction = FlexDirection.Row,
-        FlexWrap = FlexWrap.Wrap,
-        AlignItems = AlignItems.Center,
-        GapColumn = 6f,
-        GapRow = 6f,
-        Padding = Edges.Symmetric(6f, 10f),
-        Width = Dimension.Percent(100f),
-        FlexShrink = 0f,
-        Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
-    };
-
-    private static readonly Style LinkInputStyle = Ravia.Style.Default with
-    {
-        FlexGrow = 1f,
-        MinWidth = Dimension.Px(200f),
-        MinHeight = Dimension.Px(32f),
-        Padding = Edges.Symmetric(4f, 8f),
-        BorderRadius = Corners.All(4f),
-        BorderWidth = 1f,
-        BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-        Background = ColorToken.FromTheme(ThemeColorId.Surface),
-        TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
-        FontSize = 13f,
-        LineHeight = 18f,
-    };
-
-    private static readonly Style LinkActionButtonStyle = ToolbarButtonStyle with
-    {
-        Padding = Edges.Symmetric(5f, 10f),
-        Background = ColorToken.FromTheme(ThemeColorId.Surface),
-        BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-        BorderWidth = 1f,
-        FontSize = 12f,
-    };
-
-    private static readonly Style LinkApplyButtonStyle = LinkActionButtonStyle with
-    {
-        Background = ColorToken.FromTheme(ThemeColorId.AccentMuted),
-        BorderColor = ColorToken.FromTheme(ThemeColorId.Accent),
-        TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
-    };
-
     private static readonly Style BodyStyle = Ravia.Style.Default with
     {
         Direction = FlexDirection.Column,
@@ -224,7 +126,8 @@ public sealed partial class RichTextEditor
             Array.Fill(_blockNodeIndices, ElementNode.NoneIndex, oldLen, _blockNodeIndices.Length - oldLen);
         }
 
-        bool hostSurfaceFocused = !ReadOnly && b.IsFocused(id.Value, EditorSurfaceKey);
+        bool hostSurfaceFocused = !ReadOnly &&
+            (b.IsFocused(id.Value, EditorSurfaceKey) || b.IsFocused(id.Value, EditorBodyKey));
         if (hostSurfaceFocused)
         {
             _editorFocused = true;
@@ -317,7 +220,8 @@ public sealed partial class RichTextEditor
             ? InteractionFlags.None
             : InteractionFlags.Focusable | InteractionFlags.KeyInput;
         ushort rootEventSlot = ReadOnly ? ElementNode.NoEventSlot : EventSlotEditorSurface;
-        _ = b.BeginShortcutScope(
+        string resolvedAriaLabel = string.IsNullOrEmpty(AriaLabel) ? "Rich text editor" : AriaLabel;
+        uint rootIdx = b.BeginShortcutScope(
             in rootStyle,
             _shortcuts,
             active: !ReadOnly && !_isLinkEditorOpen,
@@ -325,6 +229,12 @@ public sealed partial class RichTextEditor
             EditorSurfaceKey,
             rootFlags,
             rootEventSlot);
+        b.SetAccessibilityRole(rootIdx, id.Value, EditorSurfaceKey, AccessibilityRole.Group);
+        b.SetAccessibilityLabel(rootIdx, id.Value, EditorSurfaceKey, resolvedAriaLabel);
+        if (!string.IsNullOrEmpty(TestId))
+        {
+            b.SetTestId(rootIdx, id.Value, EditorSurfaceKey, TestId);
+        }
 
         bool isTouchModality = b.TryReadCascadingValue(null, out ViewportInfo viewport) &&
             viewport.InputModality == InputModality.Touch;
@@ -363,14 +273,23 @@ public sealed partial class RichTextEditor
         InteractionFlags bodyFlags = ReadOnly
             ? InteractionFlags.None
             : (isTouchModality
-                ? InteractionFlags.PointerCapture
-                : (InteractionFlags.PointerCapture | InteractionFlags.PointerMove));
+                ? (InteractionFlags.PointerCapture | InteractionFlags.KeyInput)
+                : (InteractionFlags.PointerCapture | InteractionFlags.PointerMove | InteractionFlags.KeyInput));
         ushort bodySlot = ReadOnly ? ElementNode.NoEventSlot : EventSlotEditorSurface;
         ref readonly Style activeBodyStyle = ref usesInternalScroll
             ? ref (isAutoHeightWithMax ? ref AutoHeightScrollableBodyStyle : ref ScrollableBodyStyle)
             : ref BodyStyle;
         uint bodyNode = b.OpenCol(in activeBodyStyle, id.Value, EditorBodyKey, bodyFlags, bodySlot);
         _bodyNodeHint = bodyNode;
+        if (bodyNode != ElementNode.NoneIndex)
+        {
+            b.SetAccessibilityRole(
+                bodyNode,
+                id.Value,
+                EditorBodyKey,
+                ReadOnly ? AccessibilityRole.Group : AccessibilityRole.TextInput);
+            b.SetAccessibilityLabel(bodyNode, id.Value, EditorBodyKey, resolvedAriaLabel);
+        }
         if (!ReadOnly && bodyNode != ElementNode.NoneIndex)
         {
             NodeExt bodyExt = NodeExt.Default;
@@ -438,176 +357,6 @@ public sealed partial class RichTextEditor
         b.EndShortcutScope();
     }
 
-    private void RenderToolbar(scoped ref FrameBuilder b, ComponentId id, RichDocument doc, bool isTouch)
-    {
-        _ = b.OpenRow(in ToolbarStyle);
-
-        RichDocumentSelection sel = doc.Selection;
-        bool hasBold;
-        bool hasItalic;
-        bool hasUnderline;
-        bool hasStrike;
-        bool hasCode;
-        if (!sel.IsCollapsed)
-        {
-            hasBold = doc.HasMark(RichInlineMarks.Bold, sel);
-            hasItalic = doc.HasMark(RichInlineMarks.Italic, sel);
-            hasUnderline = doc.HasMark(RichInlineMarks.Underline, sel);
-            hasStrike = doc.HasMark(RichInlineMarks.Strikethrough, sel);
-            hasCode = doc.HasMark(RichInlineMarks.Code, sel);
-        }
-        else
-        {
-            RichInlineMarks typing = ActiveTypingMarks;
-            hasBold = (typing & RichInlineMarks.Bold) != 0;
-            hasItalic = (typing & RichInlineMarks.Italic) != 0;
-            hasUnderline = (typing & RichInlineMarks.Underline) != 0;
-            hasStrike = (typing & RichInlineMarks.Strikethrough) != 0;
-            hasCode = (typing & RichInlineMarks.Code) != 0;
-        }
-
-        bool hasLink = _isLinkEditorOpen || doc.GetCommonLinkUrl(sel) is not null;
-        RichBlockKind activeKind = doc.GetBlock(_activeBlockIndex).Kind;
-
-        RenderToolbarButton(ref b, id, EventSlotToolbarBold, "B"u8, hasBold, isTouch: isTouch);
-        RenderToolbarButton(ref b, id, EventSlotToolbarItalic, "I"u8, hasItalic, isTouch: isTouch);
-        RenderToolbarButton(ref b, id, EventSlotToolbarUnderline, "U"u8, hasUnderline, isTouch: isTouch);
-        if (ToolbarMode == RichTextToolbarMode.Standard)
-        {
-            RenderToolbarButton(ref b, id, EventSlotToolbarStrike, "S"u8, hasStrike, isTouch: isTouch);
-        }
-
-        RenderToolbarButton(ref b, id, EventSlotToolbarCode, "<>"u8, hasCode, isTouch: isTouch);
-
-        if (ToolbarMode == RichTextToolbarMode.Standard)
-        {
-            _ = b.OpenBox(in ToolbarSeparatorStyle);
-            b.CloseBox();
-            RenderToolbarButton(ref b, id, EventSlotToolbarH1, "H1"u8, activeKind == RichBlockKind.Heading1, isTouch: isTouch);
-            RenderToolbarButton(ref b, id, EventSlotToolbarH2, "H2"u8, activeKind == RichBlockKind.Heading2, isTouch: isTouch);
-            RenderToolbarButton(ref b, id, EventSlotToolbarH3, "H3"u8, activeKind == RichBlockKind.Heading3, isTouch: isTouch);
-            RenderToolbarButton(ref b, id, EventSlotToolbarBullet, "UL"u8, activeKind == RichBlockKind.BulletListItem, isTouch: isTouch);
-            RenderToolbarButton(ref b, id, EventSlotToolbarNumbered, "OL"u8, activeKind == RichBlockKind.NumberedListItem, isTouch: isTouch);
-            RenderToolbarButton(ref b, id, EventSlotToolbarQuote, "Q"u8, activeKind == RichBlockKind.BlockQuote, isTouch: isTouch);
-
-            _ = b.OpenBox(in ToolbarSeparatorStyle);
-            b.CloseBox();
-            RenderToolbarButton(ref b, id, EventSlotToolbarLink, "Link"u8, hasLink, isTouch: isTouch);
-            RenderToolbarButton(ref b, id, EventSlotToolbarClear, "Tx"u8, active: false, isTouch: isTouch);
-        }
-
-        _ = b.OpenBox(in ToolbarSeparatorStyle);
-        b.CloseBox();
-        RenderToolbarButton(ref b, id, EventSlotToolbarUndo, "Undo"u8, active: false, disabled: !doc.CanUndo, isTouch: isTouch);
-        RenderToolbarButton(ref b, id, EventSlotToolbarRedo, "Redo"u8, active: false, disabled: !doc.CanRedo, isTouch: isTouch);
-
-        b.CloseRow();
-    }
-
-    private void RenderLinkEditorBar(scoped ref FrameBuilder b, ComponentId id, bool isTouch)
-    {
-        _ = b.OpenRow(in LinkBarStyle);
-
-        Style labelStyle = Ravia.Style.Default with
-        {
-            FontSize = 12f,
-            FontWeight = 600,
-            TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
-        };
-        _ = b.Text(in labelStyle, "Link URL:"u8);
-
-        bool syncDraft = _syncLinkInputOnNextRender;
-        _syncLinkInputOnNextRender = false;
-        Style linkInputStyle = isTouch
-            ? (LinkInputStyle with { MinHeight = Dimension.Px(44f) })
-            : LinkInputStyle;
-        _ = b.TextInput(
-            in linkInputStyle,
-            value: syncDraft ? _linkUrlDraft : null,
-            hasControlledValue: syncDraft,
-            placeholderUtf8: "https://example.com"u8,
-            componentId: id.Value,
-            stableKey: LinkInputKey,
-            eventSlotId: EventSlotLinkInput);
-
-        RenderLinkBarButton(ref b, id, EventSlotLinkApply, "Apply"u8, primary: true, isTouch);
-        RenderLinkBarButton(ref b, id, EventSlotLinkRemove, "Unlink"u8, primary: false, isTouch);
-        RenderLinkBarButton(ref b, id, EventSlotLinkCancel, "Cancel"u8, primary: false, isTouch);
-
-        b.CloseRow();
-    }
-
-    private static void RenderLinkBarButton(
-        scoped ref FrameBuilder b,
-        ComponentId id,
-        ushort slotId,
-        ReadOnlySpan<byte> labelUtf8,
-        bool primary,
-        bool isTouch)
-    {
-        Style btnStyle = primary ? LinkApplyButtonStyle : LinkActionButtonStyle;
-        if (isTouch)
-        {
-            btnStyle = btnStyle with
-            {
-                MinWidth = Dimension.Px(44f),
-                MinHeight = Dimension.Px(44f),
-            };
-        }
-
-        _ = b.OpenBox(
-            in btnStyle,
-            id.Value,
-            GetToolbarStableKey(slotId),
-            InteractionFlags.Clickable | InteractionFlags.Hoverable,
-            slotId);
-        Style textStyle = Ravia.Style.Default with
-        {
-            FontSize = btnStyle.FontSize,
-            FontWeight = btnStyle.FontWeight,
-            TextColor = btnStyle.TextColor,
-        };
-        _ = b.Text(in textStyle, labelUtf8);
-        b.CloseBox();
-    }
-
-    private static void RenderToolbarButton(
-        scoped ref FrameBuilder b,
-        ComponentId id,
-        ushort slotId,
-        ReadOnlySpan<byte> labelUtf8,
-        bool active,
-        bool disabled = false,
-        bool isTouch = false)
-    {
-        // Deliberately omit InteractionFlags.Focusable so pointer down hits the ancestor
-        // EditorSurfaceKey and preserves focus & text selection cleanly.
-        Style btnStyle = disabled
-            ? ToolbarButtonDisabledStyle
-            : (active ? ToolbarButtonActiveStyle : ToolbarButtonStyle);
-        if (isTouch)
-        {
-            btnStyle = btnStyle with
-            {
-                MinWidth = Dimension.Px(44f),
-                MinHeight = Dimension.Px(44f),
-            };
-        }
-        uint key = GetToolbarStableKey(slotId);
-        InteractionFlags flags = disabled
-            ? InteractionFlags.None
-            : InteractionFlags.Clickable | InteractionFlags.Hoverable;
-        _ = b.OpenBox(in btnStyle, id.Value, key, flags, disabled ? ElementNode.NoEventSlot : slotId);
-        Style textStyle = Ravia.Style.Default with
-        {
-            FontSize = btnStyle.FontSize,
-            FontWeight = btnStyle.FontWeight,
-            TextColor = btnStyle.TextColor,
-        };
-        _ = b.Text(in textStyle, labelUtf8);
-        b.CloseBox();
-    }
-
     private void RenderRichBlock(
         scoped ref FrameBuilder b,
         ComponentId id,
@@ -648,13 +397,33 @@ public sealed partial class RichTextEditor
             : ReadOnlySpan<byte>.Empty;
 
         // Relative wrapper box lets us overlay a pixel-accurate absolute caret bar without layout shift.
-        _ = b.OpenBox(in BlockTextWrapperStyle);
+        // For H1..H3 blocks, attach Heading role + level on the wrapper so AccessibilityTreeBuilder
+        // collects descendant rich-text UTF-8 directly from FrameArena (0 B GC) and HTML emits role="heading".
+        bool isHeading = block.Kind is RichBlockKind.Heading1 or RichBlockKind.Heading2 or RichBlockKind.Heading3;
+        uint headingWrapKey = isHeading ? (BlockHeadingWrapperKeyBase + (uint)blockIndex) : 0u;
+        uint wrapperIdx = isHeading
+            ? b.OpenBox(in BlockTextWrapperStyle, id.Value, headingWrapKey)
+            : b.OpenBox(in BlockTextWrapperStyle);
+        if (isHeading && wrapperIdx != ElementNode.NoneIndex)
+        {
+            byte headingLevel = block.Kind switch
+            {
+                RichBlockKind.Heading1 => 1,
+                RichBlockKind.Heading2 => 2,
+                _ => 3,
+            };
+            b.SetAccessibilityRole(wrapperIdx, id.Value, headingWrapKey, AccessibilityRole.Heading);
+            b.SetAccessibilityState(wrapperIdx, id.Value, headingWrapKey, AccessibilityStates.None, headingLevel);
+        }
 
         uint richNode = RenderRichBlockContent(ref b, id, block, blockKey, in blockTextStyle, placeholderUtf8);
         _blockNodeIndices[blockIndex] = richNode;
-        if (richNode != ElementNode.NoneIndex && b.TryGetPreviousLayoutBox(richNode, out LayoutBox richBox))
+        if (richNode != ElementNode.NoneIndex)
         {
-            _blockBoxes[blockIndex] = richBox;
+            if (b.TryGetPreviousLayoutBox(richNode, out LayoutBox richBox))
+            {
+                _blockBoxes[blockIndex] = richBox;
+            }
         }
 
         // Emit native behind-text GPU selection highlights across single or multiple blocks.

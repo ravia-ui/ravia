@@ -277,8 +277,8 @@ public sealed class LaneEW4bCliAddAndRoutesTests
             </Project>
             """);
 
-        // Unpackaged / Phase-2 features must exit 2.
-        foreach (string forbidden in new[] { "lottie", "web", "unknown-pkg" })
+        // Unpackaged / unknown features must exit 2.
+        foreach (string forbidden in new[] { "lottie", "unknown-pkg" })
         {
             using var stdout = new StringWriter();
             using var stderr = new StringWriter();
@@ -307,7 +307,7 @@ public sealed class LaneEW4bCliAddAndRoutesTests
             Assert.Contains("<RaviaNativeFlavor>three</RaviaNativeFlavor>", xml, StringComparison.Ordinal);
         }
 
-        // --list --json exposes exactly the 14 curated packaged features.
+        // --list --json exposes exactly the 16 curated packaged features (including M12 web & webgpu).
         {
             using var stdout = new StringWriter();
             using var stderr = new StringWriter();
@@ -315,10 +315,11 @@ public sealed class LaneEW4bCliAddAndRoutesTests
             Assert.Equal(0, exit);
             using JsonDocument doc = JsonDocument.Parse(stdout.ToString());
             JsonElement features = doc.RootElement.GetProperty("features");
-            Assert.Equal(14, features.GetArrayLength());
+            Assert.Equal(16, features.GetArrayLength());
             string[] keys = features.EnumerateArray().Select(static e => e.GetProperty("key").GetString()!).ToArray();
             Assert.DoesNotContain("lottie", keys);
-            Assert.DoesNotContain("web", keys);
+            Assert.Contains("web", keys);
+            Assert.Contains("webgpu", keys);
             Assert.Contains("three", keys);
             Assert.Contains("sqlite", keys);
         }

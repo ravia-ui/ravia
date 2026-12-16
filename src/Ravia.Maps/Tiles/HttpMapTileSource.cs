@@ -37,6 +37,11 @@ public sealed class HttpMapTileSource : IMapTileSource, IDisposable
             _httpClient = new HttpClient(handler, disposeHandler: false);
             _disposeClient = true;
         }
+        else if (OperatingSystem.IsBrowser())
+        {
+            _httpClient = new HttpClient();
+            _disposeClient = true;
+        }
         else
         {
             var sockets = new SocketsHttpHandler
@@ -158,7 +163,7 @@ public sealed class HttpMapTileSource : IMapTileSource, IDisposable
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            if (!string.IsNullOrWhiteSpace(_options.UserAgent))
+            if (!OperatingSystem.IsBrowser() && !string.IsNullOrWhiteSpace(_options.UserAgent))
             {
                 _ = request.Headers.TryAddWithoutValidation("User-Agent", _options.UserAgent);
             }

@@ -176,6 +176,33 @@ public sealed class Video : RaviaComponent
         DetachActiveController();
     }
 
+    internal void ReconcileForWeb(
+        out IVideoController activeController,
+        out bool effectivePlaying,
+        out bool effectiveMuted,
+        out VideoPlaybackState state,
+        out double positionSeconds,
+        out double durationSeconds,
+        out uint videoWidth,
+        out uint videoHeight)
+    {
+        EnsureSourceAndControllerState(out activeController);
+        DrainPendingControllerCommands(activeController);
+        effectivePlaying = Playing ?? _uncontrolledPlaying;
+        effectiveMuted = Muted ?? _uncontrolledMuted;
+        state = _state;
+        positionSeconds = _positionSeconds;
+        durationSeconds = _durationSeconds;
+        videoWidth = _videoWidth;
+        videoHeight = _videoHeight;
+    }
+
+    internal void ApplyWebSurfaceEvent(in UiEvent e) => HandleVideoSurfaceEvent(in e);
+
+    internal static ushort WebPlayEventSlot => PlayEventSlot;
+
+    internal static ushort WebMuteEventSlot => MuteEventSlot;
+
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {

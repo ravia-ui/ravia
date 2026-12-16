@@ -14,7 +14,8 @@ internal sealed record ResolvedRunProject(
     string? ApplicationTitle,
     bool IsWebAssembly,
     bool UseArtifactsOutput,
-    IReadOnlyList<string> WatchRoots);
+    IReadOnlyList<string> WatchRoots,
+    string? DefaultWebRenderer = null);
 
 /// <summary>
 /// Resolves single-project multi-TFM, split-project (<c>.Desktop</c>/<c>.iOS</c>/<c>.Android</c>/<c>.Web</c>/<c>.Shared</c>),
@@ -110,7 +111,8 @@ internal static class RunProjectResolver
             ApplicationTitle: appTitle,
             IsWebAssembly: selected.IsWebAssembly,
             UseArtifactsOutput: useArtifacts,
-            WatchRoots: watchRoots);
+            WatchRoots: watchRoots,
+            DefaultWebRenderer: selected.DefaultWebRenderer);
         return true;
     }
 
@@ -224,6 +226,7 @@ internal static class RunProjectResolver
 
         candidates.Add(entryPath);
         DiscoverSiblingSplitProjects(entryPath, candidates);
+        DiscoverCompanionWebSiblings(entryPath, candidates);
         return true;
     }
 
@@ -289,6 +292,38 @@ internal static class RunProjectResolver
         }
 
         candidates.Sort(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static void DiscoverCompanionWebSiblings(string csprojPath, List<string> candidates)
+    {
+        string? projDir = Path.GetDirectoryName(csprojPath);
+        string? parentDir = projDir is not null ? Directory.GetParent(projDir)?.FullName : null;
+        if (parentDir is null || !Directory.Exists(parentDir))
+        {
+            return;
+        }
+
+        string stem = Path.GetFileNameWithoutExtension(csprojPath);
+        if (stem.EndsWith(".Web", StringComparison.OrdinalIgnoreCase))
+        {
+            string mainStem = stem[..^".Web".Length];
+            string mainCandidate = Path.Combine(parentDir, mainStem, mainStem + ".csproj");
+            if (File.Exists(mainCandidate) && !candidates.Any(c => string.Equals(c, mainCandidate, StringComparison.OrdinalIgnoreCase)))
+            {
+                candidates.Add(mainCandidate);
+                candidates.Sort(StringComparer.OrdinalIgnoreCase);
+            }
+        }
+        else if (!HasSplitSuffix(csprojPath))
+        {
+            string webStem = stem + ".Web";
+            string webCandidate = Path.Combine(parentDir, webStem, webStem + ".csproj");
+            if (File.Exists(webCandidate) && !candidates.Any(c => string.Equals(c, webCandidate, StringComparison.OrdinalIgnoreCase)))
+            {
+                candidates.Add(webCandidate);
+                candidates.Sort(StringComparer.OrdinalIgnoreCase);
+            }
+        }
     }
 
     private static bool TryParseCsproj(string csprojPath, out ParsedRunProject? parsed, out string? error)
@@ -396,7 +431,8 @@ internal static class RunProjectResolver
             ApplicationId: ReadFirstElementValue(doc, "ApplicationId"),
             ApplicationTitle: ReadFirstElementValue(doc, "ApplicationTitle"),
             UseArtifactsOutput: useArtifacts,
-            ProjectReferences: projRefs);
+            ProjectReferences: projRefs,
+            DefaultWebRenderer: ReadFirstElementValue(doc, "RaviaWebRenderer"));
         return true;
     }
 
@@ -544,6 +580,41 @@ internal static class RunProjectResolver
                     if (File.Exists(refFull) && !visitedProjects.Contains(refFull))
                     {
                         queue.Enqueue(refFull);
+                    }
+                }
+
+                // Include linked shared source directories for single-project companion .Web.csproj heads.
+                string? workspaceBoundary = dir is not null ? Directory.GetParent(dir)?.FullName : null;
+                if (dir is not null && workspaceBoundary is not null)
+                {
+                    foreach (XElement item in doc.Descendants().Where(static e => e.Name.LocalName is "Compile" or "AdditionalFiles"))
+                    {
+                        string? inc = (string?)item.Attribute("Include");
+                        if (string.IsNullOrWhiteSpace(inc) || !inc.Contains("..", StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        string firstGlob = inc.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[0];
+                        int wildIdx = firstGlob.IndexOfAny(['*', '?']);
+                        string baseSpec = wildIdx >= 0 ? firstGlob[..wildIdx] : firstGlob;
+                        string candidateDir = Path.GetFullPath(Path.Combine(dir, baseSpec.Replace('\\', Path.DirectorySeparatorChar)))
+                            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                        if (!Directory.Exists(candidateDir))
+                        {
+                            string? parent = Path.GetDirectoryName(candidateDir);
+                            if (!string.IsNullOrWhiteSpace(parent))
+                            {
+                                candidateDir = parent.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                            }
+                        }
+
+                        if (Directory.Exists(candidateDir) &&
+                            MacOsBundleBuilder.IsPathWithinBoundary(candidateDir, workspaceBoundary) &&
+                            !IsIgnoredBuildPath(candidateDir, workspaceBoundary))
+                        {
+                            roots.Add(candidateDir);
+                        }
                     }
                 }
             }
@@ -706,5 +777,6 @@ internal static class RunProjectResolver
         string? ApplicationId,
         string? ApplicationTitle,
         bool UseArtifactsOutput,
-        IReadOnlyList<string> ProjectReferences);
+        IReadOnlyList<string> ProjectReferences,
+        string? DefaultWebRenderer = null);
 }

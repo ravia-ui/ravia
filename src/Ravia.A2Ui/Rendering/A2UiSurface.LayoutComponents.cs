@@ -27,6 +27,13 @@ public sealed partial class A2UiSurface
         ApplyWeight(ref style, record.Weight);
 
         uint idx = isRow ? b.OpenRow(in style, selfId.Value, stableKey) : b.OpenCol(in style, selfId.Value, stableKey);
+        if (!record.Accessibility.Hidden &&
+            record.Accessibility.Live == A2UiAccessibilityLive.Off &&
+            !string.IsNullOrEmpty(slotEntry.CachedA11yLabel))
+        {
+            b.SetAccessibilityRole(idx, selfId.Value, stableKey, AccessibilityRole.Group);
+        }
+
         ApplyCommonNodeMetadata(ref b, idx, selfId, stableKey, record, slotEntry);
 
         RenderChildList(ref b, selfId, state, in props.Children, slotEntry, scopePrefix, scopeStableHash, renderDepth, visitedBits);
@@ -60,6 +67,11 @@ public sealed partial class A2UiSurface
 
         ScrollDirection dir = props.Horizontal ? ScrollDirection.Horizontal : ScrollDirection.Vertical;
         uint scrollIdx = b.OpenScrollView(in scrollStyle, dir, showScrollbar: true, selfId.Value, stableKey);
+        if (!record.Accessibility.Hidden && record.Accessibility.Live == A2UiAccessibilityLive.Off)
+        {
+            b.SetAccessibilityRole(scrollIdx, selfId.Value, stableKey, AccessibilityRole.ScrollArea);
+        }
+
         ApplyCommonNodeMetadata(ref b, scrollIdx, selfId, stableKey, record, slotEntry);
 
         if (props.Children.IsTemplate && !string.IsNullOrEmpty(props.Children.TemplateComponentId) &&
@@ -249,6 +261,11 @@ public sealed partial class A2UiSurface
         ApplyWeight(ref cardStyle, record.Weight);
 
         uint idx = b.OpenCol(in cardStyle, selfId.Value, stableKey);
+        if (!record.Accessibility.Hidden && record.Accessibility.Live == A2UiAccessibilityLive.Off)
+        {
+            b.SetAccessibilityRole(idx, selfId.Value, stableKey, AccessibilityRole.Group);
+        }
+
         ApplyCommonNodeMetadata(ref b, idx, selfId, stableKey, record, slotEntry);
 
         if (!string.IsNullOrEmpty(props.ChildId) && state.TryGetComponentSlot(props.ChildId, out int childSlot))
@@ -320,6 +337,8 @@ public sealed partial class A2UiSurface
         uint barKey = ComputeStableKey(record.SlotIndex, scopeStableHash, 0x5441_4242u);
         uint barIdx = b.OpenRow(in barStyle, selfId.Value, barKey);
         b.SetAccessibilityRole(barIdx, selfId.Value, barKey, AccessibilityRole.TabList);
+        b.SetAccessibilityLabel(barIdx, selfId.Value, barKey, string.IsNullOrEmpty(slotEntry.CachedA11yLabel) ? "Tabs" : slotEntry.CachedA11yLabel);
+        b.SetFocusScope(barIdx, selfId.Value, barKey, FocusScopeMode.Directional2D | FocusScopeMode.Wrap);
 
         for (int i = 0; i < tabCount; i++)
         {
@@ -338,11 +357,14 @@ public sealed partial class A2UiSurface
                 in tabStyle,
                 selfId.Value,
                 tabKey,
-                InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple,
+                InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.Ripple,
                 TabEventSlot);
             b.SetAccessibilityRole(tabIdx, selfId.Value, tabKey, AccessibilityRole.Tab);
+            b.SetAccessibilityState(tabIdx, selfId.Value, tabKey, active ? AccessibilityStates.Selected : AccessibilityStates.None);
             b.SetAccessibilityValue(tabIdx, selfId.Value, tabKey, active ? "Selected"u8 : "Unselected"u8);
-            b.BindKeyedEvent(selfId, tabKey, TabEventSlot, UiEventKind.Click, new A2UiDispatchKey(slotKey, record.SlotIndex, i), s_onTabClick);
+            var tabDispatchKey = new A2UiDispatchKey(slotKey, record.SlotIndex, i);
+            b.BindKeyedEvent(selfId, tabKey, TabEventSlot, UiEventKind.Click, tabDispatchKey, s_onTabClick);
+            b.BindKeyedEvent(selfId, tabKey, TabEventSlot, UiEventKind.KeyDown, tabDispatchKey, s_onTabKeyDown);
 
             Style lblStyle = global::Ravia.Style.Default with
             {
@@ -384,6 +406,7 @@ public sealed partial class A2UiSurface
         {
             var evalCtx = CreateEvalContext(state, scopePrefix, A2UiInvocationOrigin.PassiveExpression);
             string title = EvaluateToString(in props.Title, in evalCtx);
+            slotEntry.CachedLabelString = title;
             A2UiSlotEntry.WriteUtf8(title, ref slotEntry.CachedLabelUtf8, ref slotEntry.CachedLabelUtf8Length);
         }
 
@@ -414,15 +437,20 @@ public sealed partial class A2UiSurface
             {
                 uint trigWrapKey = ComputeStableKey(record.SlotIndex, scopeStableHash, 0x4D54_5247u);
                 Style trigStyle = global::Ravia.Style.Default;
-                _ = b.OpenBox(
+                uint trigIdx = b.OpenButton(
                     in trigStyle,
                     selfId.Value,
                     trigWrapKey,
                     InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable,
                     ModalTriggerEventSlot);
+                b.SetAccessibilityState(
+                    trigIdx,
+                    selfId.Value,
+                    trigWrapKey,
+                    slotEntry.IsModalOpen ? AccessibilityStates.Expanded : AccessibilityStates.Collapsed);
                 b.BindKeyedEvent(selfId, trigWrapKey, ModalTriggerEventSlot, UiEventKind.Click, new A2UiDispatchKey(slotKey, record.SlotIndex), s_onModalTriggerClick);
                 RenderComponentBySlot(ref b, selfId, state, trigSlot, scopePrefix, scopeStableHash, renderDepth + 1, visitedBits, -1, 0UL);
-                b.CloseBox();
+                b.CloseButton();
             }
         }
 
@@ -438,8 +466,8 @@ public sealed partial class A2UiSurface
             };
 
             // Path A locked Modal hierarchy: dismissOnOutsideClick: false + dimmed clickable backdrop Box as earlier SIBLING
-            // behind the dialog panel OpenBox + Escape UiEventKind.Close.
-            _ = b.OpenOverlay(
+            // behind the dialog panel OpenBox + Escape UiEventKind.Close / KeyDown(Escape).
+            uint overlayIdx = b.OpenOverlay(
                 in overlayStyle,
                 OverlayPlacement.ViewportCenter,
                 offsetPx: 0,
@@ -448,9 +476,17 @@ public sealed partial class A2UiSurface
                 occludesPointer: true,
                 selfId.Value,
                 overlayKey,
-                InteractionFlags.None,
+                InteractionFlags.KeyInput,
                 ModalCloseEventSlot);
-            b.BindKeyedEvent(selfId, overlayKey, ModalCloseEventSlot, UiEventKind.Close, new A2UiDispatchKey(slotKey, record.SlotIndex), s_onModalClose);
+            b.SetAccessibilityRole(overlayIdx, selfId.Value, overlayKey, AccessibilityRole.Dialog);
+            b.SetAccessibilityState(overlayIdx, selfId.Value, overlayKey, AccessibilityStates.Modal);
+            string dialogLabel = !string.IsNullOrEmpty(slotEntry.CachedLabelString)
+                ? slotEntry.CachedLabelString
+                : (!string.IsNullOrEmpty(slotEntry.CachedA11yLabel) ? slotEntry.CachedA11yLabel : "Dialog");
+            b.SetAccessibilityLabel(overlayIdx, selfId.Value, overlayKey, dialogLabel);
+            var modalCloseDispatch = new A2UiDispatchKey(slotKey, record.SlotIndex);
+            b.BindKeyedEvent(selfId, overlayKey, ModalCloseEventSlot, UiEventKind.Close, modalCloseDispatch, s_onModalClose);
+            b.BindKeyedEvent(selfId, overlayKey, ModalCloseEventSlot, UiEventKind.KeyDown, modalCloseDispatch, s_onModalKeyDown);
 
             uint backdropKey = ComputeStableKey(record.SlotIndex, scopeStableHash, 0x4D42_434Bu);
             Style backdropStyle = global::Ravia.Style.Default with
@@ -486,13 +522,20 @@ public sealed partial class A2UiSurface
             _ = b.OpenRow(in hdrStyle);
             if (slotEntry.CachedLabelUtf8Length > 0)
             {
+                uint titleKey = ComputeStableKey(record.SlotIndex, scopeStableHash, 0x4D54_4954u);
                 Style titleStyle = global::Ravia.Style.Default with
                 {
                     FontSize = 16f,
                     FontWeight = 700,
                     TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
                 };
-                _ = b.Text(in titleStyle, slotEntry.LabelUtf8Span);
+                uint titleIdx = b.Text(in titleStyle, slotEntry.LabelUtf8Span, selfId.Value, titleKey);
+                b.SetAccessibilityRole(titleIdx, selfId.Value, titleKey, AccessibilityRole.Heading);
+                b.SetAccessibilityState(titleIdx, selfId.Value, titleKey, AccessibilityStates.None, headingLevel: 2);
+                if (!string.IsNullOrEmpty(slotEntry.CachedLabelString))
+                {
+                    b.SetAccessibilityLabel(titleIdx, selfId.Value, titleKey, slotEntry.CachedLabelString);
+                }
             }
             else
             {
@@ -512,10 +555,11 @@ public sealed partial class A2UiSurface
                 in closeBtnStyle,
                 selfId.Value,
                 closeBtnKey,
-                InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable,
+                InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput,
                 ModalCloseEventSlot);
             b.SetAccessibilityLabel(closeBtnIdx, selfId.Value, closeBtnKey, "Close modal");
-            b.BindKeyedEvent(selfId, closeBtnKey, ModalCloseEventSlot, UiEventKind.Click, new A2UiDispatchKey(slotKey, record.SlotIndex), s_onModalClose);
+            b.BindKeyedEvent(selfId, closeBtnKey, ModalCloseEventSlot, UiEventKind.Click, modalCloseDispatch, s_onModalClose);
+            b.BindKeyedEvent(selfId, closeBtnKey, ModalCloseEventSlot, UiEventKind.KeyDown, modalCloseDispatch, s_onModalKeyDown);
             Style iconStyle = global::Ravia.Style.Default with
             {
                 Width = Dimension.Px(16f),
@@ -578,6 +622,47 @@ public sealed partial class A2UiSurface
         }
     }
 
+    private void HandleTabKeyDown(in A2UiDispatchKey key, in UiEvent e)
+    {
+        if (e.Kind != UiEventKind.KeyDown) return;
+        A2UiSurfaceState? state = _handle?.State;
+        if (state is null || (uint)key.ComponentSlot >= (uint)state.ComponentCount) return;
+
+        A2UiComponentRecord rec = state.GetComponentBySlot(key.ComponentSlot);
+        if (rec.Props is not A2UiTabsProps tabsProps || tabsProps.Tabs.Length <= 1) return;
+
+        int tabCount = tabsProps.Tabs.Length;
+        int current = _slotCache.TryGet(key.SlotKey, out A2UiSlotEntry? entry) && entry is not null
+            ? Math.Clamp(entry.ActiveTabIndex, 0, tabCount - 1)
+            : Math.Clamp(key.SubIndex, 0, tabCount - 1);
+
+        int next;
+        switch ((KeyCode)e.KeyCode)
+        {
+            case KeyCode.Left:
+                next = (current + (_lastRenderedIsRtl ? 1 : -1) + tabCount) % tabCount;
+                break;
+            case KeyCode.Right:
+                next = (current + (_lastRenderedIsRtl ? -1 : 1) + tabCount) % tabCount;
+                break;
+            case KeyCode.Home:
+                next = 0;
+                break;
+            case KeyCode.End:
+                next = tabCount - 1;
+                break;
+            default:
+                // Never handle Enter/Space here: InteractionController and HTML <button> dispatch Click.
+                return;
+        }
+
+        if (entry is not null && entry.ActiveTabIndex != next)
+        {
+            entry.ActiveTabIndex = next;
+            StateHasChanged();
+        }
+    }
+
     private void HandleModalTriggerClick(in A2UiDispatchKey key, in UiEvent e)
     {
         if (e.Kind != UiEventKind.Click) return;
@@ -591,6 +676,16 @@ public sealed partial class A2UiSurface
     private void HandleModalClose(in A2UiDispatchKey key, in UiEvent e)
     {
         if (e.Kind is not (UiEventKind.Click or UiEventKind.Close)) return;
+        if (_slotCache.TryGet(key.SlotKey, out A2UiSlotEntry? entry) && entry is not null && entry.IsModalOpen)
+        {
+            entry.IsModalOpen = false;
+            StateHasChanged();
+        }
+    }
+
+    private void HandleModalKeyDown(in A2UiDispatchKey key, in UiEvent e)
+    {
+        if (e.Kind != UiEventKind.KeyDown || (KeyCode)e.KeyCode != KeyCode.Escape) return;
         if (_slotCache.TryGet(key.SlotKey, out A2UiSlotEntry? entry) && entry is not null && entry.IsModalOpen)
         {
             entry.IsModalOpen = false;

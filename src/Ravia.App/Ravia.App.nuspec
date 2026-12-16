@@ -55,9 +55,11 @@
     <file src="buildTransitive/Ravia.App.props" target="buildTransitive/Ravia.App.props" />
     <file src="buildTransitive/Ravia.App.targets" target="buildTransitive/Ravia.App.targets" />
     <file src="buildTransitive/Ravia.App.Cng.targets" target="buildTransitive/Ravia.App.Cng.targets" />
+    <file src="buildTransitive/Ravia.App.WebAssetsExport.targets" target="buildTransitive/Ravia.App.WebAssetsExport.targets" />
     <file src="buildTransitive/Ravia.App.props" target="build/Ravia.App.props" />
     <file src="buildTransitive/Ravia.App.targets" target="build/Ravia.App.targets" />
     <file src="buildTransitive/Ravia.App.Cng.targets" target="build/Ravia.App.Cng.targets" />
+    <file src="buildTransitive/Ravia.App.WebAssetsExport.targets" target="build/Ravia.App.WebAssetsExport.targets" />
     <file src="$repoRoot$/README.md" target="README.md" />
     <file src="$repoRoot$/assets/brand/ravia-nuget-icon-128.png" target="ravia-nuget-icon-128.png" />
   </files>

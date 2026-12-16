@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Audio.Web</AssemblyName>
+    <RootNamespace>Ravia.Audio.Web</RootNamespace>
+    <PackageId>Ravia.Audio.Web</PackageId>
+    <Description>Opt-in browser IAudioService over Web Audio AudioContext SFX pools, HTMLAudioElement streaming, navigator.mediaSession Now Playing, and CSP-safe AudioWorklet microphone PCM capture (0 B when unreferenced).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia.Audio/Ravia.Audio.csproj" />
+    <ProjectReference Include="../Ravia.Web/Ravia.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive\Ravia.Audio.Web.targets" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="buildTransitive\Ravia.Audio.Web.targets" Pack="true" PackagePath="build\" />
+    <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
+  </ItemGroup>
+</Project>

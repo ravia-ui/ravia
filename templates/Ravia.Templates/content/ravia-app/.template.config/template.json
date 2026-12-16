@@ -29,6 +29,23 @@
         "stripNonAlphaNum",
         "lowerCase"
       ]
+    },
+    "replaceInvalidNsChars": {
+      "identifier": "replace",
+      "pattern": "[^a-zA-Z0-9_.]",
+      "replacement": "_"
+    },
+    "prefixLeadingDigit": {
+      "identifier": "replace",
+      "pattern": "(^|\\.)([0-9])",
+      "replacement": "$1_$2"
+    },
+    "safeNamespace": {
+      "identifier": "chain",
+      "steps": [
+        "replaceInvalidNsChars",
+        "prefixLeadingDigit"
+      ]
     }
   },
   "symbols": {
@@ -43,6 +60,55 @@
       "datatype": "bool",
       "defaultValue": "false",
       "description": "Target net11.0 desktop only (omits net11.0-ios and net11.0-android targets and mobile platform heads)."
+    },
+    "web": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Add an opt-in companion browser WebAssembly head (<App>.Web) using Ravia.Web / Ravia.WebGpu and Ravia.App CNG (requires the .NET wasm-tools workload when building the Web head)."
+    },
+    "web-renderer": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "html",
+      "choices": [
+        {
+          "choice": "html",
+          "description": "Semantic HTML + ARIA DOM renderer (Ravia.Web)"
+        },
+        {
+          "choice": "webgpu",
+          "description": "WebGPU canvas renderer (Ravia.WebGpu) with automatic HTML fallback"
+        },
+        {
+          "choice": "both",
+          "description": "Dual side-by-side / toggleable HTML + WebGPU renderers"
+        }
+      ],
+      "replaces": "__RAVIA_WEB_RENDERER__",
+      "description": "Default Web renderer for <App>.Web when --web is enabled (html, webgpu, or both)."
+    },
+    "webUseWebGpu": {
+      "type": "computed",
+      "value": "(web && (web-renderer == \"webgpu\" || web-renderer == \"both\"))"
+    },
+    "webIsBoth": {
+      "type": "computed",
+      "value": "(web && web-renderer == \"both\")"
+    },
+    "webIsWebGpuOnly": {
+      "type": "computed",
+      "value": "(web && web-renderer == \"webgpu\")"
+    },
+    "webIsHtmlOnly": {
+      "type": "computed",
+      "value": "(web && web-renderer == \"html\")"
+    },
+    "safeNamespaceName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "safeNamespace",
+      "replaces": "__RAVIA_SAFE_NAMESPACE__"
     },
     "ravia-repo": {
       "type": "parameter",
@@ -120,8 +186,7 @@
         "**/*"
       ],
       "exclude": [
-        "RaviaStarterApp.csproj",
-        "App.cs"
+        "RaviaStarterApp.csproj"
       ],
       "copyOnly": [
         "**/*.png",
@@ -160,6 +225,15 @@
           ]
         }
       ]
+    },
+    {
+      "condition": "(web)",
+      "include": [
+        "Web/RaviaStarterApp.Web/**"
+      ],
+      "rename": {
+        "Web/RaviaStarterApp.Web/": "RaviaStarterApp.Web/"
+      }
     }
   ]
 }

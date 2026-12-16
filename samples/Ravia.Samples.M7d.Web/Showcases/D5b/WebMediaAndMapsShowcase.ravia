@@ -1,0 +1,59 @@
+@namespace Ravia.Samples.M7d.Web.Showcases.D5b
+@using Ravia.Audio
+@using Ravia.Camera
+@using Ravia.MapLibre
+@using Ravia.Maps
+@using Ravia.Video
+@implements IDisposable
+@inject IAudioService? Audio
+@inject ICameraService? Camera
+
+<Col Class="p-6 gap-4 bg-surface text-primary">
+    <Row Class="items-center justify-between gap-3">
+        <Text Class="text-2xl font-bold">Web Media &amp; MapLibre Showcase</Text>
+        <Text Class="text-xs text-secondary">@_status</Text>
+    </Row>
+
+    <Row Class="gap-2">
+        <Button Class="px-3 py-2 rounded-lg bg-accent text-white" OnClick="@OnToggleVideoClick">@_videoPlayLabel</Button>
+        <Button Class="px-3 py-2 rounded-lg bg-surface-elevated text-primary" OnClick="@OnSeekVideoClick">Seek +10s</Button>
+        <Button Class="px-3 py-2 rounded-lg bg-surface-elevated text-primary" OnClick="@OnFlyToWarsawClick">Fly to Warsaw</Button>
+        <Button Class="px-3 py-2 rounded-lg bg-surface-elevated text-primary" OnClick="@OnPlaySfxClick">Play SFX</Button>
+        <Button Class="px-3 py-2 rounded-lg bg-surface-elevated text-primary" OnClick="@OnToggleCameraClick">@_cameraLabel</Button>
+    </Row>
+
+    @if (ShowWebGpuExternalSurfaceHint)
+    {
+        <Box Class="px-3 py-2 rounded-lg border border-subtle bg-surface-elevated">
+            <Text Class="text-xs text-secondary">WebGPU mode: MapLibre GL &amp; HTML5 Video DOM adapters render in Pane A (Ravia.Web); WebGPU external-surface compositing is tracked post-Wave 5C.</Text>
+        </Box>
+    }
+
+    <Box Class="rounded-xl overflow-hidden bg-surface-elevated">
+        <Video Source="@_videoSource"
+               Controller="@_videoController"
+               ShowControls="true"
+               Class="w-full h-[200px]" />
+    </Box>
+
+    <Box Class="rounded-xl overflow-hidden bg-surface-elevated border border-subtle">
+        <MapLibreView Controller="@_mapController"
+                      StyleUrl="https://demotiles.maplibre.org/style.json"
+                      Class="w-full h-[240px] bg-surface-elevated">
+            <MapMarker Latitude="@_warsawPoint.Latitude" Longitude="@_warsawPoint.Longitude">
+                <Box Class="px-2 py-1 rounded bg-accent text-white text-xs">Warsaw</Box>
+            </MapMarker>
+        </MapLibreView>
+    </Box>
+
+    @if (_cameraActive)
+    {
+        <Box Class="rounded-xl overflow-hidden bg-surface-elevated">
+            <CameraView Facing="@CameraFacing.Front"
+                        Active="@_cameraActive"
+                        CaptureModes="@(CameraCaptureModes.Photo | CameraCaptureModes.Video)"
+                        BarcodeFormats="@BarcodeFormat.QrCode"
+                        Class="w-full h-[200px]" />
+        </Box>
+    }
+</Col>

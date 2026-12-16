@@ -370,6 +370,42 @@ public sealed partial class RichTextEditor
         {
             switch (key)
             {
+                case KeyCode.K when !shift && !alt:
+                    _ = ToggleLinkEditor();
+                    return;
+
+                case KeyCode.B when !shift && !alt && !_isLinkEditorOpen:
+                    _ = ApplyInlineMark(RichInlineMarks.Bold);
+                    return;
+
+                case KeyCode.I when !shift && !alt && !_isLinkEditorOpen:
+                    _ = ApplyInlineMark(RichInlineMarks.Italic);
+                    return;
+
+                case KeyCode.U when !shift && !alt && !_isLinkEditorOpen:
+                    _ = ApplyInlineMark(RichInlineMarks.Underline);
+                    return;
+
+                case KeyCode.X when shift && !alt && !_isLinkEditorOpen:
+                    _ = ApplyInlineMark(RichInlineMarks.Strikethrough);
+                    return;
+
+                case KeyCode.E when !shift && !alt && !_isLinkEditorOpen:
+                    _ = ApplyInlineMark(RichInlineMarks.Code);
+                    return;
+
+                case KeyCode.Backslash when !shift && !alt && !_isLinkEditorOpen:
+                    _ = ApplyClearFormatting();
+                    return;
+
+                case KeyCode.Z when !alt && !_isLinkEditorOpen:
+                    _ = shift ? ApplyRedoShortcut() : ApplyUndoShortcut();
+                    return;
+
+                case KeyCode.Y when !shift && !alt && !_isLinkEditorOpen:
+                    _ = ApplyRedoShortcut();
+                    return;
+
                 case KeyCode.A when !shift && !alt:
                     SelectEntireDocument(doc);
                     return;

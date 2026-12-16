@@ -11,6 +11,9 @@
     <AssemblyName>RaviaStarterApp.Shared</AssemblyName>
     <RootNamespace>RaviaStarterApp</RootNamespace>
     <RaviaAppRole>Library</RaviaAppRole>
+<!--#if (web)-->
+    <RaviaEnableWebLibrary>true</RaviaEnableWebLibrary>
+<!--#endif-->
     <DefineConstants Condition="'$(EnableRaviaPreview)' == 'true'">$(DefineConstants);RAVIA_PREVIEW</DefineConstants>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
@@ -28,8 +31,17 @@
     <PackageReference Include="Ravia" Version="$(RaviaVersion)" />
     <PackageReference Include="Ravia.Navigation" Version="$(RaviaVersion)" />
     <PackageReference Include="Ravia.Controls" Version="$(RaviaVersion)" />
+<!--#if (web)-->
+    <PackageReference Include="Ravia.Web" Version="$(RaviaVersion)" />
+<!--#endif-->
     <PackageReference Include="Ravia.Compiler" Version="$(RaviaVersion)" PrivateAssets="all" />
   </ItemGroup>
+
+<!--#if (web)-->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != ''">
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Web/Ravia.Web.csproj" />
+  </ItemGroup>
+<!--#endif-->
 
   <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.targets" Condition="'$(RaviaRepoRoot)' != ''" />
 </Project>

@@ -77,13 +77,14 @@ internal static class RunCommand
             return 0;
         }
 
-        return await ExecuteLiveSessionAsync(plan!, runner, streamingRunner, deps, stdout, stderr, ct).ConfigureAwait(false);
+        return await ExecuteLiveSessionAsync(plan!, runner, streamingRunner, env, deps, stdout, stderr, ct).ConfigureAwait(false);
     }
 
     private static async Task<int> ExecuteLiveSessionAsync(
         RunTargetPlan plan,
         IProcessCommandRunner runner,
         IStreamingProcessRunner streamingRunner,
+        IDoctorEnvironment env,
         RunCommandDependencies deps,
         TextWriter stdout,
         TextWriter stderr,
@@ -101,6 +102,8 @@ internal static class RunCommand
         IStreamingProcessHandle? primaryHandle = null;
         IStreamingProcessHandle? logcatHandle = null;
         IosUsbTunnelHandle? iosUsbTunnel = null;
+        IWebDiagnosticsRelay? webRelay = null;
+        bool webBrowserLaunched = false;
         IRunDiagnosticsClient? diagClient = null;
         bool androidForwardEstablished = false;
         bool restartingPrimary = false;
@@ -287,12 +290,66 @@ internal static class RunCommand
                 switch (plan.Project.Target)
                 {
                     case RunTarget.MacOs:
-                    case RunTarget.Web:
                         {
                             StreamingProcessStartInfo psi = RunTargetAdapters.CreateDotNetRunOrWatchStartInfo(plan);
                             nextPrimary = streamingRunner.Start(
                                 psi,
                                 onStdOut: plan.Options.NoLogs ? null : line => WriteLineSafe(stdout, line),
+                                onStdErr: line => WriteLineSafe(stderr, line));
+                            break;
+                        }
+
+                    case RunTarget.Web:
+                        {
+                            if (string.Equals(plan.TunnelMode, "web-relay", StringComparison.OrdinalIgnoreCase) &&
+                                plan.HostDiagnosticsPort is { } relayPort &&
+                                webRelay is null)
+                            {
+                                Func<int, IWebDiagnosticsRelay> relayFactory =
+                                    deps.WebDiagnosticsRelayFactory ?? (static p => WebDiagnosticsRelayServer.Start(p));
+                                webRelay = relayFactory(relayPort);
+                            }
+
+                            StreamingProcessStartInfo psi = RunTargetAdapters.CreateDotNetRunOrWatchStartInfo(plan);
+                            nextPrimary = streamingRunner.Start(
+                                psi,
+                                onStdOut: line =>
+                                {
+                                    if (!plan.Options.NoLogs)
+                                    {
+                                        WriteLineSafe(stdout, line);
+                                    }
+
+                                    if (RunTargetAdapters.TryExtractWebListeningUrl(line, out Uri? listeningUri))
+                                    {
+                                        try
+                                        {
+                                            webRelay?.PinAllowedBrowserOrigin(listeningUri);
+                                        }
+                                        catch (ArgumentException)
+                                        {
+                                            // Ignore non-loopback listening URI for relay pinning.
+                                        }
+
+                                        bool shouldLaunch = false;
+                                        lock (stateLock)
+                                        {
+                                            if (!webBrowserLaunched && plan.LaunchBrowser &&
+                                                string.Equals(plan.TunnelMode, "web-relay", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                webBrowserLaunched = true;
+                                                shouldLaunch = true;
+                                            }
+                                        }
+
+                                        if (shouldLaunch)
+                                        {
+                                            string url = RunTargetAdapters.BuildDiagnosticsBrowserUrl(listeningUri, plan.HostDiagnosticsPort);
+                                            Action<string> launcher = deps.BrowserLauncher ?? (u => RunTargetAdapters.TryLaunchOsBrowser(u, env, stderr));
+                                            launcher(url);
+                                        }
+                                    }
+                                },
                                 onStdErr: line => WriteLineSafe(stderr, line));
                             break;
                         }
@@ -609,6 +666,11 @@ internal static class RunCommand
 
             await InvalidateDiagnosticsClientAsync().ConfigureAwait(false);
 
+            if (webRelay is not null)
+            {
+                await webRelay.DisposeAsync().ConfigureAwait(false);
+            }
+
             if (iosUsbTunnel is not null)
             {
                 await iosUsbTunnel.DisposeAsync().ConfigureAwait(false);
@@ -677,6 +739,8 @@ internal static class RunCommand
         stdout.WriteLine();
         stdout.WriteLine("Options:");
         stdout.WriteLine("  -t, --target <auto|macos|ios|android|web>  Target platform (default: auto)");
+        stdout.WriteLine("  --web-renderer <html|webgpu|both>          Web renderer override for '-t web' (default: project RaviaWebRenderer)");
+        stdout.WriteLine("  --no-browser                               Do not auto-open the OS browser for '-t web'");
         stdout.WriteLine("  -d, --device <udid|name|booted|usb|serial> Target Simulator, physical iOS USB, or Android device");
         stdout.WriteLine("  --watch | --no-watch                       Enable or disable watch & Hot Reload loop");
         stdout.WriteLine("  -c, --configuration <Debug|Release>        Build configuration (default: Debug; Release implies --no-tunnel)");

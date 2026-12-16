@@ -13,11 +13,18 @@
   <Import Project="../../src/Ravia.Web/buildTransitive/Ravia.Web.props" />
   <Import Project="../../src/Ravia.Web/buildTransitive/Ravia.Web.targets" />
   <Import Project="../../src/Ravia.WebGpu/buildTransitive/Ravia.WebGpu.targets" />
+  <Import Project="../../src/Ravia.Video.Web/buildTransitive/Ravia.Video.Web.targets" />
+  <Import Project="../../src/Ravia.MapLibre.Web/buildTransitive/Ravia.MapLibre.Web.targets" />
+  <Import Project="../../src/Ravia.Audio.Web/buildTransitive/Ravia.Audio.Web.targets" />
+  <Import Project="../../src/Ravia.Camera.Web/buildTransitive/Ravia.Camera.Web.targets" />
 
   <ItemGroup>
-    <Compile Include="../Ravia.Samples.M7d.Web/WebMediaAdapters.cs" Link="WebMediaAdapters.cs" />
     <Compile Include="../Ravia.Samples.M7d.Web/Showcases/*.ravia.cs" Link="Showcases/%(Filename)%(Extension)" />
     <AdditionalFiles Include="../Ravia.Samples.M7d.Web/Showcases/*.ravia" Link="Showcases/%(Filename)%(Extension)" />
+    <Compile Include="../Ravia.Samples.M7d.Web/Showcases/C5b/*.ravia.cs" Link="Showcases/C5b/%(Filename)%(Extension)" />
+    <AdditionalFiles Include="../Ravia.Samples.M7d.Web/Showcases/C5b/*.ravia" Link="Showcases/C5b/%(Filename)%(Extension)" />
+    <Compile Include="../Ravia.Samples.M7d.Web/Showcases/D5b/*.ravia.cs" Link="Showcases/D5b/%(Filename)%(Extension)" />
+    <AdditionalFiles Include="../Ravia.Samples.M7d.Web/Showcases/D5b/*.ravia" Link="Showcases/D5b/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -25,10 +32,19 @@
     <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
+    <ProjectReference Include="../../src/Ravia.RichText/Ravia.RichText.csproj" />
+    <ProjectReference Include="../../src/Ravia.A2Ui/Ravia.A2Ui.csproj" />
     <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
     <ProjectReference Include="../../src/Ravia.Maps/Ravia.Maps.csproj" />
+    <ProjectReference Include="../../src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
+    <ProjectReference Include="../../src/Ravia.Audio/Ravia.Audio.csproj" />
+    <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" />
     <ProjectReference Include="../../src/Ravia.Web/Ravia.Web.csproj" />
     <ProjectReference Include="../../src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video.Web/Ravia.Video.Web.csproj" />
+    <ProjectReference Include="../../src/Ravia.MapLibre.Web/Ravia.MapLibre.Web.csproj" />
+    <ProjectReference Include="../../src/Ravia.Audio.Web/Ravia.Audio.Web.csproj" />
+    <ProjectReference Include="../../src/Ravia.Camera.Web/Ravia.Camera.Web.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false"

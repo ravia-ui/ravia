@@ -5,5 +5,8 @@
   <Project Path="RaviaStarterApp.iOS/RaviaStarterApp.iOS.csproj" />
   <Project Path="RaviaStarterApp.Android/RaviaStarterApp.Android.csproj" />
 <!--#endif-->
+<!--#if (web)-->
+  <Project Path="RaviaStarterApp.Web/RaviaStarterApp.Web.csproj" />
+<!--#endif-->
   <Project Path="RaviaStarterApp.Tests/RaviaStarterApp.Tests.csproj" />
 </Solution>

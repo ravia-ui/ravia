@@ -18,8 +18,11 @@ public sealed partial class RichTextEditor : RaviaComponent, IMobileTextInputTar
     internal const uint EditorBodyKey = 0x6101u;
     internal const uint LinkInputKey = 0x6102u;
     internal const uint EditorScrollKey = 0x6103u;
+    internal const uint ToolbarKey = 0x6104u;
+    internal const uint LinkBarKey = 0x6105u;
     internal const uint ToolbarKeyBase = 0x6110u;
     internal const uint BlockKeyBase = 0x6200u;
+    internal const uint BlockHeadingWrapperKeyBase = 0x6400_0000u;
 
     internal const ushort EventSlotBlock = 1;
     internal const ushort EventSlotToolbarBold = 2;
@@ -129,6 +132,14 @@ public sealed partial class RichTextEditor : RaviaComponent, IMobileTextInputTar
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional accessible name announced for the rich-text editor surface (defaults to <c>"Rich text editor"</c>).</summary>
+    [Parameter]
+    public string? AriaLabel { get; set; }
+
+    /// <summary>Optional deterministic test identifier attached to the root editor surface (<c>data-testid</c> on Web).</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+
     /// <summary>Zero-GC callback raised whenever the user mutates the bound <see cref="RichDocument"/>.</summary>
     [Parameter]
     public RaviaCallback OnDocumentChanged { get; set; }
@@ -180,12 +191,12 @@ public sealed partial class RichTextEditor : RaviaComponent, IMobileTextInputTar
 
     /// <inheritdoc />
     public override bool AcceptsTextInput(uint stableKey) =>
-        !ReadOnly && !_isLinkEditorOpen && stableKey == EditorSurfaceKey;
+        !ReadOnly && !_isLinkEditorOpen && stableKey is EditorSurfaceKey or EditorBodyKey;
 
     /// <inheritdoc />
     public override bool HandleTextInput(uint stableKey, ReadOnlySpan<byte> utf8)
     {
-        if (ReadOnly || _isLinkEditorOpen || stableKey != EditorSurfaceKey || utf8.IsEmpty)
+        if (ReadOnly || _isLinkEditorOpen || stableKey is not (EditorSurfaceKey or EditorBodyKey) || utf8.IsEmpty)
         {
             return false;
         }

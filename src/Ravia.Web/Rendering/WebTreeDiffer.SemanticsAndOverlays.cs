@@ -292,9 +292,14 @@ public sealed partial class WebTreeDiffer
         else EmitRemoveAttr(curr.DomNodeId, parentDomId, in curr, attrName);
     }
 
+    private static bool IsRangeAriaRole(in WebNode node) =>
+        node.HasAriaRange ||
+        (node.HasSemanticRole && node.SemanticRole is AccessibilityRole.Slider or AccessibilityRole.ProgressBar or AccessibilityRole.SpinButton);
+
     private void EmitRangeAndValueAttrsOnCreate(WebNodeTree currTree, in WebNode curr, uint parentDomId)
     {
-        ReadOnlySpan<byte> valText = currTree.GetSlice(curr.AriaValueUtf8);
+        bool isRange = IsRangeAriaRole(in curr);
+        ReadOnlySpan<byte> valText = isRange ? currTree.GetSlice(curr.AriaValueUtf8) : ReadOnlySpan<byte>.Empty;
         if (!valText.IsEmpty)
         {
             EmitAttr(curr.DomNodeId, parentDomId, in curr, "aria-valuetext"u8, valText);
@@ -317,8 +322,8 @@ public sealed partial class WebTreeDiffer
 
     private void EmitRangeAndValueAttrsOnUpdate(WebNodeTree prevTree, in WebNode prev, WebNodeTree currTree, in WebNode curr, uint parentDomId)
     {
-        ReadOnlySpan<byte> prevVal = prevTree.GetSlice(prev.AriaValueUtf8);
-        ReadOnlySpan<byte> currVal = currTree.GetSlice(curr.AriaValueUtf8);
+        ReadOnlySpan<byte> prevVal = IsRangeAriaRole(in prev) ? prevTree.GetSlice(prev.AriaValueUtf8) : ReadOnlySpan<byte>.Empty;
+        ReadOnlySpan<byte> currVal = IsRangeAriaRole(in curr) ? currTree.GetSlice(curr.AriaValueUtf8) : ReadOnlySpan<byte>.Empty;
         if (!prevVal.SequenceEqual(currVal))
         {
             EmitAttrOrRemove(curr.DomNodeId, parentDomId, in curr, "aria-valuetext"u8, currVal);

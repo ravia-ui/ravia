@@ -1,0 +1,39 @@
+<Project>
+  <!--
+    Automatically wires Ravia.Camera.Web's lazy ESM static web asset (_content/Ravia.Camera.Web/ravia-web-camera.js)
+    into Microsoft.NET.Sdk.WebAssembly consumer projects (works for both NuGet packages and in-repo ProjectReference).
+  -->
+  <Target Name="_RaviaCameraWebStaticAssets"
+          BeforeTargets="ResolveProjectStaticWebAssets"
+          DependsOnTargets="ResolveStaticWebAssetsConfiguration"
+          Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true' or '$(StaticWebAssetsEnabled)' == 'true'">
+    <PropertyGroup>
+      <_RaviaCameraWebPackagedWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../staticwebassets/'))</_RaviaCameraWebPackagedWwwroot>
+      <_RaviaCameraWebRepoWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../wwwroot/'))</_RaviaCameraWebRepoWwwroot>
+      <_RaviaCameraWebAssetRoot Condition="Exists('$(_RaviaCameraWebPackagedWwwroot)ravia-web-camera.js')">$(_RaviaCameraWebPackagedWwwroot)</_RaviaCameraWebAssetRoot>
+      <_RaviaCameraWebAssetRoot Condition="'$(_RaviaCameraWebAssetRoot)' == '' and Exists('$(_RaviaCameraWebRepoWwwroot)ravia-web-camera.js')">$(_RaviaCameraWebRepoWwwroot)</_RaviaCameraWebAssetRoot>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_RaviaCameraWebAssetRoot)' != ''">
+      <_RaviaCameraWebFiles Remove="@(_RaviaCameraWebFiles)" />
+      <_RaviaCameraWebFiles Include="$(_RaviaCameraWebAssetRoot)ravia-web-camera.js" RelativePath="_content/Ravia.Camera.Web/ravia-web-camera.js" />
+    </ItemGroup>
+
+    <DefineStaticWebAssets
+      Condition="'@(_RaviaCameraWebFiles)' != ''"
+      CandidateAssets="@(_RaviaCameraWebFiles)"
+      FingerprintCandidates="false"
+      SourceType="Computed"
+      SourceId="Ravia.Camera.Web"
+      AssetKind="All"
+      AssetMode="All"
+      AssetRole="Primary"
+      CopyToOutputDirectory="Never"
+      CopyToPublishDirectory="PreserveNewest"
+      ContentRoot="$(_RaviaCameraWebAssetRoot)"
+      BasePath="$(StaticWebAssetBasePath)">
+      <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
+      <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />
+    </DefineStaticWebAssets>
+  </Target>
+</Project>

@@ -703,8 +703,15 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 
+    internal static Func<MapLibreOptions, IMapLibreEngine>? PlatformDefaultEngineFactory;
+
     private static IMapLibreEngine CreateDefaultEngine(MapLibreOptions options)
     {
+        if (PlatformDefaultEngineFactory is { } platformFactory)
+        {
+            return platformFactory(options) ?? throw new InvalidOperationException("MapLibre platform default engine factory returned null.");
+        }
+
         if (Native.MapLibreNativeLoader.IsAvailable)
         {
             return new Native.NativeMapLibreEngine(options);

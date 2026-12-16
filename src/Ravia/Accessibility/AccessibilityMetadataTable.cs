@@ -346,6 +346,48 @@ public sealed partial class AccessibilityMetadataTable
     }
 
     /// <summary>
+    /// Zero-GC raw metadata lookup returning the explicit label, role override, and raw UTF-8 value slice
+    /// without allocating managed strings. Used by hot-path frame translators (<c>WebFrameArenaTranslator</c>).
+    /// </summary>
+    internal bool TryGetRawMetadataForNode(
+        uint nodeIndex,
+        out string? label,
+        out bool hasRoleOverride,
+        out AccessibilityRole roleOverride,
+        out ReadOnlySpan<byte> valueUtf8)
+    {
+        if (_count == 0 || nodeIndex == ElementNode.NoneIndex)
+        {
+            label = null;
+            hasRoleOverride = false;
+            roleOverride = default;
+            valueUtf8 = ReadOnlySpan<byte>.Empty;
+            return false;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            ref readonly MetadataSlot slot = ref _slots[i];
+            if (slot.Active && slot.NodeIndex == nodeIndex)
+            {
+                label = slot.Label;
+                hasRoleOverride = slot.HasRoleOverride;
+                roleOverride = slot.RoleOverride;
+                valueUtf8 = slot.ValueUtf8 is not null && slot.ValueUtf8Length > 0
+                    ? slot.ValueUtf8.AsSpan(0, slot.ValueUtf8Length)
+                    : ReadOnlySpan<byte>.Empty;
+                return label is not null || hasRoleOverride || !valueUtf8.IsEmpty;
+            }
+        }
+
+        label = null;
+        hasRoleOverride = false;
+        roleOverride = default;
+        valueUtf8 = ReadOnlySpan<byte>.Empty;
+        return false;
+    }
+
+    /// <summary>
     /// Looks up explicit label, placeholder, role override, and lazily decoded state value for <paramref name="nodeIndex"/>.
     /// Called strictly inside on-demand <see cref="AccessibilityTreeBuilder.Build"/>.
     /// </summary>

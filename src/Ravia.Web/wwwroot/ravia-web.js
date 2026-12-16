@@ -34,6 +34,8 @@ import {
     findRaviaTarget,
     syncIconMaskStyle,
     createMapRegistry,
+    tryForwardCustomTextKey,
+    preserveFocusOnNonFocusableButton,
 } from './ravia-web-parity.js';
 import {
     syncHtmlCanvas2D,
@@ -903,6 +905,7 @@ function onDelegatedKeyDown(e) {
     }
     const el = findRaviaTarget(rootEl, e.target, EV_KEY_DOWN, true);
     if (!el) return;
+    if (!isDirectFormControl(e.target) && tryForwardCustomTextKey(el, e, emitDelegatedEvent)) return;
     const kc = mapDomKeyCode(e);
     if (kc !== 0 || el.hasAttribute('data-ravia-ev')) {
         dispatchRichEvent(el, 8, kc, extractKeyModifiers(e), 0, 0, 0, 0, 0, 0, !!e.repeat);
@@ -941,6 +944,7 @@ function onDelegatedPointerDown(e) {
     const el = findRaviaTarget(rootEl, e.target, EV_POINTER_DOWN, true);
     if (!el) return;
     const mask = Number(el.getAttribute('data-ravia-ev')) || 0;
+    preserveFocusOnNonFocusableButton(el, mask, e);
     if ((mask & EV_POINTER_MOVE) !== 0) {
         capturedPointerEl = el;
         if (typeof el.setPointerCapture === 'function') {

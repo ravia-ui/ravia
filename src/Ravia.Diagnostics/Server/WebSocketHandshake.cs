@@ -10,6 +10,12 @@ internal readonly record struct WebSocketHandshakeResult(
     int HttpStatusCode,
     string Reason);
 
+internal readonly record struct WebSocketHandshakeInfo(
+    WebSocket? Socket,
+    int HttpStatusCode,
+    string Reason,
+    string RequestPath);
+
 internal static class WebSocketHandshake
 {
     private const string Rfc6455Guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -18,6 +24,22 @@ internal static class WebSocketHandshake
     public static async Task<WebSocketHandshakeResult> AcceptAsync(
         Stream stream,
         string? expectedAuthToken,
+        CancellationToken ct)
+    {
+        WebSocketHandshakeInfo info = await AcceptAsync(
+            stream,
+            expectedAuthToken,
+            originValidator: null,
+            pathValidator: null,
+            ct).ConfigureAwait(false);
+        return new WebSocketHandshakeResult(info.Socket, info.HttpStatusCode, info.Reason);
+    }
+
+    public static async Task<WebSocketHandshakeInfo> AcceptAsync(
+        Stream stream,
+        string? expectedAuthToken,
+        Func<string, string?, bool>? originValidator,
+        Func<string, bool>? pathValidator,
         CancellationToken ct)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(MaxHeaderBytes);
@@ -30,7 +52,7 @@ internal static class WebSocketHandshake
                 int read = await stream.ReadAsync(buffer.AsMemory(total, MaxHeaderBytes - total), ct).ConfigureAwait(false);
                 if (read <= 0)
                 {
-                    return new WebSocketHandshakeResult(null, 400, "Connection closed before HTTP header terminator.");
+                    return new WebSocketHandshakeInfo(null, 400, "Connection closed before HTTP header terminator.", string.Empty);
                 }
 
                 total += read;
@@ -44,7 +66,7 @@ internal static class WebSocketHandshake
             if (headerEnd < 0)
             {
                 await WriteErrorResponseAsync(stream, 431, "Request Header Fields Too Large", ct).ConfigureAwait(false);
-                return new WebSocketHandshakeResult(null, 431, "HTTP headers exceeded 8 KiB.");
+                return new WebSocketHandshakeInfo(null, 431, "HTTP headers exceeded 8 KiB.", string.Empty);
             }
 
             string headerText = Encoding.ASCII.GetString(buffer, 0, headerEnd);
@@ -52,7 +74,7 @@ internal static class WebSocketHandshake
             if (lines.Length == 0)
             {
                 await WriteErrorResponseAsync(stream, 400, "Bad Request", ct).ConfigureAwait(false);
-                return new WebSocketHandshakeResult(null, 400, "Empty request line.");
+                return new WebSocketHandshakeInfo(null, 400, "Empty request line.", string.Empty);
             }
 
             string[] reqParts = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -61,10 +83,19 @@ internal static class WebSocketHandshake
                 !reqParts[2].StartsWith("HTTP/1.1", StringComparison.OrdinalIgnoreCase))
             {
                 await WriteErrorResponseAsync(stream, 400, "Bad Request", ct).ConfigureAwait(false);
-                return new WebSocketHandshakeResult(null, 400, "Expected HTTP/1.1 GET upgrade request.");
+                return new WebSocketHandshakeInfo(null, 400, "Expected HTTP/1.1 GET upgrade request.", string.Empty);
             }
 
             string requestTarget = reqParts[1];
+            int queryIdx = requestTarget.IndexOf('?');
+            string requestPath = queryIdx >= 0 ? requestTarget[..queryIdx] : requestTarget;
+
+            if (pathValidator is not null && !pathValidator(requestPath))
+            {
+                await WriteErrorResponseAsync(stream, 404, "Not Found", ct).ConfigureAwait(false);
+                return new WebSocketHandshakeInfo(null, 404, $"Unknown WebSocket endpoint path '{requestPath}'.", requestPath);
+            }
+
             string? upgrade = null;
             string? connection = null;
             string? secKey = null;
@@ -106,19 +137,27 @@ internal static class WebSocketHandshake
             bool hasConfiguredToken = !string.IsNullOrEmpty(expectedAuthToken);
             bool tokenMatches = hasConfiguredToken && MatchesBearerOrQueryToken(expectedAuthToken!, authorization, requestTarget);
 
-            // Cross-Site WebSocket Hijacking (CSWSH) defense (D4):
-            // Reject any browser-originated HTTP Upgrade carrying a non-empty Origin header unless an explicit
-            // bearer token was configured and matched.
-            if (!string.IsNullOrEmpty(origin) && !tokenMatches)
+            if (originValidator is not null)
             {
+                if (!originValidator(requestPath, origin))
+                {
+                    await WriteErrorResponseAsync(stream, 403, "Forbidden", ct).ConfigureAwait(false);
+                    return new WebSocketHandshakeInfo(null, 403, "Cross-origin WebSocket upgrade rejected (CSWSH protection).", requestPath);
+                }
+            }
+            else if (!string.IsNullOrEmpty(origin) && !tokenMatches)
+            {
+                // Cross-Site WebSocket Hijacking (CSWSH) defense (D4):
+                // Reject any browser-originated HTTP Upgrade carrying a non-empty Origin header unless an explicit
+                // bearer token was configured and matched.
                 await WriteErrorResponseAsync(stream, 403, "Forbidden", ct).ConfigureAwait(false);
-                return new WebSocketHandshakeResult(null, 403, "Cross-origin WebSocket upgrade rejected (CSWSH protection).");
+                return new WebSocketHandshakeInfo(null, 403, "Cross-origin WebSocket upgrade rejected (CSWSH protection).", requestPath);
             }
 
             if (hasConfiguredToken && !tokenMatches)
             {
                 await WriteErrorResponseAsync(stream, 401, "Unauthorized", ct).ConfigureAwait(false);
-                return new WebSocketHandshakeResult(null, 401, "Missing or invalid bearer token.");
+                return new WebSocketHandshakeInfo(null, 401, "Missing or invalid bearer token.", requestPath);
             }
 
             if (!string.Equals(upgrade, "websocket", StringComparison.OrdinalIgnoreCase) ||
@@ -127,7 +166,7 @@ internal static class WebSocketHandshake
                 string.IsNullOrWhiteSpace(secKey))
             {
                 await WriteErrorResponseAsync(stream, 400, "Bad Request", ct).ConfigureAwait(false);
-                return new WebSocketHandshakeResult(null, 400, "Missing RFC 6455 Upgrade / Sec-WebSocket-Key headers.");
+                return new WebSocketHandshakeInfo(null, 400, "Missing RFC 6455 Upgrade / Sec-WebSocket-Key headers.", requestPath);
             }
 
             string acceptKey = ComputeWebSocketAcceptKey(secKey);
@@ -145,7 +184,7 @@ internal static class WebSocketHandshake
                 isServer: true,
                 subProtocol: null,
                 keepAliveInterval: TimeSpan.FromSeconds(30));
-            return new WebSocketHandshakeResult(ws, 101, "Switching Protocols");
+            return new WebSocketHandshakeInfo(ws, 101, "Switching Protocols", requestPath);
         }
         finally
         {

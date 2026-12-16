@@ -20,13 +20,20 @@
     <RaviaVersion Condition="'$(RaviaVersion)' == ''">0.1.0-alpha.4</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == '' and '$(RAVIA_REPO_ROOT)' != ''">$(RAVIA_REPO_ROOT)</RaviaRepoRoot>
     <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
+    <_RaviaIsWebTarget Condition="'$(RaviaTargetPlatform)' == 'browser' or '$(RuntimeIdentifier)' == 'browser-wasm' or '$(UsingMicrosoftNETSdkWebAssembly)' == 'true'">true</_RaviaIsWebTarget>
+    <_RaviaIsWebTarget Condition="'$(_RaviaIsWebTarget)' == ''">false</_RaviaIsWebTarget>
     <!-- Set PublishAot before Sdk.targets for NuGet-mode multi-TFM desktop Release inner builds so RuntimeIdentifierInference and ILCompiler run cleanly. -->
-    <PublishAot Condition="'$(PublishAot)' == '' and '$(RaviaRepoRoot)' == '' and '$(Configuration)' == 'Release' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and '$(RuntimeIdentifier)' != 'browser-wasm' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true' and '$(IsTestProject)' != 'true'">true</PublishAot>
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(RaviaRepoRoot)' == '' and '$(Configuration)' == 'Release' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and '$(_RaviaIsWebTarget)' != 'true' and '$(IsTestProject)' != 'true'">true</PublishAot>
 
     <!-- Early Continuous Native Generation (CNG) defaults. -->
     <RaviaValidatePermissions Condition="'$(RaviaValidatePermissions)' == ''">true</RaviaValidatePermissions>
     <RaviaAutoWireMauiEssentials Condition="'$(RaviaAutoWireMauiEssentials)' == ''">true</RaviaAutoWireMauiEssentials>
     <RaviaWebRootElementId Condition="'$(RaviaWebRootElementId)' == ''">app</RaviaWebRootElementId>
+    <RaviaWebRenderer Condition="'$(RaviaWebRenderer)' == ''">html</RaviaWebRenderer>
+    <RaviaWebCanvasElementId Condition="'$(RaviaWebCanvasElementId)' == ''">ravia-webgpu-canvas</RaviaWebCanvasElementId>
+    <RaviaWebGpuFallbackToHtml Condition="'$(RaviaWebGpuFallbackToHtml)' == ''">true</RaviaWebGpuFallbackToHtml>
+    <RaviaWebDiagnostics Condition="'$(RaviaWebDiagnostics)' == '' and ('$(Configuration)' == '' or '$(Configuration)' == 'Debug')">true</RaviaWebDiagnostics>
+    <RaviaWebDiagnostics Condition="'$(RaviaWebDiagnostics)' == ''">false</RaviaWebDiagnostics>
 
     <!-- Early-evaluated platform defaults (needed before Sdk.targets for multi-targeted inner builds). -->
     <SupportedOSPlatformVersion Condition="'$(SupportedOSPlatformVersion)' == '' and '$(RaviaTargetPlatform)' == 'ios'">16.0</SupportedOSPlatformVersion>
@@ -46,4 +53,11 @@
           Condition="'$(RaviaRepoRoot)' != '' and Exists('$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props')" />
   <Import Project="$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.props"
           Condition="'$(RaviaRepoRoot)' != '' and Exists('$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.props')" />
+  <PropertyGroup>
+    <_RaviaShouldImportWebProps>false</_RaviaShouldImportWebProps>
+    <_RaviaShouldImportWebProps Condition="'$(_RaviaWebPropsImportedByApp)' != 'true' and '$(RaviaRepoRoot)' != '' and ('$(_RaviaIsWebTarget)' == 'true' or '$(RaviaEnableWebLibrary)' == 'true') and Exists('$(RaviaRepoRoot)/src/Ravia.Web/buildTransitive/Ravia.Web.props')">true</_RaviaShouldImportWebProps>
+    <_RaviaWebPropsImportedByApp Condition="'$(_RaviaShouldImportWebProps)' == 'true'">true</_RaviaWebPropsImportedByApp>
+  </PropertyGroup>
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.Web/buildTransitive/Ravia.Web.props"
+          Condition="'$(_RaviaShouldImportWebProps)' == 'true'" />
 </Project>

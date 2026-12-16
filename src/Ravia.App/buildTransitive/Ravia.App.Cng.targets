@@ -156,17 +156,24 @@
     <PropertyGroup>
       <_RaviaCngEntrypointsGenerated>true</_RaviaCngEntrypointsGenerated>
       <_RaviaCngOutputDir>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'ravia-cng'))))</_RaviaCngOutputDir>
-      <_RaviaShouldRunEntrypointsTask Condition="'$(RaviaGenerateEntrypoints)' == 'true' or Exists('$(_RaviaCngOutputDir)/Program.g.cs') or Exists('$(_RaviaCngOutputDir)/Main.g.cs') or Exists('$(_RaviaCngOutputDir)/AppDelegate.g.cs') or Exists('$(_RaviaCngOutputDir)/MainActivity.g.cs')">true</_RaviaShouldRunEntrypointsTask>
+      <_RaviaShouldRunEntrypointsTask Condition="'$(RaviaGenerateEntrypoints)' == 'true' or Exists('$(_RaviaCngOutputDir)/Program.g.cs') or Exists('$(_RaviaCngOutputDir)/Main.g.cs') or Exists('$(_RaviaCngOutputDir)/AppDelegate.g.cs') or Exists('$(_RaviaCngOutputDir)/MainActivity.g.cs') or Exists('$(_RaviaCngOutputDir)/WebDiagnosticsBridge.g.cs')">true</_RaviaShouldRunEntrypointsTask>
     </PropertyGroup>
     <ItemGroup Condition="'$(_RaviaShouldRunEntrypointsTask)' == 'true'">
       <_RaviaMauiEssentialsRef Include="@(ReferencePath)" Condition="'%(Filename)' == 'Ravia.Bridge.MauiEssentials'" />
       <_RaviaWebRef Include="@(ReferencePath)" Condition="'%(Filename)' == 'Ravia.Web'" />
+      <_RaviaWebGpuRef Include="@(ReferencePath)" Condition="'%(Filename)' == 'Ravia.WebGpu'" />
     </ItemGroup>
     <PropertyGroup Condition="'$(_RaviaShouldRunEntrypointsTask)' == 'true'">
       <_RaviaWireMauiEssentials Condition="'@(_RaviaMauiEssentialsRef)' != '' and '$(RaviaAutoWireMauiEssentials)' == 'true'">true</_RaviaWireMauiEssentials>
       <_RaviaWireMauiEssentials Condition="'$(_RaviaWireMauiEssentials)' == ''">false</_RaviaWireMauiEssentials>
       <_RaviaHasWebRef Condition="'@(_RaviaWebRef)' != ''">true</_RaviaHasWebRef>
       <_RaviaHasWebRef Condition="'$(_RaviaHasWebRef)' == ''">false</_RaviaHasWebRef>
+      <_RaviaHasWebGpuRef Condition="'@(_RaviaWebGpuRef)' != ''">true</_RaviaHasWebGpuRef>
+      <_RaviaHasWebGpuRef Condition="'$(_RaviaHasWebGpuRef)' == ''">false</_RaviaHasWebGpuRef>
+      <_RaviaEmitWebJsExports Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true' or '$(RuntimeIdentifier)' == 'browser-wasm'">true</_RaviaEmitWebJsExports>
+      <_RaviaEmitWebJsExports Condition="'$(_RaviaEmitWebJsExports)' == ''">false</_RaviaEmitWebJsExports>
+      <_RaviaEnableWebDiagnostics Condition="'$(RaviaWebDiagnostics)' == 'true' and ('$(Configuration)' == '' or '$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true')">true</_RaviaEnableWebDiagnostics>
+      <_RaviaEnableWebDiagnostics Condition="'$(_RaviaEnableWebDiagnostics)' == ''">false</_RaviaEnableWebDiagnostics>
     </PropertyGroup>
     <GenerateRaviaEntrypointsTask Condition="'$(_RaviaShouldRunEntrypointsTask)' == 'true'"
                                   ProjectFile="$(MSBuildProjectFullPath)"
@@ -184,7 +191,13 @@
                                   GenerateWebEntrypoint="$(RaviaGenerateWebEntrypoint)"
                                   WireMauiEssentials="$(_RaviaWireMauiEssentials)"
                                   HasRaviaWebReference="$(_RaviaHasWebRef)"
+                                  HasRaviaWebGpuReference="$(_RaviaHasWebGpuRef)"
                                   WebRootElementId="$(RaviaWebRootElementId)"
+                                  WebRenderer="$(RaviaWebRenderer)"
+                                  WebCanvasElementId="$(RaviaWebCanvasElementId)"
+                                  WebGpuFallbackToHtml="$(RaviaWebGpuFallbackToHtml)"
+                                  EnableWebDiagnostics="$(_RaviaEnableWebDiagnostics)"
+                                  EmitWebJsExports="$(_RaviaEmitWebJsExports)"
                                   DeepLinks="@(RaviaDeepLink)">
       <Output TaskParameter="GeneratedCompileItems" ItemName="_RaviaCngCompile" />
       <Output TaskParameter="GeneratedFileWrites" ItemName="_RaviaCngEntrypointFileWrites" />

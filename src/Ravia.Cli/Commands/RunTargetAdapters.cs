@@ -21,7 +21,9 @@ internal sealed record RunTargetPlan(
     IReadOnlyList<string> Warnings,
     bool LanEnabled = false,
     string? LanHost = null,
-    string? DiagnosticsAuthToken = null)
+    string? DiagnosticsAuthToken = null,
+    string? WebRenderer = null,
+    bool LaunchBrowser = false)
 {
     public RunExecutionPlanReport ToReport() => new(
         SchemaVersion: "1.0",
@@ -48,7 +50,9 @@ internal sealed record RunTargetPlan(
         Commands: RunLanQrPairing.RedactPlannedCommands(Commands),
         Warnings: Warnings,
         LanEnabled: LanEnabled,
-        LanHost: LanHost);
+        LanHost: LanHost,
+        WebRenderer: WebRenderer,
+        LaunchBrowser: LaunchBrowser);
 }
 
 /// <summary>
@@ -73,15 +77,28 @@ internal static partial class RunTargetAdapters
         exitCode = 0;
 
         var warnings = new List<string>();
+        if (!TryValidateAndResolveWebOptions(
+            project,
+            options,
+            portProbe,
+            env,
+            warnings,
+            out string? webRenderer,
+            out bool launchBrowser,
+            out string tunnelMode,
+            out int? hostPort,
+            out int? devicePort,
+            out error,
+            out exitCode))
+        {
+            return false;
+        }
+
         bool tunnelEnabled = project.Target != RunTarget.Web && !options.EffectiveNoTunnel;
         if (options.IsRelease && !options.NoTunnel && project.Target != RunTarget.Web)
         {
             warnings.Add("Configuration 'Release' automatically disables the diagnostics tunnel (--no-tunnel) to keep Release binaries production-identical.");
         }
-
-        int? hostPort = null;
-        int? devicePort = null;
-        string tunnelMode = "none";
 
         if (tunnelEnabled)
         {
@@ -176,7 +193,8 @@ internal static partial class RunTargetAdapters
             simRid,
             hotReloadEnabled,
             lanEnabled,
-            authToken);
+            authToken,
+            launchBrowser);
 
         plan = new RunTargetPlan(
             Project: project,
@@ -192,7 +210,9 @@ internal static partial class RunTargetAdapters
             Warnings: warnings,
             LanEnabled: lanEnabled,
             LanHost: lanHost,
-            DiagnosticsAuthToken: authToken);
+            DiagnosticsAuthToken: authToken,
+            WebRenderer: webRenderer,
+            LaunchBrowser: launchBrowser);
         return true;
     }
 
@@ -645,45 +665,13 @@ internal static partial class RunTargetAdapters
         return project.AssemblyName;
     }
 
-    private static bool TryReadAndroidManifestPackage(IReadOnlyList<string> manifestCandidates, out string? packageName)
-    {
-        for (int i = 0; i < manifestCandidates.Count; i++)
-        {
-            if (!File.Exists(manifestCandidates[i]))
-            {
-                continue;
-            }
-
-            try
-            {
-                XDocument doc = AssetsGenerator.LoadXmlSafe(manifestCandidates[i]);
-                string? pkg = (string?)doc.Root?.Attribute("package");
-                if (!string.IsNullOrWhiteSpace(pkg))
-                {
-                    packageName = pkg.Trim();
-                    return true;
-                }
-            }
-            catch
-            {
-                // Ignore malformed manifest and fall back to next candidate or assembly name.
-            }
-        }
-
-        packageName = null;
-        return false;
-    }
-
     private static void AddCngIntermediateManifestCandidates(
         ResolvedRunProject project,
         string fileName,
         List<string> candidates)
     {
         var discovered = new List<string>();
-
-        string objDir = Path.Combine(project.ProjectDirectory, "obj");
-        CollectCngManifestsUnder(objDir, fileName, discovered);
-
+        CollectCngManifestsUnder(Path.Combine(project.ProjectDirectory, "obj"), fileName, discovered);
         string projStem = Path.GetFileNameWithoutExtension(project.ProjectPath);
         string? cur = project.ProjectDirectory;
         for (int depth = 0; depth < 5 && !string.IsNullOrWhiteSpace(cur); depth++)
@@ -711,30 +699,6 @@ internal static partial class RunTargetAdapters
         }
     }
 
-    private static void CollectCngManifestsUnder(string rootDir, string fileName, List<string> output)
-    {
-        if (!Directory.Exists(rootDir))
-        {
-            return;
-        }
-
-        try
-        {
-            foreach (string path in Directory.EnumerateFiles(rootDir, fileName, SearchOption.AllDirectories))
-            {
-                string? parentName = Path.GetFileName(Path.GetDirectoryName(path));
-                if (string.Equals(parentName, "ravia-cng", StringComparison.OrdinalIgnoreCase))
-                {
-                    output.Add(path);
-                }
-            }
-        }
-        catch (IOException)
-        {
-            // Ignore transient intermediate directory traversal errors.
-        }
-    }
-
     private static IReadOnlyList<RunPlannedCommand> BuildPlannedCommands(
         ResolvedRunProject project,
         SelectedRunDevice device,
@@ -746,7 +710,8 @@ internal static partial class RunTargetAdapters
         string? simRid,
         bool hotReloadEnabled,
         bool lanEnabled,
-        string? authToken)
+        string? authToken,
+        bool launchBrowser)
     {
         var cmds = new List<RunPlannedCommand>();
         string tfm = project.TargetFramework ?? "net11.0";
@@ -785,20 +750,8 @@ internal static partial class RunTargetAdapters
                 }
 
             case RunTarget.Web:
-                {
-                    var args = new List<string>();
-                    if (options.Watch && !options.IsRelease)
-                    {
-                        args.AddRange(["watch", "--non-interactive", "run", "--project", project.ProjectPath, "-f", tfm, "-c", options.Configuration]);
-                    }
-                    else
-                    {
-                        args.AddRange(["run", "--project", project.ProjectPath, "-f", tfm, "-c", options.Configuration]);
-                    }
-
-                    cmds.Add(new RunPlannedCommand("dotnet", args));
-                    break;
-                }
+                cmds.Add(BuildWebPlannedCommand(project, options, tfm, tunnelMode, launchBrowser));
+                break;
 
             case RunTarget.Ios when device.IosKind == IosLaunchKind.Simulator:
                 {

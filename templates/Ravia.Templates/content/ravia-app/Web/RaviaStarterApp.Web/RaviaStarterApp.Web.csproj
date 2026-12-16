@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+    <AssemblyName>RaviaStarterApp.Web</AssemblyName>
+    <RootNamespace>__RAVIA_SAFE_NAMESPACE__.Web</RootNamespace>
+    <ApplicationTitle>RaviaStarterApp</ApplicationTitle>
+    <WasmMainJSPath>wwwroot/main.js</WasmMainJSPath>
+    <RaviaAppRole>App</RaviaAppRole>
+    <RaviaSingleProject>false</RaviaSingleProject>
+    <RaviaGenerateEntrypoints>true</RaviaGenerateEntrypoints>
+    <RaviaAppEntryType>__RAVIA_SAFE_NAMESPACE__.App</RaviaAppEntryType>
+    <RaviaWebRenderer>__RAVIA_WEB_RENDERER__</RaviaWebRenderer>
+    <RaviaWebRootElementId>app</RaviaWebRootElementId>
+    <RaviaWebCanvasElementId>ravia-webgpu-canvas</RaviaWebCanvasElementId>
+    <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
+    <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
+  </PropertyGroup>
+
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.props" Condition="'$(RaviaRepoRoot)' != ''" />
+
+<!--#if (split)-->
+  <ItemGroup>
+    <ProjectReference Include="../RaviaStarterApp.Shared/RaviaStarterApp.Shared.csproj" />
+  </ItemGroup>
+<!--#else-->
+  <ItemGroup>
+    <Compile Include="../RaviaStarterApp/**/*.cs"
+             Exclude="../RaviaStarterApp/bin/**;../RaviaStarterApp/obj/**;../RaviaStarterApp/Platforms/**;../RaviaStarterApp/Program.cs"
+             Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
+    <AdditionalFiles Include="../RaviaStarterApp/**/*.ravia"
+                     Exclude="../RaviaStarterApp/bin/**;../RaviaStarterApp/obj/**;../RaviaStarterApp/Platforms/**"
+                     Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
+    <AdditionalFiles Include="../RaviaStarterApp/ravia.theme.json"
+                     Condition="Exists('../RaviaStarterApp/ravia.theme.json')"
+                     Link="ravia.theme.json" />
+    <AdditionalFiles Include="../RaviaStarterApp/ravia.theme.css"
+                     Condition="Exists('../RaviaStarterApp/ravia.theme.css')"
+                     Link="ravia.theme.css" />
+    <RaviaLocalization Include="../RaviaStarterApp/**/*.arb;../RaviaStarterApp/**/*.ravia.l10n.json"
+                       Exclude="../RaviaStarterApp/bin/**;../RaviaStarterApp/obj/**"
+                       Link="Shared/%(RecursiveDir)%(Filename)%(Extension)" />
+    <RaviaAsset Include="../RaviaStarterApp/Assets/**"
+                Condition="Exists('../RaviaStarterApp/Assets')"
+                Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+<!--#endif-->
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+    <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Web" Version="$(RaviaVersion)" />
+<!--#if (webUseWebGpu)-->
+    <PackageReference Include="Ravia.WebGpu" Version="$(RaviaVersion)" />
+<!--#endif-->
+  </ItemGroup>
+
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.targets" Condition="'$(RaviaRepoRoot)' != ''" />
+</Project>
