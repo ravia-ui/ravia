@@ -510,7 +510,7 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(host);
         host.Ripples.ReleaseAllHeld(host);
         ClearPendingSelectionAndLinkState();
-        bool hadPan = CancelSecondaryPan(host) | CancelEdgePan(host) | CancelHorizontalPan(host) | CancelM5b1Gestures(null, host, KeyModifiers.None);
+        bool hadPan = CancelViews() | CancelSecondaryPan(host) | CancelEdgePan(host) | CancelHorizontalPan(host) | CancelM5b1Gestures(null, host, KeyModifiers.None);
         bool hadMods = host.SetHeldModifiers(KeyModifiers.None);
         bool hadAny = HasPointerCapture ||
             _snapshot.HoveredComponentId != 0 ||
@@ -583,17 +583,26 @@ public sealed partial class InteractionController
         float deltaY,
         KeyModifiers modifiers = KeyModifiers.None,
         ScrollPhase phase = ScrollPhase.None,
-        bool precise = false)
+        bool precise = false) =>
+        ScrollCore(arena, host, x, y, deltaX, deltaY, modifiers, phase, precise, null);
+
+    private bool ScrollCore(FrameArena arena, ComponentHost host, float x, float y, float deltaX, float deltaY,
+        KeyModifiers modifiers, ScrollPhase phase, bool precise, ViewRoute? origin)
     {
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
 
         Span<HitTestMatch> chain = stackalloc HitTestMatch[MaxScrollChain];
         int count = HitTester.HitTestChain(arena, x, y, InteractionFlags.Scrollable, chain);
-        if (count == 0)
+        if (origin != null)
         {
-            return false;
+            int kept = 0;
+            for (int i = 0; i < count; i++)
+                if (HitTester.IsNodeDescendantOf(arena.ActiveNodes, chain[i].NodeIndex, origin.Node))
+                    chain[kept++] = chain[i];
+            count = kept;
         }
+        if (count == 0) return false;
 
         bool anyHandled = false;
         float remX = deltaX;
@@ -692,7 +701,7 @@ public sealed partial class InteractionController
             anyHandled |= scrolled || scrollHooksDispatched || dispatched;
             remX = nextRemX;
             remY = nextRemY;
-            if (phase is not (ScrollPhase.Ended or ScrollPhase.Cancelled) &&
+            if (phase is not (ScrollPhase.Ended or ScrollPhase.Cancelled or ScrollPhase.MomentumEnded) &&
                 (consumed || (MathF.Abs(remX) <= 0.01f && MathF.Abs(remY) <= 0.01f)))
             {
                 break;

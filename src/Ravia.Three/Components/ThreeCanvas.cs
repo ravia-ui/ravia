@@ -214,7 +214,9 @@ public sealed class ThreeCanvas : RaviaComponent
         {
             // Dispose directly: the host's post-prune queue is dropped on a full teardown (plan C9). The content's
             // elements are mounted next to the canvas and unmount after it; they see IsDisposed.
-            state.MarkDisposed();
+            Exception? failure = null;
+            try { state.MarkDisposed(); }
+            catch (Exception ex) { failure = ex; }
             if (state.View is { } view)
             {
                 view.OwnerState = null;
@@ -225,6 +227,7 @@ public sealed class ThreeCanvas : RaviaComponent
             {
                 state.Renderer.Dispose();
             }
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
         }
 
         base.OnUnmount();

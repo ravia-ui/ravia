@@ -16,7 +16,7 @@ namespace Ravia.Three;
 /// or a re-attach (the last three re-render the renderer's last <c>(scene, camera)</c> so the slot is never blank);
 /// otherwise it records no producer work at all (0 % idle CPU).
 /// </remarks>
-public sealed class ThreeView : RaviaComponent, IGpuViewport
+public sealed partial class ThreeView : RaviaComponent, IViewTarget, IViewLifetime, IGpuViewport
 {
     private const uint ViewportStableKey = 0x5448_5656u; // 'THVV'
 
@@ -154,7 +154,11 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
     /// <see cref="AppLifecycleState.Active"/> lets textures whose re-fetch failed retry once.
     /// </summary>
     /// <param name="state">The new lifecycle state.</param>
-    protected override void OnLifecycleChanged(AppLifecycleState state) => TextureLifecycle.OnLifecycleChanged(Renderer, state);
+    protected override void OnLifecycleChanged(AppLifecycleState state)
+    {
+        if (state == AppLifecycleState.Background) _route?.Reset();
+        TextureLifecycle.OnLifecycleChanged(Renderer, state);
+    }
 
     /// <summary>
     /// Plan F2b D9/D10: <see cref="MemoryPressureLevel.Critical"/> purges the renderer's GPU textures;
@@ -174,7 +178,8 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
             Overflow = OverflowMode.Clip,
         };
         Style?.ApplyTo(ref style);
-        uint node = b.OpenGpuViewport(in style, this, selfId.Value, ViewportStableKey, InteractionFlags.None, ElementNode.NoEventSlot, AriaLabel);
+        uint node = b.OpenGpuViewport(in style, this, selfId.Value, ViewportStableKey, InteractionFlags.None, OwnerState == null ? ElementNode.NoEventSlot : (ushort)1, AriaLabel);
+        if (OwnerState != null) b.RegisterView(_route ??= new ViewRoute(this), selfId, node, ViewportStableKey);
         if (!string.IsNullOrEmpty(TestId))
         {
             b.SetTestId(node, selfId.Value, ViewportStableKey, TestId);

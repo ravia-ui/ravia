@@ -2,16 +2,24 @@ using Ravia.Bridge;
 
 namespace Ravia.Host;
 
+internal interface IViewScene
+{
+    void Refresh(FrameArena arena);
+    bool Pending { get; }
+}
+
 /// <summary>
 /// Zero-GC <see cref="IRaviaScene"/> host adapter mounting a root <see cref="RaviaComponent"/>
 /// inside a flat <see cref="ComponentHost"/> with clip-aware hit-testing, keyboard focus traversal,
 /// spring animations, and live Hot Reload support.
 /// </summary>
 /// <typeparam name="TRoot">Root component type (compiled from <c>.razor</c> or authored in C#).</typeparam>
-public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInputRegistry
+public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInputRegistry, IViewScene
     where TRoot : RaviaComponent
 {
     private readonly ComponentHost _host;
+    void IViewScene.Refresh(FrameArena arena) => _interaction.RefreshView(arena, _host);
+    bool IViewScene.Pending => _interaction.PendingView;
     private TRoot? _root;
     private ComponentId _rootId;
     private Func<IServiceProvider, TRoot>? _deferredRootFactory;
@@ -561,7 +569,18 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
     /// <inheritdoc />
     public bool OnPinchEvent(in PinchInputEvent e, FrameArena arena, ref SceneInvalidation invalidation)
     {
-        bool handled = _interaction.HandlePinch(
+        ViewInput pinch = new()
+        {
+            Action = e.Phase is GesturePhase.Ended or GesturePhase.Cancelled ? ViewAction.PinchEnd : ViewAction.Pinch,
+            PinchStart = e.Phase == GesturePhase.Began,
+            PinchCancelled = e.Phase == GesturePhase.Cancelled,
+            Touch = e.Modality == InputModality.Touch,
+            Scale = e.Scale,
+            Dx = e.DeltaX,
+            Dy = e.DeltaY,
+            Modifiers = e.Modifiers
+        };
+        bool handled = _interaction.RouteView(arena, _host, e.FocalX, e.FocalY, ref pinch) || _interaction.HandlePinch(
             arena,
             _host,
             e.Phase,
@@ -702,7 +721,27 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
     /// <inheritdoc />
     public bool OnPointerEvent(in PointerInputEvent e, FrameArena arena, ref SceneInvalidation invalidation)
     {
-        bool handled = e.Kind switch
+        ViewInput packet = new()
+        {
+            Action = e.Kind switch
+            {
+                PointerEventKind.Down => ViewAction.Down,
+                PointerEventKind.Up => ViewAction.Up,
+                PointerEventKind.Leave => ViewAction.Exit,
+                PointerEventKind.Scroll => ViewAction.Wheel,
+                _ => ViewAction.Move
+            },
+            Secondary = e.Button == PointerButton.Secondary,
+            Touch = e.Modality == InputModality.Touch,
+            Dx = e.ScrollDeltaX,
+            Dy = e.ScrollDeltaY,
+            Modifiers = e.Modifiers
+        };
+        bool routed = e.Button != PointerButton.Auxiliary && !(packet.Touch && packet.Action == ViewAction.Wheel)
+            && _interaction.RouteView(arena, _host, e.X, e.Y, ref packet);
+        if (packet.Action == ViewAction.Wheel && !packet.Touch)
+            routed |= _interaction.RouteWheelResidual(arena, _host, e.X, e.Y, in packet, e.ScrollPhase, e.Precise);
+        bool handled = routed || e.Kind switch
         {
             PointerEventKind.Move => _interaction.HandlePointerMove(arena, _host, e.X, e.Y, e.Modifiers),
             PointerEventKind.Down when e.Button == PointerButton.Primary => _interaction.HandlePointerDown(arena, _host, e.X, e.Y, e.Modifiers, e.ClickCount),
@@ -850,6 +889,7 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
         _lastLaidOutArena = arena;
         _host.SyncPostLayoutMetrics(arena);
         _ = _interaction.ReconcileAfterRender(arena, _host);
+        _interaction.RefreshView(arena, _host);
     }
 
     /// <inheritdoc />

@@ -462,6 +462,7 @@ public sealed partial class ComponentHost : IComponentHost
     /// </summary>
     public void PruneUnvisitedChildren()
     {
+        Exception? failure = null;
         for (int parentSlot = 1; parentSlot <= _allocatedSlots; parentSlot++)
         {
             if (!_entries[parentSlot].IsActive || _entries[parentSlot].RenderedBodyFrame != _currentFrame)
@@ -501,7 +502,7 @@ public sealed partial class ComponentHost : IComponentHost
                     }
 
                     prunedAny = true;
-                    UnmountSubtree(childSlot);
+                    UnmountSubtree(childSlot, ref failure);
                     if (!_entries[parentSlot].IsActive || _entries[parentSlot].Generation != parentGen)
                     {
                         break;
@@ -521,8 +522,10 @@ public sealed partial class ComponentHost : IComponentHost
             }
         }
 
-        PruneUnvisitedControlSlots();
+        try { PruneUnvisitedControlSlots(); }
+        catch (Exception ex) { failure ??= ex; }
         DrainPostPruneCallbacks();
+        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }
 
     private void DrainPostPruneCallbacks()
@@ -584,11 +587,12 @@ public sealed partial class ComponentHost : IComponentHost
     /// <summary>Unmounts all active components deterministically (invoking <see cref="RaviaComponent.OnUnmount"/> and <see cref="IDisposable.Dispose"/>).</summary>
     public void Clear()
     {
+        Exception? failure = null;
         ComponentId rootId = _rootId;
         _rootId = ComponentId.None;
         if (rootId.IsValid && TryResolveSlot(rootId, out int rootSlot))
         {
-            UnmountSubtree(rootSlot);
+            UnmountSubtree(rootSlot, ref failure);
         }
 
         _animations.Clear();
@@ -605,6 +609,7 @@ public sealed partial class ComponentHost : IComponentHost
         {
             _dirtyCount = 0;
         }
+        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }
 
     private int AllocateSlot(int parentSlot, uint callSiteId, uint stableKey, RaviaComponent instance)
@@ -680,6 +685,13 @@ public sealed partial class ComponentHost : IComponentHost
 
     private void UnmountSubtree(int slot)
     {
+        Exception? failure = null;
+        UnmountSubtree(slot, ref failure);
+        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+    }
+
+    private void UnmountSubtree(int slot, ref Exception? failure)
+    {
         if (!_entries[slot].IsActive)
         {
             return;
@@ -690,13 +702,20 @@ public sealed partial class ComponentHost : IComponentHost
         while (child != 0)
         {
             int next = _entries[child].NextSiblingSlot;
-            UnmountSubtree(child);
+            UnmountSubtree(child, ref failure);
             if (!_entries[slot].IsActive || _entries[slot].Generation != selfGen)
             {
                 return;
             }
 
             child = next;
+        }
+
+        if (_entries[slot].Instance is IViewLifetime lifetime)
+        {
+            try { lifetime.BeforeDetach(); }
+            catch (Exception ex) { failure ??= ex; }
+            if (!_entries[slot].IsActive || _entries[slot].Generation != selfGen) return;
         }
 
         ref ComponentEntry entry = ref _entries[slot];
@@ -710,7 +729,8 @@ public sealed partial class ComponentHost : IComponentHost
         }
 
         _animations.ReleaseForComponent(departingId);
-        ReleaseControlSlotsForComponent(departingId);
+        try { ReleaseControlSlotsForComponent(departingId); }
+        catch (Exception ex) { failure ??= ex; }
         ReleaseDiagnosticsForComponent(departingId);
 
         entry.Instance = null;
@@ -762,7 +782,8 @@ public sealed partial class ComponentHost : IComponentHost
             if (instance is not null)
             {
                 instance.Detach();
-                instance.OnUnmount();
+                try { instance.OnUnmount(); }
+                catch (Exception ex) { failure ??= ex; }
                 if (instance is IDisposable disposable)
                 {
                     disposable.Dispose();

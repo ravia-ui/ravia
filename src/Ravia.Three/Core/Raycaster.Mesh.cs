@@ -34,7 +34,7 @@ public sealed partial class Raycaster
         return new Vector3((float)(u / total), (float)(v / total), (float)(w / total));
     }
 
-    private void Pick(Mesh mesh, List<Intersection> target)
+    private void Pick(Mesh mesh, List<Intersection>? target)
     {
         BufferGeometry geometry = mesh.Geometry;
         if (geometry.GetAttribute("position") is not { ItemSize: 3 } positions ||
@@ -89,7 +89,7 @@ public sealed partial class Raycaster
     private readonly record struct Attributes(BufferAttribute Position, BufferAttribute? Index,
         BufferAttribute? Normal, BufferAttribute? Uv, BufferAttribute? Uv1);
 
-    private void TestTriangle(Mesh mesh, in Attributes attributes, in Ray local, int offset, List<Intersection> target)
+    private void TestTriangle(Mesh mesh, in Attributes attributes, in Ray local, int offset, List<Intersection>? target)
     {
         BufferAttribute? index = attributes.Index;
         int i = index?.ReadIndex(offset) ?? offset;
@@ -135,9 +135,11 @@ public sealed partial class Raycaster
             normal = value;
         }
 
-        target.Add(new Intersection(mesh, distance, point, offset / 3, new TriangleFace(i, j, k, faceNormal),
+        var result = new Intersection(mesh, distance, point, offset / 3, new TriangleFace(i, j, k, faceNormal),
             weights, ReadUv(attributes.Uv), ReadUv(attributes.Uv1), normal,
-            SourceIds: (mesh as ISourcePrimitive)?.SourceIds));
+            SourceIds: (mesh as ISourcePrimitive)?.SourceIds);
+        if (target != null) target.Add(result);
+        else Consider(result);
 
         float Blend(BufferAttribute attr, int channel) =>
             (weights.X * attr.GetComponent(i, channel)) + (weights.Y * attr.GetComponent(j, channel)) +

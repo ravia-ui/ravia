@@ -1,0 +1,63 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+<Col Class="w-full h-full bg-app p-4 gap-3">
+    <Text Class="text-xl font-bold text-primary">Interactive cubes</Text>
+    <Text Class="text-sm text-secondary">@(_map ? "Drag to pan · pinch to zoom" : "Drag to orbit · pinch to zoom")</Text>
+    <Row Class="gap-2">
+        <Button OnClick="Switch" Class="px-3 py-2 rounded-lg bg-accent text-primary">@(_map ? "Use Orbit" : "Use Map")</Button>
+        <Button OnClick="Reset" Class="px-3 py-2 rounded-lg bg-surface-elevated text-primary">Reset</Button>
+    </Row>
+    <ThreeCanvas @ref="Canvas" TestId="cubes" Class="flex-1 min-h-[140px] rounded-lg overflow-hidden">
+        <OrbitControls @ref="Orbit" Enabled="@(!_map)" EnableDamping="true" />
+        <MapControls @ref="Map" Enabled="@_map" EnableDamping="true" />
+        <Mesh Position="@((-.6f, .15f, .4f))" OnClick="Select0" OnPointerOver="Over0" OnPointerOut="Out0">
+            <BoxGeometry Args="@(1, 1, 1)" />
+            <MeshBasicMaterial Color="@(Selected == 0 ? "gold" : _hover == 0 ? "hotpink" : "teal")" />
+        </Mesh>
+        <Mesh Position="@((.25f, -.15f, -.45f))" OnClick="Select1" OnPointerOver="Over1" OnPointerOut="Out1">
+            <BoxGeometry Args="@(1, 1, 1)" />
+            <MeshBasicMaterial Color="@(Selected == 1 ? "gold" : _hover == 1 ? "hotpink" : "royalblue")" />
+        </Mesh>
+        <Mesh Position="@((.85f, .35f, .55f))" OnClick="Select2" OnPointerOver="Over2" OnPointerOut="Out2">
+            <BoxGeometry Args="@(1, 1, 1)" />
+            <MeshBasicMaterial Color="@(Selected == 2 ? "gold" : _hover == 2 ? "hotpink" : "tomato")" />
+        </Mesh>
+    </ThreeCanvas>
+</Col>
+
+@code {
+    /// <summary>Canvas for observing the current camera.</summary>
+    public ThreeCanvas? Canvas;
+    private bool _map;
+    private int _hover = -1;
+    private OrbitControls? Orbit;
+    private MapControls? Map;
+    /// <summary>Selected box index or minus one.</summary>
+    public int Selected { get; private set; } = -1;
+    /// <summary>Changes the active navigation mode.</summary>
+    public void Switch()
+    {
+        _map = !_map;
+        StateHasChanged();
+    }
+    /// <summary>Restores the starting camera and selection.</summary>
+    public void Reset()
+    {
+        Selected = -1;
+        Orbit?.Reset();
+        Map?.Reset();
+    }
+    private void Select0(THREE.ThreePointerEvent e) { e.StopPropagation(); Selected = 0; StateHasChanged(); }
+    private void Over0(THREE.ThreePointerEvent e) { _hover = 0; StateHasChanged(); }
+    private void Out0(THREE.ThreePointerEvent e) { if (_hover == 0) { _hover = -1; StateHasChanged(); } }
+    private void Select1(THREE.ThreePointerEvent e) { e.StopPropagation(); Selected = 1; StateHasChanged(); }
+    private void Over1(THREE.ThreePointerEvent e) { _hover = 1; StateHasChanged(); }
+    private void Out1(THREE.ThreePointerEvent e) { if (_hover == 1) { _hover = -1; StateHasChanged(); } }
+    private void Select2(THREE.ThreePointerEvent e) { e.StopPropagation(); Selected = 2; StateHasChanged(); }
+    private void Over2(THREE.ThreePointerEvent e) { _hover = 2; StateHasChanged(); }
+    private void Out2(THREE.ThreePointerEvent e) { if (_hover == 2) { _hover = -1; StateHasChanged(); } }
+}

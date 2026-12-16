@@ -18,7 +18,7 @@ internal interface IFrameSubscriber
 /// its scene, active camera and renderer, plus <see cref="Invalidate"/> and <see cref="Advance"/>. Cascaded to every
 /// element inside the canvas.
 /// </summary>
-public sealed class ThreeState
+public sealed partial class ThreeState
 {
     private const int InitialSubscribers = 16;
     internal Loaders.AssetPump? AssetPump { get; set; }
@@ -269,6 +269,10 @@ public sealed class ThreeState
     {
         Renderer.TextureReady -= OnTextureReady;
         Renderer.RedrawRequested -= OnTextureReady;
+        Exception? failure = null;
+        try { Input?.Dispose(); }
+        catch (Exception ex) { failure = ex; }
+        Input = null;
         IsDisposed = true;
         AssetShutdown?.Invoke();
         AssetShutdown = null;
@@ -279,6 +283,7 @@ public sealed class ThreeState
         _subscriberCount = 0;
         _cameraCount = 0;
         _picking?.Dispose();
+        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }
 
     /// <summary>
@@ -322,6 +327,7 @@ public sealed class ThreeState
         FrameCount++;
         AssetPump?.Drain(FrameCount);
         UpdateCamera();
+        StepControl(delta);
 
         // Subscribers added during this frame run from the next one.
         int count = _subscriberCount;

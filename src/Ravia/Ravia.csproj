@@ -13,5 +13,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Ravia.Tests" />
     <InternalsVisibleTo Include="Ravia.Web" />
+    <InternalsVisibleTo Include="Ravia.Three" />
+    <InternalsVisibleTo Include="Ravia.Three.Tests" />
+    <InternalsVisibleTo Include="Ravia.Host" />
   </ItemGroup>
 </Project>

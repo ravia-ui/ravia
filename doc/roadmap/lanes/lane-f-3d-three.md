@@ -37,7 +37,8 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
   - [ ] F3a-3 compressed textures
   - [ ] F3a-4 declarative loading, optimization and gallery
 - [ ] **`F3b` — `M10d` Raycasting, controls, pointer events, `<Html>`, 3D a11y** (`lane/f-m10d`, worktree `.worktrees/lane-f2`) — can run in parallel with `F3a`
-  - [x] F3b-1 camera rays, exact mesh hits and native BVH landed on main as `3879bcd` on 2026-12-16 with both approvals. Verified on macOS, iOS Simulator and Android Emulator. F3b-2 events and navigation, F3b-3 editor controls, F3b-4 labels and accessibility, F3b-5 text follow separately.
+  - [ ] F3b-2 mesh events and Orbit/Map navigation in progress on route 302. Retain button picking 301. Combined imported clone checks follow on the later branch.
+  - [x] F3b-1 camera rays, exact mesh hits and native BVH landed on main as `3879bcd` on 2026-12-16 with both approvals. Verified on macOS, iOS Simulator and Android Emulator. F3b-3 editor controls, F3b-4 labels and accessibility, F3b-5 text follow separately.
 - [ ] **`F4` — `M10e` Animation, skinning & instancing at scale** (`lane/f-m10e`)
 - [ ] **`F5` — `M10f` Node materials/TSL, render targets & post-processing** (`lane/f-m10f`)
 - [ ] **`F6` — `M10g` DX, docs & agent close-out** (`lane/f-m10g`)

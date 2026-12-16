@@ -560,6 +560,7 @@ public sealed partial class ComponentHost
         _dragSession.PruneUnvisited(_currentFrame);
         _shortcutScopes.PruneUnvisited(_currentFrame);
         _animations.PruneUnvisited(_currentFrame);
+        DropRoutes(prune: true);
     }
 
     /// <summary>Advances spring, FLIP layout, scroll, and SDF tap-ripple animations by <paramref name="deltaTimeSeconds"/>.</summary>
@@ -587,6 +588,12 @@ public sealed partial class ComponentHost
         _keyedEvents.TouchForComponent(ownerId, _currentFrame);
         _cascadingContext.TouchForComponent(ownerId, _currentFrame);
         _layoutSettleWaiters.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
+        for (var r = Routes; r != null; r = r.Next)
+        {
+            if (r.Owner.Value != ownerId.Value) continue;
+            r.Node = (uint)(r.Node + nodeDelta);
+            r.Frame = CurrentFrame;
+        }
         _gestureTargets.RebaseForComponent(ownerId.Value, nodeDelta, _currentFrame);
         _dragSession.TouchForComponent(ownerId.Value, _currentFrame);
         _shortcutScopes.RebaseForComponent(ownerId.Value, nodeDelta, _currentFrame);
@@ -620,6 +627,7 @@ public sealed partial class ComponentHost
         _dragSession.ReleaseForComponent(ownerId.Value, this);
         _shortcutScopes.ReleaseForComponent(ownerId.Value);
         _modifierObservers.ReleaseForComponent(ownerId);
+        DropRoutes(ownerId.Value);
     }
 
     /// <summary>Clears all per-control state tables (used by offscreen/test teardown).</summary>
@@ -647,5 +655,6 @@ public sealed partial class ComponentHost
         _modifierObservers.Clear();
         _flipLayouts.Clear();
         _heldModifiers = KeyModifiers.None;
+        DropRoutes();
     }
 }

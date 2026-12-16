@@ -12,6 +12,7 @@ public sealed partial class InteractionController
     public bool HasRawPointerMoveCapture(ComponentHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
+        if (_pressView != null && _viewClaimed) return true;
         if (!HasPointerCapture)
         {
             return false;

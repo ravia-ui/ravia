@@ -116,6 +116,7 @@ export default defineConfig({
             { label: 'Canvas and video textures', slug: 'three/dynamic-textures' },
             { label: 'Inspect a glTF document', slug: 'three/gltf-loading' },
             { label: 'Pick a mesh', slug: 'three/interaction-picking' },
+            { label: 'Select and navigate', slug: 'three/interaction-controls' },
             { label: 'Coming from React Three Fiber', slug: 'three/r3f-to-ravia' },
             { label: 'Coming from three.js', slug: 'three/threejs-to-ravia' },
           ],

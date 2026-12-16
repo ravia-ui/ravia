@@ -11,6 +11,10 @@ adapt `src/renderers/common/extras/PMREMGenerator.js`, `src/nodes/pmrem/`,
 `src/nodes/lighting/EnvironmentNode.js` and the r186 physical and basic lighting models.
 The reference HDR panorama and cube faces are deterministic project-generated fixtures.
 
+The development-only camera traces in `Fixtures/Interaction/controls.json` are generated
+with three.js r186 `OrbitControls` and `MapControls` under the same MIT license.
+The sample uses project-generated cube geometry.
+
 Ported areas:
 
 - `src/constants.js` → `Constants.cs` (enums with the three.js numeric values)

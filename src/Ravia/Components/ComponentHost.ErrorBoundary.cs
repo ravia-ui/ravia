@@ -159,6 +159,7 @@ public sealed partial class ComponentHost
         _layoutSettleWaiters.RollbackNodesFrom(minNode, _currentFrame);
         _gestureTargets.RollbackNodesFrom(minNode, _currentFrame, _dragSession);
         _shortcutScopes.RollbackNodesFrom(minNode, _currentFrame);
+        DropRoutes(rollback: minNode);
     }
 
     private void RecordErrorBoundaryChildTouch(ComponentId childId)

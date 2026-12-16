@@ -284,6 +284,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
 
     /// <summary>True when active pointer capture belongs to a raw <c>OnPointerMove</c> drag target (e.g., <c>&lt;GpuViewport&gt;</c>).</summary>
     public bool HasRawPointerMoveCapture => _scene.HasRawPointerMoveCapture;
+    internal bool PendingView => _scene is IViewScene { Pending: true };
 
     /// <summary>
     /// Detaches the active GPU surface (e.g., Android <c>SurfaceHolder.Callback.SurfaceDestroyed</c>),
@@ -291,16 +292,26 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     /// </summary>
     public void SuspendSurface()
     {
+        Exception? failure = null;
+        try { _activeTouchRecognizer?.Reset(); }
+        catch (Exception ex) { failure = ex; }
+        try { _ = HandlePointerCancel(); }
+        catch (Exception ex) { failure ??= ex; }
         _surfaceAttached = false;
         _transparentSwapchainActive = false;
         _transparentSwapchainSupported = true;
         _layoutDirty = true;
         _themeDirty = true;
         _lastRenderedFrameGeneration = 0;
-        _scene.NotifyGpuDeviceLost();
-        _scene.NotifyVideoDeviceLost();
-        _scene.HideNativeHosts();
-        _afterRenderSync?.Invoke();
+        try { _scene.NotifyGpuDeviceLost(); }
+        catch (Exception ex) { failure ??= ex; }
+        try { _scene.NotifyVideoDeviceLost(); }
+        catch (Exception ex) { failure ??= ex; }
+        try { _scene.HideNativeHosts(); }
+        catch (Exception ex) { failure ??= ex; }
+        try { _afterRenderSync?.Invoke(); }
+        catch (Exception ex) { failure ??= ex; }
+        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }
 
     /// <summary>
@@ -796,6 +807,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
                     : 0L;
                 _themeDirty = false;
                 CachedRedrawCount++;
+                if (hadViewportDirty && _scene is IViewScene viewScene) viewScene.Refresh(_arena);
                 FrameStepKind stepKind = hadViewportDirty
                     ? FrameStepKind.CachedViewportRedraw
                     : submittedVideo

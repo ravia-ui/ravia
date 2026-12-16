@@ -234,6 +234,13 @@ public sealed partial class ComponentHost
         if (count > 0)
         {
             HotReloadGeneration++;
+            Exception? failure = null;
+            for (var r = Routes; r != null; r = r.Next)
+            {
+                try { r.Reset(); }
+                catch (Exception ex) { failure ??= ex; }
+            }
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
         }
 
         return count;

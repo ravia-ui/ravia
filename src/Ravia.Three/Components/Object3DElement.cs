@@ -9,7 +9,7 @@ namespace Ravia.Three.Components;
 /// object's own value, so <c>OnFrame</c> changes survive re-renders), runs <see cref="OnFrame"/> each canvas frame, and
 /// cascades its object to its own content.
 /// </summary>
-public abstract class Object3DElement : RaviaComponent, IFrameSubscriber
+public abstract partial class Object3DElement : RaviaComponent, IViewLifetime, IFrameSubscriber
 {
     private const uint ObjectCascadeCallSite = 1u;
 
@@ -100,6 +100,7 @@ public abstract class Object3DElement : RaviaComponent, IFrameSubscriber
                 _subscribed = false;
             }
 
+            UnregisterInput();
             OnStateChanging(_state, state);
             _state = state;
             changed = true;
@@ -127,6 +128,7 @@ public abstract class Object3DElement : RaviaComponent, IFrameSubscriber
         }
 
         SyncSubscription();
+        SyncInput();
         if (changed)
         {
             InvalidateCanvas();
@@ -156,7 +158,7 @@ public abstract class Object3DElement : RaviaComponent, IFrameSubscriber
     /// <inheritdoc />
     public override void OnUnmount()
     {
-        Detach();
+        DetachObject();
         if (_subscribed)
         {
             _state?.Unsubscribe(this);
@@ -221,7 +223,7 @@ public abstract class Object3DElement : RaviaComponent, IFrameSubscriber
             return false;
         }
 
-        Detach();
+        DetachObject();
         if (target is null)
         {
             return false;
@@ -243,8 +245,9 @@ public abstract class Object3DElement : RaviaComponent, IFrameSubscriber
         return true;
     }
 
-    private void Detach()
+    private void DetachObject()
     {
+        UnregisterInput();
         if (_attached is { } attached)
         {
             if (attached.Parent is { } parent && (ReferenceEquals(parent, _parent) || _parent is null))

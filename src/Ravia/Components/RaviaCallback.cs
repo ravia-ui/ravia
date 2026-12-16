@@ -79,6 +79,7 @@ public readonly struct RaviaCallback<T> : IEquatable<RaviaCallback<T>>
 
     private readonly object? _owner;
     private readonly RaviaCallbackDelegate<T>? _callback;
+    internal bool Live => HasValue && _owner is not RaviaComponent { IsUnmounted: true };
 
     /// <summary>Creates a <see cref="RaviaCallback{T}"/> targeting <paramref name="owner"/> via static <paramref name="callback"/>.</summary>
     public RaviaCallback(object owner, RaviaCallbackDelegate<T> callback)

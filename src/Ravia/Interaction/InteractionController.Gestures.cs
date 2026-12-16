@@ -114,7 +114,7 @@ public sealed partial class InteractionController
         {
             ImageCacheManager? images = _attachedHost?.Images;
             bool hasAnimated = images is { HasAnyAnimatedImages: true };
-            if (!_longPressArmed && !hasAnimated)
+            if (!_longPressArmed && !hasAnimated && _holdAt == 0)
             {
                 return -1f;
             }
@@ -124,6 +124,7 @@ public sealed partial class InteractionController
                 ? MathF.Max(0f, (float)(_longPressFireAtSeconds - _gestureClockSeconds))
                 : -1f;
 
+            if (_holdAt > 0) delay = Math.Min(delay < 0 ? float.MaxValue : delay, (float)Math.Max(0, _holdAt - _gestureClockSeconds));
             if (hasAnimated && images is not null)
             {
                 float animDelay = images.GetNextAnimatedDelaySeconds(_gestureClockSeconds);
@@ -314,6 +315,17 @@ public sealed partial class InteractionController
         bool animAdvanced = host.Images is { HasAnyAnimatedImages: true } imgs &&
                             imgs.TickAnimatedImages(host, _gestureClockSeconds);
 
+        if (_holdAt > 0 && _gestureClockSeconds >= _holdAt)
+        {
+            _holdAt = 0;
+            if (ValidateHeldView(arena) && _pressView is { } view && FindView(arena, host, _lastViewX, _lastViewY) == view)
+            {
+                ViewInput hold = new() { Action = ViewAction.Hold, Touch = true };
+                animAdvanced |= Send(view, arena, host, _lastViewX, _lastViewY, ref hold);
+                if (hold.Aborted) Forget(view);
+                else if (_pressView == view) _viewClaimed |= hold.Claim;
+            }
+        }
         if (!_longPressArmed)
         {
             return animAdvanced;
@@ -838,6 +850,7 @@ public sealed partial class InteractionController
 
     private void CancelCompetingGesturesForPinch(FrameArena arena, ComponentHost host, KeyModifiers modifiers)
     {
+        CancelViews();
         _longPressArmed = false;
         _longPressFired = false;
         _dragPending = false;

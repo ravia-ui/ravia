@@ -45,6 +45,8 @@
             <Button OnClick="ShowPicking"
                     TestId="route-picking"
                     Class="@(_route == PickingRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Picking</Button>
+            <Button OnClick="ShowCubes" TestId="route-cubes"
+                    Class="@(_route == CubesRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Interactive cubes</Button>
         }
     </Row>
     <Col Class="flex-1 min-h-0 w-full">
@@ -87,6 +89,10 @@
         else if (_route == LoaderInspectRoute)
         {
             <LoaderInspect />
+        }
+        else if (_route == CubesRoute)
+        {
+            <InteractiveCubes />
         }
         else if (_route == PickingRoute)
         {
@@ -136,6 +142,11 @@
 
     /// <summary>Show the offscreen Canvas and video maps.</summary>
     public void ShowDynamicTextures() => Show(DynamicTexturesRoute);
+
+    private const int CubesRoute = 302;
+
+    /// <summary>Shows direct mesh interaction.</summary>
+    public void ShowCubes() => Show(CubesRoute);
 
     private const int PickingRoute = 301;
 

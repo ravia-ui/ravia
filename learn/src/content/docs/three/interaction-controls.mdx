@@ -1,0 +1,38 @@
+---
+title: Select a cube and move the camera
+description: Route clicks to a mesh, capture a drag and navigate with OrbitControls or MapControls.
+---
+
+Open **Interactive cubes** in the M10 sample. Click or tap a cube to turn it gold. Drag the background to rotate the camera. Switch to **Use Map** for ground-plane panning. A wheel or pinch changes the viewing distance. **Reset** returns to the starting pose.
+
+## Select the front cube
+
+Import `Ravia.Three.Components` and `Ravia.Three.Addons.Components` in your `.ravia` file.
+
+```razor
+<ThreeCanvas Class="flex-1" FrameLoop="Demand">
+    <OrbitControls EnableDamping="true" />
+    <Mesh OnClick="Select">
+        <BoxGeometry />
+        <MeshBasicMaterial />
+    </Mesh>
+</ThreeCanvas>
+```
+
+[!code-csharp[LaneFW3bControls.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3bControls.cs#Select)]
+
+`Object` identifies the mesh under the pointer. `EventObject` identifies the object whose handler is running. Hits arrive nearest first and bubble to ancestors once per recipient. Call `StopPropagation()` to keep farther objects from responding. Hidden and clipped triangles are excluded. [Camera ray picking](/three/interaction-picking/) also supports explicit queries on hidden geometry.
+
+## Follow a drag
+
+Call `SetPointerCapture()` inside `OnPointerDown`. The captured object follows current hits in delivery order. Check `HasIntersection` before using the point because capture can carry a previous intersection outside the mesh. Release with `ReleasePointerCapture()` and handle `OnPointerCancel` for interruption. Capture methods expire when the callback returns.
+
+Coordinates use local logical pixels. A move beyond four pixels suppresses the click. A second click within 300 ms on the same recipient raises `OnDoubleClick`. Secondary clicks and touch holds raise `OnContextMenu`. Stop `OnWheel` to prevent camera zoom.
+
+## Navigate
+
+Orbit uses a primary drag to rotate, a secondary drag to pan and two fingers to pan and zoom. Map swaps the drag buttons and uses two fingers for rotation and zoom. The last enabled control wins. Damping runs before frame callbacks and stops when the residual motion settles. In `Never` mode, advance the canvas explicitly.
+
+The component handles updates automatically. For a manually managed controller the update interval is in seconds.
+
+[!code-csharp[LaneFW3bControls.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3bControls.cs#Damping)]

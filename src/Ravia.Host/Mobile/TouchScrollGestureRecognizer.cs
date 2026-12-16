@@ -40,7 +40,7 @@ public sealed class TouchScrollGestureRecognizer
     private int _secondPointerId;
     private float _secondX;
     private float _secondY;
-    private bool _isPinching;
+    private bool _isPinching, _yielded;
     private float _pinchInitialDist;
     private float _pinchInitialAngle;
     private float _pinchLastFocalX;
@@ -76,9 +76,9 @@ public sealed class TouchScrollGestureRecognizer
     /// <summary>Processes a raw <see cref="TouchInputEvent"/> with 0 B GC allocation.</summary>
     public bool ProcessTouch(in TouchInputEvent e)
     {
+        _controller.SetActiveTouchRecognizer(this);
         if (RaviaDiagnosticsRegistry.IsSupported)
         {
-            _controller.SetActiveTouchRecognizer(this);
             if (_controller.HandleTouchEvent(in e))
             {
                 Reset();
@@ -215,6 +215,7 @@ public sealed class TouchScrollGestureRecognizer
             return true;
         }
 
+        _yielded = false;
         _hasActivePointer = true;
         _activePointerId = e.PointerId;
         _isDragging = false;
@@ -361,21 +362,32 @@ public sealed class TouchScrollGestureRecognizer
 
             float totalDx = e.X - _downX;
             float totalDy = e.Y - _downY;
-            if ((totalDx * totalDx) + (totalDy * totalDy) < _touchSlopSq)
+            float distanceSq = totalDx * totalDx + totalDy * totalDy;
+            if (!_yielded && _controller.PendingView && distanceSq > 16)
             {
+                var offer = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
+                bool accepted = _controller.HandlePointerEvent(in offer);
+                if (_controller.HasRawPointerMoveCapture) return accepted || _controller.IsDirty;
+                _yielded = true;
+                _ = _controller.HandlePointerCancel();
+                _overlayCoordinator?.NotifyTouchPromotedToDragOrCancel();
+            }
+            if (distanceSq < _touchSlopSq)
+            {
+                if (_yielded) return true;
                 var move = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
                 return _controller.HandlePointerEvent(in move) || _controller.IsDirty;
             }
 
             // Disambiguator precedence before ScrollView promotion: EdgePan > PanEager / Draggable > HorizontalPan.
-            if (_controller.HasPendingEdgePan ||
+            if (_controller.PendingView || _controller.HasPendingEdgePan ||
                 _controller.HasPendingEagerPan ||
                 _controller.HasPendingDrag ||
                 _controller.HasPendingHorizontalPan)
             {
                 var panMove = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
                 bool panHandled = _controller.HandlePointerEvent(in panMove);
-                if (_controller.HasActiveEdgePan ||
+                if (_controller.HasRawPointerMoveCapture || _controller.HasActiveEdgePan ||
                     _controller.HasActivePan ||
                     _controller.HasActiveDrag ||
                     _controller.HasActiveHorizontalPan)
@@ -386,8 +398,11 @@ public sealed class TouchScrollGestureRecognizer
 
             // Crossed touch slop: cancel press/capture without click, revert tentative custom IME focus, then start scroll drag.
             _isDragging = true;
-            _ = _controller.HandlePointerCancel();
-            _overlayCoordinator?.NotifyTouchPromotedToDragOrCancel();
+            if (!_yielded)
+            {
+                _ = _controller.HandlePointerCancel();
+                _overlayCoordinator?.NotifyTouchPromotedToDragOrCancel();
+            }
             var scrollStart = new PointerInputEvent(
                 PointerEventKind.Scroll,
                 x: e.X,
@@ -452,6 +467,12 @@ public sealed class TouchScrollGestureRecognizer
             return false;
         }
 
+        if (_yielded && !_isDragging)
+        {
+            _hasActivePointer = _yielded = false;
+            if (_overlayCoordinator != null) _overlayCoordinator.SuppressActivationDuringTouch = false;
+            return true;
+        }
         bool wasDragging = _isDragging;
         bool wasArrested = _arrestedScrollMomentum;
         float releaseVx = _velocityX;

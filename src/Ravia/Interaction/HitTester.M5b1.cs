@@ -139,6 +139,13 @@ public static partial class HitTester
         Span<uint> outNodeIndices,
         uint startNodeIndex = ElementNode.NoneIndex)
     {
+        return CollectChain(arena, logicalX, logicalY, outNodeIndices, out _, startNodeIndex);
+    }
+
+    internal static int CollectChain(FrameArena arena, float logicalX, float logicalY, Span<uint> outNodeIndices,
+        out bool overflow, uint startNodeIndex = ElementNode.NoneIndex)
+    {
+        overflow = false;
         ArgumentNullException.ThrowIfNull(arena);
         if (outNodeIndices.IsEmpty ||
             !float.IsFinite(logicalX) ||
@@ -210,8 +217,9 @@ public static partial class HitTester
                 ref matchCount);
         }
 
+        overflow = matchCount > MaxNodeChainCapacity;
         int written = 0;
-        for (int i = matchCount - 1; i >= 0 && written < outNodeIndices.Length; i--)
+        for (int i = Math.Min(matchCount, MaxNodeChainCapacity) - 1; i >= 0 && written < outNodeIndices.Length; i--)
         {
             outNodeIndices[written++] = forwardMatches[i];
         }
@@ -374,6 +382,7 @@ public static partial class HitTester
                 {
                     matches[matchCount++] = nodeIdx;
                 }
+                else if (insideSelf) matchCount = MaxNodeChainCapacity + 1;
             }
 
             if (node.FirstChildIndex != ElementNode.NoneIndex && depth < FrameBuilder.MaxDepth + 1)
