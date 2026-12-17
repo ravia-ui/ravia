@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Buffers.Text;
-using System.Globalization;
 using System.Reflection;
 using System.Text;
 
@@ -588,14 +587,7 @@ public static class RaviaWebAssetRegistry
         return new WebUtf8Slice(start, tree.Utf8Length - start);
     }
 
-    private static void AppendFloatUtf8(WebNodeTree tree, float value)
-    {
-        Span<byte> dest = tree.ReserveUtf8Tail(24, out _);
-        if (value.TryFormat(dest, out int written, "0.####", CultureInfo.InvariantCulture))
-        {
-            tree.AdvanceUtf8(written);
-        }
-    }
+    private static void AppendFloatUtf8(WebNodeTree tree, float value) => tree.AppendFloatUtf8(value);
 
     private static void AppendPercentEncodedUtf8(WebNodeTree tree, ReadOnlySpan<byte> bytes)
     {

@@ -35,6 +35,8 @@ public sealed class WebMapsAdapterRegistry : IDisposable
         public ulong LastPolylinesHash;
         public bool HasPolylineLayer;
         public int LastAnchorCount;
+        public ulong LastAnchorHash;
+        public bool HasSyncedAnchors;
         public bool HasMountedDom;
         public bool LastInteractive = true;
 
@@ -50,9 +52,7 @@ public sealed class WebMapsAdapterRegistry : IDisposable
     private readonly IWebMapLibreInterop _interop;
     private readonly WebMapLibreOptions _options;
     private readonly WebMapOverlayCoordinator _overlays;
-    private readonly Dictionary<uint, MountedSimpleMap> _byComponent = new();
-    private readonly Dictionary<int, MountedSimpleMap> _byMapId = new();
-    private readonly List<uint> _pruneScratch = new(8);
+    private readonly List<MountedSimpleMap> _sessions = new(4);
     private readonly double[] _cameraScratch = new double[10];
     private readonly double[] _pointerScratch = new double[6];
     private readonly RaviaCallback _sweepCallback;
@@ -83,7 +83,7 @@ public sealed class WebMapsAdapterRegistry : IDisposable
     private void OnJsLifecycleEvent(int mapId, int kind, string? message)
     {
         _ = message;
-        if (_disposed || kind != WebMapLibreLifecycleEvents.StyleLoaded || !_byMapId.TryGetValue(mapId, out MountedSimpleMap? session))
+        if (_disposed || kind != WebMapLibreLifecycleEvents.StyleLoaded || !TryFindByMapId(mapId, out MountedSimpleMap? session) || session is null)
         {
             return;
         }
@@ -103,12 +103,11 @@ public sealed class WebMapsAdapterRegistry : IDisposable
             return;
         }
 
-        if (!_byComponent.TryGetValue(selfId.Value, out MountedSimpleMap? session))
+        if (!TryFindByComponent(selfId.Value, out MountedSimpleMap? session) || session is null)
         {
             int mapId = Interlocked.Increment(ref s_nextSimpleMapId);
             session = new MountedSimpleMap(mapId, selfId, mapView);
-            _byComponent[selfId.Value] = session;
-            _byMapId[mapId] = session;
+            _sessions.Add(session);
         }
 
         session.Controller = mapView.Controller;
@@ -184,9 +183,13 @@ public sealed class WebMapsAdapterRegistry : IDisposable
 
             SyncPolylinesIfChanged(session, mapView.Polylines);
 
-            if (anchorCount > 0 || session.LastAnchorCount > 0)
+            ulong anchorHash = WebMapOverlayCoordinator.ComputePackedHash(packed, anchorCount);
+            if ((anchorCount > 0 || session.LastAnchorCount > 0) &&
+                (!session.HasSyncedAnchors || session.LastAnchorCount != anchorCount || session.LastAnchorHash != anchorHash))
             {
+                session.HasSyncedAnchors = true;
                 session.LastAnchorCount = anchorCount;
+                session.LastAnchorHash = anchorHash;
                 _interop.SyncOverlayAnchors(session.MapId, packed, anchorCount);
             }
         }
@@ -203,19 +206,50 @@ public sealed class WebMapsAdapterRegistry : IDisposable
         }
 
         _disposed = true;
-        foreach (MountedSimpleMap s in _byComponent.Values)
+        for (int i = 0; i < _sessions.Count; i++)
         {
-            _interop.DestroyMap(s.MapId);
+            _interop.DestroyMap(_sessions[i].MapId);
         }
 
-        _byComponent.Clear();
-        _byMapId.Clear();
+        _sessions.Clear();
+    }
+
+    private bool TryFindByComponent(uint componentId, out MountedSimpleMap? session)
+    {
+        for (int i = 0; i < _sessions.Count; i++)
+        {
+            MountedSimpleMap s = _sessions[i];
+            if (s.ComponentId.Value == componentId)
+            {
+                session = s;
+                return true;
+            }
+        }
+
+        session = null;
+        return false;
+    }
+
+    private bool TryFindByMapId(int mapId, out MountedSimpleMap? session)
+    {
+        for (int i = 0; i < _sessions.Count; i++)
+        {
+            MountedSimpleMap s = _sessions[i];
+            if (s.MapId == mapId)
+            {
+                session = s;
+                return true;
+            }
+        }
+
+        session = null;
+        return false;
     }
 
     private void OnJsRealtimeEvent(int mapId, int kind, int arg)
     {
         _ = arg;
-        if (_disposed || !_byMapId.TryGetValue(mapId, out MountedSimpleMap? session))
+        if (_disposed || !TryFindByMapId(mapId, out MountedSimpleMap? session) || session is null)
         {
             return;
         }
@@ -374,7 +408,7 @@ public sealed class WebMapsAdapterRegistry : IDisposable
             SweepUnmountedSessions();
         }
 
-        if (!_sweepArmed && _byComponent.Count > 0)
+        if (!_sweepArmed && _sessions.Count > 0)
         {
             _sweepArmed = true;
             _armedRootId = components.RootId;
@@ -385,32 +419,22 @@ public sealed class WebMapsAdapterRegistry : IDisposable
     private void SweepUnmountedSessions()
     {
         _sweepArmed = false;
-        if (_disposed || _byComponent.Count == 0)
+        if (_disposed || _sessions.Count == 0)
         {
             return;
         }
 
-        _pruneScratch.Clear();
-        foreach (KeyValuePair<uint, MountedSimpleMap> kv in _byComponent)
+        for (int i = _sessions.Count - 1; i >= 0; i--)
         {
-            if (!_host.Components.IsMounted(kv.Value.ComponentId))
+            MountedSimpleMap session = _sessions[i];
+            if (!_host.Components.IsMounted(session.ComponentId))
             {
-                _pruneScratch.Add(kv.Key);
-            }
-        }
-
-        for (int i = 0; i < _pruneScratch.Count; i++)
-        {
-            uint id = _pruneScratch[i];
-            if (_byComponent.TryGetValue(id, out MountedSimpleMap? session))
-            {
-                _ = _byComponent.Remove(id);
-                _ = _byMapId.Remove(session.MapId);
+                _sessions.RemoveAt(i);
                 _interop.DestroyMap(session.MapId);
             }
         }
 
-        if (_byComponent.Count > 0)
+        if (_sessions.Count > 0)
         {
             ArmPostPruneSweep(_host.Components);
         }

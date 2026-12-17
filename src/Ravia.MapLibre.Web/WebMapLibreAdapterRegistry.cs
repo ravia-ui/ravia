@@ -30,6 +30,8 @@ public sealed class WebMapLibreAdapterRegistry : IDisposable
         public MapProjectionKind? LastProjection;
         public int LastInteractionMask = -1;
         public int LastAnchorCount;
+        public ulong LastAnchorHash;
+        public bool HasSyncedAnchors;
         public bool HasMountedDom;
 
         public MountedMapSession(
@@ -53,9 +55,7 @@ public sealed class WebMapLibreAdapterRegistry : IDisposable
     private readonly IWebMapLibreInterop _interop;
     private readonly WebMapLibreOptions _options;
     private readonly WebMapOverlayCoordinator _overlays;
-    private readonly Dictionary<uint, MountedMapSession> _byComponent = new();
-    private readonly Dictionary<int, MountedMapSession> _byMapId = new();
-    private readonly List<uint> _pruneScratch = new(8);
+    private readonly List<MountedMapSession> _sessions = new(4);
     private readonly double[] _pointerScratch = new double[6];
     private readonly RaviaCallback _sweepCallback;
     private ComponentId _armedRootId;
@@ -182,9 +182,13 @@ public sealed class WebMapLibreAdapterRegistry : IDisposable
                 _interop.SetInteractionFlags(engine.MapId, interactionMask);
             }
 
-            if (anchorCount > 0 || session.LastAnchorCount > 0)
+            ulong anchorHash = WebMapOverlayCoordinator.ComputePackedHash(packed, anchorCount);
+            if ((anchorCount > 0 || session.LastAnchorCount > 0) &&
+                (!session.HasSyncedAnchors || session.LastAnchorCount != anchorCount || session.LastAnchorHash != anchorHash))
             {
+                session.HasSyncedAnchors = true;
                 session.LastAnchorCount = anchorCount;
+                session.LastAnchorHash = anchorHash;
                 _interop.SyncOverlayAnchors(engine.MapId, packed, anchorCount);
             }
         }
@@ -201,19 +205,50 @@ public sealed class WebMapLibreAdapterRegistry : IDisposable
         }
 
         _disposed = true;
-        foreach (MountedMapSession s in _byComponent.Values)
+        for (int i = 0; i < _sessions.Count; i++)
         {
-            TeardownSession(s);
+            TeardownSession(_sessions[i]);
         }
 
-        _byComponent.Clear();
-        _byMapId.Clear();
+        _sessions.Clear();
+    }
+
+    private bool TryFindByComponentIndex(uint componentId, out int index)
+    {
+        for (int i = 0; i < _sessions.Count; i++)
+        {
+            if (_sessions[i].ComponentId.Value == componentId)
+            {
+                index = i;
+                return true;
+            }
+        }
+
+        index = -1;
+        return false;
+    }
+
+    private bool TryFindByMapId(int mapId, out MountedMapSession? session)
+    {
+        for (int i = 0; i < _sessions.Count; i++)
+        {
+            MountedMapSession s = _sessions[i];
+            if (s.Engine.MapId == mapId)
+            {
+                session = s;
+                return true;
+            }
+        }
+
+        session = null;
+        return false;
     }
 
     private MountedMapSession GetOrCreateSession(MapLibreView view, ComponentId selfId)
     {
-        if (_byComponent.TryGetValue(selfId.Value, out MountedMapSession? existing))
+        if (TryFindByComponentIndex(selfId.Value, out int existingIdx))
         {
+            MountedMapSession existing = _sessions[existingIdx];
             if (ReferenceEquals(existing.SourceController, view.Controller) ||
                 ReferenceEquals(existing.Controller, view.Controller))
             {
@@ -221,8 +256,7 @@ public sealed class WebMapLibreAdapterRegistry : IDisposable
             }
 
             TeardownSession(existing);
-            _ = _byComponent.Remove(selfId.Value);
-            _ = _byMapId.Remove(existing.Engine.MapId);
+            _sessions.RemoveAt(existingIdx);
         }
 
         MapLibreController ctrl;
@@ -250,14 +284,13 @@ public sealed class WebMapLibreAdapterRegistry : IDisposable
         ctrl.AttachViewSink(view);
         engine.AttachActivitySink(OnEngineActivity);
         var created = new MountedMapSession(selfId, view, view.Controller, ctrl, engine, ownsCtrl);
-        _byComponent[selfId.Value] = created;
-        _byMapId[engine.MapId] = created;
+        _sessions.Add(created);
         return created;
     }
 
     private void OnEngineActivity(BrowserMapLibreEngine engine)
     {
-        if (_disposed || !_byMapId.TryGetValue(engine.MapId, out MountedMapSession? session))
+        if (_disposed || !TryFindByMapId(engine.MapId, out MountedMapSession? session) || session is null)
         {
             return;
         }
@@ -268,7 +301,7 @@ public sealed class WebMapLibreAdapterRegistry : IDisposable
 
     private void OnJsLifecycleEvent(int mapId, int kind, string? message)
     {
-        if (_disposed || !_byMapId.TryGetValue(mapId, out MountedMapSession? session))
+        if (_disposed || !TryFindByMapId(mapId, out MountedMapSession? session) || session is null)
         {
             return;
         }
@@ -278,7 +311,7 @@ public sealed class WebMapLibreAdapterRegistry : IDisposable
 
     private void OnJsRealtimeEvent(int mapId, int kind, int arg)
     {
-        if (_disposed || !_byMapId.TryGetValue(mapId, out MountedMapSession? session))
+        if (_disposed || !TryFindByMapId(mapId, out MountedMapSession? session) || session is null)
         {
             return;
         }
@@ -372,7 +405,7 @@ public sealed class WebMapLibreAdapterRegistry : IDisposable
             SweepUnmountedSessions();
         }
 
-        if (!_sweepArmed && _byComponent.Count > 0)
+        if (!_sweepArmed && _sessions.Count > 0)
         {
             _sweepArmed = true;
             _armedRootId = components.RootId;
@@ -383,32 +416,22 @@ public sealed class WebMapLibreAdapterRegistry : IDisposable
     private void SweepUnmountedSessions()
     {
         _sweepArmed = false;
-        if (_disposed || _byComponent.Count == 0)
+        if (_disposed || _sessions.Count == 0)
         {
             return;
         }
 
-        _pruneScratch.Clear();
-        foreach (KeyValuePair<uint, MountedMapSession> kv in _byComponent)
+        for (int i = _sessions.Count - 1; i >= 0; i--)
         {
-            if (!_host.Components.IsMounted(kv.Value.ComponentId))
+            MountedMapSession session = _sessions[i];
+            if (!_host.Components.IsMounted(session.ComponentId))
             {
-                _pruneScratch.Add(kv.Key);
-            }
-        }
-
-        for (int i = 0; i < _pruneScratch.Count; i++)
-        {
-            uint id = _pruneScratch[i];
-            if (_byComponent.TryGetValue(id, out MountedMapSession? session))
-            {
-                _ = _byComponent.Remove(id);
-                _ = _byMapId.Remove(session.Engine.MapId);
+                _sessions.RemoveAt(i);
                 TeardownSession(session);
             }
         }
 
-        if (_byComponent.Count > 0)
+        if (_sessions.Count > 0)
         {
             ArmPostPruneSweep(_host.Components);
         }

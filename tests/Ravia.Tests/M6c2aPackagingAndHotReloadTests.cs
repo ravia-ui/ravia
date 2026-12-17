@@ -292,16 +292,17 @@ public sealed class M6c2aPackagingAndHotReloadTests
             repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.targets"));
         Assert.Contains("'$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx'))", appTargets, StringComparison.Ordinal);
 
-        // 7. Publish workflow uses xcode-27 + Xcode 27.2 + maui-mobile workload (for Ravia.Bridge.MauiEssentials),
+        // 7. Publish workflow uses xcode-27 + Xcode 27.2 + maui-mobile & wasm-tools workloads,
         //    verifies via --skip-gpu-preview on GPU-less GitHub runners, and independently verifies the exact
-        //    28-package manifest + .snupkg siblings without blind *.nupkg push.
+        //    37-package manifest + .snupkg siblings without blind *.nupkg push.
         string packScript = File.ReadAllText(Path.Combine(repoRoot, "tools", "pack-nuget.sh"));
         string publishWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "publish-nuget.yml"));
         Assert.Contains("runs-on: xcode-27", publishWorkflow, StringComparison.Ordinal);
         Assert.Contains("Xcode_27.2.app", publishWorkflow, StringComparison.Ordinal);
-        Assert.Contains("dotnet workload install maui-mobile", publishWorkflow, StringComparison.Ordinal);
+        Assert.Contains("dotnet workload install maui-mobile wasm-tools", publishWorkflow, StringComparison.Ordinal);
         Assert.Contains("--skip-gpu-preview", publishWorkflow, StringComparison.Ordinal);
         Assert.Contains(".snupkg", packScript, StringComparison.Ordinal);
+        Assert.Contains("tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj", packScript, StringComparison.Ordinal);
         Assert.Contains("EXPECTED_PACKAGES=(", publishWorkflow, StringComparison.Ordinal);
         Assert.Contains("dotnet nuget push \"./artifacts/nuget/${pid}.${PACKAGE_VERSION}.nupkg\"", publishWorkflow, StringComparison.Ordinal);
         Assert.DoesNotContain("dotnet nuget push \"./artifacts/nuget/*.nupkg\"", publishWorkflow, StringComparison.Ordinal);
@@ -315,9 +316,10 @@ public sealed class M6c2aPackagingAndHotReloadTests
             "Ravia.Video", "Ravia.Maps", "Ravia.MapLibre", "Ravia.A2Ui", "Ravia.A2Ui.Video",
             "Ravia.RichText", "Ravia.Sqlite", "Ravia.Rust", "Ravia.Camera", "Ravia.Audio", "Ravia.WebView",
             "Ravia.Billing", "Ravia.PushNotifications",
+            "Ravia.Web", "Ravia.WebGpu", "Ravia.Video.Web", "Ravia.MapLibre.Web", "Ravia.Audio.Web", "Ravia.Camera.Web",
             "Ravia.Templates", "Ravia.Cli",
         ];
-        Assert.Equal(31, expectedIds.Length);
+        Assert.Equal(37, expectedIds.Length);
         foreach (string id in expectedIds)
         {
             Assert.Contains($"\"{id}\"", packScript, StringComparison.Ordinal);

@@ -13,7 +13,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="buildTransitive\Ravia.WebGpu.targets" Pack="true" PackagePath="buildTransitive\" />
-    <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
+    <None Include="buildTransitive/Ravia.WebGpu.targets" Pack="true" PackagePath="buildTransitive/Ravia.WebGpu.targets" />
+    <None Include="buildTransitive/Ravia.WebGpu.targets" Pack="true" PackagePath="build/Ravia.WebGpu.targets" />
+    <None Include="wwwroot/**" Pack="true" PackagePath="staticwebassets/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

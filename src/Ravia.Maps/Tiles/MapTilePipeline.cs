@@ -13,18 +13,24 @@ namespace Ravia.Maps;
 internal sealed class MapTilePipeline : ICustomImageLoader
 {
     internal const int MaxSlotEntries = 512;
+    private const int SlotBucketCount = 1024;
+    private const int SlotBucketMask = SlotBucketCount - 1;
     internal const int MaxAncestorFallbackLevels = 4;
     internal const int MaxEnqueuesPerFrame = 24;
     internal static readonly double DefaultFailedRetryCooldownSeconds = 5.0;
 
     private sealed class TileSlot
     {
+        public MapTileKey Key;
         public required string CacheKey;
         public uint LastSeenFrame;
         public long LastFailedTimestampTicks;
     }
 
-    private readonly Dictionary<MapTileKey, TileSlot> _slots = new(128);
+    private readonly int[] _slotBuckets = CreateEmptyBuckets();
+    private readonly int[] _slotNext = CreateEmptyNext();
+    private readonly TileSlot?[] _slotEntries = new TileSlot?[MaxSlotEntries];
+    private int _slotCount;
     private readonly CoveringTile[] _coveringScratch = new CoveringTile[256];
     private object _ownerToken = new();
     private IMapTileSource? _source;
@@ -69,7 +75,7 @@ internal sealed class MapTilePipeline : ICustomImageLoader
     {
         object oldOwner = _ownerToken;
         _ownerToken = new object();
-        _slots.Clear();
+        ClearSlots();
         (images ?? _lastImages)?.InvalidateCustomOwner(oldOwner);
     }
 
@@ -345,7 +351,7 @@ internal sealed class MapTilePipeline : ICustomImageLoader
         uint currentFrame,
         out ImageHandle handle)
     {
-        if (_slots.TryGetValue(key, out TileSlot? slot))
+        if (TryFindSlot(in key, out TileSlot? slot) && slot is not null)
         {
             slot.LastSeenFrame = currentFrame;
             ushort bucketPx = (ushort)Math.Clamp(tileSize * key.ScaleFactor, 64, 2048);
@@ -368,47 +374,158 @@ internal sealed class MapTilePipeline : ICustomImageLoader
 
     private TileSlot GetOrCreateSlot(MapTileKey key, uint currentFrame)
     {
-        if (_slots.TryGetValue(key, out TileSlot? existing))
+        if (TryFindSlot(in key, out TileSlot? existing) && existing is not null)
         {
             existing.LastSeenFrame = currentFrame;
             return existing;
         }
 
-        if (_slots.Count >= MaxSlotEntries)
+        int targetIndex;
+        if (_slotCount < MaxSlotEntries)
         {
-            PruneOldestSlot(currentFrame);
+            targetIndex = _slotCount++;
+        }
+        else
+        {
+            targetIndex = EvictOldestSlotIndex(currentFrame);
+            if (targetIndex < 0)
+            {
+                // All MaxSlotEntries slots were visited on currentFrame; fall back to slot 0 to preserve capacity bound.
+                targetIndex = 0;
+                UnlinkSlotIndex(0);
+            }
         }
 
         var created = new TileSlot
         {
+            Key = key,
             CacheKey = key.ToCacheKey(),
             LastSeenFrame = currentFrame,
         };
-        _slots[key] = created;
+        _slotEntries[targetIndex] = created;
+        int bucket = ComputeBucket(in key);
+        _slotNext[targetIndex] = _slotBuckets[bucket];
+        _slotBuckets[bucket] = targetIndex;
         return created;
     }
 
-    private void PruneOldestSlot(uint currentFrame)
+    private static int[] CreateEmptyBuckets()
     {
-        MapTileKey oldestKey = default;
-        TileSlot? oldest = null;
-        foreach (KeyValuePair<MapTileKey, TileSlot> kv in _slots)
+        var arr = new int[SlotBucketCount];
+        Array.Fill(arr, -1);
+        return arr;
+    }
+
+    private static int[] CreateEmptyNext()
+    {
+        var arr = new int[MaxSlotEntries];
+        Array.Fill(arr, -1);
+        return arr;
+    }
+
+    private void ClearSlots()
+    {
+        if (_slotCount == 0)
         {
-            if (kv.Value.LastSeenFrame == currentFrame)
+            return;
+        }
+
+        Array.Fill(_slotBuckets, -1);
+        Array.Fill(_slotNext, -1, 0, _slotCount);
+        Array.Clear(_slotEntries, 0, _slotCount);
+        _slotCount = 0;
+    }
+
+    private static int ComputeBucket(in MapTileKey key)
+    {
+        uint h = (uint)key.Z * 2654435761u;
+        h = (h ^ (uint)key.X) * 2246822519u;
+        h = (h ^ (uint)key.Y) * 3266489917u;
+        h ^= key.ScaleFactor;
+        h ^= h >> 16;
+        return (int)(h & SlotBucketMask);
+    }
+
+    private static bool KeysEqual(in MapTileKey a, in MapTileKey b) =>
+        a.Z == b.Z && a.X == b.X && a.Y == b.Y && a.ScaleFactor == b.ScaleFactor;
+
+    private bool TryFindSlot(in MapTileKey key, out TileSlot? slot)
+    {
+        int idx = _slotBuckets[ComputeBucket(in key)];
+        while (idx >= 0)
+        {
+            TileSlot? candidate = _slotEntries[idx];
+            if (candidate is not null && KeysEqual(in candidate.Key, in key))
+            {
+                slot = candidate;
+                return true;
+            }
+
+            idx = _slotNext[idx];
+        }
+
+        slot = null;
+        return false;
+    }
+
+    private int EvictOldestSlotIndex(uint currentFrame)
+    {
+        int oldestIdx = -1;
+        uint oldestFrame = uint.MaxValue;
+        for (int i = 0; i < _slotCount; i++)
+        {
+            TileSlot? s = _slotEntries[i];
+            if (s is null || s.LastSeenFrame == currentFrame)
             {
                 continue;
             }
 
-            if (oldest is null || kv.Value.LastSeenFrame < oldest.LastSeenFrame)
+            if (oldestIdx < 0 || s.LastSeenFrame < oldestFrame)
             {
-                oldest = kv.Value;
-                oldestKey = kv.Key;
+                oldestIdx = i;
+                oldestFrame = s.LastSeenFrame;
             }
         }
 
-        if (oldest is not null)
+        if (oldestIdx >= 0)
         {
-            _slots.Remove(oldestKey);
+            UnlinkSlotIndex(oldestIdx);
+        }
+
+        return oldestIdx;
+    }
+
+    private void UnlinkSlotIndex(int slotIndex)
+    {
+        TileSlot? existing = _slotEntries[slotIndex];
+        if (existing is null)
+        {
+            return;
+        }
+
+        int bucket = ComputeBucket(in existing.Key);
+        int prev = -1;
+        int cur = _slotBuckets[bucket];
+        while (cur >= 0)
+        {
+            if (cur == slotIndex)
+            {
+                if (prev < 0)
+                {
+                    _slotBuckets[bucket] = _slotNext[cur];
+                }
+                else
+                {
+                    _slotNext[prev] = _slotNext[cur];
+                }
+
+                _slotNext[cur] = -1;
+                _slotEntries[cur] = null;
+                return;
+            }
+
+            prev = cur;
+            cur = _slotNext[cur];
         }
     }
 }

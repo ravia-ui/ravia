@@ -7,7 +7,12 @@ namespace Ravia.Web;
 /// </summary>
 internal static class WebFrameArenaStyleEmitter
 {
-    public static WebUtf8Slice EmitInlineStyle(WebNodeTree tree, FrameArena arena, uint nodeIndex, in ElementNode el)
+    public static WebUtf8Slice EmitInlineStyle(
+        WebNodeTree tree,
+        FrameArena arena,
+        uint nodeIndex,
+        in ElementNode el,
+        bool hasPrecedingAbsoluteSibling = false)
     {
         ref readonly Style s = ref el.Style;
         int start = tree.Utf8Length;
@@ -129,7 +134,7 @@ internal static class WebFrameArenaStyleEmitter
             AppendInsetEdge(tree, "bottom:"u8, s.Inset.Bottom);
             AppendInsetEdge(tree, "left:"u8, s.Inset.Left);
         }
-        else if (HasDirectAbsoluteChild(arena, in el))
+        else if (HasDirectAbsoluteChild(arena, in el) || hasPrecedingAbsoluteSibling)
         {
             _ = tree.AppendUtf8("position:relative;"u8);
         }

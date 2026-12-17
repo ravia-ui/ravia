@@ -1,11 +1,17 @@
 ---
 title: "What's New & Roadmap"
-description: "Summary of shipped Ravia UI milestones through M3a and upcoming media, map, and web milestones."
+description: "Summary of shipped Ravia UI milestones through M12 Production Web and upcoming visual FX, software rendering, and Windows/Linux milestones."
 ---
 
 Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every feature documented in **Ravia UI Learn** is shipped and verified by `make ci` (`>= 90%` line coverage) and `make aot-check`.
 
 ## Shipped Milestones
+
+### Milestone 12 — Production Web (`Ravia.Web` Semantic HTML + `Ravia.WebGpu` Engine, CLI, Browser E2E & 37-Package Suite)
+- **`Ravia.WebGpu` Production Engine (`M12a`):** Lazy `OffscreenCanvas` OS-shaped glyph & color-emoji shelf atlases (`0 B` bundled font bloat), `createImageBitmap` LRU `<Image>`/`<SvgImage>`/`<Icon>`/`ThumbHash` pipeline, hybrid direct-WGSL + bounded `16 MB` 2D `<Canvas>`, shared `InteractionController` (scroll physics, pointer capture, drag-drop ghosts, pinch, ripples, focus traps), hidden browser `<input>`/`<textarea>` IME proxy, `device.lost` recovery, and `visibilitychange` VRAM purge.
+- **`Ravia.Web` Zero-Node CSS & Full DOM Parity (`M12b`):** Compile-time tree-shaken `ravia-generated.css` (`@layer`, `sm:`–`xl:`, `@theme`, `/opacity`, `bg-[#...]`, RTL logical utilities, `grid-cols-*`, gradients, transitions, `<RaviaFont>`), `asset://{PackageId}/...` static web assets, 56 built-in `<Icon>` SVG masks, `ResizeObserver` `ViewportInfo`, `matchMedia` `AccessibilityPreferences`/`SystemColorScheme`, Top-Layer `popover`/`<dialog>`, HTML 2D `<Canvas>`, `<Link>`/`<NavLink>` SPA History, and pure-.NET `Ravia.Web.DevHost` (zero Node.js).
+- **Controls, RichText, A2UI & 23 Browser Bridges (`M12c` / `M12d`):** Semantic ARIA & keyboard navigation across `Ravia.Controls` v1+v2, `BrowserNavigationHistoryTransport` + `ICanDeactivate`, `<RichTextEditor>` & `<A2UiSurface>` Web parity, 23 `[JSImport]` `Ravia.Bridge` browser adapters, and 4 opt-in zero-bloat Web adapter packages (`Ravia.Video.Web`, `Ravia.MapLibre.Web`, `Ravia.Audio.Web`, `Ravia.Camera.Web`).
+- **Templates, CLI, Packaging, Parity & Live Browser E2E (`M12p` / `M12e`):** `dotnet new ravia --web` (`--web-renderer html|webgpu|both`), `ravia add web|webgpu`, `ravia run -t web --watch`, `ravia package web` (trimmed WASM + Brotli/Gzip + PWA + `COOP`/`COEP` + host presets) & `ravia analyze-size --web`, on-demand `make verify-web-parity` (`WebGpuFlexLayout` ↔ `taffy` + 6-group live Chromium parity with `0 B` live Mono WASM GC), live Playwright E2E (`make verify-web`), `37`-package NuGet suite (`make pack` + `make verify-nuget`), and [Deploying to Production Web](/guides/deploying-web/).
 
 ### Release `0.1.0-alpha.4` — Milestones M6d, M7, M8 & M11 (Expo-Grade DX, Global Typography, Slivers, Bridges & 31-Package Suite)
 - **Global Typography, BiDi/RTL, CLDR `l10n`, Generics & Multi-Window (`M7`):** Lazy `0 B` dirty-RAM OS font fallback (`CoreText` + Android NDK), Unicode BiDi/RTL with logical Tailwind tokens and per-side borders, compile-time `.arb`/`.l10n.json` CLDR plural Source Generator (`0 B` GC), `@typeparam T` / `@ref` / `@inherits` in `.ravia`, macOS multi-window & OS file drop, and Phase-2 `Ravia.Web` / `Ravia.WebGpu`.
@@ -96,10 +102,7 @@ Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every f
 
 ## Upcoming Milestones (Not Yet Shipped)
 
-:::note
-Primitives reserved for upcoming milestones (`<Video>`, `<MapView>`, `<MapMarker>`, `<NativeHost>`) currently emit compiler diagnostic **`RAV005`** until implemented.
-:::
-
-- **Milestone 3b — Zero-Copy `<Video>` & `<NativeHost>` DRM:** Hardware-decoded video textures imported into `<GpuViewport>` and platform `<NativeHost>` escape hatch for DRM-protected media.
-- **Milestone 3c — Embedded `<MapView>` & `<MapMarker>`:** MapLibre GPU tile rendering composited directly inside Ravia's single-pass scene with `.ravia` marker overlays.
-- **Milestone 3d — Phase-2 Web Adapters:** Optional `Ravia.Web` / `Ravia.WebGpu` browser targets.
+- **Milestone 13 — GPU Visual FX, Liquid Glass, Procedural Shaders (`Ravia.Fx`), 2.5D SDF Lighting & `<SystemMaterial>`:** Liquid & fluted glass backdrop refraction, mesh gradients, anti-banding dither/grain, inner shadows, shimmer, macOS behind-window vibrancy (`NSGlassEffectView`/`NSVisualEffectView`), `<GpuViewport>` WGSL Compute, Apple Metal EDR, and opt-in `Ravia.Fx` procedural shaders + scoped 2.5D `<LightScene>`.
+- **Milestone 14 — Software Rendering Fallback (`tiny-skia`):** Automatic desktop fallback rendering when no hardware GPU or driver is available, preserving layout, text shaping, input, and `0 B` steady-state GC.
+- **Milestone 9 — Windows & Linux Desktop Hosts *(Separate Hardware Track)*:** Native Win32 + D3D12/WARP and Wayland/X11 + Vulkan/Lavapipe hosts.
+- **Milestone 10 — `Ravia.Three` *(Active Independent Track)*:** three.js-compatible native 3D scene graph and R3F-style `.ravia` components over the shared `wgpu` device.

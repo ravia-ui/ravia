@@ -16,18 +16,19 @@
       <_RaviaWebEffectivePackageId Condition="'$(_RaviaPackageId)' != ''">$(_RaviaPackageId)</_RaviaWebEffectivePackageId>
       <_RaviaWebEffectivePackageId Condition="'$(_RaviaWebEffectivePackageId)' == '' and '$(PackageId)' != ''">$(PackageId)</_RaviaWebEffectivePackageId>
       <_RaviaWebEffectivePackageId Condition="'$(_RaviaWebEffectivePackageId)' == ''">$(AssemblyName)</_RaviaWebEffectivePackageId>
-      <_RaviaWebContentRoot>$([MSBuild]::EnsureTrailingSlash('$(MSBuildProjectDirectory)'))</_RaviaWebContentRoot>
     </PropertyGroup>
 
     <ItemGroup>
       <_RaviaWebStaticCandidate Remove="@(_RaviaWebStaticCandidate)" />
       <_RaviaWebStaticCandidate Include="%(_RaviaAssetResolved.FullPath)"
                                 Condition="'@(_RaviaAssetResolved)' != ''">
-        <RelativePath>_content/$(_RaviaWebEffectivePackageId)/%(_RaviaLogicalName)</RelativePath>
+        <RelativePath>_content/$(_RaviaWebEffectivePackageId)/%(_RaviaAssetResolved._RaviaLogicalName)</RelativePath>
+        <AssetContentRoot>$([MSBuild]::EnsureTrailingSlash('%(_RaviaAssetResolved.RootDir)%(_RaviaAssetResolved.Directory)'))</AssetContentRoot>
       </_RaviaWebStaticCandidate>
       <_RaviaWebStaticCandidate Include="%(_RaviaFontResolved.FullPath)"
                                 Condition="'@(_RaviaFontResolved)' != ''">
-        <RelativePath>_content/$(_RaviaWebEffectivePackageId)/%(_RaviaLogicalName)</RelativePath>
+        <RelativePath>_content/$(_RaviaWebEffectivePackageId)/%(_RaviaFontResolved._RaviaLogicalName)</RelativePath>
+        <AssetContentRoot>$([MSBuild]::EnsureTrailingSlash('%(_RaviaFontResolved.RootDir)%(_RaviaFontResolved.Directory)'))</AssetContentRoot>
       </_RaviaWebStaticCandidate>
     </ItemGroup>
 
@@ -42,7 +43,7 @@
       AssetRole="Primary"
       CopyToOutputDirectory="Never"
       CopyToPublishDirectory="PreserveNewest"
-      ContentRoot="$(_RaviaWebContentRoot)"
+      ContentRoot="%(_RaviaWebStaticCandidate.AssetContentRoot)"
       BasePath="/">
       <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
       <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />

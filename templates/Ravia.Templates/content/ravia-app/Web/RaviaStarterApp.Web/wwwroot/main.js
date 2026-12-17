@@ -39,14 +39,22 @@ try {
 
     await runMain();
 
+    const activeRenderer = entry && typeof entry.GetActiveRenderer === 'function'
+        ? entry.GetActiveRenderer()
+        : 'ready';
+    const webGpuReady = Boolean(entry && typeof entry.IsWebGpuReady === 'function' && entry.IsWebGpuReady());
+
     const canvasEl = document.getElementById('ravia-webgpu-canvas');
     const htmlRootEl = document.getElementById('app');
-    if (canvasEl && entry && typeof entry.IsWebGpuReady === 'function' && !entry.IsWebGpuReady()) {
+    if (canvasEl && entry && typeof entry.IsWebGpuReady === 'function' && !webGpuReady) {
         canvasEl.style.display = 'none';
         if (htmlRootEl) {
             htmlRootEl.hidden = false;
         }
     }
+
+    document.documentElement.dataset.raviaRenderer = activeRenderer;
+    document.documentElement.dataset.raviaWebgpuReady = webGpuReady ? '1' : '0';
 
     if (diagPort > 0 && entry && typeof entry.ConnectDiagnostics === 'function') {
         entry.ConnectDiagnostics(diagPort);

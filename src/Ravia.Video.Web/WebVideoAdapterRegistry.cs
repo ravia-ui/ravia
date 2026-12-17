@@ -47,8 +47,7 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
     private readonly RaviaWebHost _host;
     private readonly IWebVideoInterop _interop;
     private readonly WebVideoOptions _options;
-    private readonly Dictionary<uint, VideoSession> _sessions = new();
-    private readonly List<uint> _pruneScratch = new(8);
+    private readonly List<VideoSession> _sessions = new(4);
     private readonly double[] _telemetryScratch = new double[6];
     private readonly RaviaCallback _sweepCallback;
     private ComponentId _armedRootId;
@@ -71,8 +70,9 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
     public bool IsInPictureInPicture(IVideoController controller)
     {
         ArgumentNullException.ThrowIfNull(controller);
-        foreach (VideoSession s in _sessions.Values)
+        for (int i = 0; i < _sessions.Count; i++)
         {
+            VideoSession s = _sessions[i];
             if (ReferenceEquals(s.AttachedController, controller))
             {
                 return s.IsInPip;
@@ -107,11 +107,11 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
             out uint videoWidth,
             out uint videoHeight);
 
-        if (!_sessions.TryGetValue(selfId.Value, out VideoSession? session))
+        if (!TryFindSession(selfId.Value, out VideoSession? session) || session is null)
         {
             ComponentId capturedId = selfId;
             session = new VideoSession(selfId, video, () => OnControllerSeekRequested(capturedId));
-            _sessions[selfId.Value] = session;
+            _sessions.Add(session);
         }
 
         if (!ReferenceEquals(session.AttachedController, activeController))
@@ -253,8 +253,9 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
         }
 
         _disposed = true;
-        foreach (VideoSession s in _sessions.Values)
+        for (int i = 0; i < _sessions.Count; i++)
         {
+            VideoSession s = _sessions[i];
             s.AttachedController?.AttachSeekWakeup(null);
             _interop.DetachPlayer(s.ComponentIdValue);
         }
@@ -270,8 +271,9 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
             return ValueTask.FromResult(false);
         }
 
-        foreach (VideoSession s in _sessions.Values)
+        for (int i = 0; i < _sessions.Count; i++)
         {
+            VideoSession s = _sessions[i];
             if (ReferenceEquals(s.AttachedController, controller))
             {
                 return _interop.SetPictureInPictureAsync(s.ComponentIdValue, enabled, ct);
@@ -281,9 +283,25 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
         return ValueTask.FromResult(false);
     }
 
+    private bool TryFindSession(uint componentId, out VideoSession? session)
+    {
+        for (int i = 0; i < _sessions.Count; i++)
+        {
+            VideoSession s = _sessions[i];
+            if (s.ComponentIdValue == componentId)
+            {
+                session = s;
+                return true;
+            }
+        }
+
+        session = null;
+        return false;
+    }
+
     private void OnControllerSeekRequested(ComponentId componentId)
     {
-        if (_disposed || !_sessions.TryGetValue(componentId.Value, out VideoSession? session))
+        if (_disposed || !TryFindSession(componentId.Value, out VideoSession? session) || session is null)
         {
             return;
         }
@@ -299,7 +317,7 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
 
     private void OnJsStateOrError(uint componentId, int eventKind, int arg)
     {
-        if (_disposed || !_sessions.TryGetValue(componentId, out VideoSession? session))
+        if (_disposed || !TryFindSession(componentId, out VideoSession? session) || session is null)
         {
             return;
         }
@@ -379,7 +397,7 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
 
     private void OnJsTelemetryUpdated(uint componentId)
     {
-        if (_disposed || !_sessions.TryGetValue(componentId, out VideoSession? session))
+        if (_disposed || !TryFindSession(componentId, out VideoSession? session) || session is null)
         {
             return;
         }
@@ -442,23 +460,14 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
             return;
         }
 
-        _pruneScratch.Clear();
-        foreach (KeyValuePair<uint, VideoSession> kv in _sessions)
+        for (int i = _sessions.Count - 1; i >= 0; i--)
         {
-            if (!_host.Components.IsMounted(kv.Value.ComponentId))
+            VideoSession session = _sessions[i];
+            if (!_host.Components.IsMounted(session.ComponentId))
             {
-                _pruneScratch.Add(kv.Key);
-            }
-        }
-
-        for (int i = 0; i < _pruneScratch.Count; i++)
-        {
-            uint id = _pruneScratch[i];
-            if (_sessions.TryGetValue(id, out VideoSession? session))
-            {
-                _ = _sessions.Remove(id);
+                _sessions.RemoveAt(i);
                 session.AttachedController?.AttachSeekWakeup(null);
-                _interop.DetachPlayer(id);
+                _interop.DetachPlayer(session.ComponentIdValue);
             }
         }
 

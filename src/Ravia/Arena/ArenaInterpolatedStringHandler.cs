@@ -316,7 +316,15 @@ public unsafe ref struct ArenaInterpolatedStringHandler
 
         int remaining = (int)(_capacity - _writeOffset);
         Span<byte> destination = new(_utf8Base + _writeOffset, remaining);
-        if (!value.TryFormat(destination, out int bytesWritten, format, CultureInfo.InvariantCulture))
+        int bytesWritten;
+        if (TryParseFixedFormatDecimals(format, out int fixedDecimals) &&
+            TryFormatFixedDoubleAscii(value, fixedDecimals, destination, out bytesWritten))
+        {
+            _writeOffset += (uint)bytesWritten;
+            return true;
+        }
+
+        if (!value.TryFormat(destination, out bytesWritten, format, CultureInfo.InvariantCulture))
         {
             Rollback();
             return false;
@@ -337,13 +345,105 @@ public unsafe ref struct ArenaInterpolatedStringHandler
 
         int remaining = (int)(_capacity - _writeOffset);
         Span<byte> destination = new(_utf8Base + _writeOffset, remaining);
-        if (!value.TryFormat(destination, out int bytesWritten, format, CultureInfo.InvariantCulture))
+        int bytesWritten;
+        if (TryParseFixedFormatDecimals(format, out int fixedDecimals) &&
+            TryFormatFixedDoubleAscii(value, fixedDecimals, destination, out bytesWritten))
+        {
+            _writeOffset += (uint)bytesWritten;
+            return true;
+        }
+
+        if (!value.TryFormat(destination, out bytesWritten, format, CultureInfo.InvariantCulture))
         {
             Rollback();
             return false;
         }
 
         _writeOffset += (uint)bytesWritten;
+        return true;
+    }
+
+    private static bool TryParseFixedFormatDecimals(ReadOnlySpan<char> format, out int decimals)
+    {
+        if (format.Length == 2 && (format[0] == 'F' || format[0] == 'f'))
+        {
+            char d = format[1];
+            if (d >= '0' && d <= '4')
+            {
+                decimals = d - '0';
+                return true;
+            }
+        }
+
+        decimals = 0;
+        return false;
+    }
+
+    private static bool TryFormatFixedDoubleAscii(double value, int decimals, Span<byte> destination, out int bytesWritten)
+    {
+        bytesWritten = 0;
+        if (!double.IsFinite(value))
+        {
+            return false;
+        }
+
+        double scale = decimals switch
+        {
+            0 => 1.0,
+            1 => 10.0,
+            2 => 100.0,
+            3 => 1000.0,
+            _ => 10000.0,
+        };
+        double scaledDouble = Math.Round(value * scale, MidpointRounding.AwayFromZero);
+        if (Math.Abs(scaledDouble) >= 9e15)
+        {
+            return false;
+        }
+
+        long scaled = (long)scaledDouble;
+        int pos = 0;
+        if (scaled < 0)
+        {
+            if (destination.IsEmpty)
+            {
+                return false;
+            }
+
+            destination[pos++] = (byte)'-';
+            scaled = -scaled;
+        }
+
+        ulong mag = (ulong)scaled;
+        ulong divisor = (ulong)scale;
+        ulong intPart = mag / divisor;
+        ulong fracPart = mag % divisor;
+
+        if (!TryFormatUInt64Ascii(intPart, destination.Slice(pos), out int intLen))
+        {
+            return false;
+        }
+
+        pos += intLen;
+        if (decimals > 0)
+        {
+            if (pos + 1 + decimals > destination.Length)
+            {
+                return false;
+            }
+
+            destination[pos++] = (byte)'.';
+            for (int i = decimals - 1; i >= 0; i--)
+            {
+                ulong q = fracPart / 10UL;
+                destination[pos + i] = (byte)('0' + (int)(fracPart - (q * 10UL)));
+                fracPart = q;
+            }
+
+            pos += decimals;
+        }
+
+        bytesWritten = pos;
         return true;
     }
 

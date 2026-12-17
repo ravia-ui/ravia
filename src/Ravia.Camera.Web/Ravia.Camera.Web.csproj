@@ -19,9 +19,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="buildTransitive\Ravia.Camera.Web.targets" Pack="true" PackagePath="buildTransitive\" />
-    <None Include="buildTransitive\Ravia.Camera.Web.targets" Pack="true" PackagePath="build\" />
-    <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
+    <None Include="buildTransitive/Ravia.Camera.Web.targets" Pack="true" PackagePath="buildTransitive/Ravia.Camera.Web.targets" />
+    <None Include="buildTransitive/Ravia.Camera.Web.targets" Pack="true" PackagePath="build/Ravia.Camera.Web.targets" />
+    <None Include="wwwroot/**" Pack="true" PackagePath="staticwebassets/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

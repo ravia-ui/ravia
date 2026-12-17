@@ -625,11 +625,9 @@ public sealed partial class WebTreeDiffer
 
     private void EmitIconAttr(uint domNodeId, uint parentDomId, in WebNode curr)
     {
-        Span<byte> idBuf = stackalloc byte[16];
-        if (((uint)curr.IconId).TryFormat(idBuf, out int written, default, System.Globalization.CultureInfo.InvariantCulture))
-        {
-            WritePatch(WebDomPatchOp.SetAttr, domNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, 0, "data-ravia-icon"u8, idBuf.Slice(0, written));
-        }
+        Span<byte> idBuf = stackalloc byte[20];
+        int written = WebNodeTree.WriteUInt64Ascii((uint)curr.IconId, idBuf);
+        WritePatch(WebDomPatchOp.SetAttr, domNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, 0, "data-ravia-icon"u8, idBuf.Slice(0, written));
     }
 
     private void WritePatch(

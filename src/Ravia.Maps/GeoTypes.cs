@@ -275,6 +275,34 @@ public readonly record struct MapViewportSnapshot(
     /// <summary>True when the owning map view has settled non-zero dimensions.</summary>
     public bool HasSettledSize => Width > 0f && Height > 0f && double.IsFinite(Zoom);
 
+    /// <summary>Zero-boxing structural equality avoiding <c>EqualityComparer&lt;T&gt;.Default</c> on Mono WASM.</summary>
+    public bool Equals(MapViewportSnapshot other) =>
+        CenterLatitude.Equals(other.CenterLatitude) &&
+        CenterLongitude.Equals(other.CenterLongitude) &&
+        Zoom.Equals(other.Zoom) &&
+        Width.Equals(other.Width) &&
+        Height.Equals(other.Height) &&
+        DpiScale.Equals(other.DpiScale) &&
+        TileSize == other.TileSize &&
+        Version == other.Version &&
+        ReferenceEquals(CustomProjector, other.CustomProjector);
+
+    /// <inheritdoc />
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(CenterLatitude);
+        hash.Add(CenterLongitude);
+        hash.Add(Zoom);
+        hash.Add(Width);
+        hash.Add(Height);
+        hash.Add(DpiScale);
+        hash.Add(TileSize);
+        hash.Add(Version);
+        hash.Add(CustomProjector);
+        return hash.ToHashCode();
+    }
+
     /// <summary>Creates a <see cref="MapViewportSnapshot"/> backed by a frame-matched <see cref="IMapProjector"/>.</summary>
     public static MapViewportSnapshot ForProjector(
         IMapProjector projector,

@@ -18,7 +18,7 @@ on:
 
 jobs:
   publish:
-    name: Build Multi-RID Native + Pack 31 Packages + Publish to NuGet.org (OIDC)
+    name: Build Multi-RID Native + Pack 37 Packages + Publish to NuGet.org (OIDC)
     runs-on: xcode-27
     permissions:
       id-token: write
@@ -38,9 +38,9 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Install .NET mobile workloads (ios, android, maui-ios, maui-android)
+      - name: Install .NET mobile & WebAssembly workloads (maui-mobile, wasm-tools)
         run: |
-          dotnet workload install maui-mobile
+          dotnet workload install maui-mobile wasm-tools
           dotnet workload list
 
       - name: Provision Android SDK API 37 and verify Android NDK
@@ -83,7 +83,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "nuget_user=$NUGET_USER" >> "$GITHUB_OUTPUT"
 
-      - name: Build multi-RID native libs and pack 31 Ravia.* packages
+      - name: Build multi-RID native libs and pack 37 Ravia.* packages
         env:
           PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
         run: tools/pack-nuget.sh --version "$PACKAGE_VERSION" --output ./artifacts/nuget
@@ -99,7 +99,7 @@ jobs:
         with:
           user: ${{ steps.meta.outputs.nuget_user }}
 
-      - name: Validate exact 31-package manifest and push to NuGet.org
+      - name: Validate exact 37-package manifest and push to NuGet.org
         env:
           NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
           PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
@@ -135,6 +135,12 @@ jobs:
             Ravia.WebView
             Ravia.Billing
             Ravia.PushNotifications
+            Ravia.Web
+            Ravia.WebGpu
+            Ravia.Video.Web
+            Ravia.MapLibre.Web
+            Ravia.Audio.Web
+            Ravia.Camera.Web
             Ravia.Templates
             Ravia.Cli
           )

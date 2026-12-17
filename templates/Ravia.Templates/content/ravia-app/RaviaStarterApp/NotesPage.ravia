@@ -1,3 +1,4 @@
+@namespace RaviaStarterApp
 @using Ravia.Controls
 @using Ravia.Navigation
 @using RaviaStarterApp.Models
@@ -44,7 +45,7 @@
     [Parameter] public NotesStore? Store { get; set; }
     [Parameter] public bool ShowPinnedOnly { get; set; }
     [CascadingParameter] public INavigator? Navigator { get; set; }
-    [CascadingParameter] public OverlayController? Overlays { get; set; }
+    [CascadingParameter] public IOverlayService? Overlays { get; set; }
 
     private NotesStore ActiveStore => Store ?? DefaultPreviewStore;
 

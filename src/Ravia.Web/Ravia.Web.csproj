@@ -17,23 +17,39 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="buildTransitive\Ravia.Web.props" Pack="true" PackagePath="buildTransitive\" />
-    <None Include="buildTransitive\Ravia.Web.targets" Pack="true" PackagePath="buildTransitive\" />
-    <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
-    <None Include="..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.dll"
-          Condition="Exists('..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.dll')"
+    <None Include="buildTransitive/Ravia.Web.props" Pack="true" PackagePath="buildTransitive/Ravia.Web.props" />
+    <None Include="buildTransitive/Ravia.Web.targets" Pack="true" PackagePath="buildTransitive/Ravia.Web.targets" />
+    <None Include="buildTransitive/Ravia.Web.props" Pack="true" PackagePath="build/Ravia.Web.props" />
+    <None Include="buildTransitive/Ravia.Web.targets" Pack="true" PackagePath="build/Ravia.Web.targets" />
+    <None Include="wwwroot/**" Pack="true" PackagePath="staticwebassets/%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="../../tools/Ravia.Web.DevHost/bin/$(Configuration)/net11.0/Ravia.Web.DevHost.dll"
+          Condition="Exists('../../tools/Ravia.Web.DevHost/bin/$(Configuration)/net11.0/Ravia.Web.DevHost.dll')"
           Pack="true"
-          PackagePath="tools\devhost\"
+          PackagePath="tools/devhost/Ravia.Web.DevHost.dll"
           Visible="false" />
-    <None Include="..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.runtimeconfig.json"
-          Condition="Exists('..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.runtimeconfig.json')"
+    <None Include="../../tools/Ravia.Web.DevHost/bin/$(Configuration)/net11.0/Ravia.Web.DevHost.runtimeconfig.json"
+          Condition="Exists('../../tools/Ravia.Web.DevHost/bin/$(Configuration)/net11.0/Ravia.Web.DevHost.runtimeconfig.json')"
           Pack="true"
-          PackagePath="tools\devhost\"
+          PackagePath="tools/devhost/Ravia.Web.DevHost.runtimeconfig.json"
           Visible="false" />
-    <None Include="..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.deps.json"
-          Condition="Exists('..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.deps.json')"
+    <None Include="../../tools/Ravia.Web.DevHost/bin/$(Configuration)/net11.0/Ravia.Web.DevHost.deps.json"
+          Condition="Exists('../../tools/Ravia.Web.DevHost/bin/$(Configuration)/net11.0/Ravia.Web.DevHost.deps.json')"
           Pack="true"
-          PackagePath="tools\devhost\"
+          PackagePath="tools/devhost/Ravia.Web.DevHost.deps.json"
           Visible="false" />
   </ItemGroup>
+
+  <Target Name="_VerifyRaviaWebDevHostArtifacts"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(RaviaPackNuGet)' == 'true'">
+    <PropertyGroup>
+      <_RaviaWebDevHostOutDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../tools/Ravia.Web.DevHost/bin/$(Configuration)/net11.0/'))</_RaviaWebDevHostOutDir>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_RaviaWebDevHostOutDir)Ravia.Web.DevHost.dll')"
+           Text="Missing $(_RaviaWebDevHostOutDir)Ravia.Web.DevHost.dll when packing Ravia.Web. Build tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj -c $(Configuration) before packing." />
+    <Error Condition="!Exists('$(_RaviaWebDevHostOutDir)Ravia.Web.DevHost.runtimeconfig.json')"
+           Text="Missing $(_RaviaWebDevHostOutDir)Ravia.Web.DevHost.runtimeconfig.json when packing Ravia.Web." />
+    <Error Condition="!Exists('$(_RaviaWebDevHostOutDir)Ravia.Web.DevHost.deps.json')"
+           Text="Missing $(_RaviaWebDevHostOutDir)Ravia.Web.DevHost.deps.json when packing Ravia.Web." />
+  </Target>
 </Project>

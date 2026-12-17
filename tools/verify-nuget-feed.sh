@@ -22,6 +22,7 @@ FEED_DIR="${REPO_ROOT}/artifacts/nuget"
 VERSION="${DEFAULT_VERSION}"
 SKIP_MOBILE=0
 SKIP_GPU_PREVIEW=0
+SKIP_WEB=0
 INCLUDE_THREE=0
 
 while [ $# -gt 0 ]; do
@@ -30,9 +31,10 @@ while [ $# -gt 0 ]; do
     --version) VERSION="$2"; shift 2 ;;
     --skip-mobile) SKIP_MOBILE=1; shift ;;
     --skip-gpu-preview) SKIP_GPU_PREVIEW=1; shift ;;
+    --skip-web) SKIP_WEB=1; shift ;;
     --include-three) INCLUDE_THREE=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--feed <dir>] [--version <semver>] [--skip-mobile] [--skip-gpu-preview] [--include-three]"
+      echo "Usage: $0 [--feed <dir>] [--version <semver>] [--skip-mobile] [--skip-gpu-preview] [--skip-web] [--include-three]"
       exit 0
       ;;
     *)
@@ -50,6 +52,14 @@ fi
 if [ ! -f "${FEED_ABS}/Ravia.App.${VERSION}.nupkg" ]; then
   echo "error: missing ${FEED_ABS}/Ravia.App.${VERSION}.nupkg — run tools/pack-nuget.sh first" >&2
   exit 1
+fi
+if [ "${SKIP_WEB}" -eq 0 ]; then
+  for web_pkg in Ravia.Web Ravia.WebGpu Ravia.Video.Web Ravia.MapLibre.Web Ravia.Audio.Web Ravia.Camera.Web; do
+    if [ ! -f "${FEED_ABS}/${web_pkg}.${VERSION}.nupkg" ]; then
+      echo "error: missing ${FEED_ABS}/${web_pkg}.${VERSION}.nupkg — run tools/pack-nuget.sh first (or pass --skip-web)" >&2
+      exit 1
+    fi
+  done
 fi
 
 STAGE_DIR="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/ravia-nuget-verify-XXXXXX")" && pwd -P)"
@@ -244,6 +254,146 @@ for p in map(Path, sys.argv[1:]):
     dylibs = list((p / "bin").rglob("libravia_native.dylib"))
     assert not dylibs, f"macOS dylib leaked into {p.name}: {dylibs}"
 print("Verified SplitApp iOS & Android Release: 0 Ravia.Native.osx-arm64 in assets, 0 .dylib leaks")
+PY
+fi
+
+if [ "${SKIP_WEB}" -eq 0 ]; then
+  echo "=== 4b. Validating pure NuGet-mode '--web' & '--split --web' + opt-in .Web adapters (M12e.2) ==="
+  # Note: Microsoft.NET.Sdk.WebAssembly targets net11.0 + browser-wasm, so Ravia.App's net11.0 group
+  # restores desktop refs (including Ravia.Native.osx-arm64) in obj/project.assets.json, which are
+  # stripped/trimmed out of published dist/ outputs; we assert 0 libravia_native.* leaks in dist/.
+  WEB_SINGLE_DIR="${STAGE_DIR}/WebSingleApp"
+  dotnet new ravia -n WebSingleApp --web --web-renderer both --ravia-version "${VERSION}" -o "${WEB_SINGLE_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"
+  cp "${STAGE_DIR}/NuGet.Config" "${WEB_SINGLE_DIR}/NuGet.Config"
+
+  WEB_SINGLE_PROJ="${WEB_SINGLE_DIR}/WebSingleApp.Web/WebSingleApp.Web.csproj"
+  dotnet build "${WEB_SINGLE_PROJ}" -c Release -nr:false -p:NuGetAudit=false
+
+  WEB_RUN_ARGS="$(dotnet msbuild "${WEB_SINGLE_PROJ}" -nologo -nr:false -p:Configuration=Release -t:ComputeRunArguments -getProperty:RunArguments)"
+  python3 - "${WEB_RUN_ARGS}" "${NUGET_PACKAGES}" "${VERSION}" <<'PY'
+import os, sys
+run_args, nuget_root, ver = sys.argv[1], os.path.realpath(sys.argv[2]).lower(), sys.argv[3].lower()
+normalized = run_args.replace("\\", "/").lower()
+assert "tools/devhost/ravia.web.devhost.dll" in normalized, f"ComputeRunArguments missing packaged Ravia.Web.DevHost.dll: {run_args}"
+assert f"ravia.web/{ver}/tools/devhost/ravia.web.devhost.dll" in normalized or nuget_root.replace("\\", "/") in normalized, (
+    f"ComputeRunArguments did not resolve DevHost from local NuGet cache: {run_args}"
+)
+print("Verified NuGet-mode ComputeRunArguments resolves packaged Ravia.Web.DevHost.dll")
+PY
+
+  WEB_SINGLE_DIST="${STAGE_DIR}/web-single-dist"
+  NuGetAudit=false "${CLI_TOOL_DIR}/ravia" package web \
+    --project "${WEB_SINGLE_PROJ}" \
+    --output "${WEB_SINGLE_DIST}" \
+    --pwa \
+    --host-preset cloudflare \
+    --coop-coep \
+    --json > "${STAGE_DIR}/web-single-package.json"
+
+  python3 - "${WEB_SINGLE_DIST}" "${STAGE_DIR}/web-single-package.json" <<'PY'
+import json, sys
+from pathlib import Path
+
+dist = Path(sys.argv[1])
+report = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+assert report.get("exitCode") == 0, report
+assert report.get("pwaEnabled") is True, report
+assert report.get("coopCoepEnabled") is True, report
+
+for rel in (
+    "index.html",
+    "_framework/dotnet.js",
+    "_content/Ravia.Web/ravia-web.js",
+    "_content/Ravia.Web/ravia-web.css",
+    "_content/Ravia.Web/ravia-bridges.js",
+    "_content/Ravia.WebGpu/ravia-webgpu.js",
+    "_content/Ravia.WebGpu/ravia-webgpu-raster.js",
+    "_content/Ravia.WebGpu/ravia-primitives.wgsl",
+    "manifest.webmanifest",
+    "sw.js",
+    "_headers",
+    "_redirects",
+    "ravia-web-manifest.json",
+):
+    assert (dist / rel).is_file(), f"WebSingleApp dist missing {rel}"
+
+assert list(dist.rglob("*.br")), "Expected Brotli (.br) precompressed sidecars in WebSingleApp dist"
+assert list(dist.rglob("*.gz")), "Expected Gzip (.gz) precompressed sidecars in WebSingleApp dist"
+leaks = [p.name for p in dist.rglob("*") if p.is_file() and (p.name.startswith("libravia_native") or p.name.endswith((".dylib", ".a", ".so")))]
+assert not leaks, f"Native binary leaked into WebSingleApp dist: {leaks}"
+print(f"Verified NuGet-mode WebSingleApp dist ({report['assetCount']} assets, 0 native leaks)")
+PY
+
+  # Add all 4 opt-in .Web media/map adapter packages from the local feed and verify static web asset publishing.
+  python3 - "${WEB_SINGLE_PROJ}" "${VERSION}" <<'PY'
+import sys
+from pathlib import Path
+proj = Path(sys.argv[1])
+ver = sys.argv[2]
+text = proj.read_text(encoding="utf-8")
+refs = (
+    '  <ItemGroup>\n'
+    f'    <PackageReference Include="Ravia.Video.Web" Version="{ver}" />\n'
+    f'    <PackageReference Include="Ravia.MapLibre.Web" Version="{ver}" />\n'
+    f'    <PackageReference Include="Ravia.Audio.Web" Version="{ver}" />\n'
+    f'    <PackageReference Include="Ravia.Camera.Web" Version="{ver}" />\n'
+    '  </ItemGroup>\n'
+    '</Project>\n'
+)
+assert "</Project>" in text, proj
+proj.write_text(text.replace("</Project>", refs, 1), encoding="utf-8")
+PY
+
+  WEB_ADAPTERS_DIST="${STAGE_DIR}/web-adapters-dist"
+  NuGetAudit=false "${CLI_TOOL_DIR}/ravia" package web \
+    --project "${WEB_SINGLE_PROJ}" \
+    --output "${WEB_ADAPTERS_DIST}" \
+    --json > "${STAGE_DIR}/web-adapters-package.json"
+
+  python3 - "${WEB_ADAPTERS_DIST}" <<'PY'
+import sys
+from pathlib import Path
+
+dist = Path(sys.argv[1])
+for rel in (
+    "_content/Ravia.Video.Web/ravia-web-video.js",
+    "_content/Ravia.MapLibre.Web/ravia-web-maplibre.js",
+    "_content/Ravia.MapLibre.Web/ravia-web-maplibre-overlays.js",
+    "_content/Ravia.Audio.Web/ravia-web-audio.js",
+    "_content/Ravia.Audio.Web/ravia-web-audio-worklet.js",
+    "_content/Ravia.Camera.Web/ravia-web-camera.js",
+):
+    assert (dist / rel).is_file(), f"Opt-in Web adapter dist missing {rel}"
+leaks = [p.name for p in dist.rglob("*") if p.is_file() and (p.name.startswith(("libravia_native", "libmaplibre")) or p.name.endswith((".dylib", ".a", ".so")))]
+assert not leaks, f"Native binary leaked into opt-in Web adapters dist: {leaks}"
+print("Verified all 4 opt-in Ravia.{Video,MapLibre,Audio,Camera}.Web static web assets published with 0 native leaks")
+PY
+
+  WEB_SPLIT_DIR="${STAGE_DIR}/WebSplitApp"
+  dotnet new ravia -n WebSplitApp --split --web --web-renderer html --ravia-version "${VERSION}" -o "${WEB_SPLIT_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"
+  cp "${STAGE_DIR}/NuGet.Config" "${WEB_SPLIT_DIR}/NuGet.Config"
+
+  WEB_SPLIT_DIST="${STAGE_DIR}/web-split-dist"
+  NuGetAudit=false "${CLI_TOOL_DIR}/ravia" package web \
+    --project "${WEB_SPLIT_DIR}/WebSplitApp.Web/WebSplitApp.Web.csproj" \
+    --output "${WEB_SPLIT_DIST}" \
+    --json > "${STAGE_DIR}/web-split-package.json"
+
+  python3 - "${WEB_SPLIT_DIST}" <<'PY'
+import sys
+from pathlib import Path
+
+dist = Path(sys.argv[1])
+for rel in (
+    "index.html",
+    "_framework/dotnet.js",
+    "_content/Ravia.Web/ravia-web.js",
+    "_content/WebSplitApp.Shared/Assets/app-icon.svg",
+):
+    assert (dist / rel).is_file(), f"WebSplitApp dist missing {rel}"
+leaks = [p.name for p in dist.rglob("*") if p.is_file() and (p.name.startswith("libravia_native") or p.name.endswith((".dylib", ".a", ".so")))]
+assert not leaks, f"Native binary leaked into WebSplitApp dist: {leaks}"
+print("Verified NuGet-mode WebSplitApp dist (including _content/WebSplitApp.Shared/Assets/app-icon.svg, 0 native leaks)")
 PY
 fi
 

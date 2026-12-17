@@ -13,8 +13,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="buildTransitive\Ravia.Video.Web.targets" Pack="true" PackagePath="buildTransitive\" />
-    <None Include="buildTransitive\Ravia.Video.Web.targets" Pack="true" PackagePath="build\" />
-    <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
+    <None Include="buildTransitive/Ravia.Video.Web.targets" Pack="true" PackagePath="buildTransitive/Ravia.Video.Web.targets" />
+    <None Include="buildTransitive/Ravia.Video.Web.targets" Pack="true" PackagePath="build/Ravia.Video.Web.targets" />
+    <None Include="wwwroot/**" Pack="true" PackagePath="staticwebassets/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

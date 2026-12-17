@@ -32,10 +32,17 @@ public static class WebFrameArenaTranslator
         ReadOnlySpan<byte> utf8 = arena.ActiveUtf8Bytes;
 
         uint cursor = nodeStart;
+        bool seenAbsoluteRoot = false;
         int guard = 0;
         while (cursor != ElementNode.NoneIndex && cursor >= nodeStart && cursor < clampedEnd && guard++ < FrameArena.MaxNodes)
         {
-            TranslateSubtree(arena, nodes, utf8, cursor, nodeStart, clampedEnd, ref builder, depth: 0);
+            TranslateSubtree(arena, nodes, utf8, cursor, nodeStart, clampedEnd, ref builder, depth: 0, seenAbsoluteRoot);
+            if (nodes[(int)cursor].Style.Position == PositionMode.Absolute &&
+                (nodes[(int)cursor].Style.Flags & StyleFlags.DisplayNone) == 0)
+            {
+                seenAbsoluteRoot = true;
+            }
+
             cursor = nodes[(int)cursor].NextSiblingIndex;
         }
     }
@@ -48,7 +55,8 @@ public static class WebFrameArenaTranslator
         uint rangeStart,
         uint rangeEnd,
         scoped ref WebTreeBuilder builder,
-        int depth)
+        int depth,
+        bool hasPrecedingAbsoluteSibling = false)
     {
         if (depth > 128 || nodeIndex >= rangeEnd || nodeIndex < rangeStart)
         {
@@ -66,7 +74,7 @@ public static class WebFrameArenaTranslator
 
         if (isTextInputRole)
         {
-            TranslateTextInputNode(arena, nodeIndex, in el, a11y, ref builder);
+            TranslateTextInputNode(arena, nodeIndex, in el, a11y, ref builder, hasPrecedingAbsoluteSibling);
             return;
         }
 
@@ -83,7 +91,7 @@ public static class WebFrameArenaTranslator
                 el.InteractionFlags);
             if (builder.Tree.NodeCount > beforeCount)
             {
-                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder);
+                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder, hasPrecedingAbsoluteSibling);
             }
 
             return;
@@ -91,7 +99,7 @@ public static class WebFrameArenaTranslator
 
         if (el.Kind == ElementKind.RichText)
         {
-            TranslateRichTextNode(arena, utf8, nodeIndex, in el, a11y, ref builder);
+            TranslateRichTextNode(arena, utf8, nodeIndex, in el, a11y, ref builder, hasPrecedingAbsoluteSibling);
             return;
         }
 
@@ -101,7 +109,7 @@ public static class WebFrameArenaTranslator
             builder.Icon(el.ComponentId, el.StableKey, "ravia-icon"u8, el.IconId, el.EventSlotId);
             if (builder.Tree.NodeCount > beforeCount)
             {
-                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder);
+                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder, hasPrecedingAbsoluteSibling);
             }
 
             return;
@@ -113,7 +121,7 @@ public static class WebFrameArenaTranslator
             builder.Image(el.ComponentId, el.StableKey, ReadOnlySpan<byte>.Empty, source: null, alt: null, el.EventSlotId);
             if (builder.Tree.NodeCount > beforeCount)
             {
-                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder);
+                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder, hasPrecedingAbsoluteSibling);
             }
 
             return;
@@ -125,7 +133,7 @@ public static class WebFrameArenaTranslator
             builder.VideoSurface(el.ComponentId, el.StableKey, "ravia-video"u8, source: null, showControls: true, eventSlotId: el.EventSlotId);
             if (builder.Tree.NodeCount > beforeCount)
             {
-                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder);
+                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder, hasPrecedingAbsoluteSibling);
             }
 
             return;
@@ -137,7 +145,7 @@ public static class WebFrameArenaTranslator
             builder.GpuViewport(el.ComponentId, el.StableKey, "ravia-gpu-viewport"u8, viewportId: null, el.EventSlotId);
             if (builder.Tree.NodeCount > beforeCount)
             {
-                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder);
+                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder, hasPrecedingAbsoluteSibling);
             }
 
             return;
@@ -149,7 +157,7 @@ public static class WebFrameArenaTranslator
             builder.NativeHost(el.ComponentId, el.StableKey, "ravia-native-host"u8, viewKind: null, el.EventSlotId);
             if (builder.Tree.NodeCount > beforeCount)
             {
-                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder);
+                AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, beforeCount, a11y, ref builder, hasPrecedingAbsoluteSibling);
             }
 
             return;
@@ -255,7 +263,7 @@ public static class WebFrameArenaTranslator
                 _ => ReadOnlySpan<byte>.Empty,
             };
             webNodeIdx = builder.OpenElement(kind, el.ComponentId, el.StableKey, cls, el.EventSlotId, el.InteractionFlags);
-            AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, webNodeIdx, a11y, ref builder);
+            AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, webNodeIdx, a11y, ref builder, hasPrecedingAbsoluteSibling);
             if (kind == WebNodeKind.Canvas)
             {
                 builder.AttachCanvasCommandsFromArena(webNodeIdx, arena, nodeIndex);
@@ -263,10 +271,17 @@ public static class WebFrameArenaTranslator
         }
 
         uint child = el.FirstChildIndex;
+        bool seenAbsoluteChild = false;
         int childGuard = 0;
         while (child != ElementNode.NoneIndex && child >= rangeStart && child < rangeEnd && childGuard++ < FrameArena.MaxNodes)
         {
-            TranslateSubtree(arena, nodes, utf8, child, rangeStart, rangeEnd, ref builder, depth + 1);
+            TranslateSubtree(arena, nodes, utf8, child, rangeStart, rangeEnd, ref builder, depth + 1, seenAbsoluteChild);
+            if (nodes[(int)child].Style.Position == PositionMode.Absolute &&
+                (nodes[(int)child].Style.Flags & StyleFlags.DisplayNone) == 0)
+            {
+                seenAbsoluteChild = true;
+            }
+
             child = nodes[(int)child].NextSiblingIndex;
         }
 
@@ -284,7 +299,8 @@ public static class WebFrameArenaTranslator
         uint nodeIndex,
         in ElementNode el,
         AccessibilityMetadataTable a11y,
-        scoped ref WebTreeBuilder builder)
+        scoped ref WebTreeBuilder builder,
+        bool hasPrecedingAbsoluteSibling = false)
     {
         // Zero-GC direct UTF-8 read from TextInputStateTable (never calls TryGetFullMetadataForNode string decode).
         TextInputStateTable textInputs = builder.ComponentHost.TextInputStates;
@@ -316,7 +332,7 @@ public static class WebFrameArenaTranslator
             TestIdUtf8 = builder.Tree.AppendString(testId),
         };
         int webIdx = builder.Tree.AddNode(in node);
-        AttachV2FocusAndStyle(arena, nodeIndex, in el, webIdx, a11y, ref builder);
+        AttachV2FocusAndStyle(arena, nodeIndex, in el, webIdx, a11y, ref builder, hasPrecedingAbsoluteSibling);
     }
 
     private static void TranslateRichTextNode(
@@ -325,7 +341,8 @@ public static class WebFrameArenaTranslator
         uint nodeIndex,
         in ElementNode el,
         AccessibilityMetadataTable a11y,
-        scoped ref WebTreeBuilder builder)
+        scoped ref WebTreeBuilder builder,
+        bool hasPrecedingAbsoluteSibling = false)
     {
         int webIdx = builder.OpenRichText(
             el.ComponentId,
@@ -334,7 +351,7 @@ public static class WebFrameArenaTranslator
             selectable: true,
             eventSlotId: el.EventSlotId,
             flags: el.InteractionFlags);
-        AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, webIdx, a11y, ref builder);
+        AttachTranslatedMetadataAndStyle(arena, nodeIndex, in el, webIdx, a11y, ref builder, hasPrecedingAbsoluteSibling);
 
         ReadOnlySpan<byte> fullText = SliceUtf8(utf8, el.TextUtf8Offset, el.TextUtf8Length);
         if (arena.TryGetNodeExt(nodeIndex, out NodeExt ext))
@@ -407,7 +424,8 @@ public static class WebFrameArenaTranslator
         in ElementNode el,
         int webNodeIdx,
         AccessibilityMetadataTable a11y,
-        scoped ref WebTreeBuilder builder)
+        scoped ref WebTreeBuilder builder,
+        bool hasPrecedingAbsoluteSibling = false)
     {
         bool hasRoleOverride = false;
         AccessibilityRole roleOverride = default;
@@ -440,7 +458,8 @@ public static class WebFrameArenaTranslator
             hasRoleOverride,
             roleOverride,
             valueUtf8,
-            ref builder);
+            ref builder,
+            hasPrecedingAbsoluteSibling);
     }
 
     private static void ApplyTranslatedMetadataAndStyle(
@@ -458,7 +477,8 @@ public static class WebFrameArenaTranslator
         bool hasRoleOverride,
         AccessibilityRole roleOverride,
         ReadOnlySpan<byte> valueUtf8,
-        scoped ref WebTreeBuilder builder)
+        scoped ref WebTreeBuilder builder,
+        bool hasPrecedingAbsoluteSibling = false)
     {
         if (a11y.TryGetTestIdForNode(nodeIndex, out string? testId) && !string.IsNullOrEmpty(testId))
         {
@@ -496,7 +516,7 @@ public static class WebFrameArenaTranslator
             }
         }
 
-        AttachFocusScopeAndStyle(arena, nodeIndex, in el, webNodeIdx, a11y, ref builder);
+        AttachFocusScopeAndStyle(arena, nodeIndex, in el, webNodeIdx, a11y, ref builder, hasPrecedingAbsoluteSibling);
     }
 
     private static void AttachV2FocusAndStyle(
@@ -505,7 +525,8 @@ public static class WebFrameArenaTranslator
         in ElementNode el,
         int webNodeIdx,
         AccessibilityMetadataTable a11y,
-        scoped ref WebTreeBuilder builder)
+        scoped ref WebTreeBuilder builder,
+        bool hasPrecedingAbsoluteSibling = false)
     {
         if (a11y.TryGetV2MetadataForNode(nodeIndex, out AccessibilityStates v2States, out byte headingLevel, out bool hasTableInfo, out AccessibilityTableCellInfo tableInfo))
         {
@@ -519,7 +540,7 @@ public static class WebFrameArenaTranslator
             }
         }
 
-        AttachFocusScopeAndStyle(arena, nodeIndex, in el, webNodeIdx, a11y, ref builder);
+        AttachFocusScopeAndStyle(arena, nodeIndex, in el, webNodeIdx, a11y, ref builder, hasPrecedingAbsoluteSibling);
     }
 
     private static void AttachFocusScopeAndStyle(
@@ -528,7 +549,8 @@ public static class WebFrameArenaTranslator
         in ElementNode el,
         int webNodeIdx,
         AccessibilityMetadataTable a11y,
-        scoped ref WebTreeBuilder builder)
+        scoped ref WebTreeBuilder builder,
+        bool hasPrecedingAbsoluteSibling = false)
     {
         if (a11y.TryGetFocusScopeForNode(nodeIndex, out FocusScopeMode focusMode))
         {
@@ -613,7 +635,7 @@ public static class WebFrameArenaTranslator
             }
         }
 
-        WebUtf8Slice styleSlice = WebFrameArenaStyleEmitter.EmitInlineStyle(builder.Tree, arena, nodeIndex, in el);
+        WebUtf8Slice styleSlice = WebFrameArenaStyleEmitter.EmitInlineStyle(builder.Tree, arena, nodeIndex, in el, hasPrecedingAbsoluteSibling);
         if (styleSlice.HasValue)
         {
             builder.AppendNodeInlineStyle(webNodeIdx, styleSlice);

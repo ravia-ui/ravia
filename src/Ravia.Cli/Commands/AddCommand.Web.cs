@@ -600,6 +600,7 @@ internal static partial class AddCommand
         sb.AppendLine("  <PropertyGroup>");
         sb.AppendLine("    <TargetFramework>net11.0</TargetFramework>");
         sb.AppendLine("    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>");
+        sb.AppendLine("    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>");
         sb.Append("    <AssemblyName>").Append(EscapeXml(webProjectName)).AppendLine("</AssemblyName>");
         sb.Append("    <RootNamespace>").Append(EscapeXml(rootNamespace)).AppendLine(".Web</RootNamespace>");
         sb.Append("    <ApplicationTitle>").Append(EscapeXml(appTitle)).AppendLine("</ApplicationTitle>");
@@ -890,14 +891,22 @@ internal static partial class AddCommand
 
             await runMain();
 
+            const activeRenderer = entry && typeof entry.GetActiveRenderer === 'function'
+                ? entry.GetActiveRenderer()
+                : 'ready';
+            const webGpuReady = Boolean(entry && typeof entry.IsWebGpuReady === 'function' && entry.IsWebGpuReady());
+
             const canvasEl = document.getElementById('ravia-webgpu-canvas');
             const htmlRootEl = document.getElementById('app');
-            if (canvasEl && entry && typeof entry.IsWebGpuReady === 'function' && !entry.IsWebGpuReady()) {
+            if (canvasEl && entry && typeof entry.IsWebGpuReady === 'function' && !webGpuReady) {
                 canvasEl.style.display = 'none';
                 if (htmlRootEl) {
                     htmlRootEl.hidden = false;
                 }
             }
+
+            document.documentElement.dataset.raviaRenderer = activeRenderer;
+            document.documentElement.dataset.raviaWebgpuReady = webGpuReady ? '1' : '0';
 
             if (diagPort > 0 && entry && typeof entry.ConnectDiagnostics === 'function') {
                 entry.ConnectDiagnostics(diagPort);

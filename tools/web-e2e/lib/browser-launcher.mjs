@@ -69,7 +69,7 @@ export function resolveChromiumExecutablePath() {
  */
 export async function launchWebGpuBrowser() {
     const executablePath = resolveChromiumExecutablePath();
-    const headed = process.env.RAVIA_WEB_PARITY_HEADED === '1';
+    const headed = process.env.RAVIA_WEB_E2E_HEADED === '1' || process.env.RAVIA_WEB_PARITY_HEADED === '1';
     const isMac = process.platform === 'darwin';
 
     const args = [
@@ -128,4 +128,112 @@ export async function createParityPage(browser, viewportWidth, viewportHeight) {
     });
 
     return { context, page, consoleErrors };
+}
+
+const TINY_PNG_1X1 = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+p5zQAAAAASUVORK5CYII=',
+    'base64',
+);
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+
+function isLoopbackUrl(urlText) {
+    try {
+        const parsed = new URL(urlText);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return true;
+        }
+        return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
+    } catch {
+        return true;
+    }
+}
+
+function fulfillExternalStub(route) {
+    const urlText = route.request().url();
+    let pathname = '';
+    try {
+        pathname = new URL(urlText).pathname.toLowerCase();
+    } catch {
+        pathname = urlText.toLowerCase();
+    }
+
+    if (pathname.endsWith('.js') || pathname.endsWith('.mjs')) {
+        return route.fulfill({
+            status: 200,
+            contentType: 'application/javascript; charset=utf-8',
+            body: pathname.endsWith('.mjs') ? 'export default null;' : '/* ravia-e2e-offline-stub */',
+        });
+    }
+    if (pathname.endsWith('.css')) {
+        return route.fulfill({
+            status: 200,
+            contentType: 'text/css; charset=utf-8',
+            body: '',
+        });
+    }
+    if (pathname.endsWith('.json')) {
+        return route.fulfill({
+            status: 200,
+            contentType: 'application/json; charset=utf-8',
+            body: '{"version":8,"sources":{},"layers":[]}',
+        });
+    }
+    if (pathname.endsWith('.m3u8')) {
+        return route.fulfill({
+            status: 200,
+            contentType: 'application/vnd.apple.mpegurl; charset=utf-8',
+            body: '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-ENDLIST\n',
+        });
+    }
+    if (
+        pathname.endsWith('.png') ||
+        pathname.endsWith('.jpg') ||
+        pathname.endsWith('.jpeg') ||
+        pathname.endsWith('.webp') ||
+        pathname.endsWith('.gif') ||
+        pathname.includes('/tile')
+    ) {
+        return route.fulfill({
+            status: 200,
+            contentType: 'image/png',
+            body: TINY_PNG_1X1,
+        });
+    }
+    return route.fulfill({ status: 204, body: '' });
+}
+
+/**
+ * Creates an isolated browser context & page for live E2E suites with RAF counting,
+ * strict loopback HTTP >= 400 / requestfailed tracking, and deterministic offline
+ * stubs for all non-loopback http(s) origins.
+ */
+export async function createE2ePage(browser, viewportWidth, viewportHeight, { interceptExternal = true } = {}) {
+    const { context, page, consoleErrors } = await createParityPage(browser, viewportWidth, viewportHeight);
+    const failedRequests = [];
+
+    if (interceptExternal) {
+        await page.route('**/*', (route) => {
+            const urlText = route.request().url();
+            if (!isLoopbackUrl(urlText)) {
+                return fulfillExternalStub(route);
+            }
+            return route.fallback();
+        });
+    }
+
+    page.on('response', (res) => {
+        const urlText = res.url();
+        if (res.status() >= 400 && isLoopbackUrl(urlText)) {
+            failedRequests.push(`HTTP ${res.status()} ${urlText}`);
+        }
+    });
+    page.on('requestfailed', (req) => {
+        const urlText = req.url();
+        if (isLoopbackUrl(urlText)) {
+            failedRequests.push(`requestfailed (${req.failure()?.errorText || 'unknown'}) ${urlText}`);
+        }
+    });
+
+    return { context, page, consoleErrors, failedRequests };
 }

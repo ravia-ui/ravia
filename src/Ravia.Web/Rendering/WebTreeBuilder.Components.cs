@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 
 namespace Ravia.Web;
 
@@ -359,23 +358,9 @@ public ref partial struct WebTreeBuilder
         return new WebUtf8Slice(start, _tree.Utf8Length - start);
     }
 
-    private void AppendUIntUtf8(uint value)
-    {
-        Span<byte> dest = _tree.ReserveUtf8Tail(16, out _);
-        if (value.TryFormat(dest, out int written, default, CultureInfo.InvariantCulture))
-        {
-            _tree.AdvanceUtf8(written);
-        }
-    }
+    private void AppendUIntUtf8(uint value) => _tree.AppendUIntUtf8(value);
 
-    private void AppendIntUtf8(int value)
-    {
-        Span<byte> dest = _tree.ReserveUtf8Tail(16, out _);
-        if (value.TryFormat(dest, out int written, default, CultureInfo.InvariantCulture))
-        {
-            _tree.AdvanceUtf8(written);
-        }
-    }
+    private void AppendIntUtf8(int value) => _tree.AppendIntUtf8(value);
 
     internal static ulong ComputeFnv1a(ReadOnlySpan<byte> bytes, ulong seed = 14695981039346656037UL)
     {

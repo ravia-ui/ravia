@@ -79,6 +79,22 @@ internal sealed class WebMapOverlayCoordinator
         return count;
     }
 
+    /// <summary>
+    /// Computes a deterministic 64-bit FNV-1a hash over packed overlay anchor doubles so steady-state
+    /// frames skip redundant <c>[JSImport]</c> <c>MemoryView</c> marshaling when anchors are unchanged.
+    /// </summary>
+    public static ulong ComputePackedHash(ReadOnlySpan<double> packedSpan, int anchorCount)
+    {
+        ulong hash = 14695981039346656037UL ^ (uint)anchorCount;
+        for (int i = 0; i < packedSpan.Length; i++)
+        {
+            hash ^= unchecked((ulong)BitConverter.DoubleToInt64Bits(packedSpan[i]));
+            hash *= 1099511628211UL;
+        }
+
+        return hash;
+    }
+
     private void RenderMarker(MapMarker marker, scoped ref WebTreeBuilder b, ComponentId selfId)
     {
         if (!_isCollecting || (!marker.ChildContent.HasValue && !marker.Template.HasValue))

@@ -27,19 +27,10 @@ export async function waitForParityBoot(page, timeoutMs = 30000) {
 }
 
 /**
- * Drains until both hosts report NeedsFrame === false + 2 RAF ticks, then verifies
- * 0 idle requestAnimationFrame callbacks fire over quietMs.
+ * Drains 2 animation frames and verifies 0 idle requestAnimationFrame callbacks fire
+ * during quietMs. Works on any Ravia web page (no window.__raviaParity dependency).
  */
-export async function drainAndAssertIdleRaf(page, quietMs = 350) {
-    await page.waitForFunction(
-        () => {
-            const st = window.__raviaParity?.getHostState?.();
-            return Boolean(st && !st.htmlNeedsFrame && !st.webGpuNeedsFrame);
-        },
-        undefined,
-        { timeout: 10000 },
-    );
-
+export async function assertZeroIdleRafWindow(page, quietMs = 350, getDiagnostics = null) {
     // Drain 2 animation frames so post-mount/post-scroll DOM measurement RAFs finish.
     await page.evaluate(
         () =>
@@ -53,16 +44,33 @@ export async function drainAndAssertIdleRaf(page, quietMs = 350) {
     });
     await page.waitForTimeout(quietMs);
 
-    const idleStats = await page.evaluate(() => ({
-        rafCount: window.__raviaRafCount,
-        state: window.__raviaParity.getHostState(),
-    }));
-
-    if (idleStats.rafCount > 0) {
+    const rafCount = await page.evaluate(() => window.__raviaRafCount || 0);
+    if (rafCount > 0) {
+        const extra = getDiagnostics ? ` (${await getDiagnostics()})` : '';
         throw new Error(
-            `Idle CPU violation: observed ${idleStats.rafCount} requestAnimationFrame callback(s) during ${quietMs}ms idle window (htmlNeedsFrame=${idleStats.state.htmlNeedsFrame}, webGpuNeedsFrame=${idleStats.state.webGpuNeedsFrame}).`,
+            `Idle CPU violation: observed ${rafCount} requestAnimationFrame callback(s) during ${quietMs}ms idle window${extra}.`,
         );
     }
+}
+
+/**
+ * Drains until both hosts report NeedsFrame === false + 2 RAF ticks, then verifies
+ * 0 idle requestAnimationFrame callbacks fire over quietMs.
+ */
+export async function drainAndAssertIdleRaf(page, quietMs = 350) {
+    await page.waitForFunction(
+        () => {
+            const st = window.__raviaParity?.getHostState?.();
+            return Boolean(st && !st.htmlNeedsFrame && !st.webGpuNeedsFrame);
+        },
+        undefined,
+        { timeout: 10000 },
+    );
+
+    await assertZeroIdleRafWindow(page, quietMs, async () => {
+        const state = await page.evaluate(() => window.__raviaParity.getHostState());
+        return `htmlNeedsFrame=${state.htmlNeedsFrame}, webGpuNeedsFrame=${state.webGpuNeedsFrame}`;
+    });
 }
 
 /**

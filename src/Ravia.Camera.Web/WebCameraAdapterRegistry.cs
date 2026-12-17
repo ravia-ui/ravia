@@ -37,8 +37,7 @@ public sealed class WebCameraAdapterRegistry : IDisposable
     }
 
     private readonly RaviaWebHost _host;
-    private readonly Dictionary<uint, CameraMountRecord> _mounts = new();
-    private readonly List<uint> _pruneScratch = new(4);
+    private readonly List<CameraMountRecord> _mounts = new(4);
     private readonly RaviaCallback _sweepCallback;
     private ComponentId _armedRootId;
     private bool _sweepArmed;
@@ -60,10 +59,10 @@ public sealed class WebCameraAdapterRegistry : IDisposable
             return;
         }
 
-        if (!_mounts.TryGetValue(selfId.Value, out CameraMountRecord? mount))
+        if (!TryFindMount(selfId.Value, out CameraMountRecord? mount) || mount is null)
         {
             mount = new CameraMountRecord(selfId, view);
-            _mounts[selfId.Value] = mount;
+            _mounts.Add(mount);
         }
 
         // Reconcile CameraView's session lifecycle & pending callbacks at 0 B GC into scratch FrameArena.
@@ -107,13 +106,30 @@ public sealed class WebCameraAdapterRegistry : IDisposable
         }
 
         _disposed = true;
-        foreach (CameraMountRecord mount in _mounts.Values)
+        for (int i = 0; i < _mounts.Count; i++)
         {
+            CameraMountRecord mount = _mounts[i];
             mount.BoundSession?.UnbindPreviewDom();
             mount.BoundSession = null;
         }
 
         _mounts.Clear();
+    }
+
+    private bool TryFindMount(uint componentId, out CameraMountRecord? mount)
+    {
+        for (int i = 0; i < _mounts.Count; i++)
+        {
+            CameraMountRecord m = _mounts[i];
+            if (m.ComponentId.Value == componentId)
+            {
+                mount = m;
+                return true;
+            }
+        }
+
+        mount = null;
+        return false;
     }
 
     private void ArmPostPruneSweep(ComponentHost host)
@@ -140,27 +156,16 @@ public sealed class WebCameraAdapterRegistry : IDisposable
             return;
         }
 
-        _pruneScratch.Clear();
-        foreach (KeyValuePair<uint, CameraMountRecord> kv in _mounts)
+        for (int i = _mounts.Count - 1; i >= 0; i--)
         {
-            if (!_host.Components.IsMounted(kv.Value.ComponentId))
-            {
-                _pruneScratch.Add(kv.Key);
-            }
-        }
-
-        for (int i = 0; i < _pruneScratch.Count; i++)
-        {
-            uint id = _pruneScratch[i];
-            if (_mounts.TryGetValue(id, out CameraMountRecord? mount))
+            CameraMountRecord mount = _mounts[i];
+            if (!_host.Components.IsMounted(mount.ComponentId))
             {
                 mount.BoundSession?.UnbindPreviewDom();
                 mount.BoundSession = null;
-                _ = _mounts.Remove(id);
+                _mounts.RemoveAt(i);
             }
         }
-
-        _pruneScratch.Clear();
 
         // Self-re-arm while active camera views remain so future unmount frames are always swept at 0 B GC.
         if (_mounts.Count > 0)

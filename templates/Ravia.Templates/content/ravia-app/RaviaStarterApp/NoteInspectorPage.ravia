@@ -1,3 +1,4 @@
+@namespace RaviaStarterApp
 @using Ravia.Controls
 @using Ravia.Navigation
 @using RaviaStarterApp.Models

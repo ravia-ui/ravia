@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Deterministic multi-RID NuGet packager and .nupkg manifest/payload auditor for Ravia UI.
 # Builds Release ravia_native binaries (osx-arm64, iOS dual-slice static XCFramework, Android arm64-v8a),
-# packs the explicit 31-package suite (+2 each with --include-camera / --include-audio / --include-webview /
+# packs the explicit 37-package suite (+2 each with --include-camera / --include-audio / --include-webview /
 # --include-billing / --include-push, +5 with --include-three), and verifies every .nupkg.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -223,10 +223,13 @@ dotnet build "${REPO_ROOT}/src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.cspro
 echo "=== Building Release Ravia.Sqlite.Generators analyzer (embedded in Ravia.Sqlite) ==="
 dotnet build "${REPO_ROOT}/src/Ravia.Sqlite.Generators/Ravia.Sqlite.Generators.csproj" -c Release -nr:false -p:Version="${VERSION}" -p:NuGetAudit=false
 
+echo "=== Building Release Ravia.Web.DevHost (embedded in Ravia.Web) ==="
+dotnet build "${REPO_ROOT}/tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj" -c Release -nr:false -p:Version="${VERSION}" -p:NuGetAudit=false
+
 echo "=== Cleaning output directory ${OUTPUT_ABS} ==="
 rm -f "${OUTPUT_ABS}"/*.nupkg "${OUTPUT_ABS}"/*.snupkg
 
-# Explicit 31-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
+# Explicit 37-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
 PROJECTS=(
   "src/Ravia.Bridge/Ravia.Bridge.csproj"
   "src/Ravia/Ravia.csproj"
@@ -257,6 +260,12 @@ PROJECTS=(
   "src/Ravia.WebView/Ravia.WebView.csproj"
   "src/Ravia.Billing/Ravia.Billing.csproj"
   "src/Ravia.PushNotifications/Ravia.PushNotifications.csproj"
+  "src/Ravia.Web/Ravia.Web.csproj"
+  "src/Ravia.WebGpu/Ravia.WebGpu.csproj"
+  "src/Ravia.Video.Web/Ravia.Video.Web.csproj"
+  "src/Ravia.MapLibre.Web/Ravia.MapLibre.Web.csproj"
+  "src/Ravia.Audio.Web/Ravia.Audio.Web.csproj"
+  "src/Ravia.Camera.Web/Ravia.Camera.Web.csproj"
   "templates/Ravia.Templates/Ravia.Templates.csproj"
   "src/Ravia.Cli/Ravia.Cli.csproj"
 )
@@ -400,6 +409,12 @@ expected_ids = {
     "Ravia.WebView",
     "Ravia.Billing",
     "Ravia.PushNotifications",
+    "Ravia.Web",
+    "Ravia.WebGpu",
+    "Ravia.Video.Web",
+    "Ravia.MapLibre.Web",
+    "Ravia.Audio.Web",
+    "Ravia.Camera.Web",
     "Ravia.Templates",
     "Ravia.Cli",
 }
@@ -522,6 +537,72 @@ assert "buildTransitive/Ravia.Sqlite.targets" in sqlite_names, sqlite_names
 cli_names, _ = load_pkg("Ravia.Cli")
 cli_dylibs = [n for n in cli_names if n.endswith("libravia_native.dylib")]
 assert cli_dylibs == ["tools/net11.0/any/runtimes/osx-arm64/native/libravia_native.dylib"], f"Expected single-copy CLI dylib, got {cli_dylibs}"
+
+# 6. M12 Production Web packages (Ravia.Web, Ravia.WebGpu, and 4 opt-in .Web adapters)
+def assert_no_native_binaries(pkg_id: str, names):
+    bad = [n for n in names if n.endswith((".dylib", ".so", ".a", ".aar")) or ".xcframework/" in n]
+    assert not bad, f"{pkg_id} must not bundle native desktop/mobile binaries: {bad}"
+
+web_names, web_spec = load_pkg("Ravia.Web")
+assert_no_native_binaries("Ravia.Web", web_names)
+for required in (
+    "lib/net11.0/Ravia.Web.dll",
+    "lib/net11.0/Ravia.Web.xml",
+    "build/Ravia.Web.props",
+    "build/Ravia.Web.targets",
+    "buildTransitive/Ravia.Web.props",
+    "buildTransitive/Ravia.Web.targets",
+    "staticwebassets/ravia-web.js",
+    "staticwebassets/ravia-web-parity.js",
+    "staticwebassets/ravia-web-canvas2d.js",
+    "staticwebassets/ravia-web.css",
+    "staticwebassets/ravia-bridges.js",
+    "tools/devhost/Ravia.Web.DevHost.dll",
+    "tools/devhost/Ravia.Web.DevHost.runtimeconfig.json",
+    "tools/devhost/Ravia.Web.DevHost.deps.json",
+):
+    assert required in web_names, f"Ravia.Web missing {required}"
+for deps in get_dep_groups(web_spec).values():
+    assert "Ravia.Web.DevHost" not in deps, f"Ravia.Web must not expose Ravia.Web.DevHost as a NuGet dependency: {deps}"
+
+webgpu_names, webgpu_spec = load_pkg("Ravia.WebGpu")
+assert_no_native_binaries("Ravia.WebGpu", webgpu_names)
+for required in (
+    "lib/net11.0/Ravia.WebGpu.dll",
+    "lib/net11.0/Ravia.WebGpu.xml",
+    "build/Ravia.WebGpu.targets",
+    "buildTransitive/Ravia.WebGpu.targets",
+    "staticwebassets/ravia-webgpu.js",
+    "staticwebassets/ravia-webgpu-canvas2d.js",
+    "staticwebassets/ravia-webgpu-input.js",
+    "staticwebassets/ravia-webgpu-ime.js",
+    "staticwebassets/ravia-webgpu-lifecycle.js",
+    "staticwebassets/ravia-webgpu-raster.js",
+    "staticwebassets/ravia-primitives.wgsl",
+):
+    assert required in webgpu_names, f"Ravia.WebGpu missing {required}"
+webgpu_groups = get_dep_groups(webgpu_spec)
+assert any("Ravia.Web" in deps for deps in webgpu_groups.values()), f"Ravia.WebGpu missing Ravia.Web dep: {webgpu_groups}"
+
+web_adapter_assets = {
+    "Ravia.Video.Web": ("staticwebassets/ravia-web-video.js",),
+    "Ravia.MapLibre.Web": ("staticwebassets/ravia-web-maplibre.js", "staticwebassets/ravia-web-maplibre-overlays.js"),
+    "Ravia.Audio.Web": ("staticwebassets/ravia-web-audio.js", "staticwebassets/ravia-web-audio-worklet.js"),
+    "Ravia.Camera.Web": ("staticwebassets/ravia-web-camera.js",),
+}
+for pkg_id, expected_assets in web_adapter_assets.items():
+    pkg_names, pkg_spec = load_pkg(pkg_id)
+    assert_no_native_binaries(pkg_id, pkg_names)
+    for required in (
+        f"lib/net11.0/{pkg_id}.dll",
+        f"lib/net11.0/{pkg_id}.xml",
+        f"build/{pkg_id}.targets",
+        f"buildTransitive/{pkg_id}.targets",
+        *expected_assets,
+    ):
+        assert required in pkg_names, f"{pkg_id} missing {required}"
+    pkg_groups = get_dep_groups(pkg_spec)
+    assert any("Ravia.Web" in deps for deps in pkg_groups.values()), f"{pkg_id} missing Ravia.Web dep: {pkg_groups}"
 
 if include_camera:
     cam_apple_names, _ = load_pkg("Ravia.Camera.Apple")
