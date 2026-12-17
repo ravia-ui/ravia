@@ -85,10 +85,7 @@ internal sealed unsafe class WebGpuGridLayout
         ref int overlayCount)
     {
         ElementNode* node = packet.Nodes + nodeIndex;
-        float padL = WebGpuFlexLayout.ResolveEdge(node->Style.Padding.Left);
-        float padR = WebGpuFlexLayout.ResolveEdge(node->Style.Padding.Right);
-        float padT = WebGpuFlexLayout.ResolveEdge(node->Style.Padding.Top);
-        float padB = WebGpuFlexLayout.ResolveEdge(node->Style.Padding.Bottom);
+        WebGpuFlexLayout.ResolveBoxInsets(in packet, nodeIndex, node, out float padL, out float padR, out float padT, out float padB);
 
         float width = WebGpuFlexLayout.ResolveExplicitSize(node->Style.Width, availW, out bool hasWidth);
         float height = WebGpuFlexLayout.ResolveExplicitSize(node->Style.Height, availH, out bool hasHeight);
@@ -214,7 +211,7 @@ internal sealed unsafe class WebGpuGridLayout
                 ref overlayCount);
         }
 
-        owner.LayoutAbsoluteChildren(in packet, node, originX, originY, width, height, isRtl, scratchTop, ref overlayCount);
+        owner.LayoutAbsoluteChildren(in packet, nodeIndex, node, originX, originY, width, height, isRtl, scratchTop, ref overlayCount);
         _placeTop = placeStart;
         _rowTop = rowStart;
     }

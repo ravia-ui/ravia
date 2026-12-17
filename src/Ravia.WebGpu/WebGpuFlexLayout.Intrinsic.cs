@@ -30,8 +30,9 @@ public sealed unsafe partial class WebGpuFlexLayout
         }
         else if (n->Style.IsGrid && (!hasW || !hasH))
         {
-            float padW = ResolveEdge(n->Style.Padding.Left) + ResolveEdge(n->Style.Padding.Right);
-            float padH = ResolveEdge(n->Style.Padding.Top) + ResolveEdge(n->Style.Padding.Bottom);
+            ResolveBoxInsets(in packet, nodeIndex, n, out float insL, out float insR, out float insT, out float insB);
+            float padW = insL + insR;
+            float padH = insT + insB;
             float innerW = hasW ? MathF.Max(0f, w - padW) : (float.IsFinite(availW) ? MathF.Max(0f, availW - padW) : 0f);
             float innerH = hasH ? MathF.Max(0f, h - padH) : (float.IsFinite(availH) ? MathF.Max(0f, availH - padH) : float.PositiveInfinity);
             _gridLayout.MeasureGridIntrinsic(this, in packet, n, innerW, innerH, isRtl, out float gw, out float gh);
@@ -48,8 +49,9 @@ public sealed unsafe partial class WebGpuFlexLayout
             }
             else
             {
-                float padW = ResolveEdge(n->Style.Padding.Left) + ResolveEdge(n->Style.Padding.Right);
-                float padH = ResolveEdge(n->Style.Padding.Top) + ResolveEdge(n->Style.Padding.Bottom);
+                ResolveBoxInsets(in packet, nodeIndex, n, out float insL, out float insR, out float insT, out float insB);
+                float padW = insL + insR;
+                float padH = insT + insB;
                 bool isRow = n->Style.Direction is FlexDirection.Row or FlexDirection.RowReverse;
                 float mainGap = isRow ? n->Style.GapColumn : n->Style.GapRow;
                 float crossGap = isRow ? n->Style.GapRow : n->Style.GapColumn;

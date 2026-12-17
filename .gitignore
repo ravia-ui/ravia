@@ -90,3 +90,6 @@ tools/vscode-extension/icons/
 tools/vscode-extension/language-configuration.json
 tools/vscode-extension/LICENSE
 tools/vscode-extension/*.vsix
+
+# On-demand Web E2E / Parity harness dependencies
+tools/web-e2e/node_modules/

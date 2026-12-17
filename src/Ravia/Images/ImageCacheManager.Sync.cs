@@ -324,11 +324,16 @@ public sealed partial class ImageCacheManager
 
         public override bool Equals(object? obj) => obj is NaturalSizeKey other && Equals(other);
 
-        public override int GetHashCode() =>
-            HashCode.Combine(
-                (byte)Kind,
-                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(ResourceOwner),
-                StringComparer.Ordinal.GetHashCode(Location));
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int h = (byte)Kind;
+                h = (h * 397) ^ System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(ResourceOwner);
+                h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(Location);
+                return h;
+            }
+        }
     }
 
     internal bool IsHandleLive(ImageHandle handle) =>

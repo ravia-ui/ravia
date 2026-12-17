@@ -1,0 +1,40 @@
+@namespace Ravia.Samples.M7d.Web.Parity
+@using Ravia
+
+<Col Class="w-full h-full p-4 gap-3 bg-surface text-primary" AriaLabel="p:root">
+    <Row Class="w-full items-center justify-between gap-2" AriaLabel="p:scroll-hdr">
+        <Text Class="text-sm font-semibold text-primary">ScrollView &amp; Virtualize (100 items)</Text>
+        <Button Class="px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold"
+                OnClick="@JumpToMiddle"
+                AriaLabel="p:scroll-jump">
+            Jump #40
+        </Button>
+    </Row>
+
+    <ScrollView Class="w-full h-[220px] flex flex-col gap-1 p-2 rounded-lg bg-surface-elevated border border-subtle"
+                Direction="Vertical"
+                AriaLabel="p:scroll-v">
+        <Virtualize Items="@_items"
+                    ItemSize="36"
+                    Overscan="2"
+                    EnsureVisibleIndex="@_ensureVisibleIndex"
+                    EnsureVisibleKey="@_ensureVisibleKey"
+                    Context="item">
+            <Row @key="item.Id" Class="w-full h-[36px] px-3 items-center justify-between rounded bg-surface border border-subtle">
+                <Text Class="text-xs font-semibold text-primary">@item.Label</Text>
+                <Text Class="text-xs text-secondary">Index=@item.Id</Text>
+            </Row>
+        </Virtualize>
+    </ScrollView>
+
+    <ScrollView Class="w-full h-[80px] flex flex-row gap-2 p-2 rounded-lg bg-surface-elevated border border-subtle"
+                Direction="Horizontal"
+                AriaLabel="p:scroll-h">
+        @for (int i = 0; i < 8; i++)
+        {
+            <Box @key="@((uint)(700 + i))" Class="w-[120px] h-[56px] shrink-0 rounded-lg bg-surface border border-subtle p-2">
+                <Text Class="text-xs text-primary">Card #@(i + 1)</Text>
+            </Box>
+        }
+    </ScrollView>
+</Col>

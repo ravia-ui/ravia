@@ -1,5 +1,3 @@
-using System.Buffers.Text;
-
 namespace Ravia.Controls;
 
 public sealed partial class DataGrid
@@ -499,12 +497,31 @@ public sealed partial class DataGrid
 
     private static bool AppendInt(Span<byte> dst, ref int pos, int value)
     {
-        if (!Utf8Formatter.TryFormat(value, dst[pos..], out int written))
+        Span<byte> tmp = stackalloc byte[16];
+        int cursor = tmp.Length;
+        bool neg = value < 0;
+        uint mag = neg ? unchecked((uint)(-(value + 1)) + 1u) : (uint)value;
+        do
+        {
+            uint q = mag / 10u;
+            tmp[--cursor] = (byte)('0' + (int)(mag - (q * 10u)));
+            mag = q;
+        }
+        while (mag != 0u);
+
+        if (neg)
+        {
+            tmp[--cursor] = (byte)'-';
+        }
+
+        int len = tmp.Length - cursor;
+        if (pos + len > dst.Length)
         {
             return false;
         }
 
-        pos += written;
+        tmp.Slice(cursor, len).CopyTo(dst[pos..]);
+        pos += len;
         return true;
     }
 

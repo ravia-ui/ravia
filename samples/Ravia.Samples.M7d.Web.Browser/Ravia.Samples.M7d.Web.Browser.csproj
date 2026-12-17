@@ -25,6 +25,8 @@
     <AdditionalFiles Include="../Ravia.Samples.M7d.Web/Showcases/C5b/*.ravia" Link="Showcases/C5b/%(Filename)%(Extension)" />
     <Compile Include="../Ravia.Samples.M7d.Web/Showcases/D5b/*.ravia.cs" Link="Showcases/D5b/%(Filename)%(Extension)" />
     <AdditionalFiles Include="../Ravia.Samples.M7d.Web/Showcases/D5b/*.ravia" Link="Showcases/D5b/%(Filename)%(Extension)" />
+    <Compile Include="../Ravia.Samples.M7d.Web/Parity/*.cs" Link="Parity/%(Filename)%(Extension)" />
+    <AdditionalFiles Include="../Ravia.Samples.M7d.Web/Parity/*.ravia" Link="Parity/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -259,21 +259,52 @@ internal sealed class A2UiSlotEntry
 /// </summary>
 internal sealed class A2UiRenderSlotCache
 {
-    private readonly Dictionary<ulong, A2UiSlotEntry> _slots = new(32);
+    private ulong[] _keys = new ulong[32];
+    private A2UiSlotEntry?[] _entries = new A2UiSlotEntry?[32];
+    private int _count;
 
     public A2UiSlotEntry GetOrCreate(ulong slotKey)
     {
-        if (!_slots.TryGetValue(slotKey, out A2UiSlotEntry? entry))
+        for (int i = 0; i < _count; i++)
         {
-            entry = new A2UiSlotEntry();
-            _slots[slotKey] = entry;
+            if (_keys[i] == slotKey)
+            {
+                return _entries[i]!;
+            }
         }
 
+        if (_count == _keys.Length)
+        {
+            int nextCap = _keys.Length * 2;
+            Array.Resize(ref _keys, nextCap);
+            Array.Resize(ref _entries, nextCap);
+        }
+
+        var entry = new A2UiSlotEntry();
+        _keys[_count] = slotKey;
+        _entries[_count] = entry;
+        _count++;
         return entry;
     }
 
-    public bool TryGet(ulong slotKey, out A2UiSlotEntry? entry) =>
-        _slots.TryGetValue(slotKey, out entry);
+    public bool TryGet(ulong slotKey, out A2UiSlotEntry? entry)
+    {
+        for (int i = 0; i < _count; i++)
+        {
+            if (_keys[i] == slotKey)
+            {
+                entry = _entries[i];
+                return entry is not null;
+            }
+        }
 
-    public void Clear() => _slots.Clear();
+        entry = null;
+        return false;
+    }
+
+    public void Clear()
+    {
+        Array.Clear(_entries, 0, _count);
+        _count = 0;
+    }
 }

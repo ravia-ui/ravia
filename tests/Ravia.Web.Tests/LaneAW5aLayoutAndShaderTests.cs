@@ -692,11 +692,13 @@ public sealed class LaneAW5aLayoutAndShaderTests
         Assert.Contains("standalone_image", wgsl, StringComparison.Ordinal);
 
         string js = File.ReadAllText(FindRepoFile("src/Ravia.WebGpu/wwwroot/ravia-webgpu.js"));
-        Assert.Contains("isItalic = (flags & 1) !== 0", js, StringComparison.Ordinal);
-        Assert.Contains("isColorEmoji = (flags & 2) !== 0", js, StringComparison.Ordinal);
-        Assert.Contains("isTabularNums = (flags & 8) !== 0", js, StringComparison.Ordinal);
-        Assert.Contains("isRtl = (flags & 16) !== 0", js, StringComparison.Ordinal);
-        Assert.Contains("ctx.direction = isRtl ? 'rtl' : 'ltr'", js, StringComparison.Ordinal);
+        string rasterJs = File.ReadAllText(FindRepoFile("src/Ravia.WebGpu/wwwroot/ravia-webgpu-raster.js"));
+        Assert.Contains("./ravia-webgpu-raster.js", js, StringComparison.Ordinal);
+        Assert.Contains("isItalic = (flags & 1) !== 0", rasterJs, StringComparison.Ordinal);
+        Assert.Contains("isColorEmoji = (flags & 2) !== 0", rasterJs, StringComparison.Ordinal);
+        Assert.Contains("isTabularNums = (flags & 8) !== 0", rasterJs, StringComparison.Ordinal);
+        Assert.Contains("isRtl = (flags & 16) !== 0", rasterJs, StringComparison.Ordinal);
+        Assert.Contains("ctx.direction = isRtl ? 'rtl' : 'ltr'", rasterJs, StringComparison.Ordinal);
         Assert.Contains("export function releaseStagedBitmap(", js, StringComparison.Ordinal);
         Assert.Contains("premultiplyAlpha: 'none'", js, StringComparison.Ordinal);
     }

@@ -381,15 +381,41 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                     !builderSym.GetMembers("IconSrc").IsEmpty &&
                     !builderSym.GetMembers("IconAsset").IsEmpty;
                 bool hasImageFocalZoomApi = false;
+                bool hasImageAriaApi = false;
                 bool hasExtendedOverlay = false;
                 if (builderSym is not null)
                 {
                     foreach (ISymbol member in builderSym.GetMembers("Image"))
                     {
-                        if (member is IMethodSymbol method && method.Parameters.Length >= 9)
+                        if (member is IMethodSymbol method)
                         {
-                            hasImageFocalZoomApi = true;
-                            break;
+                            if (method.Parameters.Length >= 9)
+                            {
+                                hasImageFocalZoomApi = true;
+                            }
+
+                            if (method.Parameters.Length >= 11)
+                            {
+                                bool hasAriaLabel = false;
+                                bool hasTestId = false;
+                                for (int p = 0; p < method.Parameters.Length; p++)
+                                {
+                                    string pName = method.Parameters[p].Name;
+                                    if (string.Equals(pName, "ariaLabel", StringComparison.Ordinal))
+                                    {
+                                        hasAriaLabel = true;
+                                    }
+                                    else if (string.Equals(pName, "testId", StringComparison.Ordinal))
+                                    {
+                                        hasTestId = true;
+                                    }
+                                }
+
+                                if (hasAriaLabel && hasTestId)
+                                {
+                                    hasImageAriaApi = true;
+                                }
+                            }
                         }
                     }
 
@@ -426,7 +452,8 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                     hasIconAssetApi,
                     hasImageFocalZoomApi,
                     hasDomParityApi,
-                    hasCanvas2DApi);
+                    hasCanvas2DApi,
+                    hasImageAriaApi);
             });
 
         IncrementalValueProvider<(string? RootNamespace, string? EffectivePackageId)> webProjectIdentity = projectOptions

@@ -122,11 +122,13 @@ public ref partial struct WebTreeBuilder
         ushort eventSlotId = 0,
         float focalX = 0.5f,
         float focalY = 0.5f,
-        float zoom = 1f)
+        float zoom = 1f,
+        string? ariaLabel = null,
+        string? testId = null)
     {
         WebUtf8Slice classSlice = _tree.AppendUtf8(cssClass);
         WebUtf8Slice resolvedSrc = RaviaWebAssetRegistry.ResolveImageSourceToUtf8Slice(_tree, in source);
-        EmitImageCore(componentId, stableKey, classSlice, resolvedSrc, alt, eventSlotId, focalX, focalY, zoom);
+        EmitImageCore(componentId, stableKey, classSlice, resolvedSrc, alt, eventSlotId, focalX, focalY, zoom, ariaLabel, testId);
     }
 
     /// <summary>Emits a semantic <c>&lt;img&gt;</c> from an <see cref="ImageSource"/> with an interpolated class.</summary>
@@ -139,10 +141,12 @@ public ref partial struct WebTreeBuilder
         ushort eventSlotId = 0,
         float focalX = 0.5f,
         float focalY = 0.5f,
-        float zoom = 1f)
+        float zoom = 1f,
+        string? ariaLabel = null,
+        string? testId = null)
     {
         WebUtf8Slice resolvedSrc = RaviaWebAssetRegistry.ResolveImageSourceToUtf8Slice(_tree, in source);
-        EmitImageCore(componentId, stableKey, cssClass.Slice, resolvedSrc, alt, eventSlotId, focalX, focalY, zoom);
+        EmitImageCore(componentId, stableKey, cssClass.Slice, resolvedSrc, alt, eventSlotId, focalX, focalY, zoom, ariaLabel, testId);
     }
 
     /// <summary>Emits a semantic <c>&lt;img&gt;</c> from an <see cref="ImageSource"/> with a dynamic class.</summary>
@@ -155,11 +159,13 @@ public ref partial struct WebTreeBuilder
         ushort eventSlotId = 0,
         float focalX = 0.5f,
         float focalY = 0.5f,
-        float zoom = 1f)
+        float zoom = 1f,
+        string? ariaLabel = null,
+        string? testId = null)
     {
         WebUtf8Slice classSlice = _tree.AppendString(cssClass);
         WebUtf8Slice resolvedSrc = RaviaWebAssetRegistry.ResolveImageSourceToUtf8Slice(_tree, in source);
-        EmitImageCore(componentId, stableKey, classSlice, resolvedSrc, alt, eventSlotId, focalX, focalY, zoom);
+        EmitImageCore(componentId, stableKey, classSlice, resolvedSrc, alt, eventSlotId, focalX, focalY, zoom, ariaLabel, testId);
     }
 
     private void EmitImageCore(
@@ -171,7 +177,9 @@ public ref partial struct WebTreeBuilder
         ushort eventSlotId,
         float focalX,
         float focalY,
-        float zoom)
+        float zoom,
+        string? ariaLabel = null,
+        string? testId = null)
     {
         var node = new WebNode
         {
@@ -183,6 +191,8 @@ public ref partial struct WebTreeBuilder
             InlineStyleUtf8 = BuildImageInlineStyle(classSlice, focalX, focalY, zoom),
             PrimaryPayloadUtf8 = resolvedSrc,
             SecondaryPayloadUtf8 = _tree.AppendString(alt),
+            AriaLabelUtf8 = _tree.AppendString(ariaLabel),
+            TestIdUtf8 = _tree.AppendString(testId),
         };
         _ = _tree.AddNode(in node);
     }
@@ -219,11 +229,13 @@ public ref partial struct WebTreeBuilder
 
         if (hasZoom)
         {
-            // Match WebGpuImageFit.FocalClampedWindow so HTML zoom-crop aligns with GPU UV crop.
+            // Match WebGpuImageFit.FocalClampedWindow so HTML zoom-crop aligns with GPU UV crop
+            // and clip-path:inset(...) prevents zoomed <img> pixels from bleeding outside its layout box.
             float invZ = 1f / z;
             float margin = MathF.Max(1e-4f, 1f - invZ);
             float ox = Math.Clamp(fx - (0.5f * invZ), 0f, margin) / margin;
             float oy = Math.Clamp(fy - (0.5f * invZ), 0f, margin) / margin;
+            float insetScale = (1f - invZ) * 100f;
 
             _ = _tree.AppendUtf8("transform:scale("u8);
             AppendCompactFloatUtf8(z, numBuf);
@@ -231,7 +243,15 @@ public ref partial struct WebTreeBuilder
             AppendCompactFloatUtf8(ox * 100f, numBuf);
             _ = _tree.AppendUtf8("% "u8);
             AppendCompactFloatUtf8(oy * 100f, numBuf);
-            _ = _tree.AppendUtf8("%;"u8);
+            _ = _tree.AppendUtf8("%;clip-path:inset("u8);
+            AppendCompactFloatUtf8(oy * insetScale, numBuf);
+            _ = _tree.AppendUtf8("% "u8);
+            AppendCompactFloatUtf8((1f - ox) * insetScale, numBuf);
+            _ = _tree.AppendUtf8("% "u8);
+            AppendCompactFloatUtf8((1f - oy) * insetScale, numBuf);
+            _ = _tree.AppendUtf8("% "u8);
+            AppendCompactFloatUtf8(ox * insetScale, numBuf);
+            _ = _tree.AppendUtf8("%);"u8);
         }
 
         return new WebUtf8Slice(start, _tree.Utf8Length - start);
@@ -240,9 +260,21 @@ public ref partial struct WebTreeBuilder
     private void AppendCompactFloatUtf8(float value, scoped Span<byte> numBuf)
     {
         float rounded = MathF.Round(value, 2);
-        if (Utf8Formatter.TryFormat(rounded, numBuf, out int written))
+        if (rounded == 0f)
         {
+            rounded = 0f;
+        }
+
+        if (MathF.Abs(rounded) < 1e13f)
+        {
+            int written = WebNodeTree.WriteFloat2DecimalsAscii(rounded, numBuf);
             _ = _tree.AppendUtf8(numBuf.Slice(0, written));
+            return;
+        }
+
+        if (Utf8Formatter.TryFormat(rounded, numBuf, out int fallbackWritten))
+        {
+            _ = _tree.AppendUtf8(numBuf.Slice(0, fallbackWritten));
         }
     }
 

@@ -23,6 +23,7 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
     public readonly bool HasImageFocalZoomApi;
     public readonly bool HasDomParityApi;
     public readonly bool HasCanvas2DApi;
+    public readonly bool HasImageAriaApi;
 
     public WebEmissionCapabilities(
         bool emitWeb,
@@ -32,7 +33,8 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         bool hasIconAssetApi,
         bool hasImageFocalZoomApi = false,
         bool hasDomParityApi = false,
-        bool hasCanvas2DApi = false)
+        bool hasCanvas2DApi = false,
+        bool hasImageAriaApi = false)
     {
         EmitWeb = emitWeb;
         HasCssRegistry = hasCssRegistry;
@@ -42,6 +44,7 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         HasImageFocalZoomApi = hasImageFocalZoomApi;
         HasDomParityApi = hasDomParityApi;
         HasCanvas2DApi = hasCanvas2DApi;
+        HasImageAriaApi = hasImageAriaApi;
     }
 
     public bool Equals(WebEmissionCapabilities other) =>
@@ -52,7 +55,8 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         HasIconAssetApi == other.HasIconAssetApi &&
         HasImageFocalZoomApi == other.HasImageFocalZoomApi &&
         HasDomParityApi == other.HasDomParityApi &&
-        HasCanvas2DApi == other.HasCanvas2DApi;
+        HasCanvas2DApi == other.HasCanvas2DApi &&
+        HasImageAriaApi == other.HasImageAriaApi;
 
     public override bool Equals(object? obj) => obj is WebEmissionCapabilities other && Equals(other);
 
@@ -64,7 +68,8 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         (HasIconAssetApi ? 16 : 0) |
         (HasImageFocalZoomApi ? 32 : 0) |
         (HasDomParityApi ? 64 : 0) |
-        (HasCanvas2DApi ? 128 : 0);
+        (HasCanvas2DApi ? 128 : 0) |
+        (HasImageAriaApi ? 256 : 0);
 }
 
 internal sealed partial class RazorCodeEmitter

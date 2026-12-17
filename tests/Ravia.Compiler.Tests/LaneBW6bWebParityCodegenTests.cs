@@ -361,4 +361,78 @@ public sealed class LaneBW6bWebParityCodegenTests
         Assert.DoesNotContain("b.OpenRichText(", renderWeb, StringComparison.Ordinal);
         Assert.DoesNotContain("b.SetNodeEventMask(", renderWeb, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Compiler_HasImageAriaApi_ProbesParameterCountAndNames_AndCapabilitiesEqualityDistinguishesFlag()
+    {
+        const string markup = """
+            <Col>
+                <Image Src="img/demo.png" Alt="Demo" AriaLabel="p:img" TestId="tid:img" />
+                <SvgImage Src="img/badge.svg" Alt="Badge" AriaLabel="p:svg" TestId="tid:svg" />
+            </Col>
+            """;
+
+        string stub9Param = FullParityWebStubCs.Replace(
+            "public void Image(uint compId, uint key, System.ReadOnlySpan<byte> cls, string? src, string? alt = null, ushort eventSlotId = 0, global::Ravia.InteractionFlags flags = default) { }",
+            "public void Image(uint compId, uint key, System.ReadOnlySpan<byte> cls, string? src, string? alt = null, ushort eventSlotId = 0, float focalX = 0.5f, float focalY = 0.5f, float zoom = 1f) { }");
+
+        string stub10ParamMissingTestId = FullParityWebStubCs.Replace(
+            "public void Image(uint compId, uint key, System.ReadOnlySpan<byte> cls, string? src, string? alt = null, ushort eventSlotId = 0, global::Ravia.InteractionFlags flags = default) { }",
+            "public void Image(uint compId, uint key, System.ReadOnlySpan<byte> cls, string? src, string? alt = null, ushort eventSlotId = 0, float focalX = 0.5f, float focalY = 0.5f, float zoom = 1f, string? ariaLabel = null) { }");
+
+        string stub11Param = FullParityWebStubCs.Replace(
+            "public void Image(uint compId, uint key, System.ReadOnlySpan<byte> cls, string? src, string? alt = null, ushort eventSlotId = 0, global::Ravia.InteractionFlags flags = default) { }",
+            "public void Image(uint compId, uint key, System.ReadOnlySpan<byte> cls, string? src, string? alt = null, ushort eventSlotId = 0, float focalX = 0.5f, float focalY = 0.5f, float zoom = 1f, string? ariaLabel = null, string? testId = null) { }");
+
+        (GeneratorDriverRunResult res9, Compilation comp9) = RunGeneratorWithStub("Img9.ravia", markup, stub9Param);
+        Assert.Empty(res9.Diagnostics);
+        Assert.Empty(comp9.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+        string src9 = res9.GeneratedTrees.Single(static t => t.FilePath.Contains("Img9", StringComparison.Ordinal)).ToString();
+        Assert.DoesNotContain("ariaLabel:", src9, StringComparison.Ordinal);
+        Assert.DoesNotContain("testId:", src9, StringComparison.Ordinal);
+
+        (GeneratorDriverRunResult res10, Compilation comp10) = RunGeneratorWithStub("Img10.ravia", markup, stub10ParamMissingTestId);
+        Assert.Empty(res10.Diagnostics);
+        Assert.Empty(comp10.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+        string src10 = res10.GeneratedTrees.Single(static t => t.FilePath.Contains("Img10", StringComparison.Ordinal)).ToString();
+        Assert.DoesNotContain("ariaLabel:", src10, StringComparison.Ordinal);
+        Assert.DoesNotContain("testId:", src10, StringComparison.Ordinal);
+
+        (GeneratorDriverRunResult res11, Compilation comp11) = RunGeneratorWithStub("Img11.ravia", markup, stub11Param);
+        Assert.Empty(res11.Diagnostics);
+        Assert.Empty(comp11.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+        string src11 = res11.GeneratedTrees.Single(static t => t.FilePath.Contains("Img11", StringComparison.Ordinal)).ToString();
+        Assert.Contains("ariaLabel: \"p:img\", testId: \"tid:img\"", src11, StringComparison.Ordinal);
+        Assert.Contains("ariaLabel: \"p:svg\", testId: \"tid:svg\"", src11, StringComparison.Ordinal);
+
+        // Verify incremental cache key equality distinguishes HasImageAriaApi.
+        var capFalse = new Ravia.Compiler.Emission.WebEmissionCapabilities(true, true, true, true, true, true, true, true, hasImageAriaApi: false);
+        var capTrue = new Ravia.Compiler.Emission.WebEmissionCapabilities(true, true, true, true, true, true, true, true, hasImageAriaApi: true);
+        var capTrueCopy = new Ravia.Compiler.Emission.WebEmissionCapabilities(true, true, true, true, true, true, true, true, hasImageAriaApi: true);
+        Assert.False(capFalse.Equals(capTrue));
+        Assert.True(capTrue.Equals(capTrueCopy));
+        Assert.Equal(capTrue.GetHashCode(), capTrueCopy.GetHashCode());
+        Assert.NotEqual(capFalse.GetHashCode(), capTrue.GetHashCode());
+    }
+
+    private static (GeneratorDriverRunResult Result, Compilation OutputCompilation) RunGeneratorWithStub(
+        string fileName,
+        string content,
+        string stubCs)
+    {
+        CSharpCompilation compilation = RazorParserTests.CreateBaseCompilation([CSharpSyntaxTree.ParseText(stubCs)]);
+        var opts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["build_property.RootNamespace"] = "TestB6b",
+        };
+
+        var generator = new RaviaRazorGenerator();
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [generator.AsSourceGenerator()],
+            additionalTexts: ImmutableArray.Create<AdditionalText>(new InMemoryAdditionalText(fileName, content)),
+            optionsProvider: new DictOptionsProvider(opts));
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
+        return (driver.GetRunResult(), output);
+    }
 }

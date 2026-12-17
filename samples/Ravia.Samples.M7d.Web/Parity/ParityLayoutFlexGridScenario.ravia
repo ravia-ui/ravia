@@ -1,0 +1,41 @@
+@namespace Ravia.Samples.M7d.Web.Parity
+@using Ravia
+
+<Col Class="w-full h-full p-4 gap-3 bg-surface text-primary" AriaLabel="p:root">
+    <Row Class="w-full h-[44px] items-center justify-between gap-2" AriaLabel="p:header-row">
+        <Box Class="w-[96px] h-[32px] shrink-0 rounded-lg bg-accent" AriaLabel="p:hdr-left" />
+        <Box Class="flex-1 h-[32px] rounded-lg bg-surface-elevated border border-subtle" AriaLabel="p:hdr-grow" />
+        <Button Class="w-[96px] h-[32px] shrink-0 rounded-lg bg-accent text-white text-xs font-semibold"
+                OnClick="@ToggleGridMode"
+                AriaLabel="p:grid-toggle">
+            @(_autoFit ? "Auto-Fit" : "Fixed-3")
+        </Button>
+    </Row>
+
+    <Row Class="w-full flex-wrap gap-2" AriaLabel="p:wrap-row">
+        <Box Class="w-[110px] h-[28px] rounded-full bg-surface-elevated border border-subtle" AriaLabel="p:pill-1" />
+        <Box Class="w-[110px] h-[28px] rounded-full bg-surface-elevated border border-subtle" AriaLabel="p:pill-2" />
+        <Box Class="w-[110px] h-[28px] rounded-full bg-surface-elevated border border-subtle" AriaLabel="p:pill-3" />
+        <Box Class="w-[110px] h-[28px] rounded-full bg-surface-elevated border border-subtle" AriaLabel="p:pill-4" />
+        <Box Class="w-[110px] h-[28px] rounded-full bg-surface-elevated border border-subtle" AriaLabel="p:pill-5" />
+    </Row>
+
+    <Box Class="@(_autoFit ? "w-full grid grid-auto-fit-[150px] gap-2" : "w-full grid grid-cols-3 gap-2")" AriaLabel="p:grid-main">
+        <Box Class="h-[44px] rounded-lg bg-surface-elevated border border-subtle" AriaLabel="p:grid-c1" />
+        <Box Class="@(_autoFit ? "h-[44px] rounded-lg bg-accent" : "col-span-2 h-[44px] rounded-lg bg-accent")" AriaLabel="p:grid-c2" />
+        <Box Class="h-[44px] rounded-lg bg-surface-elevated border border-subtle" AriaLabel="p:grid-c3" />
+        <Box Class="h-[44px] rounded-lg bg-surface-elevated border border-subtle" AriaLabel="p:grid-c4" />
+        <Box Class="h-[44px] rounded-lg bg-surface-elevated border border-subtle" AriaLabel="p:grid-c5" />
+    </Box>
+
+    <Row Class="w-full gap-3 items-start" AriaLabel="p:aspect-shrink-row">
+        <Box Class="w-[160px] aspect-video shrink-0 rounded-lg bg-accent" AriaLabel="p:aspect-16x9" />
+        <Box Class="w-[200px] h-[44px] rounded-lg bg-surface-elevated border border-subtle" AriaLabel="p:shrink-a" />
+        <Box Class="w-[200px] h-[44px] rounded-lg bg-surface-elevated border border-subtle" AriaLabel="p:shrink-b" />
+    </Row>
+
+    <Box Class="w-full h-[36px] rounded-lg bg-surface-elevated border border-subtle sm:bg-accent/20 md:border-accent lg:bg-accent/30"
+         AriaLabel="p:responsive-bar">
+        <Text Class="px-3 py-2 text-xs text-primary">Mode=@(_autoFit ? "autofit" : "fixed3") Size=@SizeClassLabel</Text>
+    </Box>
+</Col>

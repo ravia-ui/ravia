@@ -170,10 +170,7 @@ public sealed unsafe partial class WebGpuFlexLayout
             return;
         }
 
-        float padL = ResolveEdge(node->Style.Padding.Left);
-        float padR = ResolveEdge(node->Style.Padding.Right);
-        float padT = ResolveEdge(node->Style.Padding.Top);
-        float padB = ResolveEdge(node->Style.Padding.Bottom);
+        ResolveBoxInsets(in packet, nodeIndex, node, out float padL, out float padR, out float padT, out float padB);
 
         float width = ResolveExplicitSize(node->Style.Width, availW, out bool hasWidth);
         float height = ResolveExplicitSize(node->Style.Height, availH, out bool hasHeight);
@@ -221,12 +218,8 @@ public sealed unsafe partial class WebGpuFlexLayout
         bool scrollX = node->Style.EffectiveOverflowX == OverflowMode.Scroll;
         bool scrollY = node->Style.EffectiveOverflowY == OverflowMode.Scroll;
 
-        float innerAvailW = scrollX
-            ? float.PositiveInfinity
-            : MathF.Max(0f, (hasWidth ? width : (float.IsFinite(availW) ? availW : 0f)) - padL - padR);
-        float innerAvailH = scrollY
-            ? float.PositiveInfinity
-            : MathF.Max(0f, (hasHeight ? height : (float.IsFinite(availH) ? availH : 0f)) - padT - padB);
+        float innerAvailW = MathF.Max(0f, (hasWidth ? width : (float.IsFinite(availW) ? availW : 0f)) - padL - padR);
+        float innerAvailH = MathF.Max(0f, (hasHeight ? height : (float.IsFinite(availH) ? availH : 0f)) - padT - padB);
 
         if (!hasWidth && !float.IsFinite(availW)) innerAvailW = float.PositiveInfinity;
         if (!hasHeight && !float.IsFinite(availH)) innerAvailH = float.PositiveInfinity;
@@ -423,17 +416,18 @@ public sealed unsafe partial class WebGpuFlexLayout
                 freeMain = 0f;
             }
 
-            float cursorMain = 0f;
+            float cursorMain = reverseMain ? freeMain : 0f;
             float extraBetween = 0f;
             switch (node->Style.JustifyContent)
             {
                 case JustifyContent.FlexEnd:
-                    cursorMain = freeMain;
+                    cursorMain = reverseMain ? 0f : freeMain;
                     break;
                 case JustifyContent.Center:
                     cursorMain = freeMain * 0.5f;
                     break;
                 case JustifyContent.SpaceBetween:
+                    cursorMain = count > 1 ? 0f : (reverseMain ? freeMain : 0f);
                     extraBetween = count > 1 ? freeMain / (count - 1) : 0f;
                     break;
                 case JustifyContent.SpaceAround:
@@ -555,12 +549,56 @@ public sealed unsafe partial class WebGpuFlexLayout
 
         int prevActiveLine = _activeLineTop;
         _activeLineTop = childLineTop;
-        LayoutAbsoluteChildren(in packet, node, originX, originY, width, height, isRtl, childScratchTop, ref overlayCount);
+        LayoutAbsoluteChildren(in packet, nodeIndex, node, originX, originY, width, height, isRtl, childScratchTop, ref overlayCount);
         _activeLineTop = prevActiveLine;
+    }
+
+    internal static void ResolveBorderInsets(
+        in FramePacket packet,
+        uint nodeIndex,
+        ElementNode* node,
+        out float borderL,
+        out float borderR,
+        out float borderT,
+        out float borderB)
+    {
+        if (packet.NodeLayoutExts != null && nodeIndex < packet.NodeCount)
+        {
+            packet.NodeLayoutExts[nodeIndex].ResolveBorderWidths(
+                node->Style.BorderWidth,
+                out borderT,
+                out borderR,
+                out borderB,
+                out borderL);
+            return;
+        }
+
+        float bw = float.IsFinite(node->Style.BorderWidth) && node->Style.BorderWidth > 0f ? node->Style.BorderWidth : 0f;
+        borderL = bw;
+        borderR = bw;
+        borderT = bw;
+        borderB = bw;
+    }
+
+    internal static void ResolveBoxInsets(
+        in FramePacket packet,
+        uint nodeIndex,
+        ElementNode* node,
+        out float insetL,
+        out float insetR,
+        out float insetT,
+        out float insetB)
+    {
+        ResolveBorderInsets(in packet, nodeIndex, node, out float bL, out float bR, out float bT, out float bB);
+        insetL = ResolveEdge(node->Style.Padding.Left) + bL;
+        insetR = ResolveEdge(node->Style.Padding.Right) + bR;
+        insetT = ResolveEdge(node->Style.Padding.Top) + bT;
+        insetB = ResolveEdge(node->Style.Padding.Bottom) + bB;
     }
 
     internal void LayoutAbsoluteChildren(
         in FramePacket packet,
+        uint parentIndex,
         ElementNode* node,
         float originX,
         float originY,
@@ -570,6 +608,11 @@ public sealed unsafe partial class WebGpuFlexLayout
         int childScratchTop,
         ref int overlayCount)
     {
+        ResolveBorderInsets(in packet, parentIndex, node, out float bL, out float bR, out float bT, out float bB);
+        float padBoxX = originX + bL;
+        float padBoxY = originY + bT;
+        float padBoxW = MathF.Max(0f, width - bL - bR);
+        float padBoxH = MathF.Max(0f, height - bT - bB);
         float scrollX = float.IsFinite(node->ScrollOffsetX) ? node->ScrollOffsetX : 0f;
         float scrollY = float.IsFinite(node->ScrollOffsetY) ? node->ScrollOffsetY : 0f;
         uint child = node->FirstChildIndex;
@@ -580,13 +623,13 @@ public sealed unsafe partial class WebGpuFlexLayout
             if ((c->Style.Flags & (StyleFlags.DisplayNone | StyleFlags.OverlayPortal)) == 0 &&
                 c->Style.Position == PositionMode.Absolute)
             {
-                MeasureIntrinsic(in packet, child, width, height, isRtl, out float aw, out float ah);
+                MeasureIntrinsic(in packet, child, padBoxW, padBoxH, isRtl, out float aw, out float ah);
                 float ax = (float.IsFinite(c->Style.Inset.Left)
-                    ? originX + c->Style.Inset.Left
-                    : (float.IsFinite(c->Style.Inset.Right) ? originX + width - c->Style.Inset.Right - aw : originX)) - scrollX;
+                    ? padBoxX + c->Style.Inset.Left
+                    : (float.IsFinite(c->Style.Inset.Right) ? padBoxX + padBoxW - c->Style.Inset.Right - aw : padBoxX)) - scrollX;
                 float ay = (float.IsFinite(c->Style.Inset.Top)
-                    ? originY + c->Style.Inset.Top
-                    : (float.IsFinite(c->Style.Inset.Bottom) ? originY + height - c->Style.Inset.Bottom - ah : originY)) - scrollY;
+                    ? padBoxY + c->Style.Inset.Top
+                    : (float.IsFinite(c->Style.Inset.Bottom) ? padBoxY + padBoxH - c->Style.Inset.Bottom - ah : padBoxY)) - scrollY;
                 LayoutNode(in packet, child, ax, ay, aw, ah, isRoot: false, forceWidth: false, forceHeight: false, isRtl, childScratchTop, _activeLineTop, ref overlayCount);
             }
 

@@ -80,10 +80,40 @@ public readonly record struct RichSpanRun(
         Marks == other.Marks &&
         TextColor.Equals(other.TextColor) &&
         string.Equals(LinkUrl, other.LinkUrl, StringComparison.Ordinal);
+
+    /// <inheritdoc />
+    public bool Equals(RichSpanRun other) =>
+        StartByte == other.StartByte &&
+        LengthBytes == other.LengthBytes &&
+        Marks == other.Marks &&
+        TextColor.Equals(other.TextColor) &&
+        string.Equals(LinkUrl, other.LinkUrl, StringComparison.Ordinal);
+
+    /// <inheritdoc />
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            int h = StartByte;
+            h = (h * 397) ^ LengthBytes;
+            h = (h * 397) ^ (int)Marks;
+            h = (h * 397) ^ TextColor.GetHashCode();
+            h = (h * 397) ^ (LinkUrl is null ? 0 : StringComparer.Ordinal.GetHashCode(LinkUrl));
+            return h;
+        }
+    }
 }
 
 /// <summary>Zero-based block index and UTF-8 byte offset within a <see cref="RichDocument"/>.</summary>
-public readonly record struct RichDocumentPosition(int BlockIndex, int ByteOffset);
+public readonly record struct RichDocumentPosition(int BlockIndex, int ByteOffset)
+{
+    /// <inheritdoc />
+    public bool Equals(RichDocumentPosition other) =>
+        BlockIndex == other.BlockIndex && ByteOffset == other.ByteOffset;
+
+    /// <inheritdoc />
+    public override int GetHashCode() => unchecked((BlockIndex * 397) ^ ByteOffset);
+}
 
 /// <summary>Anchor and focus positions describing a collapsed caret or multi-block selection.</summary>
 public readonly record struct RichDocumentSelection(
@@ -91,7 +121,14 @@ public readonly record struct RichDocumentSelection(
     RichDocumentPosition Focus)
 {
     /// <summary>Returns <c>true</c> when the selection spans zero bytes.</summary>
-    public bool IsCollapsed => Anchor == Focus;
+    public bool IsCollapsed => Anchor.Equals(Focus);
+
+    /// <inheritdoc />
+    public bool Equals(RichDocumentSelection other) =>
+        Anchor.Equals(other.Anchor) && Focus.Equals(other.Focus);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => unchecked((Anchor.GetHashCode() * 397) ^ Focus.GetHashCode());
 
     /// <summary>Normalized start position (earlier in document order).</summary>
     public RichDocumentPosition Start => IsBackward ? Focus : Anchor;

@@ -337,6 +337,8 @@ internal sealed partial class RazorCodeEmitter
         RazorAttributeNode? zoomAttr = FindWebAttr(el, "Zoom");
         bool hasCropArgs = _webCapabilities.HasImageFocalZoomApi &&
             (focalXAttr is not null || focalYAttr is not null || zoomAttr is not null);
+        string ariaArg = BuildWebOptionalStringArg(el, "AriaLabel");
+        string testIdArg = BuildWebOptionalStringArg(el, "TestId");
 
         AppendWebIndent(inner);
         _webBody.Append("b.Image(selfId.Value, ").Append(keyArg).Append(", ").Append(classArg)
@@ -347,6 +349,19 @@ internal sealed partial class RazorCodeEmitter
             _webBody.Append(", ").Append(BuildWebFloatArg(focalXAttr, "0.5f"))
                 .Append(", ").Append(BuildWebFloatArg(focalYAttr, "0.5f"))
                 .Append(", ").Append(BuildWebFloatArg(zoomAttr, "1f"));
+        }
+
+        if (_webCapabilities.HasImageAriaApi)
+        {
+            if (!string.Equals(ariaArg, "null", StringComparison.Ordinal))
+            {
+                _webBody.Append(", ariaLabel: ").Append(ariaArg);
+            }
+
+            if (!string.Equals(testIdArg, "null", StringComparison.Ordinal))
+            {
+                _webBody.Append(", testId: ").Append(testIdArg);
+            }
         }
 
         _webBody.AppendLine(");");

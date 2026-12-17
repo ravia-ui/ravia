@@ -138,7 +138,34 @@ public readonly record struct AccessibilityTableCellInfo(
     int ColumnCount = 0,
     int RowSpan = 1,
     int ColumnSpan = 1,
-    bool IsHeader = false);
+    bool IsHeader = false)
+{
+    /// <inheritdoc />
+    public bool Equals(AccessibilityTableCellInfo other) =>
+        RowIndex == other.RowIndex &&
+        ColumnIndex == other.ColumnIndex &&
+        RowCount == other.RowCount &&
+        ColumnCount == other.ColumnCount &&
+        RowSpan == other.RowSpan &&
+        ColumnSpan == other.ColumnSpan &&
+        IsHeader == other.IsHeader;
+
+    /// <inheritdoc />
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            int h = RowIndex;
+            h = (h * 397) ^ ColumnIndex;
+            h = (h * 397) ^ RowCount;
+            h = (h * 397) ^ ColumnCount;
+            h = (h * 397) ^ RowSpan;
+            h = (h * 397) ^ ColumnSpan;
+            h = (h * 397) ^ (IsHeader ? 1 : 0);
+            return h;
+        }
+    }
+}
 
 /// <summary>Actions supported by an <see cref="AccessibilityNode"/>.</summary>
 [Flags]

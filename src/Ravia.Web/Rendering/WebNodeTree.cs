@@ -133,19 +133,25 @@ public sealed class WebNodeTree
     internal void AppendIntUtf8(int value)
     {
         EnsureUtf8Capacity(_utf8Length + 16);
-        if (Utf8Formatter.TryFormat(value, _utf8Slab.AsSpan(_utf8Length), out int written))
-        {
-            _utf8Length += written;
-        }
+        _utf8Length += WriteInt64Ascii(value, _utf8Slab.AsSpan(_utf8Length));
     }
 
     internal void AppendUIntUtf8(uint value)
     {
         EnsureUtf8Capacity(_utf8Length + 16);
-        if (Utf8Formatter.TryFormat(value, _utf8Slab.AsSpan(_utf8Length), out int written))
-        {
-            _utf8Length += written;
-        }
+        _utf8Length += WriteUInt64Ascii(value, _utf8Slab.AsSpan(_utf8Length));
+    }
+
+    internal void AppendLongUtf8(long value)
+    {
+        EnsureUtf8Capacity(_utf8Length + 24);
+        _utf8Length += WriteInt64Ascii(value, _utf8Slab.AsSpan(_utf8Length));
+    }
+
+    internal void AppendULongUtf8(ulong value)
+    {
+        EnsureUtf8Capacity(_utf8Length + 24);
+        _utf8Length += WriteUInt64Ascii(value, _utf8Slab.AsSpan(_utf8Length));
     }
 
     internal void AppendFloatUtf8(float value)
@@ -162,10 +168,79 @@ public sealed class WebNodeTree
         }
 
         EnsureUtf8Capacity(_utf8Length + 32);
+        if (MathF.Abs(rounded) < 1e13f)
+        {
+            _utf8Length += WriteFloat2DecimalsAscii(rounded, _utf8Slab.AsSpan(_utf8Length));
+            return;
+        }
+
         if (Utf8Formatter.TryFormat(rounded, _utf8Slab.AsSpan(_utf8Length), out int written))
         {
             _utf8Length += written;
         }
+    }
+
+    internal static int WriteInt64Ascii(long value, Span<byte> dest)
+    {
+        if (value < 0)
+        {
+            dest[0] = (byte)'-';
+            ulong mag = unchecked((ulong)(-(value + 1)) + 1UL);
+            return 1 + WriteUInt64Ascii(mag, dest.Slice(1));
+        }
+
+        return WriteUInt64Ascii((ulong)value, dest);
+    }
+
+    internal static int WriteUInt64Ascii(ulong value, Span<byte> dest)
+    {
+        Span<byte> tmp = stackalloc byte[20];
+        int pos = tmp.Length;
+        do
+        {
+            ulong q = value / 10UL;
+            tmp[--pos] = (byte)('0' + (int)(value - (q * 10UL)));
+            value = q;
+        }
+        while (value != 0UL);
+
+        int len = tmp.Length - pos;
+        tmp.Slice(pos, len).CopyTo(dest);
+        return len;
+    }
+
+    internal static int WriteFloat2DecimalsAscii(float rounded, Span<byte> dest)
+    {
+        long scaled = (long)Math.Round((double)rounded * 100.0);
+        if (scaled == 0)
+        {
+            dest[0] = (byte)'0';
+            return 1;
+        }
+
+        int cursor = 0;
+        if (scaled < 0)
+        {
+            dest[cursor++] = (byte)'-';
+            scaled = -scaled;
+        }
+
+        ulong whole = (ulong)(scaled / 100L);
+        int frac = (int)(scaled % 100L);
+        cursor += WriteUInt64Ascii(whole, dest.Slice(cursor));
+        if (frac != 0)
+        {
+            dest[cursor++] = (byte)'.';
+            int tens = frac / 10;
+            int ones = frac % 10;
+            dest[cursor++] = (byte)('0' + tens);
+            if (ones != 0)
+            {
+                dest[cursor++] = (byte)('0' + ones);
+            }
+        }
+
+        return cursor;
     }
 
     /// <summary>Resolves a <see cref="WebUtf8Slice"/> into a <see cref="ReadOnlySpan{T}"/> of UTF-8 bytes.</summary>
@@ -523,6 +598,146 @@ public ref struct WebInterpolatedStringHandler
         if (value.HasValue)
         {
             AppendFormatted(value.Value);
+        }
+    }
+
+    /// <summary>Formats an <see cref="int"/> directly into the UTF-8 slab with 0 B GC on CoreCLR and Mono WASM.</summary>
+    public void AppendFormatted(int value, string? format = null)
+    {
+        if (string.IsNullOrEmpty(format))
+        {
+            int before = _tree.Utf8Length;
+            _tree.AppendIntUtf8(value);
+            _length += _tree.Utf8Length - before;
+            return;
+        }
+
+        int reserve = 64;
+        while (true)
+        {
+            Span<byte> dest = _tree.ReserveUtf8Tail(reserve, out _);
+            if (value.TryFormat(dest, out int written, format.AsSpan(), CultureInfo.InvariantCulture))
+            {
+                _tree.AdvanceUtf8(written);
+                _length += written;
+                return;
+            }
+
+            reserve *= 2;
+        }
+    }
+
+    /// <summary>Formats a <see cref="uint"/> directly into the UTF-8 slab with 0 B GC on CoreCLR and Mono WASM.</summary>
+    public void AppendFormatted(uint value, string? format = null)
+    {
+        if (string.IsNullOrEmpty(format))
+        {
+            int before = _tree.Utf8Length;
+            _tree.AppendUIntUtf8(value);
+            _length += _tree.Utf8Length - before;
+            return;
+        }
+
+        int reserve = 64;
+        while (true)
+        {
+            Span<byte> dest = _tree.ReserveUtf8Tail(reserve, out _);
+            if (value.TryFormat(dest, out int written, format.AsSpan(), CultureInfo.InvariantCulture))
+            {
+                _tree.AdvanceUtf8(written);
+                _length += written;
+                return;
+            }
+
+            reserve *= 2;
+        }
+    }
+
+    /// <summary>Formats a <see cref="long"/> directly into the UTF-8 slab with 0 B GC on CoreCLR and Mono WASM.</summary>
+    public void AppendFormatted(long value, string? format = null)
+    {
+        if (string.IsNullOrEmpty(format))
+        {
+            int before = _tree.Utf8Length;
+            _tree.AppendLongUtf8(value);
+            _length += _tree.Utf8Length - before;
+            return;
+        }
+
+        int reserve = 64;
+        while (true)
+        {
+            Span<byte> dest = _tree.ReserveUtf8Tail(reserve, out _);
+            if (value.TryFormat(dest, out int written, format.AsSpan(), CultureInfo.InvariantCulture))
+            {
+                _tree.AdvanceUtf8(written);
+                _length += written;
+                return;
+            }
+
+            reserve *= 2;
+        }
+    }
+
+    /// <summary>Formats a <see cref="ulong"/> directly into the UTF-8 slab with 0 B GC on CoreCLR and Mono WASM.</summary>
+    public void AppendFormatted(ulong value, string? format = null)
+    {
+        if (string.IsNullOrEmpty(format))
+        {
+            int before = _tree.Utf8Length;
+            _tree.AppendULongUtf8(value);
+            _length += _tree.Utf8Length - before;
+            return;
+        }
+
+        int reserve = 64;
+        while (true)
+        {
+            Span<byte> dest = _tree.ReserveUtf8Tail(reserve, out _);
+            if (value.TryFormat(dest, out int written, format.AsSpan(), CultureInfo.InvariantCulture))
+            {
+                _tree.AdvanceUtf8(written);
+                _length += written;
+                return;
+            }
+
+            reserve *= 2;
+        }
+    }
+
+    /// <summary>Formats a <see cref="float"/> directly into the UTF-8 slab with 0 B GC on CoreCLR and Mono WASM.</summary>
+    public void AppendFormatted(float value, string? format = null)
+    {
+        int reserve = 64;
+        while (true)
+        {
+            Span<byte> dest = _tree.ReserveUtf8Tail(reserve, out _);
+            if (value.TryFormat(dest, out int written, format.AsSpan(), CultureInfo.InvariantCulture))
+            {
+                _tree.AdvanceUtf8(written);
+                _length += written;
+                return;
+            }
+
+            reserve *= 2;
+        }
+    }
+
+    /// <summary>Formats a <see cref="double"/> directly into the UTF-8 slab with 0 B GC on CoreCLR and Mono WASM.</summary>
+    public void AppendFormatted(double value, string? format = null)
+    {
+        int reserve = 64;
+        while (true)
+        {
+            Span<byte> dest = _tree.ReserveUtf8Tail(reserve, out _);
+            if (value.TryFormat(dest, out int written, format.AsSpan(), CultureInfo.InvariantCulture))
+            {
+                _tree.AdvanceUtf8(written);
+                _length += written;
+                return;
+            }
+
+            reserve *= 2;
         }
     }
 

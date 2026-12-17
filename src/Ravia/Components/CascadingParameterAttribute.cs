@@ -216,7 +216,7 @@ internal sealed class CascadingSlotStack<T> : ICascadingSlotStack
                 e.StableKey == stableKey)
             {
                 e.LastVisitedFrame = currentFrame;
-                if (!isFixed && !EqualityComparer<T>.Default.Equals(e.LastValue, value))
+                if (!isFixed && !RaviaParameterComparer.ValuesEqual(in e.LastValue, in value))
                 {
                     e.LastValue = value;
                     e.Version = _store.NextVersion();

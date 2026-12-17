@@ -1,0 +1,50 @@
+@namespace Ravia.Samples.M7d.Web.Parity
+@using Ravia
+
+<Col Class="w-full h-full p-4 gap-3 bg-surface text-primary" AriaLabel="p:root">
+    <Row Class="w-full items-center gap-2" AriaLabel="p:title-row">
+        <Icon Name="RaviaIcon.Star" Class="w-[24px] h-[24px] shrink-0 text-accent" AriaLabel="p:icon-star" />
+        <Icon Name="RaviaIcon.Grid" Class="w-[24px] h-[24px] shrink-0 text-primary" AriaLabel="p:icon-grid" />
+        <Box Class="flex-1" AriaLabel="p:title-wrap">
+            <Text Class="text-lg font-bold text-primary">Typography, Emoji 🚀 &amp; Media Parity</Text>
+        </Box>
+    </Row>
+
+    <Box Class="w-full p-3 rounded-lg bg-surface-elevated border border-subtle" AriaLabel="p:text-card">
+        <Text Class="text-sm text-primary">
+            Multi-line wrapped copy comparing semantic HTML typography against WebGPU OffscreenCanvas glyph shelves with emoji ✨ and bold accents.
+        </Text>
+    </Box>
+
+    <Row Class="w-full gap-3 items-start" AriaLabel="p:media-row">
+        <Box Class="w-[140px] h-[96px] shrink-0 rounded-lg overflow-hidden border border-subtle" AriaLabel="p:image-frame">
+            <Image Src="@_gradientImage"
+                   Fit="ImageFit.Cover"
+                   FocalX="0.35"
+                   FocalY="0.4"
+                   Zoom="1.2"
+                   Alt="Synthetic gradient photo"
+                   AriaLabel="p:image-crop"
+                   Class="w-full h-full object-cover" />
+        </Box>
+
+        <SvgImage Svg="@BadgeSvg"
+                  CacheKey="parity:badge-svg"
+                  Alt="Vector badge"
+                  AriaLabel="p:svg-badge"
+                  Class="w-[96px] h-[96px] shrink-0 rounded-lg border border-subtle" />
+
+        <Canvas Class="flex-1 h-[96px] rounded-lg border border-subtle bg-surface-elevated"
+                OnPaint="DrawParityCanvas"
+                AriaLabel="p:canvas-2d" />
+    </Row>
+
+    <Row Class="w-full items-center justify-between gap-2" AriaLabel="p:action-row">
+        <Button Class="px-3 py-1.5 rounded-lg bg-accent text-white text-xs font-semibold"
+                OnClick="@ToggleAccent"
+                AriaLabel="p:canvas-toggle">
+            @(_highlight ? "Highlight On" : "Highlight Off")
+        </Button>
+        <Text Class="text-xs text-secondary">CanvasState=@(_highlight ? "on" : "off")</Text>
+    </Row>
+</Col>

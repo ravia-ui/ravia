@@ -185,6 +185,217 @@ public unsafe ref struct ArenaInterpolatedStringHandler
         return true;
     }
 
+    /// <summary>Formats an <see cref="int"/> directly to UTF-8 without generic interface boxing on Mono WASM.</summary>
+    public bool AppendFormatted(int value, ReadOnlySpan<char> format = default)
+    {
+        if (!IsTargetValid)
+        {
+            Rollback();
+            return false;
+        }
+
+        int remaining = (int)(_capacity - _writeOffset);
+        Span<byte> destination = new(_utf8Base + _writeOffset, remaining);
+        int bytesWritten;
+        if (format.IsEmpty)
+        {
+            if (!TryFormatInt64Ascii(value, destination, out bytesWritten))
+            {
+                Rollback();
+                return false;
+            }
+        }
+        else if (!value.TryFormat(destination, out bytesWritten, format, CultureInfo.InvariantCulture))
+        {
+            Rollback();
+            return false;
+        }
+
+        _writeOffset += (uint)bytesWritten;
+        return true;
+    }
+
+    /// <summary>Formats a <see cref="uint"/> directly to UTF-8 without generic interface boxing on Mono WASM.</summary>
+    public bool AppendFormatted(uint value, ReadOnlySpan<char> format = default)
+    {
+        if (!IsTargetValid)
+        {
+            Rollback();
+            return false;
+        }
+
+        int remaining = (int)(_capacity - _writeOffset);
+        Span<byte> destination = new(_utf8Base + _writeOffset, remaining);
+        int bytesWritten;
+        if (format.IsEmpty)
+        {
+            if (!TryFormatUInt64Ascii(value, destination, out bytesWritten))
+            {
+                Rollback();
+                return false;
+            }
+        }
+        else if (!value.TryFormat(destination, out bytesWritten, format, CultureInfo.InvariantCulture))
+        {
+            Rollback();
+            return false;
+        }
+
+        _writeOffset += (uint)bytesWritten;
+        return true;
+    }
+
+    /// <summary>Formats a <see cref="long"/> directly to UTF-8 without generic interface boxing on Mono WASM.</summary>
+    public bool AppendFormatted(long value, ReadOnlySpan<char> format = default)
+    {
+        if (!IsTargetValid)
+        {
+            Rollback();
+            return false;
+        }
+
+        int remaining = (int)(_capacity - _writeOffset);
+        Span<byte> destination = new(_utf8Base + _writeOffset, remaining);
+        int bytesWritten;
+        if (format.IsEmpty)
+        {
+            if (!TryFormatInt64Ascii(value, destination, out bytesWritten))
+            {
+                Rollback();
+                return false;
+            }
+        }
+        else if (!value.TryFormat(destination, out bytesWritten, format, CultureInfo.InvariantCulture))
+        {
+            Rollback();
+            return false;
+        }
+
+        _writeOffset += (uint)bytesWritten;
+        return true;
+    }
+
+    /// <summary>Formats a <see cref="ulong"/> directly to UTF-8 without generic interface boxing on Mono WASM.</summary>
+    public bool AppendFormatted(ulong value, ReadOnlySpan<char> format = default)
+    {
+        if (!IsTargetValid)
+        {
+            Rollback();
+            return false;
+        }
+
+        int remaining = (int)(_capacity - _writeOffset);
+        Span<byte> destination = new(_utf8Base + _writeOffset, remaining);
+        int bytesWritten;
+        if (format.IsEmpty)
+        {
+            if (!TryFormatUInt64Ascii(value, destination, out bytesWritten))
+            {
+                Rollback();
+                return false;
+            }
+        }
+        else if (!value.TryFormat(destination, out bytesWritten, format, CultureInfo.InvariantCulture))
+        {
+            Rollback();
+            return false;
+        }
+
+        _writeOffset += (uint)bytesWritten;
+        return true;
+    }
+
+    /// <summary>Formats a <see cref="float"/> directly to UTF-8 without generic interface boxing on Mono WASM.</summary>
+    public bool AppendFormatted(float value, ReadOnlySpan<char> format = default)
+    {
+        if (!IsTargetValid)
+        {
+            Rollback();
+            return false;
+        }
+
+        int remaining = (int)(_capacity - _writeOffset);
+        Span<byte> destination = new(_utf8Base + _writeOffset, remaining);
+        if (!value.TryFormat(destination, out int bytesWritten, format, CultureInfo.InvariantCulture))
+        {
+            Rollback();
+            return false;
+        }
+
+        _writeOffset += (uint)bytesWritten;
+        return true;
+    }
+
+    /// <summary>Formats a <see cref="double"/> directly to UTF-8 without generic interface boxing on Mono WASM.</summary>
+    public bool AppendFormatted(double value, ReadOnlySpan<char> format = default)
+    {
+        if (!IsTargetValid)
+        {
+            Rollback();
+            return false;
+        }
+
+        int remaining = (int)(_capacity - _writeOffset);
+        Span<byte> destination = new(_utf8Base + _writeOffset, remaining);
+        if (!value.TryFormat(destination, out int bytesWritten, format, CultureInfo.InvariantCulture))
+        {
+            Rollback();
+            return false;
+        }
+
+        _writeOffset += (uint)bytesWritten;
+        return true;
+    }
+
+    private static bool TryFormatInt64Ascii(long value, Span<byte> destination, out int bytesWritten)
+    {
+        if (value < 0)
+        {
+            if (destination.IsEmpty)
+            {
+                bytesWritten = 0;
+                return false;
+            }
+
+            destination[0] = (byte)'-';
+            ulong mag = unchecked((ulong)(-(value + 1)) + 1UL);
+            if (!TryFormatUInt64Ascii(mag, destination.Slice(1), out int magLen))
+            {
+                bytesWritten = 0;
+                return false;
+            }
+
+            bytesWritten = magLen + 1;
+            return true;
+        }
+
+        return TryFormatUInt64Ascii((ulong)value, destination, out bytesWritten);
+    }
+
+    private static bool TryFormatUInt64Ascii(ulong value, Span<byte> destination, out int bytesWritten)
+    {
+        Span<byte> tmp = stackalloc byte[20];
+        int pos = tmp.Length;
+        do
+        {
+            ulong q = value / 10UL;
+            tmp[--pos] = (byte)('0' + (int)(value - (q * 10UL)));
+            value = q;
+        }
+        while (value != 0UL);
+
+        int len = tmp.Length - pos;
+        if (len > destination.Length)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+
+        tmp.Slice(pos, len).CopyTo(destination);
+        bytesWritten = len;
+        return true;
+    }
+
     /// <summary>
     /// Formats a value implementing <see cref="IUtf8SpanFormattable"/> directly to UTF-8 using
     /// <see cref="CultureInfo.InvariantCulture"/> with zero boxing and zero managed heap allocations.

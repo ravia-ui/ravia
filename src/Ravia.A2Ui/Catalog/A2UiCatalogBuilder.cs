@@ -10,7 +10,7 @@ public readonly record struct A2UiCatalogDescriptor(string CatalogId, string? Ti
 /// </summary>
 public sealed class A2UiCatalogBuilder
 {
-    private readonly Dictionary<(string CatalogId, string ComponentType), IA2UiComponentBinder> _binders = new();
+    private readonly Dictionary<string, Dictionary<string, IA2UiComponentBinder>> _bindersByCatalog = new(StringComparer.Ordinal);
     private readonly Dictionary<string, A2UiCatalogDescriptor> _catalogs = new(StringComparer.Ordinal);
     private readonly A2UiFunctionRegistry _functions = new();
 
@@ -36,7 +36,13 @@ public sealed class A2UiCatalogBuilder
             _catalogs[binder.CatalogId] = new A2UiCatalogDescriptor(binder.CatalogId, null, null);
         }
 
-        _binders[(binder.CatalogId, binder.ComponentType)] = binder;
+        if (!_bindersByCatalog.TryGetValue(binder.CatalogId, out Dictionary<string, IA2UiComponentBinder>? catalogMap))
+        {
+            catalogMap = new Dictionary<string, IA2UiComponentBinder>(StringComparer.Ordinal);
+            _bindersByCatalog[binder.CatalogId] = catalogMap;
+        }
+
+        catalogMap[binder.ComponentType] = binder;
         return this;
     }
 
@@ -63,11 +69,19 @@ public sealed class A2UiCatalogBuilder
     }
 
     /// <summary>Builds an immutable <see cref="A2UiCatalogRegistry"/>.</summary>
-    public A2UiCatalogRegistry Build() =>
-        new(
-            new Dictionary<(string, string), IA2UiComponentBinder>(_binders),
+    public A2UiCatalogRegistry Build()
+    {
+        var snapshot = new Dictionary<string, Dictionary<string, IA2UiComponentBinder>>(_bindersByCatalog.Count, StringComparer.Ordinal);
+        foreach (KeyValuePair<string, Dictionary<string, IA2UiComponentBinder>> kv in _bindersByCatalog)
+        {
+            snapshot[kv.Key] = new Dictionary<string, IA2UiComponentBinder>(kv.Value, StringComparer.Ordinal);
+        }
+
+        return new A2UiCatalogRegistry(
+            snapshot,
             new Dictionary<string, A2UiCatalogDescriptor>(_catalogs, StringComparer.Ordinal),
             _functions);
+    }
 }
 
 /// <summary>
@@ -76,18 +90,18 @@ public sealed class A2UiCatalogBuilder
 /// </summary>
 public sealed class A2UiCatalogRegistry
 {
-    private readonly Dictionary<(string CatalogId, string ComponentType), IA2UiComponentBinder> _binders;
+    private readonly Dictionary<string, Dictionary<string, IA2UiComponentBinder>> _bindersByCatalog;
     private readonly Dictionary<string, A2UiCatalogDescriptor> _catalogs;
 
     /// <summary>Shared default registry containing the complete A2UI v1.0 Basic Catalog (18 components + 14 functions).</summary>
     public static A2UiCatalogRegistry BasicDefault { get; } = new A2UiCatalogBuilder().AddBasicCatalog().Build();
 
     internal A2UiCatalogRegistry(
-        Dictionary<(string CatalogId, string ComponentType), IA2UiComponentBinder> binders,
+        Dictionary<string, Dictionary<string, IA2UiComponentBinder>> bindersByCatalog,
         Dictionary<string, A2UiCatalogDescriptor> catalogs,
         A2UiFunctionRegistry functions)
     {
-        _binders = binders;
+        _bindersByCatalog = bindersByCatalog;
         _catalogs = catalogs;
         Functions = functions;
     }
@@ -105,7 +119,8 @@ public sealed class A2UiCatalogRegistry
     /// <summary>Attempts to resolve a component binder by exact <c>(catalogId, componentType)</c>.</summary>
     public bool TryResolveComponent(string catalogId, string componentType, out IA2UiComponentBinder? binder)
     {
-        if (_binders.TryGetValue((catalogId, componentType), out IA2UiComponentBinder? found))
+        if (_bindersByCatalog.TryGetValue(catalogId, out Dictionary<string, IA2UiComponentBinder>? catalogMap) &&
+            catalogMap.TryGetValue(componentType, out IA2UiComponentBinder? found))
         {
             binder = found;
             return true;
@@ -119,11 +134,11 @@ public sealed class A2UiCatalogRegistry
     public IReadOnlyList<IA2UiComponentBinder> GetComponentsForCatalog(string catalogId)
     {
         var list = new List<IA2UiComponentBinder>();
-        foreach (KeyValuePair<(string CatalogId, string ComponentType), IA2UiComponentBinder> kv in _binders)
+        if (_bindersByCatalog.TryGetValue(catalogId, out Dictionary<string, IA2UiComponentBinder>? catalogMap))
         {
-            if (string.Equals(kv.Key.CatalogId, catalogId, StringComparison.Ordinal))
+            foreach (IA2UiComponentBinder binder in catalogMap.Values)
             {
-                list.Add(kv.Value);
+                list.Add(binder);
             }
         }
 

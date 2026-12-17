@@ -51,6 +51,18 @@ public readonly record struct SafeAreaInsets(
         MathF.Abs(Left - other.Left) <= epsilon &&
         MathF.Abs(KeyboardBottom - other.KeyboardBottom) <= epsilon;
 
+    /// <inheritdoc />
+    public bool Equals(SafeAreaInsets other) =>
+        Top.Equals(other.Top) &&
+        Right.Equals(other.Right) &&
+        Bottom.Equals(other.Bottom) &&
+        Left.Equals(other.Left) &&
+        KeyboardBottom.Equals(other.KeyboardBottom);
+
+    /// <inheritdoc />
+    public override int GetHashCode() =>
+        HashCode.Combine(Top, Right, Bottom, Left, KeyboardBottom);
+
     private static float ClampInset(float value) =>
         float.IsFinite(value) && value > 0f ? value : 0f;
 }

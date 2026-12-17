@@ -1,10 +1,15 @@
+using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
+using System.Text;
+using System.Text.Json;
 using Ravia.Audio.Web;
 using Ravia.Bridge;
 using Ravia.Camera.Web;
 using Ravia.MapLibre.Web;
 using Ravia.Navigation;
+using Ravia.Samples.M7d.Web.Parity;
 using Ravia.Video.Web;
 using Ravia.Web;
 using Ravia.Web.Bridges;
@@ -20,55 +25,113 @@ public static partial class BrowserEntry
     private static RaviaWebHost? s_htmlHost;
     private static BrowserWebGpuBackend? s_gpuBackend;
     private static RaviaWebGpuHost? s_gpuHost;
+    private static RaviaComponent? s_htmlRoot;
+    private static RaviaComponent? s_gpuRoot;
+    private static ComponentId s_htmlRootId;
+    private static ComponentId s_gpuRootId;
     private static bool s_gpuReady;
     private static bool s_isDark = true;
+    private static string? s_activeParityScenario;
 
-    public static async Task Main()
+    /// <summary>
+    /// No-op entry point: <c>wwwroot/main.js</c> invokes <see cref="StartAsync"/> directly with
+    /// parsed <c>?parity=</c> parameters before mounting any root component.
+    /// </summary>
+    public static Task Main() => Task.CompletedTask;
+
+    [JSExport]
+    public static async Task<bool> StartAsync(string? parityScenario, double width, double height, bool isDark)
     {
         if (!OperatingSystem.IsBrowser())
         {
-            Console.WriteLine("Ravia.Samples.M7d.Web.Browser runs inside a WebAssembly browser host.");
-            return;
+            return false;
         }
+
+        bool isParityMode = !string.IsNullOrWhiteSpace(parityScenario);
+        s_isDark = isDark;
+        s_activeParityScenario = isParityMode ? parityScenario!.Trim() : null;
 
         await BrowserWebDomBackend.EnsureModuleLoadedAsync().ConfigureAwait(false);
         await BrowserJsInteropBridge.EnsureModuleLoadedAsync().ConfigureAwait(false);
         await BrowserWebGpuBackend.EnsureModuleLoadedAsync().ConfigureAwait(false);
-        await WebVideoModule.EnsureLoadedAsync().ConfigureAwait(false);
-        await WebMapLibreModule.EnsureLoadedAsync().ConfigureAwait(false);
-        await WebAudioModule.EnsureLoadedAsync().ConfigureAwait(false);
-        await WebCameraModule.EnsureLoadedAsync().ConfigureAwait(false);
+        if (!isParityMode)
+        {
+            await WebVideoModule.EnsureLoadedAsync().ConfigureAwait(false);
+            await WebMapLibreModule.EnsureLoadedAsync().ConfigureAwait(false);
+            await WebAudioModule.EnsureLoadedAsync().ConfigureAwait(false);
+            await WebCameraModule.EnsureLoadedAsync().ConfigureAwait(false);
+        }
 
         var interop = new BrowserJsInteropBridge();
         var bridges = new RaviaBridgeServices();
         bridges.RegisterBrowserBridges(interop);
-        bridges.UseWebAudio();
-        bridges.UseWebCamera();
+        if (!isParityMode)
+        {
+            bridges.UseWebAudio();
+            bridges.UseWebCamera();
+        }
 
         var routes = new RouteRegistry();
         routes.Map("/", static _ => new RoutePlaceholderView());
         routes.Map("/docs", static _ => new RoutePlaceholderView());
         routes.Map("/settings", static _ => new RoutePlaceholderView());
         routes.Map("/locked", static _ => new RoutePlaceholderView());
-        var navigationController = new NavigationController(routes, initialPath: "/");
+        var htmlNav = new NavigationController(routes, initialPath: "/");
+        var gpuNav = isParityMode ? new NavigationController(routes, initialPath: "/") : htmlNav;
+
+        float logicalW = double.IsFinite(width) && width > 0 ? (float)width : 640f;
+        float logicalH = double.IsFinite(height) && height > 0 ? (float)height : 520f;
+
+        RaviaComponent htmlRoot;
+        RaviaComponent gpuRoot;
+        if (isParityMode)
+        {
+            if (!ParityScenarioCatalog.TryCreateScenario(s_activeParityScenario, out RaviaComponent? createdHtml) ||
+                !ParityScenarioCatalog.TryCreateScenario(s_activeParityScenario, out RaviaComponent? createdGpu) ||
+                createdHtml is null ||
+                createdGpu is null)
+            {
+                throw new ArgumentException($"Unknown parity scenario '{s_activeParityScenario}'.", nameof(parityScenario));
+            }
+
+            htmlRoot = createdHtml;
+            gpuRoot = createdGpu;
+        }
+        else
+        {
+            htmlRoot = new BrowserShowcaseApp();
+            gpuRoot = new BrowserShowcaseApp { IsWebGpuHost = true };
+        }
 
         var domBackend = new BrowserWebDomBackend();
-        var htmlHost = new RaviaWebHost(domBackend, bridges, navigationController);
+        var htmlHost = new RaviaWebHost(domBackend, bridges, htmlNav);
         htmlHost.SetDarkTheme(s_isDark);
+        if (isParityMode)
+        {
+            htmlHost.UpdateViewport(logicalW, logicalH, dpiScale: 1f);
+        }
+
         domBackend.AttachHost(htmlHost);
-        htmlHost.UseWebVideo();
-        htmlHost.UseWebMapLibre();
-        htmlHost.UseWebMaps();
-        htmlHost.UseWebCamera(bridges);
-        htmlHost.MountRoot<BrowserShowcaseApp>("ravia-html-root");
+        if (!isParityMode)
+        {
+            htmlHost.UseWebVideo();
+            htmlHost.UseWebMapLibre();
+            htmlHost.UseWebMaps();
+            htmlHost.UseWebCamera(bridges);
+        }
+
+        ComponentId htmlRootId = htmlHost.MountRoot(htmlRoot, "ravia-html-root");
 
         var gpuBackend = new BrowserWebGpuBackend();
-        var gpuHost = new RaviaWebGpuHost(gpuBackend, bridges, navigationController: navigationController);
+        var gpuHost = new RaviaWebGpuHost(gpuBackend, bridges, navigationController: gpuNav);
+        ThemePalette palette = s_isDark ? ThemePalettes.Dark : ThemePalettes.Light;
+        gpuHost.SetThemePalette(in palette);
         gpuBackend.AttachHost(gpuHost);
-        bool gpuReady = await gpuHost.InitializeAsync("ravia-webgpu-canvas", width: 640f, height: 520f, dpiScale: 2f).ConfigureAwait(false);
+        bool gpuReady = await gpuHost.InitializeAsync("ravia-webgpu-canvas", width: logicalW, height: logicalH, dpiScale: 2f).ConfigureAwait(false);
+        ComponentId gpuRootId = default;
         if (gpuReady)
         {
-            gpuHost.MountRoot(new BrowserShowcaseApp { IsWebGpuHost = true });
+            gpuRootId = gpuHost.MountRoot(gpuRoot);
         }
 
         interop.AttachBridges(bridges, () =>
@@ -89,13 +152,21 @@ public static partial class BrowserEntry
         s_htmlHost = htmlHost;
         s_gpuBackend = gpuBackend;
         s_gpuHost = gpuHost;
+        s_htmlRoot = htmlRoot;
+        s_gpuRoot = gpuRoot;
+        s_htmlRootId = htmlRootId;
+        s_gpuRootId = gpuRootId;
         s_gpuReady = gpuReady;
+        return gpuReady;
     }
 
     [JSExport]
-    public static bool ToggleTheme()
+    public static bool ToggleTheme() => SetThemeDark(!s_isDark);
+
+    [JSExport]
+    public static bool SetThemeDark(bool isDark)
     {
-        s_isDark = !s_isDark;
+        s_isDark = isDark;
         if (s_htmlHost is not null)
         {
             s_htmlHost.SetDarkTheme(s_isDark);
@@ -110,6 +181,25 @@ public static partial class BrowserEntry
         }
 
         return s_isDark;
+    }
+
+    [JSExport]
+    public static void SetParityViewport(double width, double height)
+    {
+        float w = double.IsFinite(width) && width > 0 ? (float)width : 600f;
+        float h = double.IsFinite(height) && height > 0 ? (float)height : 600f;
+
+        if (s_htmlHost is not null)
+        {
+            s_htmlHost.UpdateViewport(w, h, dpiScale: 1f);
+            _ = s_htmlHost.RenderFrame();
+        }
+
+        if (s_gpuHost is not null)
+        {
+            s_gpuHost.Resize(w, h, dpiScale: 2f);
+            _ = s_gpuHost.RenderFrame();
+        }
     }
 
     [JSExport]
@@ -146,6 +236,150 @@ public static partial class BrowserEntry
 
     [JSExport]
     public static bool IsWebGpuReady() => s_gpuReady;
+
+    [JSExport]
+    public static string GetWebGpuParitySnapshotJson()
+    {
+        var buffer = new ArrayBufferWriter<byte>(2048);
+        using var writer = new Utf8JsonWriter(buffer);
+        writer.WriteStartObject();
+        writer.WriteBoolean("gpuReady", s_gpuReady);
+        writer.WriteBoolean("isDark", s_isDark);
+        writer.WriteBoolean("htmlNeedsFrame", s_htmlHost?.NeedsFrame ?? false);
+        writer.WriteBoolean("webGpuNeedsFrame", s_gpuHost?.NeedsFrame ?? false);
+        writer.WriteNumber("layoutPassCount", s_gpuHost?.LayoutPassCount ?? 0);
+        writer.WriteNumber("instanceCount", s_gpuHost?.InstanceCount ?? 0);
+
+        writer.WritePropertyName("boxes");
+        writer.WriteStartArray();
+        if (s_gpuHost is not null)
+        {
+            WebGpuLabeledLayoutBox[] scratch = new WebGpuLabeledLayoutBox[256];
+            int count = s_gpuHost.CopyLabeledLayoutBoxes(scratch, out int totalCount);
+            if (totalCount > scratch.Length)
+            {
+                scratch = new WebGpuLabeledLayoutBox[totalCount];
+                count = s_gpuHost.CopyLabeledLayoutBoxes(scratch, out _);
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                WebGpuLabeledLayoutBox box = scratch[i];
+                writer.WriteStartObject();
+                writer.WriteString("label", box.Label);
+                writer.WriteNumber("x", box.X);
+                writer.WriteNumber("y", box.Y);
+                writer.WriteNumber("width", box.Width);
+                writer.WriteNumber("height", box.Height);
+                writer.WriteEndObject();
+            }
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+        writer.Flush();
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    [JSExport]
+    public static string GetHostStateJson()
+    {
+        string htmlState = s_htmlRoot is IParityScenarioComponent h ? h.GetParityStateSummary() : string.Empty;
+        string gpuState = s_gpuRoot is IParityScenarioComponent g ? g.GetParityStateSummary() : string.Empty;
+        var buffer = new ArrayBufferWriter<byte>(512);
+        using var writer = new Utf8JsonWriter(buffer);
+        writer.WriteStartObject();
+        writer.WriteString("scenario", s_activeParityScenario ?? string.Empty);
+        writer.WriteString("htmlState", htmlState);
+        writer.WriteString("webGpuState", gpuState);
+        writer.WriteBoolean("htmlNeedsFrame", s_htmlHost?.NeedsFrame ?? false);
+        writer.WriteBoolean("webGpuNeedsFrame", s_gpuHost?.NeedsFrame ?? false);
+        writer.WriteNumber("webGpuLayoutPassCount", s_gpuHost?.LayoutPassCount ?? 0);
+        writer.WriteNumber("webGpuInstanceCount", s_gpuHost?.InstanceCount ?? 0);
+        writer.WriteEndObject();
+        writer.Flush();
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    [JSExport]
+    public static string MeasureSteadyStateGcBytes()
+    {
+        MeasureSteadyStateCore(
+            out long htmlBytes,
+            out int htmlFrames,
+            out long webGpuBytes,
+            out int webGpuFrames);
+
+        var buffer = new ArrayBufferWriter<byte>(256);
+        using var writer = new Utf8JsonWriter(buffer);
+        writer.WriteStartObject();
+        writer.WriteNumber("htmlBytes", htmlBytes);
+        writer.WriteNumber("htmlFrames", htmlFrames);
+        writer.WriteNumber("webGpuBytes", webGpuBytes);
+        writer.WriteNumber("webGpuFrames", webGpuFrames);
+        writer.WriteEndObject();
+        writer.Flush();
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void MeasureSteadyStateCore(
+        out long htmlBytes,
+        out int htmlFrames,
+        out long webGpuBytes,
+        out int webGpuFrames)
+    {
+        htmlBytes = -1;
+        htmlFrames = 0;
+        webGpuBytes = -1;
+        webGpuFrames = 0;
+
+        if (s_htmlHost is not null)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                s_htmlHost.Components.MarkComponentDirty(s_htmlRootId);
+                _ = s_htmlHost.RenderFrame();
+            }
+
+            uint frameBefore = s_htmlHost.Components.CurrentFrame;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 5; i++)
+            {
+                s_htmlHost.Components.MarkComponentDirty(s_htmlRootId);
+                if (s_htmlHost.NeedsFrame)
+                {
+                    _ = s_htmlHost.RenderFrame();
+                }
+            }
+
+            long after = GC.GetAllocatedBytesForCurrentThread();
+            htmlFrames = (int)(s_htmlHost.Components.CurrentFrame - frameBefore);
+            htmlBytes = after - before;
+        }
+
+        if (s_gpuHost is not null && s_gpuReady)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                s_gpuHost.Components.MarkComponentDirty(s_gpuRootId);
+                _ = s_gpuHost.RenderFrame();
+            }
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 5; i++)
+            {
+                s_gpuHost.Components.MarkComponentDirty(s_gpuRootId);
+                if (s_gpuHost.RenderFrame())
+                {
+                    webGpuFrames++;
+                }
+            }
+
+            long after = GC.GetAllocatedBytesForCurrentThread();
+            webGpuBytes = after - before;
+        }
+    }
 
     private sealed class RoutePlaceholderView : RaviaComponent
     {

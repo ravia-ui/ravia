@@ -88,14 +88,19 @@ public sealed partial class ImageCacheManager : IDisposable
 
         public override bool Equals(object? obj) => obj is CacheKey other && Equals(other);
 
-        public override int GetHashCode() =>
-            HashCode.Combine(
-                (byte)Kind,
-                RuntimeHelpers.GetHashCode(ResourceOwner),
-                StringComparer.Ordinal.GetHashCode(Location),
-                BucketPx,
-                TargetWidthPx,
-                TargetHeightPx);
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int h = (byte)Kind;
+                h = (h * 397) ^ RuntimeHelpers.GetHashCode(ResourceOwner);
+                h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(Location);
+                h = (h * 397) ^ BucketPx;
+                h = (h * 397) ^ TargetWidthPx;
+                h = (h * 397) ^ TargetHeightPx;
+                return h;
+            }
+        }
     }
 
     private sealed class CacheEntry
@@ -161,9 +166,9 @@ public sealed partial class ImageCacheManager : IDisposable
     private readonly int _maxDownloadBytes;
     private readonly Lock _workLock = new();
     private readonly Lock _completionLock = new();
-    private readonly Dictionary<CacheKey, CacheEntry> _entries = new(64);
-    private readonly Dictionary<ImageHandle, CacheKey> _handleToKey = new(64);
-    private readonly Dictionary<NaturalSizeKey, DecodedImageMetadata> _naturalSizes = new(64);
+    private readonly CacheEntryMap _entries = new(64);
+    private readonly HandleKeyMap _handleToKey = new(64);
+    private readonly NaturalSizeMap _naturalSizes = new(64);
     private readonly List<WorkItem> _lifoWorkStack = new(32);
     private readonly List<DecodeCompletion> _completions = new(16);
     private readonly List<DecodeCompletion> _drainScratch = new(16);

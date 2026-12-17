@@ -588,11 +588,13 @@ public ref partial struct WebTreeBuilder
         ushort eventSlotId = 0,
         float focalX = 0.5f,
         float focalY = 0.5f,
-        float zoom = 1f)
+        float zoom = 1f,
+        string? ariaLabel = null,
+        string? testId = null)
     {
         WebUtf8Slice classSlice = _tree.AppendUtf8(cssClass);
         WebUtf8Slice srcSlice = source is null ? WebUtf8Slice.Empty : RaviaWebAssetRegistry.ResolveToUtf8Slice(_tree, source.AsSpan());
-        EmitImageCore(componentId, stableKey, classSlice, srcSlice, alt, eventSlotId, focalX, focalY, zoom);
+        EmitImageCore(componentId, stableKey, classSlice, srcSlice, alt, eventSlotId, focalX, focalY, zoom, ariaLabel, testId);
     }
 
     /// <summary>Emits a semantic <c>&lt;img&gt;</c> element with a zero-GC interpolated class.</summary>
@@ -605,10 +607,12 @@ public ref partial struct WebTreeBuilder
         ushort eventSlotId = 0,
         float focalX = 0.5f,
         float focalY = 0.5f,
-        float zoom = 1f)
+        float zoom = 1f,
+        string? ariaLabel = null,
+        string? testId = null)
     {
         WebUtf8Slice srcSlice = source is null ? WebUtf8Slice.Empty : RaviaWebAssetRegistry.ResolveToUtf8Slice(_tree, source.AsSpan());
-        EmitImageCore(componentId, stableKey, cssClass.Slice, srcSlice, alt, eventSlotId, focalX, focalY, zoom);
+        EmitImageCore(componentId, stableKey, cssClass.Slice, srcSlice, alt, eventSlotId, focalX, focalY, zoom, ariaLabel, testId);
     }
 
     /// <summary>Emits a semantic <c>&lt;img&gt;</c> element with a dynamic class expression.</summary>
@@ -621,11 +625,13 @@ public ref partial struct WebTreeBuilder
         ushort eventSlotId = 0,
         float focalX = 0.5f,
         float focalY = 0.5f,
-        float zoom = 1f)
+        float zoom = 1f,
+        string? ariaLabel = null,
+        string? testId = null)
     {
         WebUtf8Slice classSlice = _tree.AppendString(cssClass);
         WebUtf8Slice srcSlice = source is null ? WebUtf8Slice.Empty : RaviaWebAssetRegistry.ResolveToUtf8Slice(_tree, source.AsSpan());
-        EmitImageCore(componentId, stableKey, classSlice, srcSlice, alt, eventSlotId, focalX, focalY, zoom);
+        EmitImageCore(componentId, stableKey, classSlice, srcSlice, alt, eventSlotId, focalX, focalY, zoom, ariaLabel, testId);
     }
 
     /// <summary>Emits a built-in monochrome SVG mask icon from <see cref="RaviaIcon"/> (<c>0 B</c> steady-state GC).</summary>

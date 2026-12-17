@@ -156,7 +156,7 @@ public abstract class RaviaObservable : IRaviaObservable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     protected bool SetField<T>(ref T field, T value)
     {
-        if (EqualityComparer<T>.Default.Equals(field, value))
+        if (RaviaParameterComparer.ValuesEqual(in field, in value))
         {
             return false;
         }

@@ -1,5 +1,5 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace Ravia.WebGpu;
 
@@ -68,7 +68,9 @@ public sealed class WebGpuGlyphCache
 {
     private readonly IWebGpuBackend _backend;
     private readonly WebGpuAtlasOptions _options;
-    private readonly Dictionary<WebGpuGlyphKey, int> _lookup;
+    private readonly int[] _buckets;
+    private readonly int _bucketMask;
+    private readonly int[] _slotNext;
     private readonly WebGpuGlyphEntry[] _slots;
     private readonly int[] _freeList;
     private int _freeTop;
@@ -90,7 +92,12 @@ public sealed class WebGpuGlyphCache
         _backend = backend;
         _options = options ?? backend.AtlasOptions;
         int cap = _options.MaxCachedGlyphEntries;
-        _lookup = new Dictionary<WebGpuGlyphKey, int>(cap);
+        int bucketCount = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(cap * 2, 16));
+        _buckets = new int[bucketCount];
+        _bucketMask = bucketCount - 1;
+        _slotNext = new int[cap];
+        Array.Fill(_buckets, -1);
+        Array.Fill(_slotNext, -1);
         _slots = new WebGpuGlyphEntry[cap];
         _freeList = new int[cap];
         _glyphAtlasWidthPx = _options.EffectiveInitialGlyphDim;
@@ -160,10 +167,10 @@ public sealed class WebGpuGlyphCache
             flags,
             (ushort)Math.Min(utf8Cluster.Length, ushort.MaxValue));
 
-        ref int slotIdxRef = ref CollectionsMarshal.GetValueRefOrNullRef(_lookup, key);
-        if (!Unsafe.IsNullRef(ref slotIdxRef))
+        int slotIdx = FindSlotIndex(in key);
+        if (slotIdx >= 0)
         {
-            ref WebGpuGlyphEntry cached = ref _slots[slotIdxRef];
+            ref WebGpuGlyphEntry cached = ref _slots[slotIdx];
             uint expectedGen = (flags & WebGpuGlyphFlags.ColorEmoji) != 0 ? _emojiGeneration : _glyphGeneration;
             if (cached.Active && cached.Generation == expectedGen)
             {
@@ -241,10 +248,10 @@ public sealed class WebGpuGlyphCache
             WebGpuGlyphFlags.Icon,
             (ushort)Math.Min(pathUtf8.Length, ushort.MaxValue));
 
-        ref int slotIdxRef = ref CollectionsMarshal.GetValueRefOrNullRef(_lookup, key);
-        if (!Unsafe.IsNullRef(ref slotIdxRef))
+        int slotIdx = FindSlotIndex(in key);
+        if (slotIdx >= 0)
         {
-            ref WebGpuGlyphEntry cached = ref _slots[slotIdxRef];
+            ref WebGpuGlyphEntry cached = ref _slots[slotIdx];
             if (cached.Active && cached.Generation == _glyphGeneration)
             {
                 cached.LastUsedFrame = currentFrame;
@@ -292,7 +299,8 @@ public sealed class WebGpuGlyphCache
     /// <summary>Clears all cached entries and resets atlas dimensions/generations to initial defaults (e.g., on device loss or disposal).</summary>
     public void Clear()
     {
-        _lookup.Clear();
+        Array.Fill(_buckets, -1);
+        Array.Fill(_slotNext, -1);
         Array.Clear(_slots);
         _freeTop = 0;
         _nextUnusedSlot = 0;
@@ -346,7 +354,7 @@ public sealed class WebGpuGlyphCache
             ref WebGpuGlyphEntry slot = ref _slots[i];
             if (slot.Active && slot.IsColorEmoji == isColorEmoji && slot.Generation == oldGeneration)
             {
-                _ = _lookup.Remove(slot.Key);
+                UnlinkSlot(i, in slot.Key);
                 slot = default;
                 _freeList[_freeTop++] = i;
                 _count--;
@@ -382,7 +390,8 @@ public sealed class WebGpuGlyphCache
             Flags = flags,
         };
 
-        if (_lookup.TryGetValue(key, out int existingIdx))
+        int existingIdx = FindSlotIndex(in key);
+        if (existingIdx >= 0)
         {
             _slots[existingIdx] = entry;
             return entry;
@@ -405,8 +414,60 @@ public sealed class WebGpuGlyphCache
         }
 
         _slots[targetSlot] = entry;
-        _lookup[key] = targetSlot;
+        LinkSlot(targetSlot, in key);
         return entry;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int FindSlotIndex(in WebGpuGlyphKey key)
+    {
+        int idx = _buckets[key.GetHashCode() & _bucketMask];
+        while (idx >= 0)
+        {
+            if (_slots[idx].Key.Equals(key))
+            {
+                return idx;
+            }
+
+            idx = _slotNext[idx];
+        }
+
+        return -1;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void LinkSlot(int slotIdx, in WebGpuGlyphKey key)
+    {
+        int bucket = key.GetHashCode() & _bucketMask;
+        _slotNext[slotIdx] = _buckets[bucket];
+        _buckets[bucket] = slotIdx;
+    }
+
+    private void UnlinkSlot(int slotIdx, in WebGpuGlyphKey key)
+    {
+        int bucket = key.GetHashCode() & _bucketMask;
+        int cur = _buckets[bucket];
+        int prev = -1;
+        while (cur >= 0)
+        {
+            if (cur == slotIdx)
+            {
+                if (prev < 0)
+                {
+                    _buckets[bucket] = _slotNext[cur];
+                }
+                else
+                {
+                    _slotNext[prev] = _slotNext[cur];
+                }
+
+                _slotNext[cur] = -1;
+                return;
+            }
+
+            prev = cur;
+            cur = _slotNext[cur];
+        }
     }
 
     private int EvictLruSlot(uint currentFrame)
@@ -436,7 +497,7 @@ public sealed class WebGpuGlyphCache
         int victim = oldestCold >= 0 ? oldestCold : oldestAny;
         if (_slots[victim].Active)
         {
-            _ = _lookup.Remove(_slots[victim].Key);
+            UnlinkSlot(victim, in _slots[victim].Key);
             _slots[victim] = default;
         }
 

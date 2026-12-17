@@ -1,0 +1,67 @@
+@namespace Ravia.Samples.M7d.Web.Parity
+@using Ravia
+@using Ravia.Navigation
+@implements ICanDeactivate
+
+<Col Class="w-full h-full p-4 gap-3 bg-surface text-primary" AriaLabel="p:root">
+    <Row Class="w-full items-center gap-2" AriaLabel="p:btn-row">
+        <Button Class="px-3 py-2 rounded-lg bg-accent text-white text-xs font-semibold"
+                OnClick="@IncrementClicks"
+                AriaLabel="p:btn-click">
+            Clicks: @_clicks
+        </Button>
+
+        <Box Class="relative" AriaLabel="p:popover-anchor">
+            <Button Class="px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-primary text-xs font-semibold"
+                    OnClick="@TogglePopover"
+                    AriaLabel="p:btn-popover">
+                @(_popoverOpen ? "Close Popover" : "Open Popover")
+            </Button>
+            <Popover Open="@_popoverOpen"
+                     Placement="@OverlayPlacement.BottomStart"
+                     Offset="6"
+                     CloseOnOutsideClick="true"
+                     OnClose="@ClosePopover"
+                     AriaLabel="p:popover-panel">
+                <Box Class="w-[200px] p-3 rounded-xl bg-surface-elevated border border-subtle shadow-md">
+                    <Text Class="text-xs text-primary">Anchored Popover Parity</Text>
+                </Box>
+            </Popover>
+        </Box>
+
+        <Box Class="relative px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-xs text-primary"
+             AriaLabel="p:tooltip-anchor">
+            <Text Class="text-xs text-primary">Hover Tip</Text>
+            <Tooltip Placement="@OverlayPlacement.BottomStart" Offset="6" AriaLabel="p:tooltip-panel">
+                <Text Class="text-xs text-white">Tooltip Parity Hint</Text>
+            </Tooltip>
+        </Box>
+
+        <Button Class="px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-primary text-xs font-semibold"
+                OnClick="@ToggleGuard"
+                AriaLabel="p:guard-toggle">
+            @(_blockLeave ? "Guard: On" : "Guard: Off")
+        </Button>
+    </Row>
+
+    <TextInput @bind-Value="_singleLine"
+               Placeholder="Type single line..."
+               Class="w-full h-[38px] px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm"
+               AriaLabel="p:input-line" />
+
+    <TextArea @bind-Value="_multiLine"
+              Rows="3"
+              Placeholder="Type multi-line notes..."
+              Class="w-full px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm"
+              AriaLabel="p:input-area" />
+
+    <Row Class="w-full items-center gap-2 pt-2 border-t border-subtle" AriaLabel="p:nav-row">
+        <Box AriaLabel="p:link-docs">
+            <NavLink To="/docs" Text="Go Docs" ActiveClass="bg-accent text-white" />
+        </Box>
+        <Box AriaLabel="p:link-settings">
+            <NavLink To="/settings" Replace="true" Text="Go Settings" ActiveClass="bg-accent text-white" />
+        </Box>
+        <Text Class="text-xs text-secondary">Route=@CurrentRoute</Text>
+    </Row>
+</Col>
