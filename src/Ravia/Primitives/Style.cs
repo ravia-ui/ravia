@@ -744,4 +744,26 @@ public static class RaviaStyleMerge
             builder.ClearNodePerSideBorders(nodeIndex);
         }
     }
+
+    /// <summary>
+    /// Applies M13 Tier-1 visual-FX overrides (Liquid/Fluted Glass, Inner Shadow, Dither/Grain, Shimmer,
+    /// Ring Glow) from <paramref name="dynamicStyle"/> onto <paramref name="nodeIndex"/> (0 B GC).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void ApplyNodeFx(ref FrameBuilder builder, uint nodeIndex, in StyleOverride dynamicStyle)
+    {
+        if (nodeIndex != ElementNode.NoneIndex && dynamicStyle.HasFxPatch)
+        {
+            builder.ApplyStyleOverrideFx(nodeIndex, in dynamicStyle);
+        }
+    }
+
+    /// <summary>No-op overload for plain <see cref="Style"/> values (0 B GC).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void ApplyNodeFx(ref FrameBuilder builder, uint nodeIndex, in Style dynamicStyle)
+    {
+        _ = builder;
+        _ = nodeIndex;
+        _ = dynamicStyle;
+    }
 }

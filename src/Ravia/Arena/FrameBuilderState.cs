@@ -29,6 +29,11 @@ internal unsafe partial struct FrameBuilderState
     private readonly NodeEffectExt* _nodeEffects;
     private readonly ExtraShadow* _extraShadows;
     private readonly NodeLayoutExt* _nodeLayoutExts;
+    private readonly GpuFxDescriptor* _fxDescriptors;
+    private readonly InnerShadow* _innerShadows;
+    private readonly LightSceneDesc* _lightScenes;
+    private readonly LightSource* _lightSources;
+    private readonly LightOccluder* _lightOccluders;
     private readonly uint _generation;
     private InteractionSnapshot _interaction;
     private IComponentHost? _componentHost;
@@ -56,6 +61,11 @@ internal unsafe partial struct FrameBuilderState
     private uint _canvasPointCount;
     private uint _nodeEffectCount;
     private uint _extraShadowCount;
+    private uint _fxDescriptorCount;
+    private uint _innerShadowCount;
+    private uint _lightSceneCount;
+    private uint _lightSourceCount;
+    private uint _lightOccluderCount;
     private int _heroRouteDepth;
     private int _heroRouteOverflowDepth;
     private HeroRouteContext _heroRoute0;
@@ -99,6 +109,11 @@ internal unsafe partial struct FrameBuilderState
         _nodeEffects = arena.GetActiveNodeEffectsPointer();
         _extraShadows = arena.GetActiveExtraShadowsPointer();
         _nodeLayoutExts = arena.GetActiveNodeLayoutExtsPointer();
+        _fxDescriptors = arena.GetActiveFxDescriptorsPointer();
+        _innerShadows = arena.GetActiveInnerShadowsPointer();
+        _lightScenes = arena.GetActiveLightScenesPointer();
+        _lightSources = arena.GetActiveLightSourcesPointer();
+        _lightOccluders = arena.GetActiveLightOccludersPointer();
         _generation = generation;
         _interaction = interaction;
         _componentHost = componentHost;
@@ -126,6 +141,11 @@ internal unsafe partial struct FrameBuilderState
         _canvasPointCount = 0;
         _nodeEffectCount = 0;
         _extraShadowCount = 0;
+        _fxDescriptorCount = 0;
+        _innerShadowCount = 0;
+        _lightSceneCount = 0;
+        _lightSourceCount = 0;
+        _lightOccluderCount = 0;
         _heroRouteDepth = 0;
         _heroRouteOverflowDepth = 0;
         _heroRoute0 = default;
@@ -652,6 +672,8 @@ internal unsafe partial struct FrameBuilderState
         NodeLayoutPatch diagLayoutPatch = default;
         bool hasDiagLayoutPatch = false;
         bool clearDiagPerSideBorders = false;
+        NodeFxPatch diagFxPatch = default;
+        bool hasDiagFxPatch = false;
         if (!skipDiagnosticsPatch)
         {
             ApplyDiagnosticsOverrideIfAny(
@@ -664,7 +686,9 @@ internal unsafe partial struct FrameBuilderState
                 out hasDiagEffects,
                 out diagLayoutPatch,
                 out hasDiagLayoutPatch,
-                out clearDiagPerSideBorders);
+                out clearDiagPerSideBorders,
+                out diagFxPatch,
+                out hasDiagFxPatch);
         }
         else if (_componentHost is { HasDiagnosticsOverrides: true } &&
                  componentId != 0 &&
@@ -686,6 +710,12 @@ internal unsafe partial struct FrameBuilderState
             {
                 diagLayoutPatch = diagFxOverride.LayoutPatch;
                 hasDiagLayoutPatch = true;
+            }
+
+            if (diagFxOverride.HasFxPatch)
+            {
+                diagFxPatch = diagFxOverride.FxPatch;
+                hasDiagFxPatch = true;
             }
         }
 
@@ -734,6 +764,11 @@ internal unsafe partial struct FrameBuilderState
         if (hasDiagLayoutPatch)
         {
             ApplyNodeLayoutPatch(index, in diagLayoutPatch, preserveDiagnosticsOverride: false);
+        }
+
+        if (hasDiagFxPatch)
+        {
+            ApplyNodeFxPatch(index, in diagFxPatch, preserveDiagnosticsOverride: false);
         }
 
         if ((effectiveStyle.Flags & StyleFlags.OverlayPortal) != 0)

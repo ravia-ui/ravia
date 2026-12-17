@@ -78,7 +78,7 @@ public static partial class RaviaApp
                         PhysicalWidth = 64,
                         PhysicalHeight = 64,
                         DpiScale = 1f,
-                        Reserved = 0,
+                        Flags = RaviaSurfaceFlags.None,
                     };
                     using var surface = new RaviaGpuSurface(in desc);
                     WarmupSceneViewports(scene, surface);

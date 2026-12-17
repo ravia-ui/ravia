@@ -14,6 +14,11 @@ internal unsafe partial struct FrameBuilderState
         EnsureActive();
 
         uint nodeIdx = OpenContainer(in style, componentId, stableKey, interaction, eventSlotId);
+        if (nodeIdx == ElementNode.NoneIndex)
+        {
+            return ElementNode.NoneIndex;
+        }
+
         ElementNode* node = _nodes + nodeIdx;
 
         if (props.DrmProtected)
@@ -82,6 +87,11 @@ internal unsafe partial struct FrameBuilderState
         EnsureActive();
 
         uint nodeIdx = OpenContainer(in style, componentId, stableKey, interaction, eventSlotId);
+        if (nodeIdx == ElementNode.NoneIndex)
+        {
+            return ElementNode.NoneIndex;
+        }
+
         ElementNode* node = _nodes + nodeIdx;
         node->Kind = ElementKind.NativeHost;
         node->NativeHostId = 0;

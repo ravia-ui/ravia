@@ -357,7 +357,7 @@ public sealed unsafe partial class HeadlessLayoutAndGpuTests
                 PhysicalWidth = 400,
                 PhysicalHeight = 240,
                 DpiScale = 2f,
-                Reserved = 0,
+                Flags = RaviaSurfaceFlags.None,
             };
 
             var surface = new RaviaGpuSurface(in desc);

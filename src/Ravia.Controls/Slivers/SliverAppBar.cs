@@ -85,6 +85,10 @@ public sealed class SliverAppBar : RaviaComponent
 
         StyleOverride styleOverride = Style;
         uint rootIdx = b.OpenBox(in rootStyle);
+        if (styleOverride.HasFxPatch)
+        {
+            b.ApplyStyleOverrideFx(rootIdx, in styleOverride);
+        }
         b.ApplyStyleOverrideLayout(rootIdx, in styleOverride);
 
         // Optional stretched background layer positioned behind foreground content.

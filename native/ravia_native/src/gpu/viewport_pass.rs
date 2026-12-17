@@ -10,11 +10,13 @@ use crate::abi_viewport::{
     BLEND_MODE_REPLACE, CULL_MODE_BACK, CULL_MODE_FRONT, CULL_MODE_NONE, DEPTH_LOAD_OP_CLEAR,
     DEPTH_LOAD_OP_LOAD, DEPTH_LOAD_OP_NONE, DEPTH_MODE_ALWAYS_NO_WRITE,
     DEPTH_MODE_LESS_EQUAL_WRITE, DEPTH_MODE_LESS_READ_ONLY, DEPTH_MODE_LESS_WRITE, DEPTH_MODE_NONE,
-    GPU_BUFFER_USAGE_INDEX, GPU_BUFFER_USAGE_VERTEX, INDEX_FORMAT_UINT16, INDEX_FORMAT_UINT32,
-    LOAD_OP_CLEAR, LOAD_OP_LOAD, TOPOLOGY_LINE_LIST, TOPOLOGY_LINE_STRIP, TOPOLOGY_POINT_LIST,
-    TOPOLOGY_TRIANGLE_LIST, TOPOLOGY_TRIANGLE_STRIP, VERTEX_FORMAT_FLOAT32,
-    VERTEX_FORMAT_FLOAT32X2, VERTEX_FORMAT_FLOAT32X3, VERTEX_FORMAT_FLOAT32X4,
-    VERTEX_FORMAT_UINT32, VERTEX_FORMAT_UINT32X2, VERTEX_FORMAT_UINT32X4, VERTEX_FORMAT_UNORM8X4,
+    GPU_BUFFER_USAGE_COPY_DST, GPU_BUFFER_USAGE_COPY_SRC, GPU_BUFFER_USAGE_INDEX,
+    GPU_BUFFER_USAGE_STORAGE, GPU_BUFFER_USAGE_UNIFORM, GPU_BUFFER_USAGE_VALID_MASK,
+    GPU_BUFFER_USAGE_VERTEX, INDEX_FORMAT_UINT16, INDEX_FORMAT_UINT32, LOAD_OP_CLEAR, LOAD_OP_LOAD,
+    TOPOLOGY_LINE_LIST, TOPOLOGY_LINE_STRIP, TOPOLOGY_POINT_LIST, TOPOLOGY_TRIANGLE_LIST,
+    TOPOLOGY_TRIANGLE_STRIP, VERTEX_FORMAT_FLOAT32, VERTEX_FORMAT_FLOAT32X2,
+    VERTEX_FORMAT_FLOAT32X3, VERTEX_FORMAT_FLOAT32X4, VERTEX_FORMAT_UINT32, VERTEX_FORMAT_UINT32X2,
+    VERTEX_FORMAT_UINT32X4, VERTEX_FORMAT_UNORM8X4,
 };
 
 use super::viewport::ViewportSlot;
@@ -323,11 +325,28 @@ impl ViewportPassResources {
         size_bytes: u32,
         initial_data: Option<&[u8]>,
     ) -> Result<RaviaGpuBufferHandle, RaviaStatus> {
-        let wgpu_usage = match usage {
-            GPU_BUFFER_USAGE_VERTEX => wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            GPU_BUFFER_USAGE_INDEX => wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-            _ => return Err(RaviaStatus::InvalidArgument),
-        };
+        if usage == 0 || (usage & !GPU_BUFFER_USAGE_VALID_MASK) != 0 {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+        let mut wgpu_usage = wgpu::BufferUsages::COPY_DST;
+        if (usage & GPU_BUFFER_USAGE_VERTEX) != 0 {
+            wgpu_usage |= wgpu::BufferUsages::VERTEX;
+        }
+        if (usage & GPU_BUFFER_USAGE_INDEX) != 0 {
+            wgpu_usage |= wgpu::BufferUsages::INDEX;
+        }
+        if (usage & GPU_BUFFER_USAGE_STORAGE) != 0 {
+            wgpu_usage |= wgpu::BufferUsages::STORAGE;
+        }
+        if (usage & GPU_BUFFER_USAGE_UNIFORM) != 0 {
+            wgpu_usage |= wgpu::BufferUsages::UNIFORM;
+        }
+        if (usage & GPU_BUFFER_USAGE_COPY_SRC) != 0 {
+            wgpu_usage |= wgpu::BufferUsages::COPY_SRC;
+        }
+        if (usage & GPU_BUFFER_USAGE_COPY_DST) != 0 {
+            wgpu_usage |= wgpu::BufferUsages::COPY_DST;
+        }
         if size_bytes == 0 || !size_bytes.is_multiple_of(4) {
             return Err(RaviaStatus::InvalidArgument);
         }
@@ -553,7 +572,7 @@ impl ViewportPassResources {
             if pipe.has_vertex_buffer || cmd.vertex_buffer.is_valid() {
                 let vb_idx = self.validate_buffer_index(cmd.vertex_buffer)?;
                 let vb = &self.buffers[vb_idx];
-                if vb.usage != GPU_BUFFER_USAGE_VERTEX {
+                if (vb.usage & GPU_BUFFER_USAGE_VERTEX) == 0 {
                     return Err(RaviaStatus::InvalidArgument);
                 }
                 if !cmd.index_buffer.is_valid()
@@ -576,7 +595,7 @@ impl ViewportPassResources {
             if cmd.index_buffer.is_valid() {
                 let ib_idx = self.validate_buffer_index(cmd.index_buffer)?;
                 let ib = &self.buffers[ib_idx];
-                if ib.usage != GPU_BUFFER_USAGE_INDEX {
+                if (ib.usage & GPU_BUFFER_USAGE_INDEX) == 0 {
                     return Err(RaviaStatus::InvalidArgument);
                 }
                 let elem_bytes: u64 = match cmd.index_format {

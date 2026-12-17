@@ -136,14 +136,30 @@ public enum GpuDepthMode : uint
     AlwaysNoWrite = 4,
 }
 
-/// <summary>Usage classification for persistent GPU buffers created inside an <see cref="IGpuViewport"/>.</summary>
+/// <summary>Usage bitflags for persistent GPU buffers created inside an <see cref="IGpuViewport"/>.</summary>
+[Flags]
 public enum GpuBufferUsage : uint
 {
+    /// <summary>No buffer usage flags specified.</summary>
+    None = 0u,
+
     /// <summary>Vertex buffer (<c>VERTEX | COPY_DST</c>).</summary>
-    Vertex = 1,
+    Vertex = 1u << 0,
 
     /// <summary>Index buffer (<c>INDEX | COPY_DST</c>).</summary>
-    Index = 2,
+    Index = 1u << 1,
+
+    /// <summary>Compute/render storage buffer (<c>STORAGE</c>).</summary>
+    Storage = 1u << 2,
+
+    /// <summary>Uniform buffer (<c>UNIFORM</c>).</summary>
+    Uniform = 1u << 3,
+
+    /// <summary>Copy source buffer (<c>COPY_SRC</c>).</summary>
+    CopySrc = 1u << 4,
+
+    /// <summary>Copy destination buffer (<c>COPY_DST</c>).</summary>
+    CopyDst = 1u << 5,
 }
 
 /// <summary>Index element width for indexed GPU draw calls.</summary>
@@ -653,4 +669,157 @@ public readonly struct GpuNativeProducerArgs
 
     /// <summary>Arguments for a handle-based producer such as <see cref="GpuNativeProducerKind.Three"/>.</summary>
     public static GpuNativeProducerArgs FromHandle(nint handle) => new(0f, 0f, 0f, 0f, (ulong)handle);
+}
+
+/// <summary>
+/// Generation-tagged handle referencing a compiled custom WGSL compute pipeline (<c>8</c> bytes, align <c>4</c>)
+/// matching <c>ravia_native::abi_viewport::RaviaGpuComputePipelineHandle</c>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public readonly struct GpuComputePipelineHandle : IEquatable<GpuComputePipelineHandle>
+{
+    /// <summary>Sentinel empty compute pipeline handle.</summary>
+    public static readonly GpuComputePipelineHandle None;
+
+    /// <summary>Non-zero native slot identifier (<c>0</c> = none).</summary>
+    public readonly uint Id;
+
+    /// <summary>Monotonic generation tag.</summary>
+    public readonly uint Generation;
+
+    /// <summary>Creates a generation-tagged <see cref="GpuComputePipelineHandle"/>.</summary>
+    public GpuComputePipelineHandle(uint id, uint generation)
+    {
+        Id = id;
+        Generation = generation;
+    }
+
+    /// <summary>True when both <see cref="Id"/> and <see cref="Generation"/> are non-zero.</summary>
+    public bool IsValid => Id != 0 && Generation != 0;
+
+    /// <inheritdoc />
+    public bool Equals(GpuComputePipelineHandle other) => Id == other.Id && Generation == other.Generation;
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is GpuComputePipelineHandle other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Id, Generation);
+
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(GpuComputePipelineHandle left, GpuComputePipelineHandle right) => left.Equals(right);
+
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(GpuComputePipelineHandle left, GpuComputePipelineHandle right) => !left.Equals(right);
+}
+
+/// <summary>
+/// Managed cold-path descriptor used to compile a custom WGSL compute pipeline for <see cref="IGpuViewport"/>.
+/// </summary>
+/// <remarks>
+/// Fixed <c>@group(0)</c> bind-group convention:
+/// <list type="bullet">
+///   <item><description><c>@binding(0)</c>: optional <c>var&lt;uniform&gt;</c> present when <see cref="UniformSizeBytes"/> &gt; 0.</description></item>
+///   <item><description><c>@binding(1..=StorageBufferCount)</c>: storage buffers (<c>0..=4</c>), where bit <c>i</c> of <see cref="StorageBufferReadOnlyMask"/> marks binding <c>i + 1</c> as <c>read</c> (<c>1</c>) vs. <c>read_write</c> (<c>0</c>).</description></item>
+/// </list>
+/// </remarks>
+public readonly struct GpuComputePipelineDescriptor
+{
+    /// <summary>Maximum number of storage buffers supported per compute dispatch (<c>4</c>).</summary>
+    public const uint MaxStorageBuffers = 4u;
+
+    /// <summary>Valid bitmask for <see cref="StorageBufferReadOnlyMask"/> (<c>0x0F</c>).</summary>
+    public const uint ValidReadOnlyMask = 0x0Fu;
+
+    /// <summary>WGSL compute shader source code.</summary>
+    public string WgslSource { get; init; }
+
+    /// <summary>Compute shader entry point function name (defaults to <c>"cs_main"</c>).</summary>
+    public string EntryPoint { get; init; }
+
+    /// <summary>Number of storage buffers bound at <c>@group(0) @binding(1..=N)</c> (<c>0..=4</c>).</summary>
+    public uint StorageBufferCount { get; init; }
+
+    /// <summary>
+    /// Bitmask marking read-only storage buffers: bit <c>i</c> (<c>0..3</c>) corresponds to storage slot <c>i</c>
+    /// (<c>@binding(i + 1)</c>). Valid mask <c>0x0F</c>.
+    /// </summary>
+    public uint StorageBufferReadOnlyMask { get; init; }
+
+    /// <summary>
+    /// Size in bytes of the optional <c>@group(0) @binding(0) var&lt;uniform&gt;</c> struct (<c>0</c> = no uniform binding;
+    /// max <c>16,384</c> bytes under portable <c>wgpu</c> downlevel limits).
+    /// </summary>
+    public uint UniformSizeBytes { get; init; }
+
+    /// <summary>Creates a custom WGSL compute pipeline descriptor.</summary>
+    public static GpuComputePipelineDescriptor Create(
+        string wgslSource,
+        string entryPoint = "cs_main",
+        uint storageBufferCount = 0,
+        uint storageBufferReadOnlyMask = 0,
+        uint uniformSizeBytes = 0) =>
+        new()
+        {
+            WgslSource = wgslSource,
+            EntryPoint = entryPoint,
+            StorageBufferCount = storageBufferCount,
+            StorageBufferReadOnlyMask = storageBufferReadOnlyMask,
+            UniformSizeBytes = uniformSizeBytes,
+        };
+
+    /// <summary>Creates a custom WGSL compute pipeline descriptor with uniform size derived from <typeparamref name="TUniform"/>.</summary>
+    public static GpuComputePipelineDescriptor Create<TUniform>(
+        string wgslSource,
+        string entryPoint = "cs_main",
+        uint storageBufferCount = 0,
+        uint storageBufferReadOnlyMask = 0)
+        where TUniform : unmanaged =>
+        Create(
+            wgslSource,
+            entryPoint,
+            storageBufferCount,
+            storageBufferReadOnlyMask,
+            (uint)Unsafe.SizeOf<TUniform>());
+}
+
+/// <summary>
+/// Blittable compute dispatch command (<c>64</c> bytes, align <c>4</c>) matching
+/// <c>ravia_native::abi_viewport::RaviaGpuComputeDispatchCmd</c>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuComputeDispatchCommand
+{
+    /// <summary>Compiled custom WGSL compute pipeline handle.</summary>
+    public GpuComputePipelineHandle Pipeline;
+
+    /// <summary>Storage buffer slot 0 (<c>@group(0) @binding(1)</c>).</summary>
+    public GpuBufferHandle StorageBuffer0;
+
+    /// <summary>Storage buffer slot 1 (<c>@group(0) @binding(2)</c>).</summary>
+    public GpuBufferHandle StorageBuffer1;
+
+    /// <summary>Storage buffer slot 2 (<c>@group(0) @binding(3)</c>).</summary>
+    public GpuBufferHandle StorageBuffer2;
+
+    /// <summary>Storage buffer slot 3 (<c>@group(0) @binding(4)</c>).</summary>
+    public GpuBufferHandle StorageBuffer3;
+
+    /// <summary>Number of active storage buffers bound (<c>0..=4</c>).</summary>
+    public uint StorageBufferCount;
+
+    /// <summary>Byte offset into the inline uniform slice (<c>0</c> when forwarded directly to a backend).</summary>
+    public uint UniformOffset;
+
+    /// <summary>Byte length of inline uniform data (<c>0</c> when pipeline has no uniform binding).</summary>
+    public uint UniformLength;
+
+    /// <summary>Number of compute workgroups to dispatch along X.</summary>
+    public uint WorkgroupsX;
+
+    /// <summary>Number of compute workgroups to dispatch along Y.</summary>
+    public uint WorkgroupsY;
+
+    /// <summary>Number of compute workgroups to dispatch along Z.</summary>
+    public uint WorkgroupsZ;
 }

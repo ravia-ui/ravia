@@ -80,6 +80,11 @@ internal unsafe partial struct FrameBuilderState
         uint prevCanvasPointCount = _arena.PreviousCanvasPointCount;
         uint prevNodeEffectCount = _arena.PreviousNodeEffectCount;
         uint prevExtraShadowCount = _arena.PreviousExtraShadowCount;
+        uint prevFxDescriptorCount = _arena.PreviousFxDescriptorCount;
+        uint prevInnerShadowCount = _arena.PreviousInnerShadowCount;
+        uint prevLightSceneCount = _arena.PreviousLightSceneCount;
+        uint prevLightSourceCount = _arena.PreviousLightSourceCount;
+        uint prevLightOccluderCount = _arena.PreviousLightOccluderCount;
         ushort* prevNodeExtIndices = prevNodeExtCount > 0 ? _arena.GetPreviousNodeExtIndicesPointer() : null;
         NodeExt* prevNodeExts = prevNodeExtCount > 0 ? _arena.GetPreviousNodeExtsPointer() : null;
         RichTextSpan* prevRichTextSpans = prevRichTextSpanCount > 0 ? _arena.GetPreviousRichTextSpansPointer() : null;
@@ -90,6 +95,11 @@ internal unsafe partial struct FrameBuilderState
         ushort* prevNodeEffectIndices = prevNodeEffectCount > 0 ? _arena.GetPreviousNodeEffectIndicesPointer() : null;
         NodeEffectExt* prevNodeEffects = prevNodeEffectCount > 0 ? _arena.GetPreviousNodeEffectsPointer() : null;
         ExtraShadow* prevExtraShadows = prevExtraShadowCount > 0 ? _arena.GetPreviousExtraShadowsPointer() : null;
+        GpuFxDescriptor* prevFxDescriptors = prevFxDescriptorCount > 0 ? _arena.GetPreviousFxDescriptorsPointer() : null;
+        InnerShadow* prevInnerShadows = prevInnerShadowCount > 0 ? _arena.GetPreviousInnerShadowsPointer() : null;
+        LightSceneDesc* prevLightScenes = prevLightSceneCount > 0 ? _arena.GetPreviousLightScenesPointer() : null;
+        LightSource* prevLightSources = prevLightSourceCount > 0 ? _arena.GetPreviousLightSourcesPointer() : null;
+        LightOccluder* prevLightOccluders = prevLightOccluderCount > 0 ? _arena.GetPreviousLightOccludersPointer() : null;
         uint neededVisualEffects = 0;
         uint neededNodeExts = 0;
         uint neededRichSpans = 0;
@@ -99,6 +109,11 @@ internal unsafe partial struct FrameBuilderState
         uint neededCanvasPoints = 0;
         uint neededNodeEffects = 0;
         uint neededExtraShadows = 0;
+        uint neededFxDescriptors = 0;
+        uint neededInnerShadows = 0;
+        uint neededLightScenes = 0;
+        uint neededLightSources = 0;
+        uint neededLightOccluders = 0;
         for (uint i = 0; i < prevNodeCount; i++)
         {
             uint srcIdx = prevNodeStart + i;
@@ -248,6 +263,63 @@ internal unsafe partial struct FrameBuilderState
 
                         neededExtraShadows += prevEff.ExtraShadowCount;
                     }
+
+                    if (prevEff.InnerShadowCount > 0)
+                    {
+                        if ((ulong)prevEff.InnerShadowStart + prevEff.InnerShadowCount > prevInnerShadowCount)
+                        {
+                            return false;
+                        }
+
+                        neededInnerShadows += prevEff.InnerShadowCount;
+                    }
+
+                    if (prevEff.FxDescriptorCount > 0)
+                    {
+                        if ((ulong)prevEff.FxDescriptorStart + prevEff.FxDescriptorCount > prevFxDescriptorCount)
+                        {
+                            return false;
+                        }
+
+                        neededFxDescriptors += prevEff.FxDescriptorCount;
+                    }
+
+                    if (prevEff.LightSceneIndex != 0)
+                    {
+                        if (prevEff.LightSceneIndex > prevLightSceneCount)
+                        {
+                            return false;
+                        }
+
+                        LightSceneDesc prevScene = prevLightScenes[prevEff.LightSceneIndex - 1];
+                        if (prevScene.LightCount > 0 &&
+                            (ulong)prevScene.LightStart + prevScene.LightCount > prevLightSourceCount)
+                        {
+                            return false;
+                        }
+
+                        if (prevScene.OccluderCount > 0)
+                        {
+                            if ((ulong)prevScene.OccluderStart + prevScene.OccluderCount > prevLightOccluderCount)
+                            {
+                                return false;
+                            }
+
+                            for (uint o = 0; o < prevScene.OccluderCount; o++)
+                            {
+                                uint target = prevLightOccluders[prevScene.OccluderStart + o].TargetNodeIndex;
+                                if (target != ElementNode.NoneIndex &&
+                                    (target < prevNodeStart || target >= prevNodeEnd))
+                                {
+                                    return false;
+                                }
+                            }
+                        }
+
+                        neededLightScenes++;
+                        neededLightSources += prevScene.LightCount;
+                        neededLightOccluders += prevScene.OccluderCount;
+                    }
                 }
             }
         }
@@ -260,7 +332,12 @@ internal unsafe partial struct FrameBuilderState
             (ulong)_canvasCommandCount + neededCanvasCommands > FrameArena.MaxCanvasCommands ||
             (ulong)_canvasPointCount + neededCanvasPoints > FrameArena.MaxCanvasPoints ||
             (ulong)_nodeEffectCount + neededNodeEffects > FrameArena.MaxNodeEffects ||
-            (ulong)_extraShadowCount + neededExtraShadows > FrameArena.MaxExtraShadows)
+            (ulong)_extraShadowCount + neededExtraShadows > FrameArena.MaxExtraShadows ||
+            (ulong)_fxDescriptorCount + neededFxDescriptors > FrameArena.MaxFxDescriptors ||
+            (ulong)_innerShadowCount + neededInnerShadows > FrameArena.MaxInnerShadows ||
+            (ulong)_lightSceneCount + neededLightScenes > FrameArena.MaxLightScenes ||
+            (ulong)_lightSourceCount + neededLightSources > FrameArena.MaxLightSources ||
+            (ulong)_lightOccluderCount + neededLightOccluders > FrameArena.MaxLightOccluders)
         {
             return false;
         }
@@ -286,6 +363,11 @@ internal unsafe partial struct FrameBuilderState
         uint nextCanvasPointCount = _canvasPointCount;
         uint nextNodeEffectCount = _nodeEffectCount;
         uint nextExtraShadowCount = _extraShadowCount;
+        uint nextFxDescriptorCount = _fxDescriptorCount;
+        uint nextInnerShadowCount = _innerShadowCount;
+        uint nextLightSceneCount = _lightSceneCount;
+        uint nextLightSourceCount = _lightSourceCount;
+        uint nextLightOccluderCount = _lightOccluderCount;
 
         bool copiedHasOverlays = false;
         for (uint i = 0; i < prevNodeCount; i++)
@@ -456,6 +538,71 @@ internal unsafe partial struct FrameBuilderState
                         nextExtraShadowCount += copiedEff.ExtraShadowCount;
                     }
 
+                    if (copiedEff.InnerShadowCount > 0)
+                    {
+                        uint dstInnerStart = nextInnerShadowCount;
+                        long innerBytes = (long)copiedEff.InnerShadowCount * sizeof(InnerShadow);
+                        Buffer.MemoryCopy(
+                            prevInnerShadows + copiedEff.InnerShadowStart,
+                            _innerShadows + dstInnerStart,
+                            innerBytes,
+                            innerBytes);
+                        copiedEff.InnerShadowStart = (ushort)dstInnerStart;
+                        nextInnerShadowCount += copiedEff.InnerShadowCount;
+                    }
+
+                    if (copiedEff.FxDescriptorCount > 0)
+                    {
+                        uint dstFxStart = nextFxDescriptorCount;
+                        long fxBytes = (long)copiedEff.FxDescriptorCount * sizeof(GpuFxDescriptor);
+                        Buffer.MemoryCopy(
+                            prevFxDescriptors + copiedEff.FxDescriptorStart,
+                            _fxDescriptors + dstFxStart,
+                            fxBytes,
+                            fxBytes);
+                        copiedEff.FxDescriptorStart = (ushort)dstFxStart;
+                        nextFxDescriptorCount += copiedEff.FxDescriptorCount;
+                    }
+
+                    if (copiedEff.LightSceneIndex != 0)
+                    {
+                        LightSceneDesc copiedScene = prevLightScenes[copiedEff.LightSceneIndex - 1];
+                        if (copiedScene.LightCount > 0)
+                        {
+                            uint dstLightStart = nextLightSourceCount;
+                            long lightBytes = (long)copiedScene.LightCount * sizeof(LightSource);
+                            Buffer.MemoryCopy(
+                                prevLightSources + copiedScene.LightStart,
+                                _lightSources + dstLightStart,
+                                lightBytes,
+                                lightBytes);
+                            copiedScene.LightStart = (ushort)dstLightStart;
+                            nextLightSourceCount += copiedScene.LightCount;
+                        }
+
+                        if (copiedScene.OccluderCount > 0)
+                        {
+                            uint dstOccStart = nextLightOccluderCount;
+                            for (uint o = 0; o < copiedScene.OccluderCount; o++)
+                            {
+                                LightOccluder occ = prevLightOccluders[copiedScene.OccluderStart + o];
+                                if (occ.TargetNodeIndex != ElementNode.NoneIndex)
+                                {
+                                    occ.TargetNodeIndex = (uint)((long)occ.TargetNodeIndex + nodeDelta);
+                                }
+
+                                _lightOccluders[dstOccStart + o] = occ;
+                            }
+
+                            copiedScene.OccluderStart = (ushort)dstOccStart;
+                            nextLightOccluderCount += copiedScene.OccluderCount;
+                        }
+
+                        _lightScenes[nextLightSceneCount] = copiedScene;
+                        nextLightSceneCount++;
+                        copiedEff.LightSceneIndex = (byte)nextLightSceneCount;
+                    }
+
                     _nodeEffects[nextNodeEffectCount] = copiedEff;
                     nextNodeEffectCount++;
                     _nodeEffectIndices[dstIdx] = (ushort)nextNodeEffectCount;
@@ -527,6 +674,11 @@ internal unsafe partial struct FrameBuilderState
         _canvasPointCount = nextCanvasPointCount;
         _nodeEffectCount = nextNodeEffectCount;
         _extraShadowCount = nextExtraShadowCount;
+        _fxDescriptorCount = nextFxDescriptorCount;
+        _innerShadowCount = nextInnerShadowCount;
+        _lightSceneCount = nextLightSceneCount;
+        _lightSourceCount = nextLightSourceCount;
+        _lightOccluderCount = nextLightOccluderCount;
         if (copiedHasOverlays)
         {
             _hasOverlays = true;
@@ -538,6 +690,12 @@ internal unsafe partial struct FrameBuilderState
         _arena.SyncM5a2Counts(_imageCropCount, _gradientCount);
         _arena.SyncM5b1Counts(_canvasCommandCount, _canvasPointCount);
         _arena.SyncM6cCounts(_nodeEffectCount, _extraShadowCount);
+        _arena.SyncM13Counts(
+            _fxDescriptorCount,
+            _innerShadowCount,
+            _lightSceneCount,
+            _lightSourceCount,
+            _lightOccluderCount);
 
         uint prevCompHighlights = _arena.PreviousComponentSelectionHighlightCount;
         if (prevCompHighlights > 0)

@@ -162,7 +162,9 @@ public sealed record WindowCreateOptions(
     bool Resizable = true,
     bool EnableFileDrop = false,
     bool CloseOnUnhandledEscape = false,
-    IWindowCloseGuard? CloseGuard = null)
+    IWindowCloseGuard? CloseGuard = null,
+    WindowMaterial Material = WindowMaterial.None,
+    bool EnableEdr = false)
 {
     /// <summary>Convenience constraints struct projection.</summary>
     public WindowConstraints Constraints => new(MinLogicalWidth, MinLogicalHeight, MaxLogicalWidth, MaxLogicalHeight);
@@ -230,6 +232,18 @@ public interface IRaviaWindow
 
     /// <summary>Initiates a native OS interactive window drag (typically from a custom titlebar region).</summary>
     void BeginDrag();
+
+    /// <summary>Currently active behind-window system material (defaults to <see cref="WindowMaterial.None"/>).</summary>
+    WindowMaterial Material => WindowMaterial.None;
+
+    /// <summary>Updates the behind-window system vibrancy material at runtime (no-op when unsupported).</summary>
+    void SetMaterial(WindowMaterial material) => _ = material;
+
+    /// <summary>True when Extended Dynamic Range (<c>Rgba16Float</c> / EDR) rendering is active on this window.</summary>
+    bool IsEdrEnabled => false;
+
+    /// <summary>Current display EDR headroom multiplier (<c>1.0</c> = SDR, <c>&gt; 1.0</c> = HDR/EDR headroom).</summary>
+    float EdrHeadroom => 1f;
 
     /// <summary>
     /// Requests closing this window. Evaluates <see cref="IWindowCloseGuard"/> unless <paramref name="force"/> is <c>true</c>.

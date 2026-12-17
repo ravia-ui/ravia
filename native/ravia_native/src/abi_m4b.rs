@@ -211,6 +211,17 @@ impl FramePacket {
             node_effect_count: 0,
             extra_shadow_count: 0,
             node_layout_exts: std::ptr::null(),
+            fx_descriptors: std::ptr::null(),
+            inner_shadows: std::ptr::null(),
+            light_scenes: std::ptr::null(),
+            light_sources: std::ptr::null(),
+            light_occluders: std::ptr::null(),
+            fx_descriptor_count: 0,
+            inner_shadow_count: 0,
+            light_scene_count: 0,
+            light_source_count: 0,
+            light_occluder_count: 0,
+            capability_mask: 0,
         }
     }
 }

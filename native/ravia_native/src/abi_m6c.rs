@@ -71,12 +71,18 @@ pub struct NodeEffectExt {
     pub extra_shadow_start: u16,
     /// Number of additional outer shadows (`0..=3`, painted in ascending order after inline `Style.shadow_*`, offset `16`).
     pub extra_shadow_count: u8,
-    /// Zero alignment padding (offsets `17..=19`).
-    pub reserved_pad: [u8; 3],
+    /// Number of analytic Gaussian inner shadows (`0..=3`, offset `17`).
+    pub inner_shadow_count: u8,
+    /// Zero-based start index into `FramePacket::inner_shadows` (offset `18`).
+    pub inner_shadow_start: u16,
     /// Optional fallback fill color when `BackdropFilter` degrades under reduced transparency (offset `20`).
     pub backdrop_fallback_color: ColorToken,
-    /// Reserved zero padding (offset `28`).
-    pub reserved_u32: u32,
+    /// Zero-based start index into `FramePacket::fx_descriptors` (offset `28`).
+    pub fx_descriptor_start: u16,
+    /// Number of attached [`crate::abi_m13::GpuFxDescriptor`] layers (`0..=4`, offset `30`).
+    pub fx_descriptor_count: u8,
+    /// Optional 1-based index into `FramePacket::light_scenes` (`0` = none, `1..=16`, offset `31`).
+    pub light_scene_index: u8,
 }
 
 impl Default for NodeEffectExt {
@@ -88,13 +94,16 @@ impl Default for NodeEffectExt {
             flags: 0,
             extra_shadow_start: 0,
             extra_shadow_count: 0,
-            reserved_pad: [0; 3],
+            inner_shadow_count: 0,
+            inner_shadow_start: 0,
             backdrop_fallback_color: ColorToken {
                 palette_index: LITERAL_PALETTE_SENTINEL,
                 reserved: 0,
                 literal_rgba8: 0,
             },
-            reserved_u32: 0,
+            fx_descriptor_start: 0,
+            fx_descriptor_count: 0,
+            light_scene_index: 0,
         }
     }
 }
@@ -373,9 +382,12 @@ const _: () = {
     assert!(offset_of!(NodeEffectExt, flags) == 12);
     assert!(offset_of!(NodeEffectExt, extra_shadow_start) == 14);
     assert!(offset_of!(NodeEffectExt, extra_shadow_count) == 16);
-    assert!(offset_of!(NodeEffectExt, reserved_pad) == 17);
+    assert!(offset_of!(NodeEffectExt, inner_shadow_count) == 17);
+    assert!(offset_of!(NodeEffectExt, inner_shadow_start) == 18);
     assert!(offset_of!(NodeEffectExt, backdrop_fallback_color) == 20);
-    assert!(offset_of!(NodeEffectExt, reserved_u32) == 28);
+    assert!(offset_of!(NodeEffectExt, fx_descriptor_start) == 28);
+    assert!(offset_of!(NodeEffectExt, fx_descriptor_count) == 30);
+    assert!(offset_of!(NodeEffectExt, light_scene_index) == 31);
 
     assert!(size_of::<ExtraShadow>() == 24);
     assert!(align_of::<ExtraShadow>() == 4);

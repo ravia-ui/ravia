@@ -237,6 +237,7 @@ fn build_packet(
         node_effect_count: node_effects.len() as u32,
         extra_shadow_count: extra_shadows.len() as u32,
         node_layout_exts: ptr::null(),
+        ..FramePacket::empty()
     }
 }
 
@@ -252,8 +253,8 @@ fn m6c_abi_sizes_sanitizers_and_packet_validation() {
     assert_eq!(align_of::<NodeEffectExt>(), 4);
     assert_eq!(size_of::<ExtraShadow>(), 24);
     assert_eq!(align_of::<ExtraShadow>(), 4);
-    assert_eq!(size_of::<FramePacket>(), 216);
-    assert_eq!(UTF8_CAPACITY_BYTES, 352_768);
+    assert_eq!(size_of::<FramePacket>(), 280);
+    assert_eq!(UTF8_CAPACITY_BYTES, 318_464);
 
     // Sanitizer clamping & sentinel defaults.
     let mut fx = NodeEffectExt::default();

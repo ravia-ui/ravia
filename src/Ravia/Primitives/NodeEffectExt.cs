@@ -20,6 +20,12 @@ public enum FramePacketFlags : uint
 
     /// <summary>Root default reading and layout direction is Right-to-Left (RTL).</summary>
     DefaultRtl = 1u << 3,
+
+    /// <summary>OS Low Power Mode / Battery Saver is active (freezes or throttles animated GPU FX).</summary>
+    LowPowerMode = 1u << 4,
+
+    /// <summary>Marks <see cref="FramePacket.CapabilityMask"/> as explicitly populated (<c>0</c> = legacy ALL_GPU default).</summary>
+    CapabilityMaskValid = 1u << 5,
 }
 
 /// <summary>Bitflags packed into <see cref="NodeEffectExt.Flags"/>.</summary>
@@ -67,6 +73,12 @@ public struct NodeEffectExt : IEquatable<NodeEffectExt>
     /// <summary>Maximum extra outer shadows per node (<c>3</c> extra + <c>1</c> inline = <c>4</c> total).</summary>
     public const byte MaxExtraShadowsPerNode = 3;
 
+    /// <summary>Maximum analytic Gaussian inner shadows per node (<c>3</c>).</summary>
+    public const byte MaxInnerShadowsPerNode = 3;
+
+    /// <summary>Maximum <see cref="GpuFxDescriptor"/> layers attached per node (<c>4</c>).</summary>
+    public const byte MaxFxDescriptorsPerNode = 4;
+
     /// <summary>Default empty <see cref="NodeEffectExt"/> with transparent fallback color.</summary>
     public static readonly NodeEffectExt Default = new()
     {
@@ -91,27 +103,33 @@ public struct NodeEffectExt : IEquatable<NodeEffectExt>
     /// <summary>Number of additional outer shadows (<c>0..=3</c>, painted in ascending order after inline <see cref="Style"/> shadow, offset <c>16</c>).</summary>
     public byte ExtraShadowCount;
 
-    /// <summary>Zero alignment padding byte 0 (offset <c>17</c>).</summary>
-    public byte ReservedPad0;
+    /// <summary>Number of analytic Gaussian inner shadows (<c>0..=3</c>, offset <c>17</c>).</summary>
+    public byte InnerShadowCount;
 
-    /// <summary>Zero alignment padding byte 1 (offset <c>18</c>).</summary>
-    public byte ReservedPad1;
-
-    /// <summary>Zero alignment padding byte 2 (offset <c>19</c>).</summary>
-    public byte ReservedPad2;
+    /// <summary>Zero-based start index into <see cref="FramePacket.InnerShadows"/> (offset <c>18</c>).</summary>
+    public ushort InnerShadowStart;
 
     /// <summary>Optional fallback fill color when <c>BackdropFilter</c> degrades under reduced transparency (offset <c>20</c>).</summary>
     public ColorToken BackdropFallbackColor;
 
-    /// <summary>Reserved zero padding (offset <c>28</c>).</summary>
-    public uint ReservedU32;
+    /// <summary>Zero-based start index into <see cref="FramePacket.FxDescriptors"/> (offset <c>28</c>).</summary>
+    public ushort FxDescriptorStart;
 
-    /// <summary>True when no backdrop, foreground blur, extra shadows, or Hero hoist are active.</summary>
+    /// <summary>Number of attached <see cref="GpuFxDescriptor"/> layers (<c>0..=4</c>, offset <c>30</c>).</summary>
+    public byte FxDescriptorCount;
+
+    /// <summary>Optional 1-based index into <see cref="FramePacket.LightScenes"/> (<c>0</c> = none, <c>1..=16</c>, offset <c>31</c>).</summary>
+    public byte LightSceneIndex;
+
+    /// <summary>True when no backdrop, foreground blur, extra/inner shadows, FX descriptors, light scene, or Hero hoist are active.</summary>
     public readonly bool IsEmpty =>
         Flags == NodeEffectFlags.None &&
         BackdropBlurPx <= 0f &&
         ForegroundBlurPx <= 0f &&
-        ExtraShadowCount == 0;
+        ExtraShadowCount == 0 &&
+        InnerShadowCount == 0 &&
+        FxDescriptorCount == 0 &&
+        LightSceneIndex == 0;
 
     /// <inheritdoc />
     public readonly bool Equals(NodeEffectExt other) =>
@@ -121,21 +139,34 @@ public struct NodeEffectExt : IEquatable<NodeEffectExt>
         Flags == other.Flags &&
         ExtraShadowStart == other.ExtraShadowStart &&
         ExtraShadowCount == other.ExtraShadowCount &&
-        BackdropFallbackColor.Equals(other.BackdropFallbackColor);
+        InnerShadowCount == other.InnerShadowCount &&
+        InnerShadowStart == other.InnerShadowStart &&
+        BackdropFallbackColor.Equals(other.BackdropFallbackColor) &&
+        FxDescriptorStart == other.FxDescriptorStart &&
+        FxDescriptorCount == other.FxDescriptorCount &&
+        LightSceneIndex == other.LightSceneIndex;
 
     /// <inheritdoc />
     public override readonly bool Equals(object? obj) => obj is NodeEffectExt other && Equals(other);
 
     /// <inheritdoc />
-    public override readonly int GetHashCode() =>
-        HashCode.Combine(
-            BitConverter.SingleToInt32Bits(BackdropBlurPx),
-            BitConverter.SingleToInt32Bits(BackdropSaturation),
-            BitConverter.SingleToInt32Bits(ForegroundBlurPx),
-            Flags,
-            ExtraShadowStart,
-            ExtraShadowCount,
-            BackdropFallbackColor);
+    public override readonly int GetHashCode()
+    {
+        HashCode hash = default;
+        hash.Add(BitConverter.SingleToInt32Bits(BackdropBlurPx));
+        hash.Add(BitConverter.SingleToInt32Bits(BackdropSaturation));
+        hash.Add(BitConverter.SingleToInt32Bits(ForegroundBlurPx));
+        hash.Add(Flags);
+        hash.Add(ExtraShadowStart);
+        hash.Add(ExtraShadowCount);
+        hash.Add(InnerShadowCount);
+        hash.Add(InnerShadowStart);
+        hash.Add(BackdropFallbackColor);
+        hash.Add(FxDescriptorStart);
+        hash.Add(FxDescriptorCount);
+        hash.Add(LightSceneIndex);
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>

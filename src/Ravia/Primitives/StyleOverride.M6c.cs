@@ -120,7 +120,7 @@ public readonly partial struct StyleOverride
             : new NodeEffectPatch(NodeEffectPatchMask.ClearExtraShadows);
 
         NodeEffectPatch mergedFx = NodeEffectPatch.Merge(in Effects, in delta);
-        return new StyleOverride(in nextValues, nextMask, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in mergedFx, in LayoutPatch);
+        return new StyleOverride(in nextValues, nextMask, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in mergedFx, in LayoutPatch, in FxPatch);
     }
 
     /// <summary>Returns a copy appending one additional outer shadow layer (up to 4 total layers).</summary>
@@ -173,7 +173,14 @@ public readonly partial struct StyleOverride
             return this;
         }
 
-        NodeEffectPatch mergedFx = NodeEffectPatch.Merge(in Effects, in delta);
+        NodeEffectPatch mergedEffects = NodeEffectPatch.Merge(in Effects, in delta);
+        NodeFxPatch mergedFx = FxPatch;
+        if ((delta.Mask & NodeEffectPatchMask.ClearBackdrop) != 0)
+        {
+            var clearGlass = new NodeFxPatch(NodeFxPatchMask.ClearBackdropGlass);
+            mergedFx = NodeFxPatch.Merge(in mergedFx, in clearGlass);
+        }
+
         return new StyleOverride(
             in Values,
             Mask | StyleOverrideMask.Effects,
@@ -181,7 +188,8 @@ public readonly partial struct StyleOverride
             in NodeExt,
             in Gradient,
             GradientCleared,
-            in mergedFx,
-            in LayoutPatch);
+            in mergedEffects,
+            in LayoutPatch,
+            in mergedFx);
     }
 }

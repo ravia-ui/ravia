@@ -77,12 +77,16 @@ public sealed partial class ComponentHost
             uint nodeStart = builder.NodeCount;
             uint utf8Start = builder.Utf8ByteCount;
 
-            instance.Render(ref builder, rootId);
-            _heroFlights.PruneUnvisitedForComponent(rootId, _currentFrame);
             if (builder.Arena is not null)
             {
                 builder.Arena.SetAccessibilityPreferences(in _accessibilityPreferences);
                 builder.Arena.OsTextScale = _osTextScale;
+            }
+
+            instance.Render(ref builder, rootId);
+            _heroFlights.PruneUnvisitedForComponent(rootId, _currentFrame);
+            if (builder.Arena is not null)
+            {
                 _selectionAreas.FinalizeFrameAndEmitHighlights(builder.Arena, _currentFrame);
             }
 
@@ -95,6 +99,13 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedBreakpointEpoch = builder.Arena.BreakpointEpoch;
                 _entries[slot].CachedCultureEpoch = _cultureEpoch;
                 _entries[slot].CachedThemeEpoch = _themeEpoch;
+                _entries[slot].CachedCapabilitiesEpoch = builder.Arena.CapabilitiesEpoch;
+                _entries[slot].CachedSystemMaterialProviderEpoch = _systemMaterialProviderEpoch;
+                _entries[slot].CachedSystemMaterialAvailabilityEpoch = _systemMaterialProvider?.AvailabilityEpoch ?? 0u;
+                _entries[slot].CachedNativeHostBackendEpoch = _nativeHostSlots.BackendEpoch;
+                _entries[slot].CachedSystemMaterialSupported = _systemMaterialProvider is { IsSupported: true };
+                _entries[slot].CachedDegradeGlass = _accessibilityPreferences.ShouldDegradeGlass;
+                _entries[slot].CachedLowPowerMode = _accessibilityPreferences.LowPowerMode;
                 ulong effectiveCascadingMask = _entries[slot].CascadingMask | _entries[slot].DescendantCascadingMask;
                 _entries[slot].CachedCascadingFingerprint = _cascadingContext.ComputeFingerprint(effectiveCascadingMask);
                 _entries[slot].CachedNodeStart = nodeStart;
@@ -112,6 +123,13 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedViewportEpoch = 0;
                 _entries[slot].CachedBreakpointEpoch = 0;
                 _entries[slot].CachedCultureEpoch = 0;
+                _entries[slot].CachedCapabilitiesEpoch = 0;
+                _entries[slot].CachedSystemMaterialProviderEpoch = 0;
+                _entries[slot].CachedSystemMaterialAvailabilityEpoch = 0;
+                _entries[slot].CachedNativeHostBackendEpoch = 0;
+                _entries[slot].CachedSystemMaterialSupported = false;
+                _entries[slot].CachedDegradeGlass = false;
+                _entries[slot].CachedLowPowerMode = false;
                 _entries[slot].CachedCascadingFingerprint = 0;
                 _entries[slot].CachedEffectiveRtl = false;
                 _entries[slot].CachedScopedDirection = TextDirection.Inherit;
@@ -282,6 +300,13 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedBreakpointEpoch = builder.Arena.BreakpointEpoch;
                 _entries[slot].CachedCultureEpoch = _cultureEpoch;
                 _entries[slot].CachedThemeEpoch = _themeEpoch;
+                _entries[slot].CachedCapabilitiesEpoch = builder.Arena.CapabilitiesEpoch;
+                _entries[slot].CachedSystemMaterialProviderEpoch = _systemMaterialProviderEpoch;
+                _entries[slot].CachedSystemMaterialAvailabilityEpoch = _systemMaterialProvider?.AvailabilityEpoch ?? 0u;
+                _entries[slot].CachedNativeHostBackendEpoch = _nativeHostSlots.BackendEpoch;
+                _entries[slot].CachedSystemMaterialSupported = _systemMaterialProvider is { IsSupported: true };
+                _entries[slot].CachedDegradeGlass = _accessibilityPreferences.ShouldDegradeGlass;
+                _entries[slot].CachedLowPowerMode = _accessibilityPreferences.LowPowerMode;
                 ulong effectiveCascadingMask = _entries[slot].CascadingMask | _entries[slot].DescendantCascadingMask;
                 _entries[slot].CachedCascadingFingerprint = _cascadingContext.ComputeFingerprint(effectiveCascadingMask);
                 _entries[slot].CachedNodeStart = nodeStart;
@@ -299,6 +324,13 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedViewportEpoch = 0;
                 _entries[slot].CachedBreakpointEpoch = 0;
                 _entries[slot].CachedCultureEpoch = 0;
+                _entries[slot].CachedCapabilitiesEpoch = 0;
+                _entries[slot].CachedSystemMaterialProviderEpoch = 0;
+                _entries[slot].CachedSystemMaterialAvailabilityEpoch = 0;
+                _entries[slot].CachedNativeHostBackendEpoch = 0;
+                _entries[slot].CachedSystemMaterialSupported = false;
+                _entries[slot].CachedDegradeGlass = false;
+                _entries[slot].CachedLowPowerMode = false;
                 _entries[slot].CachedCascadingFingerprint = 0;
                 _entries[slot].CachedEffectiveRtl = false;
                 _entries[slot].CachedScopedDirection = TextDirection.Inherit;
@@ -321,6 +353,19 @@ public sealed partial class ComponentHost
 
     private bool IsMemoizationResponsiveAndCascadingValid(in ComponentEntry entry, FrameArena arena)
     {
+        uint currentProviderAvailability = _systemMaterialProvider?.AvailabilityEpoch ?? 0u;
+        bool currentProviderSupported = _systemMaterialProvider is { IsSupported: true };
+        if (entry.CachedCapabilitiesEpoch != arena.CapabilitiesEpoch ||
+            entry.CachedSystemMaterialProviderEpoch != _systemMaterialProviderEpoch ||
+            entry.CachedSystemMaterialAvailabilityEpoch != currentProviderAvailability ||
+            entry.CachedNativeHostBackendEpoch != _nativeHostSlots.BackendEpoch ||
+            entry.CachedSystemMaterialSupported != currentProviderSupported ||
+            entry.CachedDegradeGlass != _accessibilityPreferences.ShouldDegradeGlass ||
+            entry.CachedLowPowerMode != _accessibilityPreferences.LowPowerMode)
+        {
+            return false;
+        }
+
         if ((entry.ReadsViewportSize || entry.DescendantReadsViewportSize) &&
             entry.CachedViewportEpoch != arena.ViewportEpoch)
         {

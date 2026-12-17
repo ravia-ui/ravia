@@ -32,7 +32,12 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(24, sizeof(ExtraShadow));
         Assert.Equal(12, sizeof(NodeLayoutExt));
         Assert.Equal(16, sizeof(NodeLayoutPatch));
-        Assert.Equal(216, sizeof(FramePacket));
+        Assert.Equal(64, sizeof(GpuFxDescriptor));
+        Assert.Equal(24, sizeof(InnerShadow));
+        Assert.Equal(32, sizeof(LightSceneDesc));
+        Assert.Equal(48, sizeof(LightSource));
+        Assert.Equal(32, sizeof(LightOccluder));
+        Assert.Equal(280, sizeof(FramePacket));
         Assert.Equal(24, sizeof(MultilineCaretMetrics));
         Assert.Equal(16, sizeof(SelectionRect));
         Assert.Equal(40, sizeof(RaviaSurfaceDesc));
@@ -60,8 +65,24 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(1_682_944, FrameArena.ExtraShadowsSectionOffset);
         Assert.Equal(1_695_232, FrameArena.NodeLayoutExtsSectionOffset);
         Assert.Equal(49_152, FrameArena.NodeLayoutExtsSectionBytes);
-        Assert.Equal(1_744_384, FrameArena.Utf8SectionOffset);
-        Assert.Equal(352_768, FrameArena.Utf8CapacityBytes);
+        Assert.Equal(1_744_384, FrameArena.FxDescriptorsSectionOffset);
+        Assert.Equal(16_384, FrameArena.FxDescriptorsSectionBytes);
+        Assert.Equal(1_760_768, FrameArena.InnerShadowsSectionOffset);
+        Assert.Equal(6_144, FrameArena.InnerShadowsSectionBytes);
+        Assert.Equal(1_766_912, FrameArena.LightScenesSectionOffset);
+        Assert.Equal(512, FrameArena.LightScenesSectionBytes);
+        Assert.Equal(1_767_424, FrameArena.LightSourcesSectionOffset);
+        Assert.Equal(3_072, FrameArena.LightSourcesSectionBytes);
+        Assert.Equal(1_770_496, FrameArena.LightOccludersSectionOffset);
+        Assert.Equal(8_192, FrameArena.LightOccludersSectionBytes);
+        Assert.Equal(1_778_688, FrameArena.Utf8SectionOffset);
+        Assert.Equal(318_464, FrameArena.Utf8CapacityBytes);
+        Assert.Equal(0, FrameArena.FxDescriptorsSectionOffset % 64);
+        Assert.Equal(0, FrameArena.InnerShadowsSectionOffset % 64);
+        Assert.Equal(0, FrameArena.LightScenesSectionOffset % 64);
+        Assert.Equal(0, FrameArena.LightSourcesSectionOffset % 64);
+        Assert.Equal(0, FrameArena.LightOccludersSectionOffset % 64);
+        Assert.Equal(0, FrameArena.Utf8SectionOffset % 64);
 
         // Verify critical field offsets match Rust `offset_of!` assertions.
         Assert.Equal((nint)8, Marshal.OffsetOf<Style>(nameof(Style.Width)));
@@ -114,6 +135,18 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)192, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.ExtraShadows)));
         Assert.Equal((nint)200, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.NodeEffectCount)));
         Assert.Equal((nint)204, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.ExtraShadowCount)));
+        Assert.Equal((nint)208, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.NodeLayoutExts)));
+        Assert.Equal((nint)216, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.FxDescriptors)));
+        Assert.Equal((nint)224, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.InnerShadows)));
+        Assert.Equal((nint)232, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.LightScenes)));
+        Assert.Equal((nint)240, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.LightSources)));
+        Assert.Equal((nint)248, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.LightOccluders)));
+        Assert.Equal((nint)256, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.FxDescriptorCount)));
+        Assert.Equal((nint)260, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.InnerShadowCount)));
+        Assert.Equal((nint)264, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.LightSceneCount)));
+        Assert.Equal((nint)268, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.LightSourceCount)));
+        Assert.Equal((nint)272, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.LightOccluderCount)));
+        Assert.Equal((nint)276, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.CapabilityMask)));
 
         Assert.Equal((nint)0, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.BackdropBlurPx)));
         Assert.Equal((nint)4, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.BackdropSaturation)));
@@ -121,8 +154,68 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)12, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.Flags)));
         Assert.Equal((nint)14, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.ExtraShadowStart)));
         Assert.Equal((nint)16, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.ExtraShadowCount)));
+        Assert.Equal((nint)17, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.InnerShadowCount)));
+        Assert.Equal((nint)18, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.InnerShadowStart)));
         Assert.Equal((nint)20, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.BackdropFallbackColor)));
-        Assert.Equal((nint)28, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.ReservedU32)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.FxDescriptorStart)));
+        Assert.Equal((nint)30, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.FxDescriptorCount)));
+        Assert.Equal((nint)31, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.LightSceneIndex)));
+
+        // M13 GPU Visual FX & 2.5D SDF Lighting ABI structs (`native/ravia_native/src/abi_m13.rs`).
+        Assert.Equal((nint)0, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Kind)));
+        Assert.Equal((nint)1, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.LayerMode)));
+        Assert.Equal((nint)2, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Flags)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.TimeSeconds)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Seed)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Intensity)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Param0)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Param1)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Param2)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Param3)));
+        Assert.Equal((nint)32, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Color0)));
+        Assert.Equal((nint)40, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Color1)));
+        Assert.Equal((nint)48, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Color2)));
+        Assert.Equal((nint)56, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Color3)));
+
+        Assert.Equal((nint)0, Marshal.OffsetOf<InnerShadow>(nameof(InnerShadow.OffsetX)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<InnerShadow>(nameof(InnerShadow.OffsetY)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<InnerShadow>(nameof(InnerShadow.BlurPx)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<InnerShadow>(nameof(InnerShadow.SpreadPx)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<InnerShadow>(nameof(InnerShadow.Color)));
+
+        Assert.Equal((nint)0, Marshal.OffsetOf<LightSceneDesc>(nameof(LightSceneDesc.LightStart)));
+        Assert.Equal((nint)2, Marshal.OffsetOf<LightSceneDesc>(nameof(LightSceneDesc.LightCount)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<LightSceneDesc>(nameof(LightSceneDesc.OccluderStart)));
+        Assert.Equal((nint)6, Marshal.OffsetOf<LightSceneDesc>(nameof(LightSceneDesc.OccluderCount)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<LightSceneDesc>(nameof(LightSceneDesc.AmbientColor)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<LightSceneDesc>(nameof(LightSceneDesc.AmbientIntensity)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<LightSceneDesc>(nameof(LightSceneDesc.ShadowSoftness)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<LightSceneDesc>(nameof(LightSceneDesc.MaxSteps)));
+        Assert.Equal((nint)26, Marshal.OffsetOf<LightSceneDesc>(nameof(LightSceneDesc.Flags)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<LightSceneDesc>(nameof(LightSceneDesc.ElevationScale)));
+
+        Assert.Equal((nint)0, Marshal.OffsetOf<LightSource>(nameof(LightSource.X)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<LightSource>(nameof(LightSource.Y)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<LightSource>(nameof(LightSource.Z)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<LightSource>(nameof(LightSource.Radius)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<LightSource>(nameof(LightSource.Intensity)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<LightSource>(nameof(LightSource.Falloff)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<LightSource>(nameof(LightSource.DirX)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<LightSource>(nameof(LightSource.DirY)));
+        Assert.Equal((nint)32, Marshal.OffsetOf<LightSource>(nameof(LightSource.ConeCosOuter)));
+        Assert.Equal((nint)36, Marshal.OffsetOf<LightSource>(nameof(LightSource.Kind)));
+        Assert.Equal((nint)37, Marshal.OffsetOf<LightSource>(nameof(LightSource.Flags)));
+        Assert.Equal((nint)38, Marshal.OffsetOf<LightSource>(nameof(LightSource.Reserved)));
+        Assert.Equal((nint)40, Marshal.OffsetOf<LightSource>(nameof(LightSource.Color)));
+
+        Assert.Equal((nint)0, Marshal.OffsetOf<LightOccluder>(nameof(LightOccluder.TargetNodeIndex)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<LightOccluder>(nameof(LightOccluder.X)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<LightOccluder>(nameof(LightOccluder.Y)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<LightOccluder>(nameof(LightOccluder.Width)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<LightOccluder>(nameof(LightOccluder.Height)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<LightOccluder>(nameof(LightOccluder.CornerRadius)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<LightOccluder>(nameof(LightOccluder.Elevation)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<LightOccluder>(nameof(LightOccluder.Opacity)));
 
         Assert.Equal((nint)0, Marshal.OffsetOf<ExtraShadow>(nameof(ExtraShadow.OffsetX)));
         Assert.Equal((nint)4, Marshal.OffsetOf<ExtraShadow>(nameof(ExtraShadow.OffsetY)));
@@ -174,6 +267,7 @@ public sealed unsafe class AbiLayoutParityTests
 
         Assert.Equal((nint)16, Marshal.OffsetOf<RaviaSurfaceDesc>(nameof(RaviaSurfaceDesc.Kind)));
         Assert.Equal((nint)32, Marshal.OffsetOf<RaviaSurfaceDesc>(nameof(RaviaSurfaceDesc.DpiScale)));
+        Assert.Equal((nint)36, Marshal.OffsetOf<RaviaSurfaceDesc>(nameof(RaviaSurfaceDesc.Flags)));
 
         Assert.Equal(8, Unsafe.SizeOf<Dimension>());
         Assert.Equal(212, Unsafe.SizeOf<Style>());
@@ -223,6 +317,33 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)68, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.UniformBindingSize)));
         Assert.Equal((nint)72, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.SampleCount)));
         Assert.Equal((nint)76, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.Reserved)));
+
+        Assert.Equal(8, sizeof(GpuComputePipelineHandle));
+        Assert.Equal((nint)0, Marshal.OffsetOf<GpuComputePipelineHandle>(nameof(GpuComputePipelineHandle.Id)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<GpuComputePipelineHandle>(nameof(GpuComputePipelineHandle.Generation)));
+
+        Assert.Equal(40, sizeof(RaviaGpuComputePipelineDescNative));
+        Assert.Equal((nint)0, Marshal.OffsetOf<RaviaGpuComputePipelineDescNative>(nameof(RaviaGpuComputePipelineDescNative.WgslUtf8)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<RaviaGpuComputePipelineDescNative>(nameof(RaviaGpuComputePipelineDescNative.EntryUtf8)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<RaviaGpuComputePipelineDescNative>(nameof(RaviaGpuComputePipelineDescNative.WgslLen)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<RaviaGpuComputePipelineDescNative>(nameof(RaviaGpuComputePipelineDescNative.EntryLen)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<RaviaGpuComputePipelineDescNative>(nameof(RaviaGpuComputePipelineDescNative.StorageBufferCount)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<RaviaGpuComputePipelineDescNative>(nameof(RaviaGpuComputePipelineDescNative.StorageBufferReadOnlyMask)));
+        Assert.Equal((nint)32, Marshal.OffsetOf<RaviaGpuComputePipelineDescNative>(nameof(RaviaGpuComputePipelineDescNative.UniformBindingSize)));
+        Assert.Equal((nint)36, Marshal.OffsetOf<RaviaGpuComputePipelineDescNative>(nameof(RaviaGpuComputePipelineDescNative.Reserved)));
+
+        Assert.Equal(64, sizeof(GpuComputeDispatchCommand));
+        Assert.Equal((nint)0, Marshal.OffsetOf<GpuComputeDispatchCommand>(nameof(GpuComputeDispatchCommand.Pipeline)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<GpuComputeDispatchCommand>(nameof(GpuComputeDispatchCommand.StorageBuffer0)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<GpuComputeDispatchCommand>(nameof(GpuComputeDispatchCommand.StorageBuffer1)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<GpuComputeDispatchCommand>(nameof(GpuComputeDispatchCommand.StorageBuffer2)));
+        Assert.Equal((nint)32, Marshal.OffsetOf<GpuComputeDispatchCommand>(nameof(GpuComputeDispatchCommand.StorageBuffer3)));
+        Assert.Equal((nint)40, Marshal.OffsetOf<GpuComputeDispatchCommand>(nameof(GpuComputeDispatchCommand.StorageBufferCount)));
+        Assert.Equal((nint)44, Marshal.OffsetOf<GpuComputeDispatchCommand>(nameof(GpuComputeDispatchCommand.UniformOffset)));
+        Assert.Equal((nint)48, Marshal.OffsetOf<GpuComputeDispatchCommand>(nameof(GpuComputeDispatchCommand.UniformLength)));
+        Assert.Equal((nint)52, Marshal.OffsetOf<GpuComputeDispatchCommand>(nameof(GpuComputeDispatchCommand.WorkgroupsX)));
+        Assert.Equal((nint)56, Marshal.OffsetOf<GpuComputeDispatchCommand>(nameof(GpuComputeDispatchCommand.WorkgroupsY)));
+        Assert.Equal((nint)60, Marshal.OffsetOf<GpuComputeDispatchCommand>(nameof(GpuComputeDispatchCommand.WorkgroupsZ)));
 
         Assert.Equal(32, sizeof(GpuNativeProducerArgs));
         Assert.Equal((nint)0, Marshal.OffsetOf<GpuNativeProducerArgs>(nameof(GpuNativeProducerArgs.ClearR)));

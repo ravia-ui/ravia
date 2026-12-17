@@ -73,7 +73,7 @@ public static partial class RaviaApp
             PhysicalWidth = metrics.PhysicalWidth,
             PhysicalHeight = metrics.PhysicalHeight,
             DpiScale = metrics.DpiScale,
-            Reserved = 0,
+            Flags = RaviaSurfaceFlags.None,
         };
 
         RaviaGpuSurface surface;

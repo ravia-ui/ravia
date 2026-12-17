@@ -495,7 +495,7 @@ public abstract partial class AndroidRaviaActivity : Activity
             PhysicalWidth = physicalWidth,
             PhysicalHeight = physicalHeight,
             DpiScale = dpiScale,
-            Reserved = 0,
+            Flags = RaviaSurfaceFlags.None,
         };
         _surface = new RaviaGpuSurface(in desc);
         _surface.SetImageCacheBudget(_effectiveImageCacheBytes);

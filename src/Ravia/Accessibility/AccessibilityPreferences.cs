@@ -59,6 +59,9 @@ public readonly struct AccessibilityPreferences : IEquatable<AccessibilityPrefer
     /// <summary>Sanitized OS accessibility text scale multiplier (<c>[0.5, 4.0]</c>).</summary>
     public readonly float OsTextScale;
 
+    /// <summary>True when OS Low Power Mode / Battery Saver is active (freezes or throttles animated GPU FX to <c>0.0%</c> idle CPU).</summary>
+    public readonly bool LowPowerMode;
+
     /// <summary>Creates a sanitized <see cref="AccessibilityPreferences"/> snapshot (0 B GC).</summary>
     public AccessibilityPreferences(
         bool prefersReducedMotion = false,
@@ -66,7 +69,8 @@ public readonly struct AccessibilityPreferences : IEquatable<AccessibilityPrefer
         bool prefersHighContrast = false,
         bool invertColors = false,
         SystemColorScheme systemColorScheme = SystemColorScheme.Dark,
-        float osTextScale = 1f)
+        float osTextScale = 1f,
+        bool lowPowerMode = false)
     {
         PrefersReducedMotion = prefersReducedMotion;
         PrefersReducedTransparency = prefersReducedTransparency;
@@ -74,6 +78,7 @@ public readonly struct AccessibilityPreferences : IEquatable<AccessibilityPrefer
         InvertColors = invertColors;
         SystemColorScheme = systemColorScheme;
         OsTextScale = SanitizeTextScale(osTextScale);
+        LowPowerMode = lowPowerMode;
     }
 
     /// <summary>
@@ -102,6 +107,11 @@ public readonly struct AccessibilityPreferences : IEquatable<AccessibilityPrefer
             flags |= FramePacketFlags.ReducedMotion;
         }
 
+        if (LowPowerMode)
+        {
+            flags |= FramePacketFlags.LowPowerMode;
+        }
+
         return flags;
     }
 
@@ -113,7 +123,8 @@ public readonly struct AccessibilityPreferences : IEquatable<AccessibilityPrefer
             PrefersHighContrast,
             InvertColors,
             SystemColorScheme,
-            osTextScale);
+            osTextScale,
+            LowPowerMode);
 
     /// <summary>Returns a copy with <see cref="SystemColorScheme"/> updated.</summary>
     public AccessibilityPreferences WithSystemColorScheme(SystemColorScheme scheme) =>
@@ -123,7 +134,19 @@ public readonly struct AccessibilityPreferences : IEquatable<AccessibilityPrefer
             PrefersHighContrast,
             InvertColors,
             scheme,
-            OsTextScale);
+            OsTextScale,
+            LowPowerMode);
+
+    /// <summary>Returns a copy with <see cref="LowPowerMode"/> updated.</summary>
+    public AccessibilityPreferences WithLowPowerMode(bool lowPowerMode) =>
+        new(
+            PrefersReducedMotion,
+            PrefersReducedTransparency,
+            PrefersHighContrast,
+            InvertColors,
+            SystemColorScheme,
+            OsTextScale,
+            lowPowerMode);
 
     /// <summary>Sanitizes an OS text scale factor into <c>[0.5, 4.0]</c> (<c>&lt;= 0</c> or non-finite defaults to <c>1.0</c>).</summary>
     public static float SanitizeTextScale(float value)
@@ -143,7 +166,8 @@ public readonly struct AccessibilityPreferences : IEquatable<AccessibilityPrefer
         PrefersHighContrast == other.PrefersHighContrast &&
         InvertColors == other.InvertColors &&
         SystemColorScheme == other.SystemColorScheme &&
-        MathF.Round(OsTextScale * 1000f).Equals(MathF.Round(other.OsTextScale * 1000f));
+        MathF.Round(OsTextScale * 1000f).Equals(MathF.Round(other.OsTextScale * 1000f)) &&
+        LowPowerMode == other.LowPowerMode;
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is AccessibilityPreferences other && Equals(other);
@@ -156,7 +180,8 @@ public readonly struct AccessibilityPreferences : IEquatable<AccessibilityPrefer
             PrefersHighContrast,
             InvertColors,
             SystemColorScheme,
-            MathF.Round(OsTextScale * 1000f));
+            MathF.Round(OsTextScale * 1000f),
+            LowPowerMode);
 
     /// <summary>Equality operator.</summary>
     public static bool operator ==(AccessibilityPreferences left, AccessibilityPreferences right) => left.Equals(right);

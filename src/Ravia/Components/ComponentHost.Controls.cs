@@ -354,6 +354,10 @@ public sealed partial class ComponentHost
         _nativeHostSlots.AttachManager(nativeHosts);
         _nativeHosts = nativeHosts;
         _nativeHosts?.BindSlotTable(_nativeHostSlots);
+        if (_systemMaterialProvider is not null && _rootId.IsValid)
+        {
+            MarkComponentDirty(_rootId);
+        }
     }
 
     /// <summary>Advances playing <c>&lt;Video&gt;</c> slots without dirtying UI layout (0 B GC).</summary>

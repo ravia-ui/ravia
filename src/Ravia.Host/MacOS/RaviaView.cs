@@ -262,7 +262,7 @@ public sealed class RaviaView : IDisposable
             PhysicalWidth = metrics.PhysicalWidth,
             PhysicalHeight = metrics.PhysicalHeight,
             DpiScale = metrics.DpiScale,
-            Reserved = 0,
+            Flags = RaviaSurfaceFlags.None,
         };
         _surface = new RaviaGpuSurface(in desc);
         _surface.SetImageCacheBudget(_runtime.Options.MaxImageCacheBytes);

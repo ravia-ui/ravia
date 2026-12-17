@@ -492,6 +492,11 @@ public sealed class AnimatedPresence : RaviaComponent
                     b.ApplyStyleOverrideEffects(wrapperNodeIdx, in styleOverride);
                 }
 
+                if (styleOverride.HasFxPatch)
+                {
+                    b.ApplyStyleOverrideFx(wrapperNodeIdx, in styleOverride);
+                }
+
                 b.ApplyStyleOverrideLayout(wrapperNodeIdx, in styleOverride);
             }
             ChildContent.Invoke(ref b);

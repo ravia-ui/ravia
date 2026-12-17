@@ -290,7 +290,7 @@ public sealed class M5c2ViewportExternalTests
                 PhysicalWidth = 64,
                 PhysicalHeight = 64,
                 DpiScale = 1f,
-                Reserved = 0,
+                Flags = RaviaSurfaceFlags.None,
             };
 
             using var surface = new RaviaGpuSurface(in desc);

@@ -220,7 +220,7 @@ public sealed class LaneAW4ImagePlaceholderTests
     {
         // 1. Exact C-ABI struct sizes unchanged.
         Assert.Equal(256, sizeof(ElementNode));
-        Assert.Equal(216, sizeof(FramePacket));
+        Assert.Equal(280, sizeof(FramePacket));
         Assert.Equal(32, sizeof(NodeExt));
 
         // 2. NodeExt bit packing parity (alpha + synthetic flag independence).

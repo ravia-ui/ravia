@@ -399,6 +399,7 @@ fn build_test_vector_packet(
         extra_shadow_count: 0,
         node_layout_exts: std::ptr::null(),
         reserved2: 0,
+        ..FramePacket::empty()
     }
 }
 

@@ -236,6 +236,11 @@ public readonly struct ArenaOverlayCheckpoint
     internal readonly uint PrevLastChildNextSibling;
     internal readonly uint MutatedLeafRootIndex;
     internal readonly uint PrevLeafRootNextSibling;
+    internal readonly uint FxDescriptorCount;
+    internal readonly uint InnerShadowCount;
+    internal readonly uint LightSceneCount;
+    internal readonly uint LightSourceCount;
+    internal readonly uint LightOccluderCount;
 
     internal ArenaOverlayCheckpoint(
         uint nodeCount,
@@ -259,7 +264,12 @@ public readonly struct ArenaOverlayCheckpoint
         uint mutatedLastChildIndex,
         uint prevLastChildNextSibling,
         uint mutatedLeafRootIndex,
-        uint prevLeafRootNextSibling)
+        uint prevLeafRootNextSibling,
+        uint fxDescriptorCount = 0,
+        uint innerShadowCount = 0,
+        uint lightSceneCount = 0,
+        uint lightSourceCount = 0,
+        uint lightOccluderCount = 0)
     {
         NodeCount = nodeCount;
         Utf8ByteCount = utf8ByteCount;
@@ -283,5 +293,10 @@ public readonly struct ArenaOverlayCheckpoint
         PrevLastChildNextSibling = prevLastChildNextSibling;
         MutatedLeafRootIndex = mutatedLeafRootIndex;
         PrevLeafRootNextSibling = prevLeafRootNextSibling;
+        FxDescriptorCount = fxDescriptorCount;
+        InnerShadowCount = innerShadowCount;
+        LightSceneCount = lightSceneCount;
+        LightSourceCount = lightSourceCount;
+        LightOccluderCount = lightOccluderCount;
     }
 }

@@ -2,6 +2,7 @@
 //! (`cosmic-text` + `etagere`) core exposed to C# 15 `NativeAOT` over a panic-safe C ABI.
 
 pub mod abi;
+pub mod abi_m13;
 pub mod abi_m4b;
 pub mod abi_m5a;
 pub mod abi_m5a2;
@@ -63,6 +64,8 @@ mod tests_font_fallback;
 #[cfg(test)]
 mod tests_motion;
 
+#[cfg(test)]
+mod tests_m13;
 #[cfg(test)]
 mod tests_m4b;
 #[cfg(test)]

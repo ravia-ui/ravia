@@ -83,4 +83,10 @@ public interface IDeviceInfo
 
     /// <summary>Physical vs. virtual execution environment.</summary>
     DeviceTypeKind DeviceType { get; }
+
+    /// <summary>
+    /// True when the OS Low Power Mode / Battery Saver is currently active
+    /// (used to freeze or throttle animated GPU visual effects to <c>0.0%</c> idle CPU).
+    /// </summary>
+    bool IsLowPowerModeEnabled => false;
 }

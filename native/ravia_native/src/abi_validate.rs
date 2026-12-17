@@ -6,6 +6,12 @@ use crate::abi::{
     ElementNode, FramePacket, LayoutBox, RaviaStatus, ValidatedFramePacket, ELEMENT_KIND_IMAGE,
     ELEMENT_KIND_TEXT, MAX_NODES, NONE_INDEX, STYLE_FLAG_OVERLAY_PORTAL, UTF8_CAPACITY_BYTES,
 };
+use crate::abi_m13::{
+    validate_fx_descriptors, validate_inner_shadows, validate_light_occluders,
+    validate_light_occluders_for_nodes, validate_light_scenes, validate_light_sources,
+    validate_m13_buffers_disjoint, validate_node_effect_m13_entries, GpuFxDescriptor, InnerShadow,
+    LightOccluder, LightSceneDesc, LightSource,
+};
 use crate::abi_m4b::{
     validate_icon_node, validate_ripples, validate_ripples_for_nodes, RippleEffect,
     ELEMENT_KIND_ICON,
@@ -46,6 +52,11 @@ struct ValidatedSideTables<'a> {
     node_effects: &'a [NodeEffectExt],
     extra_shadows: &'a [ExtraShadow],
     node_layout_exts: &'a [NodeLayoutExt],
+    fx_descriptors: &'a [GpuFxDescriptor],
+    inner_shadows: &'a [InnerShadow],
+    light_scenes: &'a [LightSceneDesc],
+    light_sources: &'a [LightSource],
+    light_occluders: &'a [LightOccluder],
 }
 
 /// Validates a raw FFI [`FramePacket`] pointer in linear `O(N)` time with zero heap allocations.
@@ -76,7 +87,11 @@ pub unsafe fn validate_frame_packet<'a>(
     let tables = unsafe { validate_side_tables(raw, node_count, utf8_bytes)? };
 
     if node_count == 0 {
-        if !tables.ripples.is_empty() || !tables.selection_highlights.is_empty() {
+        if !tables.ripples.is_empty()
+            || !tables.selection_highlights.is_empty()
+            || !tables.light_scenes.is_empty()
+            || !tables.light_occluders.is_empty()
+        {
             return Err(RaviaStatus::InvalidPacket);
         }
         return Ok(ValidatedFramePacket {
@@ -97,11 +112,17 @@ pub unsafe fn validate_frame_packet<'a>(
             node_effects: tables.node_effects,
             extra_shadows: tables.extra_shadows,
             node_layout_exts: tables.node_layout_exts,
+            fx_descriptors: tables.fx_descriptors,
+            inner_shadows: tables.inner_shadows,
+            light_scenes: tables.light_scenes,
+            light_sources: tables.light_sources,
+            light_occluders: tables.light_occluders,
             root_node_index: NONE_INDEX,
             logical_width: raw.logical_width,
             logical_height: raw.logical_height,
             dpi_scale: raw.dpi_scale,
             frame_flags: raw.frame_flags,
+            capability_mask: raw.capability_mask,
             os_text_scale,
         });
     }
@@ -129,6 +150,7 @@ pub unsafe fn validate_frame_packet<'a>(
 
     validate_scene_tree(nodes, utf8_bytes, &tables, raw.root_node_index)?;
     validate_selection_highlights_for_nodes(tables.selection_highlights, nodes, utf8_bytes)?;
+    validate_light_occluders_for_nodes(tables.light_occluders, node_count)?;
 
     Ok(ValidatedFramePacket {
         nodes,
@@ -148,11 +170,17 @@ pub unsafe fn validate_frame_packet<'a>(
         node_effects: tables.node_effects,
         extra_shadows: tables.extra_shadows,
         node_layout_exts: tables.node_layout_exts,
+        fx_descriptors: tables.fx_descriptors,
+        inner_shadows: tables.inner_shadows,
+        light_scenes: tables.light_scenes,
+        light_sources: tables.light_sources,
+        light_occluders: tables.light_occluders,
         root_node_index: raw.root_node_index,
         logical_width: raw.logical_width,
         logical_height: raw.logical_height,
         dpi_scale: raw.dpi_scale,
         frame_flags: raw.frame_flags,
+        capability_mask: raw.capability_mask,
         os_text_scale,
     })
 }
@@ -274,6 +302,18 @@ fn validate_packet_buffers_disjoint(
         layout_addr,
         layout_bytes,
         tables.node_layout_exts.len(),
+    )?;
+    validate_m13_buffers_disjoint(
+        raw,
+        layout_addr,
+        layout_bytes,
+        [
+            tables.fx_descriptors.len(),
+            tables.inner_shadows.len(),
+            tables.light_scenes.len(),
+            tables.light_sources.len(),
+            tables.light_occluders.len(),
+        ],
     )
 }
 
@@ -463,6 +503,28 @@ unsafe fn validate_side_tables<'a>(
         validate_node_effect_indices(raw.node_effect_indices, node_count, node_effects.len())?
     };
     let node_layout_exts = unsafe { validate_node_layout_exts(raw.node_layout_exts, node_count)? };
+    let fx_descriptors =
+        unsafe { validate_fx_descriptors(raw.fx_descriptors, raw.fx_descriptor_count)? };
+    let inner_shadows =
+        unsafe { validate_inner_shadows(raw.inner_shadows, raw.inner_shadow_count)? };
+    let light_sources =
+        unsafe { validate_light_sources(raw.light_sources, raw.light_source_count)? };
+    let light_occluders =
+        unsafe { validate_light_occluders(raw.light_occluders, raw.light_occluder_count)? };
+    let light_scenes = unsafe {
+        validate_light_scenes(
+            raw.light_scenes,
+            raw.light_scene_count,
+            light_sources.len(),
+            light_occluders.len(),
+        )?
+    };
+    validate_node_effect_m13_entries(
+        node_effects,
+        fx_descriptors.len(),
+        inner_shadows.len(),
+        light_scenes.len(),
+    )?;
     Ok(ValidatedSideTables {
         visual_effects,
         ripples,
@@ -478,5 +540,10 @@ unsafe fn validate_side_tables<'a>(
         node_effects,
         extra_shadows,
         node_layout_exts,
+        fx_descriptors,
+        inner_shadows,
+        light_scenes,
+        light_sources,
+        light_occluders,
     })
 }

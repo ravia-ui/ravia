@@ -467,6 +467,12 @@ public interface IRaviaScene
         _ = nativeHosts;
     }
 
+    /// <summary>Attaches a host-owned <see cref="ISystemMaterialProvider"/> for <see cref="SystemMaterial"/> components (or detaches when <c>null</c>).</summary>
+    void AttachSystemMaterialProvider(ISystemMaterialProvider? provider)
+    {
+        _ = provider;
+    }
+
     /// <summary>Advances playing <c>&lt;Video&gt;</c> slots without dirtying UI layout (0 B GC).</summary>
     bool TickVideos(float deltaTimeSeconds)
     {

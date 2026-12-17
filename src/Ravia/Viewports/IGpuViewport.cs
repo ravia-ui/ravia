@@ -361,4 +361,28 @@ public interface IGpuViewportBackend
     void PollExternalViewportRetirements()
     {
     }
+
+    /// <summary>True when this backend supports custom WGSL compute pipelines and dispatches.</summary>
+    bool SupportsCompute => false;
+
+    /// <summary>Compiles and registers a custom WGSL compute pipeline on the shared GPU device.</summary>
+    GpuComputePipelineHandle CreateComputePipeline(in GpuComputePipelineDescriptor descriptor)
+    {
+        _ = descriptor;
+        throw new NotSupportedException("This GPU viewport backend does not support WGSL compute shaders.");
+    }
+
+    /// <summary>Destroys a previously compiled custom WGSL compute pipeline.</summary>
+    void DestroyComputePipeline(GpuComputePipelineHandle handle)
+    {
+        _ = handle;
+    }
+
+    /// <summary>Dispatches a custom WGSL compute shader immediately on the shared GPU queue (0 B GC).</summary>
+    void DispatchCompute(in GpuComputeDispatchCommand command, ReadOnlySpan<byte> inlineUniformBytes)
+    {
+        _ = command;
+        _ = inlineUniformBytes;
+        throw new NotSupportedException("This GPU viewport backend does not support WGSL compute shaders.");
+    }
 }

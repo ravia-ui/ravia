@@ -44,7 +44,7 @@ const _: () = {
             && offset_of!(Request, status_bits) == 28
     );
     assert!(size_of::<Meta>() == 32 && align_of::<Meta>() == 4);
-    assert!(size_of::<FramePacket>() == 216 && align_of::<FramePacket>() == 8);
+    assert!(size_of::<FramePacket>() == 280 && align_of::<FramePacket>() == 8);
     assert!(size_of::<ThemePalette>() == 1024 && align_of::<ThemePalette>() == 4);
 };
 

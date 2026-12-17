@@ -325,6 +325,9 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
     public void AttachNativeHostManager(NativeHostManager? nativeHosts) => _host.AttachNativeHostManager(nativeHosts);
 
     /// <inheritdoc />
+    public void AttachSystemMaterialProvider(ISystemMaterialProvider? provider) => _host.AttachSystemMaterialProvider(provider);
+
+    /// <inheritdoc />
     public bool TickVideos(float deltaTimeSeconds) => _host.TickVideos(deltaTimeSeconds);
 
     /// <inheritdoc />

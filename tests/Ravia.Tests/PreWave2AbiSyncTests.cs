@@ -313,7 +313,7 @@ public sealed class PreWave2AbiSyncTests
         Assert.Equal(32, sizeof(NodeEffectExt));
         Assert.Equal(12, sizeof(NodeLayoutExt));
         Assert.Equal(16, sizeof(NodeLayoutPatch));
-        Assert.Equal(216, sizeof(FramePacket));
+        Assert.Equal(280, sizeof(FramePacket));
 
         Assert.Equal((nint)0, Marshal.OffsetOf<NodeLayoutExt>(nameof(NodeLayoutExt.Flags)));
         Assert.Equal((nint)4, Marshal.OffsetOf<NodeLayoutExt>(nameof(NodeLayoutExt.BorderTopPx16)));
@@ -327,8 +327,8 @@ public sealed class PreWave2AbiSyncTests
         Assert.Equal(0, FrameArena.Utf8SectionOffset % 64);
         Assert.Equal(1_695_232, FrameArena.NodeLayoutExtsSectionOffset);
         Assert.Equal(49_152, FrameArena.NodeLayoutExtsSectionBytes);
-        Assert.Equal(1_744_384, FrameArena.Utf8SectionOffset);
-        Assert.Equal(352_768, FrameArena.Utf8CapacityBytes);
+        Assert.Equal(1_778_688, FrameArena.Utf8SectionOffset);
+        Assert.Equal(318_464, FrameArena.Utf8CapacityBytes);
     }
 
     [Fact]

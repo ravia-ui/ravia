@@ -4,7 +4,7 @@ namespace Ravia;
 
 /// <summary>
 /// Zero-copy FFI descriptor pointing into the active half of a <see cref="FrameArena"/>
-/// (<c>216</c> bytes, align <c>8</c>).
+/// (<c>280</c> bytes, align <c>8</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct FramePacket
@@ -24,7 +24,7 @@ public unsafe struct FramePacket
     /// <summary>Number of populated nodes (<c>&lt;= 4096</c>, offset <c>32</c>).</summary>
     public uint NodeCount;
 
-    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 352,768</c>, offset <c>36</c>).</summary>
+    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 318,464</c>, offset <c>36</c>).</summary>
     public uint Utf8ByteCount;
 
     /// <summary>Number of populated <see cref="VisualEffect"/> side-table entries (<c>&lt;= 4095</c>, offset <c>40</c>).</summary>
@@ -119,4 +119,37 @@ public unsafe struct FramePacket
 
     /// <summary>Optional pointer to the active half-arena's flat <see cref="NodeLayoutExt"/> slab (<c>NodeCount</c> entries, offset <c>208</c>).</summary>
     public NodeLayoutExt* NodeLayoutExts;
+
+    /// <summary>Pointer to the active half-arena's <see cref="GpuFxDescriptor"/> side-table (offset <c>216</c>).</summary>
+    public GpuFxDescriptor* FxDescriptors;
+
+    /// <summary>Pointer to the active half-arena's <see cref="InnerShadow"/> side-table (offset <c>224</c>).</summary>
+    public InnerShadow* InnerShadows;
+
+    /// <summary>Pointer to the active half-arena's <see cref="LightSceneDesc"/> side-table (offset <c>232</c>).</summary>
+    public LightSceneDesc* LightScenes;
+
+    /// <summary>Pointer to the active half-arena's <see cref="LightSource"/> side-table (offset <c>240</c>).</summary>
+    public LightSource* LightSources;
+
+    /// <summary>Pointer to the active half-arena's <see cref="LightOccluder"/> side-table (offset <c>248</c>).</summary>
+    public LightOccluder* LightOccluders;
+
+    /// <summary>Number of populated <see cref="GpuFxDescriptor"/> entries (<c>&lt;= 256</c>, offset <c>256</c>).</summary>
+    public uint FxDescriptorCount;
+
+    /// <summary>Number of populated <see cref="InnerShadow"/> entries (<c>&lt;= 256</c>, offset <c>260</c>).</summary>
+    public uint InnerShadowCount;
+
+    /// <summary>Number of populated <see cref="LightSceneDesc"/> entries (<c>&lt;= 16</c>, offset <c>264</c>).</summary>
+    public uint LightSceneCount;
+
+    /// <summary>Number of populated <see cref="LightSource"/> entries (<c>&lt;= 64</c>, offset <c>268</c>).</summary>
+    public uint LightSourceCount;
+
+    /// <summary>Number of populated <see cref="LightOccluder"/> entries (<c>&lt;= 256</c>, offset <c>272</c>).</summary>
+    public uint LightOccluderCount;
+
+    /// <summary>Active <see cref="RenderCapabilities"/> bitmask (effective when <see cref="FramePacketFlags.CapabilityMaskValid"/> is set, offset <c>276</c>).</summary>
+    public RenderCapabilities CapabilityMask;
 }

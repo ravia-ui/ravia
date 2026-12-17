@@ -5,6 +5,7 @@ use std::ffi::c_void;
 use std::mem::{align_of, offset_of, size_of};
 use std::panic::UnwindSafe;
 
+use crate::abi_m13::{GpuFxDescriptor, InnerShadow, LightOccluder, LightSceneDesc, LightSource};
 use crate::abi_m4b::RippleEffect;
 use crate::abi_m5a::{NodeExt, RichTextSpan, SelectionHighlight};
 use crate::abi_m5a2::{GradientSpec, ImageCrop};
@@ -19,11 +20,12 @@ pub const MAX_NODES: usize = 4096;
 
 /// Maximum UTF-8 byte capacity in a single half of `FrameArena`.
 ///
-/// Equals `2,097,152 - 1,744,384 = 352,768` bytes after `Nodes`, `LayoutBoxes`, `VisualEffects`,
+/// Equals `2,097,152 - 1,778,688 = 318,464` bytes after `Nodes`, `LayoutBoxes`, `VisualEffects`,
 /// `Ripples`, `NodeExtIndices`, `NodeExts`, `RichTextSpans`, `SelectionHighlights`, `ImageCrops`,
 /// `Gradients`, `CanvasCommands`, `CanvasPoints`, `NodeEffectIndices`, `NodeEffects`,
-/// `ExtraShadows`, and `NodeLayoutExts`.
-pub const UTF8_CAPACITY_BYTES: usize = 352_768;
+/// `ExtraShadows`, `NodeLayoutExts`, `FxDescriptors`, `InnerShadows`, `LightScenes`,
+/// `LightSources`, and `LightOccluders`.
+pub const UTF8_CAPACITY_BYTES: usize = 318_464;
 
 /// Sentinel index denoting no child, no sibling, or no root node.
 pub const NONE_INDEX: u32 = u32::MAX;
@@ -133,6 +135,9 @@ pub const SURFACE_KIND_CORE_ANIMATION_LAYER: u32 = 1;
 
 /// Native surface kind: Android `ANativeWindow*` acquired from `SurfaceView`.
 pub const SURFACE_KIND_ANDROID_NATIVE_WINDOW: u32 = 2;
+
+/// Surface creation flag: request opt-in Extended Dynamic Range (`Rgba16Float` / Apple EDR).
+pub const SURFACE_FLAG_ENABLE_EDR: u32 = 1 << 0;
 
 /// Structured status codes returned by every `extern "C"` entrypoint.
 #[repr(u32)]
@@ -559,7 +564,7 @@ pub struct LayoutBox {
     pub content_height: f32,
 }
 
-/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`216` bytes, align `8`).
+/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`280` bytes, align `8`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct FramePacket {
@@ -637,6 +642,28 @@ pub struct FramePacket {
     pub extra_shadow_count: u32,
     /// Optional pointer to flat `NodeLayoutExt[node_count]` slab (`null` = defaults, offset `208`).
     pub node_layout_exts: *const NodeLayoutExt,
+    /// Pointer to `GpuFxDescriptor[fx_descriptor_count]` side-table (offset `216`).
+    pub fx_descriptors: *const GpuFxDescriptor,
+    /// Pointer to `InnerShadow[inner_shadow_count]` side-table (offset `224`).
+    pub inner_shadows: *const InnerShadow,
+    /// Pointer to `LightSceneDesc[light_scene_count]` side-table (offset `232`).
+    pub light_scenes: *const LightSceneDesc,
+    /// Pointer to `LightSource[light_source_count]` side-table (offset `240`).
+    pub light_sources: *const LightSource,
+    /// Pointer to `LightOccluder[light_occluder_count]` side-table (offset `248`).
+    pub light_occluders: *const LightOccluder,
+    /// Active [`GpuFxDescriptor`] side-table entry count (`<= 256`, offset `256`).
+    pub fx_descriptor_count: u32,
+    /// Active [`InnerShadow`] side-table entry count (`<= 256`, offset `260`).
+    pub inner_shadow_count: u32,
+    /// Active [`LightSceneDesc`] side-table entry count (`<= 16`, offset `264`).
+    pub light_scene_count: u32,
+    /// Active [`LightSource`] side-table entry count (`<= 64`, offset `268`).
+    pub light_source_count: u32,
+    /// Active [`LightOccluder`] side-table entry count (`<= 256`, offset `272`).
+    pub light_occluder_count: u32,
+    /// Active `RENDER_CAP_*` bitmask (effective when `FRAME_FLAG_CAPABILITY_MASK_VALID` is set, offset `276`).
+    pub capability_mask: u32,
 }
 
 impl Default for FramePacket {
@@ -663,8 +690,8 @@ pub struct RaviaSurfaceDesc {
     pub physical_height: u32,
     /// Initial DPI scale factor.
     pub dpi_scale: f32,
-    /// Reserved alignment padding.
-    pub reserved: u32,
+    /// Surface creation flags (`SURFACE_FLAG_*`, e.g., [`SURFACE_FLAG_ENABLE_EDR`]).
+    pub flags: u32,
 }
 
 /// Telemetry returned by GPU render calls (`16` bytes, align `4`).
@@ -717,7 +744,7 @@ const _: () = {
     assert!(offset_of!(ElementNode, style) == 44);
     assert!(size_of::<LayoutBox>() == 24);
     assert!(align_of::<LayoutBox>() == 4);
-    assert!(size_of::<FramePacket>() == 216);
+    assert!(size_of::<FramePacket>() == 280);
     assert!(align_of::<FramePacket>() == 8);
     assert!(offset_of!(FramePacket, visual_effects) == 24);
     assert!(offset_of!(FramePacket, node_count) == 32);
@@ -752,6 +779,7 @@ const _: () = {
     assert!(align_of::<RaviaSurfaceDesc>() == 8);
     assert!(offset_of!(RaviaSurfaceDesc, kind) == 16);
     assert!(offset_of!(RaviaSurfaceDesc, dpi_scale) == 32);
+    assert!(offset_of!(RaviaSurfaceDesc, flags) == 36);
     assert!(size_of::<RaviaRenderStats>() == 16);
     assert!(align_of::<RaviaRenderStats>() == 4);
     assert!(size_of::<RaviaImageHandle>() == 8);
@@ -798,6 +826,16 @@ pub struct ValidatedFramePacket<'a> {
     pub extra_shadows: &'a [ExtraShadow],
     /// Validated flat [`NodeLayoutExt`] slice parallel to `nodes` (empty when unused).
     pub node_layout_exts: &'a [NodeLayoutExt],
+    /// Validated [`GpuFxDescriptor`] side-table entries.
+    pub fx_descriptors: &'a [GpuFxDescriptor],
+    /// Validated [`InnerShadow`] side-table entries.
+    pub inner_shadows: &'a [InnerShadow],
+    /// Validated [`LightSceneDesc`] side-table entries.
+    pub light_scenes: &'a [LightSceneDesc],
+    /// Validated [`LightSource`] side-table entries.
+    pub light_sources: &'a [LightSource],
+    /// Validated [`LightOccluder`] side-table entries.
+    pub light_occluders: &'a [LightOccluder],
     /// Validated root node index (or [`NONE_INDEX`] when `nodes` is empty).
     pub root_node_index: u32,
     /// Viewport logical width.
@@ -808,6 +846,8 @@ pub struct ValidatedFramePacket<'a> {
     pub dpi_scale: f32,
     /// Per-frame accessibility/rendering bitflags (`FRAME_FLAG_*`).
     pub frame_flags: u32,
+    /// Raw capability bitmask (`RENDER_CAP_*`; read via [`Self::effective_capabilities`]).
+    pub capability_mask: u32,
     /// Sanitized OS accessibility text scale multiplier (`[0.5, 4.0]`).
     pub os_text_scale: f32,
 }

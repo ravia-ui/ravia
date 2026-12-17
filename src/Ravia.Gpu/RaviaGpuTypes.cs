@@ -25,6 +25,17 @@ public enum RaviaPresentMode : uint
     Immediate = 1,
 }
 
+/// <summary>Surface creation flags passed in <see cref="RaviaSurfaceDesc.Flags"/>.</summary>
+[Flags]
+public enum RaviaSurfaceFlags : uint
+{
+    /// <summary>Standard SDR swapchain configuration.</summary>
+    None = 0u,
+
+    /// <summary>Opt in to Extended Dynamic Range (<c>Rgba16Float</c> / HDR headroom) when supported by the OS and display.</summary>
+    EnableEdr = 1u << 0,
+}
+
 /// <summary>
 /// Blittable native surface creation descriptor (<c>40</c> bytes, align <c>8</c>).
 /// </summary>
@@ -52,8 +63,8 @@ public struct RaviaSurfaceDesc
     /// <summary>Initial per-window DPI scale factor.</summary>
     public float DpiScale;
 
-    /// <summary>Reserved alignment padding.</summary>
-    public uint Reserved;
+    /// <summary>Surface configuration bitflags (<see cref="RaviaSurfaceFlags"/>).</summary>
+    public RaviaSurfaceFlags Flags;
 }
 
 /// <summary>

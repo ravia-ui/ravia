@@ -448,4 +448,162 @@ public ref struct GpuViewportRenderContext
     /// <summary>Polls completed GPU work on the active backend to retire external frames promptly.</summary>
     public void PollExternalRetirements() =>
         _manager.PollExternalViewportRetirementsLocked(_backend);
+
+    /// <summary>True when the active GPU viewport backend supports WGSL compute pipelines and dispatches.</summary>
+    public readonly bool SupportsCompute => _backend.SupportsCompute;
+
+    /// <summary>Compiles and registers a custom WGSL compute pipeline on the shared GPU device (cold path).</summary>
+    public GpuComputePipelineHandle CreateComputePipeline(in GpuComputePipelineDescriptor descriptor) =>
+        _manager.CreateComputePipelineLocked(_backend, in descriptor);
+
+    /// <summary>Destroys a previously compiled custom WGSL compute pipeline.</summary>
+    public void DestroyComputePipeline(GpuComputePipelineHandle handle) =>
+        _manager.DestroyComputePipelineLocked(_backend, handle);
+
+    /// <summary>
+    /// Immediately forwards a WGSL compute dispatch command to the active backend using the command's
+    /// staged inline uniform slice (0 B GC). Must be called before any <see cref="Draw"/> /
+    /// <see cref="DrawIndexed"/> or <see cref="RenderNativeProducer"/> calls within the same pass so
+    /// compute writes precede batched draws in deterministic order.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Thrown when called after draws or a native producer render in the same pass.</exception>
+    public void DispatchCompute(in GpuComputeDispatchCommand command)
+    {
+        ThrowIfComputeAfterProducer();
+        _manager.DispatchComputeLocked(_backend, in command);
+    }
+
+    private readonly void ThrowIfComputeAfterProducer()
+    {
+        if (_nativeProducerRenderRequested)
+        {
+            throw new InvalidOperationException(
+                "DispatchCompute cannot be called after RenderNativeProducer in the same viewport pass.");
+        }
+    }
+
+    /// <summary>Dispatches a WGSL compute shader with <c>0</c> storage buffers and the currently staged inline uniform slice (must precede draw commands).</summary>
+    public void DispatchCompute(
+        GpuComputePipelineHandle pipeline,
+        uint workgroupsX,
+        uint workgroupsY = 1u,
+        uint workgroupsZ = 1u)
+    {
+        ThrowIfComputeAfterProducer();
+        var cmd = new GpuComputeDispatchCommand
+        {
+            Pipeline = pipeline,
+            StorageBufferCount = 0u,
+            UniformOffset = _currentUniformOffset,
+            UniformLength = _currentUniformLength,
+            WorkgroupsX = workgroupsX,
+            WorkgroupsY = workgroupsY,
+            WorkgroupsZ = workgroupsZ,
+        };
+        _manager.DispatchComputeLocked(_backend, in cmd);
+    }
+
+    /// <summary>Dispatches a WGSL compute shader with <c>1</c> storage buffer (<c>@binding(1)</c>) and the currently staged inline uniform slice.</summary>
+    public void DispatchCompute(
+        GpuComputePipelineHandle pipeline,
+        GpuBufferHandle storageBuffer0,
+        uint workgroupsX,
+        uint workgroupsY = 1u,
+        uint workgroupsZ = 1u)
+    {
+        ThrowIfComputeAfterProducer();
+        var cmd = new GpuComputeDispatchCommand
+        {
+            Pipeline = pipeline,
+            StorageBuffer0 = storageBuffer0,
+            StorageBufferCount = 1u,
+            UniformOffset = _currentUniformOffset,
+            UniformLength = _currentUniformLength,
+            WorkgroupsX = workgroupsX,
+            WorkgroupsY = workgroupsY,
+            WorkgroupsZ = workgroupsZ,
+        };
+        _manager.DispatchComputeLocked(_backend, in cmd);
+    }
+
+    /// <summary>Dispatches a WGSL compute shader with <c>2</c> storage buffers (<c>@binding(1..=2)</c>) and the currently staged inline uniform slice.</summary>
+    public void DispatchCompute(
+        GpuComputePipelineHandle pipeline,
+        GpuBufferHandle storageBuffer0,
+        GpuBufferHandle storageBuffer1,
+        uint workgroupsX,
+        uint workgroupsY = 1u,
+        uint workgroupsZ = 1u)
+    {
+        ThrowIfComputeAfterProducer();
+        var cmd = new GpuComputeDispatchCommand
+        {
+            Pipeline = pipeline,
+            StorageBuffer0 = storageBuffer0,
+            StorageBuffer1 = storageBuffer1,
+            StorageBufferCount = 2u,
+            UniformOffset = _currentUniformOffset,
+            UniformLength = _currentUniformLength,
+            WorkgroupsX = workgroupsX,
+            WorkgroupsY = workgroupsY,
+            WorkgroupsZ = workgroupsZ,
+        };
+        _manager.DispatchComputeLocked(_backend, in cmd);
+    }
+
+    /// <summary>Dispatches a WGSL compute shader with <c>3</c> storage buffers (<c>@binding(1..=3)</c>) and the currently staged inline uniform slice.</summary>
+    public void DispatchCompute(
+        GpuComputePipelineHandle pipeline,
+        GpuBufferHandle storageBuffer0,
+        GpuBufferHandle storageBuffer1,
+        GpuBufferHandle storageBuffer2,
+        uint workgroupsX,
+        uint workgroupsY = 1u,
+        uint workgroupsZ = 1u)
+    {
+        ThrowIfComputeAfterProducer();
+        var cmd = new GpuComputeDispatchCommand
+        {
+            Pipeline = pipeline,
+            StorageBuffer0 = storageBuffer0,
+            StorageBuffer1 = storageBuffer1,
+            StorageBuffer2 = storageBuffer2,
+            StorageBufferCount = 3u,
+            UniformOffset = _currentUniformOffset,
+            UniformLength = _currentUniformLength,
+            WorkgroupsX = workgroupsX,
+            WorkgroupsY = workgroupsY,
+            WorkgroupsZ = workgroupsZ,
+        };
+        _manager.DispatchComputeLocked(_backend, in cmd);
+    }
+
+    /// <summary>Dispatches a WGSL compute shader with <c>4</c> storage buffers (<c>@binding(1..=4)</c>) and the currently staged inline uniform slice.</summary>
+    public void DispatchCompute(
+        GpuComputePipelineHandle pipeline,
+        GpuBufferHandle storageBuffer0,
+        GpuBufferHandle storageBuffer1,
+        GpuBufferHandle storageBuffer2,
+        GpuBufferHandle storageBuffer3,
+        uint workgroupsX,
+        uint workgroupsY = 1u,
+        uint workgroupsZ = 1u)
+    {
+        ThrowIfComputeAfterProducer();
+        var cmd = new GpuComputeDispatchCommand
+        {
+            Pipeline = pipeline,
+            StorageBuffer0 = storageBuffer0,
+            StorageBuffer1 = storageBuffer1,
+            StorageBuffer2 = storageBuffer2,
+            StorageBuffer3 = storageBuffer3,
+            StorageBufferCount = 4u,
+            UniformOffset = _currentUniformOffset,
+            UniformLength = _currentUniformLength,
+            WorkgroupsX = workgroupsX,
+            WorkgroupsY = workgroupsY,
+            WorkgroupsZ = workgroupsZ,
+        };
+        _manager.DispatchComputeLocked(_backend, in cmd);
+    }
 }

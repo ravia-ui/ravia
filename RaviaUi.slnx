@@ -3,6 +3,7 @@
     <Project Path="src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <Project Path="src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj" />
     <Project Path="src/Ravia/Ravia.csproj" />
+    <Project Path="src/Ravia.Fx/Ravia.Fx.csproj" />
     <Project Path="src/Ravia.Lottie/Ravia.Lottie.csproj" />
     <Project Path="src/Ravia.Web/Ravia.Web.csproj" />
     <Project Path="src/Ravia.WebGpu/Ravia.WebGpu.csproj" />

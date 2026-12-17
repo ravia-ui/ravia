@@ -107,6 +107,9 @@ public interface IComponentHost
     /// <summary>Zero-GC per-node <c>&lt;NativeHost&gt;</c> slot table for OS underlay surfaces.</summary>
     NativeHostSlotTable NativeHostSlots { get; }
 
+    /// <summary>Optional OS-backed system material surface provider for <see cref="SystemMaterial"/> (default <c>null</c>).</summary>
+    ISystemMaterialProvider? SystemMaterialProvider => null;
+
     /// <summary>Zero-GC per-node accessibility metadata table (<c>AriaLabel</c>, <c>&lt;Image Alt&gt;</c>, placeholders).</summary>
     AccessibilityMetadataTable AccessibilityMetadata { get; }
 

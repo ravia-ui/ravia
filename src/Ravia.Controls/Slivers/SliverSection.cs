@@ -125,6 +125,11 @@ public sealed class SliverSection : RaviaComponent
         Style.ApplyTo(ref sectionStyle);
 
         uint sectionIdx = b.OpenBox(in sectionStyle, selfId.Value, SectionRootKey);
+        if (Style.HasFxPatch)
+        {
+            StyleOverride styleOverride = Style;
+            b.ApplyStyleOverrideFx(sectionIdx, in styleOverride);
+        }
         b.RegisterLayoutSettleWaiter(selfId, sectionIdx, _settledWidth, _settledHeight, SectionRootKey);
         b.SetTestId(sectionIdx, selfId.Value, SectionRootKey, TestId);
 
@@ -220,6 +225,10 @@ public sealed class SliverHeader : RaviaComponent
 
         StyleOverride styleOverride = Style;
         uint rowIdx = b.OpenBox(in rowStyle);
+        if (styleOverride.HasFxPatch)
+        {
+            b.ApplyStyleOverrideFx(rowIdx, in styleOverride);
+        }
         b.ApplyStyleOverrideLayout(rowIdx, in styleOverride);
 
         Style leftRow = global::Ravia.Style.Default with
@@ -358,6 +367,11 @@ public sealed class SliverBox : RaviaComponent
         Style.ApplyTo(ref boxStyle);
 
         uint idx = b.OpenBox(in boxStyle, selfId.Value, BoxKey);
+        if (Style.HasFxPatch)
+        {
+            StyleOverride styleOverride = Style;
+            b.ApplyStyleOverrideFx(idx, in styleOverride);
+        }
         b.RegisterLayoutSettleWaiter(selfId, idx, _settledWidth, _settledHeight, BoxKey);
         if (ChildContent.HasValue)
         {

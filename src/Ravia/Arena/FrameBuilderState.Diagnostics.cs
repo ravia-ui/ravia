@@ -26,6 +26,11 @@ internal unsafe partial struct FrameBuilderState
         state._canvasPointCount = arena.CanvasPointCount;
         state._nodeEffectCount = arena.NodeEffectCount;
         state._extraShadowCount = arena.ExtraShadowCount;
+        state._fxDescriptorCount = arena.FxDescriptorCount;
+        state._innerShadowCount = arena.InnerShadowCount;
+        state._lightSceneCount = arena.LightSceneCount;
+        state._lightSourceCount = arena.LightSourceCount;
+        state._lightOccluderCount = arena.LightOccluderCount;
         state._rootNodeIndex = arena.RootNodeIndex;
         state._hasOverlays = arena.HasOverlays;
         state._stack[0] = new ContainerStackEntry(attachContainerIdx, attachLastChildIdx);
@@ -108,6 +113,8 @@ internal unsafe partial struct FrameBuilderState
             out hasEffectPatch,
             out _,
             out _,
+            out _,
+            out _,
             out _);
     }
 
@@ -122,7 +129,35 @@ internal unsafe partial struct FrameBuilderState
         out bool hasEffectPatch,
         out NodeLayoutPatch layoutPatch,
         out bool hasLayoutPatch,
-        out bool clearPerSideBorders)
+        out bool clearPerSideBorders) =>
+        ApplyDiagnosticsOverrideIfAny(
+            componentId,
+            stableKey,
+            ref style,
+            ref nodeExt,
+            out modifiedNodeExt,
+            out effectPatch,
+            out hasEffectPatch,
+            out layoutPatch,
+            out hasLayoutPatch,
+            out clearPerSideBorders,
+            out _,
+            out _);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ApplyDiagnosticsOverrideIfAny(
+        uint componentId,
+        uint stableKey,
+        ref Style style,
+        ref NodeExt nodeExt,
+        out bool modifiedNodeExt,
+        out NodeEffectPatch effectPatch,
+        out bool hasEffectPatch,
+        out NodeLayoutPatch layoutPatch,
+        out bool hasLayoutPatch,
+        out bool clearPerSideBorders,
+        out NodeFxPatch fxPatch,
+        out bool hasFxPatch)
     {
         modifiedNodeExt = false;
         effectPatch = default;
@@ -130,6 +165,8 @@ internal unsafe partial struct FrameBuilderState
         layoutPatch = default;
         hasLayoutPatch = false;
         clearPerSideBorders = false;
+        fxPatch = default;
+        hasFxPatch = false;
         if (_componentHost is not { HasDiagnosticsOverrides: true } || componentId == 0 || stableKey == 0)
         {
             return;
@@ -162,6 +199,12 @@ internal unsafe partial struct FrameBuilderState
         {
             layoutPatch = patch.LayoutPatch;
             hasLayoutPatch = true;
+        }
+
+        if (patch.HasFxPatch)
+        {
+            fxPatch = patch.FxPatch;
+            hasFxPatch = true;
         }
 
         if (patch.HasGradient)

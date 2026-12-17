@@ -184,6 +184,11 @@ public sealed class ErrorBoundary : RaviaComponent
                 b.ApplyStyleOverrideEffects(wrapperNodeIdx, in styleOverride);
             }
 
+            if (styleOverride.HasFxPatch)
+            {
+                b.ApplyStyleOverrideFx(wrapperNodeIdx, in styleOverride);
+            }
+
             b.ApplyStyleOverrideLayout(wrapperNodeIdx, in styleOverride);
         }
 

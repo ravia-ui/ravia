@@ -49,6 +49,11 @@ public sealed class Hero : RaviaComponent
             b.ApplyStyleOverrideEffects(nodeIdx, in styleOverride);
         }
 
+        if (styleOverride.HasFxPatch)
+        {
+            b.ApplyStyleOverrideFx(nodeIdx, in styleOverride);
+        }
+
         b.ApplyStyleOverrideLayout(nodeIdx, in styleOverride);
 
         if (Key.IsValid)

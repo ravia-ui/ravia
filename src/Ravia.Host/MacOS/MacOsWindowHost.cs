@@ -74,7 +74,7 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
             PhysicalWidth = initialMetrics.PhysicalWidth,
             PhysicalHeight = initialMetrics.PhysicalHeight,
             DpiScale = initialMetrics.DpiScale,
-            Reserved = 0,
+            Flags = RaviaSurfaceFlags.None,
         };
 
         using (_backend.EnterAutoreleasePool())

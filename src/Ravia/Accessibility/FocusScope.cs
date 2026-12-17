@@ -88,6 +88,7 @@ public sealed class FocusScope : RaviaComponent
         if (nodeIdx != ElementNode.NoneIndex)
         {
             RaviaStyleMerge.ApplyNodeEffects(ref b, nodeIdx, in styleOverride);
+            RaviaStyleMerge.ApplyNodeFx(ref b, nodeIdx, in styleOverride);
             RaviaStyleMerge.ApplyNodeLayout(ref b, nodeIdx, in styleOverride);
             FocusScopeMode mode = FocusScopeMode.None;
             if (Trap)
@@ -207,6 +208,7 @@ public sealed class SemanticBox : RaviaComponent
         if (nodeIdx != ElementNode.NoneIndex)
         {
             RaviaStyleMerge.ApplyNodeEffects(ref b, nodeIdx, in styleOverride);
+            RaviaStyleMerge.ApplyNodeFx(ref b, nodeIdx, in styleOverride);
             RaviaStyleMerge.ApplyNodeLayout(ref b, nodeIdx, in styleOverride);
             b.SetAccessibilityRole(nodeIdx, selfId.Value, 1u, Role);
             if (States != AccessibilityStates.None || HeadingLevel != 0)

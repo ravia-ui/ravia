@@ -313,11 +313,13 @@ public sealed class Link : RaviaComponent
         if (nodeIdx != ElementNode.NoneIndex)
         {
             RaviaStyleMerge.ApplyNodeVisuals(ref b, nodeIdx, in baseStyle);
+            RaviaStyleMerge.ApplyNodeFx(ref b, nodeIdx, in baseStyle);
             RaviaStyleMerge.ApplyNodeLayout(ref b, nodeIdx, in baseStyle);
 
             if (isActive && activeStyle.HasAny)
             {
                 RaviaStyleMerge.ApplyNodeVisuals(ref b, nodeIdx, in activeStyle);
+                RaviaStyleMerge.ApplyNodeFx(ref b, nodeIdx, in activeStyle);
                 RaviaStyleMerge.ApplyNodeLayout(ref b, nodeIdx, in activeStyle);
             }
 

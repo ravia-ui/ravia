@@ -13,7 +13,7 @@ public sealed class DynamicTextureTests
     {
         Assert.Equal(32, Unsafe.SizeOf<DynamicRequest>());
         Assert.Equal(32, Unsafe.SizeOf<VideoFrameMeta>());
-        Assert.Equal(216, Unsafe.SizeOf<FramePacket>());
+        Assert.Equal(280, Unsafe.SizeOf<FramePacket>());
         Assert.Equal(1024, Unsafe.SizeOf<ThemePalette>());
         string[] fields = [nameof(DynamicRequest.Slot), nameof(DynamicRequest.Serial), nameof(DynamicRequest.Epoch),
             nameof(DynamicRequest.Flags), nameof(DynamicRequest.Width), nameof(DynamicRequest.Height),

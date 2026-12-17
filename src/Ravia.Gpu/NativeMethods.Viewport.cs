@@ -28,6 +28,23 @@ internal unsafe struct RaviaGpuPipelineDescNative
 }
 
 /// <summary>
+/// Blittable native WGSL compute-pipeline descriptor (<c>40</c> bytes, align <c>8</c>) matching
+/// <c>ravia_native::abi_viewport::RaviaGpuComputePipelineDesc</c>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct RaviaGpuComputePipelineDescNative
+{
+    public byte* WgslUtf8;
+    public byte* EntryUtf8;
+    public uint WgslLen;
+    public uint EntryLen;
+    public uint StorageBufferCount;
+    public uint StorageBufferReadOnlyMask;
+    public uint UniformBindingSize;
+    public uint Reserved;
+}
+
+/// <summary>
 /// Blittable native offscreen render-pass submission descriptor (<c>56</c> bytes, align <c>8</c>) matching
 /// <c>ravia_native::abi_viewport::RaviaViewportPassDesc</c>.
 /// </summary>

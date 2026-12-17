@@ -80,10 +80,24 @@ pub const DEPTH_MODE_LESS_READ_ONLY: u32 = 3;
 /// Depth compare `Always`, depth write disabled (fullscreen backgrounds inside `Depth24Plus` viewports).
 pub const DEPTH_MODE_ALWAYS_NO_WRITE: u32 = 4;
 
-/// GPU buffer usage: vertex buffer (`VERTEX | COPY_DST`).
+/// GPU buffer usage bitflags: vertex buffer (`VERTEX | COPY_DST`).
 pub const GPU_BUFFER_USAGE_VERTEX: u32 = 1;
-/// GPU buffer usage: index buffer (`INDEX | COPY_DST`).
+/// GPU buffer usage bitflags: index buffer (`INDEX | COPY_DST`).
 pub const GPU_BUFFER_USAGE_INDEX: u32 = 2;
+/// GPU buffer usage bitflags: compute/shader storage buffer (`STORAGE | COPY_DST`).
+pub const GPU_BUFFER_USAGE_STORAGE: u32 = 4;
+/// GPU buffer usage bitflags: uniform buffer (`UNIFORM | COPY_DST`).
+pub const GPU_BUFFER_USAGE_UNIFORM: u32 = 8;
+/// GPU buffer usage bitflags: copy source (`COPY_SRC`).
+pub const GPU_BUFFER_USAGE_COPY_SRC: u32 = 16;
+/// GPU buffer usage bitflags: copy destination (`COPY_DST`).
+pub const GPU_BUFFER_USAGE_COPY_DST: u32 = 32;
+/// Valid bitmask for `GPU_BUFFER_USAGE_*` combinations.
+pub const GPU_BUFFER_USAGE_VALID_MASK: u32 = 0x3F;
+/// Maximum storage buffers bound in a single WGSL compute dispatch (`@binding(1..=4)`).
+pub const MAX_COMPUTE_STORAGE_BUFFERS: u32 = 4;
+/// Valid bitmask for [`RaviaGpuComputePipelineDesc::storage_buffer_read_only_mask`].
+pub const COMPUTE_READ_ONLY_VALID_MASK: u32 = 0x0F;
 
 /// Index buffer element format: 16-bit unsigned integer (`u16`).
 pub const INDEX_FORMAT_UINT16: u32 = 0;
@@ -350,6 +364,85 @@ pub struct RaviaViewportPassDesc {
     pub reserved: u32,
 }
 
+/// Generation-tagged custom WGSL compute pipeline handle (`8` bytes, align `4`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Ord, PartialOrd)]
+pub struct RaviaGpuComputePipelineHandle {
+    /// Non-zero slot identifier (`0` = none).
+    pub id: u32,
+    /// Monotonic generation tag preventing stale-handle aliasing.
+    pub generation: u32,
+}
+
+impl RaviaGpuComputePipelineHandle {
+    /// Sentinel empty compute pipeline handle.
+    pub const NONE: Self = Self {
+        id: 0,
+        generation: 0,
+    };
+
+    /// Returns `true` when both `id` and `generation` are non-zero.
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        self.id != 0 && self.generation != 0
+    }
+}
+
+/// Custom WGSL compute pipeline descriptor (`40` bytes, align `8`, zero padding).
+///
+/// Fixed `@group(0)` binding layout:
+/// - `@binding(0)`: optional `var<uniform>` buffer (present iff `uniform_binding_size > 0`).
+/// - `@binding(1..=storage_buffer_count)`: `var<storage, read|read_write>` buffers where bit `i`
+///   of `storage_buffer_read_only_mask` marks `@binding(i + 1)` read-only (`1`) vs read-write (`0`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct RaviaGpuComputePipelineDesc {
+    /// UTF-8 WGSL compute shader source bytes (offset `0`).
+    pub wgsl_utf8: *const u8,
+    /// UTF-8 compute entry point function name (offset `8`).
+    pub entry_utf8: *const u8,
+    /// Byte length of `wgsl_utf8` (offset `16`).
+    pub wgsl_len: u32,
+    /// Byte length of `entry_utf8` (offset `20`).
+    pub entry_len: u32,
+    /// Number of `@group(0) @binding(1..=N)` storage buffer bindings (`0..=4`, offset `24`).
+    pub storage_buffer_count: u32,
+    /// Per-binding read-only bitmask (bit `i` = `@binding(i + 1)` read-only, bits `4..31` must be `0`, offset `28`).
+    pub storage_buffer_read_only_mask: u32,
+    /// `@group(0) @binding(0)` uniform buffer size in bytes (`0` = no uniform binding; `<= 16384`, offset `32`).
+    pub uniform_binding_size: u32,
+    /// Reserved alignment padding (must be `0`, offset `36`).
+    pub reserved: u32,
+}
+
+/// Zero-GC WGSL compute dispatch command (`64` bytes, align `4`, zero padding).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct RaviaGpuComputeDispatchCmd {
+    /// Compiled custom WGSL compute pipeline handle (offset `0`).
+    pub pipeline: RaviaGpuComputePipelineHandle,
+    /// Storage buffer bound at `@group(0) @binding(1)` (offset `8`).
+    pub storage_buffer0: RaviaGpuBufferHandle,
+    /// Storage buffer bound at `@group(0) @binding(2)` (offset `16`).
+    pub storage_buffer1: RaviaGpuBufferHandle,
+    /// Storage buffer bound at `@group(0) @binding(3)` (offset `24`).
+    pub storage_buffer2: RaviaGpuBufferHandle,
+    /// Storage buffer bound at `@group(0) @binding(4)` (offset `32`).
+    pub storage_buffer3: RaviaGpuBufferHandle,
+    /// Active storage buffer count (`0..=4`, offset `40`).
+    pub storage_buffer_count: u32,
+    /// Byte offset into the inline uniform staging slice (offset `44`).
+    pub uniform_offset: u32,
+    /// Byte length of inline uniform data (`0` when no uniform binding, offset `48`).
+    pub uniform_len: u32,
+    /// Number of X workgroups to dispatch (offset `52`).
+    pub workgroups_x: u32,
+    /// Number of Y workgroups to dispatch (offset `56`).
+    pub workgroups_y: u32,
+    /// Number of Z workgroups to dispatch (offset `60`).
+    pub workgroups_z: u32,
+}
+
 // Compile-time ABI parity assertions matching C# `[StructLayout(LayoutKind.Sequential)]` on 64-bit targets.
 const _: () = {
     assert!(size_of::<RaviaViewportHandle>() == 8);
@@ -440,4 +533,31 @@ const _: () = {
     assert!(offset_of!(RaviaViewportPassDesc, load_op) == 44);
     assert!(offset_of!(RaviaViewportPassDesc, depth_load_op) == 48);
     assert!(offset_of!(RaviaViewportPassDesc, reserved) == 52);
+
+    assert!(size_of::<RaviaGpuComputePipelineHandle>() == 8);
+    assert!(align_of::<RaviaGpuComputePipelineHandle>() == 4);
+    assert!(offset_of!(RaviaGpuComputePipelineHandle, generation) == 4);
+
+    assert!(size_of::<RaviaGpuComputePipelineDesc>() == 40);
+    assert!(align_of::<RaviaGpuComputePipelineDesc>() == 8);
+    assert!(offset_of!(RaviaGpuComputePipelineDesc, entry_utf8) == 8);
+    assert!(offset_of!(RaviaGpuComputePipelineDesc, wgsl_len) == 16);
+    assert!(offset_of!(RaviaGpuComputePipelineDesc, entry_len) == 20);
+    assert!(offset_of!(RaviaGpuComputePipelineDesc, storage_buffer_count) == 24);
+    assert!(offset_of!(RaviaGpuComputePipelineDesc, storage_buffer_read_only_mask) == 28);
+    assert!(offset_of!(RaviaGpuComputePipelineDesc, uniform_binding_size) == 32);
+    assert!(offset_of!(RaviaGpuComputePipelineDesc, reserved) == 36);
+
+    assert!(size_of::<RaviaGpuComputeDispatchCmd>() == 64);
+    assert!(align_of::<RaviaGpuComputeDispatchCmd>() == 4);
+    assert!(offset_of!(RaviaGpuComputeDispatchCmd, storage_buffer0) == 8);
+    assert!(offset_of!(RaviaGpuComputeDispatchCmd, storage_buffer1) == 16);
+    assert!(offset_of!(RaviaGpuComputeDispatchCmd, storage_buffer2) == 24);
+    assert!(offset_of!(RaviaGpuComputeDispatchCmd, storage_buffer3) == 32);
+    assert!(offset_of!(RaviaGpuComputeDispatchCmd, storage_buffer_count) == 40);
+    assert!(offset_of!(RaviaGpuComputeDispatchCmd, uniform_offset) == 44);
+    assert!(offset_of!(RaviaGpuComputeDispatchCmd, uniform_len) == 48);
+    assert!(offset_of!(RaviaGpuComputeDispatchCmd, workgroups_x) == 52);
+    assert!(offset_of!(RaviaGpuComputeDispatchCmd, workgroups_y) == 56);
+    assert!(offset_of!(RaviaGpuComputeDispatchCmd, workgroups_z) == 60);
 };

@@ -243,6 +243,24 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     public FrameStepResult UpdateDisplayFeatures(ReadOnlySpan<Ravia.Bridge.DisplayFeatureRect> features) =>
         HandleResize(_metrics.WithDisplayFeatures(features));
 
+    /// <summary>
+    /// Updates the active <see cref="RenderCapabilities"/> mask on the controller's <see cref="FrameArena"/>
+    /// and marks the demand-driven loop dirty so an idle host immediately re-renders when capabilities change (0 B GC).
+    /// Returns <c>true</c> when the sanitized capability mask changed.
+    /// </summary>
+    public bool SetRenderCapabilities(RenderCapabilities capabilities)
+    {
+        uint prevEpoch = _arena.CapabilitiesEpoch;
+        _arena.SetRenderCapabilities(capabilities);
+        if (_arena.CapabilitiesEpoch == prevEpoch)
+        {
+            return false;
+        }
+
+        _layoutDirty = true;
+        return true;
+    }
+
     /// <summary>Current per-window viewport metrics.</summary>
     public ViewportMetrics CurrentMetrics => _metrics;
 

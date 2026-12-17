@@ -72,6 +72,7 @@ public sealed class NativeHostManager : IDisposable
         }
 
         _backend = newBackend;
+        _slotTable?.BumpBackendEpoch();
     }
 
     /// <summary>

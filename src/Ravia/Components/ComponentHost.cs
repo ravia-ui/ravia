@@ -61,6 +61,8 @@ public sealed partial class ComponentHost : IComponentHost
     private GpuViewportManager? _viewports;
     private VideoManager? _videos;
     private NativeHostManager? _nativeHosts;
+    private ISystemMaterialProvider? _systemMaterialProvider;
+    private uint _systemMaterialProviderEpoch = 1u;
 
     private ComponentEntry[] _entries;
     private int _allocatedSlots; // Highest 1-based slot allocated so far.
@@ -113,6 +115,45 @@ public sealed partial class ComponentHost : IComponentHost
     void IComponentHost.RegisterHeroTarget(ComponentId ownerId, HeroKey heroKey, uint nodeIndex, in HeroRouteContext route) =>
         _heroFlights.RegisterTarget(ownerId, heroKey, nodeIndex, in route, _currentFrame);
 
+    /// <inheritdoc />
+    public ISystemMaterialProvider? SystemMaterialProvider => _systemMaterialProvider;
+
+    /// <summary>
+    /// Attaches or clears the OS-backed <see cref="ISystemMaterialProvider"/> used by
+    /// <see cref="SystemMaterial"/> components, marking the mounted root dirty on change.
+    /// </summary>
+    public void AttachSystemMaterialProvider(ISystemMaterialProvider? provider)
+    {
+        if (ReferenceEquals(_systemMaterialProvider, provider))
+        {
+            return;
+        }
+
+        _systemMaterialProvider = provider;
+        InvalidateSystemMaterialProvider();
+    }
+
+    /// <summary>
+    /// Bumps the system-material memoization epoch and marks the mounted root dirty when the
+    /// attached <see cref="ISystemMaterialProvider"/> changes availability on the same instance (0 B GC).
+    /// </summary>
+    public void InvalidateSystemMaterialProvider()
+    {
+        unchecked
+        {
+            _systemMaterialProviderEpoch++;
+            if (_systemMaterialProviderEpoch == 0u)
+            {
+                _systemMaterialProviderEpoch = 1u;
+            }
+        }
+
+        if (_rootId.IsValid)
+        {
+            MarkComponentDirty(_rootId);
+        }
+    }
+
     /// <summary>Active OS accessibility and system appearance preferences cascaded at root slot key <c>2</c>.</summary>
     public AccessibilityPreferences AccessibilityPreferences => _accessibilityPreferences;
 
@@ -152,6 +193,8 @@ public sealed partial class ComponentHost : IComponentHost
         }
 
         bool textScaleChanged = MathF.Abs(_osTextScale - preferences.OsTextScale) > 1e-4f;
+        bool degradeGlassChanged = _accessibilityPreferences.ShouldDegradeGlass != preferences.ShouldDegradeGlass;
+        bool lowPowerChanged = _accessibilityPreferences.LowPowerMode != preferences.LowPowerMode;
         bool themeAppearanceChanged =
             _accessibilityPreferences.SystemColorScheme != preferences.SystemColorScheme ||
             _accessibilityPreferences.PrefersHighContrast != preferences.PrefersHighContrast ||
@@ -167,7 +210,7 @@ public sealed partial class ComponentHost : IComponentHost
         _flipLayouts.SetReducedMotion(preferences.PrefersReducedMotion, this);
         _heroFlights.SetReducedMotion(preferences.PrefersReducedMotion);
 
-        if (_rootId.IsValid && (textScaleChanged || HasAccessibilityPreferencesConsumer))
+        if (_rootId.IsValid && (textScaleChanged || HasAccessibilityPreferencesConsumer || degradeGlassChanged || lowPowerChanged))
         {
             MarkComponentDirty(_rootId);
         }
@@ -749,6 +792,10 @@ public sealed partial class ComponentHost : IComponentHost
         entry.CachedViewportEpoch = 0;
         entry.CachedBreakpointEpoch = 0;
         entry.CachedCultureEpoch = 0;
+        entry.CachedCapabilitiesEpoch = 0;
+        entry.CachedSystemMaterialProviderEpoch = 0;
+        entry.CachedDegradeGlass = false;
+        entry.CachedLowPowerMode = false;
         entry.CachedCascadingFingerprint = 0;
         entry.CascadingMask = 0;
         entry.DescendantCascadingMask = 0;
@@ -846,6 +893,10 @@ public sealed partial class ComponentHost : IComponentHost
         public uint CachedBreakpointEpoch;
         public uint CachedCultureEpoch;
         public uint CachedThemeEpoch;
+        public uint CachedCapabilitiesEpoch;
+        public uint CachedSystemMaterialProviderEpoch;
+        public uint CachedSystemMaterialAvailabilityEpoch;
+        public uint CachedNativeHostBackendEpoch;
         public ulong CachedCascadingFingerprint;
         public ulong CascadingMask;
         public ulong DescendantCascadingMask;
@@ -869,6 +920,9 @@ public sealed partial class ComponentHost : IComponentHost
         public bool DescendantReadsDirection;
         public bool CachedInteractionSuppressed;
         public bool CachedEffectiveRtl;
+        public bool CachedDegradeGlass;
+        public bool CachedLowPowerMode;
+        public bool CachedSystemMaterialSupported;
         public bool IsSyntheticAttachDirty;
         public TextDirection CachedScopedDirection;
     }

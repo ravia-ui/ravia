@@ -791,7 +791,7 @@ fn headless_instance_growth_oom_and_surface_validation() {
         physical_width: 100,
         physical_height: 100,
         dpi_scale: 1.0,
-        reserved: 0,
+        flags: 0,
     };
     // SAFETY: Null handle rejected immediately before Metal access.
     assert_eq!(
@@ -1218,7 +1218,7 @@ fn macos_cametallayer_surface_ffi_lifecycle_renders_resizes_and_swaps_theme() {
             physical_width: 160,
             physical_height: 120,
             dpi_scale: 1.0,
-            reserved: 0,
+            flags: 0,
         };
         // SAFETY: Valid pointers; unsupported surface kind rejected cleanly.
         assert_eq!(
@@ -1234,7 +1234,7 @@ fn macos_cametallayer_surface_ffi_lifecycle_renders_resizes_and_swaps_theme() {
             physical_width: 160,
             physical_height: 120,
             dpi_scale: 1.0,
-            reserved: 0,
+            flags: 0,
         };
         let mut surface_ptr: *mut RaviaSurface = std::ptr::null_mut();
         let mut ctx_ptr: *mut RaviaContext = std::ptr::null_mut();
@@ -2694,7 +2694,7 @@ fn android_surface_kind_rejected_cleanly_on_non_android_hosts() {
         physical_width: 64,
         physical_height: 64,
         dpi_scale: 2.0,
-        reserved: 0,
+        flags: 0,
     };
     let mut out_surface: *mut RaviaSurface = std::ptr::null_mut();
     // SAFETY: Non-null dummy handle is validated and rejected by platform surface-kind guard before dereference.

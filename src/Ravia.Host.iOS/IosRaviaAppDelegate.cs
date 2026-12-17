@@ -180,7 +180,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             PhysicalWidth = initialMetrics.PhysicalWidth,
             PhysicalHeight = initialMetrics.PhysicalHeight,
             DpiScale = initialMetrics.DpiScale,
-            Reserved = 0,
+            Flags = RaviaSurfaceFlags.None,
         };
         _surface = new RaviaGpuSurface(in desc);
         _surface.SetImageCacheBudget(imageBudget);

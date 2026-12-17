@@ -91,7 +91,8 @@ internal unsafe partial struct FrameBuilderState
     internal void AttachNodeEffect(
         uint nodeIndex,
         in NodeEffectExt effect,
-        scoped ReadOnlySpan<ExtraShadow> extraShadows)
+        scoped ReadOnlySpan<ExtraShadow> extraShadows,
+        bool preserveExistingM13 = true)
     {
         EnsureActive();
         if (nodeIndex == ElementNode.NoneIndex || nodeIndex >= _nodeCount)
@@ -138,6 +139,32 @@ internal unsafe partial struct FrameBuilderState
             copy.ExtraShadowCount = 0;
         }
 
+        ushort existingIdx = _nodeEffectIndices[nodeIndex];
+        if (preserveExistingM13 && existingIdx != 0 && existingIdx <= _nodeEffectCount)
+        {
+            NodeEffectExt prev = _nodeEffects[existingIdx - 1];
+            if (copy.InnerShadowCount == 0 && prev.InnerShadowCount != 0)
+            {
+                copy.InnerShadowCount = prev.InnerShadowCount;
+                copy.InnerShadowStart = prev.InnerShadowStart;
+            }
+
+            if (copy.FxDescriptorCount == 0 && prev.FxDescriptorCount != 0)
+            {
+                copy.FxDescriptorStart = prev.FxDescriptorStart;
+                copy.FxDescriptorCount = prev.FxDescriptorCount;
+                if (HasBackdropGlassDescriptor(in copy))
+                {
+                    copy.Flags |= NodeEffectFlags.BackdropActive;
+                }
+            }
+
+            if (copy.LightSceneIndex == 0 && prev.LightSceneIndex != 0)
+            {
+                copy.LightSceneIndex = prev.LightSceneIndex;
+            }
+        }
+
         if (copy.IsEmpty)
         {
             _nodeEffectIndices[nodeIndex] = 0;
@@ -145,7 +172,6 @@ internal unsafe partial struct FrameBuilderState
             return;
         }
 
-        ushort existingIdx = _nodeEffectIndices[nodeIndex];
         if (existingIdx != 0 && existingIdx <= _nodeEffectCount)
         {
             _nodeEffects[existingIdx - 1] = copy;
@@ -187,6 +213,7 @@ internal unsafe partial struct FrameBuilderState
             current.BackdropBlurPx = 0f;
             current.BackdropSaturation = 0f;
             current.Flags &= ~(NodeEffectFlags.BackdropActive | NodeEffectFlags.HasBackdropSaturation | NodeEffectFlags.BackdropFallbackSolid);
+            ClearBackdropGlassForM6cClear(nodeIndex, ref current);
         }
 
         if ((patch.Mask & NodeEffectPatchMask.BackdropBlur) != 0)
@@ -194,7 +221,7 @@ internal unsafe partial struct FrameBuilderState
             current.BackdropBlurPx = patch.BackdropBlurPx;
             bool hasActiveSat = (current.Flags & NodeEffectFlags.HasBackdropSaturation) != 0 &&
                                 MathF.Abs(current.BackdropSaturation - 1f) > 1e-4f;
-            if (patch.BackdropBlurPx > 0f || hasActiveSat)
+            if (patch.BackdropBlurPx > 0f || hasActiveSat || HasBackdropGlassDescriptor(in current))
             {
                 current.Flags |= NodeEffectFlags.BackdropActive;
             }
@@ -208,7 +235,7 @@ internal unsafe partial struct FrameBuilderState
         {
             current.BackdropSaturation = patch.BackdropSaturation;
             current.Flags |= NodeEffectFlags.HasBackdropSaturation;
-            if (current.BackdropBlurPx > 0f || MathF.Abs(patch.BackdropSaturation - 1f) > 1e-4f)
+            if (current.BackdropBlurPx > 0f || MathF.Abs(patch.BackdropSaturation - 1f) > 1e-4f || HasBackdropGlassDescriptor(in current))
             {
                 current.Flags |= NodeEffectFlags.BackdropActive;
             }
@@ -342,7 +369,7 @@ internal unsafe partial struct FrameBuilderState
 
             current.ExtraShadowStart = 0;
             current.ExtraShadowCount = 0;
-            AttachNodeEffect(nodeIndex, in current, shadows[..totalShadows]);
+            AttachNodeEffect(nodeIndex, in current, shadows[..totalShadows], preserveExistingM13: false);
             ushort finalSlot = _nodeEffectIndices[nodeIndex];
             if (finalSlot != 0)
             {
@@ -351,7 +378,7 @@ internal unsafe partial struct FrameBuilderState
         }
         else
         {
-            AttachNodeEffect(nodeIndex, in current, ReadOnlySpan<ExtraShadow>.Empty);
+            AttachNodeEffect(nodeIndex, in current, ReadOnlySpan<ExtraShadow>.Empty, preserveExistingM13: false);
             ushort finalSlot = _nodeEffectIndices[nodeIndex];
             if (finalSlot != 0)
             {
@@ -364,10 +391,17 @@ internal unsafe partial struct FrameBuilderState
             ref readonly ElementNode node = ref _nodes[nodeIndex];
             if (node.ComponentId != 0 &&
                 node.StableKey != 0 &&
-                _componentHost.TryGetDiagnosticsStyleOverride(node.ComponentId, node.StableKey, out StyleOverride diagPatch) &&
-                diagPatch.HasEffects)
+                _componentHost.TryGetDiagnosticsStyleOverride(node.ComponentId, node.StableKey, out StyleOverride diagPatch))
             {
-                ApplyNodeEffectPatch(nodeIndex, in diagPatch.Effects, preserveDiagnosticsOverride: false);
+                if (diagPatch.HasEffects)
+                {
+                    ApplyNodeEffectPatch(nodeIndex, in diagPatch.Effects, preserveDiagnosticsOverride: false);
+                }
+
+                if (diagPatch.HasFxPatch)
+                {
+                    ApplyNodeFxPatch(nodeIndex, in diagPatch.FxPatch, preserveDiagnosticsOverride: false);
+                }
             }
         }
     }

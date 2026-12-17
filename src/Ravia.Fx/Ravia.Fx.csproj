@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Fx</AssemblyName>
+    <RootNamespace>Ravia.Fx</RootNamespace>
+    <PackageId>Ravia.Fx</PackageId>
+    <Description>Pure-C# NativeAOT, zero-reflection, zero-GC procedural GPU visual effects, Liquid Glass cards, mesh gradients, and 2.5D SDF lighting components for Ravia UI.</Description>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Web.Tests" />
+  </ItemGroup>
+</Project>

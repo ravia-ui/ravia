@@ -264,4 +264,25 @@ public interface INativeWindowBackend : IDisposable
 
     /// <summary>Starts a native OS interactive window drag.</summary>
     void BeginDrag() { }
+
+    /// <summary>Active OS-native window backdrop vibrancy material.</summary>
+    WindowMaterial CurrentMaterial => WindowMaterial.None;
+
+    /// <summary>Updates the OS-native window backdrop vibrancy material (no-op when unsupported).</summary>
+    void SetWindowMaterial(WindowMaterial material) => _ = material;
+
+    /// <summary>True when the host OS supports native <see cref="SystemMaterial"/> underlay surfaces.</summary>
+    bool IsSystemMaterialSupported => false;
+
+    /// <summary>True when Extended Dynamic Range (<c>Rgba16Float</c> / HDR headroom) presentation is active on this window.</summary>
+    bool IsEdrEnabled => false;
+
+    /// <summary>Current display EDR headroom multiplier (<c>1.0</c> = standard SDR).</summary>
+    float CurrentEdrHeadroom => 1.0f;
+
+    /// <summary>Registers a callback invoked on the UI thread whenever the display EDR headroom multiplier changes.</summary>
+    void SetEdrHeadroomChangedCallback(Action<float>? onChanged)
+    {
+        _ = onChanged;
+    }
 }

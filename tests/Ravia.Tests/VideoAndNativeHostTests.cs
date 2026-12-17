@@ -494,7 +494,7 @@ public sealed partial class VideoAndNativeHostTests
             PhysicalWidth = 128,
             PhysicalHeight = 96,
             DpiScale = 1f,
-            Reserved = 0,
+            Flags = RaviaSurfaceFlags.None,
         };
 
         nint pixelBuffer = AppleMp4TestDecoder.DecodeFirstNv12PixelBuffer(mp4Path);

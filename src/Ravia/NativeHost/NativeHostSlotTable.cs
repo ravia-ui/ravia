@@ -29,6 +29,7 @@ public sealed class NativeHostSlotTable
     private uint _nextHostId = 1;
     private bool _hasVisibleSlots;
     private NativeHostManager? _manager;
+    private uint _backendEpoch = 1u;
 
     // Reusable zero-GC parent-index scratch array for hierarchical clip-rect computation.
     private uint[] _parentIndices = Array.Empty<uint>();
@@ -39,7 +40,25 @@ public sealed class NativeHostSlotTable
     /// <summary>True when at least one mounted <c>&lt;NativeHost&gt;</c> has a non-empty clipped visible rect.</summary>
     public bool HasVisibleSlots => _hasVisibleSlots;
 
+    /// <summary>True when an attached <see cref="NativeHostManager"/> currently has a live <see cref="INativeHostBackend"/>.</summary>
+    internal bool HasActiveBackend => _manager is { Backend: not null };
+
+    /// <summary>Monotonic non-zero epoch bumped whenever the attached manager or its platform backend changes.</summary>
+    internal uint BackendEpoch => _backendEpoch;
+
     internal Span<NativeHostSlot> SlotsSpan => _slots.AsSpan(0, _slotCount);
+
+    internal void BumpBackendEpoch()
+    {
+        unchecked
+        {
+            _backendEpoch++;
+            if (_backendEpoch == 0u)
+            {
+                _backendEpoch = 1u;
+            }
+        }
+    }
 
     internal void AttachManager(NativeHostManager? manager)
     {
@@ -54,6 +73,7 @@ public sealed class NativeHostSlotTable
         }
 
         _manager = manager;
+        BumpBackendEpoch();
     }
 
     internal uint AcquireForRender(
