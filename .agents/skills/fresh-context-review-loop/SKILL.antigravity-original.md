@@ -2,7 +2,7 @@
 name: fresh-context-review-loop
 description: >-
   Run a token-disciplined multi-round fresh-context read-only code review loop
-  (default: parallel dual-lens gemini-4-neon-high + gemini-4-carbon-high in
+  (default: parallel dual-lens gemini-4-neon-high Lens A + gemini-4-neon-high Lens B in
   Round 1, hot-file/delta-scoped in Round 2, max 2 rounds), stopping when both
   reviewers find zero critical/high bugs, then running one final make ci and
   NativeAOT check.
@@ -19,7 +19,7 @@ Builds on [fresh-context-review](../fresh-context-review/SKILL.md) (same groundi
 | Parameter | Default |
 |---|---|
 | **Reviewer A** | `gemini-4-neon-high` (Lens A: runtime/engine soundness, 0 B GC hot paths, memoization/rebasing, 0% idle CPU wakeups, hit-testing/focus/springs, C#↔Rust FFI ABI & GPU determinism, plan Closed decisions) |
-| **Reviewer B** | `gemini-4-carbon-high` (Lens B: `Ravia.Compiler` incremental caching/emission, Hot Reload & EnC safety, NativeAOT/trim/zero-reflection hygiene, thin host boundaries, `<= 1,000` non-test LOC modularity) |
+| **Reviewer B** | `gemini-4-neon-high` (Lens B: `Ravia.Compiler` incremental caching/emission, Hot Reload & EnC safety, NativeAOT/trim/zero-reflection hygiene, thin host boundaries, `<= 1,000` non-test LOC modularity) |
 | **Max rounds** | `2` (override up to `3`–`5` when the user asks for extra hardening) |
 | **Round 1 scope** | Full diff — both reviewers run **in parallel** on the same baseline tree with complementary lenses, fixing the deduplicated union once |
 | **Round 2+ scope** | **Hot-file / delta-scoped only** — only `src/` and `native/` files modified in the previous round + direct callers/callees; skip untouched clean files and skip re-reading `tests/` |
@@ -32,7 +32,7 @@ Builds on [fresh-context-review](../fresh-context-review/SKILL.md) (same groundi
 
 ## Rules
 
-- **Strictly fresh context every round:** Never pass `fork`. Spawn brand-new read-only workers (`workspace: "inherit"`) using round-scoped roster names (e.g., `neon-r1`, `carbon-r1`, `neon-r2`, `carbon-r2`).
+- **Strictly fresh context every round:** Never pass `fork`. Spawn brand-new read-only workers (`workspace: "inherit"`) using round-scoped roster names (e.g., `neon-a-r1`, `neon-b-r1`, `neon-a-r2`, `neon-b-r2`).
 - **Parallel read-only pair per round, then kill (with final-round `C/H` delta guard):** Because reviewers are strictly read-only, run Reviewer A and Reviewer B concurrently on the same snapshot so both audit in parallel with complementary lenses. On non-final rounds (`r < max_rounds`), read both reports and `swarm(action: "kill", ...)` both workers immediately before editing files. On the final round (`r == max_rounds`), kill any reviewer that reported `0` valid `critical`/`high` findings immediately, and keep any reviewer that reported `>= 1` valid `critical`/`high` finding sleeping (`waiting`, 0 tokens) for 1 targeted delta check after applying fixes before killing it.
 - **Strictly read-only reviewers:** Reviewers never edit files, format code, run `dotnet`/`cargo`/`make`, or mutate git state. The coordinator owns all fixes, tests, and gates.
 - **Hot-file scoping on Round 2+:** Track `hot_files` (the `src/` and `native/` files touched by fixes in round `r`). Round `r + 1` briefs must explicitly restrict reviewers to `hot_files` + their direct callers/callees and instruct them **not** to re-read untouched clean modules or large `tests/` files.
@@ -46,7 +46,7 @@ Builds on [fresh-context-review](../fresh-context-review/SKILL.md) (same groundi
 Fresh-context review loop:
 - [ ] 0. (If cross-cutting invariants touched) 1-turn pre-review invariant matrix self-audit
 - [ ] 1. Resolve Reviewer A & B model IDs via swarm(models, all:true) and set Swarm UI title
-- [ ] 2. Round 1 (full diff, parallel dual-lens): spawn neon-r1 + carbon-r1 -> read & kill both -> validate & fix union + targeted test filter
+- [ ] 2. Round 1 (full diff, parallel dual-lens): spawn neon-a-r1 + neon-b-r1 -> read & kill both -> validate & fix union + targeted test filter
 - [ ] 3. If valid_ch(A) > 0 || valid_ch(B) > 0: Round 2..=max_rounds (hot-file/delta-scoped, parallel) -> read reports -> kill non-final or C/H-clear workers -> validate & fix + targeted test filter -> on final round, run 1 delta check on any reviewer that had valid C/H, then kill -> stop when valid_ch == 0 or r == max_rounds
 - [ ] 4. If any files changed: run final `make ci` + `make aot-check` (if AOT/runtime/compiler/host/FFI paths changed) + `dotnet build-server shutdown`
 - [ ] 5. Report round-by-round convergence table, consolidated fixes, verdicts, and gate metrics
@@ -60,7 +60,7 @@ If the diff implements or modifies a **cross-cutting invariant** (such as zero-G
 
 ### Step 1 — Resolve models & initialize Swarm UI
 
-1. Call `swarm(action: "models", all: true)` to confirm exact model IDs for Reviewer A (default `gemini-4-neon-high`) and Reviewer B (default `gemini-4-carbon-high`), honoring any user overrides.
+1. Call `swarm(action: "models", all: true)` to confirm exact model IDs for Reviewer A (default `gemini-4-neon-high`) and Reviewer B (default `gemini-4-neon-high`), honoring any user overrides.
 2. Call `swarm(action: "title", title: "<Scope> Review Loop (<A> ↔ <B>)")` and maintain `<appDataDir>/brain/<conversation-id>/.system_generated/swarm/plan.json` (per `swarm_pane`) as each round starts and finishes.
 
 ### Step 2 — Round 1 (Parallel Full-Diff Dual-Lens Sweep)

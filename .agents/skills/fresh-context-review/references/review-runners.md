@@ -6,9 +6,9 @@ Use the runner whose tools are available in the active session. Use Codex when r
 
 | Workflow | Codex | Antigravity |
 |---|---|---|
-| Single reviewer | `gpt-6.2-sol` at `high` | Inherit the coordinator's model |
+| Single reviewer | `gpt-6.2-sol` at `high` | `gemini-4-neon-high` |
 | Loop reviewer A (runtime and engine) | `gpt-6.2-sol` at `high` | `gemini-4-neon-high` |
-| Loop reviewer B (compiler, Hot Reload, and NativeAOT) | `gpt-6.3-astra` at `high` | `gemini-4-carbon-high` |
+| Loop reviewer B (compiler, Hot Reload, and NativeAOT) | `gpt-6.3-astra` at `high` | `gemini-4-neon-high` |
 
 Honor user overrides in the active runner's model catalog. Keep the assigned lens when changing a model. Report unavailable choices before substituting a model.
 
@@ -22,7 +22,7 @@ Honor user overrides in the active runner's model catalog. Keep the assigned len
 
 ## Antigravity
 
-1. **Resolve models and set up Swarm.** Call `swarm(action: "models", all: true)` for the loop or when the user requests a model, and prefer the `-high` variant if the effort is unspecified. Recognize Antigravity model aliases such as `neon`, `carbon`, `argon`, and `hydrogen` via the returned catalog. For a single review with no override, omit `model` to inherit. Read the `swarm_pane` rules, set the Swarm title, and write `<appDataDir>/brain/<conversation-id>/.system_generated/swarm/plan.json` with `goal`, `tasks`, and `threads` after spawning. For the loop, maintain that file as each round starts and finishes.
+1. **Resolve models and set up Swarm.** Call `swarm(action: "models", all: true)` for the loop or when the user requests a model, and prefer the `-high` variant if the effort is unspecified (default Antigravity reviewer model: `gemini-4-neon-high` for single review and both Loop Lens A and Lens B). Recognize Antigravity model aliases such as `neon`, `argon`, and `hydrogen` via the returned catalog. Read the `swarm_pane` rules, set the Swarm title, and write `<appDataDir>/brain/<conversation-id>/.system_generated/swarm/plan.json` with `goal`, `tasks`, and `threads` after spawning. For the loop, maintain that file as each round starts and finishes.
 2. **Start fresh.** Call `swarm(action: "add", ...)` with a distinct `name`, `workspace: "inherit"`, the selected `model` when applicable, and the complete reviewer `brief`. Omit `fork`. Ask each reviewer to post its full report to `@coordinator`.
 3. **Collect reports.** For the initial single review, end the turn with the returned `open_board` link and resume when the reviewer posts. For the loop, use `swarm_wait(mentions_only: true, since: <last_seq>)` until both reports are posted. Read the reports with `read_board(since: <last_seq>)` and open saved output files when the board truncates a report.
 4. **Follow up.** Keep eligible reviewers in `waiting` while fixing. Send the original reviewer the delta brief via `post_message`, wait with `swarm_wait`, and read the complete delta report.

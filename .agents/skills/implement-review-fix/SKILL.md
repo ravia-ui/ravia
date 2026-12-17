@@ -23,8 +23,8 @@ Close the gap between "it compiles" and "the plan, zero-GC/NativeAOT invariants,
 Review-fix:
 - [ ] 1. Resolve mode, diff scope & file sizes (`git status --short`, `git diff HEAD --stat`, non-test files <= 1,000 lines)
 - [ ] 2. Load active plan's Closed decisions (if a plan exists under `doc/plans/`)
-- [ ] 3. Run fresh-context `ravia-code-review` (fix critical, high, medium + trivial in-hunk lows; max 2 quality rounds)
-- [ ] 4. If implementing a written plan: run `spec-auditor` and close any blocking gaps
+- [ ] 3. Run fresh-context `ravia-code-review` (defaulting to `gemini-4-neon-high` in Antigravity unless overridden; fix critical, high, medium + trivial in-hunk lows; max 2 quality rounds)
+- [ ] 4. If implementing a written plan: run `spec-auditor` (defaulting to `gemini-4-neon-high` in Antigravity unless overridden) and close any blocking gaps
 - [ ] 5. Run `make ci` (`fmt-check`, `lint`, `coverage >= 90%`)
 - [ ] 6. Run `make aot-check` (when touching AOT-sensitive runtime, compiler, host, or FFI paths)
 - [ ] 7. Report summary (findings fixed, verdicts, exact gate metrics)

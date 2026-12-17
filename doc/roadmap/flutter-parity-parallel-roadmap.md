@@ -188,12 +188,12 @@ For M14, each active lane also owns its matching `samples/Ravia.Samples.M14/{A,C
 
 Every slice across Lanes A–E must follow Ravia's two-stage **cross-model verification ritual** (preventing single-model blind spots on `0 B` GC, NativeAOT trimming, Hot Reload, and C#↔Rust ABI invariants):
 
-1. **Stage 1 — Pre-Code Planning (`plan-critique-loop` + Cross-Model `plan-critic` + `implementation-readiness-check`):**
+1. **Stage 1 — Pre-Code Planning (`plan-critique-loop` + Fresh-Context `plan-critic` + `implementation-readiness-check`):**
    - Load `.agents/skills/plan-critique-loop/SKILL.md` and draft `doc/plans/lane-<x>-<slice>-<slug>.plan.md`.
-   - Run the read-only `plan-critic` pass on a **different model** than the drafting coordinator (e.g., if the session runs on `gemini-4-carbon-high`, spawn the fresh-context read-only `plan-critic` swarm worker on `gemini-4-neon-high`, or vice versa) and save `doc/plans/lane-<x>-<slice>-<slug>.review.md` verbatim.
+   - Run the fresh-context read-only `plan-critic` swarm worker on `gemini-4-neon-high` (unless overridden) and save `doc/plans/lane-<x>-<slice>-<slug>.review.md` verbatim.
    - Present path options to the user, lock `Closed decisions`, run `.agents/skills/implementation-readiness-check/SKILL.md` to confirm **GO**, and **stop until the user says implement**.
-2. **Stage 2 — Post-Code Multi-Model Convergence (`fresh-context-review-loop` + `spec-auditor`):**
-   - After implementing and passing lane-scoped tests, load `.agents/skills/fresh-context-review-loop/SKILL.md` and spawn **two parallel, fresh-context, read-only reviewers on distinct models** (`gemini-4-neon-high` for Lens A runtime/engine/`0 B` GC/`0%` idle CPU/ABI + `gemini-4-carbon-high` for Lens B compiler/Hot Reload/NativeAOT/modularity `<= 1,000` LOC, max 2 rounds, hot-file scoped in Round 2).
+2. **Stage 2 — Post-Code Dual-Lens Convergence (`fresh-context-review-loop` + `spec-auditor`):**
+   - After implementing and passing lane-scoped tests, load `.agents/skills/fresh-context-review-loop/SKILL.md` and spawn **two parallel, fresh-context, read-only reviewers** (`gemini-4-neon-high` for Lens A runtime/engine/`0 B` GC/`0%` idle CPU/ABI + `gemini-4-neon-high` for Lens B compiler/Hot Reload/NativeAOT/modularity `<= 1,000` LOC, max 2 rounds, hot-file scoped in Round 2).
    - Run `spec-auditor` (via `.agents/skills/implement-review-fix/SKILL.md`) against the locked `.plan.md` `Closed decisions`.
    - *Single-Mac concurrency adaptation:* Inside an active parallel worktree, run lane-scoped `fmt-check` / `lint` / targeted `make test-lane` (`-nr:false`) or `cargo test` during review-fix iterations, reserving full-solution `make ci` + `make aot-check` + `make docs` (followed by `dotnet build-server shutdown`) for the **Serial Merge Gate** on `main` so concurrent worktrees never thrash CPU/RAM or leave orphaned MSBuild daemons.
 3. **Stage 3 — Runnable `samples/` Interactive Showcase (Mandatory Definition of Done):**

@@ -33,7 +33,7 @@ Use the loop defaults in [Review runners](../fresh-context-review/references/rev
 
 ### Step 2 — Start the two reviewers for this round
 
-Use distinct round names such as `review_a_r1` and `review_b_r1` in Codex or `neon-r1` and `carbon-r1` in Antigravity. Give each reviewer the absolute checkout path, the target scope, the shared brief, and its lens:
+Use distinct round names such as `review_a_r1` and `review_b_r1` in Codex or `neon-a-r1` and `neon-b-r1` in Antigravity (both defaulting to `gemini-4-neon-high` unless overridden). Give each reviewer the absolute checkout path, the target scope, the shared brief, and its lens:
 
 - **Lens A brief:** Primary focus on runtime/engine soundness — 0 B GC hot paths (no boxing, no C# 15 shorthand `union` boxing, no per-frame closures/strings), `FrameArena` / `FrameBuilder` / subtree memoization & rebasing, 0% idle CPU wakeup/sleep semantics, hit-testing/focus/springs correctness, C#↔Rust FFI `#[repr(C)]` & panic safety (`native/ravia_native` when touched), HiDPI edge snapping, and active plan **Closed-decision** conformance (still report any obvious critical/high bug seen elsewhere).
 - **Lens B brief:** Primary focus on `Ravia.Compiler` incremental generator caching & emission (`.razor`, `.razor.cs`, `@code`, Tailwind tokens, bare text, `<Br />`), Hot Reload & EnC safety (`[MetadataUpdateHandler]`, no `static readonly` style fields or anonymous closures, `.ravia.g.cs` hint suffix), NativeAOT / zero runtime reflection / zero `IL2026`/`IL3050` warnings, thin host boundaries (zero `Maui.Controls`, WinUI 3, or raw HTML/JS interop leakage), and `<= 1,000` non-test LOC modularity (still report any obvious critical/high bug seen elsewhere).

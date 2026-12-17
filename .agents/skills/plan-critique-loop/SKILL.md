@@ -72,7 +72,7 @@ Write `doc/plans/<short-kebab-name>.plan.md` following [plan-creator](../../role
 
 ### 5. Adversarial critique
 
-Run a fresh, read-only `plan-critic` pass (via subagent or swarm) and save its report verbatim into `doc/plans/<plan-name>.review.md`.
+Run a fresh, read-only `plan-critic` pass (via subagent or swarm, defaulting to `gemini-4-neon-high` in Antigravity unless overridden) and save its report verbatim into `doc/plans/<plan-name>.review.md`.
 
 ### 6. Path options
 

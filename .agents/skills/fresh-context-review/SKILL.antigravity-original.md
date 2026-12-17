@@ -2,14 +2,14 @@
 name: fresh-context-review
 description: >-
   Run an independent, fresh-context, read-only code review using an isolated
-  swarm worker (optionally pinned to a specific model such as gemini-4-carbon-high),
+  swarm worker (defaulting to gemini-4-neon-high unless overridden),
   validate each finding against the codebase, apply valid fixes with regression
   tests, delta re-verify with the same reviewer until clear, and run make ci.
 ---
 
 # Fresh-context code review (`RaviaUi`)
 
-Use this skill when you want a **zero-bias, fresh-eyes review** from an agent that has seen none of the current conversation's reasoning or assumptions — optionally pinned to a specific model (for example `gemini-4-carbon-high`, `gemini-4-argon-high`, `gemini-4-hydrogen-high`, or `gemini-4-neon-high`) — and then fix every valid finding cleanly through `make ci`.
+Use this skill when you want a **zero-bias, fresh-eyes review** from an agent that has seen none of the current conversation's reasoning or assumptions — defaulting to `gemini-4-neon-high` (or another requested model such as `gemini-4-argon-high` or `gemini-4-hydrogen-high`) — and then fix every valid finding cleanly through `make ci`.
 
 ## Rules
 
@@ -37,7 +37,7 @@ Fresh-context review:
 
 ### Step 1 — Resolve model & prepare Swarm UI (Antigravity)
 
-1. If the user named a model (e.g. `"carbon"`, `"argon"`, `"neon"`, `"hydrogen"`), call `swarm(action: "models", all: true)` and pick the matching model ID (preferring the `-high` variant when the user does not specify an effort tier; omit `model` to inherit your own model when none is requested).
+1. Call `swarm(action: "models", all: true)` and pick `gemini-4-neon-high` by default (or the matching `-high` model ID when the user requests another model such as `"neon"`, `"argon"`, or `"hydrogen"`).
 2. Load the `swarm_pane` skill rules:
    - Call `swarm(action: "title", title: "<Short review title>")`.
    - Write `<appDataDir>/brain/<conversation-id>/.system_generated/swarm/plan.json` with `goal`, `tasks`, and `threads` after spawning the worker.
