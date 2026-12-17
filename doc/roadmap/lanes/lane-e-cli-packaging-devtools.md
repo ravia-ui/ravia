@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–5C (`E1`–`E5a`) Complete — next: **`M12` Production Web Wave 5D (`E5b`)** |
+| **Status** | ✅ Waves 1–5D (`E1`–`E5b`, closes `M12`) Complete — next: **`M13` Wave 6B (`E6a`)** |
 | **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/`, Web Playwright E2E harness *(for `M12` Wave `5D`)*, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, `samples/Ravia.Samples.M14/E/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Web*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -32,7 +32,7 @@
   - Ship `ravia add <feature>` (installing version-matched `Ravia.*` NuGet packages + scaffolding `Use*()` & `<RaviaPermission>`, plus `sqlite` added in `f160fcb`), `ravia package ios` (signed `.ipa`) & `ravia package android` (signed `.aab`/`.apk`), `ravia routes --well-known` (`apple-app-site-association` + `assetlinks.json`), `ravia plugin codegen` CLI driver (wiring `B5`), and interactive `ravia run --watch` hotkeys (`t`/`i`/`r`/`s`) + ephemeral-token LAN Wi-Fi QR pairing for cable-free physical phone debugging.
 - [x] **Wave 5C (`E5a` — `M12e.1`): `dotnet new ravia --web`, `ravia add web|webgpu`, `ravia run -t web --watch` & `ravia package web`**
   - Add `--web` option to `dotnet new ravia` (single-project & `--split` `.Web` head using `Ravia.App` CNG `Program.g.cs` + `wwwroot/index.html`), unlock `ravia add web` & `ravia add webgpu` in `AddFeatureCatalog`, polish `ravia run -t web --watch` (HTML/WebGPU renderer toggle + live diagnostics bridge), and ship `ravia package web` (trimmed WASM dist + Brotli/Gzip + optional PWA `manifest.webmanifest`/service worker + `COOP`/`COEP` headers + `ravia analyze-size --web`).
-- [ ] **Wave 5D (`E5b` — `M12e.2`): Live Chromium/Playwright Browser E2E (`make verify-web`), `Ravia.Web*` NuGet Packaging (`31 → 33+`) & Web Learn Guides *(closes `M12`)***
+- [x] **Wave 5D (`E5b` — `M12e.2`): Live Chromium/Playwright Browser E2E (`make verify-web`), `Ravia.Web*` NuGet Packaging (`31 → 37`) & Web Learn Guides *(closes `M12`)***
   - Ship automated Playwright/Chromium browser E2E suite (`make verify-web`, runnable on macOS Metal WebGPU & Linux CI) verifying live `Ravia.Web` DOM/a11y/routing and `Ravia.WebGpu` canvas pixel output + `0 B` GC + `0%` idle CPU.
   - Wire `Ravia.Web` & `Ravia.WebGpu` (plus any opt-in Web media/map packages from `D5b`) into `tools/pack-nuget.sh`, `.github/workflows/publish-nuget.yml`, and `tools/verify-nuget-feed.sh`, and publish production Web deployment Learn guides.
 - [ ] **Wave 6B (`E6a` — `M13e`): `ravia add fx`, Multi-Frame FX Golden Strip Harness (`Ravia.Testing`), Diagnostics FX Telemetry & `Ravia.Fx` NuGet/Learn Close-Out *(closes `M13`, depends on Wave `6A`)***
