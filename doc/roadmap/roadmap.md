@@ -421,7 +421,7 @@ Include the [M14 compatibility contract](milestones/m14.md#compatibility-contrac
 
 **Done when:** Core `Ravia` renders Liquid/Fluted Glass refraction, Mesh Gradients, Dither/Grain, Inner Shadows, Shimmer, `<SystemMaterial>` macOS window vibrancy, `<GpuViewport>` Compute, and Apple EDR with `0` `ElementNode` ABI growth; opt-in `Ravia.Fx` (`ravia add fx`) renders deterministic procedural shaders and scoped 2.5D SDF `<LightScene>` lighting across macOS, iOS, Android, and Web (`Ravia.Web` CSS fallback + `Ravia.WebGpu` WGSL parity) at `0 B` steady-state GC and `0.0%` idle CPU; and `make ci`, `make aot-check`, `make build-mobile`, `make docs`, `make pack`, and `make verify-nuget` all pass.
 
-*Status: ⬜ **Queued after `M12` Production Web (Waves `6A`–`6B`, before separate `M9` Windows/Linux track)** ([`milestones/m13.md`](milestones/m13.md) & [`lanes/README.md`](lanes/README.md)).*
+*Status: ✅ **Done** ([`milestones/m13.md`](milestones/m13.md) & [`lanes/README.md`](lanes/README.md) — `Pre-Wave-6 Sync` (`7941f0e`), **Wave 6A** `A6a` ∥ `B7a` ∥ `D6a` (`b136d45`), and **Wave 6B** `A6b` ∥ `C6a` ∥ `E6a` (`6295d39`) all shipped on `main`).*
 
 ---
 
