@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Ravia.Bridge;
 using Ravia.Gpu;
+using Ravia.Host.MacOS;
 
 namespace Ravia.Host.iOS;
 
@@ -69,6 +70,12 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
 
     /// <summary>Optional factory creating an <see cref="IVideoPlayerFactory"/> (e.g., <c>RaviaVideo.CreateDefaultFactory</c>).</summary>
     protected virtual Func<IVideoPlayerFactory>? VideoPlayerFactory => null;
+
+    /// <summary>
+    /// Opt-in Extended Dynamic Range (<c>Rgba16Float</c> + <c>kCGColorSpaceExtendedSRGB</c>) on Apple Metal
+    /// displays (defaults to <c>false</c>; also enabled when <c>RaviaAppBuilder.UseEdr(true)</c> is configured).
+    /// </summary>
+    protected virtual bool EnableEdr => false;
 
     /// <inheritdoc />
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IosRaviaSceneDelegate))]
@@ -169,6 +176,8 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             : ExternalTextureHost.DefaultMobileStagingBytes;
 
         ViewportMetrics initialMetrics = _metalView.ComputeMetrics();
+        bool enableEdr = EnableEdr || (appConfig?.GetEdrEnabled() ?? false);
+        _metalView.ConfigureEdr(enableEdr);
         _arena = new FrameArena();
         _gpuContext = new RaviaGpuContext();
         var desc = new RaviaSurfaceDesc
@@ -180,7 +189,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             PhysicalWidth = initialMetrics.PhysicalWidth,
             PhysicalHeight = initialMetrics.PhysicalHeight,
             DpiScale = initialMetrics.DpiScale,
-            Flags = RaviaSurfaceFlags.None,
+            Flags = MacOsMaterialPolicy.ResolveSurfaceFlags(enableEdr, edrCapabilityEnabled: true),
         };
         _surface = new RaviaGpuSurface(in desc);
         _surface.SetImageCacheBudget(imageBudget);
@@ -303,6 +312,11 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
 
         _metalView.AttachHost(_controller, _touchRecognizer, _displayLink, _accessibility);
         _metalView.SyncAccessibilityPreferences(renderIfDirty: false);
+        _ = _controller.SetRenderCapabilities(MacOsMaterialPolicy.ResolveEffectiveCapabilities(
+            RenderCapabilities.AllGpu,
+            systemMaterialSupported: false,
+            edrEnabled: enableEdr,
+            edrHeadroom: _metalView.QueryEdrHeadroom()));
         IRaviaDiagnosticsSession? diagSession = null;
         if (RaviaDiagnosticsRegistry.IsSupported)
         {

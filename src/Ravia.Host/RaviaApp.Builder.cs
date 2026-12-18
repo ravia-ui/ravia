@@ -31,6 +31,8 @@ public static class RaviaAppBuilderHostExtensions
         public IWindowCloseGuard? CloseGuard;
         public WindowShutdownMode ShutdownMode = WindowShutdownMode.OnLastWindowClose;
         public bool CloseOnUnhandledEscape = true;
+        public WindowMaterial Material = WindowMaterial.None;
+        public bool EnableEdr;
     }
 
     /// <summary>Alias for <see cref="RaviaAppBuilder.UseWindowTitle(string)"/> setting the primary window title.</summary>
@@ -92,6 +94,28 @@ public static class RaviaAppBuilderHostExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         GetOrCreateWindowOptions(builder).ShutdownMode = mode;
+        return builder;
+    }
+
+    /// <summary>
+    /// Configures the behind-window OS vibrancy material on the primary desktop window
+    /// (e.g., macOS <c>NSGlassEffectView</c> / <c>NSVisualEffectView</c>, or <c>M9</c> Mica/Wayland blur).
+    /// </summary>
+    public static RaviaAppBuilder UseWindowMaterial(this RaviaAppBuilder builder, WindowMaterial material)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        GetOrCreateWindowOptions(builder).Material = material;
+        return builder;
+    }
+
+    /// <summary>
+    /// Opts the host swapchain into Extended Dynamic Range (<c>Rgba16Float</c> / HDR headroom with
+    /// <c>kCGColorSpaceExtendedSRGB</c> on Apple Metal displays), degrading cleanly to SDR when unsupported.
+    /// </summary>
+    public static RaviaAppBuilder UseEdr(this RaviaAppBuilder builder, bool enabled = true)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        GetOrCreateWindowOptions(builder).EnableEdr = enabled;
         return builder;
     }
 
@@ -176,6 +200,9 @@ public static class RaviaAppBuilderHostExtensions
         return false;
     }
 
+    internal static bool GetEdrEnabled(this RaviaAppConfiguration configuration) =>
+        configuration.TryGetHostExtension<ExtendedWindowOptionsHolder>(out ExtendedWindowOptionsHolder? ext) && ext.EnableEdr;
+
     internal static WindowOptions ToWindowOptions(this RaviaAppConfiguration configuration)
     {
         SmokeCheckOptions? smokeOptions = configuration.TryGetSmokeCheckOptions(out SmokeCheckOptions parsed)
@@ -209,7 +236,9 @@ public static class RaviaAppBuilderHostExtensions
             EnableFileDrop: ext?.EnableFileDrop ?? false,
             CloseGuard: ext?.CloseGuard,
             ShutdownMode: ext?.ShutdownMode ?? WindowShutdownMode.OnLastWindowClose,
-            CloseOnUnhandledEscape: ext?.CloseOnUnhandledEscape ?? true);
+            CloseOnUnhandledEscape: ext?.CloseOnUnhandledEscape ?? true,
+            Material: ext?.Material ?? WindowMaterial.None,
+            EnableEdr: ext?.EnableEdr ?? false);
     }
 }
 

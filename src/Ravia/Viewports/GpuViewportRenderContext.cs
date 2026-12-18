@@ -16,6 +16,7 @@ public ref struct GpuViewportRenderContext
 {
     private readonly GpuViewportManager _manager;
     private readonly IGpuViewportBackend _backend;
+    private readonly bool _supportsCompute;
 
     private GpuPipelineHandle _currentPipeline;
     private GpuBufferHandle _currentVertexBuffer;
@@ -51,10 +52,12 @@ public ref struct GpuViewportRenderContext
         uint deviceEpoch,
         bool hasDepthAttachment,
         uint sampleCount = 1,
-        bool nativeProducerAttached = false)
+        bool nativeProducerAttached = false,
+        bool? supportsCompute = null)
     {
         _manager = manager;
         _backend = backend;
+        _supportsCompute = supportsCompute ?? backend.SupportsCompute;
         ViewportHandle = viewportHandle;
         PhysicalWidth = physicalWidth;
         PhysicalHeight = physicalHeight;
@@ -449,8 +452,11 @@ public ref struct GpuViewportRenderContext
     public void PollExternalRetirements() =>
         _manager.PollExternalViewportRetirementsLocked(_backend);
 
-    /// <summary>True when the active GPU viewport backend supports WGSL compute pipelines and dispatches.</summary>
-    public readonly bool SupportsCompute => _backend.SupportsCompute;
+    /// <summary>
+    /// True when both the active GPU viewport backend and <see cref="RenderCapabilities.ComputeShaders"/>
+    /// support WGSL compute pipelines and dispatches.
+    /// </summary>
+    public readonly bool SupportsCompute => _supportsCompute;
 
     /// <summary>Compiles and registers a custom WGSL compute pipeline on the shared GPU device (cold path).</summary>
     public GpuComputePipelineHandle CreateComputePipeline(in GpuComputePipelineDescriptor descriptor) =>

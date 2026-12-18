@@ -307,6 +307,7 @@ internal sealed partial class RazorParser
         "GpuViewport",
         "VideoSurface",
         "NativeHost",
+        "SystemMaterial",
         "CascadingValue",
         "LayoutBox",
         "Canvas",

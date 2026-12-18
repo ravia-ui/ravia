@@ -66,6 +66,7 @@ internal static partial class TailwindParser
             case "backdrop-blur-none":
                 d.BackdropBlurPx = 0f;
                 d.BackdropCleared = true;
+                d.ClearBackdropGlassFields();
                 return true;
             case "backdrop-blur-xs":
                 d.BackdropBlurPx = 4f;
@@ -157,6 +158,10 @@ internal static partial class TailwindParser
             {
                 d.BackdropBlurPx = px;
                 d.BackdropCleared = px <= 0f;
+                if (px <= 0f)
+                {
+                    d.ClearBackdropGlassFields();
+                }
                 return true;
             }
 

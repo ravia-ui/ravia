@@ -32,6 +32,7 @@
     <Box Class="rounded-xl overflow-hidden bg-surface-elevated">
         <Video Source="@_videoSource"
                Controller="@_videoController"
+               Loop="true"
                ShowControls="true"
                Class="w-full h-[200px]" />
     </Box>

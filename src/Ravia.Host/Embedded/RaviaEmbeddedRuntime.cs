@@ -187,6 +187,8 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
             ? initialMetrics
             : new ViewportMetrics(0f, 0f, 1f, 0u, 0u);
         _controller = new FrameLoopController(_scene, _arena, renderer, metrics);
+        // Brownfield embedded views do not own top-level NSWindow/Activity chrome or EDR surfaces by default.
+        _ = _controller.SetRenderCapabilities(RenderCapabilities.StandardGpu);
         if (initialRenderer is null)
         {
             _controller.SuspendSurface();

@@ -443,6 +443,17 @@ impl ViewportPassResources {
         Ok(())
     }
 
+    /// Resolves a live GPU buffer and its declared `GPU_BUFFER_USAGE_*` bitmask for compute dispatch.
+    pub(super) fn buffer_for_compute(
+        &self,
+        handle: RaviaGpuBufferHandle,
+    ) -> Result<(&wgpu::Buffer, u32), RaviaStatus> {
+        let idx = self.validate_buffer_index(handle)?;
+        let slot = &self.buffers[idx];
+        let buf = slot.buffer.as_ref().ok_or(RaviaStatus::InvalidHandle)?;
+        Ok((buf, slot.usage))
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(super) fn execute_pass(
         &mut self,

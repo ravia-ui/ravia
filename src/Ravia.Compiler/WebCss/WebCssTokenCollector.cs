@@ -36,6 +36,13 @@ internal readonly struct WebCssDocumentTokens : IEquatable<WebCssDocumentTokens>
 /// </summary>
 internal static class WebCssTokenCollector
 {
+    /// <summary>
+    /// Internal span-free sentinel indicating that at least one <c>&lt;SystemMaterial&gt;</c> element exists in
+    /// the project so <c>WebCssStylesheetEmitter</c> emits <c>--ravia-bg-solid</c>/<c>--ravia-bg-current</c> on
+    /// <c>bg-*</c> rules for hue-preserving reduced-transparency fallbacks even without <c>backdrop-glass*</c>.
+    /// </summary>
+    internal const string SystemMaterialGlassMarker = "__ravia_internal_system_material__";
+
     public static WebCssDocumentTokens CollectFromDocument(RazorDocumentModel doc)
     {
         if (doc.RootNodes.IsEmpty)
@@ -178,6 +185,9 @@ internal static class WebCssTokenCollector
                 break;
             case "SelectionOptOut":
                 seen.Add("select-none");
+                break;
+            case "SystemMaterial":
+                seen.Add(SystemMaterialGlassMarker);
                 break;
         }
 

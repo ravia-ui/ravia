@@ -573,6 +573,9 @@ internal sealed partial class RazorCodeEmitter
                 case "NativeHost":
                     EmitNativeHost(el, indent);
                     break;
+                case "SystemMaterial":
+                    EmitSystemMaterial(el, indent);
+                    break;
                 case "CascadingValue":
                     EmitCascadingValue(el, indent);
                     break;

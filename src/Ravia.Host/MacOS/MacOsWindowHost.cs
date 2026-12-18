@@ -36,6 +36,8 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
     private bool _wasAnimating;
     private long _lastAnimTicks;
     private long _lastResizeAnimTicks;
+    private RenderCapabilities _requestedCapabilities = RenderCapabilities.AllGpu;
+    private bool _updatingCapabilities;
     private int _disposedFlag;
 
     internal MacOsWindowHost(
@@ -74,7 +76,7 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
             PhysicalWidth = initialMetrics.PhysicalWidth,
             PhysicalHeight = initialMetrics.PhysicalHeight,
             DpiScale = initialMetrics.DpiScale,
-            Flags = RaviaSurfaceFlags.None,
+            Flags = MacOsMaterialPolicy.ResolveSurfaceFlags(options.EnableEdr, edrCapabilityEnabled: true),
         };
 
         using (_backend.EnterAutoreleasePool())
@@ -99,12 +101,16 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         _scene.AttachViewportManager(_viewportManager);
         _scene.AttachVideoManager(_videoManager);
         _scene.AttachNativeHostManager(_nativeHostManager);
+        _scene.AttachSystemMaterialProvider(_backend.SystemMaterialProvider);
         ComponentSceneFactory.MountDeferredRootIfPending(_scene);
 
         var renderer = new RaviaApp.SurfaceFrameRenderer(_gpuContext, _surface);
         _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics);
         AccessibilityPreferences initialPrefs = _backend.CurrentAccessibilityPreferences;
         _ = _controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
+        _controller.SetWindowMaterialTransparentBackdropRequested(_backend.IsWindowMaterialActive);
+        SyncEffectiveRenderCapabilities();
+        _controller.SetRenderCapabilitiesChangedHandler(OnControllerRenderCapabilitiesChanged);
 
         _backend.SetImeTarget(_controller);
         _backend.SetAccessibilityTarget(_controller);
@@ -112,6 +118,8 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         _controller.SetCursorChangedHandler(_backend.SetCursor);
         if (customNativeHostBackend is null) { _backend.AttachNativeOverlayController(_controller); }
         _backend.SetAccessibilityPreferencesCallback(prefs => _ = _controller.UpdateAccessibilityPreferences(in prefs));
+        _backend.SetSystemMaterialAvailabilityChangedCallback(OnBackendSystemMaterialAvailabilityChanged);
+        _backend.SetEdrHeadroomChangedCallback(OnBackendEdrHeadroomChanged);
         _backend.SetFileDropCallback(evt => FileDropped?.Invoke(evt));
         _backend.SetWindowLifecycleCallbacks(
             onCloseRequested: RequestGuardedCloseFromUser,
@@ -143,6 +151,9 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
     public float TitleBarInsetHeight => _backend.TitleBarInsetHeight;
     public WindowBounds LogicalBounds => _backend.LogicalBounds;
     public WindowConstraints Constraints => _constraints;
+    public WindowMaterial Material => _backend.CurrentMaterial;
+    public bool IsEdrEnabled => _backend.IsEdrEnabled;
+    public float EdrHeadroom => _backend.CurrentEdrHeadroom;
 
     public event Action<FileDropEvent>? FileDropped;
     public event Action<WindowState>? StateChanged;
@@ -233,6 +244,19 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         {
             _backend.BeginDrag();
         }
+    }
+
+    public void SetMaterial(WindowMaterial material)
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        _backend.SetWindowMaterial(material);
+        _controller.SetWindowMaterialTransparentBackdropRequested(_backend.IsWindowMaterialActive);
+        _controller.MarkDirty();
+        _manager.WakeEventLoop();
     }
 
     public ValueTask<bool> CloseAsync(bool force = false, CancellationToken cancellationToken = default)
@@ -400,8 +424,12 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         _backend.SetQuitAndHitTestCallbacks(null, null);
         _backend.SetFileDropCallback(null);
         _backend.SetAccessibilityPreferencesCallback(null);
+        _backend.SetSystemMaterialAvailabilityChangedCallback(null);
+        _backend.SetEdrHeadroomChangedCallback(null);
+        _controller.SetRenderCapabilitiesChangedHandler(null);
         _backend.SetAccessibilityTarget(null);
         _backend.SetImeTarget(null);
+        _scene.AttachSystemMaterialProvider(null);
         _scene.AttachNativeHostManager(null);
         _scene.AttachVideoManager(null);
         _scene.AttachViewportManager(null);
@@ -418,6 +446,80 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         _arena.Dispose();
 
         Closed?.Invoke();
+    }
+
+    private void SyncEffectiveRenderCapabilities()
+    {
+        RenderCapabilities effective = MacOsMaterialPolicy.ResolveEffectiveCapabilities(
+            _requestedCapabilities,
+            _backend.IsSystemMaterialSupported,
+            _backend.IsEdrEnabled,
+            _backend.CurrentEdrHeadroom);
+        _updatingCapabilities = true;
+        try
+        {
+            _ = _controller.SetRenderCapabilities(effective);
+        }
+        finally
+        {
+            _updatingCapabilities = false;
+        }
+    }
+
+    private void OnControllerRenderCapabilitiesChanged(RenderCapabilities capabilities)
+    {
+        if (_updatingCapabilities || _isClosed)
+        {
+            return;
+        }
+
+        _requestedCapabilities = capabilities;
+        _updatingCapabilities = true;
+        try
+        {
+            _backend.SetSystemMaterialCapabilityEnabled((capabilities & RenderCapabilities.SystemMaterial) != 0);
+            _backend.SetEdrCapabilityEnabled((capabilities & RenderCapabilities.ExtendedDynamicRange) != 0);
+            _controller.SetWindowMaterialTransparentBackdropRequested(_backend.IsWindowMaterialActive);
+            RenderCapabilities effective = MacOsMaterialPolicy.ResolveEffectiveCapabilities(
+                _requestedCapabilities,
+                _backend.IsSystemMaterialSupported,
+                _backend.IsEdrEnabled,
+                _backend.CurrentEdrHeadroom);
+            _ = _controller.SetRenderCapabilities(effective);
+        }
+        finally
+        {
+            _updatingCapabilities = false;
+        }
+    }
+
+    private void OnBackendSystemMaterialAvailabilityChanged()
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        _controller.SetWindowMaterialTransparentBackdropRequested(_backend.IsWindowMaterialActive);
+        if (!_updatingCapabilities)
+        {
+            SyncEffectiveRenderCapabilities();
+        }
+
+        _controller.InvalidateSystemMaterialProvider();
+        _manager.WakeEventLoop();
+    }
+
+    private void OnBackendEdrHeadroomChanged(float headroom)
+    {
+        _ = headroom;
+        if (_isClosed || _updatingCapabilities)
+        {
+            return;
+        }
+
+        SyncEffectiveRenderCapabilities();
+        _manager.WakeEventLoop();
     }
 
     private IWindowCloseGuard? ResolveCloseGuard() =>

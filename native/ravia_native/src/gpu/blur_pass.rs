@@ -4,42 +4,12 @@
 use std::mem::size_of;
 
 use super::blur_pool::{BlurPoolTextures, KAWASE_PYRAMID_LEVELS};
-use super::{BatchKind, SharedRenderer, ViewportUniform};
-use crate::abi::RaviaRenderStats;
-
-/// Uniform payload uploaded per blur/composite pass into the dynamic uniform slab (`112 B`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-struct BlurPassParams {
-    texel_and_offset: [f32; 4],
-    rect_px: [f32; 4],
-    radii_px: [f32; 4],
-    clip_rect_px: [f32; 4],
-    inv_affine: [f32; 4],
-    fx_params: [f32; 4],
-    vp_and_clip: [f32; 4],
-}
-
-const _: () = {
-    assert!(size_of::<BlurPassParams>() == 112);
+use super::fx_glass::{
+    build_backdrop_composite_params, kawase_levels_and_offset, BackdropBlurDesc, BlurPassParams,
+    MAX_BLUR_UNIFORM_SLOTS,
 };
-
-/// Maximum dynamic uniform slots per frame (`16` blur passes × `~12` sub-passes + headroom).
-const MAX_BLUR_UNIFORM_SLOTS: usize = 256;
-
-/// Descriptor for a `BackdropFilter` blur+saturation composite break in the draw stream.
-#[derive(Copy, Clone, Debug)]
-pub(super) struct BackdropBlurDesc {
-    pub rect_px: [f32; 4],
-    pub radii_px: [f32; 4],
-    pub clip_rect_px: [f32; 4],
-    pub inv_affine: [f32; 4],
-    pub blur_px: f32,
-    pub saturation: f32,
-    pub opacity: f32,
-    pub aa_scale: f32,
-    pub rclip_slot: u32,
-}
+use super::{SharedRenderer, ViewportUniform};
+use crate::abi::RaviaRenderStats;
 
 /// Ordered render segment recorded during `prepare_frame`.
 #[derive(Copy, Clone, Debug)]
@@ -261,27 +231,6 @@ impl BlurPipelineSet {
     }
 }
 
-/// Computes Dual-Kawase pyramid depth (`1..=4`) and tap radius offset for a physical blur sigma.
-#[inline]
-fn kawase_levels_and_offset(sigma_px: f32) -> (usize, f32) {
-    let s = sigma_px.max(0.0);
-    if s <= 0.01 {
-        return (0, 0.0);
-    }
-    let levels = if s <= 4.0 {
-        1
-    } else if s <= 12.0 {
-        2
-    } else if s <= 32.0 {
-        3
-    } else {
-        KAWASE_PYRAMID_LEVELS
-    };
-    let denom = f32::from(1u16 << levels);
-    let offset = (s / denom).clamp(0.5, 4.0);
-    (levels, offset)
-}
-
 #[derive(Copy, Clone)]
 enum PreparedStep {
     DrawBatches {
@@ -322,6 +271,7 @@ impl SharedRenderer {
         let uniform = ViewportUniform {
             viewport_px: [width_px.max(1) as f32, height_px.max(1) as f32],
             atlas_size_px: [atlas_width as f32, atlas_height as f32],
+            edr_flags: [self.m13.max_rgb(), 0.0, 0.0, 0.0],
         };
         self.queue
             .write_buffer(&self.viewport_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -444,20 +394,13 @@ impl SharedRenderer {
                         up_offsets[lvl] = blur_pipelines.push_uniform(&p);
                     }
 
-                    let comp = BlurPassParams {
-                        texel_and_offset: [0.0; 4],
-                        rect_px: desc.rect_px,
-                        radii_px: desc.radii_px,
-                        clip_rect_px: desc.clip_rect_px,
-                        inv_affine: desc.inv_affine,
-                        fx_params: [
-                            desc.saturation,
-                            desc.opacity,
-                            desc.aa_scale,
-                            width_px as f32,
-                        ],
-                        vp_and_clip: [height_px as f32, desc.rclip_slot as f32, 0.0, 0.0],
-                    };
+                    let comp = build_backdrop_composite_params(
+                        &desc,
+                        width_px,
+                        height_px,
+                        &self.current_theme,
+                        self.m13.max_rgb(),
+                    );
                     let composite_offset = blur_pipelines.push_uniform(&comp);
                     steps.push(PreparedStep::Backdrop {
                         levels,
@@ -518,13 +461,11 @@ impl SharedRenderer {
                     }
 
                     let comp = BlurPassParams {
-                        texel_and_offset: [0.0; 4],
-                        rect_px: [0.0; 4],
-                        radii_px: [0.0; 4],
                         clip_rect_px,
                         inv_affine: [1.0, 0.0, 0.0, 1.0],
                         fx_params: [1.0, 1.0, 1.0, width_px as f32],
                         vp_and_clip: [height_px as f32, rclip_slot as f32, 0.0, 0.0],
+                        ..BlurPassParams::default()
                     };
                     let composite_offset = blur_pipelines.push_uniform(&comp);
                     steps.push(PreparedStep::Foreground {
@@ -769,100 +710,6 @@ impl SharedRenderer {
             bp.steps_scratch = steps;
         }
         self.last_stats
-    }
-
-    fn encode_batch_range<'a>(
-        &'a self,
-        pass: &mut wgpu::RenderPass<'a>,
-        batch_start: usize,
-        batch_end: usize,
-    ) {
-        if self.instances.is_empty() || batch_start >= batch_end || batch_end > self.batches.len() {
-            return;
-        }
-        let mut active_pipeline: u8 = u8::MAX;
-        pass.set_bind_group(0, self.glyph_atlases.active_bind_group(), &[]);
-        pass.set_vertex_buffer(0, self.instance_buffer.slice(..));
-        for batch in &self.batches[batch_start..batch_end] {
-            match batch.kind {
-                BatchKind::Primary => {
-                    if active_pipeline != 0 {
-                        pass.set_pipeline(&self.pipeline);
-                        active_pipeline = 0;
-                    }
-                    pass.set_bind_group(1, self.image_cache.dummy_standalone_bind_group(), &[]);
-                    pass.draw(0..6, batch.start..batch.start + batch.count);
-                }
-                BatchKind::PrimaryBlended(blend) => {
-                    let slot = blend.pipeline_slot();
-                    if active_pipeline != slot {
-                        pass.set_pipeline(self.blend_pipelines.get(blend));
-                        active_pipeline = slot;
-                    }
-                    pass.set_bind_group(1, self.image_cache.dummy_standalone_bind_group(), &[]);
-                    pass.draw(0..6, batch.start..batch.start + batch.count);
-                }
-                BatchKind::StandaloneImage(handle) => {
-                    if active_pipeline != 0 {
-                        pass.set_pipeline(&self.pipeline);
-                        active_pipeline = 0;
-                    }
-                    pass.set_bind_group(1, self.image_cache.standalone_bind_group(handle), &[]);
-                    pass.draw(0..6, batch.start..batch.start + batch.count);
-                }
-                BatchKind::StandaloneImageBlended(handle, blend) => {
-                    let slot = blend.pipeline_slot();
-                    if active_pipeline != slot {
-                        pass.set_pipeline(self.blend_pipelines.get(blend));
-                        active_pipeline = slot;
-                    }
-                    pass.set_bind_group(1, self.image_cache.standalone_bind_group(handle), &[]);
-                    pass.draw(0..6, batch.start..batch.start + batch.count);
-                }
-                BatchKind::VectorCanvas(key, blend) => {
-                    let slot = blend.pipeline_slot();
-                    if active_pipeline != slot {
-                        pass.set_pipeline(self.blend_pipelines.get(blend));
-                        active_pipeline = slot;
-                    }
-                    let group1 = self
-                        .vector_cache
-                        .bind_group(key)
-                        .unwrap_or_else(|| self.image_cache.dummy_standalone_bind_group());
-                    pass.set_bind_group(1, group1, &[]);
-                    pass.draw(0..6, batch.start..batch.start + batch.count);
-                }
-                BatchKind::Viewport(handle) => {
-                    if active_pipeline != 0 {
-                        pass.set_pipeline(&self.pipeline);
-                        active_pipeline = 0;
-                    }
-                    let group1 = self
-                        .viewports
-                        .bind_group(handle)
-                        .unwrap_or_else(|| self.image_cache.dummy_standalone_bind_group());
-                    pass.set_bind_group(1, group1, &[]);
-                    pass.draw(0..6, batch.start..batch.start + batch.count);
-                }
-                BatchKind::VideoYuv(handle) => {
-                    if let Some(group1) = self.videos.bind_group(handle) {
-                        if active_pipeline != 1 {
-                            pass.set_pipeline(&self.video_pipeline);
-                            active_pipeline = 1;
-                        }
-                        pass.set_bind_group(1, group1, &[]);
-                        pass.draw(0..6, batch.start..batch.start + batch.count);
-                    }
-                }
-                BatchKind::NativeHolePunch => {
-                    if active_pipeline != 2 {
-                        pass.set_pipeline(&self.hole_punch_pipeline);
-                        active_pipeline = 2;
-                    }
-                    pass.draw(0..6, batch.start..batch.start + batch.count);
-                }
-            }
-        }
     }
 }
 

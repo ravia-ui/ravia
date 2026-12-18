@@ -60,6 +60,8 @@ internal static class TailwindTokenDescriptions
             new[] { "Class", "Style", "@key", "TestId", "Source", "Controller", "Playing", "Muted", "Loop", "Volume", "PlaybackRate", "DrmProtected", "AriaLabel", "OnStateChanged", "OnTimeUpdated", "OnEnded", "OnError", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
         new("NativeHost", "Underlay escape hatch punching an anti-aliased transparent hole (`alpha = 0`) for OS-restricted surfaces (e.g., hardware DRM video) while keeping `.ravia` controls cleanly on top.",
             new[] { "Class", "Style", "@key", "TestId", "Host", "AriaLabel", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
+        new("SystemMaterial", "Behind-window OS vibrancy material container (`NSGlassEffectView` / `NSVisualEffectView` on macOS, Mica/Wayland seam, progressive CSS fallback on `Ravia.Web`) degrading to an opaque fallback surface when unavailable or under reduced transparency.",
+            new[] { "Material", "FallbackColor", "Class", "Style", "@key", "HeroKey", "TestId", "AriaLabel", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp" }),
         new("CascadingValue", "Zero-GC ambient context provider cascading a typed value (`Value`, optional `TValue`, `Name`, `IsFixed`) to descendant `[CascadingParameter]` properties.",
             new[] { "Value", "TValue", "Name", "IsFixed", "@key" }),
         new("LayoutBox", "Measured-bounds container exposing its settled `Ravia.LayoutBox` via `Context` (default `bounds`) for container-adaptive layouts with 0 B GC.",
@@ -201,6 +203,40 @@ internal static class TailwindTokenDescriptions
         ["animate-pulse"] = "Smooth opacity pulse `1.0 ↔ 0.5` (`PresetAnimation.Pulse`, 2.0 s full cycle; 0 B GC).",
         ["animate-bounce"] = "Smooth vertical GPU bounce `0 ↔ -6 pt` (`PresetAnimation.Bounce`, 1.0 s full cycle; 0 B GC).",
         ["animate-ping"] = "Expanding scale + fade ripple (`PresetAnimation.Ping`, 1.0 s period; 0 B GC).",
+        ["animate-shimmer-none"] = "Clears any instanced specular shimmer overlay (`NodeFxPatchMask.ClearShimmer`).",
+        ["animate-shimmer-slow"] = "Slow sweeping specular shimmer overlay (`speed = 0.5`; freezes deterministically under `PrefersReducedMotion` / Low Power Mode).",
+        ["animate-shimmer"] = "Instanced specular shimmer highlight overlay (`speed = 1.0`, `angle = 0.45 rad`; freezes deterministically under `PrefersReducedMotion` / Low Power Mode).",
+        ["animate-shimmer-fast"] = "Fast sweeping specular shimmer overlay (`speed = 2.0`; freezes deterministically under `PrefersReducedMotion` / Low Power Mode).",
+        ["bg-dither"] = "Enables 8-bit anti-banding Interleaved Gradient Noise (IGN) dither (`NodeFxPatchMask.Dither`, 0 animation ticks).",
+        ["bg-dither-none"] = "Clears 8-bit anti-banding IGN dither (`NodeFxPatchMask.ClearDither`).",
+        ["bg-grain-none"] = "Clears procedural film grain overlay (`NodeFxPatchMask.ClearGrain`).",
+        ["bg-grain-sm"] = "Subtle procedural film grain overlay (`intensity = 0.03`, 0 animation ticks).",
+        ["bg-grain"] = "Procedural film grain overlay (`intensity = 0.06`, 0 animation ticks).",
+        ["bg-grain-md"] = "Medium procedural film grain overlay (`intensity = 0.08`, 0 animation ticks).",
+        ["bg-grain-lg"] = "Strong procedural film grain overlay (`intensity = 0.14`, 0 animation ticks).",
+        ["backdrop-glass-none"] = "Clears Liquid or Fluted Glass backdrop refraction (`NodeFxPatchMask.ClearBackdropGlass`).",
+        ["backdrop-glass-sm"] = "Subtle Liquid Glass SDF backdrop refraction (`bevel = 10px`, dispersion + Fresnel rim; auto-degrades under `PrefersReducedTransparency`).",
+        ["backdrop-glass"] = "Liquid Glass SDF backdrop refraction (`bevel = 14px`, dispersion + Fresnel bevel rim; auto-degrades under `PrefersReducedTransparency`).",
+        ["backdrop-glass-md"] = "Medium Liquid Glass SDF backdrop refraction (`bevel = 14px`, dispersion + Fresnel bevel rim).",
+        ["backdrop-glass-lg"] = "Prominent Liquid Glass SDF backdrop refraction (`bevel = 20px`, dispersion + Fresnel bevel rim).",
+        ["backdrop-glass-xl"] = "Deep Liquid Glass SDF backdrop refraction (`bevel = 28px`, dispersion + Fresnel bevel rim).",
+        ["backdrop-fluted-none"] = "Clears Fluted or Liquid Glass backdrop refraction (`NodeFxPatchMask.ClearBackdropGlass`).",
+        ["backdrop-fluted-sm"] = "Subtle vertical 1D sinusoidal Fluted Glass backdrop displacement (`frequency = 16`, Fresnel rim).",
+        ["backdrop-fluted"] = "Vertical 1D sinusoidal Fluted Glass backdrop displacement (`frequency = 24`, Fresnel rim).",
+        ["backdrop-fluted-md"] = "Medium vertical 1D sinusoidal Fluted Glass backdrop displacement (`frequency = 24`, Fresnel rim).",
+        ["backdrop-fluted-lg"] = "Fine-ribbed vertical 1D sinusoidal Fluted Glass backdrop displacement (`frequency = 36`, Fresnel rim).",
+        ["backdrop-fluted-h"] = "Horizontal 1D sinusoidal Fluted Glass backdrop displacement (`frequency = 24`, `angle = 90°`, Fresnel rim).",
+        ["shadow-inner-none"] = "Clears analytic Gaussian inner shadows (`NodeFxPatchMask.ClearInnerShadow`).",
+        ["shadow-inner-sm"] = "Subtle analytic Gaussian inner shadow (`offsetY = 1px`, `blur = 3px`).",
+        ["shadow-inner"] = "Analytic Gaussian inner shadow (`offsetY = 2px`, `blur = 6px`).",
+        ["shadow-inner-md"] = "Medium analytic Gaussian inner shadow (`offsetY = 3px`, `blur = 10px`).",
+        ["shadow-inner-lg"] = "Deep analytic Gaussian inner shadow (`offsetY = 5px`, `blur = 16px`, `spread = 1px`).",
+        ["ring-glow-none"] = "Clears outer SDF ring glow (`NodeFxPatchMask.ClearRingGlow`).",
+        ["ring-glow-sm"] = "Subtle outer SDF ring glow (`radius = 4px`, `intensity = 0.75`).",
+        ["ring-glow"] = "Outer SDF ring glow highlight (`radius = 8px`, `intensity = 1.0`, defaults to `ThemeColorId.FocusRing`).",
+        ["ring-glow-md"] = "Medium outer SDF ring glow (`radius = 8px`, `intensity = 1.0`).",
+        ["ring-glow-lg"] = "Prominent outer SDF ring glow (`radius = 14px`, `intensity = 1.35`).",
+        ["ring-glow-xl"] = "Wide outer SDF ring glow (`radius = 20px`, `intensity = 1.75`).",
         ["origin-center"] = "Post-layout GPU transform pivot at center `(0.5, 0.5)`.",
         ["origin-top"] = "Post-layout GPU transform pivot at top center `(0.5, 0.0)`.",
         ["origin-top-right"] = "Post-layout GPU transform pivot at top-right `(1.0, 0.0)`.",
@@ -256,6 +292,46 @@ internal static class TailwindTokenDescriptions
         if (token.StartsWith("row-span-", StringComparison.Ordinal))
         {
             return $"{prefix}CSS Grid item row span (`{token}`).";
+        }
+
+        if (token.StartsWith("backdrop-glass", StringComparison.Ordinal))
+        {
+            return $"{prefix}Liquid Glass SDF backdrop refraction utility `{token}` (bevel refraction, dispersion & Fresnel rim; degrades under `PrefersReducedTransparency`).";
+        }
+
+        if (token.StartsWith("backdrop-fluted", StringComparison.Ordinal))
+        {
+            return $"{prefix}1D sinusoidal Fluted Glass backdrop displacement utility `{token}` (degrades under `PrefersReducedTransparency`).";
+        }
+
+        if (token.StartsWith("bg-grain", StringComparison.Ordinal))
+        {
+            return $"{prefix}Procedural film grain overlay utility `{token}` (`NodeFxPatchMask.Grain`, 0 animation ticks).";
+        }
+
+        if (token.StartsWith("bg-dither", StringComparison.Ordinal))
+        {
+            return $"{prefix}8-bit anti-banding IGN dither utility `{token}` (`NodeFxPatchMask.Dither`).";
+        }
+
+        if (token.StartsWith("animate-shimmer", StringComparison.Ordinal))
+        {
+            return $"{prefix}Instanced specular shimmer highlight utility `{token}` (freezes under `PrefersReducedMotion` / Low Power Mode).";
+        }
+
+        if (token.StartsWith("shimmer-", StringComparison.Ordinal))
+        {
+            return $"{prefix}Shimmer highlight color token `{token}` (`NodeFxPatch.ShimmerColor`).";
+        }
+
+        if (token.StartsWith("shadow-inner", StringComparison.Ordinal))
+        {
+            return $"{prefix}Analytic Gaussian inner shadow utility `{token}` (`NodeFxPatch.InnerShadow`).";
+        }
+
+        if (token.StartsWith("ring-glow", StringComparison.Ordinal))
+        {
+            return $"{prefix}Outer SDF ring glow utility `{token}` (`NodeFxPatchMask.RingGlow`).";
         }
 
         if (token.StartsWith("bg-gradient-", StringComparison.Ordinal))
@@ -429,7 +505,10 @@ internal static class TailwindTokenDescriptions
 
         string? colorPart = null;
         string? channelName = null;
-        if (token.StartsWith("bg-", StringComparison.Ordinal)) { colorPart = token.Substring(3); channelName = "Background"; }
+        if (token.StartsWith("shadow-inner-", StringComparison.Ordinal)) { colorPart = token.Substring(13); channelName = "Inner shadow"; }
+        else if (token.StartsWith("ring-glow-", StringComparison.Ordinal)) { colorPart = token.Substring(10); channelName = "Ring glow"; }
+        else if (token.StartsWith("shimmer-", StringComparison.Ordinal)) { colorPart = token.Substring(8); channelName = "Shimmer highlight"; }
+        else if (token.StartsWith("bg-", StringComparison.Ordinal)) { colorPart = token.Substring(3); channelName = "Background"; }
         else if (token.StartsWith("text-", StringComparison.Ordinal)) { colorPart = token.Substring(5); channelName = "Text"; }
         else if (token.StartsWith("border-", StringComparison.Ordinal)) { colorPart = token.Substring(7); channelName = "Border"; }
         else if (token.StartsWith("ring-", StringComparison.Ordinal)) { colorPart = token.Substring(5); channelName = "Focus ring"; }

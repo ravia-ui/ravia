@@ -218,4 +218,7 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(LibraryName, EntryPoint = "ravia_headless_detach_context")]
     internal static partial RaviaStatus HeadlessDetachContext(nint headless, nint context);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_is_edr_active")]
+    internal static partial RaviaStatus SurfaceIsEdrActive(nint surface, byte* outEdrActive);
 }

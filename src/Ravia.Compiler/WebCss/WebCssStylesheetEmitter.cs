@@ -18,6 +18,8 @@ internal static class WebCssStylesheetEmitter
     internal const string LayerOrderDeclaration =
         "@layer ravia-reset, ravia-fallback, ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-hover, ravia-focus, ravia-active, ravia-disabled, ravia-sm, ravia-md, ravia-lg, ravia-xl;";
 
+    internal const string A11yLayerDeclaration = "@layer ravia-a11y;";
+
     private static readonly (TailwindBreakpoint Breakpoint, int MinWidthPx, string LayerName)[] OrderedBreakpoints =
     {
         (TailwindBreakpoint.Sm, 640, "ravia-sm"),
@@ -41,13 +43,27 @@ internal static class WebCssStylesheetEmitter
     {
         var rules = new List<WebCssRuleEntry>(tokens.Length);
         WebCssRequiredKeyframes requiredKeyframes = WebCssRequiredKeyframes.None;
+        WebCssFxMediaFlags requiredFxMedia = WebCssFxMediaFlags.None;
+        bool hasGlassTokens = HasAnyGlassTokens(tokens);
+        bool hasBgLayerFxTokens = HasAnyBgLayerFxTokens(tokens);
 
         for (int i = 0; i < tokens.Length; i++)
         {
-            if (WebCssRuleEmitter.TryBuildRule(tokens[i], customTheme, out WebCssRuleEntry entry))
+            if (string.Equals(tokens[i], WebCssTokenCollector.SystemMaterialGlassMarker, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (WebCssRuleEmitter.TryBuildRule(
+                    tokens[i],
+                    customTheme,
+                    out WebCssRuleEntry entry,
+                    emitGlassBgVars: hasGlassTokens,
+                    emitBgLayerVars: hasBgLayerFxTokens))
             {
                 rules.Add(entry);
                 requiredKeyframes |= entry.Keyframes;
+                requiredFxMedia |= entry.FxMedia;
             }
         }
 
@@ -61,6 +77,10 @@ internal static class WebCssStylesheetEmitter
         var sb = new StringBuilder(2048);
         sb.AppendLine("/* Ravia UI Compile-Time Tree-Shaken Web CSS (deterministic, zero-Node) */");
         sb.AppendLine(LayerOrderDeclaration);
+        if (requiredFxMedia != WebCssFxMediaFlags.None)
+        {
+            sb.AppendLine(A11yLayerDeclaration);
+        }
 
         // Section 1: @font-face declarations from local + referenced <RaviaFont> manifests.
         if (hasFonts)
@@ -113,7 +133,42 @@ internal static class WebCssStylesheetEmitter
             sb.AppendLine("}");
         }
 
+        // Section 8: Tree-shaken accessibility degradation (@layer ravia-a11y, zero !important).
+        EmitAccessibilityFxRules(sb, rules);
+
         return sb.ToString();
+    }
+
+    private static bool HasAnyGlassTokens(EquatableArray<string> tokens)
+    {
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            string tok = tokens[i];
+            if (string.Equals(tok, WebCssTokenCollector.SystemMaterialGlassMarker, StringComparison.Ordinal) ||
+                tok.IndexOf("backdrop-glass", StringComparison.Ordinal) >= 0 ||
+                tok.IndexOf("backdrop-fluted", StringComparison.Ordinal) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasAnyBgLayerFxTokens(EquatableArray<string> tokens)
+    {
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            string tok = tokens[i];
+            if (tok.IndexOf("backdrop-fluted", StringComparison.Ordinal) >= 0 ||
+                tok.IndexOf("bg-grain", StringComparison.Ordinal) >= 0 ||
+                tok.IndexOf("animate-shimmer", StringComparison.Ordinal) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static string? EmitSource(
@@ -334,8 +389,13 @@ internal static class WebCssStylesheetEmitter
         sb.AppendLine("    --ravia-sy: 1;");
         sb.AppendLine("    --ravia-ring-val: 0 0 #0000;");
         sb.AppendLine("    --ravia-ring-color: var(--ravia-focus-ring);");
+        sb.AppendLine("    --ravia-ring-glow-val: 0 0 #0000;");
+        sb.AppendLine("    --ravia-ring-glow-color: var(--ravia-focus-ring);");
         sb.AppendLine("    --ravia-shadow-val: 0 0 #0000;");
         sb.AppendLine("    --ravia-shadow-color: var(--ravia-shadow);");
+        sb.AppendLine("    --ravia-inner-shadow-val: 0 0 #0000;");
+        sb.AppendLine("    --ravia-inner-shadow-color: var(--ravia-shadow);");
+        sb.AppendLine("    --ravia-glass-rim-val: 0 0 #0000;");
         sb.AppendLine("    --ravia-grad-from: transparent;");
         sb.AppendLine("    --ravia-grad-via: transparent;");
         sb.AppendLine("    --ravia-grad-to: transparent;");
@@ -345,6 +405,16 @@ internal static class WebCssStylesheetEmitter
         sb.AppendLine("    --ravia-grad-stops: initial;");
         sb.AppendLine("    --ravia-bd-blur: 0px;");
         sb.AppendLine("    --ravia-bd-sat: 1;");
+        sb.AppendLine("    --ravia-bd-contrast: 1;");
+        sb.AppendLine("    --ravia-bg-current: transparent;");
+        sb.AppendLine("    --ravia-bg-solid: initial;");
+        sb.AppendLine("    --ravia-glass-fallback-bg: initial;");
+        sb.AppendLine("    --ravia-shimmer-color: rgba(255, 255, 255, 0.27);");
+        sb.AppendLine("    --ravia-bg-shimmer: linear-gradient(transparent, transparent);");
+        sb.AppendLine("    --ravia-bg-shimmer-size: auto;");
+        sb.AppendLine("    --ravia-bg-grain: linear-gradient(transparent, transparent);");
+        sb.AppendLine("    --ravia-bg-fluted: linear-gradient(transparent, transparent);");
+        sb.AppendLine("    --ravia-bg-grad: linear-gradient(transparent, transparent);");
         sb.AppendLine("    border-color: var(--ravia-border-subtle);");
         sb.AppendLine("  }");
         sb.AppendLine("}");
@@ -370,6 +440,193 @@ internal static class WebCssStylesheetEmitter
         if ((kf & WebCssRequiredKeyframes.Ping) != 0)
         {
             sb.AppendLine("@keyframes ravia-ping { 75%, 100% { transform: scale(2); opacity: 0; } }");
+        }
+
+        if ((kf & WebCssRequiredKeyframes.Shimmer) != 0)
+        {
+            sb.AppendLine("@keyframes ravia-shimmer { 0% { background-position: 200% 0, 0 0, 0 0, 0 0; } 100% { background-position: -200% 0, 0 0, 0 0, 0 0; } }");
+        }
+    }
+
+    private static void EmitAccessibilityFxRules(StringBuilder sb, List<WebCssRuleEntry> rules)
+    {
+        var shimmerRules = new List<WebCssRuleEntry>();
+        var glassRules = new List<WebCssRuleEntry>();
+        for (int i = 0; i < rules.Count; i++)
+        {
+            WebCssRuleEntry r = rules[i];
+            if ((r.FxMedia & WebCssFxMediaFlags.ReducedMotionShimmer) != 0)
+            {
+                shimmerRules.Add(r);
+            }
+
+            if ((r.FxMedia & WebCssFxMediaFlags.ReducedTransparencyGlass) != 0)
+            {
+                glassRules.Add(r);
+            }
+        }
+
+        if (shimmerRules.Count == 0 && glassRules.Count == 0)
+        {
+            return;
+        }
+
+        shimmerRules.Sort(CompareAccessibilityRuleEntries);
+        glassRules.Sort(CompareAccessibilityRuleEntries);
+
+        sb.AppendLine("@layer ravia-a11y {");
+        if (shimmerRules.Count > 0)
+        {
+            const string shimmerDecls = "animation: none; background-position: 50% 0, 0 0, 0 0, 0 0;";
+            EmitAccessibilityRuleGroup(
+                sb,
+                shimmerRules,
+                shimmerDecls,
+                "prefers-reduced-motion: reduce",
+                ["[data-ravia-reduced-motion=\"1\"] "]);
+        }
+
+        if (glassRules.Count > 0)
+        {
+            const string glassDecls =
+                "backdrop-filter: none; -webkit-backdrop-filter: none; --ravia-glass-rim-val: 0 0 #0000; --ravia-bg-fluted: linear-gradient(transparent, transparent); background-color: var(--ravia-glass-fallback-bg, var(--ravia-bg-current));";
+            EmitAccessibilityRuleGroup(
+                sb,
+                glassRules,
+                glassDecls,
+                "prefers-reduced-transparency: reduce",
+                ["[data-ravia-reduced-transparency=\"1\"] ", "[data-ravia-high-contrast=\"1\"] "]);
+        }
+
+        sb.AppendLine("}");
+    }
+
+    private static int CompareAccessibilityRuleEntries(WebCssRuleEntry a, WebCssRuleEntry b)
+    {
+        int bpCmp = a.Breakpoint.CompareTo(b.Breakpoint);
+        if (bpCmp != 0) return bpCmp;
+        int stCmp = a.State.CompareTo(b.State);
+        if (stCmp != 0) return stCmp;
+        return string.CompareOrdinal(a.RawToken, b.RawToken);
+    }
+
+    private static void EmitAccessibilityRuleGroup(
+        StringBuilder sb,
+        List<WebCssRuleEntry> entries,
+        string decls,
+        string mediaCondition,
+        string[] attrPrefixes)
+    {
+        // Unscoped (Breakpoint == None) entries first.
+        EmitAccessibilityBucket(sb, entries, TailwindBreakpoint.None, minPx: 0, decls, mediaCondition, attrPrefixes);
+
+        // Responsive breakpoint entries wrapped in matching min-width @media guards.
+        for (int b = 0; b < OrderedBreakpoints.Length; b++)
+        {
+            (TailwindBreakpoint bp, int minPx, _) = OrderedBreakpoints[b];
+            EmitAccessibilityBucket(sb, entries, bp, minPx, decls, mediaCondition, attrPrefixes);
+        }
+    }
+
+    private static void EmitAccessibilityBucket(
+        StringBuilder sb,
+        List<WebCssRuleEntry> entries,
+        TailwindBreakpoint bp,
+        int minPx,
+        string decls,
+        string mediaCondition,
+        string[] attrPrefixes)
+    {
+        var bucket = new List<WebCssRuleEntry>();
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (entries[i].Breakpoint == bp)
+            {
+                bucket.Add(entries[i]);
+            }
+        }
+
+        if (bucket.Count == 0)
+        {
+            return;
+        }
+
+        if (bp == TailwindBreakpoint.None)
+        {
+            sb.Append("  @media (").Append(mediaCondition).AppendLine(") {");
+            sb.Append("    ");
+            AppendAccessibilitySelectorList(sb, bucket, prefix: null);
+            sb.Append(" { ").Append(decls).AppendLine(" }");
+            sb.AppendLine("  }");
+
+            sb.Append("  ");
+            for (int p = 0; p < attrPrefixes.Length; p++)
+            {
+                if (p > 0) sb.Append(", ");
+                AppendAccessibilitySelectorList(sb, bucket, attrPrefixes[p]);
+            }
+
+            sb.Append(" { ").Append(decls).AppendLine(" }");
+        }
+        else
+        {
+            string minPxStr = minPx.ToString(CultureInfo.InvariantCulture);
+            sb.Append("  @media (").Append(mediaCondition).Append(") and (min-width: ").Append(minPxStr).AppendLine("px) {");
+            sb.Append("    ");
+            AppendAccessibilitySelectorList(sb, bucket, prefix: null);
+            sb.Append(" { ").Append(decls).AppendLine(" }");
+            sb.AppendLine("  }");
+
+            sb.Append("  @media (min-width: ").Append(minPxStr).AppendLine("px) {");
+            sb.Append("    ");
+            for (int p = 0; p < attrPrefixes.Length; p++)
+            {
+                if (p > 0) sb.Append(", ");
+                AppendAccessibilitySelectorList(sb, bucket, attrPrefixes[p]);
+            }
+
+            sb.Append(" { ").Append(decls).AppendLine(" }");
+            sb.AppendLine("  }");
+        }
+    }
+
+    private static void AppendAccessibilitySelectorList(StringBuilder sb, List<WebCssRuleEntry> entries, string? prefix)
+    {
+        bool first = true;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            WebCssRuleEntry entry = entries[i];
+            string escaped = EscapeCssClassIdentifier(entry.RawToken);
+            if (!first) sb.Append(", ");
+            first = false;
+
+            switch (entry.State)
+            {
+                case WebCssVariantState.Hover:
+                    if (prefix is not null) sb.Append(prefix);
+                    sb.Append('.').Append(escaped).Append(":hover");
+                    break;
+                case WebCssVariantState.Focus:
+                    if (prefix is not null) sb.Append(prefix);
+                    sb.Append('.').Append(escaped).Append(":focus, ");
+                    if (prefix is not null) sb.Append(prefix);
+                    sb.Append('.').Append(escaped).Append(":focus-visible");
+                    break;
+                case WebCssVariantState.Active:
+                    if (prefix is not null) sb.Append(prefix);
+                    sb.Append('.').Append(escaped).Append(":active");
+                    break;
+                case WebCssVariantState.Disabled:
+                    if (prefix is not null) sb.Append(prefix);
+                    sb.Append('.').Append(escaped).Append(":disabled, ");
+                    if (prefix is not null) sb.Append(prefix);
+                    sb.Append('.').Append(escaped).Append("[aria-disabled=\"true\"]");
+                    break;
+                default:
+                    if (prefix is not null) sb.Append(prefix);
+                    sb.Append('.').Append(escaped);
+                    break;
+            }
         }
     }
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–5B (`A1`–`A5b` / `M12a.2`) Complete — next: **`M13` Visual FX Wave 6A (`A6a`)** |
+| **Status** | ✅ Waves 1–6A (`A1`–`A6a` / `M13a.1`) Complete — next: **`M13` Visual FX Wave 6B (`A6b`)** |
 | **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Viewports/` *(for `M13` `A6a` Compute)*, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B` & `M13` Wave `6B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, **`samples/Ravia.Samples.M7d.Web/Showcases/WebGpuAtlasShowcase.ravia` (+ `.ravia.cs`)** *(isolated Wave `5A` showcase per Option `0A`; do not edit `Program.cs`, `WebShowcaseApp.ravia`, `BrowserShowcaseApp.ravia`, or `.csproj`)*, `samples/Ravia.Samples.M14/A/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web/`, `src/Ravia.Controls/`, `src/Ravia.Fx/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -33,7 +33,7 @@
 - [x] **Wave 5B (`A5b` — `M12a.2`): `Ravia.WebGpu` 2D `<Canvas>` Vector Draw-List, Full `<canvas>` Input/IME & Lifecycle Recovery**
   - Render 2D `<Canvas>` draw-list commands (`CanvasPath`, strokes, fills, gradients, `DrawText`) in `Ravia.WebGpu`.
   - Wire wheel/touch scroll physics, pointer capture/drag/pinch, keyboard focus + hidden `<input>`/`<textarea>` browser IME overlay for `<TextInput>`/`<TextArea>`, CSS cursors, `device.lost` recovery, and `document.visibilitychange` background VRAM purge (`0.0%` idle CPU).
-- [ ] **Wave 6A (`A6a` — `M13a.1`): Native WGSL Liquid/Fluted Glass Refraction, Mesh Gradients, Procedural FX, 2.5D SDF Light Pass, `<GpuViewport>` Compute & Apple EDR *(after `M12` + `Pre-Wave-6 Sync`)***
+- [x] **Wave 6A (`A6a` — `M13a.1`): Native WGSL Liquid/Fluted Glass Refraction, Mesh Gradients, Procedural FX, 2.5D SDF Light Pass, `<GpuViewport>` Compute & Apple EDR *(after `M12` + `Pre-Wave-6 Sync`)***
   - Upgrade `blur_kawase.wgsl` (`fs_backdrop_composite`) with analytical rounded-box SDF bezel refraction (`∇sd_rounded_box`), optional 3-tap chromatic dispersion, 1D sinusoidal fluted-glass displacement, Fresnel bevel rim speculars, and IGN/blue-noise grain (`0` extra passes/VRAM beyond `BackdropBlur`; degrades cleanly under `FramePacketFlags.ReducedTransparency`).
   - Add 2D Coons/bilinear Mesh Gradients (`O(1)` theme-aware), 8-bit anti-banding Dither & Film Grain, analytic Gaussian Inner Shadows, and instanced Shimmer / SDF Border-Beam to `primitives.wgsl` (`0` `ElementNode`/`NodeEffectExt` ABI growth).
   - Add deterministic `(TimeSeconds, Seed)` `rune-fx`-class procedural WGSL shaders (`fx_pass.rs`: *Liquid Metal*, *Aurora*, *Metaballs*, *Voronoi*, *Swirl*, *Waves*, *Halftone*, *Plastic*, *Neon Heat Glow*, *Pulses*, *Electric*, *Fire*, *Sparkles*) and scoped 2.5D SDF sphere-tracing (`light_pass.rs`, up to `64`–`128` occluder slabs & `8` lights).

@@ -444,6 +444,10 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                     !builderSym.GetMembers("BeginCanvas2D").IsEmpty &&
                     !builderSym.GetMembers("CommitCanvas2D").IsEmpty;
 
+                bool hasSystemMaterialApi = builderSym is not null &&
+                    !builderSym.GetMembers("OpenSystemMaterial").IsEmpty &&
+                    !builderSym.GetMembers("CloseSystemMaterial").IsEmpty;
+
                 return new WebEmissionCapabilities(
                     true,
                     hasCssReg,
@@ -453,7 +457,8 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                     hasImageFocalZoomApi,
                     hasDomParityApi,
                     hasCanvas2DApi,
-                    hasImageAriaApi);
+                    hasImageAriaApi,
+                    hasSystemMaterialApi);
             });
 
         IncrementalValueProvider<(string? RootNamespace, string? EffectivePackageId)> webProjectIdentity = projectOptions

@@ -1,0 +1,90 @@
+@namespace Ravia.Samples.M8c2a
+@using Ravia
+@using Ravia.Bridge
+
+<Col Class="w-full flex-1 min-h-0 gap-3" AriaLabel="SystemMaterial, EDR and Low Power Lab">
+    <Row Class="h-10 shrink-0 items-center justify-between gap-3">
+        <Col Class="gap-1">
+            <Text Class="text-xl font-bold text-primary">MaterialLab — &lt;SystemMaterial&gt;, Apple EDR &amp; Low Power (D6a)</Text>
+            <Text Class="text-xs text-secondary">macOS NSGlassEffectView / NSVisualEffectView underlays, opaque-fill idle bypass, EDR headroom, and battery throttling.</Text>
+        </Col>
+        <Button OnClick="@OpenInspectorWindow" AriaLabel="Open Material Inspector Window"
+                Class="px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white">
+            Open HUD Window
+        </Button>
+    </Row>
+
+    <Row Class="h-9 shrink-0 items-center gap-2">
+        <Button OnClick="@SetNoneMaterial" AriaLabel="Window Material None"
+                Class="@(_selectedMaterial == WindowMaterial.None ? "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary")">None</Button>
+        <Button OnClick="@SetUnderWindowMaterial" AriaLabel="Window Material UnderWindow"
+                Class="@(_selectedMaterial == WindowMaterial.UnderWindowBackground ? "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary")">UnderWindow</Button>
+        <Button OnClick="@SetGlassMaterial" AriaLabel="Window Material Glass"
+                Class="@(_selectedMaterial == WindowMaterial.Glass ? "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary")">Glass</Button>
+        <Button OnClick="@SetSidebarMaterial" AriaLabel="Window Material Sidebar"
+                Class="@(_selectedMaterial == WindowMaterial.Sidebar ? "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary")">Sidebar</Button>
+        <Button OnClick="@SetHudMaterial" AriaLabel="Window Material HUD"
+                Class="@(_selectedMaterial == WindowMaterial.HudWindow ? "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary")">HudWindow</Button>
+        <Button OnClick="@CycleCardMaterial" AriaLabel="Toggle Dynamic Card Material"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">
+            @($"Swap Card: {DynamicCardMaterialLabel}")
+        </Button>
+    </Row>
+
+    <Text Class="text-xs text-secondary truncate">
+        @($"window={SelectedMaterialLabel} · edr={EdrEnabledLabel} · headroom={EdrHeadroom:F2}x · lowPower={Prefs.LowPowerMode} · deviceLowPower={DeviceLowPower} · reducedTransparency={Prefs.PrefersReducedTransparency} · fxAnim={ShouldAnimateFxNow}")
+    </Text>
+
+    <Row Class="flex-1 min-h-0 w-full gap-3">
+        <SystemMaterial Material="@WindowMaterial.Sidebar"
+                        FallbackColor="@ColorToken.FromTheme(ThemeColorId.Surface)"
+                        Class="w-56 h-full rounded-xl border border-subtle">
+            <Col Class="w-full h-full p-4 gap-2">
+                <Text Class="text-sm font-semibold text-primary">Sidebar Material</Text>
+                <Text Class="text-xs text-secondary">Region-scoped NSVisualEffectMaterialSidebar underlay behind CAMetalLayer.</Text>
+                <Text Class="text-xs text-secondary">@($"Opened windows: {_openedInspectorCount}")</Text>
+            </Col>
+        </SystemMaterial>
+
+        <Col Class="flex-1 min-w-0 h-full gap-3">
+            <Row Class="flex-1 min-h-0 w-full gap-3">
+                <SystemMaterial Material="@_dynamicCardMaterial"
+                                FallbackColor="@ColorToken.FromTheme(ThemeColorId.SurfaceElevated)"
+                                Class="flex-1 h-full rounded-xl border border-subtle">
+                    <Col Class="w-full h-full p-4 gap-2">
+                        <Text Class="text-sm font-semibold text-primary">@($"Dynamic Card ({DynamicCardMaterialLabel})")</Text>
+                        <Text Class="text-xs text-secondary">Runtime-probed NSGlassEffectView on macOS 26+, NSVisualEffectView fallback on macOS 14-25.</Text>
+                    </Col>
+                </SystemMaterial>
+
+                <SystemMaterial Material="@WindowMaterial.Popover"
+                                FallbackColor="@ColorToken.FromTheme(ThemeColorId.SurfaceElevated)"
+                                Class="flex-1 h-full rounded-xl border border-subtle">
+                    <Col Class="w-full h-full p-4 gap-2">
+                        <Text Class="text-sm font-semibold text-primary">Popover Material</Text>
+                        <Text Class="text-xs text-secondary">Degrades cleanly to opaque SurfaceElevated under ReducedTransparency or M14 fallback.</Text>
+                    </Col>
+                </SystemMaterial>
+            </Row>
+
+            <Row Class="flex-1 min-h-0 w-full gap-3">
+                <SystemMaterial Material="@WindowMaterial.HudWindow"
+                                FallbackColor="@ColorToken.FromTheme(ThemeColorId.Surface)"
+                                Class="flex-1 h-full rounded-xl border border-subtle">
+                    <Col Class="w-full h-full p-4 gap-2">
+                        <Text Class="text-sm font-semibold text-primary">HUD Window Material</Text>
+                        <Text Class="text-xs text-secondary">CATransaction-synced frame and corner mask with 0 B steady-state GC.</Text>
+                    </Col>
+                </SystemMaterial>
+
+                <SystemMaterial Material="@WindowMaterial.Glass"
+                                Class="flex-1 h-full bg-app rounded-xl border border-subtle">
+                    <Col Class="w-full h-full p-4 gap-2">
+                        <Text Class="text-sm font-semibold text-primary">Opaque-Fill Idle Bypass</Text>
+                        <Text Class="text-xs text-secondary">bg-app (alpha = 1.0) skips NativeHost hole-punch automatically (0 compositor overhead).</Text>
+                    </Col>
+                </SystemMaterial>
+            </Row>
+        </Col>
+    </Row>
+</Col>

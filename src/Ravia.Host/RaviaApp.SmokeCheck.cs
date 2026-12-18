@@ -73,7 +73,7 @@ public static partial class RaviaApp
             PhysicalWidth = metrics.PhysicalWidth,
             PhysicalHeight = metrics.PhysicalHeight,
             DpiScale = metrics.DpiScale,
-            Flags = RaviaSurfaceFlags.None,
+            Flags = MacOsMaterialPolicy.ResolveSurfaceFlags(options.EnableEdr, edrCapabilityEnabled: true),
         };
 
         RaviaGpuSurface surface;
@@ -146,9 +146,18 @@ public static partial class RaviaApp
             scene.AttachViewportManager(viewportManager);
             scene.AttachVideoManager(videoManager);
             scene.AttachNativeHostManager(nativeHostManager);
+            scene.AttachSystemMaterialProvider(backend.SystemMaterialProvider);
             ComponentSceneFactory.MountDeferredRootIfPending(scene);
             scene.AttachWakeup(backend.PostWakeup);
             var controller = new FrameLoopController(scene, arena, renderer, metrics);
+            AccessibilityPreferences initialPrefs = backend.CurrentAccessibilityPreferences;
+            _ = controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
+            controller.SetWindowMaterialTransparentBackdropRequested(backend.IsWindowMaterialActive);
+            _ = controller.SetRenderCapabilities(MacOsMaterialPolicy.ResolveEffectiveCapabilities(
+                RenderCapabilities.AllGpu,
+                backend.IsSystemMaterialSupported,
+                backend.IsEdrEnabled,
+                backend.CurrentEdrHeadroom));
             backend.SetAccessibilityTarget(controller);
             if (ReferenceEquals(nativeHostBackend, backend.NativeHostBackend))
             {
@@ -250,12 +259,14 @@ public static partial class RaviaApp
             viewportManager.RebindBackend(retinaBench);
             videoManager.RebindBackend(retinaBench);
             nativeHostManager.RebindBackend(null);
+            scene.AttachSystemMaterialProvider(null);
             double[] frameMs = new double[BenchmarkFrameCount];
             long gcDeltaBytes;
             try
             {
                 var benchRenderer = new HeadlessFrameRenderer(context, retinaBench);
                 var benchController = new FrameLoopController(scene, arena, benchRenderer, metrics);
+                _ = benchController.SetRenderCapabilities(RenderCapabilities.StandardGpu);
 
                 if (customSmoke is { AwaitInitialImages: true })
                 {
@@ -428,6 +439,7 @@ public static partial class RaviaApp
             scene.UnmountScene();
             scene.DetachWakeup();
             backend.SetAccessibilityTarget(null);
+            scene.AttachSystemMaterialProvider(null);
             scene.AttachNativeHostManager(null);
             scene.AttachVideoManager(null);
             scene.AttachViewportManager(null);
@@ -499,6 +511,7 @@ public static partial class RaviaApp
             scene.AttachNativeHostManager(nativeHostManager);
             ComponentSceneFactory.MountDeferredRootIfPending(scene);
             var controller = new FrameLoopController(scene, arena, renderer, metrics);
+            _ = controller.SetRenderCapabilities(RenderCapabilities.StandardGpu);
             FrameStepResult firstStep = controller.StepIfDirty();
             double firstFrameMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
 

@@ -268,6 +268,7 @@ internal static partial class TailwindParser
             case "animate-none":
                 if (isVariant) { malformedReason = VariantRejection; return false; }
                 d.PresetAnimation = "None";
+                d.ClearShimmerFields();
                 return true;
             case "animate-spin":
                 if (isVariant) { malformedReason = VariantRejection; return false; }

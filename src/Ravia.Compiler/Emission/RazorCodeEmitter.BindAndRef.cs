@@ -210,7 +210,7 @@ internal sealed partial class RazorCodeEmitter
         "Row" or "Col" or "Column" or "Box" or "Text" or "Button" or "RichText" or "Span" or
         "SelectionArea" or "SelectionOptOut" or "ScrollView" or "Virtualize" or "TextInput" or
         "TextArea" or "Icon" or "Popover" or "Tooltip" or "Image" or "SvgImage" or "GpuViewport" or
-        "VideoSurface" or "NativeHost" or "CascadingValue" or "LayoutBox" or "Canvas" or
+        "VideoSurface" or "NativeHost" or "SystemMaterial" or "CascadingValue" or "LayoutBox" or "Canvas" or
         "Draggable" or "DropTarget" or "ShortcutScope" or "Feedback";
 
     private static bool HasRefAttribute(RazorElementNode el)

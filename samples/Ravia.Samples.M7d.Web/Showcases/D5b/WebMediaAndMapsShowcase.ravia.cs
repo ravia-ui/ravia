@@ -19,7 +19,7 @@ public partial class WebMediaAndMapsShowcase : IDisposable
     private readonly VideoController _videoController = new();
     private readonly MapLibreController _mapController;
 
-    private string _videoSource = "https://cdn.example.invalid/ravia/demo.m3u8";
+    private string _videoSource = "/sample-clip.mp4";
     private bool _videoPlaying;
     private bool _cameraActive;
     private string _videoPlayLabel = "Play Video";
@@ -122,7 +122,7 @@ public partial class WebMediaAndMapsShowcase : IDisposable
         if (!_clickSfxId.IsValid)
         {
             SoundEffectLoadResult loaded = await Audio.SoundEffects
-                .LoadAsync(WebAudioClipSource.FromUrl("asset://audio/tap.wav"))
+                .LoadAsync(WebAudioClipSource.FromUrl("/audio/tap.wav"))
                 .ConfigureAwait(false);
             if (!loaded.Succeeded)
             {

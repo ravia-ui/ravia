@@ -40,6 +40,7 @@ RAV047 | Ravia.Razor | Error | Unable to infer or disambiguate generic type argu
 RAV048 | Ravia.Razor | Error | Invalid, duplicate, circular, or non-RaviaComponent @inherits base class
 RAV049 | Ravia.Razor | Error | Invalid @ref attribute target or usage on a built-in primitive element
 RAV061 | Ravia.Routing | Error | Invalid @page route template, parameter/option mismatch, duplicate route, cycle, or navigation literal
+RAV069 | Ravia.Tailwind | Error | Invalid visual-FX Tailwind token argument, conflicting backdrop glass mode, or invalid <SystemMaterial> attribute
 RAV070 | Ravia.NativeModule | Error | Invalid [RaviaNativeModule] class declaration (must be non-generic, non-static partial class)
 RAV071 | Ravia.NativeModule | Error | [RaviaNativeModule] requires AllowUnsafeBlocks=true for zero-GC FFI and [UnmanagedCallersOnly]
 RAV072 | Ravia.NativeModule | Error | Unsupported parameter, return, or event payload type in [RaviaNativeMethod] or [RaviaNativeEvent]

@@ -5,13 +5,22 @@ namespace Ravia.Web;
 /// and <see cref="RichTextSpan"/> typography directly into <see cref="WebNodeTree"/>'s UTF-8 byte slab
 /// using <c>--ravia-*</c> CSS custom properties so O(1) Light/Dark theme swaps stay automatic.
 /// </summary>
-internal static class WebFrameArenaStyleEmitter
+internal static partial class WebFrameArenaStyleEmitter
 {
     public static WebUtf8Slice EmitInlineStyle(
         WebNodeTree tree,
         FrameArena arena,
         uint nodeIndex,
         in ElementNode el,
+        bool hasPrecedingAbsoluteSibling = false) =>
+        EmitInlineStyle(tree, arena, nodeIndex, in el, in arena.AccessibilityPreferences, hasPrecedingAbsoluteSibling);
+
+    public static WebUtf8Slice EmitInlineStyle(
+        WebNodeTree tree,
+        FrameArena arena,
+        uint nodeIndex,
+        in ElementNode el,
+        in AccessibilityPreferences effectivePrefs,
         bool hasPrecedingAbsoluteSibling = false)
     {
         ref readonly Style s = ref el.Style;
@@ -171,21 +180,7 @@ internal static class WebFrameArenaStyleEmitter
             _ = tree.AppendUtf8("px;"u8);
         }
 
-        if (s.ShadowColor.IsVisible &&
-            (s.ShadowBlur > 0f || MathF.Abs(s.ShadowOffsetX) > 0.01f || MathF.Abs(s.ShadowOffsetY) > 0.01f || MathF.Abs(s.ShadowSpread) > 0.01f))
-        {
-            _ = tree.AppendUtf8("box-shadow:"u8);
-            tree.AppendFloatUtf8(s.ShadowOffsetX);
-            _ = tree.AppendUtf8("px "u8);
-            tree.AppendFloatUtf8(s.ShadowOffsetY);
-            _ = tree.AppendUtf8("px "u8);
-            tree.AppendFloatUtf8(MathF.Max(0f, s.ShadowBlur));
-            _ = tree.AppendUtf8("px "u8);
-            tree.AppendFloatUtf8(s.ShadowSpread);
-            _ = tree.AppendUtf8("px "u8);
-            AppendColorToken(tree, s.ShadowColor);
-            _ = tree.AppendUtf8(";"u8);
-        }
+        AppendUnifiedShadowsAndM13Fx(tree, arena, nodeIndex, in el, in effectivePrefs);
 
         uint fxIdx = s.VisualEffectIndex;
         if (fxIdx > 0 && fxIdx <= arena.VisualEffectCount)
@@ -193,7 +188,6 @@ internal static class WebFrameArenaStyleEmitter
             AppendVisualEffect(tree, in arena.ActiveVisualEffects[(int)(fxIdx - 1)]);
         }
 
-        _ = nodeIndex;
         int len = tree.Utf8Length - start;
         return len > 0 ? new WebUtf8Slice(start, len) : WebUtf8Slice.Empty;
     }
@@ -295,7 +289,7 @@ internal static class WebFrameArenaStyleEmitter
         return true;
     }
 
-    private static void AppendColorToken(WebNodeTree tree, ColorToken token)
+    internal static void AppendColorToken(WebNodeTree tree, ColorToken token, bool fallbackSurfaceForUnknownSlot = false)
     {
         if (token.IsLiteral)
         {
@@ -330,7 +324,7 @@ internal static class WebFrameArenaStyleEmitter
             return;
         }
 
-        ReadOnlySpan<byte> varName = ResolveThemeColorVar((ThemeColorId)token.PaletteIndex);
+        ReadOnlySpan<byte> varName = ResolveThemeColorVar((ThemeColorId)token.PaletteIndex, fallbackSurfaceForUnknownSlot);
         if (token.HasThemeAlphaScale)
         {
             int pct = (int)MathF.Round(token.ThemeAlphaMultiplier * 100f);
@@ -348,7 +342,7 @@ internal static class WebFrameArenaStyleEmitter
         }
     }
 
-    private static ReadOnlySpan<byte> ResolveThemeColorVar(ThemeColorId id) => id switch
+    private static ReadOnlySpan<byte> ResolveThemeColorVar(ThemeColorId id, bool fallbackSurfaceForUnknownSlot = false) => id switch
     {
         ThemeColorId.AppBackground => "--ravia-app-background"u8,
         ThemeColorId.Surface => "--ravia-surface"u8,
@@ -373,7 +367,8 @@ internal static class WebFrameArenaStyleEmitter
         ThemeColorId.Warning => "--ravia-warning"u8,
         ThemeColorId.Selection => "--ravia-selection"u8,
         ThemeColorId.ScrollbarThumb => "--ravia-scrollbar-thumb"u8,
-        _ => "--ravia-transparent"u8,
+        ThemeColorId.Transparent => "--ravia-transparent"u8,
+        _ => fallbackSurfaceForUnknownSlot ? "--ravia-surface"u8 : "--ravia-transparent"u8,
     };
 
     private static void AppendDimension(WebNodeTree tree, ReadOnlySpan<byte> prop, Dimension dim)

@@ -8,13 +8,15 @@ use std::sync::Mutex;
 
 use crate::abi::RaviaStatus;
 use crate::abi_viewport::{
-    RaviaGpuBufferHandle, RaviaGpuDrawCmd, RaviaGpuPipelineDesc, RaviaGpuPipelineHandle,
+    RaviaGpuBufferHandle, RaviaGpuComputeDispatchCmd, RaviaGpuComputePipelineDesc,
+    RaviaGpuComputePipelineHandle, RaviaGpuDrawCmd, RaviaGpuPipelineDesc, RaviaGpuPipelineHandle,
     RaviaViewportHandle, RaviaViewportOptions, RaviaViewportPassDesc, RaviaViewportStats,
     VIEWPORT_DEPTH_24_PLUS, VIEWPORT_DEPTH_NONE, VIEWPORT_FLAG_EXTERNAL_BACKING,
     VIEWPORT_FLAG_FLIP_Y, VIEWPORT_FLAG_PIXEL_CENTERED, VIEWPORT_FLAG_PREMULTIPLIED_ALPHA,
 };
 
 use super::viewport_alloc::{allocate_backing, viewport_backing_bytes, VIEWPORT_MSAA_SAMPLES};
+use super::viewport_compute::ViewportComputeResources;
 #[cfg(target_vendor = "apple")]
 use super::viewport_metal::AppleViewportBacking;
 use super::viewport_pass::ViewportPassResources;
@@ -225,6 +227,7 @@ pub struct ViewportRegistry {
     #[cfg(target_os = "android")]
     pub(super) android_ahb_ctx: Mutex<Option<AndroidAhbTransferContext>>,
     pass_resources: ViewportPassResources,
+    compute_resources: ViewportComputeResources,
     msaa4_supported: bool,
     #[cfg(test)]
     alloc_fault: ViewportAllocFault,
@@ -251,6 +254,7 @@ impl ViewportRegistry {
             #[cfg(target_os = "android")]
             android_ahb_ctx: Mutex::new(None),
             pass_resources: ViewportPassResources::new(device),
+            compute_resources: ViewportComputeResources::new(device),
             msaa4_supported,
             #[cfg(test)]
             alloc_fault: ViewportAllocFault::None,
@@ -683,7 +687,65 @@ impl ViewportRegistry {
     /// # Errors
     /// Returns [`RaviaStatus::InvalidHandle`] when `handle` is stale or unknown.
     pub fn destroy_buffer(&mut self, handle: RaviaGpuBufferHandle) -> Result<(), RaviaStatus> {
-        self.pass_resources.destroy_buffer(handle)
+        self.pass_resources.destroy_buffer(handle)?;
+        self.compute_resources.invalidate_buffer(handle);
+        Ok(())
+    }
+
+    /// Returns `true` when the active GPU device supports WGSL compute shaders with `>= 4` storage buffers.
+    #[must_use]
+    pub const fn supports_compute(&self) -> bool {
+        self.compute_resources.supports_compute()
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn override_compute_support(&mut self, supported: bool) {
+        self.compute_resources.override_supports_compute(supported);
+    }
+
+    /// Compiles and registers a custom WGSL compute pipeline on `device`.
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::Unsupported`], [`RaviaStatus::InvalidArgument`],
+    /// [`RaviaStatus::NullPointer`], [`RaviaStatus::InvalidUtf8`], or [`RaviaStatus::ShaderCompileFailed`].
+    pub fn create_compute_pipeline(
+        &mut self,
+        device: &wgpu::Device,
+        desc: &RaviaGpuComputePipelineDesc,
+    ) -> Result<RaviaGpuComputePipelineHandle, RaviaStatus> {
+        self.compute_resources.create_compute_pipeline(device, desc)
+    }
+
+    /// Destroys a previously compiled custom WGSL compute pipeline.
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::InvalidHandle`] when `handle` is stale or unknown.
+    pub fn destroy_compute_pipeline(
+        &mut self,
+        handle: RaviaGpuComputePipelineHandle,
+    ) -> Result<(), RaviaStatus> {
+        self.compute_resources.destroy_compute_pipeline(handle)
+    }
+
+    /// Validates and immediately dispatches a custom WGSL compute pass on `device`/`queue`.
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::Unsupported`], [`RaviaStatus::InvalidHandle`],
+    /// [`RaviaStatus::InvalidArgument`], or [`RaviaStatus::RenderFailed`].
+    pub fn dispatch_compute(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cmd: &RaviaGpuComputeDispatchCmd,
+        inline_uniforms: &[u8],
+    ) -> Result<(), RaviaStatus> {
+        self.compute_resources.dispatch_compute(
+            device,
+            queue,
+            &self.pass_resources,
+            cmd,
+            inline_uniforms,
+        )
     }
 
     /// Executes a batched custom offscreen render pass into `handle`.

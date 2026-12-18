@@ -28,6 +28,7 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
     private uint _deviceEpoch = 1;
     private int _pendingRedrawFlag;
     private bool _disposed;
+    private RenderCapabilities _activeCapabilities = RenderCapabilities.AllGpu;
 
     private GpuDrawCommand* _commandSlab;
     private int _commandCapacity;
@@ -213,6 +214,7 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(slotTable);
+        _activeCapabilities = arena.ActiveCapabilities;
 
         // Always drain deferred handle destructions (including handles from unmounted viewports or
         // previously bound backends) before checking active slots or sizing new viewports.
@@ -767,6 +769,7 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
         bool producerAttached = slot.Handle.IsValid &&
             slot.AttachedProducerHandle == slot.Handle &&
             slot.AttachedProducerEpoch == _deviceEpoch;
+        bool computeSupported = SupportsComputeLocked(backend);
         var ctx = new GpuViewportRenderContext(
             this,
             backend,
@@ -779,7 +782,8 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
             _deviceEpoch,
             hasDepth,
             slot.Options.SampleCount >= MsaaSampleCount ? MsaaSampleCount : 1u,
-            producerAttached);
+            producerAttached,
+            computeSupported);
 
         try
         {

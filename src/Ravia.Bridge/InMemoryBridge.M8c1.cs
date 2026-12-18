@@ -28,6 +28,9 @@ public sealed class InMemoryRaviaWindow : IRaviaWindow
         TitleBarInsetHeight = options.TitleBarStyle == WindowTitleBarStyle.InsetCustom ? 28f : 0f;
         Constraints = options.Constraints;
         EnableFileDrop = options.EnableFileDrop;
+        Material = options.Material;
+        IsEdrEnabled = options.EnableEdr;
+        EdrHeadroom = 1f;
         _closeOnUnhandledEscape = options.CloseOnUnhandledEscape;
         _closeGuard = options.CloseGuard;
         Content = content;
@@ -80,6 +83,15 @@ public sealed class InMemoryRaviaWindow : IRaviaWindow
 
     /// <inheritdoc />
     public WindowConstraints Constraints { get; private set; }
+
+    /// <inheritdoc />
+    public WindowMaterial Material { get; private set; }
+
+    /// <inheritdoc />
+    public bool IsEdrEnabled { get; private set; }
+
+    /// <inheritdoc />
+    public float EdrHeadroom { get; private set; }
 
     /// <inheritdoc />
     public event Action<FileDropEvent>? FileDropped;
@@ -160,6 +172,28 @@ public sealed class InMemoryRaviaWindow : IRaviaWindow
         {
             BeginDragCount++;
         }
+    }
+
+    /// <inheritdoc />
+    public void SetMaterial(WindowMaterial material)
+    {
+        if (!IsClosed)
+        {
+            Material = material;
+        }
+    }
+
+    /// <summary>Simulates a live display EDR headroom update (clamped to <c>[1.0, 16.0]</c>).</summary>
+    public void SimulateEdrHeadroom(float headroom)
+    {
+        if (IsClosed)
+        {
+            return;
+        }
+
+        EdrHeadroom = !float.IsFinite(headroom) || headroom <= 1f
+            ? 1f
+            : Math.Clamp(headroom, 1f, 16f);
     }
 
     /// <summary>Simulates an unhandled Escape key press respecting <see cref="CloseOnUnhandledEscape"/> and <see cref="IWindowCloseGuard"/>.</summary>

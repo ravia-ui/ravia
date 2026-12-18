@@ -408,7 +408,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         if (superview != 0)
         {
             nint hit = ObjCRuntime.MsgSend_IntPtr_CGPoint(superview, ObjCRuntime.RegisterSelector("hitTest:"), windowPt);
-            if (hit != 0 && hit != _view)
+            if (hit != 0 && hit != _view && !IsDescendantOfRaviaView(hit))
             {
                 return true;
             }

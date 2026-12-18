@@ -176,8 +176,9 @@ impl BlurScratchPool {
         pool.scene_copy = Some((tex, bg));
         #[cfg(test)]
         {
-            pool.estimated_bytes +=
-                u64::from(pool.width_px.max(1)) * u64::from(pool.height_px.max(1)) * 4;
+            pool.estimated_bytes += u64::from(pool.width_px.max(1))
+                * u64::from(pool.height_px.max(1))
+                * format_bytes_per_pixel(self.target_format);
         }
     }
 
@@ -232,7 +233,7 @@ impl BlurScratchPool {
                     },
                 ],
             });
-            let bytes = u64::from(w.max(1)) * u64::from(h.max(1)) * 4;
+            let bytes = u64::from(w.max(1)) * u64::from(h.max(1)) * format_bytes_per_pixel(format);
             (tex, view, bg, bytes)
         };
 
@@ -315,5 +316,13 @@ impl BlurScratchPool {
             #[cfg(test)]
             estimated_bytes,
         }
+    }
+}
+
+#[inline]
+const fn format_bytes_per_pixel(format: wgpu::TextureFormat) -> u64 {
+    match format {
+        wgpu::TextureFormat::Rgba16Float => 8,
+        _ => 4,
     }
 }

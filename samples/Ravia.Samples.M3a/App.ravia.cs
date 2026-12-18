@@ -8,7 +8,9 @@ namespace Ravia.Samples.M3a;
 public partial class App
 {
     private readonly ProceduralShaderViewport _shaderViewport = new();
+    private readonly ComputeParticlesViewport _computeViewport = new();
     private readonly HttpClient _http = new(RaviaDiagnosticsRegistry.WrapHttpHandler(new SimulatedOfflineHttpHandler()));
+    private int _activeTab;
     private bool _isAnimating;
     private bool _dragging;
     private float _lastPointerX;
@@ -21,15 +23,46 @@ public partial class App
     private int _httpCalls;
     private string _nativeModuleSummary = "Ready (libSystem.B.dylib + 0 B pools)";
 
+    private void SelectShaderTab()
+    {
+        _activeTab = 0;
+        _computeViewport.SetAnimating(false);
+        _shaderViewport.SetAnimating(_isAnimating);
+        StateHasChanged();
+    }
+
+    private void SelectComputeTab()
+    {
+        _activeTab = 1;
+        _shaderViewport.SetAnimating(false);
+        _computeViewport.SetAnimating(_isAnimating);
+        StateHasChanged();
+    }
+
+    private void SelectFxLightTab()
+    {
+        _activeTab = 2;
+        _shaderViewport.SetAnimating(false);
+        _computeViewport.SetAnimating(false);
+        StateHasChanged();
+    }
+
     private void ToggleAnimate()
     {
         _isAnimating = !_isAnimating;
-        _shaderViewport.SetAnimating(_isAnimating);
+        _shaderViewport.SetAnimating(_isAnimating && _activeTab == 0);
+        _computeViewport.SetAnimating(_isAnimating && _activeTab == 1);
         StateHasChanged();
     }
 
     private void ResetCamera()
     {
+        if (_activeTab == 1)
+        {
+            _computeViewport.ResetParticles();
+            return;
+        }
+
         _shaderViewport.ResetCamera();
         _zoomPercent = 100;
         StateHasChanged();
@@ -84,6 +117,12 @@ public partial class App
             _zoomPercent = nextPct;
             StateHasChanged();
         }
+    }
+
+    private void HandleComputePointerMove(in UiEvent e)
+    {
+        float headerOffsetY = RaviaDiagnosticsRegistry.IsSupported ? 156f : 104f;
+        _computeViewport.SetAttractorFromWindowPointer(e.PointerX, e.PointerY, viewportOffsetX: 16f, viewportOffsetY: headerOffsetY);
     }
 
     private void TriggerCleanTick()

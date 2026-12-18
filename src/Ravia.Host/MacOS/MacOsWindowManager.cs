@@ -330,7 +330,9 @@ internal sealed class MacOsWindowManager : IWindowManager, IDisposable
             EnableFileDrop: options.EnableFileDrop,
             CloseGuard: options.CloseGuard,
             ShutdownMode: ShutdownMode,
-            CloseOnUnhandledEscape: options.CloseOnUnhandledEscape);
+            CloseOnUnhandledEscape: options.CloseOnUnhandledEscape,
+            Material: options.Material,
+            EnableEdr: options.EnableEdr);
 
         var host = new MacOsWindowHost(
             this,

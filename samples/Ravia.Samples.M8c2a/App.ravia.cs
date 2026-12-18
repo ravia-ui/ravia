@@ -1,3 +1,4 @@
+using Ravia.Bridge;
 using Ravia.WebView;
 
 namespace Ravia.Samples.M8c2a;
@@ -22,9 +23,11 @@ public partial class App
     private static readonly string[] s_bridgeOrigins = ["ravia-asset://weblab", "https://ravia.local"];
 
     private readonly WebViewController _web = new();
+    private readonly Action<WindowMaterial> _handleWindowMaterialChanged;
     private string? _html;
     private string? _source;
     private int _tab;
+    private WindowMaterial _windowMaterial;
     private bool _modalOpen;
     private bool _compact;
     private bool _hidden;
@@ -40,11 +43,13 @@ public partial class App
 
     /// <summary>
     /// Creates the lab, optionally starting at <paramref name="startUrl"/> instead of the embedded <c>weblab</c> bundle
-    /// and on tab <paramref name="startTab"/> (0 WebLab, 1 CameraLab, 2 AudioLab, 3 BillingLab, 4 PushLab, 5 LifecycleLab, 6 NativeViewLab, 7 SqliteLab).
+    /// and on tab <paramref name="startTab"/> (0 WebLab, 1 CameraLab, 2 AudioLab, 3 BillingLab, 4 PushLab, 5 LifecycleLab, 6 NativeViewLab, 7 SqliteLab, 8 MaterialLab).
     /// </summary>
-    public App(string? startUrl = null, int startTab = 0)
+    public App(string? startUrl = null, int startTab = 0, WindowMaterial initialMaterial = WindowMaterial.None)
     {
-        _tab = startTab is >= 0 and <= 7 ? startTab : 0;
+        _handleWindowMaterialChanged = HandleWindowMaterialChanged;
+        _tab = startTab is >= 0 and <= 8 ? startTab : 0;
+        _windowMaterial = initialMaterial;
         _source = startUrl ?? LocalBundleUrl;
     }
 
@@ -109,6 +114,22 @@ public partial class App
         _tab = 7;
         _modalOpen = false;
         StateHasChanged();
+    }
+
+    private void ShowMaterialLab()
+    {
+        _tab = 8;
+        _modalOpen = false;
+        StateHasChanged();
+    }
+
+    private void HandleWindowMaterialChanged(WindowMaterial material)
+    {
+        if (_windowMaterial != material)
+        {
+            _windowMaterial = material;
+            StateHasChanged();
+        }
     }
 
     private void ToggleModal()

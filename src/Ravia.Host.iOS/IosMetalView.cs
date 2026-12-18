@@ -1,5 +1,6 @@
 using CoreAnimation;
 using ObjCRuntime;
+using Ravia.Host.MacOS;
 
 namespace Ravia.Host.iOS;
 
@@ -21,6 +22,7 @@ public sealed class IosMetalView : UIView
     private NSObject? _reduceTransparencyObserver;
     private NSObject? _darkerColorsObserver;
     private NSObject? _invertColorsObserver;
+    private NSObject? _powerStateObserver;
     private IUITraitChangeRegistration? _traitChangeRegistration;
     private float _keyboardOverlapPt;
     private readonly NSSetEnumerator _touchEnumerator;
@@ -88,6 +90,11 @@ public sealed class IosMetalView : UIView
         _reduceTransparencyObserver = UIApplication.Notifications.ObserveReduceTransparencyStatusDidChange((_, _) => SyncAccessibilityPreferences());
         _darkerColorsObserver = UIApplication.Notifications.ObserveDarkerSystemColorsStatusDidChange((_, _) => SyncAccessibilityPreferences());
         _invertColorsObserver = UIApplication.Notifications.ObserveInvertColorsStatusDidChange((_, _) => SyncAccessibilityPreferences());
+        _powerStateObserver = NSNotificationCenter.DefaultCenter.AddObserver(
+            NSProcessInfo.PowerStateDidChangeNotification,
+            null,
+            NSOperationQueue.MainQueue,
+            _ => SyncAccessibilityPreferences());
 
         if (OperatingSystem.IsIOSVersionAtLeast(17))
         {
@@ -112,7 +119,49 @@ public sealed class IosMetalView : UIView
             prefersHighContrast: UIAccessibility.DarkerSystemColorsEnabled,
             invertColors: UIAccessibility.IsInvertColorsEnabled,
             systemColorScheme: scheme,
-            osTextScale: textScale);
+            osTextScale: textScale,
+            lowPowerMode: NSProcessInfo.ProcessInfo.LowPowerModeEnabled);
+    }
+
+    /// <summary>
+    /// Configures Apple Metal Extended Dynamic Range (<c>WantsExtendedDynamicRangeContent</c> and
+    /// <c>kCGColorSpaceExtendedSRGB</c>) on this view's <see cref="CAMetalLayer"/>. Must be called
+    /// before creating <see cref="Ravia.Gpu.RaviaGpuSurface"/> so <c>Rgba16Float</c> gamma matches.
+    /// </summary>
+    public void ConfigureEdr(bool enableEdr)
+    {
+        if (!OperatingSystem.IsIOSVersionAtLeast(16) || Layer is not CAMetalLayer metalLayer)
+        {
+            return;
+        }
+
+        metalLayer.WantsExtendedDynamicRangeContent = enableEdr;
+        using CGColorSpace? cs = enableEdr
+            ? CGColorSpace.CreateWithName(CGColorSpaceNames.ExtendedSrgb)
+            : null;
+        metalLayer.ColorSpace = cs;
+    }
+
+    /// <summary>
+    /// Queries the current iOS display EDR headroom multiplier (<c>1.0</c> = SDR, <c>&gt; 1.0</c> = EDR),
+    /// sanitized into <c>[1.0, 16.0]</c>.
+    /// </summary>
+    public float QueryEdrHeadroom()
+    {
+        if (!OperatingSystem.IsIOSVersionAtLeast(16))
+        {
+            return 1.0f;
+        }
+
+        UIScreen? screen = Window?.WindowScene?.Screen;
+        if (screen is not null)
+        {
+            return MacOsMaterialPolicy.SanitizeEdrHeadroom(screen.PotentialEdrHeadroom);
+        }
+
+#pragma warning disable CA1422 // Fallback before UIView is attached to a UIWindowScene.
+        return MacOsMaterialPolicy.SanitizeEdrHeadroom(UIScreen.MainScreen.PotentialEdrHeadroom);
+#pragma warning restore CA1422
     }
 
     internal void SyncAccessibilityPreferences(bool renderIfDirty = true)
@@ -340,6 +389,13 @@ public sealed class IosMetalView : UIView
             _reduceTransparencyObserver?.Dispose();
             _darkerColorsObserver?.Dispose();
             _invertColorsObserver?.Dispose();
+            if (_powerStateObserver is not null)
+            {
+                // Raw AddObserver tokens require explicit RemoveObserver before Dispose to avoid retaining this view.
+                NSNotificationCenter.DefaultCenter.RemoveObserver(_powerStateObserver);
+                _powerStateObserver.Dispose();
+                _powerStateObserver = null;
+            }
             if (_traitChangeRegistration is not null && OperatingSystem.IsIOSVersionAtLeast(17))
             {
                 UnregisterForTraitChanges(_traitChangeRegistration);

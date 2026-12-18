@@ -1,18 +1,34 @@
 //! Live native OS swapchain surface (`CAMetalLayer` on macOS/iOS, `ANativeWindow` on Android).
 
+#[cfg(target_os = "macos")]
+use foreign_types::ForeignTypeRef;
+
 use crate::abi::{
     RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, RaviaSurfaceDesc, ThemePalette,
-    ValidatedFramePacket, SURFACE_KIND_ANDROID_NATIVE_WINDOW, SURFACE_KIND_CORE_ANIMATION_LAYER,
+    ValidatedFramePacket, SURFACE_FLAG_ENABLE_EDR, SURFACE_KIND_ANDROID_NATIVE_WINDOW,
+    SURFACE_KIND_CORE_ANIMATION_LAYER,
 };
 use crate::layout::RaviaContext;
 
 use super::pipeline::select_present_mode;
 use super::SharedRenderer;
 
-/// Selects the preferred non-sRGB swapchain texture format so perceptual sRGB theme colors render
-/// identically across Metal (`Bgra8Unorm`) and Android Vulkan (`Rgba8Unorm`) without double-gamma shift.
+/// Selects the preferred non-sRGB swapchain texture format for the requested `SURFACE_FLAG_*` bits.
+///
+/// On Apple Metal (`target_vendor = "apple"`), prefers [`wgpu::TextureFormat::Rgba16Float`] when
+/// [`SURFACE_FLAG_ENABLE_EDR`] is set and supported by the swapchain, otherwise falls back to
+/// perceptual 8-bit `Bgra8Unorm` / `Rgba8Unorm`.
 #[must_use]
-pub fn select_surface_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
+pub fn select_surface_format_for_flags(
+    formats: &[wgpu::TextureFormat],
+    flags: u32,
+) -> Option<wgpu::TextureFormat> {
+    if cfg!(target_vendor = "apple")
+        && (flags & SURFACE_FLAG_ENABLE_EDR) != 0
+        && formats.contains(&wgpu::TextureFormat::Rgba16Float)
+    {
+        return Some(wgpu::TextureFormat::Rgba16Float);
+    }
     if formats.contains(&wgpu::TextureFormat::Bgra8Unorm) {
         Some(wgpu::TextureFormat::Bgra8Unorm)
     } else if formats.contains(&wgpu::TextureFormat::Rgba8Unorm) {
@@ -20,6 +36,13 @@ pub fn select_surface_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::Te
     } else {
         formats.first().copied()
     }
+}
+
+/// Selects the preferred non-sRGB SDR swapchain texture format (`flags = 0`).
+#[cfg(test)]
+#[must_use]
+pub fn select_surface_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
+    select_surface_format_for_flags(formats, 0)
 }
 
 unsafe fn create_wgpu_surface(
@@ -160,7 +183,8 @@ impl RaviaSurface {
         let max_texture_dim = device.limits().max_texture_dimension_2d;
 
         let caps = surface.get_capabilities(&adapter);
-        let format = select_surface_format(&caps.formats).ok_or(RaviaStatus::GpuInitFailed)?;
+        let format = select_surface_format_for_flags(&caps.formats, desc.flags)
+            .ok_or(RaviaStatus::GpuInitFailed)?;
 
         let present_mode = select_present_mode(&caps.present_modes, desc.present_mode);
         let initial_alpha = if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) {
@@ -182,6 +206,15 @@ impl RaviaSurface {
             view_formats: vec![],
         };
         surface.configure(&device, &config);
+        #[cfg(target_os = "macos")]
+        if format == wgpu::TextureFormat::Rgba16Float
+            && desc.kind == SURFACE_KIND_CORE_ANIMATION_LAYER
+        {
+            // SAFETY: Caller guarantees `native_handle_primary` is a valid live `CAMetalLayer*`.
+            let layer =
+                unsafe { metal::MetalLayerRef::from_ptr(desc.native_handle_primary.cast()) };
+            layer.set_wants_extended_dynamic_range_content(true);
+        }
 
         let msaa4_supported = super::viewport_alloc::probe_msaa4_support(&adapter);
         let renderer = SharedRenderer::new(device, queue, format, msaa4_supported);
@@ -202,6 +235,12 @@ impl RaviaSurface {
     #[must_use]
     pub fn clone_device_and_queue(&self) -> (wgpu::Device, wgpu::Queue) {
         (self.renderer.device.clone(), self.renderer.queue.clone())
+    }
+
+    /// Returns `true` when this swapchain is actively configured with `Rgba16Float` (Apple EDR).
+    #[must_use]
+    pub fn is_edr_active(&self) -> bool {
+        self.config.format == wgpu::TextureFormat::Rgba16Float
     }
 
     /// Dynamically toggles transparent swapchain compositing for `<NativeHost>` / DRM underlays.
@@ -369,7 +408,7 @@ impl RaviaSurface {
             return Ok((width, height, RaviaRenderStats::default()));
         };
 
-        let swizzle_bgra = classify_capture_format(self.config.format)?;
+        let capture_fmt = classify_capture_format(self.config.format)?;
         if self.renderer.current_frame_id == 0 || self.renderer.is_cached_frame_invalidated() {
             return Err(RaviaStatus::CacheInvalidated);
         }
@@ -383,7 +422,7 @@ impl RaviaSurface {
         }
 
         let format = self.config.format;
-        self.ensure_capture_target(width, height, format)?;
+        self.ensure_capture_target(width, height, format, capture_fmt)?;
         let Some(target) = self.capture_target.as_ref() else {
             return Err(RaviaStatus::RenderFailed);
         };
@@ -437,7 +476,7 @@ impl RaviaSurface {
             width,
             height,
             target.padded_bytes_per_row,
-            swizzle_bgra,
+            capture_fmt,
         );
         drop(mapped);
         target.readback_buffer.unmap();
@@ -449,6 +488,7 @@ impl RaviaSurface {
         width: u32,
         height: u32,
         format: wgpu::TextureFormat,
+        capture_fmt: CapturePixelFormat,
     ) -> Result<(), RaviaStatus> {
         let needs_recreate = self
             .capture_target
@@ -458,7 +498,8 @@ impl RaviaSurface {
             return Ok(());
         }
 
-        let unpadded = width.checked_mul(4).ok_or(RaviaStatus::InvalidArgument)?;
+        let bpp = capture_fmt.bytes_per_pixel();
+        let unpadded = width.checked_mul(bpp).ok_or(RaviaStatus::InvalidArgument)?;
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let padded_bytes_per_row = unpadded.div_ceil(align) * align;
         let readback_size = u64::from(padded_bytes_per_row) * u64::from(height);
@@ -503,42 +544,125 @@ impl RaviaSurface {
     }
 }
 
-/// Returns `Ok(true)` when `format` requires `BGRA -> RGBA` channel swizzling on readback,
-/// `Ok(false)` for straight `RGBA` 8-bit formats, or `Err(UnsupportedFormat)` otherwise.
-pub const fn classify_capture_format(format: wgpu::TextureFormat) -> Result<bool, RaviaStatus> {
+/// Supported pixel readback formats for [`RaviaSurface::capture_rgba8`].
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum CapturePixelFormat {
+    /// 4-byte `RGBA8` layout (direct copy).
+    Rgba8,
+    /// 4-byte `BGRA8` layout (requires `R <-> B` channel swizzle).
+    Bgra8,
+    /// 8-byte `RGBA16F` EDR layout (IEEE-754 `f16` channels clamped to `[0, 255]`).
+    Rgba16Float,
+}
+
+impl CapturePixelFormat {
+    /// Returns the number of bytes per pixel in the source GPU readback buffer.
+    #[must_use]
+    pub const fn bytes_per_pixel(self) -> u32 {
+        match self {
+            Self::Rgba8 | Self::Bgra8 => 4,
+            Self::Rgba16Float => 8,
+        }
+    }
+}
+
+/// Classifies `format` into its [`CapturePixelFormat`] readback strategy, or returns
+/// [`RaviaStatus::UnsupportedFormat`] for unsupported swapchain formats.
+///
+/// # Errors
+/// Returns [`RaviaStatus::UnsupportedFormat`] for unsupported swapchain formats.
+pub const fn classify_capture_format(
+    format: wgpu::TextureFormat,
+) -> Result<CapturePixelFormat, RaviaStatus> {
     match format {
-        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => Ok(true),
-        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => Ok(false),
+        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => {
+            Ok(CapturePixelFormat::Bgra8)
+        }
+        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => {
+            Ok(CapturePixelFormat::Rgba8)
+        }
+        wgpu::TextureFormat::Rgba16Float => Ok(CapturePixelFormat::Rgba16Float),
         _ => Err(RaviaStatus::UnsupportedFormat),
     }
 }
 
-/// Copies `height` rows of `width * 4` bytes from `mapped` (with row stride `padded_bytes_per_row`)
-/// into tightly packed `dst`, optionally swizzling `BGRA` pixels into `RGBA`.
+/// Decodes a single IEEE-754 binary16 (`f16`) bit pattern to `f32`.
+#[must_use]
+pub(super) fn f16_to_f32(bits: u16) -> f32 {
+    let sign = u32::from(bits >> 15) << 31;
+    let exp = u32::from((bits >> 10) & 0x1F);
+    let mant = u32::from(bits & 0x03FF);
+    if exp == 0 {
+        if mant == 0 {
+            return f32::from_bits(sign);
+        }
+        let shift = mant.leading_zeros() - 21;
+        let norm_mant = (mant << shift) & 0x03FF;
+        let f32_exp = (127 - 14 - shift) << 23;
+        return f32::from_bits(sign | f32_exp | (norm_mant << 13));
+    }
+    if exp == 31 {
+        let f32_mant = if mant == 0 {
+            0
+        } else {
+            (mant << 13) | 0x0040_0000
+        };
+        return f32::from_bits(sign | 0x7F80_0000 | f32_mant);
+    }
+    let f32_exp = (exp + (127 - 15)) << 23;
+    f32::from_bits(sign | f32_exp | (mant << 13))
+}
+
+#[inline]
+fn f16_to_clamped_u8(bits: u16) -> u8 {
+    let v = f16_to_f32(bits);
+    if !v.is_finite() || v <= 0.0 {
+        0
+    } else if v >= 1.0 {
+        255
+    } else {
+        v.mul_add(255.0, 0.5) as u8
+    }
+}
+
+/// Copies `height` rows from `mapped` (with row stride `padded_bytes_per_row`) into tightly packed
+/// `RGBA8` `dst`, handling `BGRA8` swizzling and `Rgba16Float` clamped `[0, 255]` conversion.
 pub fn copy_capture_rows_to_rgba8(
     mapped: &[u8],
     dst: &mut [u8],
     width: u32,
     height: u32,
     padded_bytes_per_row: u32,
-    swizzle_bgra: bool,
+    format: CapturePixelFormat,
 ) {
-    let row_bytes = (width as usize) * 4;
+    let dst_row_bytes = (width as usize) * 4;
+    let src_row_bytes = (width as usize) * (format.bytes_per_pixel() as usize);
     let stride = padded_bytes_per_row as usize;
     for row in 0..(height as usize) {
         let src_start = row * stride;
-        let dst_start = row * row_bytes;
-        let src_row = &mapped[src_start..src_start + row_bytes];
-        let dst_row = &mut dst[dst_start..dst_start + row_bytes];
-        if swizzle_bgra {
-            for (src_px, dst_px) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
-                dst_px[0] = src_px[2];
-                dst_px[1] = src_px[1];
-                dst_px[2] = src_px[0];
-                dst_px[3] = src_px[3];
+        let dst_start = row * dst_row_bytes;
+        let src_row = &mapped[src_start..src_start + src_row_bytes];
+        let dst_row = &mut dst[dst_start..dst_start + dst_row_bytes];
+        match format {
+            CapturePixelFormat::Bgra8 => {
+                for (src_px, dst_px) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
+                    dst_px[0] = src_px[2];
+                    dst_px[1] = src_px[1];
+                    dst_px[2] = src_px[0];
+                    dst_px[3] = src_px[3];
+                }
             }
-        } else {
-            dst_row.copy_from_slice(src_row);
+            CapturePixelFormat::Rgba8 => {
+                dst_row.copy_from_slice(src_row);
+            }
+            CapturePixelFormat::Rgba16Float => {
+                for (src_px, dst_px) in src_row.chunks_exact(8).zip(dst_row.chunks_exact_mut(4)) {
+                    for ch in 0..4 {
+                        let bits = u16::from_le_bytes([src_px[ch * 2], src_px[ch * 2 + 1]]);
+                        dst_px[ch] = f16_to_clamped_u8(bits);
+                    }
+                }
+            }
         }
     }
 }

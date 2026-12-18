@@ -33,6 +33,7 @@ mod ffi_text;
 mod ffi_three;
 mod ffi_video;
 mod ffi_viewport;
+mod ffi_viewport_compute;
 mod ffi_viewport_external;
 mod ffi_viewport_producer;
 pub mod gpu;
@@ -66,6 +67,8 @@ mod tests_motion;
 
 #[cfg(test)]
 mod tests_m13;
+#[cfg(test)]
+mod tests_m13_gpu;
 #[cfg(test)]
 mod tests_m4b;
 #[cfg(test)]

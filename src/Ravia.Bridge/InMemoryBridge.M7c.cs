@@ -305,6 +305,9 @@ public sealed class InMemoryDeviceInfo : IDeviceInfo
 
     /// <inheritdoc />
     public DeviceTypeKind DeviceType { get; set; } = DeviceTypeKind.Virtual;
+
+    /// <inheritdoc />
+    public bool IsLowPowerModeEnabled { get; set; }
 }
 
 /// <summary>Deterministic in-memory <see cref="IPermissions"/> test double.</summary>

@@ -304,6 +304,7 @@ internal sealed partial class StyleDelta
         HasAnyVisualEffect ||
         HasAnyNodeVisuals ||
         HasAnyNodeEffects ||
+        HasAnyNodeFx ||
         HasAnyMotionDirective ||
         TextAlign is not null ||
         TextOverflow is not null ||
@@ -412,7 +413,7 @@ internal sealed partial class StyleDelta
         ShadowSpread.HasValue ||
         ShadowColor.HasValue;
 
-    public bool HasAnyChanges => HasAnyStyleChanges || HasAnyVisualEffect || HasAnyNodeExt || HasAnyNodeVisuals || HasAnyNodeEffects || HasAnyNodeLayout;
+    public bool HasAnyChanges => HasAnyStyleChanges || HasAnyVisualEffect || HasAnyNodeExt || HasAnyNodeVisuals || HasAnyNodeEffects || HasAnyNodeLayout || HasAnyNodeFx;
 }
 
 internal enum TailwindBreakpoint : byte
@@ -648,7 +649,7 @@ internal sealed partial class ParsedClassAttribute
     public bool HasAnyNodeVisuals => AnyDelta(static d => d.HasAnyNodeVisuals);
     public bool HasAnyNodeEffects => AnyDelta(static d => d.HasAnyNodeEffects);
     public bool HasAnyLayoutTransition => AnyDelta(static d => (d.TransitionPropertyMask.GetValueOrDefault() & 0x20u) != 0);
-    public bool NeedsNodeAttachment => HasAnyNodeVisuals || HasAnyNodeEffects || HasAnyLayoutTransition || HasAnyNodeLayout;
+    public bool NeedsNodeAttachment => HasAnyNodeVisuals || HasAnyNodeEffects || HasAnyLayoutTransition || HasAnyNodeLayout || HasAnyNodeFx;
     public bool HasAnyMotionDirective => AnyDelta(static d => d.HasAnyMotionDirective);
     public bool HasAnyMotion => HasAnyVisualEffect || HasAnyMotionDirective;
 

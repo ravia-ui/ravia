@@ -3,11 +3,13 @@
 //! Powers both live `CAMetalLayer` surfaces (`Bgra8Unorm`, `desired_maximum_frame_latency = 1`)
 //! and deterministic headless offscreen rendering (`Rgba8Unorm`).
 
+mod batch_encode;
 mod blur_pass;
 mod blur_pool;
 pub(crate) mod canvas_clips;
 mod canvas_vector;
 mod emit_borders;
+mod emit_m13;
 mod emit_m4b;
 mod emit_m5a;
 mod emit_m5a2;
@@ -15,11 +17,14 @@ mod emit_m5b1;
 mod emit_m6c;
 mod emit_m8b;
 pub(crate) mod frame_extras;
+mod fx_glass;
+mod fx_pass;
 mod glyph_atlas_gpu;
 mod headless;
 mod image_atlas;
 mod image_atlas_compressed;
 mod image_fit;
+mod light_pass;
 mod pipeline;
 mod surface;
 mod transform;
@@ -33,6 +38,7 @@ pub mod video_metal;
 mod video_renderer;
 pub mod viewport;
 pub mod viewport_alloc;
+mod viewport_compute;
 mod viewport_external;
 #[cfg(target_vendor = "apple")]
 pub mod viewport_metal;
@@ -47,10 +53,11 @@ use std::mem::{align_of, size_of};
 
 use crate::abi::{
     RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, ThemePalette, ValidatedFramePacket,
-    ELEMENT_KIND_GPU_VIEWPORT, ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT, ELEMENT_KIND_VIDEO,
-    NONE_INDEX, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP, STYLE_FLAG_DISPLAY_NONE,
+    ELEMENT_KIND_GPU_VIEWPORT, ELEMENT_KIND_IMAGE, ELEMENT_KIND_NATIVE_HOST, ELEMENT_KIND_TEXT,
+    ELEMENT_KIND_VIDEO, NONE_INDEX, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP, STYLE_FLAG_DISPLAY_NONE,
     STYLE_FLAG_OVERLAY_PORTAL,
 };
+use crate::abi_m13::{FX_LAYER_OVERLAY, RENDER_CAP_BACKDROP_BLUR};
 use crate::abi_m5a::ELEMENT_KIND_RICH_TEXT;
 use crate::abi_m5b1::ELEMENT_KIND_CANVAS;
 use crate::abi_video::RaviaVideoHandle;
@@ -65,6 +72,7 @@ use self::blur_pool::{BlurScratchPool, MAX_BLUR_PASSES_PER_FRAME};
 use self::canvas_clips::CanvasClipTable;
 use self::canvas_vector::VectorCanvasCache;
 use self::emit_borders::{has_asymmetric_borders, resolve_node_borders_px};
+use self::emit_m13::M13RendererState;
 use self::emit_m6c::is_node_hero_overlay;
 use self::frame_extras::FrameExtrasTable;
 use self::glyph_atlas_gpu::{GlyphAtlasGpuCache, PrimaryBindGroupResources};
@@ -88,7 +96,7 @@ pub use self::surface::RaviaSurface;
 #[cfg(test)]
 pub(crate) use self::surface::{
     classify_capture_format, copy_capture_rows_to_rgba8, select_surface_format,
-    select_swapchain_alpha_mode,
+    select_surface_format_for_flags, select_swapchain_alpha_mode, CapturePixelFormat,
 };
 
 const INITIAL_INSTANCE_CAPACITY: usize = 512;
@@ -99,6 +107,7 @@ pub(super) const KIND_IMAGE: u32 = 3;
 pub(super) const KIND_OVAL: u32 = 5;
 pub(super) const KIND_SEGMENT: u32 = 6;
 pub(super) const KIND_DASHED_RRECT: u32 = 7;
+pub(super) const KIND_INNER_SHADOW: u32 = 8;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(super) enum BatchKind {
@@ -110,21 +119,26 @@ pub(super) enum BatchKind {
     Viewport(RaviaViewportHandle),
     VideoYuv(RaviaVideoHandle),
     NativeHolePunch,
+    FxCore,
+    FxProcedural,
+    LightSceneFloor(u16),
+    LightSceneSpecular(u16),
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-struct DrawBatch {
-    start: u32,
-    count: u32,
-    kind: BatchKind,
+pub(super) struct DrawBatch {
+    pub start: u32,
+    pub count: u32,
+    pub kind: BatchKind,
 }
 
-/// Viewport and atlas dimensions uniform (`16` bytes).
+/// Viewport, atlas dimensions, and per-frame EDR headroom uniform (`32` bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct ViewportUniform {
     viewport_px: [f32; 2],
     atlas_size_px: [f32; 2],
+    edr_flags: [f32; 4],
 }
 
 /// Eighty-byte GPU primitive instance (`5 × 16B`, 16-byte aligned for WGSL vertex step).
@@ -150,17 +164,18 @@ const _: () = {
 
 /// Single-pass `wgpu` rendering core shared identically by live swapchains and headless readback.
 pub struct SharedRenderer {
-    pub(super) device: wgpu::Device,
-    pub(super) queue: wgpu::Queue,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
     blend_pipelines: BlendPipelineSet,
     video_pipeline: wgpu::RenderPipeline,
     hole_punch_pipeline: wgpu::RenderPipeline,
     blur_pipelines: Option<BlurPipelineSet>,
     blur_pool: BlurScratchPool,
+    m13: M13RendererState,
     bind_group_layout: wgpu::BindGroupLayout,
-    pub(super) standalone_image_layout: wgpu::BindGroupLayout,
-    pub(super) video_bind_group_layout: wgpu::BindGroupLayout,
+    standalone_image_layout: wgpu::BindGroupLayout,
+    video_bind_group_layout: wgpu::BindGroupLayout,
     viewport_buffer: wgpu::Buffer,
     theme_buffer: wgpu::Buffer,
     frame_extras: FrameExtrasTable,
@@ -168,16 +183,16 @@ pub struct SharedRenderer {
     active_rclip_slot: u32,
     atlas_sampler: wgpu::Sampler,
     image_sampler: wgpu::Sampler,
-    pub(super) image_cache: ImageGpuCache,
+    image_cache: ImageGpuCache,
     vector_cache: VectorCanvasCache,
     glyph_atlases: GlyphAtlasGpuCache,
-    pub(super) viewports: ViewportRegistry,
+    viewports: ViewportRegistry,
     /// Process-unique identity of `device`, handed to native viewport producers.
-    pub(super) device_key: u64,
-    pub(super) videos: VideoRegistry,
-    pub(super) current_frame_id: u64,
+    device_key: u64,
+    videos: VideoRegistry,
+    current_frame_id: u64,
     last_prepared_context_id: u64,
-    pub(super) cached_frame_invalidated: bool,
+    cached_frame_invalidated: bool,
     instance_buffer: wgpu::Buffer,
     instance_capacity: usize,
     instances: Vec<PrimitiveInstance>,
@@ -188,7 +203,7 @@ pub struct SharedRenderer {
     in_foreground_blur: bool,
     root_clip_px: [f32; 4],
     glyph_scratch: Vec<PositionedGlyph>,
-    pub(super) glyph_ext_scratch: Vec<PositionedGlyphExt>,
+    glyph_ext_scratch: Vec<PositionedGlyphExt>,
     pub(super) decoration_scratch: Vec<DecorationQuad>,
     overlay_scratch: Vec<(u32, bool)>,
     current_theme: ThemePalette,
@@ -301,6 +316,7 @@ impl SharedRenderer {
             hole_punch_pipeline,
             blur_pipelines: None,
             blur_pool,
+            m13: M13RendererState::new(target_format),
             bind_group_layout,
             standalone_image_layout,
             video_bind_group_layout,
@@ -375,10 +391,13 @@ impl SharedRenderer {
         if atlas_recreated {
             self.rebuild_primary_bind_group();
         }
-        if aggressive {
+        let m13_evicted = if aggressive {
             self.blur_pool.release();
-        }
-        if aggressive && (evicted_any || atlas_recreated || vector_evicted) {
+            self.m13.release_gpu_resources()
+        } else {
+            false
+        };
+        if aggressive && (evicted_any || atlas_recreated || vector_evicted || m13_evicted) {
             self.cached_frame_invalidated = true;
         }
     }
@@ -452,6 +471,7 @@ impl SharedRenderer {
             if self.last_prepared_context_id == context_id {
                 self.last_prepared_context_id = 0;
                 self.blur_pool.release();
+                self.m13.release_gpu_resources();
                 self.vector_cache.clear();
             }
         }
@@ -524,14 +544,8 @@ impl SharedRenderer {
             self.rebuild_primary_bind_group();
         }
 
-        self.instances.clear();
-        self.batches.clear();
-        self.render_segments.clear();
-        self.segment_batch_cursor = 0;
-        self.blur_pass_count = 0;
-        self.in_foreground_blur = false;
-        self.frame_extras.clear();
-        self.canvas_clips.clear();
+        self.sync_m13_frame_flags(packet);
+        self.reset_emit_buffers();
         let mut glyph_count = 0_u32;
 
         if !packet.nodes.is_empty() && packet.root_node_index != NONE_INDEX {
@@ -548,14 +562,7 @@ impl SharedRenderer {
             // If `grow_or_reset` fired mid-frame on either monochrome or color atlas, re-emit once.
             if ctx.atlas().epoch() != start_epoch || ctx.atlas().color_epoch() != start_color_epoch
             {
-                self.instances.clear();
-                self.batches.clear();
-                self.render_segments.clear();
-                self.segment_batch_cursor = 0;
-                self.blur_pass_count = 0;
-                self.in_foreground_blur = false;
-                self.frame_extras.clear();
-                self.canvas_clips.clear();
+                self.reset_emit_buffers();
                 glyph_count = 0;
                 self.emit_frame_passes(ctx, packet, root_clip, &mut glyph_count);
             }
@@ -565,15 +572,29 @@ impl SharedRenderer {
         self.frame_extras.upload(&self.queue);
         self.canvas_clips.upload(&self.queue);
         self.upload_instances();
+        self.upload_m13_resources();
         self.last_prepared_context_id = context_id;
 
         self.last_stats = RaviaRenderStats {
             draw_calls: self.batches.len() as u32,
-            instance_count: self.instances.len() as u32,
+            instance_count: (self.instances.len() + self.m13.fx_instances.len()) as u32
+                + self.m13.light_draw_count,
             glyph_count,
             atlas_used_bytes: ctx.atlas().used_bytes(),
         };
         Ok(())
+    }
+
+    fn reset_emit_buffers(&mut self) {
+        self.instances.clear();
+        self.batches.clear();
+        self.render_segments.clear();
+        self.segment_batch_cursor = 0;
+        self.blur_pass_count = 0;
+        self.in_foreground_blur = false;
+        self.frame_extras.clear();
+        self.canvas_clips.clear();
+        self.m13.clear_frame();
     }
 
     pub(super) fn push_instance(&mut self, mut inst: PrimitiveInstance, kind: BatchKind) {
@@ -731,6 +752,7 @@ impl SharedRenderer {
             aabb
         };
         let capture_fg_blur = fg_blur_px > 0.0
+            && (packet.effective_capabilities() & RENDER_CAP_BACKDROP_BLUR) != 0
             && !self.in_foreground_blur
             && self.blur_pass_count < MAX_BLUR_PASSES_PER_FRAME
             && aabb_intersects_clip(fg_aabb, clip_rect_px);
@@ -810,11 +832,12 @@ impl SharedRenderer {
             subtree_rclip
         };
 
-        self.active_rclip_slot = if is_media_kind && !asymmetric_rounded {
-            subtree_rclip
-        } else {
-            child_rclip
-        };
+        self.active_rclip_slot =
+            if node.kind == ELEMENT_KIND_NATIVE_HOST || (is_media_kind && !asymmetric_rounded) {
+                subtree_rclip
+            } else {
+                child_rclip
+            };
         self.emit_node_content(
             ctx,
             packet,
@@ -838,6 +861,18 @@ impl SharedRenderer {
             );
         }
 
+        let light_specular_slot = self.maybe_emit_light_scene_floor(
+            packet,
+            idx,
+            phys,
+            aabb,
+            radii_px,
+            emit_clip,
+            transform,
+            use_affine,
+            effective_opacity,
+        );
+
         self.active_rclip_slot = child_rclip;
         let mut child = node.first_child_index;
         while child != NONE_INDEX {
@@ -854,6 +889,21 @@ impl SharedRenderer {
             );
             child = packet.nodes[child as usize].next_sibling_index;
         }
+        self.active_rclip_slot = subtree_rclip;
+        if let Some(scene_slot) = light_specular_slot {
+            self.emit_light_scene_specular(scene_slot);
+        }
+        self.emit_node_fx_layer(
+            packet,
+            idx,
+            FX_LAYER_OVERLAY,
+            phys,
+            radii_px,
+            effect_scale,
+            emit_clip,
+            emit_intersects,
+            packed_fx,
+        );
         self.active_rclip_slot = parent_rclip;
 
         if capture_fg_blur {

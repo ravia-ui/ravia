@@ -274,6 +274,30 @@ public interface INativeWindowBackend : IDisposable
     /// <summary>True when the host OS supports native <see cref="SystemMaterial"/> underlay surfaces.</summary>
     bool IsSystemMaterialSupported => false;
 
+    /// <summary>
+    /// Optional platform <see cref="ISystemMaterialProvider"/> supplying region-scoped behind-window
+    /// vibrancy underlay surfaces for <c>&lt;SystemMaterial&gt;</c> components (ready for <c>M9</c> Mica/Wayland).
+    /// </summary>
+    ISystemMaterialProvider? SystemMaterialProvider => null;
+
+    /// <summary>
+    /// True when window-level <see cref="CurrentMaterial"/> is non-<see cref="WindowMaterial.None"/>,
+    /// supported, enabled, and not degraded by accessibility preferences.
+    /// </summary>
+    bool IsWindowMaterialActive => false;
+
+    /// <summary>
+    /// Enables or disables behind-window system materials on this window backend in response to
+    /// <see cref="RenderCapabilities.SystemMaterial"/> transitions (<c>M13</c>/<c>M14</c> contract).
+    /// </summary>
+    void SetSystemMaterialCapabilityEnabled(bool enabled) => _ = enabled;
+
+    /// <summary>
+    /// Enables or disables Extended Dynamic Range presentation on this window backend in response to
+    /// <see cref="RenderCapabilities.ExtendedDynamicRange"/> transitions (<c>M13</c>/<c>M14</c> contract).
+    /// </summary>
+    void SetEdrCapabilityEnabled(bool enabled) => _ = enabled;
+
     /// <summary>True when Extended Dynamic Range (<c>Rgba16Float</c> / HDR headroom) presentation is active on this window.</summary>
     bool IsEdrEnabled => false;
 

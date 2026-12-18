@@ -47,6 +47,8 @@ public abstract partial class AndroidRaviaActivity : Activity
     private FrameLayout? _rootLayout;
     private IOnBackInvokedCallback? _backInvokedCallback;
     private bool _backCallbackRegistered;
+    private AndroidPowerSaveReceiver? _powerSaveReceiver;
+    private bool _powerSaveReceiverRegistered;
     private RaviaUiSynchronizationContext? _uiSyncContext;
     private CancellationTokenSource? _shutdownCts;
     private ulong _effectiveImageCacheBytes;
@@ -228,6 +230,7 @@ public abstract partial class AndroidRaviaActivity : Activity
             .FromLogical(1f, 1f, scale, initialModality: InputModality.Touch)
             .WithDisplayFeatures(_activeDisplayFeatures);
         _controller = new FrameLoopController(_scene, _arena, DetachedFrameRenderer.Instance, initialMetrics);
+        _ = _controller.SetRenderCapabilities(RenderCapabilities.StandardGpu);
         if (nativeHostBackend is null)
         {
             _controller.NativeOverlaySink = _nativeHostBackend;
@@ -333,6 +336,7 @@ public abstract partial class AndroidRaviaActivity : Activity
     protected override void OnStart()
     {
         base.OnStart();
+        RegisterPowerSaveReceiver();
         _androidHooks?.DispatchStart();
         _controller?.HandleLifecycleChanged(AppLifecycleState.Active);
         _choreographer?.RequestFrame();
@@ -363,6 +367,7 @@ public abstract partial class AndroidRaviaActivity : Activity
     /// <inheritdoc />
     protected override void OnStop()
     {
+        UnregisterPowerSaveReceiver();
         _touchRecognizer?.Reset();
         _choreographer?.Pause();
         _controller?.HandleLifecycleChanged(AppLifecycleState.Background);
@@ -437,6 +442,9 @@ public abstract partial class AndroidRaviaActivity : Activity
     protected override void OnDestroy()
     {
         _shutdownCts?.Cancel();
+        UnregisterPowerSaveReceiver();
+        _powerSaveReceiver?.Dispose();
+        _powerSaveReceiver = null;
         DisposeLifecycleD3c();
         _controller?.ReleaseDiagnosticsResources();
         if (_controller is not null)
@@ -627,13 +635,85 @@ public abstract partial class AndroidRaviaActivity : Activity
             }
         }
 
+        bool lowPowerMode = false;
+        try
+        {
+            if (GetSystemService(PowerService) is PowerManager powerManager)
+            {
+                lowPowerMode = powerManager.IsPowerSaveMode;
+            }
+        }
+        catch
+        {
+            // Ignore restricted PowerManager queries.
+        }
+
         return new AccessibilityPreferences(
             prefersReducedMotion: reduceMotion,
             prefersReducedTransparency: reduceTransparency,
             prefersHighContrast: highContrast,
             invertColors: invertColors,
             systemColorScheme: isDark ? SystemColorScheme.Dark : SystemColorScheme.Light,
-            osTextScale: fontScale);
+            osTextScale: fontScale,
+            lowPowerMode: lowPowerMode);
+    }
+
+    private void RegisterPowerSaveReceiver()
+    {
+        if (_powerSaveReceiverRegistered || IsDestroyed)
+        {
+            return;
+        }
+
+        _powerSaveReceiver ??= new AndroidPowerSaveReceiver(OnPowerSaveModeChanged);
+        using var filter = new IntentFilter(PowerManager.ActionPowerSaveModeChanged);
+        try
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(33))
+            {
+                _ = RegisterReceiver(_powerSaveReceiver, filter, ReceiverFlags.NotExported);
+            }
+            else
+            {
+#pragma warning disable CA1422 // Pre-API-33 BroadcastReceiver registration without ReceiverFlags.
+                _ = RegisterReceiver(_powerSaveReceiver, filter);
+#pragma warning restore CA1422
+            }
+
+            _powerSaveReceiverRegistered = true;
+        }
+        catch
+        {
+            // Ignore restricted BroadcastReceiver registration.
+        }
+    }
+
+    private void UnregisterPowerSaveReceiver()
+    {
+        if (!_powerSaveReceiverRegistered || _powerSaveReceiver is null)
+        {
+            return;
+        }
+
+        _powerSaveReceiverRegistered = false;
+        try
+        {
+            UnregisterReceiver(_powerSaveReceiver);
+        }
+        catch
+        {
+            // Ignore already-unregistered receiver during teardown.
+        }
+    }
+
+    private void OnPowerSaveModeChanged()
+    {
+        if (IsDestroyed || _controller is null)
+        {
+            return;
+        }
+
+        SyncAndroidAccessibilityPreferences();
     }
 
     private void SyncAndroidAccessibilityPreferences()

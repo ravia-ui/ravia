@@ -10,10 +10,10 @@ internal static partial class WebCssRuleEmitter
         "translate(var(--ravia-tx, 0px), var(--ravia-ty, 0px)) rotate(var(--ravia-rot, 0deg)) scale(var(--ravia-sx, 1), var(--ravia-sy, 1))";
 
     private const string ComposedBoxShadowExpr =
-        "var(--ravia-ring-val, 0 0 #0000), var(--ravia-shadow-val, 0 0 #0000)";
+        "var(--ravia-ring-val, 0 0 #0000), var(--ravia-ring-glow-val, 0 0 #0000), var(--ravia-shadow-val, 0 0 #0000), var(--ravia-inner-shadow-val, 0 0 #0000), var(--ravia-glass-rim-val, 0 0 #0000)";
 
     private const string ComposedBackdropExpr =
-        "blur(var(--ravia-bd-blur, 0px)) saturate(var(--ravia-bd-sat, 1))";
+        "blur(var(--ravia-bd-blur, 0px)) saturate(var(--ravia-bd-sat, 1)) contrast(var(--ravia-bd-contrast, 1))";
 
     private const string ComposedGradientStopsFallback =
         "var(--ravia-grad-stops, var(--ravia-grad-from, transparent) var(--ravia-grad-from-pos, 0%), var(--ravia-grad-to, transparent) var(--ravia-grad-to-pos, 100%))";
@@ -27,7 +27,8 @@ internal static partial class WebCssRuleEmitter
         CustomThemeModel customTheme,
         TailwindBreakpoint bp,
         WebCssVariantState state,
-        out WebCssRuleEntry entry)
+        out WebCssRuleEntry entry,
+        bool emitBgLayerVars = false)
     {
         entry = default;
 
@@ -46,7 +47,7 @@ internal static partial class WebCssRuleEmitter
         // 3. Composable Gradients (bg-gradient-*, bg-radial, bg-none, from-*, via-*, to-*)
         if (d.HasAnyGradient)
         {
-            return TryBuildGradientRule(fullToken, d, customTheme, bp, state, out entry);
+            return TryBuildGradientRule(fullToken, d, customTheme, bp, state, out entry, emitBgLayerVars);
         }
 
         // 4. Composable Transforms & Opacity
@@ -59,13 +60,13 @@ internal static partial class WebCssRuleEmitter
         if (d.HasShadowPreset || d.ShadowCleared || d.ShadowColorExplicit ||
             d.HasAnyRing || d.HasAnyBlurEffects)
         {
-            return TryBuildShadowRingBlurRule(fullToken, d, customTheme, bp, state, out entry);
+            return TryBuildShadowRingBlurRule(fullToken, d, customTheme, bp, state, out entry, emitBgLayerVars);
         }
 
         // 6. Motion: Transitions & Preset Animations
         if (d.HasAnyMotionDirective)
         {
-            return TryBuildMotionRule(fullToken, d, bp, state, out entry);
+            return TryBuildMotionRule(fullToken, d, bp, state, out entry, emitBgLayerVars);
         }
 
         // 7. Ripple directives (no-op CSS marker on Web; valid portable token)
@@ -301,25 +302,55 @@ internal static partial class WebCssRuleEmitter
         CustomThemeModel customTheme,
         TailwindBreakpoint bp,
         WebCssVariantState state,
-        out WebCssRuleEntry entry)
+        out WebCssRuleEntry entry,
+        bool emitBgLayerVars = false)
     {
         var sb = new StringBuilder(160);
         byte rank = 3;
 
         if (d.GradientCleared || d.GradientKind == 0)
         {
-            AppendDecl(sb, "background-image", "none");
+            if (emitBgLayerVars)
+            {
+                AppendDecl(sb, "--ravia-bg-grad", TransparentLayer);
+                AppendComposedBgImageDecls(sb);
+            }
+            else
+            {
+                AppendDecl(sb, "background-image", "none");
+            }
+
             rank = 0;
         }
         else if (d.GradientKind == 2)
         {
-            AppendDecl(sb, "background-image", $"radial-gradient(circle, {ComposedGradientStopsFallback})");
+            string gradExpr = $"radial-gradient(circle, {ComposedGradientStopsFallback})";
+            if (emitBgLayerVars)
+            {
+                AppendDecl(sb, "--ravia-bg-grad", gradExpr);
+                AppendComposedBgImageDecls(sb);
+            }
+            else
+            {
+                AppendDecl(sb, "background-image", gradExpr);
+            }
+
             rank = 0;
         }
         else if (d.GradientKind == 1)
         {
             float deg = d.GradientAngleDeg ?? 180f;
-            AppendDecl(sb, "background-image", $"linear-gradient({FormatFloat(deg)}deg, {ComposedGradientStopsFallback})");
+            string gradExpr = $"linear-gradient({FormatFloat(deg)}deg, {ComposedGradientStopsFallback})";
+            if (emitBgLayerVars)
+            {
+                AppendDecl(sb, "--ravia-bg-grad", gradExpr);
+                AppendComposedBgImageDecls(sb);
+            }
+            else
+            {
+                AppendDecl(sb, "background-image", gradExpr);
+            }
+
             rank = 0;
         }
 
@@ -452,7 +483,8 @@ internal static partial class WebCssRuleEmitter
         CustomThemeModel customTheme,
         TailwindBreakpoint bp,
         WebCssVariantState state,
-        out WebCssRuleEntry entry)
+        out WebCssRuleEntry entry,
+        bool emitBgLayerVars = false)
     {
         var sb = new StringBuilder(160);
         byte rank = 0;
@@ -501,22 +533,36 @@ internal static partial class WebCssRuleEmitter
             AppendDecl(sb, "filter", px <= 0f ? "blur(0px)" : $"blur({FormatPx(px)})");
         }
 
-        if (d.BackdropCleared && !d.BackdropBlurPx.HasValue && !d.BackdropSaturation.HasValue)
+        if (d.BackdropCleared)
         {
+            rank = 1;
+            AppendDecl(sb, "--ravia-bd-blur", "0px");
+            AppendDecl(sb, "--ravia-bd-sat", "1");
+            AppendDecl(sb, "--ravia-bd-contrast", "1");
+            AppendDecl(sb, "--ravia-glass-rim-val", "0 0 #0000");
+            AppendDecl(sb, "--ravia-bg-fluted", TransparentLayer);
+            AppendDecl(sb, "--ravia-glass-fallback-bg", "initial");
             AppendDecl(sb, "backdrop-filter", "none");
             AppendDecl(sb, "-webkit-backdrop-filter", "none");
+            AppendDecl(sb, "box-shadow", ComposedBoxShadowExpr);
+            if (emitBgLayerVars)
+            {
+                AppendComposedBgImageDecls(sb);
+            }
         }
         else
         {
             bool hasBackdrop = false;
             if (d.BackdropBlurPx.HasValue)
             {
+                rank = 1;
                 AppendDecl(sb, "--ravia-bd-blur", FormatPx(d.BackdropBlurPx.Value));
                 hasBackdrop = true;
             }
 
             if (d.BackdropSaturation.HasValue)
             {
+                rank = 1;
                 AppendDecl(sb, "--ravia-bd-sat", FormatFloat(d.BackdropSaturation.Value));
                 hasBackdrop = true;
             }
@@ -543,7 +589,8 @@ internal static partial class WebCssRuleEmitter
         StyleDelta d,
         TailwindBreakpoint bp,
         WebCssVariantState state,
-        out WebCssRuleEntry entry)
+        out WebCssRuleEntry entry,
+        bool emitBgLayerVars = false)
     {
         var sb = new StringBuilder(160);
         WebCssRequiredKeyframes keyframes = WebCssRequiredKeyframes.None;
@@ -601,7 +648,15 @@ internal static partial class WebCssRuleEmitter
             switch (d.PresetAnimation)
             {
                 case "None":
+                    rank = 1;
+                    AppendDecl(sb, "--ravia-bg-shimmer", TransparentLayer);
+                    AppendDecl(sb, "--ravia-bg-shimmer-size", "auto");
                     AppendDecl(sb, "animation", "none");
+                    if (emitBgLayerVars)
+                    {
+                        AppendComposedBgImageDecls(sb);
+                    }
+
                     break;
                 case "Spin":
                     AppendDecl(sb, "animation", "ravia-spin 1s linear infinite");

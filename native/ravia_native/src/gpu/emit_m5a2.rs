@@ -143,7 +143,31 @@ impl SharedRenderer {
             gradient_slot,
             backdrop_fallback,
         );
-        // 4. Ink tap-ripples.
+        // 4. M13 FX_LAYER_FILL descriptors (MeshGradient, procedural fills, or capability fallback).
+        self.emit_node_fx_layer(
+            packet,
+            idx,
+            crate::abi_m13::FX_LAYER_FILL,
+            phys,
+            radii_px,
+            effect_scale,
+            clip_rect_px,
+            intersects_clip,
+            packed_fx,
+        );
+        // 5. Analytic Gaussian InnerShadow[0..3] clipped inside border-inset rounded box.
+        self.emit_node_inner_shadows(
+            packet,
+            idx,
+            phys,
+            radii_px,
+            borders_px,
+            effect_scale,
+            clip_rect_px,
+            intersects_clip,
+            packed_fx,
+        );
+        // 6. Ink tap-ripples.
         self.emit_node_ripples(
             packet,
             node_index,

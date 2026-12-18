@@ -580,6 +580,11 @@ internal sealed unsafe partial class MacOsDeviceInfo : IDeviceInfo
     private string? _model;
     private string? _version;
     private DeviceTypeKind? _deviceType;
+    private nint _clsNSProcessInfo;
+    private nint _selProcessInfo;
+    private nint _selIsLowPowerModeEnabled;
+    private nint _selRespondsToSelector;
+    private bool _powerSelectorsInitialized;
 
     [LibraryImport(LibSystem, EntryPoint = "sysctlbyname", StringMarshalling = StringMarshalling.Utf8)]
     private static partial int SysctlByName(string name, byte* oldp, nuint* oldlenp, nint newp, nuint newlen);
@@ -599,6 +604,48 @@ internal sealed unsafe partial class MacOsDeviceInfo : IDeviceInfo
     public DeviceIdiomKind Idiom => DeviceIdiomKind.Desktop;
 
     public DeviceTypeKind DeviceType => _deviceType ??= DetectDeviceType();
+
+    public bool IsLowPowerModeEnabled
+    {
+        get
+        {
+            if (!OperatingSystem.IsMacOS())
+            {
+                return false;
+            }
+
+            if (!Volatile.Read(ref _powerSelectorsInitialized))
+            {
+                ObjCRuntime.EnsureFrameworksLoaded();
+                _clsNSProcessInfo = ObjCRuntime.GetClass("NSProcessInfo");
+                _selProcessInfo = ObjCRuntime.RegisterSelector("processInfo");
+                _selIsLowPowerModeEnabled = ObjCRuntime.RegisterSelector("isLowPowerModeEnabled");
+                _selRespondsToSelector = ObjCRuntime.RegisterSelector("respondsToSelector:");
+                Volatile.Write(ref _powerSelectorsInitialized, true);
+            }
+
+            if (_clsNSProcessInfo == 0 ||
+                _selProcessInfo == 0 ||
+                _selIsLowPowerModeEnabled == 0 ||
+                _selRespondsToSelector == 0)
+            {
+                return false;
+            }
+
+            nint pool = ObjCRuntime.AutoreleasePoolPush();
+            try
+            {
+                nint procInfo = ObjCRuntime.MsgSend_IntPtr(_clsNSProcessInfo, _selProcessInfo);
+                return procInfo != 0 &&
+                    ObjCRuntime.MsgSend_Bool_IntPtr(procInfo, _selRespondsToSelector, _selIsLowPowerModeEnabled) &&
+                    ObjCRuntime.MsgSend_Bool(procInfo, _selIsLowPowerModeEnabled);
+            }
+            finally
+            {
+                ObjCRuntime.AutoreleasePoolPop(pool);
+            }
+        }
+    }
 
     private static DeviceTypeKind DetectDeviceType()
     {

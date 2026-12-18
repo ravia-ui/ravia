@@ -328,6 +328,9 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
     public void AttachSystemMaterialProvider(ISystemMaterialProvider? provider) => _host.AttachSystemMaterialProvider(provider);
 
     /// <inheritdoc />
+    public void InvalidateSystemMaterialProvider() => _host.InvalidateSystemMaterialProvider();
+
+    /// <inheritdoc />
     public bool TickVideos(float deltaTimeSeconds) => _host.TickVideos(deltaTimeSeconds);
 
     /// <inheritdoc />

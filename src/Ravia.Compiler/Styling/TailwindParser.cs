@@ -49,6 +49,7 @@ internal static partial class TailwindParser
         FinalizeStateShadowColors(spec, static s => s.Hover, static b => b.Hover, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, spec.Base.RingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
         FinalizeStateShadowColors(spec, static s => s.Focus, static b => b.Focus, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, spec.Base.RingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
         FinalizeStateShadowColors(spec, static s => s.Active, static b => b.Active, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, spec.Base.RingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
+        FinalizeFxColors(spec);
     }
 
     private static void FinalizeVariantShadowColor(
@@ -173,6 +174,17 @@ internal static partial class TailwindParser
         if (m5a2Malformed is not null)
         {
             diagnostics?.Add(new RazorDiagnosticInfo("RAV012", attrSpan, fullToken, m5a2Malformed));
+            return;
+        }
+
+        if (TryApplyM13FxToken(token, target, customTheme, out string? m13FxError))
+        {
+            return;
+        }
+
+        if (m13FxError is not null)
+        {
+            diagnostics?.Add(new RazorDiagnosticInfo("RAV069", attrSpan, fullToken, m13FxError));
             return;
         }
 

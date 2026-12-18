@@ -568,6 +568,7 @@ impl super::SharedRenderer {
             return;
         };
 
+        let unrotated_fx = packed_fx & 0xFFFF;
         self.push_instance(
             PrimitiveInstance {
                 rect_px: [
@@ -579,9 +580,17 @@ impl super::SharedRenderer {
                 radii_or_uv: [0.0, 0.0, 1.0, 1.0],
                 clip_rect_px: host_clip,
                 params: inner_radii,
-                packed_colors: [0, 0, 0, packed_fx & 0xFFFF],
+                packed_colors: [0, 0, 0, unrotated_fx],
             },
             BatchKind::NativeHolePunch,
+        );
+        self.emit_native_host_tint(
+            packet,
+            node_index,
+            content_phys,
+            inner_radii,
+            host_clip,
+            unrotated_fx,
         );
     }
 }

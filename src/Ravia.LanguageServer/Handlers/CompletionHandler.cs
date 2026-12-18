@@ -151,7 +151,7 @@ internal static class CompletionHandler
 
         if (customTheme.HasColors)
         {
-            string[] prefixes = { "bg-", "text-", "border-" };
+            string[] prefixes = { "bg-", "text-", "border-", "shadow-inner-", "ring-glow-", "shimmer-" };
             for (int i = 0; i < customTheme.Colors.Length; i++)
             {
                 CustomThemeColorEntry color = customTheme.Colors[i];
@@ -215,7 +215,9 @@ internal static class CompletionHandler
         tok.StartsWith("transition-", StringComparison.Ordinal) ||
         tok.StartsWith("duration-", StringComparison.Ordinal) ||
         tok.StartsWith("ease-", StringComparison.Ordinal) ||
-        tok.StartsWith("animate-", StringComparison.Ordinal) ||
+        (tok.StartsWith("animate-", StringComparison.Ordinal) &&
+         !string.Equals(tok, "animate-shimmer", StringComparison.Ordinal) &&
+         !tok.StartsWith("animate-shimmer-", StringComparison.Ordinal)) ||
         string.Equals(tok, "ripple", StringComparison.Ordinal) ||
         tok.StartsWith("ripple-", StringComparison.Ordinal);
 
@@ -231,6 +233,28 @@ internal static class CompletionHandler
 
     private static bool IsTailwindColorCompletion(string tok)
     {
+        if (tok.StartsWith("bg-dither", StringComparison.Ordinal) || tok.StartsWith("bg-grain", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (tok.StartsWith("shimmer-", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (tok.StartsWith("shadow-inner-", StringComparison.Ordinal))
+        {
+            string innerTail = tok.Substring("shadow-inner-".Length);
+            return innerTail is not ("none" or "sm" or "md" or "lg");
+        }
+
+        if (tok.StartsWith("ring-glow-", StringComparison.Ordinal))
+        {
+            string glowTail = tok.Substring("ring-glow-".Length);
+            return glowTail is not ("none" or "sm" or "md" or "lg" or "xl");
+        }
+
         if (tok.StartsWith("bg-", StringComparison.Ordinal) || tok.StartsWith("text-", StringComparison.Ordinal))
         {
             return true;

@@ -291,6 +291,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             ObjCRuntime.MsgSend_Void_IntPtr(_window, ObjCRuntime.RegisterSelector("setContentView:"), _view);
             MacOsWindowRegistry.Register(_window, _view, _delegate, this);
             ApplyInitialWindowOptions(options);
+            InitializeAccessibilityPreferencesObserver();
+            InitializeSystemMaterialAndEdr(options);
             if (options.SmokeCheckMode)
             {
                 ObjCRuntime.MsgSend_Void_IntPtr(_window, ObjCRuntime.RegisterSelector("orderFront:"), 0);
@@ -310,7 +312,6 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             _metrics = QueryCurrentMetrics();
             RefreshTitleBarInsetHeight();
             InitM5b1Selectors();
-            InitializeAccessibilityPreferencesObserver();
             _bridgeHostContext = new MacOsBridgeHostContext(this);
         }
         finally
@@ -571,6 +572,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             }
 
             ReleaseAccessibilityPreferencesObserver();
+            ReleaseSystemMaterialAndEdr();
 
             if (_window != 0)
             {
@@ -783,11 +785,13 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         {
             RegisterWindowLifecycleDelegateMethods(delegateCls);
             RegisterPreferencesDelegateMethods(delegateCls);
+            RegisterSystemMaterialAndEdrDelegateMethods(delegateCls);
             ObjCRuntime.RegisterClassPair(delegateCls);
         }
 
         nint nsView = ObjCRuntime.GetClass("NSView");
         s_nsViewClass = nsView;
+        RegisterMaterialClipViewClass(nsView);
         nint viewCls = ObjCRuntime.AllocateClassPair(nsView, "RaviaMetalView", 0);
         if (viewCls != 0)
         {

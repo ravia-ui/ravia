@@ -7,10 +7,12 @@ use crate::layout::RaviaContext;
 
 use super::SharedRenderer;
 
-/// Deterministic offscreen `Rgba8Unorm` renderer sharing [`SharedRenderer`] for headless CI & tests.
+/// Deterministic offscreen `Rgba8Unorm` (or `Rgba16Float` in EDR tests) renderer sharing
+/// [`SharedRenderer`] for headless CI & tests.
 pub struct RaviaHeadless {
     width: u32,
     height: u32,
+    target_format: wgpu::TextureFormat,
     padded_bytes_per_row: u32,
     render_texture: wgpu::Texture,
     render_view: wgpu::TextureView,
@@ -68,7 +70,59 @@ impl RaviaHeadless {
         ))
         .map_err(|_| RaviaStatus::GpuInitFailed)?;
         let msaa4_supported = super::viewport_alloc::probe_msaa4_support(&adapter);
-        Self::create_with_device(device, queue, width, height, msaa4_supported)
+        Self::create_with_device(
+            device,
+            queue,
+            width,
+            height,
+            wgpu::TextureFormat::Rgba8Unorm,
+            msaa4_supported,
+        )
+    }
+
+    /// Creates an offscreen `Rgba16Float` EDR renderer for headless HDR readback tests.
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::InvalidArgument`] or [`RaviaStatus::GpuInitFailed`].
+    #[cfg(test)]
+    pub fn create_rgba16f(width: u32, height: u32) -> Result<Self, RaviaStatus> {
+        if width == 0 || height == 0 {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: if cfg!(target_os = "macos") {
+                wgpu::Backends::METAL
+            } else {
+                wgpu::Backends::PRIMARY
+            },
+            ..wgpu::InstanceDescriptor::default()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+        }))
+        .ok_or(RaviaStatus::GpuInitFailed)?;
+        let required_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+        let (device, queue) = pollster::block_on(adapter.request_device(
+            &wgpu::DeviceDescriptor {
+                label: Some("ravia_headless_edr_device"),
+                required_features: wgpu::Features::empty(),
+                required_limits,
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+            },
+            None,
+        ))
+        .map_err(|_| RaviaStatus::GpuInitFailed)?;
+        let msaa4_supported = super::viewport_alloc::probe_msaa4_support(&adapter);
+        Self::create_with_device(
+            device,
+            queue,
+            width,
+            height,
+            wgpu::TextureFormat::Rgba16Float,
+            msaa4_supported,
+        )
     }
 
     /// Creates an offscreen `Rgba8Unorm` renderer of size `width × height` physical pixels sharing
@@ -84,7 +138,14 @@ impl RaviaHeadless {
     ) -> Result<Self, RaviaStatus> {
         // No adapter is available for an externally supplied device; WebGPU guarantees 4× MSAA
         // for the `Rgba8Unorm` and `Depth24Plus` viewport attachments.
-        Self::create_with_device(device, queue, width, height, true)
+        Self::create_with_device(
+            device,
+            queue,
+            width,
+            height,
+            wgpu::TextureFormat::Rgba8Unorm,
+            true,
+        )
     }
 
     fn create_with_device(
@@ -92,20 +153,17 @@ impl RaviaHeadless {
         queue: wgpu::Queue,
         width: u32,
         height: u32,
+        target_format: wgpu::TextureFormat,
         msaa4_supported: bool,
     ) -> Result<Self, RaviaStatus> {
         let (padded_bytes_per_row, render_texture, render_view, readback_buffer) =
-            Self::create_target_resources(&device, width, height)?;
-        let renderer = SharedRenderer::new(
-            device,
-            queue,
-            wgpu::TextureFormat::Rgba8Unorm,
-            msaa4_supported,
-        );
+            Self::create_target_resources(&device, width, height, target_format)?;
+        let renderer = SharedRenderer::new(device, queue, target_format, msaa4_supported);
 
         Ok(Self {
             width,
             height,
+            target_format,
             padded_bytes_per_row,
             render_texture,
             render_view,
@@ -131,7 +189,12 @@ impl RaviaHeadless {
             return Ok(());
         }
         let (padded_bytes_per_row, render_texture, render_view, readback_buffer) =
-            Self::create_target_resources(&self.renderer.device, width, height)?;
+            Self::create_target_resources(
+                &self.renderer.device,
+                width,
+                height,
+                self.target_format,
+            )?;
         self.width = width;
         self.height = height;
         self.padded_bytes_per_row = padded_bytes_per_row;
@@ -146,6 +209,7 @@ impl RaviaHeadless {
         device: &wgpu::Device,
         width: u32,
         height: u32,
+        target_format: wgpu::TextureFormat,
     ) -> Result<(u32, wgpu::Texture, wgpu::TextureView, wgpu::Buffer), RaviaStatus> {
         if width == 0 || height == 0 {
             return Err(RaviaStatus::InvalidArgument);
@@ -155,12 +219,17 @@ impl RaviaHeadless {
             return Err(RaviaStatus::InvalidArgument);
         }
 
-        let tight_rgba_bytes = u64::from(width) * u64::from(height) * 4;
-        let unpadded = width.checked_mul(4).ok_or(RaviaStatus::InvalidArgument)?;
+        let bpp: u32 = if target_format == wgpu::TextureFormat::Rgba16Float {
+            8
+        } else {
+            4
+        };
+        let tight_bytes = u64::from(width) * u64::from(height) * u64::from(bpp);
+        let unpadded = width.checked_mul(bpp).ok_or(RaviaStatus::InvalidArgument)?;
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let padded_bytes_per_row = unpadded.div_ceil(align) * align;
         let readback_size = u64::from(padded_bytes_per_row) * u64::from(height);
-        if tight_rgba_bytes > i32::MAX as u64 || readback_size > device.limits().max_buffer_size {
+        if tight_bytes > i32::MAX as u64 || readback_size > device.limits().max_buffer_size {
             return Err(RaviaStatus::InvalidArgument);
         }
 
@@ -174,7 +243,7 @@ impl RaviaHeadless {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: target_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
@@ -357,5 +426,84 @@ impl RaviaHeadless {
         drop(mapped);
         self.readback_buffer.unmap();
         Ok(stats)
+    }
+
+    /// Renders an `Rgba16Float` headless frame and returns unclamped RGBA `f32` channels so HDR/EDR
+    /// tests can verify pixel luminance `> 1.0` and SDR clamping `<= 1.0`.
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::UnsupportedFormat`] on non-`Rgba16Float` renderers, or layout/GPU errors.
+    #[cfg(test)]
+    pub fn render_rgba16f(
+        &mut self,
+        ctx: &mut RaviaContext,
+        packet: &mut ValidatedFramePacket<'_>,
+    ) -> Result<(Vec<f32>, RaviaRenderStats), RaviaStatus> {
+        if self.target_format != wgpu::TextureFormat::Rgba16Float {
+            return Err(RaviaStatus::UnsupportedFormat);
+        }
+        self.renderer
+            .prepare_frame(ctx, packet, self.width, self.height)?;
+        let stats = self
+            .renderer
+            .render_to_view(&self.render_view, self.width, self.height);
+
+        let mut encoder =
+            self.renderer
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("ravia_headless_edr_copy"),
+                });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.render_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.readback_buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.padded_bytes_per_row),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.renderer
+            .queue
+            .submit(std::iter::once(encoder.finish()));
+
+        let slice = self.readback_buffer.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        self.renderer.device.poll(wgpu::Maintain::Wait);
+        rx.recv()
+            .map_err(|_| RaviaStatus::RenderFailed)?
+            .map_err(|_| RaviaStatus::RenderFailed)?;
+
+        let mapped = slice.get_mapped_range();
+        let stride = self.padded_bytes_per_row as usize;
+        let row_bytes = (self.width as usize) * 8;
+        let mut out = Vec::with_capacity((self.width as usize) * (self.height as usize) * 4);
+        for row in 0..(self.height as usize) {
+            let src_row = &mapped[row * stride..row * stride + row_bytes];
+            for px in src_row.chunks_exact(8) {
+                for ch in 0..4 {
+                    let bits = u16::from_le_bytes([px[ch * 2], px[ch * 2 + 1]]);
+                    out.push(super::surface::f16_to_f32(bits));
+                }
+            }
+        }
+        drop(mapped);
+        self.readback_buffer.unmap();
+        Ok((out, stats))
     }
 }

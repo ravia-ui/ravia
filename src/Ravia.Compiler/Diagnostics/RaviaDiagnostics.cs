@@ -294,6 +294,14 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor InvalidVisualFxToken = new(
+        id: "RAV069",
+        title: "Invalid visual-FX Tailwind token or <SystemMaterial> attribute",
+        messageFormat: "Invalid visual-FX token or <SystemMaterial> attribute '{0}': {1}",
+        category: TailwindCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor InvalidNativeModuleClass = new(
         id: "RAV070",
         title: "Invalid [RaviaNativeModule] type declaration",
@@ -392,6 +400,7 @@ internal static class RaviaDiagnostics
         "RAV048" => InvalidInheritsDirective,
         "RAV049" => InvalidRefAttribute,
         "RAV061" => InvalidPageRoute,
+        "RAV069" => InvalidVisualFxToken,
         "RAV070" => InvalidNativeModuleClass,
         "RAV071" => NativeModuleRequiresUnsafe,
         "RAV072" => UnsupportedNativeModuleType,

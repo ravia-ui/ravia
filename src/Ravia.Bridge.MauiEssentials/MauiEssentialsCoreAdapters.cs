@@ -403,6 +403,29 @@ internal sealed class MauiEssentialsDeviceInfo : IDeviceInfo
         Microsoft.Maui.Devices.DeviceType.Virtual => DeviceTypeKind.Virtual,
         _ => DeviceTypeKind.Unknown,
     };
+
+    public bool IsLowPowerModeEnabled
+    {
+        get
+        {
+#if IOS
+            return Foundation.NSProcessInfo.ProcessInfo.LowPowerModeEnabled;
+#elif ANDROID
+            try
+            {
+                global::Android.Content.Context? ctx = global::Android.App.Application.Context;
+                return ctx?.GetSystemService(global::Android.Content.Context.PowerService) is global::Android.OS.PowerManager pm &&
+                    pm.IsPowerSaveMode;
+            }
+            catch
+            {
+                return false;
+            }
+#else
+            return false;
+#endif
+        }
+    }
 }
 
 internal sealed class MauiEssentialsWakelock(IBridgeHostContext hostContext) : IWakelock, IDisposable

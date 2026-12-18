@@ -164,8 +164,10 @@ internal static partial class StyleCodeEmitter
         ulong mask = ComputeStyleOverrideMask(delta);
         string layoutPatchExpr = string.Empty;
         bool hasLayoutPatch = delta.HasAnyNodeLayout && TryFormatStaticNodeLayoutPatchExpr(delta, includeDirection: true, out layoutPatchExpr);
+        string fxPatchExpr = string.Empty;
+        bool hasFxPatch = delta.HasAnyNodeFx && TryFormatStaticNodeFxPatchExpr(delta, out fxPatchExpr);
 
-        if (mask == 0UL && !hasLayoutPatch)
+        if (mask == 0UL && !hasLayoutPatch && !hasFxPatch)
         {
             sb.Append("    private static global::Ravia.StyleOverride ").Append(methodName).Append('(').Append(paramList).AppendLine(") => global::Ravia.StyleOverride.None;");
             return;
@@ -192,7 +194,7 @@ internal static partial class StyleCodeEmitter
         bool hasNodeExtOrCustomAr = delta.HasAnyNodeExt || delta.CustomAspectRatio.HasValue || delta.CustomAspectRatioCleared;
         string effectsExpr = string.Empty;
         bool hasEffects = delta.HasAnyNodeEffects && TryFormatStaticNodeEffectPatchExpr(delta, out effectsExpr);
-        if (delta.HasAnyVisualEffect || hasNodeExtOrCustomAr || delta.HasAnyGradient || hasEffects || hasLayoutPatch)
+        if (delta.HasAnyVisualEffect || hasNodeExtOrCustomAr || delta.HasAnyGradient || hasEffects || hasLayoutPatch || hasFxPatch)
         {
             sb.AppendLine(",");
             sb.Append("        new global::Ravia.VisualEffect(")
@@ -205,7 +207,7 @@ internal static partial class StyleCodeEmitter
                 .Append(FormatFloat(delta.OriginX ?? 0.5f)).Append(", ")
                 .Append(FormatFloat(delta.OriginY ?? 0.5f)).Append(')');
 
-            if (hasNodeExtOrCustomAr || delta.HasAnyGradient || hasEffects || hasLayoutPatch)
+            if (hasNodeExtOrCustomAr || delta.HasAnyGradient || hasEffects || hasLayoutPatch || hasFxPatch)
             {
                 sb.AppendLine(",");
                 sb.Append("        ");
@@ -218,7 +220,7 @@ internal static partial class StyleCodeEmitter
                     sb.Append("default(global::Ravia.NodeExtPatch)");
                 }
 
-                if (delta.HasAnyGradient || hasEffects || hasLayoutPatch)
+                if (delta.HasAnyGradient || hasEffects || hasLayoutPatch || hasFxPatch)
                 {
                     sb.AppendLine(",");
                     sb.Append("        ");
@@ -236,6 +238,12 @@ internal static partial class StyleCodeEmitter
                     {
                         sb.AppendLine(",");
                         sb.Append("        layoutPatch: ").Append(layoutPatchExpr);
+                    }
+
+                    if (hasFxPatch)
+                    {
+                        sb.AppendLine(",");
+                        sb.Append("        fxPatch: ").Append(fxPatchExpr);
                     }
                 }
 

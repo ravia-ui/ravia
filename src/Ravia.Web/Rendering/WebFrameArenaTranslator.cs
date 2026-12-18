@@ -635,12 +635,25 @@ public static class WebFrameArenaTranslator
             }
         }
 
-        WebUtf8Slice styleSlice = WebFrameArenaStyleEmitter.EmitInlineStyle(builder.Tree, arena, nodeIndex, in el, hasPrecedingAbsoluteSibling);
+        AccessibilityPreferences effectivePrefs = MergeAccessibilityPreferences(in arena.AccessibilityPreferences, builder.Host.AccessibilityPreferences);
+        WebUtf8Slice styleSlice = WebFrameArenaStyleEmitter.EmitInlineStyle(builder.Tree, arena, nodeIndex, in el, in effectivePrefs, hasPrecedingAbsoluteSibling);
         if (styleSlice.HasValue)
         {
             builder.AppendNodeInlineStyle(webNodeIdx, styleSlice);
         }
     }
+
+    private static AccessibilityPreferences MergeAccessibilityPreferences(
+        in AccessibilityPreferences arenaPrefs,
+        in AccessibilityPreferences hostPrefs) =>
+        new(
+            prefersReducedMotion: arenaPrefs.PrefersReducedMotion || hostPrefs.PrefersReducedMotion,
+            prefersReducedTransparency: arenaPrefs.PrefersReducedTransparency || hostPrefs.PrefersReducedTransparency,
+            prefersHighContrast: arenaPrefs.PrefersHighContrast || hostPrefs.PrefersHighContrast,
+            invertColors: arenaPrefs.InvertColors || hostPrefs.InvertColors,
+            systemColorScheme: hostPrefs.SystemColorScheme,
+            osTextScale: MathF.Max(arenaPrefs.OsTextScale, hostPrefs.OsTextScale),
+            lowPowerMode: arenaPrefs.LowPowerMode || hostPrefs.LowPowerMode);
 
     private static WebNodeKind ResolveContainerKind(in ElementNode el)
     {

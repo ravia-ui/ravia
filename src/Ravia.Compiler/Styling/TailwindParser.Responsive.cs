@@ -215,6 +215,7 @@ internal static partial class TailwindParser
         }
 
         FinalizeMultiSegmentShadowColors(segments);
+        FinalizeMultiSegmentFxColors(segments);
         return new ParsedClassAttribute(segments);
     }
 

@@ -208,4 +208,115 @@ internal static unsafe class GpuViewportBackendHelpers
             isSurface ? "ravia_surface_viewport_render_producer" : "ravia_headless_viewport_render_producer",
             status);
     }
+
+    public static bool SupportsCompute(nint targetHandle, bool isSurface)
+    {
+        byte supported = 0;
+        RaviaStatus status = isSurface
+            ? NativeMethods.SurfaceViewportSupportsCompute(targetHandle, &supported)
+            : NativeMethods.HeadlessViewportSupportsCompute(targetHandle, &supported);
+        RaviaNativeException.ThrowIfFailed(
+            isSurface ? "ravia_surface_viewport_supports_compute" : "ravia_headless_viewport_supports_compute",
+            status);
+        return supported != 0;
+    }
+
+    public static GpuComputePipelineHandle CreateComputePipeline(
+        nint targetHandle,
+        bool isSurface,
+        in GpuComputePipelineDescriptor descriptor)
+    {
+        if (string.IsNullOrEmpty(descriptor.WgslSource))
+        {
+            throw new ArgumentException("WGSL compute shader source cannot be null or empty.", nameof(descriptor));
+        }
+
+        if (string.IsNullOrEmpty(descriptor.EntryPoint))
+        {
+            throw new ArgumentException("WGSL compute shader entry point cannot be null or empty.", nameof(descriptor));
+        }
+
+        byte[] wgslBytes = Encoding.UTF8.GetBytes(descriptor.WgslSource);
+        byte[] entryBytes = Encoding.UTF8.GetBytes(descriptor.EntryPoint);
+        GpuComputePipelineHandle result = default;
+        fixed (byte* wgslPtr = wgslBytes)
+        fixed (byte* entryPtr = entryBytes)
+        {
+            var nativeDesc = new RaviaGpuComputePipelineDescNative
+            {
+                WgslUtf8 = wgslPtr,
+                EntryUtf8 = entryPtr,
+                WgslLen = (uint)wgslBytes.Length,
+                EntryLen = (uint)entryBytes.Length,
+                StorageBufferCount = descriptor.StorageBufferCount,
+                StorageBufferReadOnlyMask = descriptor.StorageBufferReadOnlyMask,
+                UniformBindingSize = descriptor.UniformSizeBytes,
+                Reserved = 0,
+            };
+
+            RaviaStatus status = isSurface
+                ? NativeMethods.SurfaceViewportCreateComputePipeline(targetHandle, &nativeDesc, &result)
+                : NativeMethods.HeadlessViewportCreateComputePipeline(targetHandle, &nativeDesc, &result);
+            if (status == RaviaStatus.Unsupported)
+            {
+                throw new NotSupportedException("The active GPU backend does not support WGSL compute shaders.");
+            }
+
+            RaviaNativeException.ThrowIfFailed(
+                isSurface
+                    ? "ravia_surface_viewport_create_compute_pipeline"
+                    : "ravia_headless_viewport_create_compute_pipeline",
+                status);
+        }
+
+        return result;
+    }
+
+    public static void DestroyComputePipeline(
+        nint targetHandle,
+        bool isSurface,
+        GpuComputePipelineHandle handle)
+    {
+        RaviaStatus status = isSurface
+            ? NativeMethods.SurfaceViewportDestroyComputePipeline(targetHandle, handle)
+            : NativeMethods.HeadlessViewportDestroyComputePipeline(targetHandle, handle);
+        RaviaNativeException.ThrowIfFailed(
+            isSurface
+                ? "ravia_surface_viewport_destroy_compute_pipeline"
+                : "ravia_headless_viewport_destroy_compute_pipeline",
+            status);
+    }
+
+    public static void DispatchCompute(
+        nint targetHandle,
+        bool isSurface,
+        in GpuComputeDispatchCommand command,
+        ReadOnlySpan<byte> inlineUniformBytes)
+    {
+        GpuComputeDispatchCommand local = command;
+        fixed (byte* uniformPtr = inlineUniformBytes)
+        {
+            RaviaStatus status = isSurface
+                ? NativeMethods.SurfaceViewportDispatchCompute(
+                    targetHandle,
+                    &local,
+                    inlineUniformBytes.IsEmpty ? null : uniformPtr,
+                    (uint)inlineUniformBytes.Length)
+                : NativeMethods.HeadlessViewportDispatchCompute(
+                    targetHandle,
+                    &local,
+                    inlineUniformBytes.IsEmpty ? null : uniformPtr,
+                    (uint)inlineUniformBytes.Length);
+            if (status == RaviaStatus.Unsupported)
+            {
+                throw new NotSupportedException("The active GPU backend does not support WGSL compute shaders.");
+            }
+
+            RaviaNativeException.ThrowIfFailed(
+                isSurface
+                    ? "ravia_surface_viewport_dispatch_compute"
+                    : "ravia_headless_viewport_dispatch_compute",
+                status);
+        }
+    }
 }

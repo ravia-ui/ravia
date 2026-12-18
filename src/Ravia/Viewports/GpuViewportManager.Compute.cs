@@ -2,10 +2,36 @@ namespace Ravia;
 
 public sealed unsafe partial class GpuViewportManager
 {
+    internal bool SupportsComputeLocked(IGpuViewportBackend backend)
+    {
+        if ((_activeCapabilities & RenderCapabilities.ComputeShaders) == 0)
+        {
+            return false;
+        }
+
+        SharedBackendPeers? peers = GetSharedBackendPeers(backend);
+        peers?.EnterBackendLock();
+        try
+        {
+            return backend.SupportsCompute;
+        }
+        finally
+        {
+            peers?.ExitBackendLock();
+        }
+    }
+
     internal GpuComputePipelineHandle CreateComputePipelineLocked(
         IGpuViewportBackend backend,
         in GpuComputePipelineDescriptor descriptor)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if ((_activeCapabilities & RenderCapabilities.ComputeShaders) == 0)
+        {
+            throw new NotSupportedException(
+                "WGSL compute pipelines are disabled because RenderCapabilities.ComputeShaders is not enabled.");
+        }
+
         SharedBackendPeers? peers = GetSharedBackendPeers(backend);
         peers?.EnterBackendLock();
         try
@@ -39,6 +65,12 @@ public sealed unsafe partial class GpuViewportManager
         in GpuComputeDispatchCommand command)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if ((_activeCapabilities & RenderCapabilities.ComputeShaders) == 0)
+        {
+            throw new NotSupportedException(
+                "WGSL compute dispatches are disabled because RenderCapabilities.ComputeShaders is not enabled.");
+        }
+
         if (_commandCount > 0)
         {
             throw new InvalidOperationException(

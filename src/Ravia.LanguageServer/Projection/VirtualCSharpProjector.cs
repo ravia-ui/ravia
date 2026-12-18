@@ -20,7 +20,7 @@ internal sealed partial class VirtualCSharpProjector
     {
         "Row", "Col", "Column", "Box", "Text", "RichText", "Span", "SelectionArea", "SelectionOptOut", "Button",
         "ScrollView", "Virtualize", "TextInput", "TextArea", "Icon", "Popover", "Tooltip", "Image", "SvgImage",
-        "VideoSurface", "GpuViewport", "NativeHost", "Br", "br",
+        "VideoSurface", "GpuViewport", "NativeHost", "SystemMaterial", "Br", "br",
         "CascadingValue", "LayoutBox", "Canvas", "Draggable", "DropTarget", "Feedback", "ShortcutScope",
     };
 
@@ -726,6 +726,11 @@ internal sealed partial class VirtualCSharpProjector
                 .Append(" = (");
             AppendMapped(attr.Value, attr.ValueSpan);
             _sb.AppendLine(");");
+            return;
+        }
+
+        if (TryProjectSystemMaterialAttribute(tagName, attr, indent))
+        {
             return;
         }
 

@@ -145,10 +145,14 @@ internal static class TailwindTokenTables
         "rounded-es", "rounded-es-sm", "rounded-es-md", "rounded-es-lg",
         "rounded-ee", "rounded-ee-sm", "rounded-ee-md", "rounded-ee-lg",
         "shadow-none", "shadow-sm", "shadow", "shadow-md", "shadow-lg", "shadow-xl",
+        "shadow-inner-none", "shadow-inner-sm", "shadow-inner", "shadow-inner-md", "shadow-inner-lg", "shadow-inner-accent",
         "ring", "ring-0", "ring-1", "ring-2", "ring-4", "ring-focus-ring", "ring-accent",
+        "ring-glow-none", "ring-glow-sm", "ring-glow", "ring-glow-md", "ring-glow-lg", "ring-glow-xl", "ring-glow-focus-ring", "ring-glow-accent",
         "blur-none", "blur-xs", "blur-sm", "blur", "blur-md", "blur-lg", "blur-xl", "blur-2xl", "blur-3xl",
         "backdrop-blur-none", "backdrop-blur-xs", "backdrop-blur-sm", "backdrop-blur", "backdrop-blur-md", "backdrop-blur-lg", "backdrop-blur-xl", "backdrop-blur-2xl", "backdrop-blur-3xl",
         "backdrop-saturate-0", "backdrop-saturate-50", "backdrop-saturate-100", "backdrop-saturate-125", "backdrop-saturate-150", "backdrop-saturate-200",
+        "backdrop-glass-none", "backdrop-glass-sm", "backdrop-glass", "backdrop-glass-md", "backdrop-glass-lg", "backdrop-glass-xl",
+        "backdrop-fluted-none", "backdrop-fluted-sm", "backdrop-fluted", "backdrop-fluted-md", "backdrop-fluted-lg", "backdrop-fluted-h",
         "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl", "text-3xl",
         "whitespace-normal", "whitespace-nowrap", "text-ellipsis", "text-clip", "truncate", "text-fade", "text-scale-none",
         "text-left", "text-start", "text-center", "text-right", "text-end",
@@ -158,7 +162,8 @@ internal static class TailwindTokenTables
         "tracking-tighter", "tracking-tight", "tracking-normal", "tracking-wide", "tracking-wider", "tracking-widest",
         "bg-app", "bg-surface", "bg-surface-elevated", "bg-surface-hover", "bg-accent", "bg-accent-hover",
         "bg-accent-pressed", "bg-accent-muted", "bg-badge", "bg-success", "bg-danger", "bg-warning", "bg-selection", "bg-scrollbar-thumb", "bg-transparent",
-        "bg-none", "bg-radial",
+        "bg-none", "bg-radial", "bg-dither", "bg-dither-none",
+        "bg-grain-none", "bg-grain-sm", "bg-grain", "bg-grain-md", "bg-grain-lg",
         "bg-gradient-to-t", "bg-gradient-to-tr", "bg-gradient-to-r", "bg-gradient-to-br",
         "bg-gradient-to-b", "bg-gradient-to-bl", "bg-gradient-to-l", "bg-gradient-to-tl",
         "from-accent", "from-surface", "from-transparent", "via-accent", "to-accent", "to-surface", "to-transparent",
@@ -180,6 +185,7 @@ internal static class TailwindTokenTables
         "duration-0", "duration-75", "duration-100", "duration-150", "duration-200", "duration-300", "duration-500", "duration-700", "duration-1000",
         "ease-linear", "ease-in", "ease-out", "ease-in-out", "ease-spring",
         "animate-none", "animate-spin", "animate-pulse", "animate-bounce", "animate-ping",
+        "animate-shimmer-none", "animate-shimmer-slow", "animate-shimmer", "animate-shimmer-fast", "shimmer-white", "shimmer-accent",
     };
 
     public static bool TryParseSpacingValue(

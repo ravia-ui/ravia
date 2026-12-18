@@ -5,11 +5,24 @@ namespace Ravia.Host.MacOS;
 
 internal sealed unsafe partial class MacOsWindowBackend
 {
+    internal interface IMacOsUnderlayViewSurface : INativeHostSurface
+    {
+        nint NativeViewHandle { get; }
+        bool IsMaterialUnderlay { get; }
+        void ApplyMaterialCornerRadius(in Corners radii, nint clipLayer);
+    }
+
+    private const double RegionMaterialZPosition = -1.0;
+
     private struct AttachedUnderlayEntry
     {
         public uint HostId;
         public nint ClipLayer;
         public nint ChildLayer;
+        public nint ClipView;
+        public nint ChildView;
+        public bool IsViewBacked;
+        public bool IsMaterialUnderlay;
     }
 
     private nint _clsCATransaction;
@@ -61,6 +74,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         try
         {
             ObjCRuntime.MsgSend_Void_Bool(_clsCATransaction, _selSetDisableActions, true);
+            SyncWindowMaterialViewFrameInTransaction(bounds);
             ObjCRuntime.MsgSend_Void_CGRect(_underlayLayer, _selSetFrame, bounds);
             ObjCRuntime.MsgSend_Void_CGRect(_metalLayer, _selSetFrame, bounds);
             ObjCRuntime.MsgSend_Void_Double(_metalLayer, _selSetContentsScale, scale);
@@ -76,16 +90,33 @@ internal sealed unsafe partial class MacOsWindowBackend
         for (int i = 0; i < _attachedUnderlayCount; i++)
         {
             ref AttachedUnderlayEntry entry = ref _attachedUnderlays[i];
-            if (entry.ChildLayer != 0)
+            if (entry.IsViewBacked)
             {
-                ObjCRuntime.MsgSend_Void(entry.ChildLayer, _selRemoveFromSuperlayer);
-                ObjCRuntime.MsgSend_Void(entry.ChildLayer, _selRelease);
-            }
+                if (entry.ChildView != 0)
+                {
+                    ObjCRuntime.MsgSend_Void(entry.ChildView, _selRemoveFromSuperview);
+                    ObjCRuntime.MsgSend_Void(entry.ChildView, _selRelease);
+                }
 
-            if (entry.ClipLayer != 0)
+                if (entry.ClipView != 0)
+                {
+                    ObjCRuntime.MsgSend_Void(entry.ClipView, _selRemoveFromSuperview);
+                    ObjCRuntime.MsgSend_Void(entry.ClipView, _selRelease);
+                }
+            }
+            else
             {
-                ObjCRuntime.MsgSend_Void(entry.ClipLayer, _selRemoveFromSuperlayer);
-                ObjCRuntime.MsgSend_Void(entry.ClipLayer, _selRelease);
+                if (entry.ChildLayer != 0)
+                {
+                    ObjCRuntime.MsgSend_Void(entry.ChildLayer, _selRemoveFromSuperlayer);
+                    ObjCRuntime.MsgSend_Void(entry.ChildLayer, _selRelease);
+                }
+
+                if (entry.ClipLayer != 0)
+                {
+                    ObjCRuntime.MsgSend_Void(entry.ClipLayer, _selRemoveFromSuperlayer);
+                    ObjCRuntime.MsgSend_Void(entry.ClipLayer, _selRelease);
+                }
             }
 
             entry = default;
@@ -134,11 +165,65 @@ internal sealed unsafe partial class MacOsWindowBackend
             return;
         }
 
-        nint childLayer = surface.NativeLayerHandle;
-        int existing = FindAttachedUnderlayIndex(hostId);
-        if (existing >= 0)
+        if (surface is IMacOsUnderlayViewSurface viewSurface)
         {
-            DetachUnderlayInternal(hostId, surface);
+            nint childView = viewSurface.NativeViewHandle;
+            if (childView == 0)
+            {
+                return;
+            }
+
+            if (FindAttachedUnderlayIndex(hostId) >= 0)
+            {
+                RemoveAttachedUnderlayEntry(hostId);
+            }
+
+            ObjCRuntime.MsgSend_Void(_clsCATransaction, _selBegin);
+            try
+            {
+                ObjCRuntime.MsgSend_Void_Bool(_clsCATransaction, _selSetDisableActions, true);
+                nint clipCls = _clsRaviaMaterialClipView != 0 ? _clsRaviaMaterialClipView : _clsNSView;
+                nint clipView = ObjCRuntime.MsgSend_IntPtr_CGRect(
+                    ObjCRuntime.MsgSend_IntPtr(clipCls, _selOverlayAlloc),
+                    _selInitWithFrame,
+                    new ObjCRuntime.CGRect(0, 0, 1, 1));
+                ObjCRuntime.MsgSend_Void_Bool(clipView, _selSetWantsLayer, true);
+                ObjCRuntime.MsgSend_Void_Bool(clipView, _selSetHidden, true);
+                nint retainedChild = ObjCRuntime.MsgSend_IntPtr(childView, _selRetain);
+                ObjCRuntime.MsgSend_Void_IntPtr(clipView, _selAddSubview, retainedChild);
+                ObjCRuntime.MsgSend_Void_IntPtr(_view, _selAddSubview, clipView);
+
+                // Query [clipView layer] after addSubview: so lazily materialized backing layers
+                // always receive masksToBounds and zPosition (-1.0 behind _metalLayer).
+                nint clipLayer = ObjCRuntime.MsgSend_IntPtr(clipView, _selLayer);
+                if (clipLayer != 0)
+                {
+                    ConfigureMaterialClipLayer(clipLayer, RegionMaterialZPosition);
+                }
+
+                AppendAttachedUnderlay(new AttachedUnderlayEntry
+                {
+                    HostId = hostId,
+                    ClipView = clipView,
+                    ChildView = retainedChild,
+                    ClipLayer = clipLayer,
+                    IsViewBacked = true,
+                    IsMaterialUnderlay = viewSurface.IsMaterialUnderlay,
+                });
+            }
+            finally
+            {
+                ObjCRuntime.MsgSend_Void(_clsCATransaction, _selCommit);
+            }
+
+            surface.OnAttached(_view);
+            return;
+        }
+
+        nint childLayer = surface.NativeLayerHandle;
+        if (FindAttachedUnderlayIndex(hostId) >= 0)
+        {
+            RemoveAttachedUnderlayEntry(hostId);
         }
 
         if (childLayer == 0)
@@ -215,6 +300,62 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         NoteUnderlayVisibility(hostId, visible);
         ref AttachedUnderlayEntry entry = ref _attachedUnderlays[index];
+        if (entry.IsViewBacked)
+        {
+            if (entry.ClipView == 0)
+            {
+                return;
+            }
+
+            ObjCRuntime.MsgSend_Void(_clsCATransaction, _selBegin);
+            try
+            {
+                ObjCRuntime.MsgSend_Void_Bool(_clsCATransaction, _selSetDisableActions, true);
+                if (!visible)
+                {
+                    ObjCRuntime.MsgSend_Void_Bool(entry.ClipView, _selSetHidden, true);
+                    return;
+                }
+
+                double viewHeight = _metrics.LogicalHeight;
+                double clipCaY = viewHeight - (bounds.ClipY + bounds.ClipHeight);
+                var clipFrame = new ObjCRuntime.CGRect(bounds.ClipX, clipCaY, bounds.ClipWidth, bounds.ClipHeight);
+
+                double relX = bounds.X - bounds.ClipX;
+                double relBottom = (bounds.ClipY + bounds.ClipHeight) - (bounds.Y + bounds.Height);
+                var childFrame = new ObjCRuntime.CGRect(relX, relBottom, bounds.Width, bounds.Height);
+
+                ObjCRuntime.MsgSend_Void_Bool(entry.ClipView, _selSetHidden, false);
+                ObjCRuntime.MsgSend_Void_CGRect(entry.ClipView, _selSetFrame, clipFrame);
+                if (entry.ChildView != 0)
+                {
+                    ObjCRuntime.MsgSend_Void_CGRect(entry.ChildView, _selSetFrame, childFrame);
+                }
+
+                if (surface is IMacOsUnderlayViewSurface viewSurface)
+                {
+                    nint clipLayer = entry.ClipLayer;
+                    if (clipLayer == 0)
+                    {
+                        clipLayer = ObjCRuntime.MsgSend_IntPtr(entry.ClipView, _selLayer);
+                        if (clipLayer != 0)
+                        {
+                            ConfigureMaterialClipLayer(clipLayer, RegionMaterialZPosition);
+                            entry.ClipLayer = clipLayer;
+                        }
+                    }
+
+                    viewSurface.ApplyMaterialCornerRadius(in bounds.CornerRadii, clipLayer);
+                }
+            }
+            finally
+            {
+                ObjCRuntime.MsgSend_Void(_clsCATransaction, _selCommit);
+            }
+
+            return;
+        }
+
         if (entry.ClipLayer == 0)
         {
             return;
@@ -279,11 +420,16 @@ internal sealed unsafe partial class MacOsWindowBackend
             return;
         }
 
+        RemoveAttachedUnderlayEntry(hostId);
+        surface.OnDetached();
+    }
+
+    private void RemoveAttachedUnderlayEntry(uint hostId)
+    {
         ForgetUnderlay(hostId);
         int index = FindAttachedUnderlayIndex(hostId);
         if (index < 0)
         {
-            surface.OnDetached();
             return;
         }
 
@@ -300,24 +446,39 @@ internal sealed unsafe partial class MacOsWindowBackend
         try
         {
             ObjCRuntime.MsgSend_Void_Bool(_clsCATransaction, _selSetDisableActions, true);
-            if (entry.ChildLayer != 0)
+            if (entry.IsViewBacked)
             {
-                ObjCRuntime.MsgSend_Void(entry.ChildLayer, _selRemoveFromSuperlayer);
-                ObjCRuntime.MsgSend_Void(entry.ChildLayer, _selRelease);
-            }
+                if (entry.ChildView != 0)
+                {
+                    ObjCRuntime.MsgSend_Void(entry.ChildView, _selRemoveFromSuperview);
+                    ObjCRuntime.MsgSend_Void(entry.ChildView, _selRelease);
+                }
 
-            if (entry.ClipLayer != 0)
+                if (entry.ClipView != 0)
+                {
+                    ObjCRuntime.MsgSend_Void(entry.ClipView, _selRemoveFromSuperview);
+                    ObjCRuntime.MsgSend_Void(entry.ClipView, _selRelease);
+                }
+            }
+            else
             {
-                ObjCRuntime.MsgSend_Void(entry.ClipLayer, _selRemoveFromSuperlayer);
-                ObjCRuntime.MsgSend_Void(entry.ClipLayer, _selRelease);
+                if (entry.ChildLayer != 0)
+                {
+                    ObjCRuntime.MsgSend_Void(entry.ChildLayer, _selRemoveFromSuperlayer);
+                    ObjCRuntime.MsgSend_Void(entry.ChildLayer, _selRelease);
+                }
+
+                if (entry.ClipLayer != 0)
+                {
+                    ObjCRuntime.MsgSend_Void(entry.ClipLayer, _selRemoveFromSuperlayer);
+                    ObjCRuntime.MsgSend_Void(entry.ClipLayer, _selRelease);
+                }
             }
         }
         finally
         {
             ObjCRuntime.MsgSend_Void(_clsCATransaction, _selCommit);
         }
-
-        surface.OnDetached();
     }
 
     private void AppendAttachedUnderlay(in AttachedUnderlayEntry entry)

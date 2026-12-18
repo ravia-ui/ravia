@@ -252,13 +252,17 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     {
         uint prevEpoch = _arena.CapabilitiesEpoch;
         _arena.SetRenderCapabilities(capabilities);
-        if (_arena.CapabilitiesEpoch == prevEpoch)
+        bool changed = _arena.CapabilitiesEpoch != prevEpoch;
+        if (changed)
         {
-            return false;
+            _layoutDirty = true;
         }
 
-        _layoutDirty = true;
-        return true;
+        // Always notify the host with the sanitized requested capabilities so hosts that clamp
+        // dynamic capabilities (e.g. SDR display clamping ExtendedDynamicRange) still observe
+        // explicit capability disables when the clamped mask already matches.
+        _onRenderCapabilitiesChanged?.Invoke(_arena.ActiveCapabilities);
+        return changed || _arena.CapabilitiesEpoch != prevEpoch;
     }
 
     /// <summary>Current per-window viewport metrics.</summary>
@@ -628,6 +632,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
                 ref buildTicks,
                 ref layoutTicks);
 
+            bool windowBackdropActive = EvaluateWindowMaterialBackdropForFrame();
             if (_scene.HasGpuViewports || _scene.HasVideos || _scene.HasNativeHosts)
             {
                 if (!hasFreshLayout)
@@ -645,33 +650,11 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
                     _scene.PrepareVideos(_arena);
                 }
 
-                // D10b: with an overlay sink, interactive overlays stay synced visible on an opaque swapchain and only
-                // true underlays request transparency; the sink hides true underlays itself when transparency is off.
-                INativeOverlayFrameSink? overlaySink = NativeOverlaySink;
-                if (!_transparentSwapchainSupported)
-                {
-                    _ = _scene.SyncNativeHosts(_arena, hostVisible: overlaySink is not null);
-                }
-                else
-                {
-                    bool anyVisibleUnderlay = _scene.SyncNativeHosts(_arena, hostVisible: true);
-                    bool wantTransparent = WantTransparentSwapchain(overlaySink, anyVisibleUnderlay);
-                    if (!SetTransparentSwapchainIfChanged(wantTransparent) && wantTransparent)
-                    {
-                        // Swapchain rejected transparent compositing (UnsupportedFormat): deactivate underlays
-                        // immediately instead of leaving invisible native views active behind an opaque swapchain.
-                        _ = _scene.SyncNativeHosts(_arena, hostVisible: overlaySink is not null);
-                    }
-                }
-
-                overlaySink?.OnNativeHostsSynced(_arena, _transparentSwapchainActive);
+                ReconcileNativeHostsAndSwapchainTransparency(windowBackdropActive);
             }
-            else if (_transparentSwapchainActive)
+            else if (windowBackdropActive || _transparentSwapchainActive)
             {
-                INativeOverlayFrameSink? overlaySink = NativeOverlaySink;
-                bool anyVisibleUnderlay = _scene.SyncNativeHosts(_arena, hostVisible: true);
-                _ = SetTransparentSwapchainIfChanged(WantTransparentSwapchain(overlaySink, anyVisibleUnderlay));
-                overlaySink?.OnNativeHostsSynced(_arena, _transparentSwapchainActive);
+                ReconcileNativeHostsAndSwapchainTransparency(windowBackdropActive);
             }
 
             if (_scene.HasCurrentFrameFlipLayoutTargets && !hasFreshLayout)

@@ -9,6 +9,7 @@
 struct ViewportUniform {
     viewport_px: vec2<f32>,
     atlas_size_px: vec2<f32>,
+    edr_flags: vec4<f32>,
 };
 
 struct ThemePaletteUniform {
@@ -137,7 +138,7 @@ fn vs_main(
         quad_min = shadow_origin - vec2<f32>(expand);
         quad_max = shadow_origin + inst.rect_px.zw + vec2<f32>(expand);
         pivot = shadow_origin + inst.rect_px.zw * 0.5;
-    } else if kind == 1u || kind == 3u || kind == 4u || kind == 5u || kind == 6u || kind == 7u {
+    } else if kind == 1u || kind == 3u || kind == 4u || kind == 5u || kind == 6u || kind == 7u || kind == 8u {
         // Expand SDF geometry by >= 1 physical px so fractional/rotated/sheared edges cover
         // adjacent pixel centers without clipping anti-aliasing.
         quad_min = quad_min - vec2<f32>(expand_px);
@@ -751,6 +752,37 @@ fn eval_fragment(in: VertexOutput, premul_out: bool) -> vec4<f32> {
             discard;
         }
         return vec4<f32>(primary_color.rgb, final_a);
+    }
+
+    if kind == 8u {
+        // kind == 8u: Analytic Gaussian inner shadow clipped strictly inside the border-inset
+        // rounded box (`params = [offset_x_px, offset_y_px, blur_px, spread_px]`).
+        let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
+        let outer_dist = sd_rounded_box(in.local_px, half_size, in.radii_or_uv);
+        let outer_alpha = clamp(0.5 - outer_dist * aa, 0.0, 1.0);
+        if outer_alpha <= 0.001 {
+            discard;
+        }
+
+        let blur_px = max(0.0, in.params.z);
+        let spread_px = in.params.w;
+        let inner_half = max(half_size - vec2<f32>(spread_px), vec2<f32>(0.0));
+        let inner_radii = max(in.radii_or_uv - vec4<f32>(spread_px), vec4<f32>(0.0));
+        let inner_dist = sd_rounded_box(in.local_px - in.params.xy, inner_half, inner_radii);
+
+        var shadow_alpha = 0.0;
+        if blur_px <= 0.5 {
+            shadow_alpha = clamp(0.5 + inner_dist * aa, 0.0, 1.0);
+        } else {
+            let sigma = blur_px * 0.5;
+            shadow_alpha = 0.5 * (1.0 + fast_erf(inner_dist / (sigma * 1.41421356)));
+        }
+
+        let out_alpha = primary_color.a * clamp(shadow_alpha, 0.0, 1.0) * outer_alpha * opacity;
+        if out_alpha <= 0.001 {
+            discard;
+        }
+        return vec4<f32>(primary_color.rgb, out_alpha);
     }
 
     // kind == 1u: Rounded SDF quad with optional analytical gradient (composited Porter-Duff

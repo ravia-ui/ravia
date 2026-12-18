@@ -408,6 +408,7 @@ internal sealed partial class RazorCodeEmitter
         EmitHeroKeyRegistrationIfNeeded(heroKeyExpr, nodeVar, indent);
         EmitNodeEffectsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, indent);
         EmitNodeLayoutAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, indent, isTextNode);
+        EmitNodeFxAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, indent);
 
         if (parsedClass.HasAnyLayoutTransition)
         {

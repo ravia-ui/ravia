@@ -24,6 +24,7 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
     public readonly bool HasDomParityApi;
     public readonly bool HasCanvas2DApi;
     public readonly bool HasImageAriaApi;
+    public readonly bool HasSystemMaterialApi;
 
     public WebEmissionCapabilities(
         bool emitWeb,
@@ -34,7 +35,8 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         bool hasImageFocalZoomApi = false,
         bool hasDomParityApi = false,
         bool hasCanvas2DApi = false,
-        bool hasImageAriaApi = false)
+        bool hasImageAriaApi = false,
+        bool hasSystemMaterialApi = false)
     {
         EmitWeb = emitWeb;
         HasCssRegistry = hasCssRegistry;
@@ -45,6 +47,7 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         HasDomParityApi = hasDomParityApi;
         HasCanvas2DApi = hasCanvas2DApi;
         HasImageAriaApi = hasImageAriaApi;
+        HasSystemMaterialApi = hasSystemMaterialApi;
     }
 
     public bool Equals(WebEmissionCapabilities other) =>
@@ -56,7 +59,8 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         HasImageFocalZoomApi == other.HasImageFocalZoomApi &&
         HasDomParityApi == other.HasDomParityApi &&
         HasCanvas2DApi == other.HasCanvas2DApi &&
-        HasImageAriaApi == other.HasImageAriaApi;
+        HasImageAriaApi == other.HasImageAriaApi &&
+        HasSystemMaterialApi == other.HasSystemMaterialApi;
 
     public override bool Equals(object? obj) => obj is WebEmissionCapabilities other && Equals(other);
 
@@ -69,7 +73,8 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         (HasImageFocalZoomApi ? 32 : 0) |
         (HasDomParityApi ? 64 : 0) |
         (HasCanvas2DApi ? 128 : 0) |
-        (HasImageAriaApi ? 256 : 0);
+        (HasImageAriaApi ? 256 : 0) |
+        (HasSystemMaterialApi ? 512 : 0);
 }
 
 internal sealed partial class RazorCodeEmitter
@@ -560,6 +565,9 @@ internal sealed partial class RazorCodeEmitter
                 break;
             case "NativeHost":
                 EmitWebNativeHost(el, indent);
+                break;
+            case "SystemMaterial":
+                EmitWebSystemMaterial(el, indent);
                 break;
             case "CascadingValue":
                 EmitWebCascadingValue(el, indent);

@@ -17,6 +17,8 @@ internal static unsafe partial class ObjCRuntime
     private static nint s_nsAccessibilityPostNotification;
     private static nint s_nsAccessibilityPostNotificationWithUserInfo;
     private static bool s_nsAccessibilityResolved;
+    private static nint s_extendedSrgbColorSpaceName;
+    private static bool s_extendedSrgbColorSpaceResolved;
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly struct CGPoint
@@ -97,6 +99,35 @@ internal static unsafe partial class ObjCRuntime
 
     [LibraryImport(CoreGraphics, EntryPoint = "CGSessionCopyCurrentDictionary")]
     internal static partial nint CGSessionCopyCurrentDictionary();
+
+    [LibraryImport(CoreGraphics, EntryPoint = "CGColorSpaceCreateWithName")]
+    internal static partial nint CGColorSpaceCreateWithName(nint name);
+
+    [LibraryImport(CoreGraphics, EntryPoint = "CGColorSpaceRelease")]
+    internal static partial void CGColorSpaceRelease(nint colorSpace);
+
+    /// <summary>
+    /// Creates a retained <c>CGColorSpaceRef</c> for <c>kCGColorSpaceExtendedSRGB</c> (caller must release
+    /// via <see cref="CGColorSpaceRelease"/>), returning <c>0</c> if unavailable.
+    /// </summary>
+    internal static nint TryCreateExtendedSrgbColorSpace()
+    {
+        if (!s_extendedSrgbColorSpaceResolved)
+        {
+            if (NativeLibrary.TryLoad(CoreGraphics, out nint cgHandle) &&
+                NativeLibrary.TryGetExport(cgHandle, "kCGColorSpaceExtendedSRGB", out nint symbolAddr) &&
+                symbolAddr != 0)
+            {
+                s_extendedSrgbColorSpaceName = *(nint*)symbolAddr;
+            }
+
+            s_extendedSrgbColorSpaceResolved = true;
+        }
+
+        return s_extendedSrgbColorSpaceName != 0
+            ? CGColorSpaceCreateWithName(s_extendedSrgbColorSpaceName)
+            : 0;
+    }
 
     [LibraryImport(CoreFoundation, EntryPoint = "CFRelease")]
     internal static partial void CFRelease(nint cfObject);

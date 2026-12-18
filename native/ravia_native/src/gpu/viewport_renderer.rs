@@ -4,7 +4,8 @@ use std::ffi::c_void;
 
 use crate::abi::RaviaStatus;
 use crate::abi_viewport::{
-    RaviaGpuBufferHandle, RaviaGpuDrawCmd, RaviaGpuPipelineDesc, RaviaGpuPipelineHandle,
+    RaviaGpuBufferHandle, RaviaGpuComputeDispatchCmd, RaviaGpuComputePipelineDesc,
+    RaviaGpuComputePipelineHandle, RaviaGpuDrawCmd, RaviaGpuPipelineDesc, RaviaGpuPipelineHandle,
     RaviaNativeProducerArgs, RaviaViewportHandle, RaviaViewportOptions, RaviaViewportPassDesc,
     RaviaViewportStats,
 };
@@ -390,5 +391,51 @@ impl super::SharedRenderer {
             self.cached_frame_invalidated = true;
         }
         Ok(())
+    }
+
+    /// Returns `true` when this renderer's GPU device supports WGSL compute shaders.
+    #[must_use]
+    pub const fn viewport_supports_compute(&self) -> bool {
+        self.viewports.supports_compute()
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn override_viewport_compute_support(&mut self, supported: bool) {
+        self.viewports.override_compute_support(supported);
+    }
+
+    /// Compiles and registers a custom WGSL compute pipeline on the shared GPU device.
+    ///
+    /// # Errors
+    /// Propagates [`super::viewport::ViewportRegistry::create_compute_pipeline`] errors.
+    pub fn create_viewport_compute_pipeline(
+        &mut self,
+        desc: &RaviaGpuComputePipelineDesc,
+    ) -> Result<RaviaGpuComputePipelineHandle, RaviaStatus> {
+        self.viewports.create_compute_pipeline(&self.device, desc)
+    }
+
+    /// Destroys a previously compiled custom WGSL compute pipeline.
+    ///
+    /// # Errors
+    /// Propagates [`super::viewport::ViewportRegistry::destroy_compute_pipeline`] errors.
+    pub fn destroy_viewport_compute_pipeline(
+        &mut self,
+        handle: RaviaGpuComputePipelineHandle,
+    ) -> Result<(), RaviaStatus> {
+        self.viewports.destroy_compute_pipeline(handle)
+    }
+
+    /// Immediately validates and dispatches a custom WGSL compute shader on the shared GPU device.
+    ///
+    /// # Errors
+    /// Propagates [`super::viewport::ViewportRegistry::dispatch_compute`] errors.
+    pub fn dispatch_viewport_compute(
+        &mut self,
+        cmd: &RaviaGpuComputeDispatchCmd,
+        inline_uniforms: &[u8],
+    ) -> Result<(), RaviaStatus> {
+        self.viewports
+            .dispatch_compute(&self.device, &self.queue, cmd, inline_uniforms)
     }
 }

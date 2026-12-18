@@ -79,7 +79,7 @@ pub unsafe extern "C" fn ravia_surface_capture_rgba8(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gpu::{classify_capture_format, copy_capture_rows_to_rgba8};
+    use crate::gpu::{classify_capture_format, copy_capture_rows_to_rgba8, CapturePixelFormat};
 
     #[test]
     fn capture_ffi_rejects_null_and_misaligned_pointers() {
@@ -128,31 +128,35 @@ mod tests {
     }
 
     #[test]
-    fn classify_capture_format_distinguishes_bgra_rgba_and_unsupported() {
+    fn classify_capture_format_distinguishes_bgra_rgba_edr_and_unsupported() {
         assert_eq!(
             classify_capture_format(wgpu::TextureFormat::Bgra8Unorm),
-            Ok(true)
+            Ok(CapturePixelFormat::Bgra8)
         );
         assert_eq!(
             classify_capture_format(wgpu::TextureFormat::Bgra8UnormSrgb),
-            Ok(true)
+            Ok(CapturePixelFormat::Bgra8)
         );
         assert_eq!(
             classify_capture_format(wgpu::TextureFormat::Rgba8Unorm),
-            Ok(false)
+            Ok(CapturePixelFormat::Rgba8)
         );
         assert_eq!(
             classify_capture_format(wgpu::TextureFormat::Rgba8UnormSrgb),
-            Ok(false)
+            Ok(CapturePixelFormat::Rgba8)
         );
         assert_eq!(
             classify_capture_format(wgpu::TextureFormat::Rgba16Float),
+            Ok(CapturePixelFormat::Rgba16Float)
+        );
+        assert_eq!(
+            classify_capture_format(wgpu::TextureFormat::R8Unorm),
             Err(RaviaStatus::UnsupportedFormat)
         );
     }
 
     #[test]
-    fn copy_capture_rows_handles_stride_padding_and_bgra_swizzle() {
+    fn copy_capture_rows_handles_stride_padding_bgra_swizzle_and_rgba16f() {
         // 2x2 image with padded stride of 16 bytes/row (8 bytes data + 8 bytes padding).
         let mapped: [u8; 32] = [
             // Row 0: px0=(B=10,G=20,R=30,A=255), px1=(B=40,G=50,R=60,A=128), pad...
@@ -162,7 +166,7 @@ mod tests {
         ];
 
         let mut swizzled = [0_u8; 16];
-        copy_capture_rows_to_rgba8(&mapped, &mut swizzled, 2, 2, 16, true);
+        copy_capture_rows_to_rgba8(&mapped, &mut swizzled, 2, 2, 16, CapturePixelFormat::Bgra8);
         assert_eq!(
             swizzled,
             [
@@ -172,7 +176,7 @@ mod tests {
         );
 
         let mut direct = [0_u8; 16];
-        copy_capture_rows_to_rgba8(&mapped, &mut direct, 2, 2, 16, false);
+        copy_capture_rows_to_rgba8(&mapped, &mut direct, 2, 2, 16, CapturePixelFormat::Rgba8);
         assert_eq!(
             direct,
             [
@@ -180,5 +184,23 @@ mod tests {
                 70, 80, 90, 200, 1, 2, 3, 4, // Row 1 verbatim
             ]
         );
+
+        // 1x1 Rgba16Float pixel: R=2.0 (0x4000 -> clamped 255), G=0.5 (0x3800 -> 128),
+        // B=-0.5 (0xB800 -> 0), A=1.0 (0x3C00 -> 255).
+        let mut f16_mapped = [0_u8; 8];
+        f16_mapped[0..2].copy_from_slice(&0x4000_u16.to_le_bytes());
+        f16_mapped[2..4].copy_from_slice(&0x3800_u16.to_le_bytes());
+        f16_mapped[4..6].copy_from_slice(&0xB800_u16.to_le_bytes());
+        f16_mapped[6..8].copy_from_slice(&0x3C00_u16.to_le_bytes());
+        let mut clamped = [0_u8; 4];
+        copy_capture_rows_to_rgba8(
+            &f16_mapped,
+            &mut clamped,
+            1,
+            1,
+            8,
+            CapturePixelFormat::Rgba16Float,
+        );
+        assert_eq!(clamped, [255, 128, 0, 255]);
     }
 }

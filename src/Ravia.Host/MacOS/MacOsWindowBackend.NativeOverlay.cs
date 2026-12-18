@@ -408,9 +408,13 @@ internal sealed unsafe partial class MacOsWindowBackend
     private void RequestUnderlayMode(bool active)
     {
         _underlayModeRequested = active;
-        if (!active || !_overlaySinkAttached)
+        if (!active && !_windowMaterialBackdropVisible)
         {
-            ApplyUnderlayMode(active);
+            ApplyUnderlayMode(false);
+        }
+        else if (active && !_overlaySinkAttached)
+        {
+            ApplyUnderlayMode(true);
         }
     }
 
@@ -432,8 +436,14 @@ internal sealed unsafe partial class MacOsWindowBackend
             return;
         }
 
-        ApplyUnderlayMode(_underlayModeRequested && _visibleTrueUnderlays > 0 && transparentSwapchainActive);
+        bool wantWindowBackdrop =
+            (_overlayController is not null ? _overlayController.IsWindowMaterialBackdropActiveForFrame : IsWindowMaterialActive) &&
+            transparentSwapchainActive;
+        bool anyVisibleTrueUnderlay = _underlayModeRequested && _visibleTrueUnderlays > 0 && transparentSwapchainActive;
+        ApplyUnderlayMode(anyVisibleTrueUnderlay || wantWindowBackdrop);
         ApplyTrueUnderlayHiding(transparentSwapchainActive);
+        bool anyVisibleMaterialUnderlay = transparentSwapchainActive && HasVisibleMaterialUnderlays();
+        SyncWindowBackdropAndWindowOpacity(wantWindowBackdrop, anyVisibleMaterialUnderlay);
         if (_overlayCount == 0)
         {
             if (_overlaySnapshot.OverlayCount != 0 || _overlayRouter.Capture != OverlayCapture.None || _overlayButtons != 0)
@@ -553,14 +563,49 @@ internal sealed unsafe partial class MacOsWindowBackend
             }
 
             int index = FindAttachedUnderlayIndex(u.HostId);
-            if (index >= 0 && _attachedUnderlays[index].ClipLayer != 0)
+            if (index >= 0)
             {
-                ObjCRuntime.MsgSend_Void_Bool(_attachedUnderlays[index].ClipLayer, _selSetHidden, hidden);
+                ref AttachedUnderlayEntry entry = ref _attachedUnderlays[index];
+                if (entry.IsViewBacked && entry.ClipView != 0)
+                {
+                    ObjCRuntime.MsgSend_Void_Bool(entry.ClipView, _selSetHidden, hidden);
+                }
+                else if (entry.ClipLayer != 0)
+                {
+                    ObjCRuntime.MsgSend_Void_Bool(entry.ClipLayer, _selSetHidden, hidden);
+                }
             }
 
             u.AppliedHidden = hidden;
         }
     }
+
+    private bool HasVisibleMaterialUnderlays()
+    {
+        for (int i = 0; i < _underlayVisCount; i++)
+        {
+            if (!_underlayVis[i].Visible)
+            {
+                continue;
+            }
+
+            int index = FindAttachedUnderlayIndex(_underlayVis[i].HostId);
+            if (index >= 0 && _attachedUnderlays[index].IsMaterialUnderlay)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsDescendantOfRaviaView(nint candidateView) =>
+        candidateView != 0 &&
+        _view != 0 &&
+        _selRespondsToSelectorOverlay != 0 &&
+        _selIsDescendantOf != 0 &&
+        ObjCRuntime.MsgSend_Bool_IntPtr(candidateView, _selRespondsToSelectorOverlay, _selIsDescendantOf) &&
+        ObjCRuntime.MsgSend_Bool_IntPtr(candidateView, _selIsDescendantOf, _view);
 
     private bool IsFirstResponderInOverlay()
     {

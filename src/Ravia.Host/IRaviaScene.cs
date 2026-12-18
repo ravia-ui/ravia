@@ -473,6 +473,14 @@ public interface IRaviaScene
         _ = provider;
     }
 
+    /// <summary>
+    /// Invalidates memoized <see cref="SystemMaterial"/> subtrees when the attached
+    /// <see cref="ISystemMaterialProvider"/> changes availability on the same instance (0 B GC).
+    /// </summary>
+    void InvalidateSystemMaterialProvider()
+    {
+    }
+
     /// <summary>Advances playing <c>&lt;Video&gt;</c> slots without dirtying UI layout (0 B GC).</summary>
     bool TickVideos(float deltaTimeSeconds)
     {

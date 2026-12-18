@@ -29,6 +29,33 @@
     <AdditionalFiles Include="../Ravia.Samples.M7d.Web/Parity/*.ravia" Link="Parity/%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- Serve the shared 47 KB H.264 sample clip from /sample-clip.mp4 without duplicating the binary. -->
+  <Target Name="_RaviaM7dSampleVideoAsset"
+          BeforeTargets="ResolveProjectStaticWebAssets"
+          DependsOnTargets="ResolveStaticWebAssetsConfiguration">
+    <PropertyGroup>
+      <_M3bAssetsDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../Ravia.Samples.M3b/Assets/'))</_M3bAssetsDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_M7dSampleVideoFile Include="$(_M3bAssetsDir)sample-clip.mp4" RelativePath="sample-clip.mp4" />
+    </ItemGroup>
+    <DefineStaticWebAssets
+      CandidateAssets="@(_M7dSampleVideoFile)"
+      FingerprintCandidates="false"
+      SourceType="Computed"
+      SourceId="$(PackageId)"
+      AssetKind="All"
+      AssetMode="All"
+      AssetRole="Primary"
+      CopyToOutputDirectory="Never"
+      CopyToPublishDirectory="PreserveNewest"
+      ContentRoot="$(_M3bAssetsDir)"
+      BasePath="$(StaticWebAssetBasePath)">
+      <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
+      <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />
+    </DefineStaticWebAssets>
+  </Target>
+
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />

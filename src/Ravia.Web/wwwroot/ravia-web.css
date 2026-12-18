@@ -5,6 +5,7 @@
  */
 
 @layer ravia-reset, ravia-fallback, ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-hover, ravia-focus, ravia-active, ravia-disabled, ravia-sm, ravia-md, ravia-lg, ravia-xl;
+@layer ravia-a11y;
 
 @layer ravia-reset {
     *,
@@ -402,5 +403,94 @@
         opacity: 0.55;
         pointer-events: none;
         cursor: not-allowed;
+    }
+}
+
+/* M13 Visual FX & <SystemMaterial> progressive-enhancement rules */
+@keyframes ravia-shimmer {
+    0% { background-position: 200% 0, 0 0, 0 0, 0 0; }
+    100% { background-position: -200% 0, 0 0, 0 0, 0 0; }
+}
+
+@layer ravia-fallback {
+    .ravia-system-material {
+        display: flex;
+        background-color: var(--ravia-material-fallback, var(--ravia-surface));
+    }
+
+    .ravia-material-glass {
+        background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-surface)) 72%, transparent);
+        backdrop-filter: blur(20px) saturate(1.5);
+        -webkit-backdrop-filter: blur(20px) saturate(1.5);
+    }
+
+    .ravia-material-sidebar {
+        background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-surface)) 82%, transparent);
+        backdrop-filter: blur(16px) saturate(1.35);
+        -webkit-backdrop-filter: blur(16px) saturate(1.35);
+    }
+
+    .ravia-material-header {
+        background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-surface)) 86%, transparent);
+        backdrop-filter: blur(12px) saturate(1.25);
+        -webkit-backdrop-filter: blur(12px) saturate(1.25);
+    }
+
+    .ravia-material-popover {
+        background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-surface-elevated)) 84%, transparent);
+        backdrop-filter: blur(18px) saturate(1.4);
+        -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    }
+
+    .ravia-material-hud-window {
+        background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-surface-elevated)) 78%, transparent);
+        backdrop-filter: blur(22px) saturate(1.45);
+        -webkit-backdrop-filter: blur(22px) saturate(1.45);
+    }
+
+    .ravia-material-under-window-background {
+        background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-app-background)) 88%, transparent);
+        backdrop-filter: blur(24px) saturate(1.3);
+        -webkit-backdrop-filter: blur(24px) saturate(1.3);
+    }
+
+    .ravia-material-none,
+    .ravia-material-degraded {
+        background-color: var(--ravia-material-fallback, var(--ravia-surface));
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+    }
+}
+
+@layer ravia-a11y {
+    @media (prefers-reduced-motion: reduce) {
+        .animate-shimmer,
+        .animate-shimmer-slow,
+        .animate-shimmer-fast {
+            animation: none;
+            background-position: 50% 0, 0 0, 0 0, 0 0;
+        }
+    }
+
+    [data-ravia-reduced-motion="1"] .animate-shimmer,
+    [data-ravia-reduced-motion="1"] .animate-shimmer-slow,
+    [data-ravia-reduced-motion="1"] .animate-shimmer-fast {
+        animation: none;
+        background-position: 50% 0, 0 0, 0 0, 0 0;
+    }
+
+    @media (prefers-reduced-transparency: reduce) {
+        .ravia-system-material {
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            background-color: var(--ravia-bg-solid, var(--ravia-material-fallback, var(--ravia-surface)));
+        }
+    }
+
+    [data-ravia-reduced-transparency="1"] .ravia-system-material,
+    [data-ravia-high-contrast="1"] .ravia-system-material {
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        background-color: var(--ravia-bg-solid, var(--ravia-material-fallback, var(--ravia-surface)));
     }
 }

@@ -43,6 +43,7 @@ if (warmupOnly)
 }
 
 bool smokeCheck = Array.Exists(args, static a => string.Equals(a, "--smoke-check", StringComparison.Ordinal));
+bool enableEdr = Array.Exists(args, static a => string.Equals(a, "--enable-edr", StringComparison.Ordinal));
 if (smokeCheck && !M11eNativeModuleSelfCheck.Verify().Passed)
 {
     Console.Error.WriteLine("M11eNativeModuleSelfCheck failed during --smoke-check.");
@@ -61,7 +62,8 @@ var options = new WindowOptions(
             MaxIdleFootprintMiB: 62.0,
             MaxActiveFootprintMiB: 70.0,
             VerifyAggressiveImageTrim: false)
-        : null);
+        : null,
+    EnableEdr: enableEdr);
 
 var scene = new ComponentScene<App>(new App());
 return RaviaApp.Run(options, scene);

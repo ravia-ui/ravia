@@ -153,6 +153,29 @@ internal static unsafe partial class NativeMethods
         nint surface,
         GpuViewportStats* outStats);
 
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_viewport_supports_compute")]
+    internal static partial RaviaStatus SurfaceViewportSupportsCompute(
+        nint surface,
+        byte* outSupported);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_viewport_create_compute_pipeline")]
+    internal static partial RaviaStatus SurfaceViewportCreateComputePipeline(
+        nint surface,
+        RaviaGpuComputePipelineDescNative* desc,
+        GpuComputePipelineHandle* outHandle);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_viewport_destroy_compute_pipeline")]
+    internal static partial RaviaStatus SurfaceViewportDestroyComputePipeline(
+        nint surface,
+        GpuComputePipelineHandle handle);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_viewport_dispatch_compute")]
+    internal static partial RaviaStatus SurfaceViewportDispatchCompute(
+        nint surface,
+        GpuComputeDispatchCommand* command,
+        byte* inlineUniforms,
+        uint inlineUniformLen);
+
     // Headless (`RaviaHeadless`) offscreen viewport entrypoints.
     [LibraryImport(LibraryName, EntryPoint = "ravia_headless_viewport_create")]
     internal static partial RaviaStatus HeadlessViewportCreate(
@@ -238,4 +261,27 @@ internal static unsafe partial class NativeMethods
     internal static partial RaviaStatus HeadlessViewportGetStats(
         nint headless,
         GpuViewportStats* outStats);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_headless_viewport_supports_compute")]
+    internal static partial RaviaStatus HeadlessViewportSupportsCompute(
+        nint headless,
+        byte* outSupported);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_headless_viewport_create_compute_pipeline")]
+    internal static partial RaviaStatus HeadlessViewportCreateComputePipeline(
+        nint headless,
+        RaviaGpuComputePipelineDescNative* desc,
+        GpuComputePipelineHandle* outHandle);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_headless_viewport_destroy_compute_pipeline")]
+    internal static partial RaviaStatus HeadlessViewportDestroyComputePipeline(
+        nint headless,
+        GpuComputePipelineHandle handle);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_headless_viewport_dispatch_compute")]
+    internal static partial RaviaStatus HeadlessViewportDispatchCompute(
+        nint headless,
+        GpuComputeDispatchCommand* command,
+        byte* inlineUniforms,
+        uint inlineUniformLen);
 }

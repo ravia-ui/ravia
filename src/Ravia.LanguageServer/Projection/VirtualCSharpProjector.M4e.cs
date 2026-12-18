@@ -61,4 +61,44 @@ internal sealed partial class VirtualCSharpProjector
 
         return _rawSource.AsSpan(span.StartOffset, span.Length).SequenceEqual(expected.AsSpan());
     }
+
+    private bool TryProjectSystemMaterialAttribute(string tagName, RazorAttributeNode attr, int indent)
+    {
+        if (!string.Equals(tagName, "SystemMaterial", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (string.Equals(attr.Name, "Material", StringComparison.Ordinal))
+        {
+            if (attr.ValueKind == RazorAttributeValueKind.Expression && !string.IsNullOrWhiteSpace(attr.Value))
+            {
+                AppendIndent(indent);
+                _sb.Append("global::Ravia.Bridge.WindowMaterial __sm")
+                    .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    .Append(" = (");
+                AppendMapped(attr.Value, attr.ValueSpan);
+                _sb.AppendLine(");");
+            }
+
+            return true;
+        }
+
+        if (string.Equals(attr.Name, "FallbackColor", StringComparison.Ordinal))
+        {
+            if (attr.ValueKind == RazorAttributeValueKind.Expression && !string.IsNullOrWhiteSpace(attr.Value))
+            {
+                AppendIndent(indent);
+                _sb.Append("global::Ravia.ColorToken __smf")
+                    .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    .Append(" = (");
+                AppendMapped(attr.Value, attr.ValueSpan);
+                _sb.AppendLine(");");
+            }
+
+            return true;
+        }
+
+        return false;
+    }
 }

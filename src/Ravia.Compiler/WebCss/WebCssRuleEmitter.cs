@@ -22,6 +22,7 @@ internal enum WebCssRequiredKeyframes : byte
     Pulse = 1 << 1,
     Bounce = 1 << 2,
     Ping = 1 << 3,
+    Shimmer = 1 << 4,
 }
 
 internal readonly struct WebCssRuleEntry
@@ -32,6 +33,7 @@ internal readonly struct WebCssRuleEntry
     public readonly byte CascadeRank;
     public readonly string Declarations;
     public readonly WebCssRequiredKeyframes Keyframes;
+    public readonly WebCssFxMediaFlags FxMedia;
 
     public WebCssRuleEntry(
         string rawToken,
@@ -39,7 +41,8 @@ internal readonly struct WebCssRuleEntry
         WebCssVariantState state,
         byte cascadeRank,
         string declarations,
-        WebCssRequiredKeyframes keyframes = WebCssRequiredKeyframes.None)
+        WebCssRequiredKeyframes keyframes = WebCssRequiredKeyframes.None,
+        WebCssFxMediaFlags fxMedia = WebCssFxMediaFlags.None)
     {
         RawToken = rawToken;
         Breakpoint = breakpoint;
@@ -47,6 +50,7 @@ internal readonly struct WebCssRuleEntry
         CascadeRank = cascadeRank;
         Declarations = declarations;
         Keyframes = keyframes;
+        FxMedia = fxMedia;
     }
 }
 
@@ -96,7 +100,12 @@ internal static partial class WebCssRuleEmitter
         return false;
     }
 
-    public static bool TryBuildRule(string fullToken, CustomThemeModel customTheme, out WebCssRuleEntry entry)
+    public static bool TryBuildRule(
+        string fullToken,
+        CustomThemeModel customTheme,
+        out WebCssRuleEntry entry,
+        bool emitGlassBgVars = false,
+        bool emitBgLayerVars = false)
     {
         entry = default;
         if (string.IsNullOrWhiteSpace(fullToken))
@@ -131,14 +140,20 @@ internal static partial class WebCssRuleEmitter
             return true;
         }
 
+        // Handle M13 visual-FX utilities (before generic shadow/ring/backdrop/motion handlers, except animate-none/backdrop-blur-none handled below).
+        if (!d.BackdropCleared && d.PresetAnimation is null && TryBuildM13FxRule(fullToken, bare, d, customTheme, bp, state, out entry, emitBgLayerVars))
+        {
+            return true;
+        }
+
         // Handle visual/layout/grid/gradient/transform/effect/motion tokens.
-        if (TryBuildVisualOrLayoutRule(fullToken, bare, d, customTheme, bp, state, out entry))
+        if (TryBuildVisualOrLayoutRule(fullToken, bare, d, customTheme, bp, state, out entry, emitBgLayerVars))
         {
             return true;
         }
 
         // Standard spacing, sizing, colors, typography, and borders from StyleDelta.
-        return TryBuildCoreDeltaRule(fullToken, bare, d, customTheme, bp, state, out entry);
+        return TryBuildCoreDeltaRule(fullToken, bare, d, customTheme, bp, state, out entry, emitGlassBgVars);
     }
 
     private static bool TrySplitPrefixes(
@@ -414,7 +429,8 @@ internal static partial class WebCssRuleEmitter
         CustomThemeModel customTheme,
         TailwindBreakpoint bp,
         WebCssVariantState state,
-        out WebCssRuleEntry entry)
+        out WebCssRuleEntry entry,
+        bool emitGlassBgVars = false)
     {
         entry = default;
         var sb = new StringBuilder(96);
@@ -542,7 +558,16 @@ internal static partial class WebCssRuleEmitter
         }
 
         // Colors
-        if (d.Background.HasValue) AppendDecl(sb, "background-color", FormatCssColor(d.Background.Value, customTheme));
+        if (d.Background.HasValue)
+        {
+            string bgCss = FormatCssColor(d.Background.Value, customTheme);
+            AppendDecl(sb, "background-color", bgCss);
+            if (emitGlassBgVars)
+            {
+                AppendDecl(sb, "--ravia-bg-current", bgCss);
+                AppendDecl(sb, "--ravia-bg-solid", d.Background.Value.IsVisible ? FormatCssSolidColor(d.Background.Value, customTheme) : "initial");
+            }
+        }
         if (d.TextColor.HasValue) AppendDecl(sb, "color", FormatCssColor(d.TextColor.Value, customTheme));
         if (d.BorderColor.HasValue) AppendDecl(sb, "border-color", FormatCssColor(d.BorderColor.Value, customTheme));
 
