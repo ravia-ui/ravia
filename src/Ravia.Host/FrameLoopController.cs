@@ -102,6 +102,9 @@ public interface IFrameRenderer
         return false;
     }
 
+    /// <summary>Queries static renderer backend, requested mode, and fallback metadata (0 B GC).</summary>
+    RaviaRendererInfo RendererInfo => RaviaRendererInfo.DefaultHardware;
+
     /// <summary>
     /// Captures the most recently rendered scene into <paramref name="rgbaOutput"/> as tightly packed <c>Rgba8Unorm</c>.
     /// </summary>

@@ -11,12 +11,20 @@ namespace Ravia.Testing;
 /// </summary>
 internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
 {
+    private static readonly bool s_nativeSoftwareCompiled =
+        RaviaSoftwareRenderer.QueryNativeCapabilities().IsSoftwareCompiled;
+
     private readonly RaviaGpuContext _context;
     private readonly ulong _maxImageCacheBytes;
     private readonly ulong _maxViewportBytes;
     private readonly ulong _maxVideoBytes;
+    private readonly RaviaRendererMode _rendererMode;
+    private readonly bool _forceSystemSoftwareAdapter;
+    private readonly Func<uint, uint, ICpuPixelProducer>? _cpuProducerFactory;
 
     private RaviaHeadlessRenderer? _headless;
+    private ICpuPixelProducer? _cpuProducer;
+    private long _cpuFrameGeneration;
     private GpuViewportManager? _viewportManager;
     private VideoManager? _videoManager;
     private uint _physicalWidth;
@@ -41,7 +49,10 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         in ThemePalette initialPalette,
         ulong maxImageCacheBytes,
         ulong maxViewportBytes,
-        ulong maxVideoBytes)
+        ulong maxVideoBytes,
+        RaviaRendererMode rendererMode = RaviaRendererMode.Auto,
+        bool forceSystemSoftwareAdapter = false,
+        Func<uint, uint, ICpuPixelProducer>? cpuProducerFactory = null)
     {
         _context = context;
         _physicalWidth = Math.Max(1u, physicalWidth);
@@ -51,11 +62,42 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         _maxImageCacheBytes = maxImageCacheBytes;
         _maxViewportBytes = maxViewportBytes;
         _maxVideoBytes = maxVideoBytes;
+        _rendererMode = rendererMode;
+        _forceSystemSoftwareAdapter = forceSystemSoftwareAdapter;
+        _cpuProducerFactory = cpuProducerFactory;
     }
 
     public bool IsGpuActive => _headless is not null;
 
-    public bool HasValidReadback => _hasValidReadback && _headless is not null;
+    public bool IsCpuActive => _cpuProducer is not null;
+
+    public bool HasValidReadback => _hasValidReadback && (_headless is not null || _cpuProducer is not null);
+
+    public RaviaRendererInfo RendererInfo
+    {
+        get
+        {
+            if (_rendererMode == RaviaRendererMode.SoftwareOnly)
+            {
+                return _cpuProducer is not null
+                    ? _cpuProducer.RendererInfo
+                    : new RaviaRendererInfo(
+                        RequestedMode: RaviaRendererMode.SoftwareOnly,
+                        ActiveBackend: RaviaRendererBackendKind.BuiltInCpu,
+                        ActiveCapabilities: RenderCapabilities.None,
+                        SoftwareCompiled: s_nativeSoftwareCompiled,
+                        WgpuInitialized: false);
+            }
+
+            return new RaviaRendererInfo(
+                RequestedMode: _rendererMode,
+                ActiveBackend: _headless is not null ? RaviaRendererBackendKind.HardwareGpu : RaviaRendererBackendKind.Unknown,
+                ActiveCapabilities: RenderCapabilities.AllGpu,
+                SoftwareCompiled: s_nativeSoftwareCompiled,
+                WgpuInitialized: _headless is not null,
+                PreferSystemSoftwareAdapter: _forceSystemSoftwareAdapter);
+        }
+    }
 
     public uint PhysicalWidth => _physicalWidth;
 
@@ -87,20 +129,37 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
     /// </summary>
     public void TrimImageCache(bool aggressive)
     {
-        if (!_disposed && _headless is not null)
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_cpuProducer is not null)
+        {
+            _cpuProducer.TrimImageCache(_context, aggressive);
+            return;
+        }
+
+        if (_headless is not null)
         {
             _headless.TrimImageCache(_context, aggressive);
         }
     }
 
     /// <summary>
-    /// Lazily activates <see cref="RaviaHeadlessRenderer"/> (or recreates it if dimensions changed),
-    /// returning <c>true</c> in <paramref name="newlyActivated"/> when the caller must force a dirty full render
-    /// to prepare <c>&lt;GpuViewport&gt;</c> and <c>&lt;Video&gt;</c> native handles.
+    /// Lazily activates <see cref="RaviaHeadlessRenderer"/> or the configured <see cref="ICpuPixelProducer"/>
+    /// (never initializing <c>wgpu</c> in <see cref="RaviaRendererMode.SoftwareOnly"/>), returning
+    /// <c>true</c> in <paramref name="newlyActivated"/> when the caller must force a dirty full render.
     /// </summary>
     public void EnsureGpuRenderer(out bool newlyActivated)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_rendererMode == RaviaRendererMode.SoftwareOnly)
+        {
+            EnsureCpuProducer(out newlyActivated);
+            return;
+        }
+
         if (_headless is not null &&
             _headless.Width == _physicalWidth &&
             _headless.Height == _physicalHeight)
@@ -113,18 +172,53 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         newlyActivated = true;
     }
 
+    private void EnsureCpuProducer(out bool newlyActivated)
+    {
+        if (_cpuProducer is not null)
+        {
+            if (_cpuProducer.PhysicalWidth != _physicalWidth || _cpuProducer.PhysicalHeight != _physicalHeight)
+            {
+                RaviaStatus resizeStatus = _cpuProducer.Resize(_physicalWidth, _physicalHeight);
+                RaviaNativeException.ThrowIfFailed("ravia_software_resize", resizeStatus);
+                _hasValidReadback = false;
+                newlyActivated = true;
+                return;
+            }
+
+            newlyActivated = false;
+            return;
+        }
+
+        ICpuPixelProducer created = _cpuProducerFactory is not null
+            ? (_cpuProducerFactory(_physicalWidth, _physicalHeight)
+                ?? throw new InvalidOperationException("CpuPixelProducerFactory returned null."))
+            : new RaviaSoftwareRenderer(new RaviaSoftwareRendererOptions
+            {
+                Width = _physicalWidth,
+                Height = _physicalHeight,
+                PreferredFormat = RaviaCpuPixelFormat.Rgba8Premul,
+                Flags = 0,
+                MaxImageCacheBytes = _maxImageCacheBytes,
+            });
+        _cpuProducer = created;
+        _hasValidReadback = false;
+        newlyActivated = true;
+    }
+
     public RgbaImage CopyReadbackImage()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_headless is null || !_hasValidReadback || _readbackPtr == null)
+        if ((_headless is null && _cpuProducer is null) || !_hasValidReadback || _readbackPtr == null)
         {
-            throw new InvalidOperationException("No valid GPU readback frame is available.");
+            throw new InvalidOperationException("No valid readback frame is available.");
         }
 
-        int byteCount = _headless.RequiredBufferLength;
+        uint width = _headless is not null ? _headless.Width : _cpuProducer!.PhysicalWidth;
+        uint height = _headless is not null ? _headless.Height : _cpuProducer!.PhysicalHeight;
+        int byteCount = checked((int)((ulong)width * height * 4UL));
         byte[] managed = new byte[byteCount];
         new ReadOnlySpan<byte>(_readbackPtr, byteCount).CopyTo(managed);
-        return new RgbaImage((int)_headless.Width, (int)_headless.Height, managed);
+        return new RgbaImage((int)width, (int)height, managed);
     }
 
     public void Resize(uint physicalWidth, uint physicalHeight)
@@ -137,14 +231,24 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
             return;
         }
 
-        _physicalWidth = nextW;
-        _physicalHeight = nextH;
-        _hasValidReadback = false;
+        if (_cpuProducer is not null)
+        {
+            RaviaStatus status = _cpuProducer.Resize(nextW, nextH);
+            RaviaNativeException.ThrowIfFailed("ravia_software_resize", status);
+            _physicalWidth = _cpuProducer.PhysicalWidth;
+            _physicalHeight = _cpuProducer.PhysicalHeight;
+            _hasValidReadback = false;
+            return;
+        }
 
         if (_headless is not null)
         {
             RecreateHeadlessRenderer(nextW, nextH);
         }
+
+        _physicalWidth = nextW;
+        _physicalHeight = nextH;
+        _hasValidReadback = false;
     }
 
     public void SetTheme(in ThemePalette palette)
@@ -161,6 +265,22 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         int restoreCount = ApplyDeterministicFxOverride(arena);
         try
         {
+            if (_cpuProducer is not null)
+            {
+                RaviaStatus status = _hasPalette
+                    ? _cpuProducer.RenderFrame(_context, arena, in _activePalette, out RaviaRenderStats cpuStats)
+                    : _cpuProducer.RenderFrame(_context, arena, out cpuStats);
+                RaviaNativeException.ThrowIfFailed("ravia_software_render_frame", status);
+
+                int requiredBytes = checked((int)((ulong)_cpuProducer.PhysicalWidth * _cpuProducer.PhysicalHeight * 4UL));
+                Span<byte> cpuReadback = GetReadbackSpan(requiredBytes);
+                RaviaStatus copyStatus = _cpuProducer.CopyRgba8Straight(cpuReadback, out _, out _);
+                RaviaNativeException.ThrowIfFailed("ravia_software_copy_rgba8", copyStatus);
+                _hasValidReadback = true;
+                cachedFrameGeneration = ++_cpuFrameGeneration;
+                return cpuStats;
+            }
+
             if (_headless is null)
             {
                 _context.ComputeLayout(arena);
@@ -243,12 +363,14 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         physicalHeight = _physicalHeight;
         stats = default;
 
-        if (newlyActivated || _headless is null || !_hasValidReadback || _readbackPtr == null)
+        if (newlyActivated || (_headless is null && _cpuProducer is null) || !_hasValidReadback || _readbackPtr == null)
         {
             return RaviaStatus.CacheInvalidated;
         }
 
-        int required = _headless.RequiredBufferLength;
+        int required = _headless is not null
+            ? _headless.RequiredBufferLength
+            : checked((int)((ulong)_cpuProducer!.PhysicalWidth * _cpuProducer.PhysicalHeight * 4UL));
         if (rgbaOutput.Length < required)
         {
             return RaviaStatus.OutOfMemory;
@@ -261,6 +383,13 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
     private bool TryRedrawCachedCore(bool checkGeneration, long expectedFrameGeneration, out RaviaRenderStats stats)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_rendererMode == RaviaRendererMode.SoftwareOnly || _cpuProducer is not null)
+        {
+            // SW2: BuiltInCpu intentionally falls back to a full CPU redraw on theme swap.
+            stats = default;
+            return false;
+        }
+
         if (_headless is null)
         {
             stats = default;
@@ -281,7 +410,18 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
 
     public bool TryGetImageCacheStats(out RaviaImageCacheStats stats)
     {
-        if (_disposed || _headless is null)
+        if (_disposed)
+        {
+            stats = default;
+            return false;
+        }
+
+        if (_cpuProducer is not null)
+        {
+            return _cpuProducer.TryGetImageCacheStats(out stats);
+        }
+
+        if (_headless is null)
         {
             stats = default;
             return false;
@@ -427,7 +567,9 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
 
         _disposed = true;
         RaviaHeadlessRenderer? old = _headless;
+        ICpuPixelProducer? oldCpu = _cpuProducer;
         _headless = null;
+        _cpuProducer = null;
         _hasValidReadback = false;
 
         try
@@ -437,6 +579,7 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         }
         finally
         {
+            oldCpu?.Dispose();
             if (old is not null)
             {
                 old.Dispose();

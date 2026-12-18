@@ -12,6 +12,12 @@ crate-type = ["staticlib", "cdylib"]
 workspace = true
 
 [features]
+# Built-in `tiny-skia` desktop CPU renderer (`M14`); enabled by default on desktop.
+default = ["software-renderer"]
+# Compiles Ravia's `software/` renderer module on desktop targets (omitted on mobile unless `mobile-software-renderer` is enabled).
+software-renderer = []
+# Opt-in mobile software renderer (kept off by default pending size/battery trials).
+mobile-software-renderer = []
 # Links the opt-in `ravia_three` 3D renderer (`Ravia.Three`); never enabled by default.
 three = ["dep:ravia_three"]
 

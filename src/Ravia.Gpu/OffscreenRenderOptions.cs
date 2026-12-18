@@ -30,6 +30,12 @@ public readonly record struct OffscreenRenderOptions
     /// <summary>OS accessibility text scale multiplier (clamped to <c>[0.5, 4.0]</c>; defaults to <c>1.0</c>).</summary>
     public float OsTextScale { get; init; } = 1f;
 
+    /// <summary>Requested renderer selection mode (<c>M14</c> <c>SW1</c>; defaults to <see cref="RaviaRendererMode.Auto"/>).</summary>
+    public RaviaRendererMode RendererMode { get; init; } = RaviaRendererMode.Auto;
+
+    /// <summary>When <c>true</c> under <see cref="RaviaRendererMode.Auto"/>, requests a system software GPU adapter (<c>wgpu</c> fallback) first for testing.</summary>
+    public bool ForceSystemSoftwareAdapter { get; init; }
+
     /// <summary>Creates an <see cref="OffscreenRenderOptions"/> with explicit physical dimensions.</summary>
     public OffscreenRenderOptions(
         uint width,
@@ -37,7 +43,9 @@ public readonly record struct OffscreenRenderOptions
         float dpiScale = 1f,
         ThemePalette? theme = null,
         ulong maxImageCacheBytes = DefaultMaxImageCacheBytes,
-        float osTextScale = 1f)
+        float osTextScale = 1f,
+        RaviaRendererMode rendererMode = RaviaRendererMode.Auto,
+        bool forceSystemSoftwareAdapter = false)
     {
         Width = width;
         Height = height;
@@ -45,5 +53,7 @@ public readonly record struct OffscreenRenderOptions
         Theme = theme;
         MaxImageCacheBytes = maxImageCacheBytes;
         OsTextScale = osTextScale;
+        RendererMode = rendererMode;
+        ForceSystemSoftwareAdapter = forceSystemSoftwareAdapter;
     }
 }

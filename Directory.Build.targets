@@ -5,10 +5,12 @@
     <RaviaNativeTargetProfile Condition="'$(RaviaNativeTargetProfile)' == ''">debug</RaviaNativeTargetProfile>
     <RaviaNativeTargetDir>$(MSBuildThisFileDirectory)native/target/$(RaviaNativeTargetProfile)</RaviaNativeTargetDir>
     <!-- RaviaNativeFlavor: '' = default engine, 'three' = engine built with the three cargo feature (Ravia.Three) in native/target/three/. -->
+    <!-- RaviaEnableSoftwareRenderer: 'false' routes desktop source builds to isolated native/target/no-software/ (no default features). -->
     <!-- Windows has no three-flavour build yet: it links the default engine and Ravia.Three's TryCreate returns false. -->
     <RaviaNativeLinkDir Condition="'$(RaviaNativeFlavor)' == 'three' and !$([MSBuild]::IsOSPlatform('Windows'))">$(MSBuildThisFileDirectory)native/target/three/$(RaviaNativeTargetProfile)</RaviaNativeLinkDir>
+    <RaviaNativeLinkDir Condition="'$(RaviaNativeLinkDir)' == '' and '$(RaviaEnableSoftwareRenderer)' == 'false'">$(MSBuildThisFileDirectory)native/target/no-software/$(RaviaNativeTargetProfile)</RaviaNativeLinkDir>
     <RaviaNativeLinkDir Condition="'$(RaviaNativeLinkDir)' == ''">$(RaviaNativeTargetDir)</RaviaNativeLinkDir>
-    <_RaviaNativeCopyMode Condition="'$(RaviaNativeFlavor)' == 'three'">Always</_RaviaNativeCopyMode>
+    <_RaviaNativeCopyMode Condition="'$(RaviaNativeFlavor)' == 'three' or '$(RaviaEnableSoftwareRenderer)' == 'false'">Always</_RaviaNativeCopyMode>
     <_RaviaNativeCopyMode Condition="'$(_RaviaNativeCopyMode)' == ''">PreserveNewest</_RaviaNativeCopyMode>
     <RaviaDesktopNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</RaviaDesktopNativeDynamicLib>
     <RaviaDesktopNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</RaviaDesktopNativeDynamicLib>
@@ -31,8 +33,13 @@
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 
-  <Target Name="_ValidateRaviaNativeFlavor" BeforeTargets="BeforeBuild" Condition="'$(RaviaNativeFlavor)' != '' and '$(RaviaNativeFlavor)' != 'three'">
-    <Error Code="RAVIA_FLAVOR" Text="Unknown RaviaNativeFlavor '$(RaviaNativeFlavor)'. Use an empty value (default engine) or 'three'." />
+  <Target Name="_ValidateRaviaNativeFlavor" BeforeTargets="BeforeBuild" Condition="('$(RaviaNativeFlavor)' != '' and '$(RaviaNativeFlavor)' != 'three') or ('$(RaviaNativeFlavor)' == 'three' and '$(RaviaEnableSoftwareRenderer)' == 'false')">
+    <Error Condition="'$(RaviaNativeFlavor)' != '' and '$(RaviaNativeFlavor)' != 'three'"
+           Code="RAVIA_FLAVOR"
+           Text="Unknown RaviaNativeFlavor '$(RaviaNativeFlavor)'. Use an empty value (default engine) or 'three'." />
+    <Error Condition="'$(RaviaNativeFlavor)' == 'three' and '$(RaviaEnableSoftwareRenderer)' == 'false'"
+           Code="RAVIA_FLAVOR"
+           Text="RaviaEnableSoftwareRenderer=false cannot be combined with RaviaNativeFlavor=three (M10 Ravia.Three remains independent)." />
   </Target>
 
   <Target Name="IncludeDesktopRaviaNativeDynamicLib"

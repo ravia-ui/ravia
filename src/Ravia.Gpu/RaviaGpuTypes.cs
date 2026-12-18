@@ -34,6 +34,12 @@ public enum RaviaSurfaceFlags : uint
 
     /// <summary>Opt in to Extended Dynamic Range (<c>Rgba16Float</c> / HDR headroom) when supported by the OS and display.</summary>
     EnableEdr = 1u << 0,
+
+    /// <summary>Request a system software GPU adapter (<c>wgpu</c> fallback, e.g., WARP/Lavapipe) during adapter selection.</summary>
+    ForceSystemSoftwareAdapter = 1u << 1,
+
+    /// <summary>Reject <c>wgpu::DeviceType::Cpu</c> adapters during hardware-only adapter selection.</summary>
+    DisallowSystemSoftwareAdapter = 1u << 2,
 }
 
 /// <summary>

@@ -65,6 +65,10 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         {
             _arena.SetRenderCapabilities(initCaps);
         }
+        else if (options.RendererMode == RaviaRendererMode.SoftwareOnly)
+        {
+            _arena.SetRenderCapabilities(RenderCapabilities.None);
+        }
 
         _gpuContext = new RaviaGpuContext();
         ushort goldenFontId = options.UseDeterministicTestFont
@@ -88,7 +92,10 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
             in palette,
             options.MaxImageCacheBytes,
             options.MaxViewportBytes,
-            options.MaxVideoBytes);
+            options.MaxVideoBytes,
+            options.RendererMode,
+            options.ForceSystemSoftwareAdapter,
+            options.CpuPixelProducerFactory);
 
         _viewportManager = new GpuViewportManager(backend: null);
         _syncContext = new RaviaUiSynchronizationContext(
@@ -228,6 +235,11 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
 
     /// <summary>Returns the currently selected text inside the active <c>&lt;SelectionArea&gt;</c> (or empty string).</summary>
     public string GetSelectedText() => _componentHost.GetSelectedText(_arena);
+
+    /// <summary>
+    /// Active renderer identity, requested mode, and live <see cref="RenderCapabilities"/> mask (0 B GC).
+    /// </summary>
+    public RaviaRendererInfo RendererInfo => _controller.RendererInfo;
 
     /// <summary>
     /// Updates OS <see cref="AccessibilityPreferences"/> &amp; <see cref="SystemColorScheme"/> on the test host,

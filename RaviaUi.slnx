@@ -89,6 +89,7 @@
     <Project Path="samples/Ravia.Samples.M10.Android/Ravia.Samples.M10.Android.csproj" />
     <Project Path="samples/Ravia.Samples.M7d.Web/Ravia.Samples.M7d.Web.csproj" />
     <Project Path="samples/Ravia.Samples.M7d.Web.Browser/Ravia.Samples.M7d.Web.Browser.csproj" />
+    <Project Path="samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj" />
   </Folder>
   <Folder Name="/learn/">
     <Project Path="learn/snippets/Ravia.Learn.Snippets/Ravia.Learn.Snippets.csproj" />

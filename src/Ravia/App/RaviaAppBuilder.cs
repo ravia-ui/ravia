@@ -44,6 +44,7 @@ public sealed class RaviaAppBuilder
     private List<string>? _backgroundTaskIds;
     private Func<IBridgeHostContext, IRaviaCrashReporter>? _crashReporterFactory;
     private CrashHookOptions? _crashHookOptions;
+    private RaviaRendererMode _rendererMode = RaviaRendererMode.Auto;
     private bool _isConfigured;
 
     private RaviaAppBuilder()
@@ -58,6 +59,17 @@ public sealed class RaviaAppBuilder
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
         _title = title;
+        _isConfigured = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Configures the desktop/headless renderer selection mode (<see cref="RaviaRendererMode.Auto"/>,
+    /// <see cref="RaviaRendererMode.HardwareOnly"/>, or <see cref="RaviaRendererMode.SoftwareOnly"/>).
+    /// </summary>
+    public RaviaAppBuilder UseRendererMode(RaviaRendererMode mode)
+    {
+        _rendererMode = mode;
         _isConfigured = true;
         return this;
     }
@@ -409,7 +421,8 @@ public sealed class RaviaAppBuilder
             restorationOptions: _restorationOptions,
             backgroundTaskIds: _backgroundTaskIds is null ? Array.Empty<string>() : _backgroundTaskIds.ToArray(),
             crashReporterFactory: _crashReporterFactory,
-            crashHookOptions: _crashHookOptions ?? new CrashHookOptions());
+            crashHookOptions: _crashHookOptions ?? new CrashHookOptions(),
+            rendererMode: _rendererMode);
 
     private sealed class RecordingBackgroundTaskRegistry(List<string> recordedIds) : IBackgroundTaskRegistry
     {

@@ -62,6 +62,7 @@ public readonly record struct SmokeCheckOptions(
 /// <param name="CloseOnUnhandledEscape">When <c>true</c> (default for primary windows), an unhandled Escape key press requests a guarded close.</param>
 /// <param name="Material">Optional OS-native window backdrop vibrancy material (defaults to <see cref="WindowMaterial.None"/>).</param>
 /// <param name="EnableEdr">Opt-in Extended Dynamic Range (<c>Rgba16Float</c> / HDR headroom) swapchain mode when supported by the OS and display.</param>
+/// <param name="RendererMode">Requested desktop renderer selection policy (<c>M14</c> <c>SW1</c>; defaults to <see cref="RaviaRendererMode.Auto"/>).</param>
 public readonly record struct WindowOptions(
     string Title,
     float LogicalWidth = 960f,
@@ -91,7 +92,8 @@ public readonly record struct WindowOptions(
     WindowShutdownMode ShutdownMode = WindowShutdownMode.OnLastWindowClose,
     bool CloseOnUnhandledEscape = true,
     WindowMaterial Material = WindowMaterial.None,
-    bool EnableEdr = false)
+    bool EnableEdr = false,
+    RaviaRendererMode RendererMode = RaviaRendererMode.Auto)
 {
     /// <summary>Projects logical min/max size bounds as a <see cref="WindowConstraints"/> value.</summary>
     public WindowConstraints Constraints => new(MinLogicalWidth, MinLogicalHeight, MaxLogicalWidth, MaxLogicalHeight);

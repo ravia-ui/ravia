@@ -11,6 +11,8 @@ M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
 # Opt-in Ravia.Three native flavour (`--features three`), built in its own (gitignored) target dir.
 RUST_THREE_ARGS := -p ravia_native --features three
 RUST_THREE_TARGET := native/target/three
+# Source opt-out software-renderer build (`--no-default-features`), isolated in its own target dir.
+RUST_NOSW_TARGET := native/target/no-software
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj
 
 .PHONY: help build build-release build-three check-three-flavour build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget verify-web verify-web-parity bench ci clean
@@ -67,6 +69,7 @@ check-three-flavour: ## Must-fail checks: an unknown RaviaNativeFlavor fails wit
 check: ## Type-check C# and Rust targets without full packaging
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo check --manifest-path $(RUST_MANIFEST) --workspace --all-targets; \
+		env CARGO_TARGET_DIR=$(RUST_NOSW_TARGET) cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --no-default-features --all-targets; \
 		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --all-targets; \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
@@ -188,6 +191,7 @@ fmt-check: ## Verify C# and Rust formatting without modifying files
 lint: ## Run strict analyzers / clippy (warnings are errors)
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo clippy --manifest-path $(RUST_MANIFEST) --workspace --all-targets -- -D warnings; \
+		env CARGO_TARGET_DIR=$(RUST_NOSW_TARGET) cargo clippy --manifest-path $(RUST_MANIFEST) -p ravia_native --no-default-features --all-targets -- -D warnings; \
 		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo clippy --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --all-targets -- -D warnings; \
 	fi
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \

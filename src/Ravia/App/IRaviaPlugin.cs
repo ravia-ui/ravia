@@ -123,7 +123,8 @@ public sealed class RaviaAppConfiguration
         RestorationOptions? restorationOptions = null,
         string[]? backgroundTaskIds = null,
         Func<IBridgeHostContext, IRaviaCrashReporter>? crashReporterFactory = null,
-        CrashHookOptions? crashHookOptions = null)
+        CrashHookOptions? crashHookOptions = null,
+        RaviaRendererMode rendererMode = RaviaRendererMode.Auto)
     {
         Title = title;
         LogicalWidth = logicalWidth;
@@ -160,7 +161,11 @@ public sealed class RaviaAppConfiguration
         BackgroundTaskIds = backgroundTaskIds ?? Array.Empty<string>();
         CrashReporterFactory = crashReporterFactory;
         CrashHookOptions = crashHookOptions ?? new CrashHookOptions();
+        RendererMode = rendererMode;
     }
+
+    /// <summary>Requested desktop/headless renderer selection mode (<c>M14</c> <c>SW1</c>).</summary>
+    public RaviaRendererMode RendererMode { get; }
 
     /// <summary>True when at least one builder configuration method was invoked.</summary>
     public bool IsConfigured { get; }

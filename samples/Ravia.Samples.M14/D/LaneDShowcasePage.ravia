@@ -1,0 +1,10 @@
+@namespace Ravia.Samples.M14.D
+@using Ravia
+
+<Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle">
+    <Text Class="text-lg font-bold text-primary">Lane D — macOS Bitmap Presenter &amp; Startup Policy</Text>
+    <Text Class="text-sm text-secondary">Reserved Wave 7A (D7a) / Wave 7B (D7b) showcase slot for macOS CPU bitmap presentation, HiDPI resize, multi-window, and native error dialogs.</Text>
+    <Box Class="p-3 bg-surface-elevated rounded-lg border border-subtle">
+        <Text TestId="lane-d-status" Class="text-sm text-primary">Status: M14.0 contract slot ready (D7a pending).</Text>
+    </Box>
+</Col>

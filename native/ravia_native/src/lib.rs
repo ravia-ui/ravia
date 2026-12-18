@@ -3,6 +3,7 @@
 
 pub mod abi;
 pub mod abi_m13;
+pub mod abi_m14;
 pub mod abi_m4b;
 pub mod abi_m5a;
 pub mod abi_m5a2;
@@ -28,6 +29,7 @@ mod ffi_m5a;
 pub mod ffi_m5a2;
 mod ffi_m7a;
 pub mod ffi_m8b;
+pub mod ffi_software;
 mod ffi_text;
 #[cfg(feature = "three")]
 mod ffi_three;
@@ -69,6 +71,8 @@ mod tests_motion;
 mod tests_m13;
 #[cfg(test)]
 mod tests_m13_gpu;
+#[cfg(test)]
+mod tests_m14;
 #[cfg(test)]
 mod tests_m4b;
 #[cfg(test)]

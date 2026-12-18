@@ -238,7 +238,8 @@ public static class RaviaAppBuilderHostExtensions
             ShutdownMode: ext?.ShutdownMode ?? WindowShutdownMode.OnLastWindowClose,
             CloseOnUnhandledEscape: ext?.CloseOnUnhandledEscape ?? true,
             Material: ext?.Material ?? WindowMaterial.None,
-            EnableEdr: ext?.EnableEdr ?? false);
+            EnableEdr: ext?.EnableEdr ?? false,
+            RendererMode: configuration.RendererMode);
     }
 }
 

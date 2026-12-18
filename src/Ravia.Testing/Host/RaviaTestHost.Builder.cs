@@ -70,6 +70,9 @@ public partial class RaviaTestHost
                 NativeHostBackend = overrides.NativeHostBackend ?? config.NativeHostBackend,
                 SystemMaterialProvider = overrides.SystemMaterialProvider,
                 InitialRenderCapabilities = overrides.InitialRenderCapabilities,
+                RendererMode = overrides.RendererMode != RaviaRendererMode.Auto ? overrides.RendererMode : config.RendererMode,
+                ForceSystemSoftwareAdapter = overrides.ForceSystemSoftwareAdapter,
+                CpuPixelProducerFactory = overrides.CpuPixelProducerFactory,
                 CaptureExceptions = overrides.CaptureExceptions,
                 PlatformPrimaryModifier = overrides.PlatformPrimaryModifier,
                 UseDeterministicTestFont = overrides.UseDeterministicTestFont,
@@ -95,6 +98,7 @@ public partial class RaviaTestHost
             ImageFetcherFactory = config.ImageFetcherFactory,
             VideoPlayerFactory = null,
             NativeHostBackend = config.NativeHostBackend,
+            RendererMode = config.RendererMode,
         };
     }
 

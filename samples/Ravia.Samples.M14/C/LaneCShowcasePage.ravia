@@ -1,0 +1,10 @@
+@namespace Ravia.Samples.M14.C
+@using Ravia
+
+<Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle">
+    <Text Class="text-lg font-bold text-primary">Lane C — Controls &amp; Accessible FX Substitutes</Text>
+    <Text Class="text-sm text-secondary">Reserved Wave 7B (C7a) showcase slot for CPU-capability controls, menus, RTL text, focus, contrast, and static FX fallbacks.</Text>
+    <Box Class="p-3 bg-surface-elevated rounded-lg border border-subtle">
+        <Text TestId="lane-c-status" Class="text-sm text-primary">Status: M14.0 contract slot ready (C7a pending).</Text>
+    </Box>
+</Col>

@@ -1,0 +1,10 @@
+@namespace Ravia.Samples.M14.E
+@using Ravia
+
+<Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle">
+    <Text Class="text-lg font-bold text-primary">Lane E — Headless CPU Capture &amp; Benchmarks</Text>
+    <Text Class="text-sm text-secondary">Reserved Wave 7A (E7a) / Serial (E7b) showcase slot for deterministic CPU golden comparison, frame-time metrics, and diagnostics telemetry.</Text>
+    <Box Class="p-3 bg-surface-elevated rounded-lg border border-subtle">
+        <Text TestId="lane-e-status" Class="text-sm text-primary">Status: M14.0 contract slot ready (E7a pending).</Text>
+    </Box>
+</Col>

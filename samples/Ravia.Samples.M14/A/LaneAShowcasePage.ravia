@@ -1,0 +1,10 @@
+@namespace Ravia.Samples.M14.A
+@using Ravia
+
+<Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle">
+    <Text Class="text-lg font-bold text-primary">Lane A — Native tiny-skia CPU Renderer</Text>
+    <Text Class="text-sm text-secondary">Reserved Wave 7A (A7a) / Wave 7B (A7b) showcase slot for CPU rasterization, text shaping, clipping, images, and adapter retries.</Text>
+    <Box Class="p-3 bg-surface-elevated rounded-lg border border-subtle">
+        <Text TestId="lane-a-status" Class="text-sm text-primary">Status: M14.0 contract slot ready (A7a pending).</Text>
+    </Box>
+</Col>

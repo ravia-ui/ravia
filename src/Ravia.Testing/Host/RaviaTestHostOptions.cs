@@ -101,9 +101,30 @@ public sealed class RaviaTestHostOptions
     /// <summary>
     /// Optional initial <see cref="RenderCapabilities"/> mask applied to <see cref="FrameArena"/> <em>before</em>
     /// root mount and Frame 1 (enabling deterministic <c>M14</c> capability-disabled fixture tests).
-    /// Defaults to <c>null</c> (<see cref="RenderCapabilities.AllGpu"/>).
+    /// Defaults to <c>null</c> (<see cref="RenderCapabilities.None"/> when <see cref="RendererMode"/> is
+    /// <see cref="RaviaRendererMode.SoftwareOnly"/>, otherwise <see cref="RenderCapabilities.AllGpu"/>).
     /// </summary>
     public RenderCapabilities? InitialRenderCapabilities { get; init; }
+
+    /// <summary>
+    /// Requested renderer selection mode for this test host (<c>M14</c> <c>SW1</c>; defaults to
+    /// <see cref="RaviaRendererMode.Auto"/>). Setting <see cref="RaviaRendererMode.SoftwareOnly"/> guarantees
+    /// zero <c>wgpu</c> initialization during screenshot captures.
+    /// </summary>
+    public RaviaRendererMode RendererMode { get; init; } = RaviaRendererMode.Auto;
+
+    /// <summary>
+    /// When <c>true</c> under <see cref="RaviaRendererMode.Auto"/>, requests a system software GPU adapter
+    /// (<c>wgpu</c> fallback) first for testing (<c>M14</c> <c>SW1</c>).
+    /// </summary>
+    public bool ForceSystemSoftwareAdapter { get; init; }
+
+    /// <summary>
+    /// Optional factory creating an <see cref="Ravia.Gpu.ICpuPixelProducer"/> for <see cref="RaviaRendererMode.SoftwareOnly"/>
+    /// tests (used by <c>E7a</c> and deterministic fixtures before native <c>tiny-skia</c> integration).
+    /// The test host owns and disposes the produced instance.
+    /// </summary>
+    public Func<uint, uint, Ravia.Gpu.ICpuPixelProducer>? CpuPixelProducerFactory { get; init; }
 
     /// <summary>
     /// When <c>false</c> (default), uncaught exceptions during render/input dispatch rethrow immediately with
