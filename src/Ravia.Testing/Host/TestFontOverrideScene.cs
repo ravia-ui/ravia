@@ -329,6 +329,8 @@ internal sealed class TestFontOverrideScene(
         _inner.TickAnimations(deltaTimeSeconds, ref invalidation);
 
     public void OnAfterRender(FrameArena a) => _inner.OnAfterRender(a);
+    public void AttachSystemMaterialProvider(ISystemMaterialProvider? provider) => _inner.AttachSystemMaterialProvider(provider);
+    public void InvalidateSystemMaterialProvider() => _inner.InvalidateSystemMaterialProvider();
     public void AttachWakeup(Action? postWakeup) => _inner.AttachWakeup(postWakeup);
     public void DetachWakeup() => _inner.DetachWakeup();
 

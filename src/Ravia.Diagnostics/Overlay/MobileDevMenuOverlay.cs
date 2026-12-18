@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ravia.Host;
 using Ravia.Testing;
 
@@ -85,29 +86,90 @@ internal static class MobileDevMenuOverlay
         MobileDevMenuState state,
         DiagnosticsProfilerCollector profiler)
     {
-        float pillW = MathF.Min(292f, MathF.Max(150f, vpW - 16f));
+        int fps = (int)Math.Round(profiler.CurrentFps);
+        double totalMs = profiler.LastTotalMs;
+        long allocBytes = profiler.LastAllocBytes;
+        double mib = profiler.GetOrRefreshFootprintBytesZeroGc() / (1024.0 * 1024.0);
+        uint draws = profiler.LastDrawCalls;
+        uint fxPasses = profiler.LastFxPassCount;
+        uint blurPasses = profiler.LastBackdropBlurCount;
+        uint lightScenes = profiler.LastLightSceneCount;
+        uint computeDispatches = profiler.LastComputeDispatchCount;
+
+        bool hasFxTelemetry = fxPasses > 0u || blurPasses > 0u || lightScenes > 0u || computeDispatches > 0u;
+        float maxAllowedW = MathF.Max(120f, vpW - safe.Left - safe.Right - 16f);
+        float pillW;
         const float pillH = 26f;
-        float pillX = MathF.Max(8f, vpW - safe.Right - pillW - 8f);
-        float pillY = MathF.Max(8f, safe.Top + 8f);
 
-        state.AddHitRegion(pillX, pillY, pillW, pillH, DevMenuAction.ToggleDevMenu);
+        if (!hasFxTelemetry)
+        {
+            pillW = MathF.Min(292f, MathF.Max(150f, maxAllowedW));
+            float pillX = MathF.Max(safe.Left + 8f, vpW - safe.Right - pillW - 8f);
+            float pillY = MathF.Max(8f, safe.Top + 8f);
 
-        Style boxStyle = Style.Default with
+            state.AddHitRegion(pillX, pillY, pillW, pillH, DevMenuAction.ToggleDevMenu);
+
+            Style boxStyle = BuildPerfPillBoxStyle(pillX, pillY, pillW, pillH);
+            Style textStyle = BuildPerfPillTextStyle();
+
+            _ = b.OpenRow(in boxStyle, sid);
+            _ = b.Text(
+                in textStyle,
+                in ignoreScale,
+                $"{fps} fps \u00B7 {totalMs:F1} ms \u00B7 {allocBytes} B GC \u00B7 {mib:F1} MiB \u00B7 {draws}d",
+                sid);
+            b.CloseRow();
+            return;
+        }
+
+        Span<byte> utf8Buf = stackalloc byte[192];
+        int written = FormatPerfPillWithFxZeroGc(
+            utf8Buf,
+            fps,
+            totalMs,
+            allocBytes,
+            mib,
+            draws,
+            fxPasses,
+            blurPasses,
+            lightScenes,
+            computeDispatches);
+
+        float desiredW = MathF.Max(292f, (written * 6.4f) + 20f);
+        pillW = MathF.Min(desiredW, maxAllowedW);
+        float fxPillX = MathF.Max(safe.Left + 8f, vpW - safe.Right - pillW - 8f);
+        float fxPillY = MathF.Max(8f, safe.Top + 8f);
+
+        state.AddHitRegion(fxPillX, fxPillY, pillW, pillH, DevMenuAction.ToggleDevMenu);
+
+        Style fxBoxStyle = BuildPerfPillBoxStyle(fxPillX, fxPillY, pillW, pillH);
+        Style fxTextStyle = BuildPerfPillTextStyle();
+
+        _ = b.OpenRow(in fxBoxStyle, sid);
+        _ = b.Text(in fxTextStyle, in ignoreScale, utf8Buf[..written], sid);
+        b.CloseRow();
+    }
+
+    private static Style BuildPerfPillBoxStyle(float x, float y, float w, float h) =>
+        Style.Default with
         {
             Position = PositionMode.Absolute,
-            Inset = new Edges(pillY, float.NaN, float.NaN, pillX),
-            Width = Dimension.Px(pillW),
-            Height = Dimension.Px(pillH),
+            Inset = new Edges(y, float.NaN, float.NaN, x),
+            Width = Dimension.Px(w),
+            Height = Dimension.Px(h),
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             JustifyContent = JustifyContent.Center,
             Padding = new Edges(0f, 8f, 0f, 8f),
+            Overflow = OverflowMode.Clip,
             BorderRadius = Corners.All(13f),
             BorderWidth = 1f,
             Background = PillBg,
             BorderColor = PillBorder,
         };
-        Style textStyle = Style.Default with
+
+    private static Style BuildPerfPillTextStyle() =>
+        Style.Default with
         {
             FontSize = 11f,
             LineHeight = 14f,
@@ -116,19 +178,126 @@ internal static class MobileDevMenuOverlay
             Flags = StyleFlags.TextNoWrap,
         };
 
-        int fps = (int)Math.Round(profiler.CurrentFps);
-        double totalMs = profiler.LastTotalMs;
-        long allocBytes = profiler.LastAllocBytes;
-        double mib = profiler.GetOrRefreshFootprintBytesZeroGc() / (1024.0 * 1024.0);
-        uint draws = profiler.LastDrawCalls;
+    internal static int FormatPerfPillWithFxZeroGc(
+        Span<byte> destination,
+        int fps,
+        double totalMs,
+        long allocBytes,
+        double mib,
+        uint draws,
+        uint fxPasses,
+        uint blurPasses,
+        uint lightScenes,
+        uint computeDispatches)
+    {
+        int pos = 0;
+        if (!TryWriteInt(destination, ref pos, fps) ||
+            !TryWriteBytes(destination, ref pos, " fps \u00B7 "u8) ||
+            !TryWriteDoubleF1(destination, ref pos, totalMs) ||
+            !TryWriteBytes(destination, ref pos, " ms \u00B7 "u8) ||
+            !TryWriteLong(destination, ref pos, allocBytes) ||
+            !TryWriteBytes(destination, ref pos, " B GC \u00B7 "u8) ||
+            !TryWriteDoubleF1(destination, ref pos, mib) ||
+            !TryWriteBytes(destination, ref pos, " MiB \u00B7 "u8) ||
+            !TryWriteUInt(destination, ref pos, draws) ||
+            !TryWriteBytes(destination, ref pos, "d"u8))
+        {
+            return 0;
+        }
 
-        _ = b.OpenRow(in boxStyle, sid);
-        _ = b.Text(
-            in textStyle,
-            in ignoreScale,
-            $"{fps} fps \u00B7 {totalMs:F1} ms \u00B7 {allocBytes} B GC \u00B7 {mib:F1} MiB \u00B7 {draws}d",
-            sid);
-        b.CloseRow();
+        if (fxPasses > 0u)
+        {
+            int mark = pos;
+            if (!TryWriteBytes(destination, ref pos, " \u00B7 fx "u8) || !TryWriteUInt(destination, ref pos, fxPasses))
+            {
+                pos = mark;
+            }
+        }
+
+        if (blurPasses > 0u)
+        {
+            int mark = pos;
+            if (!TryWriteBytes(destination, ref pos, " \u00B7 blr "u8) || !TryWriteUInt(destination, ref pos, blurPasses))
+            {
+                pos = mark;
+            }
+        }
+
+        if (lightScenes > 0u)
+        {
+            int mark = pos;
+            if (!TryWriteBytes(destination, ref pos, " \u00B7 lgt "u8) || !TryWriteUInt(destination, ref pos, lightScenes))
+            {
+                pos = mark;
+            }
+        }
+
+        if (computeDispatches > 0u)
+        {
+            int mark = pos;
+            if (!TryWriteBytes(destination, ref pos, " \u00B7 cmp "u8) || !TryWriteUInt(destination, ref pos, computeDispatches))
+            {
+                pos = mark;
+            }
+        }
+
+        return pos;
+    }
+
+    private static bool TryWriteBytes(Span<byte> dest, ref int pos, ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length > dest.Length - pos)
+        {
+            return false;
+        }
+
+        bytes.CopyTo(dest[pos..]);
+        pos += bytes.Length;
+        return true;
+    }
+
+    private static bool TryWriteInt(Span<byte> dest, ref int pos, int value)
+    {
+        if (!value.TryFormat(dest[pos..], out int written, default, CultureInfo.InvariantCulture))
+        {
+            return false;
+        }
+
+        pos += written;
+        return true;
+    }
+
+    private static bool TryWriteUInt(Span<byte> dest, ref int pos, uint value)
+    {
+        if (!value.TryFormat(dest[pos..], out int written, default, CultureInfo.InvariantCulture))
+        {
+            return false;
+        }
+
+        pos += written;
+        return true;
+    }
+
+    private static bool TryWriteLong(Span<byte> dest, ref int pos, long value)
+    {
+        if (!value.TryFormat(dest[pos..], out int written, default, CultureInfo.InvariantCulture))
+        {
+            return false;
+        }
+
+        pos += written;
+        return true;
+    }
+
+    private static bool TryWriteDoubleF1(Span<byte> dest, ref int pos, double value)
+    {
+        if (!value.TryFormat(dest[pos..], out int written, "F1", CultureInfo.InvariantCulture))
+        {
+            return false;
+        }
+
+        pos += written;
+        return true;
     }
 
     private static void AppendDevMenuDrawer(

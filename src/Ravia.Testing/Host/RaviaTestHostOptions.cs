@@ -93,6 +93,19 @@ public sealed class RaviaTestHostOptions
     public INativeHostBackend? NativeHostBackend { get; init; }
 
     /// <summary>
+    /// Optional <see cref="ISystemMaterialProvider"/> for testing behind-window <c>&lt;SystemMaterial&gt;</c>
+    /// vibrancy underlays and verifying <c>ReducedTransparency</c> / <c>M14</c> capability-disabled degradation.
+    /// </summary>
+    public ISystemMaterialProvider? SystemMaterialProvider { get; init; }
+
+    /// <summary>
+    /// Optional initial <see cref="RenderCapabilities"/> mask applied to <see cref="FrameArena"/> <em>before</em>
+    /// root mount and Frame 1 (enabling deterministic <c>M14</c> capability-disabled fixture tests).
+    /// Defaults to <c>null</c> (<see cref="RenderCapabilities.AllGpu"/>).
+    /// </summary>
+    public RenderCapabilities? InitialRenderCapabilities { get; init; }
+
+    /// <summary>
     /// When <c>false</c> (default), uncaught exceptions during render/input dispatch rethrow immediately with
     /// full stack traces for unit tests. When <c>true</c>, exceptions are recorded into
     /// <see cref="IRaviaDriver.GetRuntimeErrorsAsync"/> so E2E driver assertions can inspect them.

@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.Fx/Ravia.Fx.csproj" />
     <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
     <ProjectReference Include="../../src/Ravia.A2Ui/Ravia.A2Ui.csproj" />

@@ -69,7 +69,7 @@ public sealed class FxShowcaseCard : RaviaComponent
         _ = ui.TryAttachGradient(orbVioletNode, in violetGrad);
         ui.CloseBox();
 
-        // Scoped 2.5D SDF <LightScene> layer containing ONLY the two foreground showcase cards.
+        // Scoped 2.5D SDF <LightScene> layer containing ONLY the foreground showcase cards.
         Style sceneStyle = Style.Default with
         {
             Position = PositionMode.Absolute,
@@ -77,8 +77,8 @@ public sealed class FxShowcaseCard : RaviaComponent
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             JustifyContent = JustifyContent.Center,
-            GapColumn = 28f,
-            Padding = Edges.All(28f),
+            GapColumn = 20f,
+            Padding = Edges.All(24f),
             Background = ColorToken.Transparent,
         };
         uint sceneNode = ui.OpenBox(in sceneStyle);
@@ -108,11 +108,11 @@ public sealed class FxShowcaseCard : RaviaComponent
         // Card 1: Clear Apple-style Liquid Glass + Inner Shadow (true 3D Snell refraction + dispersion).
         Style glassCardStyle = Style.Default with
         {
-            Width = Dimension.Px(240f),
+            Width = Dimension.Px(220f),
             Height = Dimension.Px(150f),
             Direction = FlexDirection.Column,
             JustifyContent = JustifyContent.SpaceBetween,
-            Padding = Edges.All(18f),
+            Padding = Edges.All(16f),
             BorderRadius = Corners.All(24f),
             Background = ColorToken.FromHexRgba(0xFFFFFF0Cu),
             BorderWidth = 1f,
@@ -140,14 +140,22 @@ public sealed class FxShowcaseCard : RaviaComponent
         ui.Text(in subStyle, "SDF bezel refraction · RGB dispersion"u8);
         ui.CloseBox();
 
-        // Card 2: Procedural Aurora card (deep midnight sky + emerald/cyan/violet ribbons) casting a soft 2.5D SDF shadow.
+        // Card 2: Pure Apple-style Liquid Glass without Inner Shadow.
+        uint cleanGlassNode = ui.OpenBox(in glassCardStyle);
+        ui.ApplyStyleOverrideEffects(cleanGlassNode, in glassBackdrop);
+        ui.AttachFxDescriptor(cleanGlassNode, in glassFx);
+        ui.Text(in titleStyle, "Liquid Glass (Clean)"u8);
+        ui.Text(in subStyle, "Pure SDF refraction · no InnerShadow"u8);
+        ui.CloseBox();
+
+        // Card 3: Procedural Aurora card (deep midnight sky + emerald/cyan/violet ribbons) casting a soft 2.5D SDF shadow.
         Style auroraCardStyle = Style.Default with
         {
-            Width = Dimension.Px(240f),
+            Width = Dimension.Px(220f),
             Height = Dimension.Px(150f),
             Direction = FlexDirection.Column,
             JustifyContent = JustifyContent.SpaceBetween,
-            Padding = Edges.All(18f),
+            Padding = Edges.All(16f),
             BorderRadius = Corners.All(24f),
             Background = ColorToken.FromHexRgba(0x090F22FFu),
             BorderWidth = 1f,

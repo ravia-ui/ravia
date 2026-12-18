@@ -68,6 +68,8 @@ public partial class RaviaTestHost
                 ImageFetcherFactory = overrides.ImageFetcherFactory ?? config.ImageFetcherFactory,
                 VideoPlayerFactory = overrides.VideoPlayerFactory,
                 NativeHostBackend = overrides.NativeHostBackend ?? config.NativeHostBackend,
+                SystemMaterialProvider = overrides.SystemMaterialProvider,
+                InitialRenderCapabilities = overrides.InitialRenderCapabilities,
                 CaptureExceptions = overrides.CaptureExceptions,
                 PlatformPrimaryModifier = overrides.PlatformPrimaryModifier,
                 UseDeterministicTestFont = overrides.UseDeterministicTestFont,

@@ -14,6 +14,27 @@ internal sealed class DiagnosticsProfilerCollector
     public const int Capacity = 256;
     private const double FootprintRefreshIntervalMs = 500.0;
     private const double FpsEwmaAlpha = 0.2;
+    private const uint MaxBlurPassesPerFrame = 16u;
+    private const ulong FxInstanceGpuBytes = 112UL;
+    private const ulong LightSceneUniformGpuBytes = 4736UL;
+    private const ulong BlurPassUniformSlotBytes = 256UL;
+
+    private struct ArenaFxTelemetry
+    {
+        public uint BackdropBlurCount;
+        public uint ForegroundBlurCount;
+        public uint LiquidGlassCount;
+        public uint FxCoreCount;
+        public uint FxProceduralCount;
+        public uint FxPassCount;
+        public uint InnerShadowCount;
+        public uint LightSceneCount;
+        public uint LightSourceCount;
+        public uint LightOccluderCount;
+        public uint ComputeDispatchCount;
+        public uint ActiveCapabilitiesMask;
+        public ulong FxStagingBytes;
+    }
 
     private struct DiagnosticsFrameSample
     {
@@ -33,6 +54,18 @@ internal sealed class DiagnosticsProfilerCollector
         public int MemoMisses;
         public FrameStepKind StepKind;
         public long TimestampUtcMs;
+        public uint BackdropBlurCount;
+        public uint ForegroundBlurCount;
+        public uint LiquidGlassCount;
+        public uint FxCoreCount;
+        public uint FxProceduralCount;
+        public uint FxPassCount;
+        public uint InnerShadowCount;
+        public uint LightSceneCount;
+        public uint LightSourceCount;
+        public uint LightOccluderCount;
+        public uint ComputeDispatchCount;
+        public uint ActiveCapabilitiesMask;
     }
 
     private readonly Lock _lock = new();
@@ -46,16 +79,24 @@ internal sealed class DiagnosticsProfilerCollector
     private double _lastTotalMs;
     private uint _lastDrawCalls;
     private long _lastAllocBytes;
+    private uint _lastBackdropBlurCount;
+    private uint _lastFxPassCount;
+    private uint _lastLightSceneCount;
+    private uint _lastComputeDispatchCount;
 
     // 500 ms throttled zero-GC physical RAM cache for Perf Pill rendering.
     private long _lastFootprintTimestamp;
     private ulong _cachedFootprintBytes;
 
-    // Lightweight zero-GC cached VRAM snapshot fields updated on UI thread.
+    // Lightweight zero-GC cached VRAM snapshot fields updated under _lock on UI thread.
     private ulong _lastAtlasUsedBytes;
     private uint _lastCanvasCommandCount;
     private uint _lastCanvasPointCount;
     private ulong _lastSwapchainEstimatedBytes;
+    private ArenaFxTelemetry _lastFxTelemetry;
+    private bool _lastComputeShadersSupported;
+    private IGpuViewportBackend? _lastViewportBackend;
+    private bool _lastViewportBackendSupportsCompute;
     private DiagnosticsVramBreakdown? _cachedVram;
 
     /// <summary>Smoothed frames-per-second estimate (0 B GC read).</summary>
@@ -69,6 +110,18 @@ internal sealed class DiagnosticsProfilerCollector
 
     /// <summary>Managed heap allocation bytes of the most recently recorded frame (0 B GC read).</summary>
     public long LastAllocBytes => Volatile.Read(ref _lastAllocBytes);
+
+    /// <summary>Active Dual-Kawase backdrop blur/glass passes of the most recently recorded frame (0 B GC read).</summary>
+    public uint LastBackdropBlurCount => Volatile.Read(ref _lastBackdropBlurCount);
+
+    /// <summary>Total active FX passes (<c>LiquidGlass + FxCore + FxProcedural</c>) of the most recently recorded frame (0 B GC read).</summary>
+    public uint LastFxPassCount => Volatile.Read(ref _lastFxPassCount);
+
+    /// <summary>Active 2.5D SDF light scenes of the most recently recorded frame (0 B GC read).</summary>
+    public uint LastLightSceneCount => Volatile.Read(ref _lastLightSceneCount);
+
+    /// <summary>Active <c>&lt;GpuViewport&gt;</c> compute dispatches of the most recently recorded frame (0 B GC read).</summary>
+    public uint LastComputeDispatchCount => Volatile.Read(ref _lastComputeDispatchCount);
 
     /// <summary>
     /// Returns the cached physical RAM footprint in bytes, refreshing at most once every 500 ms
@@ -123,23 +176,35 @@ internal sealed class DiagnosticsProfilerCollector
             ? clampedInstant
             : (_ewmaFps * (1.0 - FpsEwmaAlpha)) + (clampedInstant * FpsEwmaAlpha);
 
+        ArenaFxTelemetry fx = CollectArenaFxTelemetryZeroGc(controller.Arena);
+        ComponentHost? host = controller.Scene.DiagnosticsComponentHost;
+        fx.ComputeDispatchCount = host?.Viewports?.ExchangeFrameComputeDispatches() ?? 0u;
+        bool computeSupported = ResolveComputeSupportedZeroGc(controller, host);
+
         Volatile.Write(ref _ewmaFps, nextFps);
         Volatile.Write(ref _lastTotalMs, totalMs);
         Volatile.Write(ref _lastDrawCalls, stats.DrawCalls);
         Volatile.Write(ref _lastAllocBytes, Math.Max(0L, frameAllocatedBytes));
+        Volatile.Write(ref _lastBackdropBlurCount, fx.BackdropBlurCount);
+        Volatile.Write(ref _lastFxPassCount, fx.FxPassCount);
+        Volatile.Write(ref _lastLightSceneCount, fx.LightSceneCount);
+        Volatile.Write(ref _lastComputeDispatchCount, fx.ComputeDispatchCount);
 
-        _lastAtlasUsedBytes = stats.AtlasUsedBytes;
-        _lastCanvasCommandCount = controller.Arena.CanvasCommandCount;
-        _lastCanvasPointCount = controller.Arena.CanvasPointCount;
-        ViewportMetrics metrics = controller.CurrentMetrics;
-        _lastSwapchainEstimatedBytes = controller.IsSurfaceAttached
-            ? (ulong)metrics.PhysicalWidth * metrics.PhysicalHeight * 4UL * 2UL
+        ulong swapchainEst = controller.IsSurfaceAttached
+            ? (ulong)controller.CurrentMetrics.PhysicalWidth * controller.CurrentMetrics.PhysicalHeight * 4UL * 2UL
             : 0UL;
         _ = GetOrRefreshFootprintBytesZeroGc();
 
         long utcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         lock (_lock)
         {
+            _lastAtlasUsedBytes = stats.AtlasUsedBytes;
+            _lastCanvasCommandCount = controller.Arena.CanvasCommandCount;
+            _lastCanvasPointCount = controller.Arena.CanvasPointCount;
+            _lastSwapchainEstimatedBytes = swapchainEst;
+            _lastFxTelemetry = fx;
+            _lastComputeShadersSupported = computeSupported;
+
             long seq = ++_nextSequence;
             _samples[_writeIndex] = new DiagnosticsFrameSample
             {
@@ -159,6 +224,18 @@ internal sealed class DiagnosticsProfilerCollector
                 MemoMisses = timings.MemoMisses,
                 StepKind = timings.StepKind,
                 TimestampUtcMs = utcMs,
+                BackdropBlurCount = fx.BackdropBlurCount,
+                ForegroundBlurCount = fx.ForegroundBlurCount,
+                LiquidGlassCount = fx.LiquidGlassCount,
+                FxCoreCount = fx.FxCoreCount,
+                FxProceduralCount = fx.FxProceduralCount,
+                FxPassCount = fx.FxPassCount,
+                InnerShadowCount = fx.InnerShadowCount,
+                LightSceneCount = fx.LightSceneCount,
+                LightSourceCount = fx.LightSourceCount,
+                LightOccluderCount = fx.LightOccluderCount,
+                ComputeDispatchCount = fx.ComputeDispatchCount,
+                ActiveCapabilitiesMask = fx.ActiveCapabilitiesMask,
             };
             _writeIndex = (_writeIndex + 1) % _samples.Length;
             if (_count < _samples.Length)
@@ -186,6 +263,8 @@ internal sealed class DiagnosticsProfilerCollector
         GpuViewportStats viewportStats = default;
         VideoGpuStats videoStats = default;
         ulong swapchainBytes = 0UL;
+        bool computeShadersSupported = false;
+        ArenaFxTelemetry fx = CollectArenaFxTelemetryZeroGc(controller.Arena);
 
         if (controller.IsSurfaceAttached)
         {
@@ -211,11 +290,14 @@ internal sealed class DiagnosticsProfilerCollector
                 if (host?.Viewports is { } viewports)
                 {
                     viewportStats = viewports.GetStats();
+                    computeShadersSupported = (controller.Arena.ActiveCapabilities & RenderCapabilities.ComputeShaders) != 0 &&
+                        viewports.Backend is { SupportsCompute: true };
                 }
             }
             catch (ObjectDisposedException)
             {
                 viewportStats = default;
+                computeShadersSupported = false;
             }
 
             try
@@ -237,6 +319,7 @@ internal sealed class DiagnosticsProfilerCollector
             viewportStats.ResidentBytes +
             videoStats.ResidentBytes +
             canvasStagingBytes +
+            fx.FxStagingBytes +
             swapchainBytes;
 
         var breakdown = new DiagnosticsVramBreakdown
@@ -259,10 +342,27 @@ internal sealed class DiagnosticsProfilerCollector
             SwapchainEstimatedBytes = swapchainBytes,
             TotalGpuEstimatedBytes = totalGpuBytes,
             ProcessFootprintBytes = processFootprint,
+            BackdropBlurPassCount = fx.BackdropBlurCount,
+            LiquidGlassPassCount = fx.LiquidGlassCount,
+            FxDescriptorCount = fx.FxPassCount,
+            FxCorePassCount = fx.FxCoreCount,
+            FxProceduralPassCount = fx.FxProceduralCount,
+            InnerShadowCount = fx.InnerShadowCount,
+            LightSceneCount = fx.LightSceneCount,
+            LightSourceCount = fx.LightSourceCount,
+            LightOccluderCount = fx.LightOccluderCount,
+            FxStagingBytes = fx.FxStagingBytes,
+            ViewportPipelineCount = viewportStats.PipelineCount,
+            ViewportBufferCount = viewportStats.BufferCount,
+            ComputeShadersSupported = computeShadersSupported,
+            ComputeDispatchCount = fx.ComputeDispatchCount,
+            ActiveCapabilitiesMask = fx.ActiveCapabilitiesMask,
         };
 
         lock (_lock)
         {
+            _lastFxTelemetry = fx;
+            _lastComputeShadersSupported = computeShadersSupported;
             _cachedVram = breakdown;
         }
 
@@ -283,7 +383,9 @@ internal sealed class DiagnosticsProfilerCollector
         lock (_lock)
         {
             latestSeq = _nextSequence;
-            vram = _cachedVram ?? BuildFallbackVramLocked();
+            vram = _cachedVram is not null
+                ? RefreshCachedVramFxLocked(_cachedVram)
+                : BuildFallbackVramLocked();
             if (_count == 0)
             {
                 result = Array.Empty<DiagnosticsFrameTimingRecord>();
@@ -345,6 +447,18 @@ internal sealed class DiagnosticsProfilerCollector
                             MemoMisses = s.MemoMisses,
                             StepKind = s.StepKind,
                             TimestampUtcMs = s.TimestampUtcMs,
+                            BackdropBlurCount = s.BackdropBlurCount,
+                            ForegroundBlurCount = s.ForegroundBlurCount,
+                            LiquidGlassCount = s.LiquidGlassCount,
+                            FxCoreCount = s.FxCoreCount,
+                            FxProceduralCount = s.FxProceduralCount,
+                            FxPassCount = s.FxPassCount,
+                            InnerShadowCount = s.InnerShadowCount,
+                            LightSceneCount = s.LightSceneCount,
+                            LightSourceCount = s.LightSourceCount,
+                            LightOccluderCount = s.LightOccluderCount,
+                            ComputeDispatchCount = s.ComputeDispatchCount,
+                            ActiveCapabilitiesMask = s.ActiveCapabilitiesMask,
                         };
                     }
                 }
@@ -369,9 +483,15 @@ internal sealed class DiagnosticsProfilerCollector
             _writeIndex = 0;
             _count = 0;
             _lastFrameTimestamp = 0L;
+            _lastFxTelemetry = default;
+            _cachedVram = null;
         }
 
         Volatile.Write(ref _ewmaFps, 0d);
+        Volatile.Write(ref _lastBackdropBlurCount, 0u);
+        Volatile.Write(ref _lastFxPassCount, 0u);
+        Volatile.Write(ref _lastLightSceneCount, 0u);
+        Volatile.Write(ref _lastComputeDispatchCount, 0u);
     }
 
     private DiagnosticsVramBreakdown BuildFallbackVramLocked()
@@ -380,7 +500,8 @@ internal sealed class DiagnosticsProfilerCollector
         ulong footprint = _cachedFootprintBytes != 0UL
             ? _cachedFootprintBytes
             : ProcessMetrics.GetPhysicalFootprintBytesZeroGc();
-        ulong totalGpu = _lastAtlasUsedBytes + canvasStaging + _lastSwapchainEstimatedBytes;
+        ArenaFxTelemetry fx = _lastFxTelemetry;
+        ulong totalGpu = _lastAtlasUsedBytes + canvasStaging + fx.FxStagingBytes + _lastSwapchainEstimatedBytes;
 
         return new DiagnosticsVramBreakdown
         {
@@ -391,8 +512,287 @@ internal sealed class DiagnosticsProfilerCollector
             SwapchainEstimatedBytes = _lastSwapchainEstimatedBytes,
             TotalGpuEstimatedBytes = totalGpu,
             ProcessFootprintBytes = footprint,
+            BackdropBlurPassCount = fx.BackdropBlurCount,
+            LiquidGlassPassCount = fx.LiquidGlassCount,
+            FxDescriptorCount = fx.FxPassCount,
+            FxCorePassCount = fx.FxCoreCount,
+            FxProceduralPassCount = fx.FxProceduralCount,
+            InnerShadowCount = fx.InnerShadowCount,
+            LightSceneCount = fx.LightSceneCount,
+            LightSourceCount = fx.LightSourceCount,
+            LightOccluderCount = fx.LightOccluderCount,
+            FxStagingBytes = fx.FxStagingBytes,
+            ComputeShadersSupported = _lastComputeShadersSupported,
+            ComputeDispatchCount = fx.ComputeDispatchCount,
+            ActiveCapabilitiesMask = fx.ActiveCapabilitiesMask,
         };
     }
+
+    private static ArenaFxTelemetry CollectArenaFxTelemetryZeroGc(FrameArena arena)
+    {
+        RenderCapabilities caps = arena.ActiveCapabilities;
+        var result = new ArenaFxTelemetry
+        {
+            ComputeDispatchCount = 0u,
+            ActiveCapabilitiesMask = (uint)caps,
+        };
+
+        if (arena.NodeEffectCount == 0 && arena.FxDescriptorCount == 0 && arena.LightSceneCount == 0)
+        {
+            return result;
+        }
+
+        bool degradeGlass = arena.AccessibilityPreferences.ShouldDegradeGlass;
+        bool hasBlurCap = (caps & RenderCapabilities.BackdropBlur) != 0;
+        bool hasGlassCap = (caps & RenderCapabilities.LiquidGlass) != 0;
+        bool hasInnerShadowCap = (caps & RenderCapabilities.InnerShadow) != 0;
+        bool hasLightCap = (caps & RenderCapabilities.SdfLighting) != 0;
+
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+        uint maxNodes = (uint)nodes.Length;
+        if (maxNodes == 0u || arena.RootNodeIndex == ElementNode.NoneIndex || arena.RootNodeIndex >= maxNodes)
+        {
+            return result;
+        }
+
+        uint totalBlurBudgetUsed = 0u;
+        Span<uint> siblingStack = stackalloc uint[128];
+        int sp = 0;
+        uint cur = arena.RootNodeIndex;
+        uint visited = 0u;
+
+        while (cur != ElementNode.NoneIndex && cur < maxNodes && visited < maxNodes)
+        {
+            visited++;
+            ref readonly ElementNode node = ref nodes[(int)cur];
+            uint nextSibling = node.NextSiblingIndex;
+
+            if (!node.Style.IsDisplayNone)
+            {
+                if (arena.TryGetNodeEffect(cur, out NodeEffectExt fx))
+                {
+                    AccumulateNodeFxTelemetryZeroGc(
+                        arena,
+                        cur,
+                        in fx,
+                        caps,
+                        degradeGlass,
+                        hasBlurCap,
+                        hasGlassCap,
+                        hasInnerShadowCap,
+                        hasLightCap,
+                        ref totalBlurBudgetUsed,
+                        ref result);
+                }
+
+                if (node.FirstChildIndex != ElementNode.NoneIndex && node.FirstChildIndex < maxNodes)
+                {
+                    if (nextSibling != ElementNode.NoneIndex && nextSibling < maxNodes && sp < siblingStack.Length)
+                    {
+                        siblingStack[sp++] = nextSibling;
+                    }
+
+                    cur = node.FirstChildIndex;
+                    continue;
+                }
+            }
+
+            if (nextSibling != ElementNode.NoneIndex && nextSibling < maxNodes)
+            {
+                cur = nextSibling;
+            }
+            else if (sp > 0)
+            {
+                cur = siblingStack[--sp];
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        result.FxPassCount = result.LiquidGlassCount + result.FxCoreCount + result.FxProceduralCount;
+        result.FxStagingBytes =
+            ((ulong)(result.FxCoreCount + result.FxProceduralCount) * FxInstanceGpuBytes) +
+            ((ulong)result.LightSceneCount * LightSceneUniformGpuBytes) +
+            ((ulong)result.BackdropBlurCount * BlurPassUniformSlotBytes);
+        return result;
+    }
+
+    private static void AccumulateNodeFxTelemetryZeroGc(
+        FrameArena arena,
+        uint nodeIndex,
+        in NodeEffectExt fx,
+        RenderCapabilities caps,
+        bool degradeGlass,
+        bool hasBlurCap,
+        bool hasGlassCap,
+        bool hasInnerShadowCap,
+        bool hasLightCap,
+        ref uint totalBlurBudgetUsed,
+        ref ArenaFxTelemetry result)
+    {
+        ReadOnlySpan<GpuFxDescriptor> fxs = arena.GetNodeFxDescriptors(nodeIndex);
+        bool hasBackdropGlassDesc = false;
+
+        for (int f = 0; f < fxs.Length; f++)
+        {
+            ref readonly GpuFxDescriptor desc = ref fxs[f];
+            if (desc.Kind == GpuFxKind.None || !float.IsFinite(desc.Intensity) || desc.Intensity <= 1e-4f)
+            {
+                continue;
+            }
+
+            if (desc.LayerMode == GpuFxLayerMode.Backdrop &&
+                desc.Kind is GpuFxKind.LiquidGlass or GpuFxKind.FlutedGlass)
+            {
+                hasBackdropGlassDesc = true;
+                continue;
+            }
+
+            if (desc.Kind is GpuFxKind.LiquidGlass or GpuFxKind.FlutedGlass ||
+                desc.LayerMode is not (GpuFxLayerMode.Fill or GpuFxLayerMode.Overlay))
+            {
+                continue;
+            }
+
+            RenderCapabilities reqCap = GetRequiredCapabilityForFxKind(desc.Kind);
+            if (reqCap == RenderCapabilities.None || (caps & reqCap) == 0)
+            {
+                continue;
+            }
+
+            if ((byte)desc.Kind >= (byte)GpuFxKind.LiquidMetal)
+            {
+                result.FxProceduralCount++;
+            }
+            else
+            {
+                result.FxCoreCount++;
+            }
+        }
+
+        // Native renderer (mod.rs:754-763 / emit_m6c.rs:232) consumes blur budget for foreground blur first
+        // and suppresses same-node backdrop blur/glass while in_foreground_blur is active.
+        bool inForegroundBlur = false;
+        if (fx.ForegroundBlurPx > 0f && hasBlurCap && totalBlurBudgetUsed < MaxBlurPassesPerFrame)
+        {
+            result.ForegroundBlurCount++;
+            totalBlurBudgetUsed++;
+            inForegroundBlur = true;
+        }
+
+        if (!inForegroundBlur &&
+            (fx.Flags & NodeEffectFlags.BackdropActive) != 0 &&
+            !degradeGlass &&
+            (fx.Flags & NodeEffectFlags.BackdropFallbackSolid) == 0 &&
+            totalBlurBudgetUsed < MaxBlurPassesPerFrame)
+        {
+            bool activeGlass = hasBackdropGlassDesc && hasGlassCap;
+            bool activeSat = (fx.Flags & NodeEffectFlags.HasBackdropSaturation) != 0 &&
+                float.IsFinite(fx.BackdropSaturation) &&
+                MathF.Abs(fx.BackdropSaturation - 1f) > 1e-4f;
+            bool activeBlur = hasBlurCap && (fx.BackdropBlurPx > 0f || activeSat);
+            if (activeBlur || activeGlass)
+            {
+                result.BackdropBlurCount++;
+                totalBlurBudgetUsed++;
+                if (activeGlass)
+                {
+                    result.LiquidGlassCount++;
+                }
+            }
+        }
+
+        if (fx.InnerShadowCount > 0 && hasInnerShadowCap)
+        {
+            result.InnerShadowCount += fx.InnerShadowCount;
+        }
+
+        if (fx.LightSceneIndex != 0 &&
+            hasLightCap &&
+            result.LightSceneCount < FrameArena.MaxLightScenes &&
+            arena.TryGetNodeLightScene(nodeIndex, out LightSceneDesc lightScene) &&
+            (lightScene.LightCount > 0 || (float.IsFinite(lightScene.AmbientIntensity) && lightScene.AmbientIntensity > 1e-4f)))
+        {
+            result.LightSceneCount++;
+            result.LightSourceCount += lightScene.LightCount;
+            result.LightOccluderCount += lightScene.OccluderCount;
+        }
+    }
+
+    private bool ResolveComputeSupportedZeroGc(FrameLoopController controller, ComponentHost? host)
+    {
+        if (!controller.IsSurfaceAttached ||
+            (controller.Arena.ActiveCapabilities & RenderCapabilities.ComputeShaders) == 0)
+        {
+            _lastViewportBackend = null;
+            _lastViewportBackendSupportsCompute = false;
+            return false;
+        }
+
+        IGpuViewportBackend? backend = host?.Viewports?.Backend;
+        if (backend is null)
+        {
+            _lastViewportBackend = null;
+            _lastViewportBackendSupportsCompute = false;
+            return false;
+        }
+
+        if (ReferenceEquals(backend, _lastViewportBackend))
+        {
+            return _lastViewportBackendSupportsCompute;
+        }
+
+        try
+        {
+            bool supported = backend.SupportsCompute;
+            _lastViewportBackend = backend;
+            _lastViewportBackendSupportsCompute = supported;
+            return supported;
+        }
+        catch (ObjectDisposedException)
+        {
+            _lastViewportBackend = null;
+            _lastViewportBackendSupportsCompute = false;
+            return false;
+        }
+    }
+
+    private DiagnosticsVramBreakdown RefreshCachedVramFxLocked(DiagnosticsVramBreakdown cached)
+    {
+        ArenaFxTelemetry fx = _lastFxTelemetry;
+        ulong baseGpuWithoutOldFx = cached.TotalGpuEstimatedBytes >= cached.FxStagingBytes
+            ? cached.TotalGpuEstimatedBytes - cached.FxStagingBytes
+            : 0UL;
+        return cached with
+        {
+            BackdropBlurPassCount = fx.BackdropBlurCount,
+            LiquidGlassPassCount = fx.LiquidGlassCount,
+            FxDescriptorCount = fx.FxPassCount,
+            FxCorePassCount = fx.FxCoreCount,
+            FxProceduralPassCount = fx.FxProceduralCount,
+            InnerShadowCount = fx.InnerShadowCount,
+            LightSceneCount = fx.LightSceneCount,
+            LightSourceCount = fx.LightSourceCount,
+            LightOccluderCount = fx.LightOccluderCount,
+            FxStagingBytes = fx.FxStagingBytes,
+            TotalGpuEstimatedBytes = baseGpuWithoutOldFx + fx.FxStagingBytes,
+            ComputeShadersSupported = _lastComputeShadersSupported,
+            ComputeDispatchCount = fx.ComputeDispatchCount,
+            ActiveCapabilitiesMask = fx.ActiveCapabilitiesMask,
+        };
+    }
+
+    private static RenderCapabilities GetRequiredCapabilityForFxKind(GpuFxKind kind) => kind switch
+    {
+        GpuFxKind.LiquidGlass or GpuFxKind.FlutedGlass => RenderCapabilities.LiquidGlass,
+        GpuFxKind.MeshGradient => RenderCapabilities.MeshGradient,
+        GpuFxKind.DitherGrain => RenderCapabilities.DitherAndGrain,
+        GpuFxKind.Shimmer or GpuFxKind.BorderBeam or GpuFxKind.RingGlow => RenderCapabilities.ShimmerAndBeam,
+        >= GpuFxKind.LiquidMetal and <= GpuFxKind.Sparkles => RenderCapabilities.ProceduralFx,
+        _ => RenderCapabilities.None,
+    };
 
     private static bool TryQueryImageCacheStatsFromHostBackends(ComponentHost? host, out RaviaImageCacheStats stats)
     {

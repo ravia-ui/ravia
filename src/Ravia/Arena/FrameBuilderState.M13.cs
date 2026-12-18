@@ -4,6 +4,21 @@ namespace Ravia;
 
 internal unsafe partial struct FrameBuilderState
 {
+    internal readonly RenderCapabilities ActiveCapabilities =>
+        _arena is not null ? _arena.ActiveCapabilities : RenderCapabilities.AllGpu;
+
+    internal readonly bool IsHtmlFallback => _isHtmlFallback;
+
+    internal void SetHtmlFallback(bool isHtmlFallback) => _isHtmlFallback = isHtmlFallback;
+
+    internal readonly ColorToken ResolveFallbackFill(
+        ColorToken explicitFallback,
+        ColorToken baseBackground,
+        ColorToken defaultSurface) =>
+        _arena is not null
+            ? FxFallbackPolicy.ResolveFallbackFill(explicitFallback, baseBackground, defaultSurface, in _arena.ActivePalette)
+            : FxFallbackPolicy.ResolveFallbackFill(explicitFallback, baseBackground, defaultSurface);
+
     internal void AttachFxDescriptor(uint nodeIndex, in GpuFxDescriptor descriptor)
     {
         EnsureActive();

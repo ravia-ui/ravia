@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Deterministic multi-RID NuGet packager and .nupkg manifest/payload auditor for Ravia UI.
 # Builds Release ravia_native binaries (osx-arm64, iOS dual-slice static XCFramework, Android arm64-v8a),
-# packs the explicit 37-package suite (+2 each with --include-camera / --include-audio / --include-webview /
+# packs the explicit 38-package suite (+2 each with --include-camera / --include-audio / --include-webview /
 # --include-billing / --include-push, +5 with --include-three), and verifies every .nupkg.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -229,12 +229,13 @@ dotnet build "${REPO_ROOT}/tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj" -c 
 echo "=== Cleaning output directory ${OUTPUT_ABS} ==="
 rm -f "${OUTPUT_ABS}"/*.nupkg "${OUTPUT_ABS}"/*.snupkg
 
-# Explicit 37-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
+# Explicit 38-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
 PROJECTS=(
   "src/Ravia.Bridge/Ravia.Bridge.csproj"
   "src/Ravia/Ravia.csproj"
   "src/Ravia.Navigation/Ravia.Navigation.csproj"
   "src/Ravia.Controls/Ravia.Controls.csproj"
+  "src/Ravia.Fx/Ravia.Fx.csproj"
   "src/Ravia.Compiler/Ravia.Compiler.csproj"
   "src/Ravia.Gpu/Ravia.Gpu.csproj"
   "src/Ravia.Host/Ravia.Host.csproj"
@@ -384,6 +385,7 @@ expected_ids = {
     "Ravia",
     "Ravia.Navigation",
     "Ravia.Controls",
+    "Ravia.Fx",
     "Ravia.Compiler",
     "Ravia.Gpu",
     "Ravia.Host",
@@ -574,15 +576,32 @@ for required in (
     "buildTransitive/Ravia.WebGpu.targets",
     "staticwebassets/ravia-webgpu.js",
     "staticwebassets/ravia-webgpu-canvas2d.js",
+    "staticwebassets/ravia-webgpu-fx.js",
     "staticwebassets/ravia-webgpu-input.js",
     "staticwebassets/ravia-webgpu-ime.js",
     "staticwebassets/ravia-webgpu-lifecycle.js",
     "staticwebassets/ravia-webgpu-raster.js",
+    "staticwebassets/ravia-webgpu-viewport.js",
     "staticwebassets/ravia-primitives.wgsl",
+    "staticwebassets/ravia-blur-kawase.wgsl",
+    "staticwebassets/ravia-fx-core.wgsl",
+    "staticwebassets/ravia-fx-procedural.wgsl",
+    "staticwebassets/ravia-light-sdf.wgsl",
 ):
     assert required in webgpu_names, f"Ravia.WebGpu missing {required}"
 webgpu_groups = get_dep_groups(webgpu_spec)
 assert any("Ravia.Web" in deps for deps in webgpu_groups.values()), f"Ravia.WebGpu missing Ravia.Web dep: {webgpu_groups}"
+
+# 7. M13 pure-C# opt-in Ravia.Fx package (zero native binaries, zero Ravia.Native.*/Ravia.Web* deps)
+fx_names, fx_spec = load_pkg("Ravia.Fx")
+assert_no_native_binaries("Ravia.Fx", fx_names)
+for required in ("lib/net11.0/Ravia.Fx.dll", "lib/net11.0/Ravia.Fx.xml"):
+    assert required in fx_names, f"Ravia.Fx missing {required}"
+fx_groups = get_dep_groups(fx_spec)
+assert any("Ravia" in deps for deps in fx_groups.values()), f"Ravia.Fx missing Ravia dep: {fx_groups}"
+for deps in fx_groups.values():
+    bad_deps = [d for d in deps if d.startswith(("Ravia.Native.", "Ravia.Web"))]
+    assert not bad_deps, f"Ravia.Fx must not depend on native or web host packages: {bad_deps}"
 
 web_adapter_assets = {
     "Ravia.Video.Web": ("staticwebassets/ravia-web-video.js",),

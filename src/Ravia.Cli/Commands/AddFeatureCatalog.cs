@@ -44,8 +44,8 @@ internal sealed record AddFeatureSpec(
 }
 
 /// <summary>
-/// Curated 16-feature catalog matching packaged <c>tools/pack-nuget.sh</c> capabilities plus
-/// M12 Production Web heads (<c>web</c>, <c>webgpu</c>) and <c>W4-A</c> Web adapter metadata.
+/// Curated 17-feature catalog matching packaged <c>tools/pack-nuget.sh</c> capabilities plus
+/// M12 Production Web heads (<c>web</c>, <c>webgpu</c>), <c>W4-A</c> Web adapter metadata, and M13 <c>Ravia.Fx</c>.
 /// </summary>
 internal static class AddFeatureCatalog
 {
@@ -235,6 +235,21 @@ internal static class AddFeatureCatalog
             Permissions: [],
             SupportsWeb: false),
         new(
+            Key: "fx",
+            Aliases: ["effects"],
+            Description: "Opt-in zero-GC procedural GPU shaders (<FxFill>/<FxLayer>), Liquid Glass cards (<GlassCard>), shimmer, and scoped 2.5D SDF <LightScene>.",
+            CorePackageId: "Ravia.Fx",
+            ApplePackageId: null,
+            AndroidPackageId: null,
+            CoreNamespace: "Ravia.Fx",
+            AppleNamespace: null,
+            AndroidNamespace: null,
+            UseMethod: null,
+            AppleUseMethod: null,
+            AndroidUseMethod: null,
+            Permissions: [],
+            SupportsWeb: true),
+        new(
             Key: "three",
             Aliases: ["3d"],
             Description: "Real-time wgpu 3D PBR scene graph and <ThreeViewport> component (opt-in three native flavor).",
@@ -301,7 +316,7 @@ internal static class AddFeatureCatalog
 
     private static readonly Dictionary<string, AddFeatureSpec> s_lookup = BuildLookup();
 
-    /// <summary>Gets all 16 packaged optional features supported by <c>ravia add</c>.</summary>
+    /// <summary>Gets all 17 packaged optional features supported by <c>ravia add</c>.</summary>
     public static IReadOnlyList<AddFeatureSpec> All => s_features;
 
     /// <summary>Looks up a feature by canonical key or alias (case-insensitive).</summary>

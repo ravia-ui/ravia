@@ -8,7 +8,7 @@ namespace Ravia.Web.Tests;
 /// <summary>
 /// Headless smoke, accessibility (<c>&lt;Image&gt;</c>/<c>&lt;SvgImage&gt;</c> <c>aria-label</c>),
 /// <see cref="RaviaWebGpuHost.CopyLabeledLayoutBoxes"/>, and <c>0 B</c> steady-state GC coverage
-/// for all 6 <c>M12p</c> parity scenarios across <see cref="RaviaWebHost"/> and <see cref="RaviaWebGpuHost"/>.
+/// for all 7 <c>M12p</c>/<c>M13</c> parity scenarios across <see cref="RaviaWebHost"/> and <see cref="RaviaWebGpuHost"/>.
 /// </summary>
 [Collection("WebZeroGc")]
 public sealed class ParityScenarioCatalogSmokeTests
@@ -25,9 +25,9 @@ public sealed class ParityScenarioCatalogSmokeTests
     }
 
     [Fact]
-    public void Catalog_ExposesAllSixCanonicalSlugs_AndRejectsUnknown()
+    public void Catalog_ExposesAllSevenCanonicalSlugs_AndRejectsUnknown()
     {
-        Assert.Equal(6, ParityScenarioCatalog.All.Count);
+        Assert.Equal(7, ParityScenarioCatalog.All.Count);
         string[] expected =
         [
             "layout-flex-grid",
@@ -36,6 +36,7 @@ public sealed class ParityScenarioCatalogSmokeTests
             "scroll-virtualize",
             "nav-input-overlays",
             "controls-rich",
+            "visual-fx-glass-light",
         ];
 
         for (int i = 0; i < expected.Length; i++)
@@ -151,6 +152,18 @@ public sealed class ParityScenarioCatalogSmokeTests
     }
 
     [Fact]
+    public void RaviaWebHost_SetsHtmlFallbackOnFrameBuilder_SoFxSuppressesRafTicks()
+    {
+        var domBackend = new InMemoryWebDomBackend();
+        using var host = new RaviaWebHost(domBackend);
+        host.UpdateViewport(400f, 300f, 1f);
+        var probe = new HtmlFallbackProbeComponent();
+        host.MountRoot(probe, "probe-root");
+
+        Assert.True(probe.ObservedHtmlFallback);
+    }
+
+    [Fact]
     public async Task ParityScenarios_InteractiveCallbacks_UpdateStateIdentically()
     {
         // Exercise button/interaction handlers in scenarios 1, 2, 4, 5, 6 so coverage stays >= 90%.
@@ -202,6 +215,11 @@ public sealed class ParityScenarioCatalogSmokeTests
 
         Assert.True(navController.CanDeactivateRangeNow(0));
 
+        // Visual FX / Liquid Glass / LightScene / Compute toggle
+        var fxComp = new ParityVisualFxGlassLightScenario();
+        MountAndClick(routes, fxComp, "Preset: Default");
+        Assert.Equal("visual-fx-glass-light=boosted:1", fxComp.GetParityStateSummary());
+
         // CopyLabeledLayoutBoxes truncation behavior when destination span is smaller than totalCount
         var gpuBackend = new MockWebGpuBackend();
         using var gpuHost = new RaviaWebGpuHost(gpuBackend);
@@ -239,6 +257,17 @@ public sealed class ParityScenarioCatalogSmokeTests
         {
             _ = b;
             _ = self;
+        }
+    }
+
+    private sealed class HtmlFallbackProbeComponent : RaviaComponent
+    {
+        public bool ObservedHtmlFallback { get; private set; }
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        {
+            ObservedHtmlFallback = b.IsHtmlFallback;
+            _ = b.Box(Style.Default, self.Value, 1u);
         }
     }
 }

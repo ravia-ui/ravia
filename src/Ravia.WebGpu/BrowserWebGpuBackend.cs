@@ -31,6 +31,7 @@ public sealed partial class BrowserWebGpuBackend : IWebGpuBackend
     private byte[] _batchStaging = new byte[64 * WebGpuDrawBatch.SizeBytes];
     private RaviaWebGpuHost? _attachedHost;
     private Action<uint, uint, bool, WebGpuImageUploadResult>? _onImageAsyncCompleted;
+    private bool _supportsCompute;
     private bool _disposed;
 
     /// <summary>Creates a <see cref="BrowserWebGpuBackend"/> with optional atlas/VRAM bounds.</summary>
@@ -110,6 +111,9 @@ public sealed partial class BrowserWebGpuBackend : IWebGpuBackend
     public WebGpuAtlasOptions AtlasOptions => _atlasOptions;
 
     /// <inheritdoc />
+    public bool SupportsCompute => _supportsCompute;
+
+    /// <inheritdoc />
     public async ValueTask<bool> InitializeAsync(string canvasElementId, float logicalWidth, float logicalHeight, float dpiScale)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(canvasElementId);
@@ -125,8 +129,13 @@ public sealed partial class BrowserWebGpuBackend : IWebGpuBackend
         bool ok = await InitWebGpuJs(canvasElementId, logicalWidth, logicalHeight, dpiScale).ConfigureAwait(false);
         if (ok)
         {
+            _supportsCompute = GetSupportsComputeJs();
             SetImageAsyncCallbackJs(OnImageAsyncCompletedFromJs);
             AttachInteractiveCallbacks();
+        }
+        else
+        {
+            _supportsCompute = false;
         }
 
         return ok;
@@ -480,8 +489,10 @@ public sealed partial class BrowserWebGpuBackend : IWebGpuBackend
         if (!_disposed)
         {
             _disposed = true;
+            _supportsCompute = false;
             _attachedHost = null;
             _onImageAsyncCompleted = null;
+            DisposeM13State();
             DisposeInteractiveCallbacks();
             DisposeWebGpuJs();
         }

@@ -307,7 +307,7 @@ public sealed class LaneEW4bCliAddAndRoutesTests
             Assert.Contains("<RaviaNativeFlavor>three</RaviaNativeFlavor>", xml, StringComparison.Ordinal);
         }
 
-        // --list --json exposes exactly the 16 curated packaged features (including M12 web & webgpu).
+        // --list --json exposes exactly the 17 curated packaged features (including M12 web/webgpu & M13 fx).
         {
             using var stdout = new StringWriter();
             using var stderr = new StringWriter();
@@ -315,12 +315,13 @@ public sealed class LaneEW4bCliAddAndRoutesTests
             Assert.Equal(0, exit);
             using JsonDocument doc = JsonDocument.Parse(stdout.ToString());
             JsonElement features = doc.RootElement.GetProperty("features");
-            Assert.Equal(16, features.GetArrayLength());
+            Assert.Equal(17, features.GetArrayLength());
             string[] keys = features.EnumerateArray().Select(static e => e.GetProperty("key").GetString()!).ToArray();
             Assert.DoesNotContain("lottie", keys);
             Assert.Contains("web", keys);
             Assert.Contains("webgpu", keys);
             Assert.Contains("three", keys);
+            Assert.Contains("fx", keys);
             Assert.Contains("sqlite", keys);
         }
     }

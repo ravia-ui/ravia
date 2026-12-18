@@ -41,8 +41,8 @@ var options = new WindowOptions(
         ? new SmokeCheckOptions(
             AwaitInitialImages: false,
             MaxExpectedDrawCalls: 4,
-            MaxIdleFootprintMiB: 68.0,
-            MaxActiveFootprintMiB: 70.0,
+            MaxIdleFootprintMiB: 70.0,
+            MaxActiveFootprintMiB: 72.0,
             VerifyAggressiveImageTrim: false)
         : null,
     FocusRingMode: FocusRingMode.ExplicitOnly);
@@ -74,6 +74,7 @@ if (smokeCheck && exitCode == 0)
     M8a2bInteractiveListsGridSelfCheck.RunAotSelfCheck();
     M11a1TypedRoutesSelfCheck.RunAotSelfCheck();
     M11a2LinksAndUniversalLinksSelfCheck.RunAotSelfCheck();
+    M13FxAndLightGallerySelfCheck.RunAotSelfCheck();
 }
 
 return exitCode;

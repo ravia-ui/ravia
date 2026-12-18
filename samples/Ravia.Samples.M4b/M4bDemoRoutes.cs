@@ -28,6 +28,8 @@ public sealed class DemoRouteModule : IRouteModule
         new ShellBranch("lists-viewers-grid", "/lists-viewers-grid"),
         new ShellBranch("typed-routes", "/typed-routes"),
         new ShellBranch("links", "/links-and-universal-links"),
+        new ShellBranch("fx-gallery", "/fx-gallery"),
+        new ShellBranch("light-lab", "/light-lab"),
     ];
 
     /// <inheritdoc />

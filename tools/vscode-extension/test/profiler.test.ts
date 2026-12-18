@@ -7,6 +7,7 @@ import {
   classifyHttpStatus,
   computeFramePhaseBreakdown,
   formatBytes,
+  formatFrameFxSummary,
   truncateUrl,
 } from '../src/inspector/profilerHelpers';
 import {
@@ -80,6 +81,70 @@ test('formatBytes and buildVramBucketRows format VRAM utilization accurately', (
   const imgRow = rows.find((r) => r.id === 'images');
   assert.ok(imgRow);
   assert.equal(imgRow.utilizationPct, 25);
+
+  // FX / lighting / compute telemetry adds the Visual FX & Lighting row and WGSL compute badge.
+  const fxVram: DiagnosticsVramBreakdown = {
+    ...vram,
+    backdropBlurPassCount: 2,
+    liquidGlassPassCount: 1,
+    fxDescriptorCount: 3,
+    fxCorePassCount: 1,
+    fxProceduralPassCount: 1,
+    innerShadowCount: 2,
+    lightSceneCount: 1,
+    lightSourceCount: 2,
+    lightOccluderCount: 4,
+    fxStagingBytes: 5472,
+    viewportPipelineCount: 2,
+    viewportBufferCount: 5,
+    computeShadersSupported: true,
+    computeDispatchCount: 1,
+  };
+  const fxRows = buildVramBucketRows(fxVram);
+  assert.equal(fxRows.length, 7);
+  const fxRow = fxRows.find((r) => r.id === 'fx');
+  assert.ok(fxRow);
+  assert.equal(fxRow.usedBytes, 5472);
+  assert.ok(fxRow.detail.includes('3 fx'));
+  assert.ok(fxRow.detail.includes('2 blur'));
+  assert.ok(fxRow.detail.includes('1 light'));
+  assert.ok(fxRow.detail.includes('1 compute'));
+  const vpRow = fxRows.find((r) => r.id === 'viewports');
+  assert.ok(vpRow);
+  assert.ok(vpRow.detail.includes('WGSL compute'));
+  assert.ok(vpRow.detail.includes('2 pipelines'));
+});
+
+test('formatFrameFxSummary handles legacy frames and active FX/blur/light/compute telemetry', () => {
+  const legacyFrame: DiagnosticsFrameTimingRecord = {
+    sequence: 1,
+    frameNumber: 1,
+    buildMs: 0.5,
+    layoutMs: 0.4,
+    gpuMs: 1.0,
+    totalMs: 1.9,
+    layoutIncludedInGpu: false,
+    allocBytes: 0,
+    drawCalls: 2,
+    instanceCount: 10,
+    glyphCount: 5,
+    nodeCount: 8,
+    memoHits: 0,
+    memoMisses: 0,
+    stepKind: 'FullRender',
+    timestampUtcMs: 1700000000000,
+  };
+  assert.equal(formatFrameFxSummary(legacyFrame), '—');
+  assert.equal(
+    formatFrameFxSummary({
+      ...legacyFrame,
+      fxPassCount: 3,
+      backdropBlurCount: 1,
+      lightSceneCount: 1,
+      computeDispatchCount: 2,
+    }),
+    'fx:3 blr:1 lgt:1 cmp:2',
+  );
 });
 
 test('classifyHttpStatus and truncateUrl handle success, errors, and long URLs', () => {

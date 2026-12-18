@@ -93,3 +93,4 @@ tools/vscode-extension/*.vsix
 
 # On-demand Web E2E / Parity harness dependencies
 tools/web-e2e/node_modules/
+.pnpm-store/

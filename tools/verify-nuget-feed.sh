@@ -53,6 +53,10 @@ if [ ! -f "${FEED_ABS}/Ravia.App.${VERSION}.nupkg" ]; then
   echo "error: missing ${FEED_ABS}/Ravia.App.${VERSION}.nupkg — run tools/pack-nuget.sh first" >&2
   exit 1
 fi
+if [ ! -f "${FEED_ABS}/Ravia.Fx.${VERSION}.nupkg" ]; then
+  echo "error: missing ${FEED_ABS}/Ravia.Fx.${VERSION}.nupkg — run tools/pack-nuget.sh first" >&2
+  exit 1
+fi
 if [ "${SKIP_WEB}" -eq 0 ]; then
   for web_pkg in Ravia.Web Ravia.WebGpu Ravia.Video.Web Ravia.MapLibre.Web Ravia.Audio.Web Ravia.Camera.Web; do
     if [ ! -f "${FEED_ABS}/${web_pkg}.${VERSION}.nupkg" ]; then
@@ -170,7 +174,42 @@ if strings "${PUB_MAC}/SingleApp" | grep -q "RaviaDiagnosticsAgent"; then
   echo "error: RaviaDiagnosticsAgent was not trimmed from Release NativeAOT binary" >&2
   exit 1
 fi
-echo "Verified SingleApp Release NativeAOT binary: 0 sidecar .dylib, RaviaDiagnosticsAgent trimmed"
+if grep -q '"Ravia.Fx/' "${SINGLE_DIR}/SingleApp/obj/project.assets.json"; then
+  echo "error: opt-in Ravia.Fx leaked into default SingleApp project.assets.json" >&2
+  exit 1
+fi
+if strings "${PUB_MAC}/SingleApp" | grep -q "Ravia\.Fx\."; then
+  echo "error: opt-in Ravia.Fx leaked into unreferenced SingleApp NativeAOT binary" >&2
+  exit 1
+fi
+echo "Verified SingleApp Release NativeAOT binary: 0 sidecar .dylib, RaviaDiagnosticsAgent trimmed, 0 B Ravia.Fx bloat"
+
+echo "=== 2b. Validating isolated opt-in 'ravia add fx' + Ravia.Fx NativeAOT publish (M13e) ==="
+FX_DIR="${STAGE_DIR}/FxApp"
+dotnet new ravia -n FxApp --ravia-version "${VERSION}" -o "${FX_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"
+cp "${STAGE_DIR}/NuGet.Config" "${FX_DIR}/NuGet.Config"
+"${CLI_TOOL_DIR}/ravia" add fx --project "${FX_DIR}/FxApp/FxApp.csproj"
+cat > "${FX_DIR}/FxApp/FxSmokeCheck.cs" <<'EOF'
+using Ravia;
+using Ravia.Fx;
+
+namespace FxApp;
+
+public static class FxSmokeCheck
+{
+    public static RenderCapabilities Required => RaviaFx.RequiredCapabilities;
+    public static FxSpec CreateDefaultAurora() => FxSpec.Aurora();
+}
+EOF
+dotnet test "${FX_DIR}/FxApp.Tests/FxApp.Tests.csproj" -nr:false -p:NuGetAudit=false
+PUB_FX_MAC="${STAGE_DIR}/pub-fx-macos"
+dotnet publish "${FX_DIR}/FxApp/FxApp.csproj" -f net11.0 -c Release -nr:false -p:NuGetAudit=false -o "${PUB_FX_MAC}"
+test -x "${PUB_FX_MAC}/FxApp"
+if find "${PUB_FX_MAC}" -name "libravia_native.dylib" | grep -q .; then
+  echo "error: sidecar libravia_native.dylib leaked into FxApp NativeAOT publish output" >&2
+  exit 1
+fi
+echo "Verified isolated FxApp ('ravia add fx'): 0 trim/AOT warnings, 0 sidecar .dylib leaks"
 
 # Architecture contract check: targeting osx-x64 with arm64-only Ravia.Native.osx-arm64 must fail fast on both apps and Library/test projects.
 OSX_X64_LOG="${STAGE_DIR}/osx-x64-check.log"
@@ -307,8 +346,14 @@ for rel in (
     "_content/Ravia.Web/ravia-web.css",
     "_content/Ravia.Web/ravia-bridges.js",
     "_content/Ravia.WebGpu/ravia-webgpu.js",
+    "_content/Ravia.WebGpu/ravia-webgpu-fx.js",
     "_content/Ravia.WebGpu/ravia-webgpu-raster.js",
+    "_content/Ravia.WebGpu/ravia-webgpu-viewport.js",
     "_content/Ravia.WebGpu/ravia-primitives.wgsl",
+    "_content/Ravia.WebGpu/ravia-blur-kawase.wgsl",
+    "_content/Ravia.WebGpu/ravia-fx-core.wgsl",
+    "_content/Ravia.WebGpu/ravia-fx-procedural.wgsl",
+    "_content/Ravia.WebGpu/ravia-light-sdf.wgsl",
     "manifest.webmanifest",
     "sw.js",
     "_headers",

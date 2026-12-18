@@ -30,6 +30,39 @@ internal object VramFormatters {
         val denom = if (budgetBytes > 0L) budgetBytes else max(fallbackTotalBytes, 1L)
         return min(100, max(0, ((usedBytes.toDouble() / denom.toDouble()) * 100.0).toInt()))
     }
+
+    fun formatViewportDetail(vram: DiagnosticsVramBreakdown): String {
+        val parts = mutableListOf("${vram.activeViewportCount} active")
+        if (vram.viewportPipelineCount > 0 || vram.viewportBufferCount > 0) {
+            parts.add("${vram.viewportPipelineCount} pipelines · ${vram.viewportBufferCount} bufs")
+        }
+        if (vram.computeShadersSupported) {
+            parts.add("WGSL compute")
+        }
+        return parts.joinToString(" · ")
+    }
+
+    fun hasFxTelemetry(vram: DiagnosticsVramBreakdown): Boolean =
+        vram.fxStagingBytes > 0L ||
+            vram.fxDescriptorCount > 0 ||
+            vram.backdropBlurPassCount > 0 ||
+            vram.lightSceneCount > 0 ||
+            vram.computeDispatchCount > 0
+
+    fun formatFxDetail(vram: DiagnosticsVramBreakdown): String {
+        val parts = mutableListOf(
+            "${vram.fxDescriptorCount} fx",
+            "${vram.backdropBlurPassCount} blur",
+            "${vram.lightSceneCount} light"
+        )
+        if (vram.innerShadowCount > 0) {
+            parts.add("${vram.innerShadowCount} inner-shadow")
+        }
+        if (vram.computeDispatchCount > 0) {
+            parts.add("${vram.computeDispatchCount} compute")
+        }
+        return parts.joinToString(" · ")
+    }
 }
 
 /**
@@ -84,7 +117,7 @@ internal class VramPanel(
             vram.viewportResidentBytes,
             vram.viewportBudgetBytes,
             totalGpu,
-            "${vram.activeViewportCount} active"
+            VramFormatters.formatViewportDetail(vram)
         )
         addBucketRow(
             "<Video> Textures",
@@ -100,6 +133,15 @@ internal class VramPanel(
             totalGpu,
             "${vram.canvasCommandCount} cmds · ${vram.canvasPointCount} pts"
         )
+        if (VramFormatters.hasFxTelemetry(vram)) {
+            addBucketRow(
+                "Visual FX & Lighting",
+                vram.fxStagingBytes,
+                0L,
+                totalGpu,
+                VramFormatters.formatFxDetail(vram)
+            )
+        }
         addBucketRow("Swapchain (est.)", vram.swapchainEstimatedBytes, 0L, totalGpu, "Double-buffered RGBA8")
 
         rowsPanel.revalidate()

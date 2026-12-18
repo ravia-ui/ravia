@@ -27,6 +27,7 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
     private Action? _wakeup;
     private uint _deviceEpoch = 1;
     private int _pendingRedrawFlag;
+    private int _frameComputeDispatches;
     private bool _disposed;
     private RenderCapabilities _activeCapabilities = RenderCapabilities.AllGpu;
 

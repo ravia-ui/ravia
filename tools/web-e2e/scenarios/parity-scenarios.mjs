@@ -64,7 +64,7 @@ async function settleInteraction(page) {
 }
 
 /**
- * Canonical 6-group M12p parity scenario descriptors.
+ * Canonical 7-group M12p/M13 parity scenario descriptors.
  */
 export const PARITY_SCENARIOS = [
     {
@@ -340,6 +340,26 @@ export const PARITY_SCENARIOS = [
             if (st.htmlState !== expectedState) {
                 throw new Error(
                     `controls-rich unexpected post-interaction state: '${st.htmlState}' (expected '${expectedState}').`,
+                );
+            }
+        },
+    },
+    {
+        slug: 'visual-fx-glass-light',
+        viewports: [{ width: 600, height: 520 }],
+        tolerancePx: 3.5,
+        relaxedHeightLabels: ['p:root'],
+        relaxedTextLabels: ['p:fx-toggle'],
+        async interact(page) {
+            await page.locator('#ravia-html-root [aria-label="p:fx-toggle"]').click();
+            await clickWebGpuLandmark(page, 'p:fx-toggle');
+            await settleInteraction(page);
+
+            const st = await page.evaluate(() => window.__raviaParity.getHostState());
+            const expectedState = 'visual-fx-glass-light=boosted:1';
+            if (st.htmlState !== expectedState || st.webGpuState !== expectedState) {
+                throw new Error(
+                    `visual-fx-glass-light toggle mismatch: html='${st.htmlState}', webGpu='${st.webGpuState}' (expected '${expectedState}').`,
                 );
             }
         },

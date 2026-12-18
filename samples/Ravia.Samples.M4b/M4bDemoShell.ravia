@@ -43,6 +43,8 @@
         new("lists-viewers-grid", "Lists, Viewers & Grid", RaviaIcon.Grid),
         new("typed-routes", "Typed Routes", RaviaIcon.File),
         new("links", "Links & Deep Links", RaviaIcon.ExternalLink),
+        new("fx-gallery", "FX Gallery", RaviaIcon.Star),
+        new("light-lab", "Light Lab", RaviaIcon.Star),
     ];
 
     [Parameter] public ShellNavigationController? Shell { get; set; }

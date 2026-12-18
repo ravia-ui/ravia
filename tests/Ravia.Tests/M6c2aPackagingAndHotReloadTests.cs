@@ -294,7 +294,7 @@ public sealed class M6c2aPackagingAndHotReloadTests
 
         // 7. Publish workflow uses xcode-27 + Xcode 27.2 + maui-mobile & wasm-tools workloads,
         //    verifies via --skip-gpu-preview on GPU-less GitHub runners, and independently verifies the exact
-        //    37-package manifest + .snupkg siblings without blind *.nupkg push.
+        //    38-package manifest + .snupkg siblings without blind *.nupkg push.
         string packScript = File.ReadAllText(Path.Combine(repoRoot, "tools", "pack-nuget.sh"));
         string publishWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "publish-nuget.yml"));
         Assert.Contains("runs-on: xcode-27", publishWorkflow, StringComparison.Ordinal);
@@ -309,7 +309,7 @@ public sealed class M6c2aPackagingAndHotReloadTests
 
         string[] expectedIds =
         [
-            "Ravia.Bridge", "Ravia", "Ravia.Navigation", "Ravia.Controls", "Ravia.Compiler",
+            "Ravia.Bridge", "Ravia", "Ravia.Navigation", "Ravia.Controls", "Ravia.Fx", "Ravia.Compiler",
             "Ravia.Gpu", "Ravia.Host", "Ravia.Native.osx-arm64", "Ravia.Native.ios",
             "Ravia.Native.android-arm64", "Ravia.Host.iOS", "Ravia.Host.Android",
             "Ravia.Bridge.MauiEssentials", "Ravia.Testing", "Ravia.Diagnostics", "Ravia.App",
@@ -319,7 +319,7 @@ public sealed class M6c2aPackagingAndHotReloadTests
             "Ravia.Web", "Ravia.WebGpu", "Ravia.Video.Web", "Ravia.MapLibre.Web", "Ravia.Audio.Web", "Ravia.Camera.Web",
             "Ravia.Templates", "Ravia.Cli",
         ];
-        Assert.Equal(37, expectedIds.Length);
+        Assert.Equal(38, expectedIds.Length);
         foreach (string id in expectedIds)
         {
             Assert.Contains($"\"{id}\"", packScript, StringComparison.Ordinal);

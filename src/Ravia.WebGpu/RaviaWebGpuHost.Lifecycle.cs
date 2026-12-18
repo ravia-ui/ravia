@@ -35,6 +35,8 @@ public sealed partial class RaviaWebGpuHost
 
         _glyphCache.Clear();
         _canvasSurfaceCache.Clear();
+        _backend.PurgeFxResources(aggressive: true);
+        _viewportBackend.NotifyDeviceLost();
         _ = _imageTable.InvalidateAllResidentTextures();
         _ = _images.DrainEvictionsOnUiThread(_componentHost);
         _componentHost.NotifyGpuDeviceLost();
@@ -56,6 +58,7 @@ public sealed partial class RaviaWebGpuHost
 
         _isDeviceLost = false;
         _deviceRestoredCount++;
+        _ = SyncEffectiveCapabilities();
         _forceRelayout = true;
         if (_componentHost.RootId.IsValid)
         {
@@ -91,6 +94,8 @@ public sealed partial class RaviaWebGpuHost
             SetCursorIfChanged(CursorStyle.Default);
             SyncImeOverlay();
             _componentHost.NotifyLifecycleChanged(AppLifecycleState.Background);
+            _backend.PurgeFxResources(aggressive: true);
+            _componentHost.PurgeGpuViewports(aggressive: true);
             _canvasSurfaceCache.PurgeAll();
             _images.TrimGpuCache(aggressive: true);
             _ = _images.DrainEvictionsOnUiThread(_componentHost);

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–6A (`A1`–`A6a` / `M13a.1`) Complete — next: **`M13` Visual FX Wave 6B (`A6b`)** |
+| **Status** | ✅ Waves 1–6B (`A1`–`A6b` / `M13a.2`) Complete — next: **`M14` Software Rendering Wave 7A (`A7a`)** |
 | **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Viewports/` *(for `M13` `A6a` Compute)*, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B` & `M13` Wave `6B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, **`samples/Ravia.Samples.M7d.Web/Showcases/WebGpuAtlasShowcase.ravia` (+ `.ravia.cs`)** *(isolated Wave `5A` showcase per Option `0A`; do not edit `Program.cs`, `WebShowcaseApp.ravia`, `BrowserShowcaseApp.ravia`, or `.csproj`)*, `samples/Ravia.Samples.M14/A/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web/`, `src/Ravia.Controls/`, `src/Ravia.Fx/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -38,7 +38,7 @@
   - Add 2D Coons/bilinear Mesh Gradients (`O(1)` theme-aware), 8-bit anti-banding Dither & Film Grain, analytic Gaussian Inner Shadows, and instanced Shimmer / SDF Border-Beam to `primitives.wgsl` (`0` `ElementNode`/`NodeEffectExt` ABI growth).
   - Add deterministic `(TimeSeconds, Seed)` `rune-fx`-class procedural WGSL shaders (`fx_pass.rs`: *Liquid Metal*, *Aurora*, *Metaballs*, *Voronoi*, *Swirl*, *Waves*, *Halftone*, *Plastic*, *Neon Heat Glow*, *Pulses*, *Electric*, *Fire*, *Sparkles*) and scoped 2.5D SDF sphere-tracing (`light_pass.rs`, up to `64`–`128` occluder slabs & `8` lights).
   - Add `<GpuViewport>` WGSL Compute (`CreateComputePipeline`, `GpuBufferUsage.Storage`, `DispatchCompute`) in `ravia_native` + `Ravia.Gpu` (`GpuViewportRenderContext`) and opt-in Apple Metal `Rgba16Float` EDR surface support (`surface.rs`), showcased in `samples/Ravia.Samples.M3a/`.
-- [ ] **Wave 6B (`A6b` — `M13a.2`): `Ravia.WebGpu` Liquid Glass, Procedural FX, `<LightScene>` & Compute WGSL Parity *(depends on `A6a`)***
+- [x] **Wave 6B (`A6b` — `M13a.2`): `Ravia.WebGpu` Liquid Glass, Procedural FX, `<LightScene>` & Compute WGSL Parity *(depends on `A6a`)***
   - Port segmented Liquid/Fluted Glass refraction, Mesh Gradients, Dither/Grain, Inner Shadows, Shimmer, `Ravia.Fx` procedural WGSL passes, scoped 2.5D SDF `<LightScene>`, and WebGPU compute viewport dispatch into `src/Ravia.WebGpu/`, and add a `visual-fx-glass-light` scenario group to `make verify-web-parity`.
 
 ### [M14 software rendering fallback](../milestones/m14.md)

@@ -43,6 +43,18 @@ internal object ProfilerMath {
             isWithin60Hz = frame.totalMs <= 16.67
         )
     }
+
+    fun formatFxSummary(frame: DiagnosticsFrameTimingRecord): String {
+        if (frame.fxPassCount == 0 && frame.backdropBlurCount == 0 && frame.lightSceneCount == 0 && frame.computeDispatchCount == 0) {
+            return "—"
+        }
+        val parts = mutableListOf<String>()
+        if (frame.fxPassCount > 0) parts.add("fx:${frame.fxPassCount}")
+        if (frame.backdropBlurCount > 0) parts.add("blr:${frame.backdropBlurCount}")
+        if (frame.lightSceneCount > 0) parts.add("lgt:${frame.lightSceneCount}")
+        if (frame.computeDispatchCount > 0) parts.add("cmp:${frame.computeDispatchCount}")
+        return parts.joinToString(" ")
+    }
 }
 
 /**
@@ -60,7 +72,7 @@ internal class ProfilerPanel(
     private val timelineCanvas = FramePhaseTimelineCanvas()
 
     private val frameModel = object : DefaultTableModel(
-        arrayOf("Frame", "Step", "Build (ms)", "Layout (ms)", "GPU (ms)", "Total (ms)", "GC (B)", "Draws", "Memo H/M"),
+        arrayOf("Frame", "Step", "Build (ms)", "Layout (ms)", "GPU (ms)", "Total (ms)", "GC (B)", "Draws", "FX", "Memo H/M"),
         0
     ) {
         override fun isCellEditable(row: Int, column: Int): Boolean = false
@@ -132,6 +144,7 @@ internal class ProfilerPanel(
                     String.format(Locale.US, "%.2f", f.totalMs),
                     f.allocBytes.toString(),
                     f.drawCalls.toString(),
+                    ProfilerMath.formatFxSummary(f),
                     "${f.memoHits}/${f.memoMisses}"
                 )
             )

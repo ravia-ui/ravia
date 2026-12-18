@@ -253,8 +253,10 @@ public static class UiTreeProjector
 
         bool isVisible = effOpacity > OpacityVisibleEpsilon && !transformedRect.IsEmpty && !clippedRect.IsEmpty;
 
-        // Resolve own background & composite over parent effective background.
-        ThemeColorRgba ownBg = palette.Resolve(node.Style.Background);
+        // Resolve own background & composite over parent effective background,
+        // accounting for M6c/M13/M14 degraded backdrop & FX_LAYER_FILL fallbacks.
+        ColorToken effectiveBgToken = ResolveProjectedBackgroundToken(arena, nodeIndex, in node);
+        ThemeColorRgba ownBg = palette.Resolve(effectiveBgToken);
         ThemeColorRgba effectiveBg = ownBg.A > 0f
             ? CompositeOver(new ThemeColorRgba(ownBg.R, ownBg.G, ownBg.B, ownBg.A * effOpacity), parentEffectiveBg)
             : parentEffectiveBg;
@@ -574,6 +576,124 @@ public static class UiTreeProjector
                MathF.Abs(fx.ScaleY - 1f) > 0.001f ||
                MathF.Abs(fx.RotationRadians) > 0.0001f;
     }
+
+    internal static ColorToken ResolveProjectedBackgroundToken(FrameArena arena, uint nodeIndex, in ElementNode node)
+    {
+        ColorToken baseBg = node.Style.Background;
+        RenderCapabilities caps = arena.ActiveCapabilities;
+        bool reducedTransparency = arena.AccessibilityPreferences.ShouldDegradeGlass;
+        bool hasEffect = arena.TryGetNodeEffect(nodeIndex, out NodeEffectExt fx);
+        ReadOnlySpan<GpuFxDescriptor> fxs = arena.GetNodeFxDescriptors(nodeIndex);
+
+        if (hasEffect && (fx.Flags & NodeEffectFlags.BackdropActive) != 0)
+        {
+            bool hasRequestedGlass = false;
+            bool useSurfaceFallback = false;
+            for (int i = 0; i < fxs.Length; i++)
+            {
+                ref readonly GpuFxDescriptor d = ref fxs[i];
+                if (d.LayerMode == GpuFxLayerMode.Backdrop &&
+                    d.Kind is GpuFxKind.LiquidGlass or GpuFxKind.FlutedGlass &&
+                    float.IsFinite(d.Intensity) &&
+                    d.Intensity > 1e-4f)
+                {
+                    hasRequestedGlass = true;
+                    if ((d.Flags & GpuFxFlags.ThemeAwareFallback) != 0)
+                    {
+                        useSurfaceFallback = true;
+                    }
+                }
+            }
+
+            bool hasActiveSat = (fx.Flags & NodeEffectFlags.HasBackdropSaturation) != 0 &&
+                float.IsFinite(fx.BackdropSaturation) &&
+                MathF.Abs(fx.BackdropSaturation - 1f) > 1e-4f;
+            bool requestedBlur = fx.BackdropBlurPx > 0f ||
+                hasActiveSat ||
+                (fx.Flags & NodeEffectFlags.BackdropFallbackSolid) != 0;
+
+            if (requestedBlur || hasRequestedGlass)
+            {
+                bool hasBlurCap = (caps & RenderCapabilities.BackdropBlur) != 0;
+                bool hasActiveGlass = hasRequestedGlass && (caps & RenderCapabilities.LiquidGlass) != 0;
+                bool degradeBackdrop = reducedTransparency
+                    || (fx.Flags & NodeEffectFlags.BackdropFallbackSolid) != 0
+                    || (!hasBlurCap && !hasActiveGlass)
+                    || (hasRequestedGlass && !hasActiveGlass && fx.BackdropBlurPx <= 0f && !hasActiveSat);
+                if (degradeBackdrop)
+                {
+                    ColorToken degraded = ResolveDegradedBackdropToken(in fx, baseBg, useSurfaceFallback);
+                    if (degraded.IsVisible)
+                    {
+                        return degraded;
+                    }
+                }
+            }
+        }
+
+        if (!baseBg.IsVisible && !fxs.IsEmpty)
+        {
+            for (int i = 0; i < fxs.Length; i++)
+            {
+                ref readonly GpuFxDescriptor d = ref fxs[i];
+                if (d.LayerMode != GpuFxLayerMode.Fill ||
+                    d.Kind is GpuFxKind.None or GpuFxKind.LiquidGlass or GpuFxKind.FlutedGlass ||
+                    !float.IsFinite(d.Intensity) ||
+                    d.Intensity <= 1e-4f ||
+                    (d.Flags & GpuFxFlags.ThemeAwareFallback) == 0)
+                {
+                    continue;
+                }
+
+                RenderCapabilities req = GetRequiredCapabilityForFxKind(d.Kind);
+                if (req != RenderCapabilities.None && (caps & req) == 0)
+                {
+                    return d.Color0.IsVisible ? d.Color0 : ColorToken.FromTheme(ThemeColorId.Surface);
+                }
+            }
+        }
+
+        return baseBg;
+    }
+
+    private static ColorToken ResolveDegradedBackdropToken(in NodeEffectExt fx, ColorToken baseBg, bool useSurfaceFallback)
+    {
+        if (fx.BackdropFallbackColor.IsVisible)
+        {
+            return fx.BackdropFallbackColor;
+        }
+
+        if (!baseBg.IsVisible)
+        {
+            return useSurfaceFallback ? ColorToken.FromTheme(ThemeColorId.Surface) : baseBg;
+        }
+
+        if (baseBg.IsLiteral)
+        {
+            uint curA = baseBg.LiteralRgba8 & 0xFFu;
+            uint boostedA = Math.Max(curA, 240u);
+            return ColorToken.FromHexRgba((baseBg.LiteralRgba8 & 0xFFFF_FF00u) | boostedA);
+        }
+
+        if (baseBg.HasThemeAlphaScale)
+        {
+            uint curA = baseBg.LiteralRgba8 & ColorToken.ThemeAlphaMask;
+            uint boostedA = Math.Max(curA, 240u);
+            return new ColorToken(baseBg.PaletteIndex, 0, ColorToken.ThemeAlphaScaleFlag | boostedA);
+        }
+
+        return baseBg;
+    }
+
+    internal static RenderCapabilities GetRequiredCapabilityForFxKind(GpuFxKind kind) => kind switch
+    {
+        GpuFxKind.LiquidGlass or GpuFxKind.FlutedGlass => RenderCapabilities.LiquidGlass,
+        GpuFxKind.MeshGradient => RenderCapabilities.MeshGradient,
+        GpuFxKind.DitherGrain => RenderCapabilities.DitherAndGrain,
+        GpuFxKind.Shimmer or GpuFxKind.BorderBeam or GpuFxKind.RingGlow => RenderCapabilities.ShimmerAndBeam,
+        >= GpuFxKind.LiquidMetal and <= GpuFxKind.Sparkles => RenderCapabilities.ProceduralFx,
+        _ => RenderCapabilities.None,
+    };
 
     internal static ThemeColorRgba CompositeOver(ThemeColorRgba src, ThemeColorRgba dst)
     {

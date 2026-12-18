@@ -84,4 +84,15 @@ public static class M4bPreviews
         var nav = new NavigationController(routes, Routes.M11a2LinksAndUniversalLinksPage());
         return new NavHost { Controller = nav };
     }
+
+    /// <summary>Opt-in <c>Ravia.Fx</c> procedural shaders, Liquid/Fluted <see cref="Ravia.Fx.GlassCard"/>, <see cref="Ravia.Fx.Shimmer"/>, and 2.5D <see cref="Ravia.Fx.LightScene"/> gallery (M13c).</summary>
+    [RaviaPreview(Name = "M13FxAndLightGallery", Group = "M13", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
+    public static RaviaComponent CreateM13FxAndLightGalleryPreview()
+    {
+        RouteRegistry routes = new RouteRegistry()
+            .MapModule(new DemoRouteModule())
+            .UseGeneratedRoutes();
+        var nav = new NavigationController(routes, Routes.M13FxGalleryPage());
+        return new NavHost { Controller = nav };
+    }
 }

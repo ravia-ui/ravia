@@ -351,6 +351,7 @@ public sealed partial class RaviaWebHost : IDisposable
             _componentHost,
             in safeArea,
             _viewportSnapshot.InputModality);
+        scratchBuilder.SetHtmlFallback(true);
 
         // Wrap scratchBuilder in a synthetic root box so node 0 is always RootNodeIndex and _depth >= 1
         // for synthetic scroll/drag nodes, multiple Tier-3 fallback components, and multi-root fragments.

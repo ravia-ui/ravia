@@ -354,9 +354,11 @@ public sealed partial class BrowserWebGpuBackend
         switch (kind)
         {
             case 0:
+                _supportsCompute = false;
                 _onDeviceLost?.Invoke(reasonCode == 1 ? "destroyed" : "unknown");
                 break;
             case 1:
+                _supportsCompute = GetSupportsComputeJs();
                 _onDeviceRestored?.Invoke();
                 break;
             case 2:

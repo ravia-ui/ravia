@@ -65,11 +65,40 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
+ * Formats compact FX / blur / lighting / compute pass telemetry for a single frame row.
+ */
+export function formatFrameFxSummary(frame: DiagnosticsFrameTimingRecord): string {
+  const fx = frame.fxPassCount ?? 0;
+  const blr = frame.backdropBlurCount ?? 0;
+  const lgt = frame.lightSceneCount ?? 0;
+  const cmp = frame.computeDispatchCount ?? 0;
+  if (fx === 0 && blr === 0 && lgt === 0 && cmp === 0) {
+    return '—';
+  }
+  const parts: string[] = [];
+  if (fx > 0) parts.push(`fx:${fx}`);
+  if (blr > 0) parts.push(`blr:${blr}`);
+  if (lgt > 0) parts.push(`lgt:${lgt}`);
+  if (cmp > 0) parts.push(`cmp:${cmp}`);
+  return parts.join(' ');
+}
+
+/**
  * Computes normalized VRAM meter rows for the IDE VRAM tab.
  */
 export function buildVramBucketRows(vram: DiagnosticsVramBreakdown): VramBucketRow[] {
   const totalGpu = Math.max(vram.totalGpuEstimatedBytes, 1);
-  return [
+  const vpPipes = vram.viewportPipelineCount ?? 0;
+  const vpBufs = vram.viewportBufferCount ?? 0;
+  const vpParts: string[] = [`${vram.activeViewportCount} active`];
+  if (vpPipes > 0 || vpBufs > 0) {
+    vpParts.push(`${vpPipes} pipelines · ${vpBufs} bufs`);
+  }
+  if (vram.computeShadersSupported) {
+    vpParts.push('WGSL compute');
+  }
+
+  const rows: VramBucketRow[] = [
     {
       id: 'glyphs',
       label: 'Glyph Atlas',
@@ -92,7 +121,7 @@ export function buildVramBucketRows(vram: DiagnosticsVramBreakdown): VramBucketR
       usedBytes: vram.viewportResidentBytes,
       budgetBytes: vram.viewportBudgetBytes,
       utilizationPct: computeBudgetPct(vram.viewportResidentBytes, vram.viewportBudgetBytes, totalGpu),
-      detail: `${vram.activeViewportCount} active`,
+      detail: vpParts.join(' · '),
     },
     {
       id: 'video',
@@ -119,6 +148,35 @@ export function buildVramBucketRows(vram: DiagnosticsVramBreakdown): VramBucketR
       detail: 'Double-buffered RGBA8',
     },
   ];
+
+  const fxBytes = vram.fxStagingBytes ?? 0;
+  const fxDesc = vram.fxDescriptorCount ?? 0;
+  const fxBlur = vram.backdropBlurPassCount ?? 0;
+  const fxLights = vram.lightSceneCount ?? 0;
+  const fxCompute = vram.computeDispatchCount ?? 0;
+  if (fxBytes > 0 || fxDesc > 0 || fxBlur > 0 || fxLights > 0 || fxCompute > 0) {
+    const detailParts: string[] = [
+      `${fxDesc} fx`,
+      `${fxBlur} blur`,
+      `${fxLights} light`,
+    ];
+    if ((vram.innerShadowCount ?? 0) > 0) {
+      detailParts.push(`${vram.innerShadowCount} inner-shadow`);
+    }
+    if (fxCompute > 0) {
+      detailParts.push(`${fxCompute} compute`);
+    }
+    rows.splice(5, 0, {
+      id: 'fx',
+      label: 'Visual FX & Lighting',
+      usedBytes: fxBytes,
+      budgetBytes: 0,
+      utilizationPct: clampPct((fxBytes / totalGpu) * 100),
+      detail: detailParts.join(' · '),
+    });
+  }
+
+  return rows;
 }
 
 /**

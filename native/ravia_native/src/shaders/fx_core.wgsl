@@ -438,5 +438,5 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         return vec4<f32>(rgb, final_a);
     }
 
-    discard;
+    return vec4<f32>(0.0);
 }

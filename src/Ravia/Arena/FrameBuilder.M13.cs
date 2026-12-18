@@ -6,6 +6,34 @@ namespace Ravia;
 public ref partial struct FrameBuilder
 {
     /// <summary>
+    /// Active GPU/host <see cref="RenderCapabilities"/> configured on the underlying <see cref="FrameArena"/>
+    /// (defaults to <see cref="RenderCapabilities.AllGpu"/> when unbound; 0 B GC).
+    /// </summary>
+    public readonly RenderCapabilities ActiveCapabilities => _state.ActiveCapabilities;
+
+    /// <summary>
+    /// True when this builder is projecting a scratch <see cref="FrameArena"/> strictly for
+    /// <c>Ravia.Web</c> semantic HTML/CSS rendering (where CSS handles shimmer/gradient fallbacks and
+    /// procedural GPU clocks and pointer-driven 2.5D SDF light tracking should sleep at <c>0.0%</c> CPU).
+    /// </summary>
+    public readonly bool IsHtmlFallback => _state.IsHtmlFallback;
+
+    /// <summary>
+    /// Marks whether this builder is projecting into <c>Ravia.Web</c> HTML/CSS fallback mode (0 B GC).
+    /// </summary>
+    internal void SetHtmlFallback(bool isHtmlFallback) => _state.SetHtmlFallback(isHtmlFallback);
+
+    /// <summary>
+    /// Resolves a guaranteed-opaque substitute fill against the active <see cref="FrameArena.ActivePalette"/>
+    /// when a visual-FX capability is disabled or degraded under reduced transparency / high contrast (0 B GC).
+    /// </summary>
+    public readonly ColorToken ResolveFallbackFill(
+        ColorToken explicitFallback,
+        ColorToken baseBackground,
+        ColorToken defaultSurface) =>
+        _state.ResolveFallbackFill(explicitFallback, baseBackground, defaultSurface);
+
+    /// <summary>
     /// Appends a <see cref="GpuFxDescriptor"/> layer (up to <see cref="NodeEffectExt.MaxFxDescriptorsPerNode"/> = <c>4</c>)
     /// onto an already-emitted <paramref name="nodeIndex"/> in the active frame (0 B GC).
     /// </summary>

@@ -77,6 +77,7 @@ internal unsafe partial struct FrameBuilderState
     private bool _hasOverlays;
     private bool _inRichText;
     private bool _richTextOverflowed;
+    private bool _isHtmlFallback;
     private Style _richTextStyle;
     private NodeExt _richTextExt;
     private uint _richTextComponentId;

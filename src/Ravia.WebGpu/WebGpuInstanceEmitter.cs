@@ -287,6 +287,7 @@ public sealed unsafe partial class WebGpuInstanceEmitter
         _imageInstanceCount = 0;
         _degradedBackdropCount = 0;
         _backdropSurfaceCount = 0;
+        ResetM13FrameCounters();
     }
 
     private void EmitSubtree(
@@ -345,21 +346,12 @@ public sealed unsafe partial class WebGpuInstanceEmitter
 
         // Read optional NodeExt, NodeEffectExt, and NodeLayoutExt.
         NodeExt* nodeExt = null;
-        uint gradientSlot = 0u;
         if (packet.NodeExtIndices != null && packet.NodeExts != null)
         {
             ushort extIdx = packet.NodeExtIndices[nodeIndex];
             if (extIdx > 0 && extIdx <= packet.NodeExtCount)
             {
                 nodeExt = packet.NodeExts + (extIdx - 1);
-                if ((nodeExt->Flags & NodeExtFlags.HasGradient) != 0)
-                {
-                    uint gradOneBased = nodeExt->VisualExtIndex >> 16;
-                    if (gradOneBased > 0 && gradOneBased <= packet.GradientCount && packet.Gradients != null)
-                    {
-                        gradientSlot = RegisterGradient(in packet.Gradients[gradOneBased - 1]);
-                    }
-                }
             }
         }
 
@@ -395,15 +387,40 @@ public sealed unsafe partial class WebGpuInstanceEmitter
             }
         }
 
-        // 2. Resolve background (with reduced-transparency BackdropFilter degradation per emit_m6c.rs).
+        // 2. Segmented Dual-Kawase / Liquid & Fluted Glass backdrop pass (or O(1) theme-safe fallback).
+        ComputePhysicalAabb(in world, in box, dpi, px, py, pw, ph, out float aabbMinX, out float aabbMinY, out float aabbMaxX, out float aabbMaxY);
+        bool intersectsClip = clipW > 0f && clipH > 0f &&
+            aabbMaxX > clipX && aabbMaxY > clipY &&
+            aabbMinX < (clipX + clipW) && aabbMinY < (clipY + clipH);
+
         ColorToken bgToken = node->Style.Background;
-        if (nodeFx != null && ((nodeFx->Flags & NodeEffectFlags.BackdropActive) != 0 || nodeFx->BackdropBlurPx > 0f))
+        bool backdropDegraded = TryEmitBackdropFilterOrGlass(
+            in packet,
+            in palette,
+            nodeIndex,
+            nodeFx,
+            px, py, pw, ph,
+            rTL, rTR, rBR, rBL,
+            scaleForRadii,
+            in world,
+            useAffine,
+            clipX, clipY, clipW, clipH,
+            intersectsClip,
+            roundedClipSlot,
+            reducedTransparency,
+            out ColorToken degradedBg);
+        if (backdropDegraded)
         {
-            _backdropSurfaceCount++;
-            if (reducedTransparency || (nodeFx->Flags & NodeEffectFlags.BackdropFallbackSolid) != 0)
+            bgToken = degradedBg;
+        }
+
+        uint gradientSlot = 0u;
+        if (!backdropDegraded && nodeExt != null && (nodeExt->Flags & NodeExtFlags.HasGradient) != 0)
+        {
+            uint gradOneBased = nodeExt->VisualExtIndex >> 16;
+            if (gradOneBased > 0 && gradOneBased <= packet.GradientCount && packet.Gradients != null)
             {
-                bgToken = ResolveDegradedBackdropBackground(in *nodeFx, bgToken);
-                _degradedBackdropCount++;
+                gradientSlot = RegisterGradient(in packet.Gradients[gradOneBased - 1]);
             }
         }
 
@@ -457,7 +474,43 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                 packedFx);
         }
 
-        // 3b. Active SDF Material tap-ripples targeting this node (clipped cleanly inside rounded corners).
+        // 3a. M13 FX_LAYER_FILL descriptors (MeshGradient, procedural fills, or capability-disabled opaque fallback).
+        if (nodeFx != null && nodeFx->FxDescriptorCount > 0)
+        {
+            EmitNodeFxLayer(
+                in packet,
+                nodeIndex,
+                nodeFx,
+                GpuFxLayerMode.Fill,
+                px, py, pw, ph,
+                rTL, rTR, rBR, rBL,
+                scaleForRadii,
+                clipX, clipY, clipW, clipH,
+                intersectsClip,
+                roundedClipSlot,
+                packedFx);
+        }
+
+        // 3b. Analytic Gaussian InnerShadow[0..3] clipped inside border-inset rounded box (kind=9).
+        if (nodeFx != null && nodeFx->InnerShadowCount > 0 && pw > 0f && ph > 0f)
+        {
+            EmitNodeInnerShadows(
+                in packet,
+                nodeFx,
+                px, py, pw, ph,
+                rTL, rTR, rBR, rBL,
+                hasBorder ? bTop : 0f,
+                hasBorder ? bRight : 0f,
+                hasBorder ? bBottom : 0f,
+                hasBorder ? bLeft : 0f,
+                scaleForRadii,
+                clipX, clipY, clipW, clipH,
+                intersectsClip,
+                roundedClipSlot,
+                packedFx);
+        }
+
+        // 3c. Active SDF Material tap-ripples targeting this node (clipped cleanly inside rounded corners).
         if (packet.RippleCount > 0 && packet.Ripples != null && pw > 0f && ph > 0f)
         {
             EmitNodeRipples(
@@ -540,6 +593,21 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                 atlasGenChanged = true;
             }
         }
+        else if (node->Kind == ElementKind.GpuViewport && pw > 0f && ph > 0f)
+        {
+            EmitViewportNode(
+                node,
+                px, py, pw, ph,
+                rTL, rTR, rBR, rBL,
+                hasBorder ? bTop : 0f,
+                hasBorder ? bRight : 0f,
+                hasBorder ? bBottom : 0f,
+                hasBorder ? bLeft : 0f,
+                clipX, clipY, clipW, clipH,
+                useAffine,
+                roundedClipSlot,
+                packedFx);
+        }
         else if (isTexturedMedia && pw > 0f && ph > 0f)
         {
             EmitImageNode(in packet, node, nodeExt, px, py, pw, ph, rTL, rTR, rBR, rBL, dpi, world.Opacity, packedFx, clipX, clipY, clipW, clipH, roundedClipSlot, images, currentFrame);
@@ -559,6 +627,22 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                 roundedClipSlot,
                 packedFx);
         }
+
+        // 5b. Scoped 2.5D SDF <LightScene> floor pass (emitted before children).
+        int lightSpecularSlot = nodeFx != null && nodeFx->LightSceneIndex > 0
+            ? MaybeEmitLightSceneFloor(
+                in packet,
+                nodeIndex,
+                nodeFx,
+                in box,
+                px, py, pw, ph,
+                rTL, rTR, rBR, rBL,
+                clipX, clipY, clipW, clipH,
+                in world,
+                useAffine,
+                dpi,
+                roundedClipSlot)
+            : -1;
 
         // 6. Compute per-axis [x, y, w, h] bordered content clip + optional rounded clip slot.
         float clipNodeX = px;
@@ -649,6 +733,28 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                 childRoundedClip, isRtl, reducedTransparency, inOverlayPass,
                 glyphs, images, canvasSurfaces, currentFrame, ref overlayCount, ref atlasGenChanged);
             child = packet.Nodes[child].NextSiblingIndex;
+        }
+
+        // 8. Post-children <LightScene> rim specular + M13 FX_LAYER_OVERLAY descriptors (Shimmer, BorderBeam, RingGlow, DitherGrain).
+        if (lightSpecularSlot >= 0)
+        {
+            EmitLightSceneSpecular(lightSpecularSlot);
+        }
+
+        if (nodeFx != null && nodeFx->FxDescriptorCount > 0)
+        {
+            EmitNodeFxLayer(
+                in packet,
+                nodeIndex,
+                nodeFx,
+                GpuFxLayerMode.Overlay,
+                px, py, pw, ph,
+                rTL, rTR, rBR, rBL,
+                scaleForRadii,
+                clipX, clipY, clipW, clipH,
+                intersectsClip,
+                roundedClipSlot,
+                packedFx);
         }
     }
 
@@ -811,187 +917,5 @@ public sealed unsafe partial class WebGpuInstanceEmitter
             PackedEffects = packedFx,
         }, standaloneImageId: standaloneId);
         _imageInstanceCount++;
-    }
-
-    private void EmitNodeRipples(
-        in FramePacket packet, uint nodeIndex, in LayoutBox box, in Transform2D world,
-        float px, float py, float pw, float ph, float rTL, float rTR, float rBR, float rBL,
-        float dpi, bool useAffine, float clipX, float clipY, float clipW, float clipH, uint parentRoundedClipSlot)
-    {
-        uint rippleRoundedClip = parentRoundedClipSlot;
-        bool registeredRippleClip = false;
-        float rClipX = clipX, rClipY = clipY, rClipW = clipW, rClipH = clipH;
-        if (world.IsAxisAligned) IntersectClip(clipX, clipY, clipW, clipH, px, py, pw, ph, out rClipX, out rClipY, out rClipW, out rClipH);
-        if (rClipW <= 0f || rClipH <= 0f) return;
-
-        float scaleForRadius = useAffine ? dpi : dpi * MathF.Min(world.ScaleX, world.ScaleY);
-        for (uint i = 0; i < packet.RippleCount; i++)
-        {
-            RippleEffect r = packet.Ripples[i];
-            if (r.TargetNodeIndex != nodeIndex || !r.Color.IsVisible) continue;
-            float combinedOpacity = (float.IsFinite(r.Alpha) ? Math.Clamp(r.Alpha, 0f, 1f) : 0f) * world.Opacity;
-            float radiusPx = float.IsFinite(r.RadiusPt) && r.RadiusPt > 0f ? r.RadiusPt * scaleForRadius : 0f;
-            if (combinedOpacity <= 0.001f || radiusPx <= 0.01f) continue;
-
-            if (!registeredRippleClip && (rTL > 0.5f || rTR > 0.5f || rBR > 0.5f || rBL > 0.5f) && _canvasClipCount < CanvasClipUniform.MaxClips)
-            {
-                if (world.IsAxisAligned)
-                {
-                    rippleRoundedClip = RegisterRoundedClip(px, py, pw, ph, rTL, rTR, rBR, rBL, in world, parentRoundedClipSlot);
-                }
-                else
-                {
-                    world.TransformPoint(box.X + (box.Width * 0.5f), box.Y + (box.Height * 0.5f), out float rcx, out float rcy);
-                    float uw = MathF.Max(0f, box.Width * dpi), uh = MathF.Max(0f, box.Height * dpi);
-                    ElementNode* targetNode = packet.Nodes + nodeIndex;
-                    rippleRoundedClip = RegisterRoundedClip(
-                        (rcx * dpi) - (uw * 0.5f), (rcy * dpi) - (uh * 0.5f), uw, uh,
-                        targetNode->Style.BorderRadius.TopLeft * dpi, targetNode->Style.BorderRadius.TopRight * dpi,
-                        targetNode->Style.BorderRadius.BottomRight * dpi, targetNode->Style.BorderRadius.BottomLeft * dpi,
-                        in world, parentRoundedClipSlot);
-                }
-
-                registeredRippleClip = true;
-            }
-
-            float u = float.IsFinite(r.OriginU) ? Math.Clamp(r.OriginU, 0f, 1f) : 0.5f;
-            float v = float.IsFinite(r.OriginV) ? Math.Clamp(r.OriginV, 0f, 1f) : 0.5f;
-            world.TransformPoint(box.X + (u * box.Width), box.Y + (v * box.Height), out float gx, out float gy);
-            float cxPx = gx * dpi, cyPx = gy * dpi, diamPx = radiusPx * 2f;
-            EmitInstance(new WebGpuPrimitiveInstance
-            {
-                RectX = cxPx - radiusPx,
-                RectY = cyPx - radiusPx,
-                RectWidth = diamPx,
-                RectHeight = diamPx,
-                RadiiOrUv0 = radiusPx,
-                RadiiOrUv1 = radiusPx,
-                RadiiOrUv2 = radiusPx,
-                RadiiOrUv3 = radiusPx,
-                ClipX = rClipX,
-                ClipY = rClipY,
-                ClipWidth = rClipW,
-                ClipHeight = rClipH,
-                PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(WebGpuPrimitiveInstance.KindQuad, PaletteSlot(r.Color), WebGpuPrimitiveInstance.LiteralPaletteSentinel, 0u, rippleRoundedClip),
-                PackedFillColor = r.Color.LiteralRgba8,
-                PackedEffects = WebGpuPrimitiveInstance.PackEffects(combinedOpacity, 0f),
-            }, standaloneImageId: 0u);
-            _rippleInstanceCount++;
-        }
-    }
-
-    private void EmitNodeSelectionHighlights(
-        in FramePacket packet, uint nodeIndex, in LayoutBox box, in Transform2D world, bool useAffine, float dpi,
-        float clipX, float clipY, float clipW, float clipH, uint roundedClipSlot, uint packedFx, bool ambientRtl,
-        WebGpuGlyphCache? glyphs, uint currentFrame, ref bool atlasGenChanged)
-    {
-        ElementNode* node = packet.Nodes + nodeIndex;
-        if (packet.Utf8Bytes == null || node->TextUtf8Length == 0 || (ulong)node->TextUtf8Offset + node->TextUtf8Length > packet.Utf8ByteCount) return;
-
-        ReadOnlySpan<byte> utf8 = new(packet.Utf8Bytes + node->TextUtf8Offset, (int)node->TextUtf8Length);
-        float osScale = packet.OsTextScale > 0f && float.IsFinite(packet.OsTextScale) ? packet.OsTextScale : 1f;
-        bool hasExt = WebGpuTextMeasure.TryGetNodeExt(in packet, nodeIndex, out NodeExt ext);
-        float textScale = hasExt && ext.IgnoreTextScale ? 1f : osScale;
-        float fontSize = (node->Style.FontSize > 0f ? node->Style.FontSize : 14f) * textScale;
-        float lineHeight = node->Style.LineHeight > 0f ? node->Style.LineHeight * textScale : fontSize * 1.35f;
-        ushort fontWeight = node->Style.FontWeight > 0 ? node->Style.FontWeight : (ushort)400;
-        ushort fontFamily = hasExt ? ext.FontFamilyId : (ushort)0;
-        bool isRtl = WebGpuTextMeasure.ResolveEffectiveTextRtl(in packet, nodeIndex, utf8, ambientRtl);
-        bool isPhysicalAlign = packet.NodeLayoutExts != null && nodeIndex < packet.NodeCount && packet.NodeLayoutExts[nodeIndex].IsTextAlignPhysical;
-        TextAlign align = hasExt ? ext.TextAlign : TextAlign.Start;
-        bool noWrap = (node->Style.Flags & StyleFlags.TextNoWrap) != 0;
-        float wrapW = !noWrap && box.Width > 0f ? box.Width : float.PositiveInfinity;
-        WebGpuGlyphFlags glyphFlags = WebGpuTextMeasure.BuildGlyphFlags(hasExt && ext.IsItalic, hasExt && ext.IsTabularNums, isRtl);
-
-        for (uint i = 0; i < packet.SelectionHighlightCount; i++)
-        {
-            SelectionHighlight hl = packet.SelectionHighlights[i];
-            if (hl.TargetNodeIndex != nodeIndex || hl.StartByte >= hl.EndByte || !hl.Color.IsVisible) continue;
-            int selStart = (int)Math.Min(hl.StartByte, (uint)utf8.Length);
-            int selEnd = (int)Math.Min(hl.EndByte, (uint)utf8.Length);
-            if (selEnd <= selStart) continue;
-
-            // Emit per-line highlight rects across explicit '\n' breaks and word-wrapped lines (0 B GC).
-            int cursor = 0, lineStart = 0, lineIdx = 0;
-            float lineW = 0f;
-            while (cursor <= utf8.Length)
-            {
-                bool atEnd = cursor == utf8.Length;
-                int prevCursor = cursor;
-                WebGpuTextToken tok = atEnd ? default : WebGpuTextMeasure.NextToken(utf8, ref cursor);
-                float tokW = 0f;
-                if (!atEnd && !tok.IsNewline && tok.Length > 0)
-                {
-                    tokW = WebGpuCanvas2DEncoder.MeasureSelectionPrefixAdvance(
-                        utf8.Slice(tok.Start, tok.Length), fontFamily, fontSize, fontWeight, glyphFlags, dpi, glyphs, currentFrame, ref atlasGenChanged);
-                }
-
-                bool wrapBreak = !atEnd && !tok.IsNewline && lineW > 0f && lineW + tokW > wrapW;
-                if (atEnd || tok.IsNewline || wrapBreak)
-                {
-                    int lineEnd = wrapBreak ? prevCursor : (atEnd ? utf8.Length : tok.Start);
-                    EmitLineHighlightRect(
-                        utf8, lineStart, lineEnd, lineW, selStart, selEnd, lineIdx, lineHeight, fontSize,
-                        fontFamily, fontWeight, glyphFlags, align, isPhysicalAlign, isRtl, hl.Color,
-                        in box, in world, useAffine, dpi, clipX, clipY, clipW, clipH, roundedClipSlot, packedFx,
-                        glyphs, currentFrame, ref atlasGenChanged);
-                    lineIdx++;
-                    if (atEnd) break;
-                    lineStart = wrapBreak ? prevCursor : cursor;
-                    lineW = wrapBreak ? tokW : 0f;
-                    continue;
-                }
-
-                lineW += tokW;
-            }
-        }
-    }
-
-    private void EmitLineHighlightRect(
-        ReadOnlySpan<byte> utf8, int lineStart, int lineEnd, float lineW, int selStart, int selEnd,
-        int lineIdx, float lineHeight, float fontSize, ushort fontFamily, ushort fontWeight, WebGpuGlyphFlags glyphFlags,
-        TextAlign align, bool isPhysicalAlign, bool isRtl, ColorToken color,
-        in LayoutBox box, in Transform2D world, bool useAffine, float dpi,
-        float clipX, float clipY, float clipW, float clipH, uint roundedClipSlot, uint packedFx,
-        WebGpuGlyphCache? glyphs, uint currentFrame, ref bool atlasGenChanged)
-    {
-        int ovStart = Math.Max(selStart, lineStart);
-        int ovEnd = Math.Min(selEnd, lineEnd);
-        if (ovEnd <= ovStart) return;
-        float startX = WebGpuCanvas2DEncoder.MeasureSelectionPrefixAdvance(
-            utf8.Slice(lineStart, ovStart - lineStart), fontFamily, fontSize, fontWeight, glyphFlags, dpi, glyphs, currentFrame, ref atlasGenChanged);
-        float endX = startX + WebGpuCanvas2DEncoder.MeasureSelectionPrefixAdvance(
-            utf8.Slice(ovStart, ovEnd - ovStart), fontFamily, fontSize, fontWeight, glyphFlags, dpi, glyphs, currentFrame, ref atlasGenChanged);
-        bool rightAligned = align == TextAlign.End ? (!isRtl || isPhysicalAlign) : (align == TextAlign.Start && isRtl && !isPhysicalAlign);
-        float alignOff = align == TextAlign.Center
-            ? MathF.Max(0f, (box.Width - lineW) * 0.5f)
-            : (rightAligned ? MathF.Max(0f, box.Width - lineW) : 0f);
-        float hlX = box.X + alignOff + MathF.Min(startX, box.Width);
-        float hlY = box.Y + (lineIdx * lineHeight);
-        float hlW = MathF.Max(2f, MathF.Min(MathF.Max(endX - startX, 2f), MathF.Max(0f, (box.X + box.Width) - hlX)));
-        float hlH = MathF.Max(lineHeight, fontSize);
-        WebGpuImageFit.MapPhysicalRectForGpu(in world, hlX, hlY, hlW, hlH, dpi, snap: true, useAffine, out float hx, out float hy, out float hw, out float hh);
-        if (hw <= 0f || hh <= 0f) return;
-
-        float rad = 2f * dpi;
-        EmitInstance(new WebGpuPrimitiveInstance
-        {
-            RectX = hx,
-            RectY = hy,
-            RectWidth = hw,
-            RectHeight = hh,
-            RadiiOrUv0 = rad,
-            RadiiOrUv1 = rad,
-            RadiiOrUv2 = rad,
-            RadiiOrUv3 = rad,
-            ClipX = clipX,
-            ClipY = clipY,
-            ClipWidth = clipW,
-            ClipHeight = clipH,
-            PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(WebGpuPrimitiveInstance.KindQuad, PaletteSlot(color), WebGpuPrimitiveInstance.LiteralPaletteSentinel, 0u, roundedClipSlot),
-            PackedFillColor = color.LiteralRgba8,
-            PackedEffects = packedFx,
-        }, standaloneImageId: 0u);
-        _selectionHighlightInstanceCount++;
     }
 }

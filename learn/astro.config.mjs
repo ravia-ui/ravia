@@ -100,6 +100,7 @@ export default defineConfig({
             { label: 'BiDi, RTL Layout & Per-Side Borders', slug: 'guides/bidi-rtl-and-borders' },
             { label: 'Gradients, Crop, Rotation, SvgImage & Offscreen', slug: 'styling/visuals-svg-and-offscreen-export' },
             { label: 'Vector Canvas, Animated Images & Lottie', slug: 'guides/canvas-animated-lottie' },
+            { label: 'Visual Effects, Liquid Glass & Ravia.Fx', slug: 'guides/visual-effects-liquid-glass-and-fx' },
             { label: 'Theming & O(1) swaps', slug: 'styling/theming' },
             { label: 'Animations & transitions', slug: 'styling/animations' },
           ],

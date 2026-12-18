@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–5D (`E1`–`E5b`, closes `M12`) Complete — next: **`M13` Wave 6B (`E6a`)** |
+| **Status** | ✅ Waves 1–6B (`E1`–`E6a`, closes `M12` & Lane E `M13e` worktree scope) Complete — next: **`M13` serial merge & `M14` Wave 7A (`E7a`)** |
 | **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/`, Web Playwright E2E harness *(for `M12` Wave `5D`)*, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, `samples/Ravia.Samples.M14/E/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Web*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -35,7 +35,7 @@
 - [x] **Wave 5D (`E5b` — `M12e.2`): Live Chromium/Playwright Browser E2E (`make verify-web`), `Ravia.Web*` NuGet Packaging (`31 → 37`) & Web Learn Guides *(closes `M12`)***
   - Ship automated Playwright/Chromium browser E2E suite (`make verify-web`, runnable on macOS Metal WebGPU & Linux CI) verifying live `Ravia.Web` DOM/a11y/routing and `Ravia.WebGpu` canvas pixel output + `0 B` GC + `0%` idle CPU.
   - Wire `Ravia.Web` & `Ravia.WebGpu` (plus any opt-in Web media/map packages from `D5b`) into `tools/pack-nuget.sh`, `.github/workflows/publish-nuget.yml`, and `tools/verify-nuget-feed.sh`, and publish production Web deployment Learn guides.
-- [ ] **Wave 6B (`E6a` — `M13e`): `ravia add fx`, Multi-Frame FX Golden Strip Harness (`Ravia.Testing`), Diagnostics FX Telemetry & `Ravia.Fx` NuGet/Learn Close-Out *(closes `M13`, depends on Wave `6A`)***
+- [x] **Wave 6B (`E6a` — `M13e`): `ravia add fx`, Multi-Frame FX Golden Strip Harness (`Ravia.Testing`), Diagnostics FX Telemetry & `Ravia.Fx` NuGet/Learn Close-Out *(closes `M13`, depends on Wave `6A`)***
   - Add `ravia add fx` (alias `effects`) to `AddFeatureCatalog` (`src/Ravia.Cli/`).
   - Extend `Ravia.Testing` (`RaviaTestHost`) with deterministic `(frameTimeSeconds, seed)` multi-frame golden strip PNG capture (`CaptureFrameStripPng`), `ReducedMotion` static-phase snapshot checks, `ReducedTransparency` fallback checks, and `0`-idle-tick decay assertions.
   - Surface live Backdrop/FX/Light pass & `<GpuViewport>` compute counters in `Ravia.Diagnostics` (On-Device Perf Pill & IDE Frame-Phase/VRAM panels), wire `Ravia.Fx` into `tools/pack-nuget.sh`, `.github/workflows/publish-nuget.yml`, and `tools/verify-nuget-feed.sh`, audit `THIRD_PARTY_NOTICES.md` if any MIT `anomalyco/rune` shader snippets were adapted, and publish the Learn *Visual Effects, Liquid Glass & `Ravia.Fx`* guide.

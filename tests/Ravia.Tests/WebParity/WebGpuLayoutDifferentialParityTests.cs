@@ -6,7 +6,7 @@ namespace Ravia.Tests.WebParity;
 
 /// <summary>
 /// Tier-1 headless differential layout parity suite comparing <see cref="WebGpuFlexLayout"/> directly against
-/// native <c>ravia_native</c> (<c>taffy</c>) across all 6 <c>M12p</c> capability groups and 4 breakpoints
+/// native <c>ravia_native</c> (<c>taffy</c>) across all 7 <c>M12p</c>/<c>M13</c> capability groups and 4 breakpoints
 /// (<c>390px</c>, <c>600px</c>, <c>1024px</c>, <c>1280px</c>).
 /// </summary>
 [Trait("Category", "WebParity")]
@@ -77,6 +77,14 @@ public sealed class WebGpuLayoutDifferentialParityTests
     public void Tier1_ControlsRich_MatchesTaffyWithinTolerance(float viewportWidth)
     {
         AssertTreeMatchesTaffy("controls-rich", viewportWidth, ParityDifferentialTrees.BuildControlsRichTree);
+    }
+
+    [Theory]
+    [MemberData(nameof(BreakpointWidths))]
+    [Trait("Scenario", "visual-fx-glass-light")]
+    public void Tier1_VisualFxGlassLight_MatchesTaffyWithinTolerance(float viewportWidth)
+    {
+        AssertTreeMatchesTaffy("visual-fx-glass-light", viewportWidth, ParityDifferentialTrees.BuildVisualFxGlassLightTree);
     }
 
     [Fact]

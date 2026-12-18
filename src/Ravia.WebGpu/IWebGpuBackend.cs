@@ -276,4 +276,171 @@ public interface IWebGpuBackend : IDisposable
         _ = onDeviceRestored;
         _ = onVisibilityChanged;
     }
+
+    /// <summary>True when the active WebGPU adapter/device supports custom WGSL compute shaders and storage buffers.</summary>
+    bool SupportsCompute => false;
+
+    /// <summary>
+    /// Submits an extended painter's-order frame containing 80-byte primitives, 112-byte Tier-1/Tier-2 FX instances,
+    /// scoped 2.5D SDF <c>&lt;LightScene&gt;</c> uniforms, segmented Dual-Kawase + Liquid/Fluted Glass backdrop passes,
+    /// and offscreen <c>&lt;GpuViewport&gt;</c> composite commands (0 B steady-state GC).
+    /// </summary>
+    void SubmitExtendedFrame(
+        in ViewportUniform viewport,
+        in ThemePaletteUniform themePalette,
+        in FrameExtrasUniform frameExtras,
+        in CanvasClipUniform canvasClips,
+        ReadOnlySpan<WebGpuPrimitiveInstance> instances,
+        ReadOnlySpan<WebGpuFxInstance> fxInstances,
+        ReadOnlySpan<WebGpuLightSceneUniform> lightScenes,
+        ReadOnlySpan<WebGpuBackdropBlurUpload> backdropBlurs,
+        ReadOnlySpan<WebGpuRenderCommand> commands)
+    {
+        _ = fxInstances;
+        _ = lightScenes;
+        _ = backdropBlurs;
+        _ = commands;
+        SubmitFrame(in viewport, in themePalette, in frameExtras, in canvasClips, instances);
+    }
+
+    /// <summary>
+    /// Uploads an updated <see cref="ThemePaletteUniform"/> and refreshed backdrop glass rim-color payloads,
+    /// then replays the cached extended frame with 0 relayouts and 0 B steady-state GC.
+    /// </summary>
+    void UploadThemePaletteAndReplay(
+        in ThemePaletteUniform palette,
+        ReadOnlySpan<WebGpuBackdropBlurUpload> updatedBackdropBlurs)
+    {
+        _ = updatedBackdropBlurs;
+        UploadThemePalette(in palette);
+    }
+
+    /// <summary>
+    /// Replays the most recently submitted frame without C# re-emission or relayout (used after zero-relayout
+    /// <c>&lt;GpuViewport&gt;</c> offscreen redraws).
+    /// </summary>
+    void ReplayLastFrame()
+    {
+    }
+
+    /// <summary>Releases lazy M13 blur-pool textures and/or FX &amp; <c>&lt;LightScene&gt;</c> pipelines on background or device loss.</summary>
+    void PurgeFxResources(bool aggressive)
+    {
+        _ = aggressive;
+    }
+
+    /// <summary>Allocates or resizes an offscreen <c>&lt;GpuViewport&gt;</c> WebGPU render target (supports 1× and 4× MSAA).</summary>
+    bool TryResizeViewportTexture(
+        uint viewportId,
+        uint widthPx,
+        uint heightPx,
+        GpuViewportDepthFormat depthFormat,
+        uint sampleCount,
+        GpuViewportFlags flags)
+    {
+        _ = viewportId;
+        _ = widthPx;
+        _ = heightPx;
+        _ = depthFormat;
+        _ = sampleCount;
+        _ = flags;
+        return false;
+    }
+
+    /// <summary>Destroys an offscreen <c>&lt;GpuViewport&gt;</c> texture and its associated MSAA/depth attachments.</summary>
+    void DestroyViewportTexture(uint viewportId)
+    {
+        _ = viewportId;
+    }
+
+    /// <summary>Purges resident offscreen <c>&lt;GpuViewport&gt;</c> textures on background or device loss.</summary>
+    void PurgeViewportTextures(bool aggressive)
+    {
+        _ = aggressive;
+    }
+
+    /// <summary>Compiles and registers a custom WGSL render pipeline for <c>&lt;GpuViewport&gt;</c>.</summary>
+    bool TryCreateViewportPipeline(uint pipelineId, in GpuPipelineDescriptor descriptor)
+    {
+        _ = pipelineId;
+        _ = descriptor;
+        return false;
+    }
+
+    /// <summary>Destroys a previously created custom WGSL render pipeline.</summary>
+    void DestroyViewportPipeline(uint pipelineId)
+    {
+        _ = pipelineId;
+    }
+
+    /// <summary>Creates a persistent GPU buffer (<c>COPY_DST</c> always included) for <c>&lt;GpuViewport&gt;</c> render/compute passes.</summary>
+    bool TryCreateGpuBuffer(uint bufferId, GpuBufferUsage usage, uint sizeBytes, ReadOnlySpan<byte> initialData)
+    {
+        _ = bufferId;
+        _ = usage;
+        _ = sizeBytes;
+        _ = initialData;
+        return false;
+    }
+
+    /// <summary>Updates a 4-byte-aligned byte slice of an existing persistent GPU buffer.</summary>
+    bool TryUpdateGpuBuffer(uint bufferId, uint offsetBytes, ReadOnlySpan<byte> data)
+    {
+        _ = bufferId;
+        _ = offsetBytes;
+        _ = data;
+        return false;
+    }
+
+    /// <summary>Destroys a persistent GPU buffer and invalidates any cached compute bind groups referencing it.</summary>
+    void DestroyGpuBuffer(uint bufferId)
+    {
+        _ = bufferId;
+    }
+
+    /// <summary>Executes a batched custom WGSL render pass into an offscreen <c>&lt;GpuViewport&gt;</c> texture (0 B GC).</summary>
+    void ExecuteViewportRenderPass(
+        uint viewportId,
+        ReadOnlySpan<GpuDrawCommand> commands,
+        ReadOnlySpan<byte> inlineUniformBytes,
+        float clearR,
+        float clearG,
+        float clearB,
+        float clearA,
+        float clearDepth,
+        GpuLoadOp loadOp,
+        GpuDepthLoadOp depthLoadOp)
+    {
+        _ = viewportId;
+        _ = commands;
+        _ = inlineUniformBytes;
+        _ = clearR;
+        _ = clearG;
+        _ = clearB;
+        _ = clearA;
+        _ = clearDepth;
+        _ = loadOp;
+        _ = depthLoadOp;
+    }
+
+    /// <summary>Compiles and registers a custom WGSL compute pipeline for <c>&lt;GpuViewport&gt;</c>.</summary>
+    bool TryCreateComputePipeline(uint pipelineId, in GpuComputePipelineDescriptor descriptor)
+    {
+        _ = pipelineId;
+        _ = descriptor;
+        return false;
+    }
+
+    /// <summary>Destroys a previously created custom WGSL compute pipeline.</summary>
+    void DestroyComputePipeline(uint pipelineId)
+    {
+        _ = pipelineId;
+    }
+
+    /// <summary>Dispatches a custom WGSL compute shader immediately on the shared WebGPU device queue (0 B GC).</summary>
+    void DispatchComputePass(in GpuComputeDispatchCommand command, ReadOnlySpan<byte> inlineUniformBytes)
+    {
+        _ = command;
+        _ = inlineUniformBytes;
+    }
 }

@@ -668,6 +668,7 @@ public sealed partial class MockWebGpuBackend : IWebGpuBackend
 
         _activeFrame++;
         _submittedFrameCount++;
+        ClearM13FrameState();
     }
 
     /// <summary>Updates last-used frame on an active image for deterministic LRU eviction ordering.</summary>
@@ -693,6 +694,7 @@ public sealed partial class MockWebGpuBackend : IWebGpuBackend
         _activeFrame = 1u;
         _pendingAsyncDecodes.Clear();
         _asyncImageGenerations.Clear();
+        DisposeM13State();
         DisposeInteractiveState();
     }
 

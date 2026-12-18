@@ -124,7 +124,7 @@ fn vs_main(@builtin(vertex_index) vertex_idx: u32, inst: InstanceInput) -> Verte
         quad_min = shadow_origin - vec2<f32>(expand);
         quad_max = shadow_origin + inst.rect_px.zw + vec2<f32>(expand);
         pivot = shadow_origin + inst.rect_px.zw * 0.5;
-    } else if kind == 1u || kind == 3u || kind == 8u {
+    } else if kind == 1u || kind == 3u || kind == 8u || kind == 9u {
         quad_min = quad_min - vec2<f32>(expand_px);
         quad_max = quad_max + vec2<f32>(expand_px);
     }
@@ -481,6 +481,37 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             sh_alpha = 0.5 * (1.0 - fast_erf(dist / (sigma * 1.41421356)));
         }
         let out_a = shadow_col.a * clamp(sh_alpha, 0.0, 1.0) * cutout_mask * opacity;
+        if out_a <= 0.001 {
+            discard;
+        }
+        return vec4<f32>(shadow_col.rgb, out_a);
+    }
+
+    if kind == 9u {
+        // kind == 9u: Analytic Gaussian inner shadow clipped strictly inside the border-inset
+        // rounded box (`params = [offset_x_px, offset_y_px, blur_px, spread_px]`).
+        let shadow_col = resolve_color(fill_pal, in.packed_colors.y);
+        let outer_dist = sdf_rounded_box(in.local_px, half_size, in.radii_or_uv);
+        let outer_alpha = clamp(0.5 - outer_dist * aa, 0.0, 1.0);
+        if outer_alpha <= 0.001 {
+            discard;
+        }
+
+        let blur_px = max(0.0, in.params.z);
+        let spread_px = in.params.w;
+        let inner_half = max(half_size - vec2<f32>(spread_px), vec2<f32>(0.0));
+        let inner_radii = max(in.radii_or_uv - vec4<f32>(spread_px), vec4<f32>(0.0));
+        let inner_dist = sdf_rounded_box(in.local_px - in.params.xy, inner_half, inner_radii);
+
+        var sh_alpha = 0.0;
+        if blur_px <= 0.5 {
+            sh_alpha = clamp(0.5 + inner_dist * aa, 0.0, 1.0);
+        } else {
+            let sigma = blur_px * 0.5;
+            sh_alpha = 0.5 * (1.0 + fast_erf(inner_dist / (sigma * 1.41421356)));
+        }
+
+        let out_a = shadow_col.a * clamp(sh_alpha, 0.0, 1.0) * outer_alpha * opacity;
         if out_a <= 0.001 {
             discard;
         }

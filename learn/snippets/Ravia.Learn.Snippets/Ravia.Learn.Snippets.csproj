@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../../src/Ravia.Fx/Ravia.Fx.csproj" />
     <ProjectReference Include="../../../src/Ravia.Lottie/Ravia.Lottie.csproj" />
     <ProjectReference Include="../../../src/Ravia.Web/Ravia.Web.csproj" />
     <ProjectReference Include="../../../src/Ravia.WebGpu/Ravia.WebGpu.csproj" />

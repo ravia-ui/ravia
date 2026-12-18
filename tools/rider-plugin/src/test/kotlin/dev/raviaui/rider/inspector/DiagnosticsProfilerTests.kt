@@ -162,4 +162,56 @@ class DiagnosticsProfilerTests {
         assertEquals(0, NetworkFormatters.resolvePreservedSelectionIndex(records, 999L))
         assertEquals(-1, NetworkFormatters.resolvePreservedSelectionIndex(emptyList(), 11L))
     }
+
+    @Test
+    fun parsesAndFormatsM13FxLightingAndComputeTelemetryWithLegacyDefaults() {
+        val legacyFrame = DiagnosticsFrameTimingRecord(frameNumber = 1)
+        assertEquals("—", ProfilerMath.formatFxSummary(legacyFrame))
+        assertFalse(VramFormatters.hasFxTelemetry(DiagnosticsVramBreakdown()))
+
+        val fxJson = """
+            {
+              "latestSequence": 9,
+              "currentFps": 120.0,
+              "frames": [
+                {
+                  "sequence": 9,
+                  "frameNumber": 9,
+                  "buildMs": 0.4,
+                  "layoutMs": 0.3,
+                  "gpuMs": 1.1,
+                  "totalMs": 1.8,
+                  "allocBytes": 0,
+                  "drawCalls": 5,
+                  "backdropBlurCount": 2,
+                  "liquidGlassCount": 1,
+                  "fxCoreCount": 1,
+                  "fxProceduralCount": 1,
+                  "fxPassCount": 3,
+                  "innerShadowCount": 2,
+                  "lightSceneCount": 1,
+                  "lightSourceCount": 2,
+                  "computeDispatchCount": 1
+                }
+              ],
+              "vram": {
+                "activeViewportCount": 1,
+                "viewportPipelineCount": 2,
+                "viewportBufferCount": 4,
+                "computeShadersSupported": true,
+                "backdropBlurPassCount": 2,
+                "fxDescriptorCount": 3,
+                "innerShadowCount": 2,
+                "lightSceneCount": 1,
+                "fxStagingBytes": 5472,
+                "computeDispatchCount": 1
+              }
+            }
+        """.trimIndent()
+        val snap = DiagnosticsWsClient.gson.fromJson(fxJson, DiagnosticsProfilerFramesSnapshot::class.java)
+        assertEquals("fx:3 blr:2 lgt:1 cmp:1", ProfilerMath.formatFxSummary(snap.frames[0]))
+        assertTrue(VramFormatters.hasFxTelemetry(snap.vram))
+        assertEquals("1 active · 2 pipelines · 4 bufs · WGSL compute", VramFormatters.formatViewportDetail(snap.vram))
+        assertEquals("3 fx · 2 blur · 1 light · 2 inner-shadow · 1 compute", VramFormatters.formatFxDetail(snap.vram))
+    }
 }

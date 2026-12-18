@@ -2,6 +2,13 @@ namespace Ravia;
 
 public sealed unsafe partial class GpuViewportManager
 {
+    /// <summary>
+    /// Atomically reads and resets the count of WGSL compute dispatches executed since the last call
+    /// (zero-GC telemetry hook consumed by <c>Ravia.Diagnostics</c>).
+    /// </summary>
+    public uint ExchangeFrameComputeDispatches() =>
+        (uint)Interlocked.Exchange(ref _frameComputeDispatches, 0);
+
     internal bool SupportsComputeLocked(IGpuViewportBackend backend)
     {
         if ((_activeCapabilities & RenderCapabilities.ComputeShaders) == 0)
@@ -102,6 +109,7 @@ public sealed unsafe partial class GpuViewportManager
         try
         {
             backend.DispatchCompute(in forwarded, uniformSlice);
+            Interlocked.Increment(ref _frameComputeDispatches);
         }
         finally
         {

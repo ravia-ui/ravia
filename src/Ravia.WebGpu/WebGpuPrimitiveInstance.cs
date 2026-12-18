@@ -29,6 +29,9 @@ public struct WebGpuPrimitiveInstance
     /// <summary>Primitive kind: rounded SDF quad with asymmetric CSS Level 3 per-side borders in <c>Param0..3</c> (<c>8</c>).</summary>
     public const uint KindQuadAsymmetric = 8u;
 
+    /// <summary>Primitive kind: analytic Gaussian inner shadow clipped inside the border-inset rounded box (<c>9</c>).</summary>
+    public const uint KindInnerShadow = 9u;
+
     /// <summary>7-bit literal/unused palette sentinel (<c>0x7F</c>) avoiding collision with <c>rclip_slot</c> bits 15 and 23.</summary>
     public const uint LiteralPaletteSentinel = 0x7Fu;
 

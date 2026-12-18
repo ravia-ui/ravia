@@ -219,6 +219,18 @@ export interface DiagnosticsFrameTimingRecord {
   memoMisses: number;
   stepKind: string;
   timestampUtcMs: number;
+  backdropBlurCount?: number;
+  foregroundBlurCount?: number;
+  liquidGlassCount?: number;
+  fxCoreCount?: number;
+  fxProceduralCount?: number;
+  fxPassCount?: number;
+  innerShadowCount?: number;
+  lightSceneCount?: number;
+  lightSourceCount?: number;
+  lightOccluderCount?: number;
+  computeDispatchCount?: number;
+  activeCapabilitiesMask?: number;
 }
 
 export interface DiagnosticsVramBreakdown {
@@ -240,6 +252,21 @@ export interface DiagnosticsVramBreakdown {
   swapchainEstimatedBytes: number;
   totalGpuEstimatedBytes: number;
   processFootprintBytes: number;
+  backdropBlurPassCount?: number;
+  liquidGlassPassCount?: number;
+  fxDescriptorCount?: number;
+  fxCorePassCount?: number;
+  fxProceduralPassCount?: number;
+  innerShadowCount?: number;
+  lightSceneCount?: number;
+  lightSourceCount?: number;
+  lightOccluderCount?: number;
+  fxStagingBytes?: number;
+  viewportPipelineCount?: number;
+  viewportBufferCount?: number;
+  computeShadersSupported?: boolean;
+  computeDispatchCount?: number;
+  activeCapabilitiesMask?: number;
 }
 
 export interface DiagnosticsProfilerFramesSnapshot {

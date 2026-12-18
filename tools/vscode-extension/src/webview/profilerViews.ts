@@ -10,6 +10,7 @@ import {
   classifyHttpStatus,
   computeFramePhaseBreakdown,
   formatBytes,
+  formatFrameFxSummary,
   truncateUrl,
 } from '../inspector/profilerHelpers';
 
@@ -57,10 +58,12 @@ export function renderProfilerTab(
     const bd = computeFramePhaseBreakdown(frame);
     const barWrap = document.createElement('div');
     barWrap.className = `phase-bar-col ${bd.budgetClass}`;
+    const fxLabel = formatFrameFxSummary(frame);
     barWrap.title =
       `Frame #${frame.frameNumber}: Total ${frame.totalMs.toFixed(2)}ms ` +
       `(Build ${frame.buildMs.toFixed(2)}ms, Layout ${frame.layoutMs.toFixed(2)}ms, GPU ${frame.gpuMs.toFixed(2)}ms` +
-      `${frame.layoutIncludedInGpu ? ' [incl. layout]' : ''}) · GC ${frame.allocBytes}B · Draws ${frame.drawCalls}`;
+      `${frame.layoutIncludedInGpu ? ' [incl. layout]' : ''}) · GC ${frame.allocBytes}B · Draws ${frame.drawCalls}` +
+      `${fxLabel !== '—' ? ` · FX ${fxLabel}` : ''}`;
     const totalHeightPct = Math.min(100, Math.max(6, (frame.totalMs / maxMs) * 100));
     const stack = document.createElement('div');
     stack.className = 'phase-bar-stack';
@@ -86,7 +89,7 @@ export function renderProfilerTab(
   const frameTable = document.createElement('table');
   frameTable.className = 'data-table';
   frameTable.appendChild(
-    tableHead(['Frame', 'Step', 'Build', 'Layout', 'GPU', 'Total', 'GC', 'Draws', 'Memo H/M']),
+    tableHead(['Frame', 'Step', 'Build', 'Layout', 'GPU', 'Total', 'GC', 'Draws', 'FX', 'Memo H/M']),
   );
   const frameBody = document.createElement('tbody');
   for (const f of frames.slice(-20).reverse()) {
@@ -100,6 +103,7 @@ export function renderProfilerTab(
       `${f.totalMs.toFixed(2)}ms`,
       `${f.allocBytes} B`,
       String(f.drawCalls),
+      formatFrameFxSummary(f),
       `${f.memoHits}/${f.memoMisses}`,
     ];
     for (const c of cells) {

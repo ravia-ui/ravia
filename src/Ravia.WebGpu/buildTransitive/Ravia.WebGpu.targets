@@ -26,7 +26,13 @@
       <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-webgpu-ime.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu-ime.js" />
       <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-webgpu-lifecycle.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu-lifecycle.js" />
       <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-webgpu-raster.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu-raster.js" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-webgpu-fx.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu-fx.js" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-webgpu-viewport.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu-viewport.js" />
       <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-primitives.wgsl" RelativePath="_content/Ravia.WebGpu/ravia-primitives.wgsl" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-blur-kawase.wgsl" RelativePath="_content/Ravia.WebGpu/ravia-blur-kawase.wgsl" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-fx-core.wgsl" RelativePath="_content/Ravia.WebGpu/ravia-fx-core.wgsl" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-fx-procedural.wgsl" RelativePath="_content/Ravia.WebGpu/ravia-fx-procedural.wgsl" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-light-sdf.wgsl" RelativePath="_content/Ravia.WebGpu/ravia-light-sdf.wgsl" />
     </ItemGroup>
 
     <DefineStaticWebAssets

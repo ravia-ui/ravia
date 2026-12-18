@@ -237,7 +237,19 @@ internal data class DiagnosticsFrameTimingRecord(
     val memoHits: Int = 0,
     val memoMisses: Int = 0,
     val stepKind: String = "FullRender",
-    val timestampUtcMs: Long = 0L
+    val timestampUtcMs: Long = 0L,
+    val backdropBlurCount: Int = 0,
+    val foregroundBlurCount: Int = 0,
+    val liquidGlassCount: Int = 0,
+    val fxCoreCount: Int = 0,
+    val fxProceduralCount: Int = 0,
+    val fxPassCount: Int = 0,
+    val innerShadowCount: Int = 0,
+    val lightSceneCount: Int = 0,
+    val lightSourceCount: Int = 0,
+    val lightOccluderCount: Int = 0,
+    val computeDispatchCount: Int = 0,
+    val activeCapabilitiesMask: Long = 0L
 )
 
 internal data class DiagnosticsVramBreakdown(
@@ -258,7 +270,22 @@ internal data class DiagnosticsVramBreakdown(
     val canvasStagingBytes: Long = 0L,
     val swapchainEstimatedBytes: Long = 0L,
     val totalGpuEstimatedBytes: Long = 0L,
-    val processFootprintBytes: Long = 0L
+    val processFootprintBytes: Long = 0L,
+    val backdropBlurPassCount: Int = 0,
+    val liquidGlassPassCount: Int = 0,
+    val fxDescriptorCount: Int = 0,
+    val fxCorePassCount: Int = 0,
+    val fxProceduralPassCount: Int = 0,
+    val innerShadowCount: Int = 0,
+    val lightSceneCount: Int = 0,
+    val lightSourceCount: Int = 0,
+    val lightOccluderCount: Int = 0,
+    val fxStagingBytes: Long = 0L,
+    val viewportPipelineCount: Int = 0,
+    val viewportBufferCount: Int = 0,
+    val computeShadersSupported: Boolean = false,
+    val computeDispatchCount: Int = 0,
+    val activeCapabilitiesMask: Long = 0L
 )
 
 internal data class DiagnosticsProfilerFramesSnapshot(

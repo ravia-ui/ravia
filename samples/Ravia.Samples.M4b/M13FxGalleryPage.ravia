@@ -1,0 +1,208 @@
+@page "/fx-gallery"
+@attribute [RouteOptions(BranchId = "fx-gallery")]
+@using Ravia.Controls
+@using Ravia.Fx
+@using Ravia.Navigation
+
+<ScrollView Class="flex-1 w-full bg-app">
+    <Col Class="w-full min-w-0 p-5 gap-5">
+        <Col Class="w-full min-w-0 gap-1">
+            <Text Class="text-2xl font-bold text-primary">M13c — Ravia.Fx Procedural Shaders &amp; Glass Gallery</Text>
+            <Text Class="text-sm text-secondary">@($"Animated={(IsAnimated ? "ON" : "PAUSED")} | Scrub={EffectiveScrubDisplay} | HeatPulses={HeatPulseCount} | Shimmer={(IsShimmerActive ? "ON" : "IDLE")}")</Text>
+        </Col>
+
+        @* Toolbar: Animation, Scrub, Neon Pulse, Shimmer, and Light Lab navigation *@
+        <Row Class="w-full min-w-0 p-3 rounded-xl bg-surface border border-subtle gap-2 flex-wrap items-center">
+            <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-accent-muted border border-accent text-primary text-sm font-semibold"
+                    OnClick="ToggleAnimated"
+                    TestId="fx-toggle-animated">
+                <Text Class="text-sm font-semibold text-primary">@(IsAnimated ? "Pause Shaders" : "Play Shaders")</Text>
+            </Button>
+            <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm font-semibold text-primary"
+                    OnClick="CycleScrubTime"
+                    TestId="fx-cycle-scrub">
+                <Text Class="text-sm font-semibold text-primary">Cycle Scrub Time</Text>
+            </Button>
+            <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm font-semibold text-primary"
+                    OnClick="PulseNeonHeat"
+                    TestId="fx-pulse-heat">
+                <Text Class="text-sm font-semibold text-primary">Pulse Neon Heat</Text>
+            </Button>
+            <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm font-semibold text-primary"
+                    OnClick="ToggleShimmer"
+                    TestId="fx-toggle-shimmer">
+                <Text Class="text-sm font-semibold text-primary">@(IsShimmerActive ? "Stop Shimmer" : "Start Shimmer")</Text>
+            </Button>
+            <Link To="@Routes.M13LightLabPage()"
+                  Text="Open 2.5D Light Lab"
+                  Icon="@RaviaIcon.ExternalLink"
+                  Class="min-h-[44px] px-3 py-2 rounded-lg bg-badge text-badge text-sm font-semibold"
+                  AriaLabel="Open 2.5D Light Lab"
+                  TestId="fx-link-light-lab" />
+        </Row>
+
+        @* Tier-1 & Glass Showcase: Liquid Glass, Fluted Glass, Shimmer, Mesh Gradient + Dither/Grain *@
+        <Col Class="w-full min-w-0 gap-2">
+            <Text Class="text-base font-bold text-primary">Liquid &amp; Fluted Glass, Shimmer &amp; Mesh Gradient</Text>
+            <Row Class="w-full min-w-0 gap-4 flex-wrap">
+                <GlassCard Variant="GlassCardVariant.Liquid"
+                           BevelWidthPx="18"
+                           RefractionStrength="0.6"
+                           Dispersion="0.32"
+                           FresnelIntensity="0.8"
+                           InnerShadow="@PrimaryInnerShadow()"
+                           FallbackColor="@ColorToken.FromTheme(ThemeColorId.SurfaceElevated)"
+                           AriaLabel="Liquid Glass showcase card with inner shadow"
+                           TestId="fx-glass-liquid"
+                           Class="flex-1 min-w-[220px] p-4 rounded-2xl border border-subtle gap-2">
+                    <Text Class="text-sm font-bold text-primary">Liquid Glass + InnerShadow</Text>
+                    <Text Class="text-xs text-secondary">SDF bezel refraction, RGB dispersion, Fresnel rim &amp; InnerShadow. Auto-degrades to solid fill under ReducedTransparency or M14 CPU mode.</Text>
+                </GlassCard>
+
+                <GlassCard Variant="GlassCardVariant.Liquid"
+                           BevelWidthPx="18"
+                           RefractionStrength="0.6"
+                           Dispersion="0.32"
+                           FresnelIntensity="0.8"
+                           FallbackColor="@ColorToken.FromTheme(ThemeColorId.SurfaceElevated)"
+                           AriaLabel="Liquid Glass showcase card without inner shadow"
+                           TestId="fx-glass-liquid-no-shadow"
+                           Class="flex-1 min-w-[220px] p-4 rounded-2xl border border-subtle gap-2">
+                    <Text Class="text-sm font-bold text-primary">Liquid Glass (No InnerShadow)</Text>
+                    <Text Class="text-xs text-secondary">Pure SDF bezel refraction, RGB dispersion &amp; Fresnel rim without InnerShadow for clean side-by-side comparison.</Text>
+                </GlassCard>
+
+                <GlassCard Variant="GlassCardVariant.Fluted"
+                           FlutedFrequency="22"
+                           FlutedAmplitude="0.3"
+                           FresnelIntensity="0.5"
+                           FallbackColor="@ColorToken.FromTheme(ThemeColorId.SurfaceElevated)"
+                           AriaLabel="Fluted Glass showcase card"
+                           TestId="fx-glass-fluted"
+                           Class="flex-1 min-w-[220px] p-4 rounded-2xl border border-subtle gap-2">
+                    <Text Class="text-sm font-bold text-primary">Fluted Glass Card</Text>
+                    <Text Class="text-xs text-secondary">1D sinusoidal vertical ribs with zero animation leases (0.0% idle CPU).</Text>
+                </GlassCard>
+
+                <Col Class="flex-1 min-w-[220px] p-4 rounded-2xl bg-surface border border-subtle gap-3">
+                    <Text Class="text-sm font-bold text-primary">Shimmer Skeleton</Text>
+                    <Shimmer Active="@IsShimmerActive"
+                             TimeSeconds="@ScrubTimeSeconds"
+                             AriaLabel="Loading title skeleton"
+                             TestId="fx-shimmer-bar"
+                             Class="h-4 w-full rounded bg-surface-elevated" />
+                    <Shimmer Active="@IsShimmerActive"
+                             TimeSeconds="@ScrubTimeSeconds"
+                             AriaLabel="Loading subtitle skeleton"
+                             Class="h-3 w-3/4 rounded bg-surface-elevated" />
+                </Col>
+
+                <FxFill Spec="@CreateMeshSpec()"
+                        FallbackColor="@ColorToken.FromHexRgba(0x0F172AFFu)"
+                        AriaLabel="2D Mesh Gradient card"
+                        TestId="fx-mesh-card"
+                        Class="flex-1 min-w-[220px] p-4 rounded-2xl border border-subtle gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">2D Mesh Gradient</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Coons/bilinear interpolation + IGN dither (0 idle ticks).</Text>
+                </FxFill>
+            </Row>
+        </Col>
+
+        @* All 13 Procedural Ravia.Fx Shaders *@
+        <Col Class="w-full min-w-0 gap-2">
+            <Text Class="text-base font-bold text-primary">All 13 Typed Procedural Shaders (Ravia.Fx)</Text>
+            <Row Class="w-full min-w-0 gap-3 flex-wrap">
+                <FxFill Spec="@CreateLiquidMetalSpec()" Animated="@IsAnimated" TimeSeconds="@ScrubTimeSeconds"
+                        FallbackColor="@ColorToken.FromHexRgba(0x1E293BFFu)" AriaLabel="Liquid Metal shader" TestId="fx-card-liquid-metal"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">1. Liquid Metal</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Warped specular FBM</Text>
+                </FxFill>
+
+                <FxFill Spec="@CreateAuroraSpec()" Animated="@IsAnimated" TimeSeconds="@ScrubTimeSeconds"
+                        FallbackColor="@ColorToken.FromHexRgba(0x0A1224FFu)" AriaLabel="Aurora shader" TestId="fx-card-aurora"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">2. Aurora</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Sweeping northern ribbons</Text>
+                </FxFill>
+
+                <FxFill Spec="@CreateMetaballsSpec()" Animated="@IsAnimated" TimeSeconds="@ScrubTimeSeconds"
+                        FallbackColor="@ColorToken.FromHexRgba(0x0F1729FFu)" AriaLabel="Metaballs shader" TestId="fx-card-metaballs"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">3. Metaballs</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Organic iso-surface field</Text>
+                </FxFill>
+
+                <FxFill Spec="@CreateVoronoiSpec()" Animated="@IsAnimated" TimeSeconds="@ScrubTimeSeconds"
+                        FallbackColor="@ColorToken.FromHexRgba(0x1A2E57FFu)" AriaLabel="Voronoi shader" TestId="fx-card-voronoi"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">4. Voronoi</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Animated cellular ridges</Text>
+                </FxFill>
+
+                <FxFill Spec="@CreateSwirlSpec()" Animated="@IsAnimated" TimeSeconds="@ScrubTimeSeconds"
+                        FallbackColor="@ColorToken.FromHexRgba(0x141A33FFu)" AriaLabel="Swirl shader" TestId="fx-card-swirl"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">5. Swirl</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Polar spiral arms</Text>
+                </FxFill>
+
+                <FxFill Spec="@CreateWavesSpec()" Animated="@IsAnimated" TimeSeconds="@ScrubTimeSeconds"
+                        FallbackColor="@ColorToken.FromHexRgba(0x0D1A33FFu)" AriaLabel="Waves shader" TestId="fx-card-waves"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">6. Waves</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Layered sine swells</Text>
+                </FxFill>
+
+                <FxFill Spec="@CreateHalftoneSpec()"
+                        FallbackColor="@ColorToken.FromHexRgba(0x1A1F2EFFu)" AriaLabel="Halftone shader" TestId="fx-card-halftone"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">7. Halftone (Static)</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Rotated dot screen (0 ticks)</Text>
+                </FxFill>
+
+                <FxFill Spec="@CreatePlasticSpec()"
+                        FallbackColor="@ColorToken.FromHexRgba(0x1D4ED8FFu)" AriaLabel="Plastic shader" TestId="fx-card-plastic"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">8. Plastic (Static)</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">SDF bevel gloss (0 ticks)</Text>
+                </FxFill>
+
+                <FxLayer Spec="@CreateNeonHeatSpec()" Animated="true"
+                         PulseNonce="@HeatPulseCount" AriaLabel="Neon Heat Glow cooling layer" TestId="fx-card-neon-heat"
+                         Class="flex-1 min-w-[200px] p-4 rounded-xl bg-[#111827] gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">9. Neon Heat Glow</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Exponential cooling to 0 idle CPU</Text>
+                </FxLayer>
+
+                <FxFill Spec="@CreatePulsesSpec()" Animated="@IsAnimated" TimeSeconds="@ScrubTimeSeconds"
+                        FallbackColor="@ColorToken.FromHexRgba(0x0D1424FFu)" AriaLabel="Pulses shader" TestId="fx-card-pulses"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">10. Pulses</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Concentric radar rings</Text>
+                </FxFill>
+
+                <FxFill Spec="@CreateElectricSpec()" Animated="@IsAnimated" TimeSeconds="@ScrubTimeSeconds"
+                        FallbackColor="@ColorToken.FromHexRgba(0x0A0F24FFu)" AriaLabel="Electric shader" TestId="fx-card-electric"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">11. Electric</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Branching plasma arcs</Text>
+                </FxFill>
+
+                <FxFill Spec="@CreateFireSpec()" Animated="@IsAnimated" TimeSeconds="@ScrubTimeSeconds"
+                        FallbackColor="@ColorToken.FromHexRgba(0x450A0AFFu)" AriaLabel="Fire shader" TestId="fx-card-fire"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">12. Fire</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Turbulent upward flames</Text>
+                </FxFill>
+
+                <FxFill Spec="@CreateSparklesSpec()" Animated="@IsAnimated" TimeSeconds="@ScrubTimeSeconds"
+                        FallbackColor="@ColorToken.FromHexRgba(0x0A0F1FFFu)" AriaLabel="Sparkles shader" TestId="fx-card-sparkles"
+                        Class="flex-1 min-w-[200px] p-4 rounded-xl gap-1">
+                    <Text Class="text-sm font-bold text-[#F8FAFC]">13. Sparkles</Text>
+                    <Text Class="text-xs text-[#E2E8F0]">Twinkling starfield grid</Text>
+                </FxFill>
+            </Row>
+        </Col>
+    </Col>
+</ScrollView>

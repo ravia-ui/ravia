@@ -28,6 +28,11 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
 
     private byte* _readbackPtr;
     private int _readbackCapacity;
+    private TestFxOverrideState _fxOverride;
+    private (float TimeSeconds, float Seed)[]? _fxRestoreScratch;
+    private int _lastAppliedFxPatchedCount;
+    private float _lastAppliedFxTimeSeconds;
+    private float _lastAppliedFxSeed;
 
     public TestFrameRenderer(
         RaviaGpuContext context,
@@ -57,6 +62,18 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
     public uint PhysicalHeight => _physicalHeight;
 
     public RaviaHeadlessRenderer? CurrentHeadless => _headless;
+
+    public int LastAppliedFxPatchedCount => _lastAppliedFxPatchedCount;
+
+    public float LastAppliedFxTimeSeconds => _lastAppliedFxTimeSeconds;
+
+    public float LastAppliedFxSeed => _lastAppliedFxSeed;
+
+    public void SetFxOverride(in TestFxOverrideState state) => _fxOverride = state;
+
+    public void ClearFxOverride() => _fxOverride = default;
+
+    public void InvalidateReadback() => _hasValidReadback = false;
 
     public void AttachResourceManagers(GpuViewportManager? viewports, VideoManager? videos)
     {
@@ -141,19 +158,30 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
     public RaviaRenderStats RenderFrame(FrameArena arena, out long cachedFrameGeneration)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_headless is null)
+        int restoreCount = ApplyDeterministicFxOverride(arena);
+        try
         {
-            _context.ComputeLayout(arena);
-            cachedFrameGeneration = 0;
-            return new RaviaRenderStats(0u, arena.NodeCount, 0u, 0u);
-        }
+            if (_headless is null)
+            {
+                _context.ComputeLayout(arena);
+                cachedFrameGeneration = 0;
+                return new RaviaRenderStats(0u, arena.NodeCount, 0u, 0u);
+            }
 
-        Span<byte> readback = GetReadbackSpan(_headless.RequiredBufferLength);
-        RaviaRenderStats stats = _hasPalette
-            ? _headless.RenderFrame(_context, arena, in _activePalette, out cachedFrameGeneration, readback)
-            : _headless.RenderFrame(_context, arena, out cachedFrameGeneration, readback);
-        _hasValidReadback = true;
-        return stats;
+            Span<byte> readback = GetReadbackSpan(_headless.RequiredBufferLength);
+            RaviaRenderStats stats = _hasPalette
+                ? _headless.RenderFrame(_context, arena, in _activePalette, out cachedFrameGeneration, readback)
+                : _headless.RenderFrame(_context, arena, out cachedFrameGeneration, readback);
+            _hasValidReadback = true;
+            return stats;
+        }
+        finally
+        {
+            if (restoreCount > 0)
+            {
+                RestoreDeterministicFxOverride(arena, restoreCount);
+            }
+        }
     }
 
     public RaviaRenderStats RenderFrame(FrameArena arena, in ThemePalette palette, out long cachedFrameGeneration)
@@ -293,6 +321,85 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
             _viewportManager?.NotifyBackendDisposed(old);
         }
     }
+
+    private int ApplyDeterministicFxOverride(FrameArena arena)
+    {
+        if (!_fxOverride.Active)
+        {
+            return 0;
+        }
+
+        FramePacket packet = arena.BuildPacket();
+        int count = Math.Min((int)packet.FxDescriptorCount, FrameArena.MaxFxDescriptors);
+        if (count <= 0 || packet.FxDescriptors == null)
+        {
+            _lastAppliedFxPatchedCount = 0;
+            return 0;
+        }
+
+        _fxRestoreScratch ??= new (float TimeSeconds, float Seed)[FrameArena.MaxFxDescriptors];
+        int patched = 0;
+        for (int i = 0; i < count; i++)
+        {
+            GpuFxDescriptor* desc = packet.FxDescriptors + i;
+            _fxRestoreScratch[i] = (desc->TimeSeconds, desc->Seed);
+
+            bool touched = false;
+            if (_fxOverride.OverrideTime &&
+                ((desc->Flags & GpuFxFlags.TimeAnimated) != 0 || IsTimeVaryingFxKind(desc->Kind)))
+            {
+                desc->TimeSeconds = _fxOverride.TimeSeconds;
+                touched = true;
+            }
+
+            // Preserve Seed on LiquidGlass/FlutedGlass because Seed packs grainIntensity ([0, 1]).
+            if (_fxOverride.OverrideSeed &&
+                desc->Kind is not (GpuFxKind.None or GpuFxKind.LiquidGlass or GpuFxKind.FlutedGlass))
+            {
+                desc->Seed = _fxOverride.Seed;
+                touched = true;
+            }
+
+            if (touched)
+            {
+                patched++;
+            }
+        }
+
+        _lastAppliedFxPatchedCount = patched;
+        _lastAppliedFxTimeSeconds = _fxOverride.TimeSeconds;
+        _lastAppliedFxSeed = _fxOverride.Seed;
+        return count;
+    }
+
+    private void RestoreDeterministicFxOverride(FrameArena arena, int count)
+    {
+        if (_fxRestoreScratch is null || count <= 0)
+        {
+            return;
+        }
+
+        FramePacket packet = arena.BuildPacket();
+        int safeCount = Math.Min(count, Math.Min((int)packet.FxDescriptorCount, _fxRestoreScratch.Length));
+        if (packet.FxDescriptors == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < safeCount; i++)
+        {
+            GpuFxDescriptor* desc = packet.FxDescriptors + i;
+            (float origTime, float origSeed) = _fxRestoreScratch[i];
+            desc->TimeSeconds = origTime;
+            desc->Seed = origSeed;
+        }
+    }
+
+    internal static bool IsTimeVaryingFxKind(GpuFxKind kind) =>
+        kind is GpuFxKind.Shimmer or GpuFxKind.BorderBeam
+        || ((byte)kind >= (byte)GpuFxKind.LiquidMetal
+            && (byte)kind <= (byte)GpuFxKind.Sparkles
+            && kind is not (GpuFxKind.Halftone or GpuFxKind.Plastic));
 
     private Span<byte> GetReadbackSpan(int requiredBytes)
     {

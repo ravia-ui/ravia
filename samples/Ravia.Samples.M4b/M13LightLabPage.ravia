@@ -1,0 +1,121 @@
+@page "/light-lab"
+@attribute [RouteOptions(BranchId = "light-lab")]
+@using Ravia.Controls
+@using Ravia.Fx
+@using Ravia.Navigation
+
+<ScrollView Class="flex-1 w-full bg-app">
+    <Col Class="w-full min-w-0 p-5 gap-5">
+        <Col Class="w-full min-w-0 gap-1">
+            <Text Class="text-2xl font-bold text-primary">M13c — Scoped 2.5D SDF LightScene Lab</Text>
+            <Text Class="text-sm text-secondary">@($"FollowPointer={(FollowPointer ? "ON" : "OFF")} | Shadows={(EnableShadows ? "ON" : "OFF")} | Specular={(EnableSpecular ? "ON" : "OFF")} | AutoOccluders={(AutoCollectOccluders ? "ON" : "OFF")} | MaxOccluders={MaxOccluders} | Softness={ShadowSoftness:F0}")</Text>
+        </Col>
+
+        <Row Class="w-full min-w-0 p-3 rounded-xl bg-surface border border-subtle gap-2 flex-wrap items-center">
+            <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-accent-muted border border-accent text-primary text-sm font-semibold"
+                    OnClick="ToggleFollowPointer"
+                    TestId="light-toggle-pointer">
+                <Text Class="text-sm font-semibold text-primary">@(FollowPointer ? "Pointer Light: ON" : "Pointer Light: OFF")</Text>
+            </Button>
+            <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm font-semibold text-primary"
+                    OnClick="ToggleShadows"
+                    TestId="light-toggle-shadows">
+                <Text Class="text-sm font-semibold text-primary">@(EnableShadows ? "Shadows: ON" : "Shadows: OFF")</Text>
+            </Button>
+            <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm font-semibold text-primary"
+                    OnClick="ToggleSpecular"
+                    TestId="light-toggle-specular">
+                <Text Class="text-sm font-semibold text-primary">@(EnableSpecular ? "Specular: ON" : "Specular: OFF")</Text>
+            </Button>
+            <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm font-semibold text-primary"
+                    OnClick="ToggleAutoOccluders"
+                    TestId="light-toggle-auto-occluders">
+                <Text Class="text-sm font-semibold text-primary">@(AutoCollectOccluders ? "Auto Occluders: ON" : "Auto Occluders: OFF")</Text>
+            </Button>
+            <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm font-semibold text-primary"
+                    OnClick="CycleMaxOccluders"
+                    TestId="light-cycle-max-occluders">
+                <Text Class="text-sm font-semibold text-primary">@($"Cap: {MaxOccluders}")</Text>
+            </Button>
+            <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm font-semibold text-primary"
+                    OnClick="ToggleSpotLight"
+                    TestId="light-toggle-spot">
+                <Text Class="text-sm font-semibold text-primary">@(ShowSpotLight ? "Spot Light: ON" : "Spot Light: OFF")</Text>
+            </Button>
+            <Link To="@Routes.M13FxGalleryPage()"
+                  Text="Back to FX Gallery"
+                  Icon="@RaviaIcon.Home"
+                  Class="min-h-[44px] px-3 py-2 rounded-lg bg-badge text-badge text-sm font-semibold"
+                  AriaLabel="Back to FX Gallery"
+                  TestId="light-link-fx-gallery" />
+        </Row>
+
+        <LightScene MaxOccluders="@MaxOccluders"
+                    FollowPointer="@FollowPointer"
+                    EnableShadows="@EnableShadows"
+                    EnableSpecular="@EnableSpecular"
+                    AutoCollectOccluders="@AutoCollectOccluders"
+                    AmbientColor="@ColorToken.FromHexRgba(0x94A3B8FFu)"
+                    AmbientIntensity="0.16"
+                    ShadowSoftness="@ShadowSoftness"
+                    PointerLightColor="@ColorToken.FromHexRgba(0x38BDF8FFu)"
+                    PointerLightZ="96"
+                    PointerLightRadius="560"
+                    PointerLightIntensity="0.9"
+                    AriaLabel="Interactive 2.5D SDF Light Lab container"
+                    TestId="light-lab-scene"
+                    Class="w-full min-w-0 p-6 rounded-2xl bg-surface border border-subtle gap-5">
+
+            <SceneLight Kind="LightKind.Point"
+                        X="140"
+                        Y="96"
+                        Z="104"
+                        Radius="540"
+                        Intensity="0.88"
+                        Color="@ColorToken.FromHexRgba(0x38BDF8FFu)" />
+
+            @if (ShowSpotLight)
+            {
+                <SceneLight Kind="LightKind.Spot"
+                            X="520"
+                            Y="80"
+                            Z="112"
+                            Radius="620"
+                            Intensity="0.95"
+                            DirX="-0.45"
+                            DirY="0.89"
+                            ConeCosOuter="0.65"
+                            Color="@ColorToken.FromHexRgba(0xF472B6FFu)" />
+            }
+
+            <SceneOccluder X="28" Y="28" Width="180" Height="110" CornerRadius="16" Elevation="12" Opacity="0.9" />
+
+            <Row Class="w-full min-w-0 gap-5 flex-wrap">
+                <GlassCard Variant="GlassCardVariant.Liquid"
+                           BevelWidthPx="20"
+                           RefractionStrength="0.65"
+                           Dispersion="0.35"
+                           FresnelIntensity="0.9"
+                           FallbackColor="@ColorToken.FromTheme(ThemeColorId.SurfaceElevated)"
+                           AriaLabel="Illuminated Liquid Glass card"
+                           TestId="light-lab-glass-card"
+                           Class="flex-1 min-w-[220px] p-5 rounded-2xl border border-subtle gap-2">
+                    <Text Class="text-sm font-bold text-primary">Translucent Glass Occluder</Text>
+                    <Text Class="text-xs text-secondary">Transmits illumination while casting a soft translucent SDF penumbra shadow.</Text>
+                </GlassCard>
+
+                <SceneOccluder Elevation="16" Opacity="1" Class="flex-1 min-w-[220px]">
+                    <Col Class="w-full min-w-0 p-5 rounded-2xl bg-surface-elevated border border-subtle gap-2">
+                        <Text Class="text-sm font-bold text-primary">Elevated Opaque Occluder</Text>
+                        <Text Class="text-xs text-secondary">Wrapped in SceneOccluder (Elevation=16pt) for crisp 2.5D shadow casting.</Text>
+                        <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-accent-muted border border-accent text-primary text-xs font-semibold"
+                                OnClick="CycleShadowSoftness"
+                                TestId="light-cycle-softness">
+                            <Text Class="text-xs font-semibold text-primary">Cycle Shadow Softness</Text>
+                        </Button>
+                    </Col>
+                </SceneOccluder>
+            </Row>
+        </LightScene>
+    </Col>
+</ScrollView>

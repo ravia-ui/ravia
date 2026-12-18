@@ -61,6 +61,11 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         _currentModality = options.InputModality;
 
         _arena = new FrameArena();
+        if (options.InitialRenderCapabilities is RenderCapabilities initCaps)
+        {
+            _arena.SetRenderCapabilities(initCaps);
+        }
+
         _gpuContext = new RaviaGpuContext();
         ushort goldenFontId = options.UseDeterministicTestFont
             ? RaviaGoldenFont.EnsureRegistered()
@@ -160,6 +165,11 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         _scene.AttachViewportManager(_viewportManager);
         _scene.AttachVideoManager(_videoManager);
         _scene.AttachNativeHostManager(_nativeHostManager);
+        if (options.SystemMaterialProvider is not null)
+        {
+            _scene.AttachSystemMaterialProvider(options.SystemMaterialProvider);
+        }
+
         _scene.AttachWakeup(static () => { });
 
         // Deferred root mount runs strictly AFTER bridge, plugins, and post-plugin E2E overrides are wired.
@@ -295,6 +305,9 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
 
     /// <summary>Attached platform bridge (<see cref="InMemoryRaviaBridge"/> by default).</summary>
     public IRaviaBridge Bridge => _bridge;
+
+    /// <summary>Active GPU and host <see cref="RenderCapabilities"/> bitmask on this test host.</summary>
+    public RenderCapabilities ActiveCapabilities => _arena.ActiveCapabilities;
 
     /// <summary>Current virtual clock time in seconds.</summary>
     public double VirtualClockSeconds => _virtualClockSeconds;
@@ -783,6 +796,7 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         // 1. Unmount components (ComponentHost.Clear) so OnUnmount runs while plugins/GPU are live.
         _scene.UnmountScene();
         _scene.DetachWakeup();
+        _scene.AttachSystemMaterialProvider(null);
         _scene.AttachNativeHostManager(null);
         _scene.AttachVideoManager(null);
         _scene.AttachViewportManager(null);

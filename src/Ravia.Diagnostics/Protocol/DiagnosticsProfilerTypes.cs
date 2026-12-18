@@ -57,6 +57,42 @@ public sealed record DiagnosticsFrameTimingRecord
 
     /// <summary>UTC Unix timestamp in milliseconds when the frame completed.</summary>
     public long TimestampUtcMs { get; init; }
+
+    /// <summary>Number of active Dual-Kawase backdrop blur/glass passes executed (capped at 16, 0 when degraded).</summary>
+    public uint BackdropBlurCount { get; init; }
+
+    /// <summary>Number of active foreground subtree blur passes executed (capped within the 16-pass blur budget).</summary>
+    public uint ForegroundBlurCount { get; init; }
+
+    /// <summary>Number of active Liquid/Fluted Glass backdrop refraction passes executed.</summary>
+    public uint LiquidGlassCount { get; init; }
+
+    /// <summary>Number of active Tier-1 core FX passes (Mesh Gradient, Dither/Grain, Shimmer, Border-Beam, Ring Glow).</summary>
+    public uint FxCoreCount { get; init; }
+
+    /// <summary>Number of active Tier-2 <c>Ravia.Fx</c> procedural WGSL passes.</summary>
+    public uint FxProceduralCount { get; init; }
+
+    /// <summary>Total active FX passes (<see cref="LiquidGlassCount"/> + <see cref="FxCoreCount"/> + <see cref="FxProceduralCount"/>).</summary>
+    public uint FxPassCount { get; init; }
+
+    /// <summary>Number of active analytic Gaussian inner shadow layers.</summary>
+    public uint InnerShadowCount { get; init; }
+
+    /// <summary>Number of active scoped 2.5D SDF <c>&lt;LightScene&gt;</c> passes.</summary>
+    public uint LightSceneCount { get; init; }
+
+    /// <summary>Total active 2.5D light sources across active light scenes.</summary>
+    public uint LightSourceCount { get; init; }
+
+    /// <summary>Total explicit/node-bound 2.5D light occluders across active light scenes.</summary>
+    public uint LightOccluderCount { get; init; }
+
+    /// <summary>Number of <c>&lt;GpuViewport&gt;</c> WGSL compute dispatches executed during the frame.</summary>
+    public uint ComputeDispatchCount { get; init; }
+
+    /// <summary>Raw <see cref="RenderCapabilities"/> bitmask active on the frame.</summary>
+    public uint ActiveCapabilitiesMask { get; init; }
 }
 
 /// <summary>
@@ -117,6 +153,51 @@ public sealed record DiagnosticsVramBreakdown
 
     /// <summary>Process physical RAM footprint in bytes (<c>TASK_VM_INFO.phys_footprint</c> on Apple, working set elsewhere).</summary>
     public ulong ProcessFootprintBytes { get; init; }
+
+    /// <summary>Active Dual-Kawase backdrop blur/glass passes on the latest frame.</summary>
+    public uint BackdropBlurPassCount { get; init; }
+
+    /// <summary>Active Liquid/Fluted Glass backdrop passes on the latest frame.</summary>
+    public uint LiquidGlassPassCount { get; init; }
+
+    /// <summary>Total active FX descriptors on the latest frame (<see cref="LiquidGlassPassCount"/> + <see cref="FxCorePassCount"/> + <see cref="FxProceduralPassCount"/>).</summary>
+    public uint FxDescriptorCount { get; init; }
+
+    /// <summary>Active Tier-1 core FX passes on the latest frame.</summary>
+    public uint FxCorePassCount { get; init; }
+
+    /// <summary>Active Tier-2 procedural FX passes on the latest frame.</summary>
+    public uint FxProceduralPassCount { get; init; }
+
+    /// <summary>Active analytic Gaussian inner shadows on the latest frame.</summary>
+    public uint InnerShadowCount { get; init; }
+
+    /// <summary>Active scoped 2.5D SDF light scenes on the latest frame.</summary>
+    public uint LightSceneCount { get; init; }
+
+    /// <summary>Active 2.5D light sources on the latest frame.</summary>
+    public uint LightSourceCount { get; init; }
+
+    /// <summary>Active 2.5D light occluders on the latest frame.</summary>
+    public uint LightOccluderCount { get; init; }
+
+    /// <summary>Estimated GPU staging bytes for active FX instances (<c>112 B</c>), light scene UBOs (<c>4,736 B</c>), and blur UBO slots (<c>256 B</c>).</summary>
+    public ulong FxStagingBytes { get; init; }
+
+    /// <summary>Number of live compiled custom WGSL render pipelines across <c>&lt;GpuViewport&gt;</c>s.</summary>
+    public uint ViewportPipelineCount { get; init; }
+
+    /// <summary>Number of live persistent GPU vertex/index/storage buffers across <c>&lt;GpuViewport&gt;</c>s.</summary>
+    public uint ViewportBufferCount { get; init; }
+
+    /// <summary><c>true</c> when the attached GPU backend supports <c>&lt;GpuViewport&gt;</c> WGSL compute shaders and <see cref="RenderCapabilities.ComputeShaders"/> is enabled.</summary>
+    public bool ComputeShadersSupported { get; init; }
+
+    /// <summary>Number of <c>&lt;GpuViewport&gt;</c> WGSL compute dispatches executed on the latest frame.</summary>
+    public uint ComputeDispatchCount { get; init; }
+
+    /// <summary>Raw <see cref="RenderCapabilities"/> bitmask active on the latest frame.</summary>
+    public uint ActiveCapabilitiesMask { get; init; }
 }
 
 /// <summary>

@@ -429,4 +429,59 @@ internal static class ParityDifferentialTrees
 
         b.CloseCol();
     }
+
+    /// <summary>Group 7 (<c>visual-fx-glass-light</c>): Mesh/Aurora/InnerShadow row, scoped 2.5D SDF LightScene with Liquid/Fluted Glass cards, and compute GpuViewport + toggle row.</summary>
+    public static void BuildVisualFxGlassLightTree(ref FrameBuilder b)
+    {
+        Style root = Style.Default with
+        {
+            Direction = FlexDirection.Column,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Percent(100f),
+            Padding = Edges.All(12f),
+            GapRow = 10f,
+        };
+        b.OpenCol(in root, 1u, 700u);
+
+        Style topRow = Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Px(74f),
+            GapColumn = 10f,
+        };
+        b.OpenRow(in topRow, 1u, 701u);
+        b.Box(Style.Default with { FlexGrow = 1f, Height = Dimension.Percent(100f), Padding = Edges.All(8f) }, 1u, 702u);
+        b.Box(Style.Default with { FlexGrow = 1f, Height = Dimension.Percent(100f), Padding = Edges.All(8f) }, 1u, 703u);
+        b.Box(Style.Default with { FlexGrow = 1f, Height = Dimension.Percent(100f), Padding = Edges.All(8f), BorderWidth = 2f }, 1u, 704u);
+        b.CloseRow();
+
+        Style lightScene = Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Px(120f),
+            Padding = Edges.All(12f),
+            GapColumn = 12f,
+        };
+        b.OpenRow(in lightScene, 1u, 710u);
+        b.Box(Style.Default with { FlexGrow = 1f, Height = Dimension.Percent(100f), Padding = Edges.All(10f) }, 1u, 711u);
+        b.Box(Style.Default with { FlexGrow = 1f, Height = Dimension.Percent(100f), Padding = Edges.All(10f) }, 1u, 712u);
+        b.CloseRow();
+
+        Style bottomRow = Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Px(96f),
+            GapColumn = 10f,
+            AlignItems = AlignItems.Center,
+        };
+        b.OpenRow(in bottomRow, 1u, 720u);
+        b.Box(Style.Default with { FlexGrow = 1f, Height = Dimension.Percent(100f), BorderWidth = 1f }, 1u, 721u);
+        b.Box(Style.Default with { Width = Dimension.Px(148f), Height = Dimension.Px(40f), Padding = Edges.All(8f) }, 1u, 722u);
+        b.CloseRow();
+
+        b.CloseCol();
+    }
 }

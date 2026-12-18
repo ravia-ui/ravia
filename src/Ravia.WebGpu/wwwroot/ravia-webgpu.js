@@ -39,6 +39,30 @@ import {
     rasterizeGlyphCore,
     rasterizeIconCore,
 } from './ravia-webgpu-raster.js';
+import {
+    submitExtendedFrameCore,
+    updateCachedBlursAndReplay,
+    encodeCachedExtendedFrame,
+    tickBlurPoolIdleCore,
+    purgeFxResourcesCore,
+    disposeFxResourcesCore,
+} from './ravia-webgpu-fx.js';
+import {
+    getViewportBindGroup,
+    resizeViewportTextureCore,
+    destroyViewportTextureCore,
+    purgeViewportTexturesCore,
+    createViewportPipelineCore,
+    destroyViewportPipelineCore,
+    createGpuBufferCore,
+    updateGpuBufferCore,
+    destroyGpuBufferCore,
+    executeViewportRenderPassCore,
+    createComputePipelineCore,
+    destroyComputePipelineCore,
+    dispatchComputePassCore,
+    disposeViewportResourcesCore,
+} from './ravia-webgpu-viewport.js';
 
 const CANVAS_SURFACE_MASK = 0x80000000;
 const textDecoder = new TextDecoder('utf-8');
@@ -54,6 +78,7 @@ let bindGroup0 = null, fallbackStandaloneBindGroup = null;
 let viewportBuffer = null, themeBuffer = null, extrasBuffer = null, clipsBuffer = null;
 let instanceBuffer = null, instanceCapacityBytes = 0;
 let lastInstanceCount = 0, lastBatches = [], activeFrame = 1;
+let canvasFormat = 'bgra8unorm', deviceEpoch = 0, isPageHidden = false, supportsComputeFlag = false, lastFrameWasExtended = false;
 let canvasEl = null, resizeObserver = null, resizeCallback = null, frameCallback = null;
 let imageAsyncCallback = null, rafScheduled = false, rafHandle = 0;
 let lastCanvasElementId = '', lastLogicalW = 960, lastLogicalH = 640, lastDpiScale = 1;
@@ -128,6 +153,48 @@ export const setCursor = (cursorStyle) => setCanvasCursor(cursorStyle | 0);
 export const syncImeOverlay = syncImeOverlayCore;
 export const discardImeComposition = discardImeCompositionCore;
 export const scheduleGestureTimer = scheduleGestureTimerCore;
+export const getSupportsCompute = () => supportsComputeFlag;
+export const purgeFxResources = (aggressive) => purgeFxResourcesCore(!!aggressive);
+export const resizeViewportTexture = (id, w, h, depthFmt, samples) => resizeViewportTextureCore(fxCtx, id, w, h, depthFmt, samples);
+export const destroyViewportTexture = (id) => destroyViewportTextureCore(id);
+export const purgeViewportTextures = (aggressive) => purgeViewportTexturesCore(!!aggressive);
+export const createViewportPipeline = (id, wgsl, vs, fs, attrs, attrCnt, stride, topo, cull, blend, depth, uSize, samples) =>
+    createViewportPipelineCore(fxCtx, id, wgsl, vs, fs, attrs, attrCnt, stride, topo, cull, blend, depth, uSize, samples);
+export const destroyViewportPipeline = (id) => destroyViewportPipelineCore(id);
+export const createGpuBuffer = (id, usage, size, initView, initLen) => createGpuBufferCore(fxCtx, id, usage, size, initView, initLen);
+export const updateGpuBuffer = (id, off, dataView, dataLen) => updateGpuBufferCore(fxCtx, id, off, dataView, dataLen);
+export const destroyGpuBuffer = (id) => destroyGpuBufferCore(id);
+export const executeViewportRenderPass = (id, cmds, cmdCnt, uView, uLen, r, g, b, a, depth, loadOp, dLoadOp) =>
+    executeViewportRenderPassCore(fxCtx, id, cmds, cmdCnt, uView, uLen, r, g, b, a, depth, loadOp, dLoadOp);
+export const createComputePipeline = (id, wgsl, entry, sCnt, roMask, uSize) =>
+    createComputePipelineCore(fxCtx, id, wgsl, entry, sCnt, roMask, uSize);
+export const destroyComputePipeline = (id) => destroyComputePipelineCore(id);
+export const dispatchComputePass = (id, b0, b1, b2, b3, sCnt, uView, uLen, gx, gy, gz) =>
+    dispatchComputePassCore(fxCtx, id, b0, b1, b2, b3, sCnt, uView, uLen, gx, gy, gz);
+
+const fxCtx = {
+    getDevice: () => gpuDevice,
+    getGpuContext: () => gpuContext,
+    getCanvasFormat: () => canvasFormat,
+    getDeviceEpoch: () => deviceEpoch,
+    isPageHidden: () => isPageHidden,
+    getPrimaryPipeline: () => gpuPipeline,
+    getGroup0Layout: () => group0Layout,
+    getGroup1Layout: () => group1Layout,
+    getBindGroup0: () => bindGroup0,
+    getClipsBuffer: () => clipsBuffer,
+    getInstanceBuffer: () => instanceBuffer,
+    copyFromMemoryView,
+    resolveGroup1BindGroup: (kind, resId, stampFrame) => {
+        if (kind === 2) return getViewportBindGroup(resId) || fallbackStandaloneBindGroup;
+        if (kind === 1 && resId > 0) {
+            const st = (resId & CANVAS_SURFACE_MASK) !== 0 ? getCanvasSurfaceEntry(resId) : standaloneTextures.get(resId);
+            if (stampFrame && st) st.lastFrame = activeFrame;
+            return st ? st.bindGroup : fallbackStandaloneBindGroup;
+        }
+        return fallbackStandaloneBindGroup;
+    },
+};
 
 export function rasterizeCanvas2D(surfaceTextureId, physWidth, physHeight, dpiScale, encodedView, byteLen, currentFrame, outResultView) {
     if (!gpuDevice || !group1Layout || byteLen <= 0) return false;
@@ -215,7 +282,11 @@ export async function initWebGpu(canvasElementId, logicalWidth, logicalHeight, d
         cancelGestureTimer,
         teardownDeviceResources,
         reinitializeDevice: () => initWebGpuDevice(lastCanvasElementId, lastLogicalW, lastLogicalH, lastDpiScale),
-        notifyLifecycle: (kind, reason) => { if (interactiveCallbacks.onLifecycle) interactiveCallbacks.onLifecycle(kind, reason); },
+        notifyLifecycle: (kind, reason) => {
+            if (kind === 2) isPageHidden = true;
+            else if (kind === 3) isPageHidden = false;
+            if (interactiveCallbacks.onLifecycle) interactiveCallbacks.onLifecycle(kind, reason);
+        },
     });
     return true;
 }
@@ -228,6 +299,8 @@ async function initWebGpuDevice(canvasElementId, logicalWidth, logicalHeight, dp
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter) { console.warn('[Ravia WebGPU] requestAdapter() returned null.'); return false; }
     gpuDevice = await adapter.requestDevice();
+    deviceEpoch++;
+    supportsComputeFlag = !!(gpuDevice.limits && gpuDevice.limits.maxComputeWorkgroupsPerDimension > 0 && gpuDevice.limits.maxStorageBuffersPerShaderStage >= 4);
     gpuDevice.addEventListener('uncapturederror', (e) => console.error('[Ravia WebGPU]', e.error?.message || e.error));
     attachDeviceLostHandler(gpuDevice);
 
@@ -235,7 +308,7 @@ async function initWebGpuDevice(canvasElementId, logicalWidth, logicalHeight, dp
     if (!gpuContext) { console.warn('[Ravia WebGPU] webgpu context unavailable.'); return false; }
 
     const rawFormat = navigator.gpu.getPreferredCanvasFormat();
-    const canvasFormat = rawFormat.endsWith('-srgb') ? rawFormat.slice(0, -5) : rawFormat;
+    canvasFormat = rawFormat.endsWith('-srgb') ? rawFormat.slice(0, -5) : rawFormat;
     resizeWebGpu(logicalWidth, logicalHeight, dpiScale);
     gpuContext.configure({ device: gpuDevice, format: canvasFormat, alphaMode: 'opaque' });
 
@@ -490,7 +563,52 @@ export function uploadThemePalette(themeView) {
     if (!gpuDevice || !themeBuffer) return;
     const bytes = copyFromMemoryView(themeView, 1024);
     gpuDevice.queue.writeBuffer(themeBuffer, 0, bytes, 0, bytes.byteLength);
-    if (lastInstanceCount > 0 && instanceBuffer) encodeAndSubmitBatchedPass(lastBatches, lastInstanceCount, false);
+    if (lastFrameWasExtended) encodeCachedExtendedFrame(fxCtx, false);
+    else if (lastInstanceCount > 0 && instanceBuffer) encodeAndSubmitBatchedPass(lastBatches, lastInstanceCount, false);
+}
+
+export function uploadThemePaletteAndReplay(themeView, blurView, blurCount) {
+    if (!gpuDevice || !themeBuffer) return;
+    const bytes = copyFromMemoryView(themeView, 1024);
+    gpuDevice.queue.writeBuffer(themeBuffer, 0, bytes, 0, bytes.byteLength);
+    if (lastFrameWasExtended) updateCachedBlursAndReplay(fxCtx, blurView, blurCount);
+    else if (lastInstanceCount > 0 && instanceBuffer) encodeAndSubmitBatchedPass(lastBatches, lastInstanceCount, false);
+}
+
+export function replayLastFrame() {
+    if (!gpuDevice || !gpuContext || !gpuPipeline) return;
+    if (lastFrameWasExtended) encodeCachedExtendedFrame(fxCtx, false);
+    else if (lastInstanceCount > 0 && instanceBuffer) encodeAndSubmitBatchedPass(lastBatches, lastInstanceCount, false);
+}
+
+export function submitFrameExtended(
+    viewportView, themeView, extrasView, clipsView,
+    instancesView, instanceCount,
+    fxView, fxCount,
+    lightView, lightCount,
+    blurView, blurCount,
+    cmdView, cmdCount,
+) {
+    if (!gpuDevice || !gpuContext || !gpuPipeline) return;
+    gpuDevice.queue.writeBuffer(viewportBuffer, 0, copyFromMemoryView(viewportView, 16));
+    gpuDevice.queue.writeBuffer(themeBuffer, 0, copyFromMemoryView(themeView, 1024));
+    gpuDevice.queue.writeBuffer(extrasBuffer, 0, copyFromMemoryView(extrasView, 16320));
+    gpuDevice.queue.writeBuffer(clipsBuffer, 0, copyFromMemoryView(clipsView, 4032));
+
+    const instByteLen = Math.max(0, (instanceCount | 0) * 80);
+    const needed = Math.max(80, instByteLen);
+    if (!instanceBuffer || needed > instanceCapacityBytes) {
+        if (instanceBuffer) instanceBuffer.destroy();
+        instanceCapacityBytes = Math.max(needed, instanceCapacityBytes * 2 || 65536);
+        instanceBuffer = gpuDevice.createBuffer({ size: instanceCapacityBytes, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+    }
+    if (instByteLen > 0) gpuDevice.queue.writeBuffer(instanceBuffer, 0, copyFromMemoryView(instancesView, instByteLen), 0, instByteLen);
+
+    lastInstanceCount = instanceCount | 0;
+    lastBatches = [];
+    lastFrameWasExtended = true;
+    submitExtendedFrameCore(fxCtx, fxView, fxCount, lightView, lightCount, blurView, blurCount, cmdView, cmdCount);
+    activeFrame = ((activeFrame + 1) >>> 0) || 1;
 }
 
 export function submitFrame(viewportView, themeView, extrasView, clipsView, instancesView, instanceCount) {
@@ -524,6 +642,11 @@ export function disposeWebGpu() {
 }
 
 function teardownDeviceResources() {
+    deviceEpoch++;
+    supportsComputeFlag = false;
+    lastFrameWasExtended = false;
+    disposeFxResourcesCore();
+    disposeViewportResourcesCore();
     purgeCanvasSurfacesCore();
     for (const st of standaloneTextures.values()) st.tex.destroy();
     for (const s of stagedBitmaps.values()) { if (s.bitmap?.close) s.bitmap.close(); }
@@ -559,6 +682,8 @@ function submitFrameCore(viewportView, themeView, extrasView, clipsView, instanc
 
     lastInstanceCount = instanceCount | 0;
     lastBatches = batches;
+    lastFrameWasExtended = false;
+    tickBlurPoolIdleCore();
     encodeAndSubmitBatchedPass(batches, lastInstanceCount, true);
     activeFrame = ((activeFrame + 1) >>> 0) || 1;
 }

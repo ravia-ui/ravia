@@ -27,6 +27,8 @@ public sealed partial class RaviaWebGpuHost : IDisposable
     private readonly WebGpuTextMeasure _textMeasure;
     private readonly WebGpuImageTable _imageTable;
     private readonly WebGpuCanvasSurfaceCache _canvasSurfaceCache;
+    private readonly WebGpuViewportBackend _viewportBackend;
+    private readonly GpuViewportManager _viewportManager;
     private readonly ImageCacheManager _images;
     private readonly ComponentHost _componentHost;
     private readonly FrameArena _arena;
@@ -36,6 +38,8 @@ public sealed partial class RaviaWebGpuHost : IDisposable
     private readonly WebGpuFlexLayout _layout = new();
     private readonly WebGpuInstanceEmitter _emitter = new();
 
+    private RenderCapabilities _requestedCapabilities = RenderCapabilities.StandardGpu;
+    private RenderCapabilities _activeCapabilities = RenderCapabilities.StandardGpu;
     private ThemePalette _activePalette = ThemePalettes.Dark;
     private float _logicalWidth = 960f;
     private float _logicalHeight = 640f;
@@ -76,6 +80,8 @@ public sealed partial class RaviaWebGpuHost : IDisposable
         _textMeasure = new WebGpuTextMeasure(_glyphCache);
         _imageTable = new WebGpuImageTable(_backend);
         _canvasSurfaceCache = new WebGpuCanvasSurfaceCache(_backend, _atlasOptions);
+        _viewportBackend = new WebGpuViewportBackend(_backend);
+        _viewportManager = new GpuViewportManager(_viewportBackend);
         _navigationController = navigationController;
 
         IImageFetcher localFetcher;
@@ -101,9 +107,12 @@ public sealed partial class RaviaWebGpuHost : IDisposable
         _images.SetTrimGpuCacheHandler(OnTrimImageGpuCache);
         _componentHost = new ComponentHost();
         _emitter.ActiveDragSession = _componentHost.DragSession;
+        _emitter.SetViewportBackend(_viewportBackend);
+        _componentHost.AttachViewportManager(_viewportManager);
         _componentHost.TextInputStates.UseNativeTextInputOverlay = false;
         _arena = new FrameArena();
         _arena.SetActivePalette(in _activePalette);
+        SyncEffectiveCapabilities();
 
         if (bridge is not null)
         {
@@ -168,9 +177,43 @@ public sealed partial class RaviaWebGpuHost : IDisposable
     /// <summary>Cumulative count of layout passes executed (verifies O(1) theme swaps trigger 0 relayouts).</summary>
     public int LayoutPassCount => _layoutPassCount;
 
+    /// <summary>WebGPU offscreen <c>&lt;GpuViewport&gt;</c> and compute backend.</summary>
+    public WebGpuViewportBackend ViewportBackend => _viewportBackend;
+
+    /// <summary>Active <see cref="RenderCapabilities"/> bitmask (defaults to <see cref="RenderCapabilities.StandardGpu"/> intersected with backend compute support).</summary>
+    public RenderCapabilities ActiveCapabilities => _activeCapabilities;
+
+    /// <summary>True when WGSL compute shaders are both supported by the backend and enabled in <see cref="ActiveCapabilities"/>.</summary>
+    public bool SupportsCompute =>
+        (_activeCapabilities & RenderCapabilities.ComputeShaders) != 0 && _backend.SupportsCompute;
+
     /// <summary>
-    /// True when a dirty component, resize, Hot Reload, animation, theme swap, or completed
-    /// async image upload requires work while the tab is visible and the GPU device is healthy.
+    /// Updates the host's requested <see cref="RenderCapabilities"/> mask (excluding SDR-unsupported
+    /// <see cref="RenderCapabilities.ExtendedDynamicRange"/> and <see cref="RenderCapabilities.SystemMaterial"/>),
+    /// intersecting <see cref="RenderCapabilities.ComputeShaders"/> with backend support and scheduling a
+    /// demand-driven redraw when effective capabilities change (0 B GC).
+    /// </summary>
+    public bool SetRenderCapabilities(RenderCapabilities capabilities)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _requestedCapabilities = capabilities & RenderCapabilities.StandardGpu;
+        bool changed = SyncEffectiveCapabilities();
+        if (changed)
+        {
+            _forceRelayout = true;
+            NotifyWakeup();
+        }
+
+        return changed;
+    }
+
+    /// <summary>Returns a zero-allocation snapshot of M13 visual FX, glass, lighting, and compute metrics.</summary>
+    public WebGpuM13Metrics GetM13Metrics() =>
+        _emitter.GetM13Metrics(_viewportBackend.ComputeDispatchCount);
+
+    /// <summary>
+    /// True when a dirty component, resize, Hot Reload, animation, theme swap, pending viewport redraw,
+    /// or completed async image upload requires work while the tab is visible and the GPU device is healthy.
     /// Returns <c>false</c> when idle, hidden, or device-lost (0.0% idle CPU).
     /// </summary>
     public bool NeedsFrame =>
@@ -184,6 +227,8 @@ public sealed partial class RaviaWebGpuHost : IDisposable
          Volatile.Read(ref _hasPendingGpuUploads) != 0 ||
          _componentHost.HasDirtyComponents ||
          _componentHost.HasActiveControlAnimations ||
+         _componentHost.HasPendingViewportRedraws ||
+         _componentHost.HasActiveViewportAnimations ||
          _images.HasPendingCompletions);
 
     /// <summary>Binds an optional wakeup callback signaled on Hot Reload, async images, or cross-thread invalidations.</summary>
@@ -261,9 +306,13 @@ public sealed partial class RaviaWebGpuHost : IDisposable
         _logicalHeight = MathF.Max(1f, height);
         _dpiScale = dpiScale > 0f && float.IsFinite(dpiScale) ? dpiScale : 1f;
         bool ok = await _backend.InitializeAsync(canvasElementId, _logicalWidth, _logicalHeight, _dpiScale).ConfigureAwait(false);
-        if (ok && _hasMountedRoot)
+        if (ok)
         {
-            _forceRelayout = true;
+            _ = SyncEffectiveCapabilities();
+            if (_hasMountedRoot)
+            {
+                _forceRelayout = true;
+            }
         }
 
         return ok;
@@ -343,9 +392,15 @@ public sealed partial class RaviaWebGpuHost : IDisposable
             return false;
         }
 
+        bool steppedControlAnims = false;
         if (_componentHost.HasActiveControlAnimations)
         {
-            _ = _componentHost.StepControlAnimations(deltaTimeSeconds);
+            steppedControlAnims = _componentHost.StepControlAnimations(deltaTimeSeconds);
+        }
+
+        if (_componentHost.HasActiveViewportAnimations)
+        {
+            _ = _componentHost.TickGpuViewports(deltaTimeSeconds);
         }
 
         bool pendingGpuUploads = Interlocked.Exchange(ref _hasPendingGpuUploads, 0) != 0;
@@ -361,32 +416,63 @@ public sealed partial class RaviaWebGpuHost : IDisposable
             pendingGpuUploads ||
             drainedEvictions > 0 ||
             drainedCompletions ||
+            steppedControlAnims ||
             _componentHost.HasDirtyComponents ||
             _componentHost.HasActiveControlAnimations;
 
+        bool hasPendingViewportRedraw = _componentHost.HasPendingViewportRedraws;
+
         // O(1) theme-only / drag-overlay fast path (0 relayouts!):
-        // - Theme-only with no theme-dependent rasterized <Canvas> and no drag overlay change: upload ThemePaletteUniform only.
-        // - Drag-overlay update or theme-dependent rasterized <Canvas>: re-emit instances & submit with 0 relayouts.
         if (!needsFullFrame && (_themeDirty || _dragOverlayDirty))
         {
-            bool dragDirty = _dragOverlayDirty;
-            _themeDirty = false;
-            _dragOverlayDirty = false;
-            if (!dragDirty && !_emitter.HasThemeDependentRasterizedCanvas)
+            if (hasPendingViewportRedraw && !_componentHost.RenderDirtyGpuViewportsOnly())
             {
-                _backend.UploadThemePalette(in _emitter.ThemePalette);
+                _componentHost.RestoreViewportDirtyAfterFailedRedraw();
+                needsFullFrame = true;
+            }
+            else
+            {
+                bool dragDirty = _dragOverlayDirty;
+                _themeDirty = false;
+                _dragOverlayDirty = false;
+                if (!dragDirty && !_emitter.HasThemeDependentRasterizedCanvas)
+                {
+                    if (_emitter.HasThemeDependentBackdropGlass)
+                    {
+                        _emitter.RefreshThemeResolvedBackdropColors(in _activePalette);
+                        _backend.UploadThemePaletteAndReplay(in _emitter.ThemePalette, _emitter.BackdropBlurs);
+                    }
+                    else
+                    {
+                        _backend.UploadThemePalette(in _emitter.ThemePalette);
+                    }
+
+                    return true;
+                }
+
+                _ = _emitter.EmitFrame(_arena, in _activePalette, _glyphCache, _imageTable, _canvasSurfaceCache, _componentHost.CurrentFrame);
+                SubmitCurrentFrame();
+                return true;
+            }
+        }
+
+        // Zero-relayout <GpuViewport>-only offscreen redraw fast path (0 relayouts, 0 B GC):
+        if (!needsFullFrame && hasPendingViewportRedraw)
+        {
+            if (_componentHost.RenderDirtyGpuViewportsOnly())
+            {
+                _backend.ReplayLastFrame();
                 return true;
             }
 
-            _ = _emitter.EmitFrame(_arena, in _activePalette, _glyphCache, _imageTable, _canvasSurfaceCache, _componentHost.CurrentFrame);
-            _backend.SubmitFrame(
-                in _emitter.Viewport,
-                in _emitter.ThemePalette,
-                in _emitter.FrameExtras,
-                in _emitter.CanvasClips,
-                _emitter.Instances,
-                _emitter.DrawBatches);
-            return true;
+            _componentHost.RestoreViewportDirtyAfterFailedRedraw();
+            needsFullFrame = true;
+        }
+
+        // A non-dirty WantsAnimationTick viewport tick needs 0 relayouts and 0 GPU submits.
+        if (!needsFullFrame)
+        {
+            return false;
         }
 
         _forceRelayout = false;
@@ -428,17 +514,16 @@ public sealed partial class RaviaWebGpuHost : IDisposable
             }
         }
 
+        if (_componentHost.HasGpuViewports)
+        {
+            _componentHost.PrepareGpuViewports(_arena);
+        }
+
         _hasRenderedInitialFrame = true;
 
         uint frame = _componentHost.CurrentFrame;
         _ = _emitter.EmitFrame(_arena, in _activePalette, _glyphCache, _imageTable, _canvasSurfaceCache, frame);
-        _backend.SubmitFrame(
-            in _emitter.Viewport,
-            in _emitter.ThemePalette,
-            in _emitter.FrameExtras,
-            in _emitter.CanvasClips,
-            _emitter.Instances,
-            _emitter.DrawBatches);
+        SubmitCurrentFrame();
         _ = _canvasSurfaceCache.PruneUnvisited(frame);
 
         SyncImeOverlay();
@@ -530,6 +615,48 @@ public sealed partial class RaviaWebGpuHost : IDisposable
         }
     }
 
+    private bool SyncEffectiveCapabilities()
+    {
+        RenderCapabilities effective = _requestedCapabilities;
+        if (!_backend.SupportsCompute)
+        {
+            effective &= ~RenderCapabilities.ComputeShaders;
+        }
+
+        bool changed = effective != _activeCapabilities;
+        _activeCapabilities = effective;
+        _viewportBackend.ComputeCapabilityEnabled = (effective & RenderCapabilities.ComputeShaders) != 0;
+        _arena.SetRenderCapabilities(effective);
+        return changed;
+    }
+
+    private void SubmitCurrentFrame()
+    {
+        if (_emitter.UsesExtendedFrame)
+        {
+            _backend.SubmitExtendedFrame(
+                in _emitter.Viewport,
+                in _emitter.ThemePalette,
+                in _emitter.FrameExtras,
+                in _emitter.CanvasClips,
+                _emitter.Instances,
+                _emitter.FxInstances,
+                _emitter.LightScenes,
+                _emitter.BackdropBlurs,
+                _emitter.RenderCommands);
+        }
+        else
+        {
+            _backend.SubmitFrame(
+                in _emitter.Viewport,
+                in _emitter.ThemePalette,
+                in _emitter.FrameExtras,
+                in _emitter.CanvasClips,
+                _emitter.Instances,
+                _emitter.DrawBatches);
+        }
+    }
+
     private void NotifyWakeup()
     {
         if (!_disposed && !_isHidden && !_isDeviceLost)
@@ -560,6 +687,9 @@ public sealed partial class RaviaWebGpuHost : IDisposable
         RaviaHotReloadRegistry.Unregister(_componentHost);
         _componentHost.SetCrossThreadWakeup(null);
         _componentHost.Clear();
+        _componentHost.AttachViewportManager(null);
+        _emitter.SetViewportBackend(null);
+        _viewportManager.Dispose();
         _images.Dispose();
         _imageTable.DrainStagedBitmapReleasesOnUiThread();
         _canvasSurfaceCache.Clear();
