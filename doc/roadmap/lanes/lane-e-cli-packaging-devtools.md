@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Complete through `M14` (`E1`–`E7b`, closes `M12`, `M13` & `M14`) — remaining: separate `M9` Windows/Linux track |
+| **Status** | ✅ Complete through `M14` (`E1`–`E7b`, closes `M12`, `M13` & `M14`) — all macOS/iOS/Android/Web/headless slices shipped on `main` (Windows & Linux packaging moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/`, Web Playwright E2E harness *(for `M12` Wave `5D`)*, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, `samples/Ravia.Samples.M14/E/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Web*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -42,9 +42,10 @@
 
 ### [M14 software rendering fallback](../milestones/m14.md)
 
-- [x] **Wave 7A (`E7a` — `M14e.1`)** CPU capture and benchmark harness (`doc/plans/lane-e-w7a-cpu-capture-benchmark.plan.md`). Requires M14.0 shared types and fixtures.
-- [x] **Serial close-out (`E7b` — `M14e.2`)** Packaged verification, CPU diagnostics/IDE profilers, CLI `--renderer`/`doctor`, `SW4` opt-out & fail-closed symbol audits, `doc/benchmarks/m14-sw3-report.md`, and Learn guide (`doc/plans/lane-e-w7b-m14-closeout.plan.md`, `e674db6`).
-- [ ] **Separate M9 track** In M9a/M9b, exercise packaged apps with hardware, WARP or Lavapipe where available, and built-in CPU rendering without a usable graphics API.
+- [x] **Wave 7A (`E7a` — `M14e.1`, `76f4716`)** CPU capture and benchmark harness (`doc/plans/lane-e-w7a-cpu-capture-benchmark.plan.md`).
+- [x] **Serial close-out (`E7b` — `M14e.2`, `e674db6`)** Packaged verification, CPU diagnostics/IDE profilers, CLI `--renderer`/`doctor`, `SW4` opt-out & fail-closed symbol audits, `doc/benchmarks/m14-sw3-report.md`, and Learn guide (`doc/plans/lane-e-w7b-m14-closeout.plan.md`).
+
+*(Windows `.msix`/Velopack packaging & fallback verification moved to [Lane G](lane-g-windows-host.md) `G4`; Linux `AppImage`/Flatpak packaging & fallback verification moved to [Lane H](lane-h-linux-host.md) `H4`.)*
 
 ---
 

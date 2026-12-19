@@ -11,7 +11,7 @@ This roadmap turns Ravia UI's vision—**Flutter-level cross-platform compatibil
 Live status, session hand-over, per-milestone slice checklists, and parallel multi-agent swimlane trackers live in [`progress.md`](progress.md), [`milestones/`](milestones/), [`flutter-parity-parallel-roadmap.md`](flutter-parity-parallel-roadmap.md), and [`lanes/`](lanes/README.md).
 
 > **Planning horizon note:** Detailed plans and milestone progress trackers exist for **`M0`–`M6`** (`doc/plans/` + `milestones/m3.md`–`m6.md`), and multi-agent wave trackers + copy-pasteable prompts for **`M6d`–`M8`, `M11`, `M12`, `M13` & `M14` (`Lanes A–E`)** live under [`lanes/`](lanes/README.md), [`milestones/m11.md`](milestones/m11.md), [`milestones/m12.md`](milestones/m12.md), [`milestones/m13.md`](milestones/m13.md) and [`milestones/m14.md`](milestones/m14.md). Two tracks run **separately** outside the active single-Mac `Lanes A–E` wave schedule:
-> - **Separate Hardware-Gated Track — `M9` (Windows & Linux desktop hosts):** Moved down the roadmap after `M14` to be checked out and implemented directly on dedicated Windows & Linux machines.
+> - **Separate Hardware-Gated Tracks — `M9a` Windows ([`Lane G`](lanes/lane-g-windows-host.md)) & `M9b` Linux ([`Lane H`](lanes/lane-h-linux-host.md)):** Moved down the roadmap after `M14` into separate dedicated-machine lanes so Windows and Linux work can each be checked out and executed independently on their own machines.
 > - **Separate Independent Model Track — `M10` (`Ravia.Three` 3D, Lane F):** Tracked in [`milestones/m10.md`](milestones/m10.md) and [`lanes/lane-f-3d-three.md`](lanes/lane-f-3d-three.md); treat it as a non-blocker and exclude it when planning parallel waves across `Lanes A–E`.
 
 ### Reference Benchmarks (`pt_app`, `Spotgide-Blazor` & `gastro-support`)
@@ -310,10 +310,10 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 **Goal:** Complete full 6-target native desktop/mobile/web parity once dedicated Windows and Linux test machines are available.
 
 **Slices:**
-1. **M9a — Windows Desktop Host (`win-x64`, `win-arm64`):**
+1. **M9a — Windows Desktop Host (`win-x64`, `win-arm64`) — [`Lane G`](lanes/lane-g-windows-host.md) (`G1`–`G5`, dedicated Windows machine):**
    - Thin Win32 `HWND` `INativeWindowBackend` + `D3D12` swapchain (multi-window, per-monitor `WM_DPICHANGED`, custom titlebar, OLE file-drop, Windows 11 `DWMWA_SYSTEMBACKDROP_TYPE` Mica/Acrylic `<SystemMaterial>` & DXGI `Rgba16Float` HDR from `M13`), TSF/`IMM32` IME, DirectWrite `IDWriteFontFallback` lazy font fallback, Windows UI Automation (`UIA`), Media Foundation DXGI `<Video>`, `WebView2` `<WebView>`, Windows Hello `IBiometrics`, Win32 `Ravia.Bridge` (COM dialogs, Credential Manager, tray/menu), `ravia package` `.msix`/Velopack bundler, and Visual Studio 2022/2026 `.ravia` extension.
    - **M9a fallback** — Try [WARP](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp) where supported. If unavailable or unsuccessful, present M14 CPU pixels through Win32 without D3D12. Exercise remote sessions and GPU-disabled VMs.
-2. **M9b — Linux Desktop Host (`linux-x64`, `linux-arm64`) & Secondary x64 RIDs:**
+2. **M9b — Linux Desktop Host (`linux-x64`, `linux-arm64`) & Secondary x64 RIDs — [`Lane H`](lanes/lane-h-linux-host.md) (`H1`–`H4`, dedicated Linux machine):**
    - Thin Wayland (`xdg-shell`) / X11 `INativeWindowBackend` + `Vulkan` swapchain (including Wayland `ext-background-effect-v1` / compositor blur for `M13` `<SystemMaterial>`), IBus/Fcitx IME, Fontconfig lazy font fallback, `AT-SPI` accessibility, `VA-API`/DMA-BUF `<Video>`, `WebKitGTK` `<WebView>`, XDG Desktop Portals `Ravia.Bridge`, `ravia package` `.desktop` + `AppImage`/Flatpak bundler, plus `Ravia.Native.android-x64` and `Ravia.Native.osx-x64` RIDs.
    - **M9b fallback** — Try installed [Mesa Lavapipe](https://docs.mesa3d.org/sourcetree.html) where supported. If unavailable or unsuccessful, present M14 CPU pixels through Wayland shared memory or X11 images. Test with no usable Vulkan driver.
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–6B (`A1`–`A6b` / `M13a.2`) Complete — next: **`M14` Software Rendering Wave 7A (`A7a`)** |
+| **Status** | ✅ Complete through `M14` (`A1`–`A7b`) — all macOS/iOS/Android/Web/headless slices shipped on `main` (Windows & Linux moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
 | **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Viewports/` *(for `M13` `A6a` Compute)*, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B` & `M13` Wave `6B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, **`samples/Ravia.Samples.M7d.Web/Showcases/WebGpuAtlasShowcase.ravia` (+ `.ravia.cs`)** *(isolated Wave `5A` showcase per Option `0A`; do not edit `Program.cs`, `WebShowcaseApp.ravia`, `BrowserShowcaseApp.ravia`, or `.csproj`)*, `samples/Ravia.Samples.M14/A/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web/`, `src/Ravia.Controls/`, `src/Ravia.Fx/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -43,9 +43,10 @@
 
 ### [M14 software rendering fallback](../milestones/m14.md)
 
-- [x] **Wave 7A (`A7a` — `M14a.1`)** Headless `tiny-skia` prototype ([plan](../../plans/lane-a-w7a-tiny-skia-prototype.plan.md), [review](../../plans/lane-a-w7a-tiny-skia-prototype.review.md)). Implemented `paint_common.rs`, `software/{mod,clip_mask,raster,text,image_cache}.rs`, wired `ffi_software.rs`, `RaviaSoftwareRenderer.RequiredRgba8ByteLength`, `RaviaOffscreenRenderer` `SoftwareOnly`, `LaneAShowcasePage`, `LaneAW7aSnippets`, and `LaneAW7aSoftwareRendererTests` (Round-1 review fixes applied; awaiting coordinator Round-2 gate & merge).
-- [x] **Wave 7B (`A7b` — `M14a.2`)** 2D coverage and native adapter retries ([plan](../../plans/lane-a-w7b-software-coverage-and-adapters.plan.md), [review](../../plans/lane-a-w7b-software-coverage-and-adapters.review.md)). Implemented full 14-op 2D `<Canvas>` CPU renderer (`software/{canvas,canvas_path}.rs`), `software/{blit,effects,damage}.rs`, `TextOverflow::Fade`, color-emoji alpha, deep/empty `ClipMaskPool`, post-shrink LRU image cache eviction, bounded multi-adapter probing (`gpu/adapter_select.rs`, `RaviaGpuSurface`/`RaviaHeadlessRenderer`/`RaviaOffscreenRenderer`), `LaneAShowcasePage` `A7b` demo, `LaneAW7bSnippets`, `tests_software_w7b.rs`, and `LaneAW7bSoftwareCoverageAndAdaptersTests` (Tier 2 damage tracker kept: `5.4×–23.3×` dirty typing speedup, `0` max-channel delta, `0 B` steady-state GC).
-- [ ] **Separate M9 track** In M9a/M9b, verify WARP and Lavapipe enumeration, capability reporting and continued startup when neither is available.
+- [x] **Wave 7A (`A7a` — `M14a.1`)** Headless `tiny-skia` prototype ([plan](../../plans/lane-a-w7a-tiny-skia-prototype.plan.md), [review](../../plans/lane-a-w7a-tiny-skia-prototype.review.md), `76f4716`). Implemented `paint_common.rs`, `software/{mod,clip_mask,raster,text,image_cache}.rs`, wired `ffi_software.rs`, `RaviaSoftwareRenderer.RequiredRgba8ByteLength`, `RaviaOffscreenRenderer` `SoftwareOnly`, `LaneAShowcasePage`, `LaneAW7aSnippets`, and `LaneAW7aSoftwareRendererTests`.
+- [x] **Wave 7B (`A7b` — `M14a.2`)** 2D coverage and native adapter retries ([plan](../../plans/lane-a-w7b-software-coverage-and-adapters.plan.md), [review](../../plans/lane-a-w7b-software-coverage-and-adapters.review.md), `a465da8`). Implemented full 14-op 2D `<Canvas>` CPU renderer (`software/{canvas,canvas_path}.rs`), `software/{blit,effects,damage}.rs`, `TextOverflow::Fade`, color-emoji alpha, deep/empty `ClipMaskPool`, post-shrink LRU image cache eviction, bounded multi-adapter probing (`gpu/adapter_select.rs`, `RaviaGpuSurface`/`RaviaHeadlessRenderer`/`RaviaOffscreenRenderer`), `LaneAShowcasePage` `A7b` demo, `LaneAW7bSnippets`, `tests_software_w7b.rs`, and `LaneAW7bSoftwareCoverageAndAdaptersTests` (Tier 2 damage tracker kept: `5.4×–23.3×` dirty typing speedup, `0` max-channel delta, `0 B` steady-state GC).
+
+*(Windows `DirectWrite`/D3D12/WARP work moved to [Lane G](lane-g-windows-host.md) `G1`; Linux `Fontconfig`/Vulkan/Lavapipe work moved to [Lane H](lane-h-linux-host.md) `H1`.)*
 
 ---
 

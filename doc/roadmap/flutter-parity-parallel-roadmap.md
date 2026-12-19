@@ -5,7 +5,7 @@
 | **Status** | 2026-12-15 · [Roadmap v1.18](roadmap.md) · M12 Production Web → M13 GPU effects → [M14 software rendering](milestones/m14.md). Dedicated M9 machines and independent M10 Lane F remain separate. |
 | **Goal** | Reach **Flutter-equivalent production app-development capabilities across all platforms** using Ravia's `.ravia` Razor ergonomics, C# 15 NativeAOT, `~35–48 MiB` RAM footprint, `0 B` steady-state GC, and `0.0%` idle CPU |
 | **Execution Constraint** | Designed for **concurrent multi-agent sessions on a single Apple Silicon Mac** (macOS + iOS + Android + Web fully buildable & browser-testable locally through `M14`; Windows & Linux desktop hosts isolated on a separate `M9` track for dedicated Windows/Linux machines) |
-| **Lane Trackers & Prompts** | [`lanes/README.md`](lanes/README.md) · [`Lane A`](lanes/lane-a-engine-typography-graphics.md) · [`Lane B`](lanes/lane-b-compiler-l10n-web.md) · [`Lane C`](lanes/lane-c-controls-richtext-scroll.md) · [`Lane D`](lanes/lane-d-hosts-bridges-plugins.md) · [`Lane E`](lanes/lane-e-cli-packaging-devtools.md) |
+| **Lane Trackers & Prompts** | [`lanes/README.md`](lanes/README.md) · [`Lane A`](lanes/lane-a-engine-typography-graphics.md) · [`Lane B`](lanes/lane-b-compiler-l10n-web.md) · [`Lane C`](lanes/lane-c-controls-richtext-scroll.md) · [`Lane D`](lanes/lane-d-hosts-bridges-plugins.md) · [`Lane E`](lanes/lane-e-cli-packaging-devtools.md) · Separate-machine: [`Lane G` (Windows)](lanes/lane-g-windows-host.md) · [`Lane H` (Linux)](lanes/lane-h-linux-host.md) |
 
 ---
 
@@ -92,12 +92,12 @@ flowchart LR
 ### `M9` — Hardware-Gated Windows & Linux Desktop Hosts · L
 *(Scheduled once dedicated Windows and Linux test machines are available.)*
 
-- **`M9a` — Windows Desktop Host (`win-x64`, `win-arm64`):**
+- **`M9a` — Windows Desktop Host (`win-x64`, `win-arm64`) — [`Lane G`](lanes/lane-g-windows-host.md) (`G1`–`G5`, dedicated Windows machine):**
   - Thin Win32 `HWND` `INativeWindowBackend` + `wgpu` `Direct3D 12` swapchain (multi-window, per-monitor `WM_DPICHANGED`, custom titlebar hit-testing, Explorer OLE file-drop, Windows 11 `DWMWA_SYSTEMBACKDROP_TYPE` Mica/Acrylic `<SystemMaterial>` & DXGI `Rgba16Float` HDR from `M13`), TSF/`IMM32` IME, DirectWrite `IDWriteFontFallback` lazy font fallback, Windows UI Automation (`UIA`) accessibility, Media Foundation DXGI zero-copy `<Video>`, `WebView2` `<WebView>` host, Windows Hello `IBiometrics`, Win32 `Ravia.Bridge` (COM dialogs, Credential Manager, Jump Lists/tray/menu), `ravia package` `.msix`/Velopack bundler, and Visual Studio 2022/2026 `.ravia` LSP + Live Inspector extension.
-- **`M9b` — Linux Desktop Host (`linux-x64`, `linux-arm64`) & Secondary x64 RIDs:**
+- **`M9b` — Linux Desktop Host (`linux-x64`, `linux-arm64`) & Secondary x64 RIDs — [`Lane H`](lanes/lane-h-linux-host.md) (`H1`–`H4`, dedicated Linux machine):**
   - Thin Wayland (`xdg-shell`) / X11 `INativeWindowBackend` + `wgpu` `Vulkan` swapchain (including Wayland `ext-background-effect-v1` / compositor blur for `M13` `<SystemMaterial>`), IBus/Fcitx IME, Fontconfig lazy system-font fallback, `AT-SPI` accessibility, `VA-API`/DMA-BUF `<Video>`, `WebKitGTK` `<WebView>`, XDG Desktop Portals `Ravia.Bridge` (DBus file chooser, Secret Service, notifications, `StatusNotifierItem` tray), `ravia package` `.desktop` + `AppImage`/Flatpak bundler, plus `Ravia.Native.android-x64` (x86_64 Android CI emulators) and `Ravia.Native.osx-x64` RIDs.
 
-For both M9 hosts, verify the [M14 startup policy](milestones/m14.md#startup-policy) in packaged builds. A tests WARP and Lavapipe when available, D presents CPU pixels on Win32 and Wayland/X11 even without graphics drivers, and E verifies diagnostics and packaging.
+For both M9 hosts, verify the [M14 startup policy](milestones/m14.md#startup-policy) in packaged builds: [`Lane G`](lanes/lane-g-windows-host.md) owns Windows (WARP, Win32 CPU bitmap presentation, diagnostics and `.msix`/Velopack packaging) and [`Lane H`](lanes/lane-h-linux-host.md) owns Linux (Lavapipe, Wayland/X11 CPU presentation, diagnostics and `AppImage`/Flatpak packaging).
 
 **Done when:** Shared `.ravia` applications build, pass `make ci` + `make aot-check` (`< 45 MiB` GPU idle, separate CPU pixel budgets, `0 B` steady-state GC, `0.0%` idle CPU), and package cleanly across all **6 targets: macOS, Windows, Linux, iOS, Android, and Web**.
 
@@ -219,7 +219,7 @@ Every slice across Lanes A–E must follow Ravia's two-stage **cross-model verif
 | **Wave 7A** | M14 prototype | **A7a** `tiny-skia` form in memory | — | — | **D7a** macOS bitmap presenter and fake adapters | **E7a** CPU capture fixtures and benchmarks |
 | **Wave 7B** | M14 core UI | **A7b** 2D coverage, caches and adapter retries | — | **C7a** controls and accessible FX fallbacks | **D7b** startup, services and native errors | — |
 | **Serial close-out** | M14 integration | — | — | — | — | **E7b** packaged CPU-only verification, diagnostics and Learn |
-| **Separate Track** | `M9` *(Dedicated Win/Linux Machines)* | DirectWrite, Fontconfig and WARP/Lavapipe adapter checks | Visual Studio 2022/2026 `.ravia` Extension | — | **`M9a`** Win32+D3D12 (+ Mica/Acrylic & HDR) + **`M9b`** Linux Wayland/Vulkan (+ Wayland Blur), both with native CPU presentation | `.msix`/Velopack & `AppImage`/Flatpak `ravia package` Targets and fallback smoke tests |
+| **Separate Tracks** | `M9a` & `M9b` *(Dedicated Machines)* | — *(moved to [Lane G](lanes/lane-g-windows-host.md) `G1`–`G5` for Windows and [Lane H](lanes/lane-h-linux-host.md) `H1`–`H4` for Linux; single-Mac `Lanes A–E` are complete through `M14`)* | — | — | — | — |
 
 ---
 
