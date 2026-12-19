@@ -17,7 +17,8 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
 {
     private const int MaxLayoutSettlePasses = 5;
 
-    private readonly RaviaHeadlessRenderer _headless;
+    private readonly RaviaHeadlessRenderer? _headless;
+    private readonly RaviaSoftwareRenderer? _software;
     private readonly RaviaGpuContext _context;
     private readonly FrameArena _arena;
     private readonly ImageCacheManager _images;
@@ -32,6 +33,7 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
     private RaviaOffscreenRenderer(RaviaHeadlessRenderer headless, OffscreenRenderOptions options)
     {
         _headless = headless;
+        _software = null;
         _context = new RaviaGpuContext();
         _arena = new FrameArena();
         _images = new ImageCacheManager(_context) { SynchronousMode = true };
@@ -54,16 +56,57 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
         }
 
         _images.SetTrimGpuCacheHandler(aggressive => _headless.TrimImageCache(_context, aggressive));
+
+        RaviaNativeRendererCapabilities caps = RaviaSoftwareRenderer.QueryNativeCapabilities();
+        RendererInfo = new RaviaRendererInfo(
+            RequestedMode: options.RendererMode,
+            ActiveBackend: RaviaRendererBackendKind.HardwareGpu,
+            ActiveCapabilities: RenderCapabilities.AllGpu,
+            SoftwareCompiled: caps.IsSoftwareCompiled,
+            WgpuInitialized: true);
+    }
+
+    private RaviaOffscreenRenderer(RaviaSoftwareRenderer software, OffscreenRenderOptions options)
+    {
+        _headless = null;
+        _software = software;
+        _context = new RaviaGpuContext();
+        _arena = new FrameArena();
+        _arena.SetRenderCapabilities(RenderCapabilities.None);
+        _images = new ImageCacheManager(_context) { SynchronousMode = true };
+        _viewportManager = new GpuViewportManager(backend: null);
+        _host = new ComponentHost
+        {
+            OsTextScale = float.IsFinite(options.OsTextScale) && options.OsTextScale > 0f
+                ? options.OsTextScale
+                : 1f,
+        };
+        _host.AttachPlatformServices(_context, clipboard: null, _images);
+        _host.AttachViewportManager(_viewportManager);
+
+        DpiScale = ValidateDpi(options.DpiScale);
+        _theme = options.Theme ?? ThemePalettes.Light;
+
+        _images.SetTrimGpuCacheHandler(aggressive => _software.TrimImageCache(_context, aggressive));
+        RendererInfo = _software.RendererInfo with { RequestedMode = options.RendererMode };
     }
 
     /// <summary>
     /// Creates an isolated <see cref="RaviaOffscreenRenderer"/> sharing <paramref name="liveSurface"/>'s
-    /// GPU device and queue (zero second GPU device allocation).
+    /// GPU device and queue (zero second GPU device allocation). Throws <see cref="ArgumentException"/>
+    /// when <paramref name="options"/> requests <see cref="RaviaRendererMode.SoftwareOnly"/>.
     /// </summary>
     public static RaviaOffscreenRenderer CreateShared(RaviaGpuSurface liveSurface, OffscreenRenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(liveSurface);
         ValidateOptions(options);
+        if (options.RendererMode == RaviaRendererMode.SoftwareOnly)
+        {
+            throw new ArgumentException(
+                "CreateShared requires a GPU-backed offscreen renderer; use CreateStandalone for SoftwareOnly mode.",
+                nameof(options));
+        }
+
         RaviaHeadlessRenderer headless = liveSurface.CreateSharedHeadless(options.Width, options.Height);
         try
         {
@@ -88,12 +131,38 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
         CreateShared(liveSurface, MergeDimensions(widthPx, heightPx, options));
 
     /// <summary>
-    /// Creates a standalone <see cref="RaviaOffscreenRenderer"/> with its own headless GPU device
-    /// (for CLI tools, tests, and background export workers without a live window).
+    /// Creates a standalone <see cref="RaviaOffscreenRenderer"/> with its own headless GPU device or
+    /// built-in CPU software renderer (when <see cref="OffscreenRenderOptions.RendererMode"/> resolves to
+    /// <see cref="RaviaRendererMode.SoftwareOnly"/>, zero <c>wgpu</c> initialization occurs).
     /// </summary>
     public static RaviaOffscreenRenderer CreateStandalone(OffscreenRenderOptions options)
     {
         ValidateOptions(options);
+        RaviaRendererResolution resolution = RaviaRendererPolicyResolver.ResolveFromEnvironment(
+            options.RendererMode,
+            options.ForceSystemSoftwareAdapter);
+        if (resolution.EffectiveMode == RaviaRendererMode.SoftwareOnly)
+        {
+            var swOpts = new RaviaSoftwareRendererOptions
+            {
+                Width = options.Width,
+                Height = options.Height,
+                PreferredFormat = RaviaCpuPixelFormat.Rgba8Premul,
+                Flags = 0,
+                MaxImageCacheBytes = options.MaxImageCacheBytes,
+            };
+            var software = new RaviaSoftwareRenderer(in swOpts);
+            try
+            {
+                return new RaviaOffscreenRenderer(software, options);
+            }
+            catch
+            {
+                software.Dispose();
+                throw;
+            }
+        }
+
         var headless = new RaviaHeadlessRenderer(options.Width, options.Height);
         try
         {
@@ -116,11 +185,14 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
         OffscreenRenderOptions? options = null) =>
         CreateStandalone(MergeDimensions(widthPx, heightPx, options));
 
+    /// <summary>Static backend identity and capability metadata for this offscreen renderer.</summary>
+    public RaviaRendererInfo RendererInfo { get; }
+
     /// <summary>Output render target width in physical pixels.</summary>
-    public uint PhysicalWidth => _headless.Width;
+    public uint PhysicalWidth => _software is not null ? _software.PhysicalWidth : _headless!.Width;
 
     /// <summary>Output render target height in physical pixels.</summary>
-    public uint PhysicalHeight => _headless.Height;
+    public uint PhysicalHeight => _software is not null ? _software.PhysicalHeight : _headless!.Height;
 
     /// <summary>Configured DPI scale factor (<c>Physical / Logical</c>).</summary>
     public float DpiScale { get; private set; }
@@ -132,7 +204,8 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
     public float LogicalHeight => PhysicalHeight / DpiScale;
 
     /// <summary>Required tight RGBA8 output span length in bytes (<c>PhysicalWidth × PhysicalHeight × 4</c>).</summary>
-    public int RequiredRgba8ByteLength => _headless.RequiredBufferLength;
+    public int RequiredRgba8ByteLength =>
+        _software is not null ? _software.RequiredRgba8ByteLength : _headless!.RequiredBufferLength;
 
     /// <summary>Updates the active <see cref="ThemePalette"/> used for subsequent renders.</summary>
     public void SetTheme(in ThemePalette palette)
@@ -149,7 +222,16 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
     {
         ThrowIfDisposed();
         float nextDpi = dpiScale.HasValue ? ValidateDpi(dpiScale.Value) : DpiScale;
-        _headless.Resize(physicalWidth, physicalHeight);
+        if (_software is not null)
+        {
+            RaviaStatus status = _software.Resize(physicalWidth, physicalHeight);
+            RaviaNativeException.ThrowIfFailed("ravia_software_resize", status);
+        }
+        else
+        {
+            _headless!.Resize(physicalWidth, physicalHeight);
+        }
+
         DpiScale = nextDpi;
     }
 
@@ -310,7 +392,15 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
         }
 
         _stagedHandles.Clear();
-        _headless.TrimImageCache(_context, aggressive: true);
+        if (_software is not null)
+        {
+            _software.TrimImageCache(_context, aggressive: true);
+        }
+        else
+        {
+            _headless!.TrimImageCache(_context, aggressive: true);
+        }
+
         _ = _images.DrainEvictionsOnUiThread(_host);
     }
 
@@ -348,13 +438,13 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
                 break;
             }
 
-            if (_host.ViewportSlots.HasAnySlots)
+            if (_software is null && _host.ViewportSlots.HasAnySlots)
             {
                 _context.ComputeLayout(_arena);
                 _viewportManager.PrepareViewports(_arena, _host.ViewportSlots);
             }
 
-            return _headless.RenderFrame(_context, _arena, in _theme, rgbaOutput);
+            return RenderArenaToRgba8(rgbaOutput);
         }
         finally
         {
@@ -425,13 +515,13 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
                 break;
             }
 
-            if (_host.ViewportSlots.HasAnySlots)
+            if (_software is null && _host.ViewportSlots.HasAnySlots)
             {
                 _context.ComputeLayout(_arena);
                 _viewportManager.PrepareViewports(_arena, _host.ViewportSlots);
             }
 
-            return _headless.RenderFrame(_context, _arena, in _theme, rgbaOutput);
+            return RenderArenaToRgba8(rgbaOutput);
         }
         finally
         {
@@ -522,7 +612,22 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
         _images.Dispose();
         _arena.Dispose();
         _context.Dispose();
-        _headless.Dispose();
+        _software?.Dispose();
+        _headless?.Dispose();
+    }
+
+    private RaviaRenderStats RenderArenaToRgba8(Span<byte> rgbaOutput)
+    {
+        if (_software is not null)
+        {
+            RaviaStatus renderStatus = _software.RenderFrame(_context, _arena, in _theme, out RaviaRenderStats stats);
+            RaviaNativeException.ThrowIfFailed("ravia_software_render_frame", renderStatus);
+            RaviaStatus copyStatus = _software.CopyRgba8Straight(rgbaOutput, out _, out _);
+            RaviaNativeException.ThrowIfFailed("ravia_software_copy_rgba8", copyStatus);
+            return stats;
+        }
+
+        return _headless!.RenderFrame(_context, _arena, in _theme, rgbaOutput);
     }
 
     private bool HasPendingPostLayoutUpgrade()

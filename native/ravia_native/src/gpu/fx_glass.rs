@@ -4,9 +4,8 @@
 use std::mem::size_of;
 
 use super::blur_pool::KAWASE_PYRAMID_LEVELS;
-use crate::abi::{
-    ColorToken, ThemePalette, LITERAL_PALETTE_SENTINEL, THEME_ALPHA_SCALE_FLAG, THEME_SLOT_COUNT,
-};
+use crate::abi::{ColorToken, ThemePalette, LITERAL_PALETTE_SENTINEL};
+use crate::paint_common::resolve_color_token;
 
 /// Maximum dynamic uniform slots per frame (`16` blur passes × `~12` sub-passes + headroom).
 pub(super) const MAX_BLUR_UNIFORM_SLOTS: usize = 256;
@@ -92,29 +91,6 @@ pub(super) struct BackdropBlurDesc {
     pub glass: BackdropGlassDesc,
 }
 
-/// Resolves a [`ColorToken`] to perceptual sRGB `[r, g, b, a]` on the CPU matching `primitives.wgsl`
-/// (`resolve_color`), including [`THEME_ALPHA_SCALE_FLAG`] (`0x100`) modulation.
-#[inline]
-#[must_use]
-pub(super) fn resolve_color_token_cpu(token: ColorToken, palette: &ThemePalette) -> [f32; 4] {
-    let idx = usize::from(token.palette_index);
-    if idx < THEME_SLOT_COUNT {
-        let mut c = palette.colors[idx];
-        if (token.literal_rgba8 & THEME_ALPHA_SCALE_FLAG) != 0 {
-            let alpha_scale = ((token.literal_rgba8 & 0xFF) as f32) / 255.0;
-            c[3] *= alpha_scale;
-        }
-        return c;
-    }
-    let packed = token.literal_rgba8;
-    [
-        (((packed >> 24) & 0xFF) as f32) / 255.0,
-        (((packed >> 16) & 0xFF) as f32) / 255.0,
-        (((packed >> 8) & 0xFF) as f32) / 255.0,
-        ((packed & 0xFF) as f32) / 255.0,
-    ]
-}
-
 /// Computes Dual-Kawase pyramid depth (`0..=4`) and tap radius offset for a physical blur sigma.
 #[inline]
 #[must_use]
@@ -149,7 +125,7 @@ pub(super) fn build_backdrop_composite_params(
 ) -> BlurPassParams {
     let g = &desc.glass;
     let rim_rgba = if g.kind != 0 {
-        resolve_color_token_cpu(g.rim_color, current_theme)
+        resolve_color_token(g.rim_color, current_theme)
     } else {
         [0.0; 4]
     };

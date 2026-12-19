@@ -11,6 +11,8 @@ namespace Ravia.Testing;
 /// </summary>
 internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
 {
+    private const int MaxStartupAttempts = 8;
+
     private static readonly bool s_nativeSoftwareCompiled =
         RaviaSoftwareRenderer.QueryNativeCapabilities().IsSoftwareCompiled;
 
@@ -18,12 +20,17 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
     private readonly ulong _maxImageCacheBytes;
     private readonly ulong _maxViewportBytes;
     private readonly ulong _maxVideoBytes;
-    private readonly RaviaRendererMode _rendererMode;
-    private readonly bool _forceSystemSoftwareAdapter;
+    private readonly RaviaRendererResolution _resolution;
     private readonly Func<uint, uint, ICpuPixelProducer>? _cpuProducerFactory;
+    private readonly List<RaviaRendererAttemptRecord> _startupAttempts = new(MaxStartupAttempts);
 
     private RaviaHeadlessRenderer? _headless;
     private ICpuPixelProducer? _cpuProducer;
+    private RaviaRendererBackendKind _activeBackend;
+    private RaviaRendererFailureStage _lastFailureStage;
+    private RaviaRendererFailureInfo? _lastFailure;
+    private bool _startupCompleted;
+    private bool _pendingAutoFallbackCapabilityDowngrade;
     private long _cpuFrameGeneration;
     private GpuViewportManager? _viewportManager;
     private VideoManager? _videoManager;
@@ -52,7 +59,8 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         ulong maxVideoBytes,
         RaviaRendererMode rendererMode = RaviaRendererMode.Auto,
         bool forceSystemSoftwareAdapter = false,
-        Func<uint, uint, ICpuPixelProducer>? cpuProducerFactory = null)
+        Func<uint, uint, ICpuPixelProducer>? cpuProducerFactory = null,
+        string? rendererEnvironmentOverride = null)
     {
         _context = context;
         _physicalWidth = Math.Max(1u, physicalWidth);
@@ -62,8 +70,10 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         _maxImageCacheBytes = maxImageCacheBytes;
         _maxViewportBytes = maxViewportBytes;
         _maxVideoBytes = maxVideoBytes;
-        _rendererMode = rendererMode;
-        _forceSystemSoftwareAdapter = forceSystemSoftwareAdapter;
+        _resolution = RaviaRendererPolicyResolver.Resolve(
+            rendererMode,
+            rendererEnvironmentOverride,
+            forceSystemSoftwareAdapter);
         _cpuProducerFactory = cpuProducerFactory;
     }
 
@@ -73,30 +83,47 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
 
     public bool HasValidReadback => _hasValidReadback && (_headless is not null || _cpuProducer is not null);
 
+    public RaviaRendererResolution Resolution => _resolution;
+
+    public IReadOnlyList<RaviaRendererAttemptRecord> StartupAttempts => _startupAttempts;
+
+    public RaviaRendererFailureInfo? LastFailure => _lastFailure;
+
+    public int ActivePixelBufferCount => _cpuProducer is not null ? (_readbackPtr != null ? 2 : 1) : 0;
+
     public RaviaRendererInfo RendererInfo
     {
         get
         {
-            if (_rendererMode == RaviaRendererMode.SoftwareOnly)
-            {
-                return _cpuProducer is not null
-                    ? _cpuProducer.RendererInfo
-                    : new RaviaRendererInfo(
-                        RequestedMode: RaviaRendererMode.SoftwareOnly,
-                        ActiveBackend: RaviaRendererBackendKind.BuiltInCpu,
-                        ActiveCapabilities: RenderCapabilities.None,
-                        SoftwareCompiled: s_nativeSoftwareCompiled,
-                        WgpuInitialized: false);
-            }
-
+            RaviaRendererBackendKind backend = _activeBackend != RaviaRendererBackendKind.Unknown
+                ? _activeBackend
+                : (_resolution.EffectiveMode == RaviaRendererMode.SoftwareOnly
+                    ? RaviaRendererBackendKind.BuiltInCpu
+                    : RaviaRendererBackendKind.Unknown);
+            RenderCapabilities capabilities = backend == RaviaRendererBackendKind.BuiltInCpu
+                ? RenderCapabilities.None
+                : RenderCapabilities.AllGpu;
             return new RaviaRendererInfo(
-                RequestedMode: _rendererMode,
-                ActiveBackend: _headless is not null ? RaviaRendererBackendKind.HardwareGpu : RaviaRendererBackendKind.Unknown,
-                ActiveCapabilities: RenderCapabilities.AllGpu,
-                SoftwareCompiled: s_nativeSoftwareCompiled,
+                RequestedMode: _resolution.RequestedMode,
+                ActiveBackend: backend,
+                ActiveCapabilities: capabilities,
+                SoftwareCompiled: _cpuProducer?.RendererInfo.SoftwareCompiled ?? s_nativeSoftwareCompiled,
                 WgpuInitialized: _headless is not null,
-                PreferSystemSoftwareAdapter: _forceSystemSoftwareAdapter);
+                PreferSystemSoftwareAdapter: _resolution.PreferSystemSoftwareAdapter,
+                IgnoredEnvironmentOverride: _resolution.IgnoredEnvironmentOverride,
+                LastFailureStage: _lastFailureStage);
         }
+    }
+
+    public bool ConsumeAutoFallbackCapabilityDowngrade()
+    {
+        if (!_pendingAutoFallbackCapabilityDowngrade)
+        {
+            return false;
+        }
+
+        _pendingAutoFallbackCapabilityDowngrade = false;
+        return true;
     }
 
     public uint PhysicalWidth => _physicalWidth;
@@ -154,9 +181,24 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
     public void EnsureGpuRenderer(out bool newlyActivated)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_rendererMode == RaviaRendererMode.SoftwareOnly)
+
+        // Short-circuit when CPU producer is already active so Auto -> BuiltInCpu never re-probes wgpu.
+        if (_cpuProducer is not null)
         {
-            EnsureCpuProducer(out newlyActivated);
+            EnsureCpuProducer(_physicalWidth, _physicalHeight, out newlyActivated, recordStartupAttempts: false, fromAutoFallback: false);
+            return;
+        }
+
+        bool recordStartupAttempts = !_startupCompleted;
+        if (recordStartupAttempts)
+        {
+            _startupAttempts.Clear();
+        }
+
+        if (_resolution.EffectiveMode == RaviaRendererMode.SoftwareOnly)
+        {
+            EnsureCpuProducer(_physicalWidth, _physicalHeight, out newlyActivated, recordStartupAttempts, fromAutoFallback: false);
+            _startupCompleted = true;
             return;
         }
 
@@ -168,17 +210,21 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
             return;
         }
 
-        RecreateHeadlessRenderer(_physicalWidth, _physicalHeight);
-        newlyActivated = true;
+        ActivateHeadlessOrFallback(_physicalWidth, _physicalHeight, recordStartupAttempts, out newlyActivated);
     }
 
-    private void EnsureCpuProducer(out bool newlyActivated)
+    private void EnsureCpuProducer(
+        uint width,
+        uint height,
+        out bool newlyActivated,
+        bool recordStartupAttempts,
+        bool fromAutoFallback)
     {
         if (_cpuProducer is not null)
         {
-            if (_cpuProducer.PhysicalWidth != _physicalWidth || _cpuProducer.PhysicalHeight != _physicalHeight)
+            if (_cpuProducer.PhysicalWidth != width || _cpuProducer.PhysicalHeight != height)
             {
-                RaviaStatus resizeStatus = _cpuProducer.Resize(_physicalWidth, _physicalHeight);
+                RaviaStatus resizeStatus = _cpuProducer.Resize(width, height);
                 RaviaNativeException.ThrowIfFailed("ravia_software_resize", resizeStatus);
                 _hasValidReadback = false;
                 newlyActivated = true;
@@ -189,18 +235,90 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
             return;
         }
 
-        ICpuPixelProducer created = _cpuProducerFactory is not null
-            ? (_cpuProducerFactory(_physicalWidth, _physicalHeight)
-                ?? throw new InvalidOperationException("CpuPixelProducerFactory returned null."))
-            : new RaviaSoftwareRenderer(new RaviaSoftwareRendererOptions
+        ICpuPixelProducer? created;
+        try
+        {
+            created = _cpuProducerFactory is not null
+                ? _cpuProducerFactory(width, height)
+                : new RaviaSoftwareRenderer(new RaviaSoftwareRendererOptions
+                {
+                    Width = width,
+                    Height = height,
+                    PreferredFormat = RaviaCpuPixelFormat.Rgba8Premul,
+                    Flags = 0u,
+                    MaxImageCacheBytes = _maxImageCacheBytes,
+                });
+        }
+        catch (RaviaNativeException ex)
+        {
+            RaviaRendererFailureStage attemptStage = ex.Status == RaviaStatus.Unsupported
+                ? RaviaRendererFailureStage.UnsupportedMode
+                : RaviaRendererFailureStage.SoftwareInit;
+            if (recordStartupAttempts)
             {
-                Width = _physicalWidth,
-                Height = _physicalHeight,
-                PreferredFormat = RaviaCpuPixelFormat.Rgba8Premul,
-                Flags = 0,
-                MaxImageCacheBytes = _maxImageCacheBytes,
-            });
+                RecordStartupAttempt(new RaviaRendererAttemptRecord(
+                    AttemptIndex: (uint)_startupAttempts.Count,
+                    BackendKind: RaviaRendererBackendKind.BuiltInCpu,
+                    FailureStage: attemptStage,
+                    StatusCode: (uint)ex.Status,
+                    Succeeded: false));
+            }
+
+            RaviaRendererFailureStage terminalStage = fromAutoFallback
+                ? RaviaRendererFailureStage.AllBackendsFailed
+                : attemptStage;
+            _lastFailureStage = terminalStage;
+            _lastFailure = new RaviaRendererFailureInfo(
+                RequestedMode: _resolution.RequestedMode,
+                FailureStage: terminalStage,
+                StatusCode: (uint)ex.Status,
+                AttemptCount: _startupAttempts.Count,
+                Summary: fromAutoFallback
+                    ? "GPU initialization failed and built-in CPU fallback could not start."
+                    : "Built-in CPU software renderer initialization failed.",
+                Detail: ex.Message);
+            throw new RaviaRendererSelectionException(_lastFailure.Value, ex);
+        }
+
+        if (created is null)
+        {
+            if (recordStartupAttempts)
+            {
+                RecordStartupAttempt(new RaviaRendererAttemptRecord(
+                    AttemptIndex: (uint)_startupAttempts.Count,
+                    BackendKind: RaviaRendererBackendKind.BuiltInCpu,
+                    FailureStage: RaviaRendererFailureStage.SoftwareInit,
+                    StatusCode: (uint)RaviaStatus.RenderFailed,
+                    Succeeded: false));
+            }
+
+            RaviaRendererFailureStage terminalStage = fromAutoFallback
+                ? RaviaRendererFailureStage.AllBackendsFailed
+                : RaviaRendererFailureStage.SoftwareInit;
+            _lastFailureStage = terminalStage;
+            _lastFailure = new RaviaRendererFailureInfo(
+                RequestedMode: _resolution.RequestedMode,
+                FailureStage: terminalStage,
+                StatusCode: (uint)RaviaStatus.RenderFailed,
+                AttemptCount: _startupAttempts.Count,
+                Summary: "CpuPixelProducerFactory returned null.",
+                Detail: "Configured CPU pixel producer factory must return a non-null ICpuPixelProducer instance.");
+            throw new RaviaRendererSelectionException(_lastFailure.Value);
+        }
+
         _cpuProducer = created;
+        _activeBackend = RaviaRendererBackendKind.BuiltInCpu;
+        _lastFailure = null;
+        if (recordStartupAttempts)
+        {
+            RecordStartupAttempt(new RaviaRendererAttemptRecord(
+                AttemptIndex: (uint)_startupAttempts.Count,
+                BackendKind: RaviaRendererBackendKind.BuiltInCpu,
+                FailureStage: RaviaRendererFailureStage.None,
+                StatusCode: (uint)RaviaStatus.Ok,
+                Succeeded: true));
+        }
+
         _hasValidReadback = false;
         newlyActivated = true;
     }
@@ -243,7 +361,7 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
 
         if (_headless is not null)
         {
-            RecreateHeadlessRenderer(nextW, nextH);
+            ActivateHeadlessOrFallback(nextW, nextH, recordStartupAttempts: false, out _);
         }
 
         _physicalWidth = nextW;
@@ -383,7 +501,7 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
     private bool TryRedrawCachedCore(bool checkGeneration, long expectedFrameGeneration, out RaviaRenderStats stats)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_rendererMode == RaviaRendererMode.SoftwareOnly || _cpuProducer is not null)
+        if (_resolution.EffectiveMode == RaviaRendererMode.SoftwareOnly || _cpuProducer is not null)
         {
             // SW2: BuiltInCpu intentionally falls back to a full CPU redraw on theme swap.
             stats = default;
@@ -431,34 +549,157 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         return true;
     }
 
-    private void RecreateHeadlessRenderer(uint width, uint height)
+    private void ActivateHeadlessOrFallback(
+        uint width,
+        uint height,
+        bool recordStartupAttempts,
+        out bool newlyActivated)
     {
-        RaviaHeadlessRenderer? old = _headless;
-        RaviaHeadlessRenderer next = new(width, height);
-        try
-        {
-            next.SetImageCacheBudget(_maxImageCacheBytes);
-            next.SetViewportBudget(_maxViewportBytes);
-            next.SetVideoBudget(_maxVideoBytes);
-            _ = GetReadbackSpan(next.RequiredBufferLength);
+        RaviaSurfaceFlags flags = _resolution.EffectiveMode == RaviaRendererMode.HardwareOnly
+            ? RaviaSurfaceFlags.DisallowSystemSoftwareAdapter
+            : (_resolution.PreferSystemSoftwareAdapter
+                ? RaviaSurfaceFlags.ForceSystemSoftwareAdapter
+                : RaviaSurfaceFlags.None);
 
-            _viewportManager?.RebindBackend(next);
-            _videoManager?.RebindBackend(next);
-            _headless = next;
-            _hasValidReadback = false;
-        }
-        catch
+        Span<RaviaAdapterAttemptInfo> attemptsBuffer = stackalloc RaviaAdapterAttemptInfo[MaxStartupAttempts];
+        RaviaStatus status = RaviaHeadlessRenderer.TryCreateWithReport(
+            width,
+            height,
+            flags,
+            attemptsBuffer,
+            out RaviaGpuSelectionReport report,
+            out RaviaHeadlessRenderer? next);
+
+        if (recordStartupAttempts)
         {
-            _viewportManager?.RebindBackend(old);
-            _videoManager?.RebindBackend(old);
-            next.Dispose();
-            throw;
+            int count = (int)Math.Min(report.AttemptCount, (uint)attemptsBuffer.Length);
+            for (int i = 0; i < count; i++)
+            {
+                RecordStartupAttempt(attemptsBuffer[i].ToPortableRecord());
+            }
+
+            if (count == 0)
+            {
+                RaviaRendererBackendKind fallbackKind = _resolution.PreferSystemSoftwareAdapter
+                    ? RaviaRendererBackendKind.SystemSoftwareGpu
+                    : RaviaRendererBackendKind.HardwareGpu;
+                RaviaRendererFailureStage recordedStage = status == RaviaStatus.Ok
+                    ? RaviaRendererFailureStage.None
+                    : (report.TerminalFailureStage != RaviaRendererFailureStage.None
+                        ? report.TerminalFailureStage
+                        : RaviaRendererFailureStage.AdapterEnumeration);
+                RecordStartupAttempt(new RaviaRendererAttemptRecord(
+                    AttemptIndex: (uint)_startupAttempts.Count,
+                    BackendKind: status == RaviaStatus.Ok && report.SelectedBackend != RaviaRendererBackendKind.Unknown
+                        ? report.SelectedBackend
+                        : fallbackKind,
+                    FailureStage: recordedStage,
+                    StatusCode: (uint)status,
+                    Succeeded: status == RaviaStatus.Ok,
+                    IsFallbackAdapter: _resolution.PreferSystemSoftwareAdapter));
+            }
         }
 
-        if (old is not null)
+        if (status == RaviaStatus.Ok && next is not null)
         {
-            old.Dispose();
-            _viewportManager?.NotifyBackendDisposed(old);
+            RaviaHeadlessRenderer? old = _headless;
+            try
+            {
+                next.SetImageCacheBudget(_maxImageCacheBytes);
+                next.SetViewportBudget(_maxViewportBytes);
+                next.SetVideoBudget(_maxVideoBytes);
+                _ = GetReadbackSpan(next.RequiredBufferLength);
+
+                _viewportManager?.RebindBackend(next);
+                _videoManager?.RebindBackend(next);
+                _headless = next;
+                _hasValidReadback = false;
+            }
+            catch
+            {
+                _viewportManager?.RebindBackend(old);
+                _videoManager?.RebindBackend(old);
+                next.Dispose();
+                throw;
+            }
+
+            if (old is not null)
+            {
+                old.Dispose();
+                _viewportManager?.NotifyBackendDisposed(old);
+            }
+
+            _activeBackend = report.SelectedBackend != RaviaRendererBackendKind.Unknown
+                ? report.SelectedBackend
+                : (_resolution.PreferSystemSoftwareAdapter
+                    ? RaviaRendererBackendKind.SystemSoftwareGpu
+                    : RaviaRendererBackendKind.HardwareGpu);
+            _lastFailure = null;
+            _startupCompleted = true;
+            newlyActivated = true;
+            return;
+        }
+
+        RaviaRendererFailureStage gpuStage = report.TerminalFailureStage != RaviaRendererFailureStage.None
+            ? report.TerminalFailureStage
+            : RaviaRendererFailureStage.AdapterEnumeration;
+        _lastFailureStage = gpuStage;
+
+        if (_resolution.EffectiveMode == RaviaRendererMode.Auto &&
+            (_cpuProducerFactory is not null || s_nativeSoftwareCompiled))
+        {
+            if (_headless is not null)
+            {
+                RaviaHeadlessRenderer stale = _headless;
+                _headless = null;
+                _activeBackend = RaviaRendererBackendKind.Unknown;
+                _viewportManager?.RebindBackend(null);
+                _videoManager?.RebindBackend(null);
+                stale.Dispose();
+                _viewportManager?.NotifyBackendDisposed(stale);
+            }
+
+            EnsureCpuProducer(width, height, out newlyActivated, recordStartupAttempts, fromAutoFallback: true);
+            _lastFailureStage = gpuStage;
+            _pendingAutoFallbackCapabilityDowngrade = true;
+            _startupCompleted = true;
+            return;
+        }
+
+        if (recordStartupAttempts &&
+            _resolution.EffectiveMode == RaviaRendererMode.Auto &&
+            _cpuProducerFactory is null &&
+            !s_nativeSoftwareCompiled)
+        {
+            RecordStartupAttempt(new RaviaRendererAttemptRecord(
+                AttemptIndex: (uint)_startupAttempts.Count,
+                BackendKind: RaviaRendererBackendKind.BuiltInCpu,
+                FailureStage: RaviaRendererFailureStage.UnsupportedMode,
+                StatusCode: (uint)RaviaStatus.Unsupported,
+                Succeeded: false));
+        }
+
+        RaviaRendererFailureStage terminalStage = _resolution.EffectiveMode == RaviaRendererMode.Auto
+            ? RaviaRendererFailureStage.AllBackendsFailed
+            : gpuStage;
+        _lastFailureStage = terminalStage;
+        _lastFailure = new RaviaRendererFailureInfo(
+            RequestedMode: _resolution.RequestedMode,
+            FailureStage: terminalStage,
+            StatusCode: (uint)status,
+            AttemptCount: _startupAttempts.Count,
+            Summary: _resolution.EffectiveMode == RaviaRendererMode.HardwareOnly
+                ? "HardwareOnly GPU renderer initialization failed."
+                : "All permitted GPU and CPU renderer backends failed.",
+            Detail: $"EffectiveMode={_resolution.EffectiveMode}, Flags={flags}, Status={status}");
+        throw new RaviaRendererSelectionException(_lastFailure.Value);
+    }
+
+    private void RecordStartupAttempt(in RaviaRendererAttemptRecord attempt)
+    {
+        if (_startupAttempts.Count < MaxStartupAttempts)
+        {
+            _startupAttempts.Add(attempt);
         }
     }
 
@@ -579,18 +820,29 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         }
         finally
         {
-            oldCpu?.Dispose();
-            if (old is not null)
+            try
             {
-                old.Dispose();
-                _viewportManager?.NotifyBackendDisposed(old);
+                oldCpu?.Dispose();
             }
-
-            if (_readbackPtr != null)
+            finally
             {
-                NativeMemory.Free(_readbackPtr);
-                _readbackPtr = null;
-                _readbackCapacity = 0;
+                try
+                {
+                    if (old is not null)
+                    {
+                        old.Dispose();
+                        _viewportManager?.NotifyBackendDisposed(old);
+                    }
+                }
+                finally
+                {
+                    if (_readbackPtr != null)
+                    {
+                        NativeMemory.Free(_readbackPtr);
+                        _readbackPtr = null;
+                        _readbackCapacity = 0;
+                    }
+                }
             }
         }
     }

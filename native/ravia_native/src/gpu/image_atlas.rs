@@ -30,15 +30,7 @@ pub const DEFAULT_IMAGE_CACHE_BUDGET_BYTES: u64 = 48 * 1024 * 1024;
 
 static NEXT_RENDERER_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Context-namespaced GPU image cache key so handles from distinct [`crate::layout::RaviaContext`]
-/// instances (which each allocate local handles starting at `(1, 1)`) never collide in a shared renderer.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub struct ContextImageKey {
-    /// Monotonic identifier of the owning `RaviaContext`.
-    pub context_id: u64,
-    /// Context-local generation-tagged image handle.
-    pub handle: RaviaImageHandle,
-}
+pub use crate::paint_common::ContextImageKey;
 
 /// Resolved resident image reference ready for GPU primitive emission.
 #[derive(Copy, Clone, Debug)]

@@ -60,12 +60,16 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         _interaction.UseManualGestureClock = true;
         _currentModality = options.InputModality;
 
+        RaviaRendererResolution initialResolution = RaviaRendererPolicyResolver.Resolve(
+            options.RendererMode,
+            options.RendererEnvironmentOverride,
+            options.ForceSystemSoftwareAdapter);
         _arena = new FrameArena();
         if (options.InitialRenderCapabilities is RenderCapabilities initCaps)
         {
             _arena.SetRenderCapabilities(initCaps);
         }
-        else if (options.RendererMode == RaviaRendererMode.SoftwareOnly)
+        else if (initialResolution.EffectiveMode == RaviaRendererMode.SoftwareOnly)
         {
             _arena.SetRenderCapabilities(RenderCapabilities.None);
         }
@@ -95,7 +99,8 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
             options.MaxVideoBytes,
             options.RendererMode,
             options.ForceSystemSoftwareAdapter,
-            options.CpuPixelProducerFactory);
+            options.CpuPixelProducerFactory,
+            options.RendererEnvironmentOverride);
 
         _viewportManager = new GpuViewportManager(backend: null);
         _syncContext = new RaviaUiSynchronizationContext(
@@ -183,11 +188,6 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         // Keep _scene unwrapped here so ComponentSceneFactory.MountDeferredRootIfPending recognizes ComponentScene<RaviaComponent>.
         ComponentSceneFactory.MountDeferredRootIfPending(_scene);
 
-        if (options.EnableGpuRendering)
-        {
-            _renderer.EnsureGpuRenderer(out _);
-        }
-
         IRaviaScene controllerScene = goldenFontId != RaviaFontRegistry.InheritFamilyId
             ? new TestFontOverrideScene(_scene, _arena, goldenFontId)
             : _scene;
@@ -203,6 +203,19 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         }
 
         _touchRecognizer = new TouchScrollGestureRecognizer(_controller);
+
+        if (options.EnableGpuRendering)
+        {
+            try
+            {
+                EnsureRendererActivated(out _);
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
 
         // Render initial Frame 1 immediately so queries work right after Create().
         _ = Pump();

@@ -1,10 +1,61 @@
 @namespace Ravia.Samples.M14.A
 @using Ravia
 
-<Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle">
-    <Text Class="text-lg font-bold text-primary">Lane A — Native tiny-skia CPU Renderer</Text>
-    <Text Class="text-sm text-secondary">Reserved Wave 7A (A7a) / Wave 7B (A7b) showcase slot for CPU rasterization, text shaping, clipping, images, and adapter retries.</Text>
-    <Box Class="p-3 bg-surface-elevated rounded-lg border border-subtle">
-        <Text TestId="lane-a-status" Class="text-sm text-primary">Status: M14.0 contract slot ready (A7a pending).</Text>
-    </Box>
+<Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle overflow-hidden">
+    <Row Class="w-full items-center justify-between gap-3">
+        <Col Class="gap-0.5">
+            <Text Class="text-lg font-bold text-primary">Lane A — Native tiny-skia CPU Renderer (A7a)</Text>
+            <Text TestId="lane-a-status" Class="text-xs text-secondary">@StatusSummary</Text>
+        </Col>
+        <Row Class="items-center gap-2">
+            <Button TestId="lane-a-fit-toggle"
+                    OnClick="@ToggleImageFit"
+                    Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary items-center justify-center">
+                @FitToggleLabel
+            </Button>
+            <Button TestId="lane-a-capture-btn"
+                    OnClick="@CaptureCpuSnapshot"
+                    Class="px-4 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center">
+                Capture CPU Snapshot
+            </Button>
+        </Row>
+    </Row>
+
+    <Row Class="w-full gap-3">
+        <Col Class="flex-1 p-3 gap-2 bg-surface-elevated rounded-lg border border-subtle">
+            <Text Class="text-xs font-semibold text-primary">Clipped Rounded Image &amp; ImageFit</Text>
+            <Row Class="items-center gap-3">
+                <Box Class="w-28 h-14 rounded-xl overflow-hidden bg-surface border border-subtle items-center justify-center">
+                    <Image Src="asset://Ravia.Samples.M14/assets/m14-badge.png"
+                           Fit="@_imageFit"
+                           Alt="Lane A software renderer badge"
+                           TestId="lane-a-badge"
+                           Class="w-full h-full" />
+                </Box>
+                <Col Class="flex-1 gap-1">
+                    <Text Class="text-xs font-semibold text-primary truncate">Mode: @FitModeLabel · Clipped inside rounded-xl container</Text>
+                    <Text Class="text-xs text-secondary truncate">Zero wgpu init · Shared Taffy layout &amp; GlyphAtlas</Text>
+                </Col>
+            </Row>
+        </Col>
+
+        <Col Class="flex-1 p-3 gap-2 bg-surface-elevated rounded-lg border-l-4 border-[#1D4ED8]">
+            <Text Class="text-xs font-semibold text-primary">Per-Side Border &amp; Degraded Glass Card</Text>
+            <Text Class="text-xs text-secondary truncate">Fractional-DPI asymmetric left accent border with zero phantom hairlines.</Text>
+            <Box Class="px-3 py-1.5 rounded-lg backdrop-blur-md backdrop-glass bg-surface/65 border border-subtle">
+                <Text Class="text-xs text-primary truncate">M13 Glass/FX degrades unconditionally to legible theme surface.</Text>
+            </Box>
+        </Col>
+    </Row>
+
+    <Row Class="w-full items-center gap-3">
+        <TextInput TestId="lane-a-preview-input"
+                   AriaLabel="CPU text preview input"
+                   Placeholder="Type text to preview in CPU snapshot..."
+                   @bind-Value="_sampleText"
+                   Class="flex-1 h-10 px-3 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary" />
+        <Box Class="px-3 h-10 bg-surface-elevated border border-subtle rounded-lg items-center justify-center">
+            <Text TestId="lane-a-snapshot-readout" Class="text-xs text-primary">@_snapshotReadout</Text>
+        </Box>
+    </Row>
 </Col>

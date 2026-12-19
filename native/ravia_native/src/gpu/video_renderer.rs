@@ -5,17 +5,17 @@ use std::ffi::c_void;
 
 use crate::abi::{
     RaviaImageHandle, RaviaStatus, ValidatedFramePacket, IMAGE_FIT_COVER, IMAGE_FIT_NONE,
-    STYLE_FLAG_ACTIVE_MOTION_NO_SNAP,
 };
 use crate::abi_m5a2::ImageCrop;
 use crate::abi_video::{RaviaVideoFrameMeta, RaviaVideoHandle, RaviaVideoStats};
-use crate::layout::{snap_rect, PhysicalRect, RaviaContext};
+use crate::layout::{PhysicalRect, RaviaContext};
+use crate::paint_common::compute_media_box;
 
-use super::emit_borders::{compute_inner_radii_per_side, has_any_border, resolve_logical_borders};
+use super::emit_borders::has_any_border;
 use super::image_atlas::ContextImageKey;
 use super::image_fit::compute_fitted_image_rect_and_uv;
 use super::transform::{pack_opacity_with_transform_bits, Transform2D};
-use super::{finite_non_neg, BatchKind, PrimitiveInstance, KIND_IMAGE, KIND_QUAD};
+use super::{BatchKind, PrimitiveInstance, KIND_IMAGE, KIND_QUAD};
 
 impl super::SharedRenderer {
     #[allow(clippy::too_many_arguments)]
@@ -593,72 +593,4 @@ impl super::SharedRenderer {
             unrotated_fx,
         );
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn compute_media_box(
-    packet: &ValidatedFramePacket<'_>,
-    node_index: usize,
-    borders_px: [f32; 4],
-    outer_radii_px: [f32; 4],
-    clip_rect_px: [f32; 4],
-    transform: Transform2D,
-    clip_to_unrotated: bool,
-    use_affine: bool,
-) -> Option<(
-    crate::layout::PhysicalRect,
-    crate::layout::PhysicalRect,
-    [f32; 4],
-    [f32; 4],
-)> {
-    let node = &packet.nodes[node_index];
-    let layout_box = &packet.layout_boxes_out[node_index];
-    let style = &node.style;
-    let scale = packet.dpi_scale;
-    let no_snap = (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0 || !transform.is_identity();
-    let borders_logical = resolve_logical_borders(style, packet.node_layout_ext(node_index));
-    let pad_left = finite_non_neg(style.padding.left) + borders_logical[3];
-    let pad_right = finite_non_neg(style.padding.right) + borders_logical[1];
-    let pad_top = finite_non_neg(style.padding.top) + borders_logical[0];
-    let pad_bottom = finite_non_neg(style.padding.bottom) + borders_logical[2];
-    let content_box = crate::abi::LayoutBox {
-        x: layout_box.x + pad_left,
-        y: layout_box.y + pad_top,
-        width: layout_box.width - (pad_left + pad_right),
-        height: layout_box.height - (pad_top + pad_bottom),
-        content_width: layout_box.content_width,
-        content_height: layout_box.content_height,
-    };
-    if content_box.width <= 0.0 || content_box.height <= 0.0 {
-        return None;
-    }
-    let local_content_phys = snap_rect(&content_box, scale, no_snap);
-    if local_content_phys.width <= 0.0 || local_content_phys.height <= 0.0 {
-        return None;
-    }
-    let (content_phys, aabb) = transform.map_physical_rect_for_gpu(local_content_phys, use_affine);
-    if content_phys.width <= 0.0 || content_phys.height <= 0.0 {
-        return None;
-    }
-    let bounds = if clip_to_unrotated {
-        [
-            content_phys.x,
-            content_phys.y,
-            content_phys.x + content_phys.width,
-            content_phys.y + content_phys.height,
-        ]
-    } else {
-        aabb
-    };
-    let media_clip = [
-        clip_rect_px[0].max(bounds[0]),
-        clip_rect_px[1].max(bounds[1]),
-        clip_rect_px[2].min(bounds[2]),
-        clip_rect_px[3].min(bounds[3]),
-    ];
-    if media_clip[2] <= media_clip[0] || media_clip[3] <= media_clip[1] {
-        return None;
-    }
-    let inner_radii = compute_inner_radii_per_side(outer_radii_px, borders_px);
-    Some((local_content_phys, content_phys, inner_radii, media_clip))
 }

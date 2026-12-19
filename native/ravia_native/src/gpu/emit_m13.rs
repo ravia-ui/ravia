@@ -2,7 +2,7 @@
 //! freezing, analytic `InnerShadow`, instanced `FxCore` / `FxProcedural` emission, scoped 2.5D
 //! SDF `<LightScene>` emission, and translucent `ELEMENT_KIND_NATIVE_HOST` tint compositing.
 
-use crate::abi::{ColorToken, ValidatedFramePacket, GPU_LITERAL_PALETTE_TAG};
+use crate::abi::{ValidatedFramePacket, GPU_LITERAL_PALETTE_TAG};
 use crate::abi_m13::{
     GpuFxDescriptor, FX_FLAG_DITHER, FX_FLAG_GRAIN, FX_FLAG_THEME_AWARE_FALLBACK,
     FX_FLAG_TIME_ANIMATED, FX_KIND_BORDER_BEAM, FX_KIND_DITHER_GRAIN, FX_KIND_FLUTED_GLASS,
@@ -15,6 +15,7 @@ use crate::abi_m13::{
 };
 use crate::abi_m6c::{NodeEffectExt, FRAME_FLAG_REDUCED_MOTION};
 use crate::layout::PhysicalRect;
+use crate::paint_common::resolve_degraded_fx_fill;
 
 use super::emit_borders::compute_inner_radii_per_side;
 use super::fx_glass::BackdropGlassDesc;
@@ -24,16 +25,6 @@ use super::transform::Transform2D;
 use super::{
     finite_non_neg, BatchKind, DrawBatch, PrimitiveInstance, SharedRenderer, KIND_INNER_SHADOW,
     KIND_QUAD,
-};
-
-/// Theme palette index of `ThemeColorId.Surface` (`2`) for `O(1)` live capability-disabled fallbacks.
-pub(super) const THEME_COLOR_ID_SURFACE: u16 = 2;
-
-/// Theme-indexed `ThemeColorId::Surface` fallback [`ColorToken`].
-pub(super) const SURFACE_FALLBACK_TOKEN: ColorToken = ColorToken {
-    palette_index: THEME_COLOR_ID_SURFACE,
-    reserved: 0,
-    literal_rgba8: 0,
 };
 
 /// Compact container for all lazy M13 GPU state owned by [`SharedRenderer`].
@@ -383,11 +374,7 @@ impl SharedRenderer {
                     && !node_has_base_bg
                     && intersects_clip
                 {
-                    let fallback = if desc.color0.is_visible() {
-                        desc.color0
-                    } else {
-                        SURFACE_FALLBACK_TOKEN
-                    };
+                    let fallback = resolve_degraded_fx_fill(desc);
                     let tag = KIND_QUAD
                         | (fallback.gpu_palette_tag() << 8)
                         | (GPU_LITERAL_PALETTE_TAG << 16);

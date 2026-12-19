@@ -65,7 +65,7 @@ internal sealed unsafe partial class MacOsWindowBackend
 
     private void SyncSiblingLayerFrames(ObjCRuntime.CGRect bounds, double scale)
     {
-        if (_underlayLayer == 0 || _metalLayer == 0)
+        if (_underlayLayer == 0 || (_metalLayer == 0 && _cpuPresentationLayer == 0))
         {
             return;
         }
@@ -76,8 +76,13 @@ internal sealed unsafe partial class MacOsWindowBackend
             ObjCRuntime.MsgSend_Void_Bool(_clsCATransaction, _selSetDisableActions, true);
             SyncWindowMaterialViewFrameInTransaction(bounds);
             ObjCRuntime.MsgSend_Void_CGRect(_underlayLayer, _selSetFrame, bounds);
-            ObjCRuntime.MsgSend_Void_CGRect(_metalLayer, _selSetFrame, bounds);
-            ObjCRuntime.MsgSend_Void_Double(_metalLayer, _selSetContentsScale, scale);
+            if (_metalLayer != 0)
+            {
+                ObjCRuntime.MsgSend_Void_CGRect(_metalLayer, _selSetFrame, bounds);
+                ObjCRuntime.MsgSend_Void_Double(_metalLayer, _selSetContentsScale, scale);
+            }
+
+            SyncCpuPresentationLayerInTransaction(bounds, scale);
         }
         finally
         {

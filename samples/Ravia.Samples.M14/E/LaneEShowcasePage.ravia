@@ -1,10 +1,120 @@
 @namespace Ravia.Samples.M14.E
 @using Ravia
 
-<Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle">
-    <Text Class="text-lg font-bold text-primary">Lane E — Headless CPU Capture &amp; Benchmarks</Text>
-    <Text Class="text-sm text-secondary">Reserved Wave 7A (E7a) / Serial (E7b) showcase slot for deterministic CPU golden comparison, frame-time metrics, and diagnostics telemetry.</Text>
-    <Box Class="p-3 bg-surface-elevated rounded-lg border border-subtle">
-        <Text TestId="lane-e-status" Class="text-sm text-primary">Status: M14.0 contract slot ready (E7a pending).</Text>
-    </Box>
+<Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle overflow-hidden">
+    <Row Class="w-full items-center justify-between gap-3">
+        <Col Class="gap-0.5">
+            <Text Class="text-base font-bold text-primary">Lane E — Headless CPU Capture, Parity &amp; SW3 Benchmarks</Text>
+            <Text Class="text-xs text-secondary">Wave 7A (E7a) interactive policy resolver, native capability probe &amp; 4K memory budget cards.</Text>
+        </Col>
+        <Box Class="px-3 py-1.5 bg-surface-elevated rounded-lg border border-subtle">
+            <Text TestId="lane-e-status" Class="text-xs font-semibold text-primary">@_statusText</Text>
+        </Box>
+    </Row>
+
+    <ScrollView TestId="lane-e-scroll" Class="w-full flex-1">
+        <Col Class="w-full gap-3 pb-2">
+            @* Section 1: Interactive SW1 Policy Resolver Simulator *@
+            <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+                <Text Class="text-sm font-semibold text-primary">1. SW1 Renderer Policy Resolver Simulator</Text>
+                <Row Class="w-full items-center gap-2">
+                    <Text Class="text-xs text-secondary">App Policy:</Text>
+                    <Button TestId="lane-e-mode-auto"
+                            OnClick="@SelectModeAuto"
+                            Class="@(_appMode == RaviaRendererMode.Auto ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        Auto
+                    </Button>
+                    <Button TestId="lane-e-mode-hw"
+                            OnClick="@SelectModeHardware"
+                            Class="@(_appMode == RaviaRendererMode.HardwareOnly ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        HardwareOnly
+                    </Button>
+                    <Button TestId="lane-e-mode-sw"
+                            OnClick="@SelectModeSoftware"
+                            Class="@(_appMode == RaviaRendererMode.SoftwareOnly ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        SoftwareOnly
+                    </Button>
+                    <Button TestId="lane-e-force-sys-toggle"
+                            OnClick="@ToggleForceSystemSoftware"
+                            Class="@(_forceSystemSoftware ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        @_forceSysLabel
+                    </Button>
+                </Row>
+
+                <Row Class="w-full items-center gap-2">
+                    <Text Class="text-xs text-secondary">RAVIA_RENDERER:</Text>
+                    <Button TestId="lane-e-env-unset"
+                            OnClick="@SelectEnvUnset"
+                            Class="@(_envIndex == 0 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        unset
+                    </Button>
+                    <Button TestId="lane-e-env-auto"
+                            OnClick="@SelectEnvAuto"
+                            Class="@(_envIndex == 1 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        auto
+                    </Button>
+                    <Button TestId="lane-e-env-hw"
+                            OnClick="@SelectEnvHardware"
+                            Class="@(_envIndex == 2 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        hardware
+                    </Button>
+                    <Button TestId="lane-e-env-sw"
+                            OnClick="@SelectEnvSoftware"
+                            Class="@(_envIndex == 3 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        software
+                    </Button>
+                    <Button TestId="lane-e-env-sys"
+                            OnClick="@SelectEnvSystemSoftware"
+                            Class="@(_envIndex == 4 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        system-software
+                    </Button>
+                    <Button TestId="lane-e-env-invalid"
+                            OnClick="@SelectEnvInvalid"
+                            Class="@(_envIndex == 5 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        invalid
+                    </Button>
+                </Row>
+
+                <Row Class="w-full items-center gap-4 pt-1">
+                    <Text TestId="lane-e-policy-effective" Class="text-xs font-semibold text-primary">@_effectiveLabel</Text>
+                    <Text TestId="lane-e-policy-source" Class="text-xs text-secondary">@_sourceLabel</Text>
+                    <Text TestId="lane-e-policy-ignored" Class="text-xs text-secondary">@_ignoredLabel</Text>
+                </Row>
+            </Col>
+
+            @* Section 2: Live Native Capabilities & SW3 Memory Budget Matrix *@
+            <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+                <Text Class="text-sm font-semibold text-primary">2. Native Capabilities &amp; SW3 Pixel-Buffer Budgets</Text>
+                <Text TestId="lane-e-caps-summary" Class="text-xs text-secondary">@_capsSummary</Text>
+                <Row Class="w-full gap-2">
+                    <Col Class="flex-1 p-2.5 gap-1 bg-surface rounded-lg border border-subtle">
+                        <Text Class="text-xs font-semibold text-primary">960x620 at 1x (Interactive)</Text>
+                        <Text Class="text-xs text-secondary">@_budget1xText</Text>
+                    </Col>
+                    <Col Class="flex-1 p-2.5 gap-1 bg-surface rounded-lg border border-subtle">
+                        <Text Class="text-xs font-semibold text-primary">1920x1240 at 2x (Retina)</Text>
+                        <Text Class="text-xs text-secondary">@_budget2xText</Text>
+                    </Col>
+                    <Col Class="flex-1 p-2.5 gap-1 bg-surface rounded-lg border border-subtle">
+                        <Text Class="text-xs font-semibold text-primary">3840x2160 at 1x (4K Stress)</Text>
+                        <Text Class="text-xs text-secondary">@_budget4kText</Text>
+                    </Col>
+                </Row>
+            </Col>
+
+            @* Section 3: SW3 Tolerance Reference & Deterministic Parity Swatch *@
+            <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+                <Text Class="text-sm font-semibold text-primary">3. SW3 Parity Tolerances &amp; Flat-Fill Target Swatch</Text>
+                <Row Class="w-full items-center justify-between gap-3">
+                    <Col Class="flex-1 gap-1">
+                        <Text Class="text-xs text-primary">General AA/curve delta: &lt;= 4/255 across &lt;= 2.0% evaluated pixels</Text>
+                        <Text Class="text-xs text-secondary">Interior flat-fill delta: &lt;= 2/255 (0% mismatch) · Layout rect drift: 0 px · Steady-state GC: 0 B</Text>
+                    </Col>
+                    <Box TestId="lane-e-parity-swatch" Class="px-4 py-2.5 bg-[#1E3A8A] rounded-lg border border-subtle items-center justify-center">
+                        <Text Class="text-xs font-semibold text-white">Flat-Fill Parity Swatch (#1E3A8A)</Text>
+                    </Box>
+                </Row>
+            </Col>
+        </Col>
+    </ScrollView>
 </Col>

@@ -120,11 +120,60 @@ public sealed class RaviaTestHostOptions
     public bool ForceSystemSoftwareAdapter { get; init; }
 
     /// <summary>
+    /// Optional injectable <c>RAVIA_RENDERER</c> environment override value (<c>M14</c> <c>SW1</c>) allowing
+    /// deterministic policy-resolution tests without mutating process-wide environment variables.
+    /// </summary>
+    public string? RendererEnvironmentOverride { get; init; }
+
+    /// <summary>
     /// Optional factory creating an <see cref="Ravia.Gpu.ICpuPixelProducer"/> for <see cref="RaviaRendererMode.SoftwareOnly"/>
     /// tests (used by <c>E7a</c> and deterministic fixtures before native <c>tiny-skia</c> integration).
     /// The test host owns and disposes the produced instance.
     /// </summary>
     public Func<uint, uint, Ravia.Gpu.ICpuPixelProducer>? CpuPixelProducerFactory { get; init; }
+
+    /// <summary>
+    /// Creates options configured for forced <see cref="RaviaRendererMode.SoftwareOnly"/> execution with
+    /// zero <c>wgpu</c> initialization and bounded <c>48 MiB</c> CPU image cache budget (<c>M14</c> <c>E7a</c>).
+    /// </summary>
+    public static RaviaTestHostOptions ForSoftwareOnly(
+        float logicalWidth = 960f,
+        float logicalHeight = 620f,
+        float dpiScale = 1f,
+        Func<uint, uint, Ravia.Gpu.ICpuPixelProducer>? cpuPixelProducerFactory = null,
+        bool useDeterministicTestFont = true,
+        bool eagerActivate = true) =>
+        new()
+        {
+            LogicalWidth = logicalWidth,
+            LogicalHeight = logicalHeight,
+            DpiScale = dpiScale,
+            RendererMode = RaviaRendererMode.SoftwareOnly,
+            EnableGpuRendering = eagerActivate,
+            MaxImageCacheBytes = CpuPixelBufferBounds.DefaultImageCacheBytes,
+            CpuPixelProducerFactory = cpuPixelProducerFactory,
+            UseDeterministicTestFont = useDeterministicTestFont,
+        };
+
+    /// <summary>
+    /// Creates options configured for forced <see cref="RaviaRendererMode.HardwareOnly"/> GPU execution
+    /// (<c>M14</c> <c>E7a</c>).
+    /// </summary>
+    public static RaviaTestHostOptions ForHardwareOnly(
+        float logicalWidth = 960f,
+        float logicalHeight = 620f,
+        float dpiScale = 1f,
+        bool useDeterministicTestFont = true,
+        bool eagerActivate = true) =>
+        new()
+        {
+            LogicalWidth = logicalWidth,
+            LogicalHeight = logicalHeight,
+            DpiScale = dpiScale,
+            RendererMode = RaviaRendererMode.HardwareOnly,
+            EnableGpuRendering = eagerActivate,
+            UseDeterministicTestFont = useDeterministicTestFont,
+        };
 
     /// <summary>
     /// When <c>false</c> (default), uncaught exceptions during render/input dispatch rethrow immediately with

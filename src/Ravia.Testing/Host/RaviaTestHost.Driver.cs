@@ -147,6 +147,7 @@ public partial class RaviaTestHost
             _currentModality = nextModality;
             _controller.UpdateActiveInputModality(nextModality);
             FrameStepResult step = _controller.HandleResize(nextMetrics);
+            _ = ApplyPendingAutoFallbackCapabilityDowngrade();
             if (step.Kind != FrameStepKind.Idle)
             {
                 _lastStats = step.Stats;
@@ -229,7 +230,7 @@ public partial class RaviaTestHost
         RgbaImage? image = RunWithUiContext(() =>
         {
             DrainUiQueue();
-            _renderer.EnsureGpuRenderer(out bool newlyActivated);
+            EnsureRendererActivated(out bool newlyActivated);
             if (newlyActivated || !_renderer.HasValidReadback || _controller.IsDirty)
             {
                 _controller.MarkDirty();

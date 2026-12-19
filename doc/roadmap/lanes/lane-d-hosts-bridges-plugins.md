@@ -77,7 +77,8 @@
 
 ### [M14 software rendering fallback](../milestones/m14.md)
 
-- [ ] **Wave 7A (`D7a` — `M14d.1`)** macOS bitmap presentation. Requires M14.0 shared types and fixtures.
+- [x] **Wave 7A (`D7a` — `M14d.1`)** macOS bitmap presentation. Requires M14.0 shared types and fixtures.
+  - **Implemented on `lane/d-w7a` (`spec_verdict: met`, R1 review fixes applied, ready for R2 delta verification):** `RaviaRendererSelector` (bounded 8-attempt startup policy over `IRendererStartupProbe`, forced modes, `RAVIA_RENDERER` precedence, validated secondary-window inheritance), `CpuFrameRenderer` + defaulted 3-arg `IFrameRenderer.Resize(..., dpiScale)` (`TryRedrawCached -> false`, `SetTransparentSwapchain(true) -> false`, lease-release-before-throw), `MacOsBitmapFormatPolicy` + `MacOsCoreGraphics` + lock-guarded/autorelease-pooled `MacOsCpuBitmapPresenter` (`CFData` + `CGImageCreate` + `CALayer.contents` + `CATransaction`, `Bgra8Premul`/`Rgba8Premul`/`Rgba8Straight`, non-tight stride, HiDPI, `0 B` steady-state GC), `MacOsWindowBackend.CpuPresentation` (`createMetalLayer: false` + `ActivateCpuPresentationLayer()` + `SystemMaterial`/EDR gating with pre-swap EDR headroom notification), `LaneDShowcasePage` (`IDisposable`), `LaneDW7aSnippets.cs`, and `LaneDW7a*.cs` test suites. Plan: [`lane-d-w7a-macos-bitmap-presenter.plan.md`](../../plans/lane-d-w7a-macos-bitmap-presenter.plan.md).
 - [ ] **Wave 7B (`D7b` — `M14d.2`)** Automatic startup and service fallback. Start after the Wave 7A benchmark review.
 - [ ] **Separate M9 track** In M9a/M9b, present CPU buffers on Win32 and Wayland/X11 and test startup with and without system software adapters.
 

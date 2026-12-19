@@ -2,55 +2,21 @@
 //! `TextOverflow.Fade`, and behind-text `<SelectionArea>` highlight emitters.
 
 use crate::abi::{
-    ColorToken, ValidatedFramePacket, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP, STYLE_FLAG_TEXT_ELLIPSIS,
-    STYLE_FLAG_TEXT_NO_WRAP,
+    ColorToken, ValidatedFramePacket, STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
 };
 use crate::abi_m4b::SelectionRect;
 use crate::abi_m5a::{NodeExt, RichTextSpan, ELEMENT_KIND_RICH_TEXT, TEXT_OVERFLOW_FADE};
 use crate::abi_m7a::TEXT_DIRECTION_INHERIT;
 use crate::atlas::{GlyphAtlas, TextShapeRequest};
 use crate::atlas_rich::ExtTextRequest;
-use crate::layout::{snap_rect, RaviaContext};
+use crate::layout::RaviaContext;
+use crate::paint_common::compute_visible_text_content_box;
 
 use super::emit_borders::resolve_logical_borders;
-use super::transform::{aabb_intersects_clip, Transform2D};
-use super::{finite_non_neg, BatchKind, PrimitiveInstance, SharedRenderer, KIND_GLYPH, KIND_QUAD};
+use super::transform::Transform2D;
+use super::{BatchKind, PrimitiveInstance, SharedRenderer, KIND_GLYPH, KIND_QUAD};
 
 const MAX_HIGHLIGHT_RECTS_PER_NODE: usize = 64;
-
-fn compute_visible_text_content_box(
-    layout_box: &crate::abi::LayoutBox,
-    style: &crate::abi::Style,
-    borders_logical: [f32; 4],
-    scale: f32,
-    clip_rect_px: [f32; 4],
-    transform: Transform2D,
-) -> Option<(crate::abi::LayoutBox, crate::layout::PhysicalRect)> {
-    let no_snap = (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0 || !transform.is_identity();
-    let pad_left = finite_non_neg(style.padding.left) + borders_logical[3];
-    let pad_right = finite_non_neg(style.padding.right) + borders_logical[1];
-    let pad_top = finite_non_neg(style.padding.top) + borders_logical[0];
-    let pad_bottom = finite_non_neg(style.padding.bottom) + borders_logical[2];
-    let content_box = crate::abi::LayoutBox {
-        x: layout_box.x + pad_left,
-        y: layout_box.y + pad_top,
-        width: layout_box.width - (pad_left + pad_right),
-        height: layout_box.height - (pad_top + pad_bottom),
-        content_width: layout_box.content_width,
-        content_height: layout_box.content_height,
-    };
-    let local_content_phys = snap_rect(&content_box, scale, no_snap);
-    let (_, transformed_aabb) = transform.map_physical_rect(local_content_phys);
-    if content_box.width <= 0.0
-        || content_box.height <= 0.0
-        || local_content_phys.width <= 0.0
-        || local_content_phys.height <= 0.0
-        || !aabb_intersects_clip(transformed_aabb, clip_rect_px)
-    {
-        return None;
-    }
-    Some((content_box, local_content_phys))
-}
 
 impl SharedRenderer {
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)]

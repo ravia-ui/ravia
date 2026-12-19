@@ -4,16 +4,31 @@
 use std::ffi::c_void;
 use std::ptr;
 
+#[cfg(not(any(
+    all(
+        feature = "software-renderer",
+        not(any(target_os = "ios", target_os = "android"))
+    ),
+    feature = "mobile-software-renderer"
+)))]
+use crate::abi::{FramePacket, RaviaRenderStats};
 use crate::abi::{
-    FramePacket, RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, RaviaSurfaceDesc,
-    ThemePalette, SURFACE_FLAG_ENABLE_EDR,
+    RaviaImageCacheStats, RaviaStatus, RaviaSurfaceDesc, ThemePalette, SURFACE_FLAG_ENABLE_EDR,
 };
+#[cfg(not(any(
+    all(
+        feature = "software-renderer",
+        not(any(target_os = "ios", target_os = "android"))
+    ),
+    feature = "mobile-software-renderer"
+)))]
+use crate::abi_m14::CPU_PIXEL_FORMAT_RGBA8_PREMUL;
 use crate::abi_m14::{
     checked_cpu_buffer_bytes, is_software_renderer_compiled, validate_software_renderer_options,
     validate_surface_adapter_flags, RaviaAdapterAttemptInfo, RaviaCpuPixelBufferView,
     RaviaGpuSelectionReport, RaviaNativeRendererCapabilities, RaviaSoftwareRendererOptions,
     CPU_DEFAULT_IMAGE_CACHE_MIB, CPU_MAX_BUFFER_BYTES, CPU_MAX_BUFFER_MIB, CPU_MAX_DIMENSION,
-    CPU_PIXEL_FORMAT_BGRA8_PREMUL, CPU_PIXEL_FORMAT_RGBA8_PREMUL, CPU_PIXEL_FORMAT_RGBA8_STRAIGHT,
+    CPU_PIXEL_FORMAT_BGRA8_PREMUL, CPU_PIXEL_FORMAT_RGBA8_STRAIGHT,
     FAILURE_STAGE_ADAPTER_ENUMERATION, FAILURE_STAGE_SURFACE_CREATION,
     NATIVE_RENDERER_CAP_HARDWARE_PROBE_SUPPORTED, NATIVE_RENDERER_CAP_SOFTWARE_COMPILED,
     NATIVE_RENDERER_CAP_SYSTEM_SOFTWARE_PROBE_SUPPORTED, RENDERER_BACKEND_HARDWARE_GPU,
@@ -23,13 +38,30 @@ use crate::abi_m14::{
 use crate::ffi_software::{
     ravia_headless_create_with_report, ravia_renderer_query_capabilities,
     ravia_software_acquire_pixels, ravia_software_copy_rgba8, ravia_software_create,
-    ravia_software_destroy, ravia_software_detach_context, ravia_software_get_image_cache_stats,
-    ravia_software_release_pixels, ravia_software_render_frame, ravia_software_resize,
-    ravia_software_set_image_cache_budget, ravia_software_set_theme,
-    ravia_software_trim_image_cache, ravia_surface_create_with_report,
+    ravia_software_detach_context, ravia_software_get_image_cache_stats, ravia_software_set_theme,
+    ravia_surface_create_with_report,
+};
+#[cfg(not(any(
+    all(
+        feature = "software-renderer",
+        not(any(target_os = "ios", target_os = "android"))
+    ),
+    feature = "mobile-software-renderer"
+)))]
+use crate::ffi_software::{
+    ravia_software_destroy, ravia_software_release_pixels, ravia_software_render_frame,
+    ravia_software_resize, ravia_software_set_image_cache_budget, ravia_software_trim_image_cache,
 };
 use crate::gpu::{RaviaHeadless, RaviaSurface};
-use crate::{ravia_context_create, ravia_context_destroy, ravia_headless_destroy};
+use crate::ravia_headless_destroy;
+#[cfg(not(any(
+    all(
+        feature = "software-renderer",
+        not(any(target_os = "ios", target_os = "android"))
+    ),
+    feature = "mobile-software-renderer"
+)))]
+use crate::{ravia_context_create, ravia_context_destroy};
 
 #[test]
 fn m14_capabilities_query_reports_expected_fields_and_null_guard() {
@@ -311,6 +343,13 @@ fn m14_headless_report_entrypoint_validates_and_delegates() {
     }
 }
 
+#[cfg(not(any(
+    all(
+        feature = "software-renderer",
+        not(any(target_os = "ios", target_os = "android"))
+    ),
+    feature = "mobile-software-renderer"
+)))]
 #[test]
 fn m14_software_create_resize_render_stubs_validate_cleanly() {
     let mut ctx = ptr::null_mut();
@@ -404,6 +443,13 @@ fn m14_software_create_resize_render_stubs_validate_cleanly() {
     assert_eq!(unsafe { ravia_context_destroy(ctx) }, RaviaStatus::Ok);
 }
 
+#[cfg(not(any(
+    all(
+        feature = "software-renderer",
+        not(any(target_os = "ios", target_os = "android"))
+    ),
+    feature = "mobile-software-renderer"
+)))]
 #[test]
 fn m14_software_lease_and_copy_stubs_validate_cleanly() {
     let dummy_handle = 0x1000_usize as *mut c_void;
@@ -460,6 +506,13 @@ fn m14_software_lease_and_copy_stubs_validate_cleanly() {
     );
 }
 
+#[cfg(not(any(
+    all(
+        feature = "software-renderer",
+        not(any(target_os = "ios", target_os = "android"))
+    ),
+    feature = "mobile-software-renderer"
+)))]
 #[test]
 fn m14_software_cache_and_lifecycle_stubs_validate_cleanly() {
     let mut ctx = ptr::null_mut();

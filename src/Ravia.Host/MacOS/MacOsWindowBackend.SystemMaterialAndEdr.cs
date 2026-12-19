@@ -53,6 +53,7 @@ internal sealed unsafe partial class MacOsWindowBackend
 
     public bool IsSystemMaterialSupported =>
         Volatile.Read(ref _disposedFlag) == 0 &&
+        _metalLayer != 0 &&
         _clsNSVisualEffectView != 0 &&
         _systemMaterialCapabilityEnabled &&
         !_accessibilityPreferences.ShouldDegradeGlass;
@@ -62,9 +63,9 @@ internal sealed unsafe partial class MacOsWindowBackend
     public bool IsWindowMaterialActive =>
         _currentMaterial != WindowMaterial.None && IsSystemMaterialSupported;
 
-    public bool IsEdrEnabled => _edrRequested && _edrCapabilityEnabled;
+    public bool IsEdrEnabled => _metalLayer != 0 && _edrRequested && _edrCapabilityEnabled;
 
-    public float CurrentEdrHeadroom => _edrCapabilityEnabled ? _currentEdrHeadroom : 1.0f;
+    public float CurrentEdrHeadroom => _metalLayer != 0 && _edrCapabilityEnabled ? _currentEdrHeadroom : 1.0f;
 
     public void SetEdrHeadroomChangedCallback(Action<float>? onChanged)
     {
@@ -192,11 +193,17 @@ internal sealed unsafe partial class MacOsWindowBackend
         _selMainScreen = ObjCRuntime.RegisterSelector("mainScreen");
         _selMaxEdrValue = ObjCRuntime.RegisterSelector("maximumExtendedDynamicRangeColorComponentValue");
 
+        if (_metalLayer == 0)
+        {
+            _systemMaterialCapabilityEnabled = false;
+            _edrCapabilityEnabled = false;
+        }
+
         _systemMaterialProvider = new MacOsSystemMaterialProvider(this);
         _currentMaterial = options.Material;
         EnsureWindowMaterialViewMatchesPolicy();
 
-        _edrRequested = options.EnableEdr;
+        _edrRequested = options.EnableEdr && _metalLayer != 0;
         if (_edrRequested && _metalLayer != 0)
         {
             // Cross-lane A6a <-> D6a contract: configure both wantsExtendedDynamicRangeContent and
@@ -205,7 +212,7 @@ internal sealed unsafe partial class MacOsWindowBackend
             ApplyExtendedSrgbColorSpaceToMetalLayer();
         }
 
-        _currentEdrHeadroom = QueryScreenEdrHeadroom();
+        _currentEdrHeadroom = _metalLayer != 0 ? QueryScreenEdrHeadroom() : 1.0f;
         RegisterScreenParametersObserver();
     }
 
@@ -259,6 +266,38 @@ internal sealed unsafe partial class MacOsWindowBackend
         ReleaseWindowMaterialViews();
         _systemMaterialProvider?.Dispose();
         _systemMaterialProvider = null;
+    }
+
+    private void DisableSystemMaterialAndEdrForCpuPresentation(float prevHeadroom)
+    {
+        _systemMaterialCapabilityEnabled = false;
+        _edrCapabilityEnabled = false;
+        _edrRequested = false;
+        _currentEdrHeadroom = 1.0f;
+
+        bool wasTransparent = _windowTransparentApplied;
+        ReleaseWindowMaterialViews();
+        if (wasTransparent && _window != 0)
+        {
+            ObjCRuntime.MsgSend_Void_Bool(_window, _selSetOpaque, true);
+            if (_clsNSColor != 0)
+            {
+                nint bgColor = ObjCRuntime.MsgSend_IntPtr(_clsNSColor, _selWindowBackgroundColor);
+                if (bgColor != 0)
+                {
+                    ObjCRuntime.MsgSend_Void_IntPtr(_window, _selSetBackgroundColor, bgColor);
+                }
+            }
+
+            ObjCRuntime.MsgSend_Void(_window, _selInvalidateShadow);
+        }
+
+        _systemMaterialProvider?.BumpAvailabilityEpoch();
+        _onSystemMaterialAvailabilityChanged?.Invoke();
+        if (MathF.Abs(1.0f - prevHeadroom) > 0.001f)
+        {
+            _onEdrHeadroomChanged?.Invoke(1.0f);
+        }
     }
 
     private void OnAccessibilityPreferencesChangedForMaterials()
@@ -328,7 +367,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         MacOsMaterialResolution resolved = MacOsMaterialPolicy.Resolve(
             _currentMaterial,
             glassClassAvailable: _clsNSGlassEffectView != 0,
-            systemMaterialCapabilityEnabled: _systemMaterialCapabilityEnabled,
+            systemMaterialCapabilityEnabled: _systemMaterialCapabilityEnabled && _metalLayer != 0,
             degradeGlass: _accessibilityPreferences.ShouldDegradeGlass);
 
         if (!resolved.IsActive)

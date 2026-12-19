@@ -52,6 +52,15 @@ pub mod layout;
 mod layout_cache;
 pub mod layout_direction;
 pub mod overlay;
+pub mod paint_common;
+#[cfg(any(
+    all(
+        feature = "software-renderer",
+        not(any(target_os = "ios", target_os = "android"))
+    ),
+    feature = "mobile-software-renderer"
+))]
+pub mod software;
 pub mod svg_raster;
 pub mod system_font_fallback;
 #[cfg(target_os = "android")]
@@ -66,6 +75,17 @@ mod tests;
 mod tests_font_fallback;
 #[cfg(test)]
 mod tests_motion;
+#[cfg(all(
+    test,
+    any(
+        all(
+            feature = "software-renderer",
+            not(any(target_os = "ios", target_os = "android"))
+        ),
+        feature = "mobile-software-renderer"
+    )
+))]
+mod tests_software;
 
 #[cfg(test)]
 mod tests_m13;

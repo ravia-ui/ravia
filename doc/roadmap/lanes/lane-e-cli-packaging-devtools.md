@@ -42,7 +42,7 @@
 
 ### [M14 software rendering fallback](../milestones/m14.md)
 
-- [ ] **Wave 7A (`E7a` — `M14e.1`)** CPU capture and benchmark harness. Requires M14.0 shared types and fixtures.
+- [x] **Wave 7A (`E7a` — `M14e.1`)** CPU capture and benchmark harness (`doc/plans/lane-e-w7a-cpu-capture-benchmark.plan.md`). Requires M14.0 shared types and fixtures.
 - [ ] **Serial close-out (`E7b` — `M14e.2`)** Packaged verification and diagnostics. Start once all Wave 7B branches have merged.
 - [ ] **Separate M9 track** In M9a/M9b, exercise packaged apps with hardware, WARP or Lavapipe where available, and built-in CPU rendering without a usable graphics API.
 

@@ -21,7 +21,7 @@ public sealed unsafe class RaviaSoftwareRenderer : ICpuPixelProducer, IRaviaCont
     /// <summary>
     /// Creates a native CPU software renderer configured with <paramref name="options"/>.
     /// Throws <see cref="RaviaNativeException"/> on failure (e.g., <see cref="RaviaStatus.Unsupported"/>
-    /// when built with <c>--no-default-features</c> or before <c>A7a</c> lands).
+    /// when built with <c>--no-default-features</c> or on default mobile targets).
     /// </summary>
     public RaviaSoftwareRenderer(in RaviaSoftwareRendererOptions options)
     {
@@ -87,6 +87,21 @@ public sealed unsafe class RaviaSoftwareRenderer : ICpuPixelProducer, IRaviaCont
 
     /// <inheritdoc />
     public RaviaRendererInfo RendererInfo => _rendererInfo;
+
+    /// <summary>
+    /// Required tight straight <c>RGBA8</c> output span length in bytes (<c>PhysicalWidth × PhysicalHeight × 4</c>),
+    /// read atomically under the renderer lock (0 B GC).
+    /// </summary>
+    public int RequiredRgba8ByteLength
+    {
+        get
+        {
+            lock (_nativeLock)
+            {
+                return checked((int)((ulong)_physicalWidth * _physicalHeight * 4UL));
+            }
+        }
+    }
 
     /// <inheritdoc />
     public RaviaStatus Resize(uint physicalWidth, uint physicalHeight)
@@ -394,7 +409,7 @@ public sealed unsafe class RaviaSoftwareRenderer : ICpuPixelProducer, IRaviaCont
 
 public sealed unsafe partial class RaviaGpuSurface
 {
-    private RaviaGpuSurface(nint handle)
+    internal RaviaGpuSurface(nint handle)
     {
         _handle = handle;
     }

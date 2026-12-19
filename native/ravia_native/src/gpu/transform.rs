@@ -20,7 +20,7 @@ pub(super) const PACKED_FX_AFFINE_FLAG: u32 = 1 << 31;
 /// Full 2D affine transform in **physical pixels** (`[a, b, tx; c, d, ty]`) with an axis-aligned
 /// fast path (`is_identity`, `is_axis_aligned`).
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub(super) struct Transform2D {
+pub struct Transform2D {
     pub a: f32,
     pub b: f32,
     pub c: f32,
@@ -325,7 +325,7 @@ impl Transform2D {
 
 /// Resolves the optional [`VisualEffect`] attached to `node_index` inside `packet`.
 #[inline]
-pub(super) fn node_visual_effect<'a>(
+pub fn node_visual_effect<'a>(
     packet: &'a ValidatedFramePacket<'a>,
     node_index: usize,
 ) -> Option<&'a VisualEffect> {
@@ -340,7 +340,7 @@ pub(super) fn node_visual_effect<'a>(
 /// Computes physical snapped (or un-snapped during motion) rect for `layout_box` and maps it
 /// through `transform`, honoring the `use_affine` unscaled-local convention.
 #[inline]
-pub(super) fn map_layout_box_for_gpu(
+pub fn map_layout_box_for_gpu(
     layout_box: &LayoutBox,
     dpi_scale: f32,
     no_snap: bool,
@@ -395,7 +395,7 @@ pub(super) fn pack_opacity_with_transform_bits(opacity: f32, packed_transform_bi
 /// Checks whether an axis-aligned bounding box `[min_x, min_y, max_x, max_y]` intersects `clip`.
 #[inline]
 #[must_use]
-pub(super) fn aabb_intersects_clip(aabb: [f32; 4], clip: [f32; 4]) -> bool {
+pub fn aabb_intersects_clip(aabb: [f32; 4], clip: [f32; 4]) -> bool {
     aabb[0] < clip[2] && aabb[2] > clip[0] && aabb[1] < clip[3] && aabb[3] > clip[1]
 }
 

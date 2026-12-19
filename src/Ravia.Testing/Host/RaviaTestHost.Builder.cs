@@ -72,6 +72,7 @@ public partial class RaviaTestHost
                 InitialRenderCapabilities = overrides.InitialRenderCapabilities,
                 RendererMode = overrides.RendererMode != RaviaRendererMode.Auto ? overrides.RendererMode : config.RendererMode,
                 ForceSystemSoftwareAdapter = overrides.ForceSystemSoftwareAdapter,
+                RendererEnvironmentOverride = overrides.RendererEnvironmentOverride,
                 CpuPixelProducerFactory = overrides.CpuPixelProducerFactory,
                 CaptureExceptions = overrides.CaptureExceptions,
                 PlatformPrimaryModifier = overrides.PlatformPrimaryModifier,

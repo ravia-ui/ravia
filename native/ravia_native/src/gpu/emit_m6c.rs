@@ -2,79 +2,21 @@
 //! overlay check (`NODE_EFFECT_FLAG_HERO_OVERLAY`), palette-tag-preserving reduced-transparency
 //! `BackdropFilter` fallback, and blur-segment recording.
 
-use crate::abi::{
-    ColorToken, ValidatedFramePacket, GPU_LITERAL_PALETTE_TAG, LITERAL_PALETTE_SENTINEL,
-    THEME_ALPHA_SCALE_FLAG,
-};
+use crate::abi::{ColorToken, ValidatedFramePacket, GPU_LITERAL_PALETTE_TAG};
 use crate::abi_m13::{
     FX_FLAG_THEME_AWARE_FALLBACK, FX_KIND_FLUTED_GLASS, FX_KIND_LIQUID_GLASS, FX_LAYER_BACKDROP,
     RENDER_CAP_BACKDROP_BLUR,
 };
-use crate::abi_m6c::{
-    ExtraShadow, NodeEffectExt, FRAME_FLAG_REDUCED_TRANSPARENCY, NODE_EFFECT_FLAG_HERO_OVERLAY,
-};
+use crate::abi_m6c::{ExtraShadow, FRAME_FLAG_REDUCED_TRANSPARENCY};
 use crate::layout::PhysicalRect;
+pub(super) use crate::paint_common::{is_node_hero_overlay, resolve_degraded_backdrop_background};
 
 use super::blur_pass::RenderSegment;
 use super::blur_pool::MAX_BLUR_PASSES_PER_FRAME;
-use super::emit_m13::{resolve_backdrop_glass_desc, SURFACE_FALLBACK_TOKEN};
+use super::emit_m13::resolve_backdrop_glass_desc;
 use super::fx_glass::BackdropBlurDesc;
 use super::transform::Transform2D;
 use super::{finite_non_neg, BatchKind, PrimitiveInstance, SharedRenderer, KIND_SHADOW};
-
-/// Minimum opaque-like alpha byte (`240 / 255 ≈ 0.941`) used when auto-degrading translucent
-/// `BackdropFilter` surfaces without an explicit `backdrop_fallback_color`.
-const REDUCED_TRANSPARENCY_MIN_ALPHA_U8: u32 = 240;
-
-/// Returns `true` when `node_index` carries the GPU-only `NODE_EFFECT_FLAG_HERO_OVERLAY` flag.
-#[inline]
-#[must_use]
-pub(super) fn is_node_hero_overlay(packet: &ValidatedFramePacket<'_>, node_index: usize) -> bool {
-    packet
-        .node_effect(node_index)
-        .is_some_and(|fx| (fx.flags & NODE_EFFECT_FLAG_HERO_OVERLAY) != 0)
-}
-
-/// Resolves the `O(1)` theme-palette-preserving fallback background color when a `BackdropFilter`
-/// or Liquid/Fluted Glass node degrades under `FRAME_FLAG_REDUCED_TRANSPARENCY`,
-/// `NODE_EFFECT_FLAG_BACKDROP_FALLBACK_SOLID`, or disabled `M14` capabilities.
-#[inline]
-#[must_use]
-pub(super) fn resolve_degraded_backdrop_background(
-    fx: &NodeEffectExt,
-    base_bg: ColorToken,
-    use_surface_fallback: bool,
-) -> ColorToken {
-    if fx.backdrop_fallback_color.is_visible() {
-        return fx.backdrop_fallback_color;
-    }
-    if !base_bg.is_visible() {
-        return if use_surface_fallback {
-            SURFACE_FALLBACK_TOKEN
-        } else {
-            base_bg
-        };
-    }
-    if base_bg.palette_index == LITERAL_PALETTE_SENTINEL {
-        let cur_a = base_bg.literal_rgba8 & 0xFF;
-        let boosted_a = cur_a.max(REDUCED_TRANSPARENCY_MIN_ALPHA_U8);
-        return ColorToken {
-            palette_index: LITERAL_PALETTE_SENTINEL,
-            reserved: 0,
-            literal_rgba8: (base_bg.literal_rgba8 & 0xFFFF_FF00) | boosted_a,
-        };
-    }
-    if (base_bg.literal_rgba8 & THEME_ALPHA_SCALE_FLAG) != 0 {
-        let cur_a = base_bg.literal_rgba8 & 0xFF;
-        let boosted_a = cur_a.max(REDUCED_TRANSPARENCY_MIN_ALPHA_U8);
-        return ColorToken {
-            palette_index: base_bg.palette_index,
-            reserved: 0,
-            literal_rgba8: THEME_ALPHA_SCALE_FLAG | boosted_a,
-        };
-    }
-    base_bg
-}
 
 impl SharedRenderer {
     /// Emits up to `3` additional outer drop shadow layers (`ExtraShadow`) in ascending back-to-front

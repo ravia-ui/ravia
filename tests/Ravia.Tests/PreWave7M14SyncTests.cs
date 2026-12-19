@@ -273,10 +273,14 @@ public sealed class PreWave7M14SyncTests
             Flags = 0,
             MaxImageCacheBytes = CpuPixelBufferBounds.DefaultImageCacheBytes,
         };
-        Assert.Equal(RaviaStatus.Unsupported, RaviaSoftwareRenderer.TryCreate(in validOpts, out RaviaSoftwareRenderer? stubRenderer));
-        Assert.Null(stubRenderer);
-        RaviaNativeException ctorEx = Assert.Throws<RaviaNativeException>(() => new RaviaSoftwareRenderer(in validOpts));
-        Assert.Equal(RaviaStatus.Unsupported, ctorEx.Status);
+        Assert.Equal(RaviaStatus.Ok, RaviaSoftwareRenderer.TryCreate(in validOpts, out RaviaSoftwareRenderer? liveRenderer));
+        Assert.NotNull(liveRenderer);
+        liveRenderer.Dispose();
+        using (var directRenderer = new RaviaSoftwareRenderer(in validOpts))
+        {
+            Assert.Equal(320u, directRenderer.PhysicalWidth);
+            Assert.Equal(240u, directRenderer.PhysicalHeight);
+        }
 
         Span<RaviaAdapterAttemptInfo> attempts = stackalloc RaviaAdapterAttemptInfo[4];
 
@@ -662,9 +666,9 @@ public sealed class PreWave7M14SyncTests
             Flags = 0,
             MaxImageCacheBytes = CpuPixelBufferBounds.DefaultImageCacheBytes,
         };
-        Assert.Throws<RaviaNativeException>(() => _ = new RaviaSoftwareRenderer(in opts));
-        Assert.Equal(RaviaStatus.Unsupported, RaviaSoftwareRenderer.TryCreate(in opts, out RaviaSoftwareRenderer? created));
-        Assert.Null(created);
+        Assert.Equal(RaviaStatus.Ok, RaviaSoftwareRenderer.TryCreate(in opts, out RaviaSoftwareRenderer? created));
+        Assert.NotNull(created);
+        created.Dispose();
 
         // Exercise RaviaGpuSurface.TryCreateWithReport (invalid descriptor) and RaviaHeadlessRenderer.TryCreateWithReport (error + live success).
         Span<RaviaAdapterAttemptInfo> attempts = stackalloc RaviaAdapterAttemptInfo[4];
@@ -697,7 +701,7 @@ public sealed class PreWave7M14SyncTests
         Assert.Equal(RaviaRendererFailureStage.None, headlessReport.TerminalFailureStage);
         liveHeadless.Dispose();
 
-        // Exercise all RaviaSoftwareRenderer methods against native Unsupported stubs + post-dispose InvalidHandle fast guards.
+        // Exercise all RaviaSoftwareRenderer methods against the live A7a backend + post-dispose InvalidHandle fast guards.
         using var context = new RaviaGpuContext();
         using var arena = new FrameArena();
         FrameBuilder b = arena.BeginFrame(320f, 240f, 1f);
@@ -705,32 +709,42 @@ public sealed class PreWave7M14SyncTests
         b.CloseBox();
         ThemePalette dark = ThemePalettes.Dark;
 
-        using var wrapper = new RaviaSoftwareRenderer(0x1000, in opts);
+        using var wrapper = new RaviaSoftwareRenderer(in opts);
         Assert.Equal(320u, wrapper.PhysicalWidth);
         Assert.Equal(240u, wrapper.PhysicalHeight);
         Assert.Equal(RaviaCpuPixelFormat.Rgba8Premul, wrapper.NativePixelFormat);
         Assert.Equal(RaviaRendererBackendKind.BuiltInCpu, wrapper.RendererInfo.ActiveBackend);
         Assert.False(wrapper.RendererInfo.WgpuInitialized);
 
-        Assert.Equal(RaviaStatus.Unsupported, wrapper.Resize(640, 480));
-        Assert.Throws<RaviaNativeException>(() => wrapper.SetTheme(in dark));
-        Assert.Equal(RaviaStatus.Unsupported, wrapper.RenderFrame(context, arena, out _));
-        Assert.Equal(RaviaStatus.Unsupported, wrapper.RenderFrame(context, arena, in dark, out _));
-        Assert.Equal(RaviaStatus.Unsupported, wrapper.AcquireFrameLease(out RaviaCpuPixelLease emptyLease));
-        Assert.False(emptyLease.IsValid);
-        Assert.False(emptyLease.View.IsValid);
-        emptyLease.Dispose();
+        Assert.Equal(RaviaStatus.Ok, wrapper.Resize(160, 120));
+        Assert.Equal(160u, wrapper.PhysicalWidth);
+        Assert.Equal(120u, wrapper.PhysicalHeight);
+        wrapper.SetTheme(in dark);
+        Assert.Equal(RaviaStatus.Ok, wrapper.RenderFrame(context, arena, out _));
+        Assert.Equal(RaviaStatus.Ok, wrapper.RenderFrame(context, arena, in dark, out _));
+        Assert.Equal(RaviaStatus.Ok, wrapper.AcquireFrameLease(out RaviaCpuPixelLease liveLease));
+        Assert.True(liveLease.IsValid);
+        Assert.True(liveLease.View.IsValid);
+        Assert.Equal(160u, liveLease.View.Width);
+        Assert.Equal(120u, liveLease.View.Height);
+        liveLease.Dispose();
 
         wrapper.ReleaseFrameLease(0);
         wrapper.ReleaseFrameLease(42);
 
-        Span<byte> rgba = new byte[320 * 240 * 4];
-        Assert.Equal(RaviaStatus.Unsupported, wrapper.CopyRgba8Straight(rgba, out _, out _));
-        Assert.Equal(RaviaStatus.Unsupported, wrapper.CopyRgba8Straight(Span<byte>.Empty, out _, out _));
-        Assert.Equal(RaviaStatus.Unsupported, wrapper.SetImageCacheBudget(32UL * 1024 * 1024));
+        Span<byte> rgba = new byte[160 * 120 * 4];
+        Assert.Equal(RaviaStatus.Ok, wrapper.CopyRgba8Straight(rgba, out uint copiedWidth, out uint copiedHeight));
+        Assert.Equal(160u, copiedWidth);
+        Assert.Equal(120u, copiedHeight);
+        Assert.Equal(RaviaStatus.Ok, wrapper.CopyRgba8Straight(Span<byte>.Empty, out uint queriedWidth, out uint queriedHeight));
+        Assert.Equal(160u, queriedWidth);
+        Assert.Equal(120u, queriedHeight);
+        Span<byte> tooSmall = stackalloc byte[4];
+        Assert.Equal(RaviaStatus.OutOfMemory, wrapper.CopyRgba8Straight(tooSmall, out _, out _));
+        Assert.Equal(RaviaStatus.Ok, wrapper.SetImageCacheBudget(32UL * 1024 * 1024));
         wrapper.TrimImageCache(context, aggressive: false);
         wrapper.TrimImageCache(context, aggressive: true);
-        Assert.False(wrapper.TryGetImageCacheStats(out _));
+        Assert.True(wrapper.TryGetImageCacheStats(out _));
 
         ((IRaviaContextDetachTarget)wrapper).DetachContextByHandle(0);
         ((IRaviaContextDetachTarget)wrapper).DetachContextByHandle(context.Handle);

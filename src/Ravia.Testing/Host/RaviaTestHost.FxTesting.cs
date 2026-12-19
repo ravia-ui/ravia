@@ -603,7 +603,7 @@ public partial class RaviaTestHost
         RgbaImage? image = RunWithUiContext(() =>
         {
             _ = DrainUiQueue();
-            _renderer.EnsureGpuRenderer(out _);
+            EnsureRendererActivated(out _);
             _controller.MarkDirty();
             _ = StepControllerWithMetrics();
             return _renderer.CopyReadbackImage();

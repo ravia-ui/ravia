@@ -27,7 +27,7 @@ mod image_fit;
 mod light_pass;
 mod pipeline;
 mod surface;
-mod transform;
+pub(crate) mod transform;
 #[cfg(test)]
 pub(crate) use self::transform::pack_opacity_and_rotation;
 #[cfg(feature = "three")]
@@ -966,11 +966,4 @@ impl SharedRenderer {
     }
 }
 
-#[inline]
-pub(super) const fn finite_non_neg(v: f32) -> f32 {
-    if v.is_finite() && v > 0.0 {
-        v
-    } else {
-        0.0
-    }
-}
+pub(super) use crate::paint_common::finite_non_neg;

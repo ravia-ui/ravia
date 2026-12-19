@@ -31,7 +31,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private readonly nint _delegate;
     private readonly nint _rootLayer;
     private readonly nint _underlayLayer;
-    private readonly nint _metalLayer;
+    private nint _metalLayer;
     private readonly nint _trackingArea;
     private readonly nint _defaultRunLoopMode;
     private nint _defaultMainMenu;
@@ -90,7 +90,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     public MacOsWindowBackend(
         WindowOptions options,
         bool isPrimaryWindow = true,
-        bool deferAppWideTeardownToManager = false)
+        bool deferAppWideTeardownToManager = false,
+        bool createMetalLayer = true)
     {
         _isPrimaryWindow = isPrimaryWindow;
         _deferAppWideTeardownToManager = deferAppWideTeardownToManager;
@@ -261,7 +262,6 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             }
 
             nint caLayerCls = ObjCRuntime.GetClass("CALayer");
-            nint caMetalLayerCls = ObjCRuntime.GetClass("CAMetalLayer");
             nint selLayer = ObjCRuntime.RegisterSelector("layer");
             nint selRetain = ObjCRuntime.RegisterSelector("retain");
             nint selAddSublayer = ObjCRuntime.RegisterSelector("addSublayer:");
@@ -278,14 +278,22 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             ObjCRuntime.MsgSend_Void_CGRect(_underlayLayer, selSetFrame, rect);
             ObjCRuntime.MsgSend_Void_IntPtr(_rootLayer, selAddSublayer, _underlayLayer);
 
-            _metalLayer = ObjCRuntime.MsgSend_IntPtr(
-                ObjCRuntime.MsgSend_IntPtr(caMetalLayerCls, selLayer),
-                selRetain);
-            ObjCRuntime.MsgSend_Void_Double(_metalLayer, selSetZPosition, 1.0);
-            ObjCRuntime.MsgSend_Void_Bool(_metalLayer, selSetOpaque, true);
-            ObjCRuntime.MsgSend_Void_Double(_metalLayer, _selSetContentsScale, scale);
-            ObjCRuntime.MsgSend_Void_CGRect(_metalLayer, selSetFrame, rect);
-            ObjCRuntime.MsgSend_Void_IntPtr(_rootLayer, selAddSublayer, _metalLayer);
+            if (createMetalLayer)
+            {
+                nint caMetalLayerCls = ObjCRuntime.GetClass("CAMetalLayer");
+                _metalLayer = ObjCRuntime.MsgSend_IntPtr(
+                    ObjCRuntime.MsgSend_IntPtr(caMetalLayerCls, selLayer),
+                    selRetain);
+                ObjCRuntime.MsgSend_Void_Double(_metalLayer, selSetZPosition, 1.0);
+                ObjCRuntime.MsgSend_Void_Bool(_metalLayer, selSetOpaque, true);
+                ObjCRuntime.MsgSend_Void_Double(_metalLayer, _selSetContentsScale, scale);
+                ObjCRuntime.MsgSend_Void_CGRect(_metalLayer, selSetFrame, rect);
+                ObjCRuntime.MsgSend_Void_IntPtr(_rootLayer, selAddSublayer, _metalLayer);
+            }
+            else
+            {
+                InitializeCpuPresentationLayerLocked(rect, scale);
+            }
 
             _nativeHostBackend = new MacOsNativeHostBackend(this);
             ObjCRuntime.MsgSend_Void_IntPtr(_window, ObjCRuntime.RegisterSelector("setContentView:"), _view);
@@ -582,10 +590,12 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             }
 
             ReleaseNativeHostResources();
+            ReleaseCpuPresentationLayer();
             if (_metalLayer != 0)
             {
                 ObjCRuntime.MsgSend_Void(_metalLayer, ObjCRuntime.RegisterSelector("removeFromSuperlayer"));
                 ObjCRuntime.MsgSend_Void(_metalLayer, ObjCRuntime.RegisterSelector("release"));
+                _metalLayer = 0;
             }
 
             if (_underlayLayer != 0)

@@ -43,7 +43,7 @@
 
 ### [M14 software rendering fallback](../milestones/m14.md)
 
-- [ ] **Wave 7A (`A7a` — `M14a.1`)** Headless `tiny-skia` prototype. Requires M14.0 shared types and fixtures.
+- [x] **Wave 7A (`A7a` — `M14a.1`)** Headless `tiny-skia` prototype ([plan](../../plans/lane-a-w7a-tiny-skia-prototype.plan.md), [review](../../plans/lane-a-w7a-tiny-skia-prototype.review.md)). Implemented `paint_common.rs`, `software/{mod,clip_mask,raster,text,image_cache}.rs`, wired `ffi_software.rs`, `RaviaSoftwareRenderer.RequiredRgba8ByteLength`, `RaviaOffscreenRenderer` `SoftwareOnly`, `LaneAShowcasePage`, `LaneAW7aSnippets`, and `LaneAW7aSoftwareRendererTests` (Round-1 review fixes applied; awaiting coordinator Round-2 gate & merge).
 - [ ] **Wave 7B (`A7b` — `M14a.2`)** 2D coverage and native adapter retries. Start after the Wave 7A benchmark review.
 - [ ] **Separate M9 track** In M9a/M9b, verify WARP and Lavapipe enumeration, capability reporting and continued startup when neither is available.
 

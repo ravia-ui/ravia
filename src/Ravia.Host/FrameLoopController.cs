@@ -11,6 +11,9 @@ public interface IFrameRenderer
     /// <summary>Reconfigures render target physical dimensions.</summary>
     void Resize(uint physicalWidth, uint physicalHeight);
 
+    /// <summary>Reconfigures render target physical dimensions and logical-to-physical DPI scale.</summary>
+    void Resize(uint physicalWidth, uint physicalHeight, float dpiScale) => Resize(physicalWidth, physicalHeight);
+
     /// <summary>Uploads a new <see cref="ThemePalette"/> UBO in O(1).</summary>
     void SetTheme(in ThemePalette palette);
 
@@ -570,7 +573,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
         _arena.SetDisplayFeature(newMetrics.HasDisplayFeature, newMetrics.PrimaryDisplayFeature);
         if (sizeChanged && _surfaceAttached)
         {
-            _renderer.Resize(newMetrics.PhysicalWidth, newMetrics.PhysicalHeight);
+            _renderer.Resize(newMetrics.PhysicalWidth, newMetrics.PhysicalHeight, newMetrics.DpiScale);
         }
 
         _viewportOrSafeAreaChanged = true;
