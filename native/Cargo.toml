@@ -20,6 +20,7 @@ module_name_repetitions = "allow"
 
 [profile.dev.package."*"]
 opt-level = 3
+debug = 0
 
 [profile.release]
 lto = "thin"
