@@ -20,7 +20,8 @@ Session handoff:
 - [ ] 2. Read `doc/roadmap/progress.md`, `doc/roadmap/roadmap.md`, `doc/roadmap/milestones/README.md`, and the active `doc/roadmap/milestones/m<N>.md`
 - [ ] 3. Verify what is truly complete & gate-verified vs. still in flight / uncommitted
 - [ ] 4. Update `doc/roadmap/milestones/m<N>.md`, `doc/roadmap/roadmap.md`, and `doc/roadmap/progress.md` (plus `known-issues-later.md` if needed)
-- [ ] 5. Print a concise summary of changes and the copy-pasteable next-session prompt directly in chat
+- [ ] 5. Run `make clean-temp` to reclaim disposable coverage/AOT/mobile/docs/packaging caches (keeps desktop `debug`/`release` and `native/target/three` warm; never touch active sibling-lane worktrees or `/tmp/ravia-lane-f-*`)
+- [ ] 6. Print a concise summary of changes and the copy-pasteable next-session prompt directly in chat
 ```
 
 ## Rules
@@ -39,6 +40,7 @@ Session handoff:
    - **§7 Session log:** Prepend the newest session entry on top (2–4 concise bullets with commit SHA and verified metrics). Keep **at most the last 5 entries**; drop older ones.
    - **§8 Prompt for the next session:** Regenerate a self-contained copy-paste prompt (see template below).
 5. **Sync [`doc/roadmap/roadmap.md`](../../../doc/roadmap/roadmap.md):** Update the affected milestone's `*Status: ...*` line whenever its status or commit hashes change (`⬜` → `🟡` → `✅`). If moving into a milestone that only has an outline (`M5`–`M7`), note in `Next step` and the handoff prompt that its `milestones/m<N>.md` file should be created first against the `pt_app` reference benchmark.
+6. **Keep builds lean on handoff:** Run `make clean-temp` before closing out a session after heavy gates (`make ci`, `make aot-check`, `make build-mobile`, `make docs`, `make pack`, `make verify-nuget`) so disposable `TestResults`, NativeAOT `osx-arm64` intermediates, `llvm-cov-target`, mobile cross-compile targets, `learn/_site`, and `artifacts/*` do not accumulate. Never remove another active lane's worktree, `native/target/three`, or active `/tmp/ravia-lane-*` directories.
 
 ## Next-Session Prompt Template (`progress.md` §8 & Chat Output)
 

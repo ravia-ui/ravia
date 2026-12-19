@@ -74,7 +74,9 @@ Run the standard CI gate via:
 make ci
 ```
 
-Other common targets: `make help`, `make build`, `make build-release`, `make test`, `make android-emu`, `make android-emu-create`, `make docs`, `make docs-serve`, `make bench`, `make clean`. Skip code gates only when the user explicitly scopes a task as docs-only.
+Other common targets: `make help`, `make build`, `make build-release`, `make test`, `make test-lane`, `make android-emu`, `make android-emu-create`, `make docs`, `make docs-serve`, `make bench`, `make clean-temp`, `make disk-usage`, `make clean`. Skip code gates only when the user explicitly scopes a task as docs-only.
+
+**Build Hygiene:** Run `make clean-temp` after heavy gates or at session handoff to reclaim disposable coverage, AOT, mobile cross-compile, docs, and packaging caches while keeping desktop `native/target/{debug,release}` warm. Always clean script/test temp directories (`/tmp/ravia-*`) with `trap`/`finally`, and remove finished git worktrees promptly (`make worktree-remove`).
 
 ## Android Emulator Convention
 

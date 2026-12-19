@@ -15,7 +15,7 @@ RUST_THREE_TARGET := native/target/three
 RUST_NOSW_TARGET := native/target/no-software
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj
 
-.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp
+.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -405,3 +405,11 @@ clean: ## Remove .NET, Rust, and coverage build artifacts
 
 clean-temp: ## Remove disposable test results, AOT/mobile caches, llvm-cov/no-software/M6b Cargo caches, Learn build outputs, and packed artifacts (keeps desktop debug/release and three caches warm)
 	rm -rf TestResults tests/*/TestResults samples/*/bin/Release/aot-publish samples/*/bin/Release/aot-publish-nosw samples/*/bin/Release/net11.0/osx-arm64 samples/*/obj/Release/net11.0/osx-arm64 native/target/llvm-cov-target native/target/no-software native/target/aarch64-apple-ios native/target/aarch64-apple-ios-sim native/target/aarch64-linux-android native/target/xcframework samples/Ravia.Samples.M6b/rust/target learn/_site learn/.astro learn/api learn/src/content/docs/api learn/obj tools/rider-plugin/build artifacts/nuget artifacts/coverage artifacts/previews artifacts/web-e2e artifacts/web-parity *.profraw *.profdata BenchmarkDotNet.Artifacts
+
+disk-usage: ## Show top workspace, Rust target, and /tmp/ravia-* disk consumers
+	@echo "=== Workspace ==="
+	@du -sh . * 2>/dev/null | sort -hr | head -n 12
+	@echo "=== native/target ==="
+	@du -sh native/target/* 2>/dev/null | sort -hr || true
+	@echo "=== /tmp/ravia-* ==="
+	@du -shc /tmp/ravia-* 2>/dev/null | sort -hr | head -n 10 || echo "none"
