@@ -436,7 +436,7 @@ Include the [M14 compatibility contract](milestones/m14.md#compatibility-contrac
 
 **Done when:** A shared `.ravia` form launches, accepts input and redraws on macOS with GPU initialization disabled, and the same scene produces CPU screenshots headlessly. Automatic selection, forced modes, readable fallbacks and native failure reporting are verified without regressing GPU rendering, `0 B` steady-state managed allocation or idle behavior.
 
-*Status: 🟡 **In progress** — `M14.0` Pre-Wave-7 Sync (`45272dd`) and **Wave 7A** `A7a` ∥ `D7a` ∥ `E7a` (`76f4716`) shipped on `main`; Wave 7B (`A7b` ∥ `C7a` ∥ `D7b`) and serial `E7b` queued next. See the [milestone checklist](milestones/m14.md) and [lane assignments](lanes/README.md).*
+*Status: 🟡 **In progress** — `M14.0` Pre-Wave-7 Sync (`45272dd`), **Wave 7A** `A7a` ∥ `D7a` ∥ `E7a` (`76f4716`), and **Wave 7B** `A7b` ∥ `C7a` ∥ `D7b` (`a465da8`) shipped on `main`; serial `E7b` close-out queued next. See the [milestone checklist](milestones/m14.md) and [lane assignments](lanes/README.md).*
 
 ---
 
