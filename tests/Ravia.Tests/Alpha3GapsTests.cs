@@ -580,13 +580,13 @@ public sealed class Alpha3GapsTests
         Assert.Contains("LC_DYLD_CHAINED_FIXUPS", verifyScript, StringComparison.Ordinal);
 
         XDocument buildProps = XDocument.Load(Path.Combine(repoRoot, "Directory.Build.props"));
-        Assert.Equal("0.1.0-alpha.4", buildProps.Descendants("Version").First().Value.Trim());
+        Assert.Equal("0.1.0-alpha.5", buildProps.Descendants("Version").First().Value.Trim());
 
         string appProps = File.ReadAllText(Path.Combine(repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.props"));
-        Assert.Contains("0.1.0-alpha.4", appProps, StringComparison.Ordinal);
+        Assert.Contains("0.1.0-alpha.5", appProps, StringComparison.Ordinal);
 
         string publishWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "publish-nuget.yml"));
-        Assert.Contains("default: \"0.1.0-alpha.4\"", publishWorkflow, StringComparison.Ordinal);
+        Assert.Contains("default: \"0.1.0-alpha.5\"", publishWorkflow, StringComparison.Ordinal);
 
         string[] templateFiles =
         [
@@ -601,7 +601,7 @@ public sealed class Alpha3GapsTests
         foreach (string rel in templateFiles)
         {
             string text = File.ReadAllText(Path.Combine(repoRoot, rel));
-            Assert.Contains("0.1.0-alpha.4", text, StringComparison.Ordinal);
+            Assert.Contains("0.1.0-alpha.5", text, StringComparison.Ordinal);
         }
     }
 
