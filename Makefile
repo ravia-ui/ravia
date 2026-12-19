@@ -89,6 +89,7 @@ check-rust-mobile: ## Cross-check ravia_native & M6b Rust crates for iOS, iOS Si
 		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-apple-ios; \
 		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-apple-ios-sim; \
 		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-linux-android; \
+		rm -rf samples/Ravia.Samples.M6b/rust/target/aarch64-apple-ios samples/Ravia.Samples.M6b/rust/target/aarch64-apple-ios-sim samples/Ravia.Samples.M6b/rust/target/aarch64-linux-android; \
 	fi
 
 install-rust-tools: ## Install pinned uniffi-bindgen-cs CLI into ~/.ravia/tools/
@@ -255,6 +256,7 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 	fi
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
 		env -u CARGO_TARGET_DIR cargo llvm-cov --manifest-path $(M6B_RUST_MANIFEST) --summary-only --fail-under-lines $(COVERAGE_MIN); \
+		rm -rf samples/Ravia.Samples.M6b/rust/target/llvm-cov-target; \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		set -e; \
@@ -298,7 +300,10 @@ aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 			if [ "$$name" = "Ravia.Samples.M14" ]; then \
 				RAVIA_NO_ERROR_DIALOG=1 "$$bin" --renderer=software --tab=shared --smoke-check; \
 			fi; \
-			if [ "$${KEEP_AOT_PUBLISH:-0}" != "1" ]; then rm -rf "$$pub_dir" "$$dir/bin/Release/net11.0/osx-arm64" "$$dir/obj/Release/net11.0/osx-arm64"; fi; \
+			if [ "$${KEEP_AOT_PUBLISH:-0}" != "1" ]; then \
+				rm -rf "$$pub_dir" "$$dir/bin/Release/net11.0/osx-arm64" "$$dir/obj/Release/net11.0/osx-arm64"; \
+				if [ "$$name" = "Ravia.Samples.M6b" ]; then rm -rf samples/Ravia.Samples.M6b/rust/target/release; fi; \
+			fi; \
 		done; \
 	else \
 		echo "No AOT_PROJECTS configured in Makefile yet (wire M0 host/sample here)."; \
