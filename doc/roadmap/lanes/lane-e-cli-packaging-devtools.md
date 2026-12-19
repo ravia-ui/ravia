@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Complete through `M14` (`E1`–`E7b`, closes `M12`, `M13` & `M14`) — all macOS/iOS/Android/Web/headless slices shipped on `main` (Windows & Linux packaging moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
+| **Status** | ⬜ M15 queued · ✅ Complete through `M14` (`E1`–`E7b`, closes `M12`, `M13` & `M14`) — all macOS/iOS/Android/Web/headless slices shipped on `main` (Windows & Linux packaging moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
+| **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · E8a → serial E8b |
 | **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/`, Web Playwright E2E harness *(for `M12` Wave `5D`)*, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, `samples/Ravia.Samples.M14/E/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Web*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -46,6 +47,15 @@
 - [x] **Serial close-out (`E7b` — `M14e.2`, `e674db6`)** Packaged verification, CPU diagnostics/IDE profilers, CLI `--renderer`/`doctor`, `SW4` opt-out & fail-closed symbol audits, `doc/benchmarks/m14-sw3-report.md`, and Learn guide (`doc/plans/lane-e-w7b-m14-closeout.plan.md`).
 
 *(Windows `.msix`/Velopack packaging & fallback verification moved to [Lane G](lane-g-windows-host.md) `G4`; Linux `AppImage`/Flatpak packaging & fallback verification moved to [Lane H](lane-h-linux-host.md) `H4`.)*
+
+### [M15 component-aware rendering and RaviaComponent](../milestones/m15.md)
+
+[Rendering design](../m15-component-authoring.plan.md) · [milestone steps](../milestones/m15.md) · [integration rules](README.md#wave-8-ownership). Only the following M15 exceptions extend historical ownership. Use src/Ravia.Testing/, src/Ravia.Diagnostics/, doc/benchmarks/m15.md and M15 Learn snippets in 8C. Templates, Learn navigation and package verification in serial E8b. Own `LaneEM15*Tests.cs` in the relevant test projects, `samples/Ravia.Samples.M15/LaneE/` and this tracker. Shared shell and signatures stay with the serial integrator.
+
+- [ ] **Wave 8C (`E8a` — `M15f.1`)** Diagnostics, examples and benchmarks. Start after all of Wave 8B has merged and passed verification.
+  - Show inspection of repeated control targets. Benchmark allocation, timing and idle against alpha.5 on an isolated machine. Prepare compile-checked examples. T7, T8.
+- [ ] **Serial after B8c (`E8b` — `M15f.2`)** Learn, packages and final verification. Start after B8c has merged and passed verification.
+  - Validate matching packed runtime/compiler in a clean consumer. Finalize API migration notes, templates and Learn. Record post-migration results including device and Web parity. Close only with verified gates. T1–T8.
 
 ---
 
@@ -191,4 +201,26 @@ Run Lane E slice E7b (M14e.2) once all Wave 7B branches have merged. Read AGENTS
 Run the M14 checklist on real merged code. Expose requested mode, selected backend and failure reasons in diagnostics. Prove a packaged form starts after injected GPU failure and headless PNGs need no graphics adapter. Report CPU/GPU measurements, size and opt-out behavior. Prepare the Learn guide and snippets. Coordinate CI, packaging and serial release gates with the coordinator.
 
 Limit product changes to src/Ravia.Testing/, src/Ravia.Diagnostics/, src/Ravia.Cli/ and src/Ravia.App/. Include a runnable samples/Ravia.Samples.M14/E/ page, tests/Ravia.Tests/LaneEW7b*.cs and a dedicated Learn snippet. Keep shared contracts, routes and packaging with the coordinator. Track this slice here and in doc/plans/.
+```
+
+### Wave 8C prompt (`E8a` — Diagnostics, examples and benchmarks)
+
+```text
+Take Lane E, E8a (M15f.1) only. Confirm all of Wave 8B has merged and passed verification before starting.
+Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
+Show inspection of repeated control targets. Benchmark allocation, timing and idle against alpha.5 on an isolated machine. Prepare compile-checked examples. T7, T8.
+Verify the LaneE showcase in samples/Ravia.Samples.M15. Keep the existing Render signature. Use filtered make test-lane checks and leave full gates to serial integration.
+Record evidence, review verdict and outstanding checks in this lane.
+```
+
+### Serial after B8c prompt (`E8b` — Learn, packages and final verification)
+
+```text
+Take Lane E, E8b (M15f.2) only. Confirm B8c has merged and passed verification before starting.
+Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
+Validate matching packed runtime/compiler in a clean consumer. Finalize API migration notes, templates and Learn. Record post-migration results including device and Web parity. Close only with verified gates. T1–T8.
+Verify the LaneE showcase in samples/Ravia.Samples.M15. Run the serial integration gates in milestones/m15.md.
+Record evidence, review verdict and outstanding checks in this lane.
 ```

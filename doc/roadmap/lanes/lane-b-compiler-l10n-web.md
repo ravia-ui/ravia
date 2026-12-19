@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Complete through `M13`/`M14` (`B1`–`B7a`; `M14` needed no compiler changes) — all slices shipped on `main` (Visual Studio extension moved to [Lane G](lane-g-windows-host.md) `G5`) |
+| **Status** | ⬜ M15 queued · ✅ Complete through `M13`/`M14` (`B1`–`B7a`; `M14` needed no compiler changes) — all slices shipped on `main` (Visual Studio extension moved to [Lane G](lane-g-windows-host.md) `G5`) |
+| **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · B8a → B8b → serial B8c |
 | **Owned Paths (Read/Write)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia/Localization/`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.{js,css}`, `src/Ravia.Web/buildTransitive/Ravia.Web.props`, `samples/Ravia.Samples.M7d.Web/Showcases/WebCssSpaLinksShowcase.ravia` (+ `.ravia.cs`), `tests/Ravia.Compiler.Tests/`, `tests/Ravia.LanguageServer.Tests/`, `tests/Ravia.Web.Tests/LaneB*.cs`, `tests/Ravia.Tests/LaneB*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneB*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.WebGpu/` *(owned by Lane A in `M12`)*, `src/Ravia.Web/Bridges/` & `ravia-bridges.js` *(owned by Lane D in `M12`)*, `src/Ravia.Controls/`, `src/Ravia.RichText/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -36,6 +37,17 @@
 - [x] **Wave 6A (`B7a` — `M13b`): `.ravia` Visual-FX Tailwind Tokens, `<SystemMaterial>` Lowering, LSP & `Ravia.Web` CSS Fallbacks *(after `M12` + `Pre-Wave-6 Sync`)***
   - Parse and compile visual-FX Tailwind utilities (`backdrop-glass*`, `backdrop-fluted`, `shadow-inner*`, `bg-dither`, `bg-grain`, `animate-shimmer`, `ring-glow`) into `NodeEffectExt` / `StyleOverride` / `GpuFxDescriptor` slots with compile-time `RAV069` validation and `Ravia.LanguageServer` hover/completion docs.
   - Lower `<SystemMaterial Material="...">` across native/WebGPU (`FrameBuilder` hole-punch + theme tint fallback) and emit zero-Node progressive-enhancement CSS rules in `ravia-generated.css` on `Ravia.Web` (`backdrop-filter`, `inset` box-shadows, `@keyframes ravia-shimmer`, `@media (prefers-reduced-motion)` / `(prefers-reduced-transparency)`), showcased in `WebVisualFxShowcase.ravia`.
+
+### [M15 component-aware rendering and RaviaComponent](../milestones/m15.md)
+
+[Rendering design](../m15-component-authoring.plan.md) · [milestone steps](../milestones/m15.md) · [integration rules](README.md#wave-8-ownership). Only the following M15 exceptions extend historical ownership. Use src/Ravia.Compiler/Emission/ in 8A and src/Ravia.Web/ in 8B. B8c alone owns the audited repository-wide signature migration. Own `LaneBM15*Tests.cs` in the relevant test projects, `samples/Ravia.Samples.M15/LaneB/` and this tracker. Shared shell and signatures stay with the serial integrator.
+
+- [ ] **Wave 8A (`B8a` — `M15b.1`)** Compiler event slots and key parity. Start after M15.0 has merged and passed verification.
+  - Protect the simple event route in all compiler slot allocators. Prove generic markup, keyed loops, scope and Hot Reload parity with an explicit fixture. T2, T3.
+- [ ] **Wave 8B (`B8b` — `M15b.2`)** Web rendering adapters. Start after all of Wave 8A has merged and passed verification.
+  - Exercise scratch-builder fallback under generated Web parents, including translated repeated fragments. Preserve RenderWeb. T2, T5, T6.
+- [ ] **Serial after 8C (`B8c` — `M15b.3`)** Repository-wide Render migration. Start after all of Wave 8C has merged and passed verification.
+  - Freeze peers. Refresh the inventory, migrate the interface, base, generated code and consumers together. Rebuild clean and run T1–T8. Hand off a compiling commit to E8b.
 
 ---
 
@@ -160,4 +172,37 @@ Strict Boundaries: edit ONLY `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`,
 Mandatory Multi-Model Workflow (Wave 6A — Slice B7a / M13b: `.ravia` Visual-FX Tailwind Tokens, `<SystemMaterial>` Lowering, LSP & `Ravia.Web` CSS Fallbacks):
 1. Run `plan-critique-loop` (`doc/plans/lane-b-w7a-fx-tokens-and-web-css.plan.md`) using `gemini-4-neon-high` for `plan-critic`, locking fork `FX7` (compile-time Tailwind tokens `backdrop-glass*`, `backdrop-fluted`, `shadow-inner*`, `bg-dither`, `bg-grain`, `animate-shimmer`, `ring-glow` + `RAV069` validation + LSP completions/hover, `<SystemMaterial>` lowering, and zero-Node progressive CSS equivalents in `ravia-generated.css` on `Ravia.Web` respecting `prefers-reduced-motion` / `prefers-reduced-transparency`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` steady-state GC, `<= 1,000` LOC), verify with `make test-lane PROJECT=tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj` & `make test-lane PROJECT=tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj FILTER=LaneBW7a`, converge `fresh-context-review-loop` (`gemini-4-neon-high` Lens A + `gemini-4-neon-high` Lens B) + `spec-auditor`, tick `B7a`, and stop for serial landing on `main`.
+```
+
+### Wave 8A prompt (`B8a` — Compiler event slots and key parity)
+
+```text
+Take Lane B, B8a (M15b.1) only. Confirm M15.0 has merged and passed verification before starting.
+Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
+Protect the simple event route in all compiler slot allocators. Prove generic markup, keyed loops, scope and Hot Reload parity with an explicit fixture. T2, T3.
+Verify the LaneB showcase in samples/Ravia.Samples.M15. Keep the existing Render signature. Use filtered make test-lane checks and leave full gates to serial integration.
+Record evidence, review verdict and outstanding checks in this lane.
+```
+
+### Wave 8B prompt (`B8b` — Web rendering adapters)
+
+```text
+Take Lane B, B8b (M15b.2) only. Confirm all of Wave 8A has merged and passed verification before starting.
+Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
+Exercise scratch-builder fallback under generated Web parents, including translated repeated fragments. Preserve RenderWeb. T2, T5, T6.
+Verify the LaneB showcase in samples/Ravia.Samples.M15. Keep the existing Render signature. Use filtered make test-lane checks and leave full gates to serial integration.
+Record evidence, review verdict and outstanding checks in this lane.
+```
+
+### Serial after 8C prompt (`B8c` — Repository-wide Render migration)
+
+```text
+Take Lane B, B8c (M15b.3) only. Confirm all of Wave 8C has merged and passed verification before starting.
+Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
+Freeze peers. Refresh the inventory, migrate the interface, base, generated code and consumers together. Rebuild clean and run T1–T8. Hand off a compiling commit to E8b.
+Verify the LaneB showcase in samples/Ravia.Samples.M15. Run the serial integration gates in milestones/m15.md.
+Record evidence, review verdict and outstanding checks in this lane.
 ```

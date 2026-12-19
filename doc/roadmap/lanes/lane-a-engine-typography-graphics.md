@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Complete through `M14` (`A1`–`A7b`) — all macOS/iOS/Android/Web/headless slices shipped on `main` (Windows & Linux moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
+| **Status** | ⬜ M15 queued · ✅ Complete through `M14` (`A1`–`A7b`) — all macOS/iOS/Android/Web/headless slices shipped on `main` (Windows & Linux moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
+| **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · A8a → A8b |
 | **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Viewports/` *(for `M13` `A6a` Compute)*, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B` & `M13` Wave `6B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, **`samples/Ravia.Samples.M7d.Web/Showcases/WebGpuAtlasShowcase.ravia` (+ `.ravia.cs`)** *(isolated Wave `5A` showcase per Option `0A`; do not edit `Program.cs`, `WebShowcaseApp.ravia`, `BrowserShowcaseApp.ravia`, or `.csproj`)*, `samples/Ravia.Samples.M14/A/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web/`, `src/Ravia.Controls/`, `src/Ravia.Fx/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -47,6 +48,15 @@
 - [x] **Wave 7B (`A7b` — `M14a.2`)** 2D coverage and native adapter retries ([plan](../../plans/lane-a-w7b-software-coverage-and-adapters.plan.md), [review](../../plans/lane-a-w7b-software-coverage-and-adapters.review.md), `a465da8`). Implemented full 14-op 2D `<Canvas>` CPU renderer (`software/{canvas,canvas_path}.rs`), `software/{blit,effects,damage}.rs`, `TextOverflow::Fade`, color-emoji alpha, deep/empty `ClipMaskPool`, post-shrink LRU image cache eviction, bounded multi-adapter probing (`gpu/adapter_select.rs`, `RaviaGpuSurface`/`RaviaHeadlessRenderer`/`RaviaOffscreenRenderer`), `LaneAShowcasePage` `A7b` demo, `LaneAW7bSnippets`, `tests_software_w7b.rs`, and `LaneAW7bSoftwareCoverageAndAdaptersTests` (Tier 2 damage tracker kept: `5.4×–23.3×` dirty typing speedup, `0` max-channel delta, `0 B` steady-state GC).
 
 *(Windows `DirectWrite`/D3D12/WARP work moved to [Lane G](lane-g-windows-host.md) `G1`; Linux `Fontconfig`/Vulkan/Lavapipe work moved to [Lane H](lane-h-linux-host.md) `H1`.)*
+
+### [M15 component-aware rendering and RaviaComponent](../milestones/m15.md)
+
+[Rendering design](../m15-component-authoring.plan.md) · [milestone steps](../milestones/m15.md) · [integration rules](README.md#wave-8-ownership). Only the following M15 exceptions extend historical ownership. Use src/Ravia/Components/{ComponentHost.Memoization,RenderFragment}.cs in 8A, then src/Ravia/Arena/FrameBuilder.CanvasScope.cs, FrameBuilderState*.cs and related handler guards in 8B. Own `LaneAM15*Tests.cs` in the relevant test projects, `samples/Ravia.Samples.M15/LaneA/` and this tracker. Shared shell and signatures stay with the serial integrator.
+
+- [ ] **Wave 8A (`A8a` — `M15a`)** Component and fragment ownership. Start after M15.0 has merged and passed verification.
+  - Enter owners for mounted renders and both fragment thunks. Prove restoration through cache, throw and repeated items. Show parent-owned actions inside a child. T1, T2, T7.
+- [ ] **Wave 8B (`A8b` — `M15d`)** Scoped Canvas drawing. Start after all of Wave 8A has merged and passed verification.
+  - Implement exclusive Canvas drawing and balanced disposal. Show two independently measured canvases with drag and keyboard input. Test copies, failed opens and CPU/GPU equivalence. T5, T7.
 
 ---
 
@@ -193,4 +203,26 @@ Run Lane A slice A7b (M14a.2) after the Wave 7A benchmark review. Read AGENTS.md
 Complete the M14 compatibility matrix, including BiDi, emoji, paths, transforms, clipping and image lifetime. Bound caches and optimize measured bottlenecks. Expose bounded per-adapter attempts and report the actual device class to D7b. Test failed device creation, unsupported formats, CPU pixels and GPU regressions.
 
 Limit product changes to native/ravia_native/ and src/Ravia.Gpu/. Include a runnable samples/Ravia.Samples.M14/A/ page, tests/Ravia.Tests/LaneAW7b*.cs and a dedicated Learn snippet. Keep shared contracts, routes and packaging with the coordinator. Track this slice here and in doc/plans/.
+```
+
+### Wave 8A prompt (`A8a` — Component and fragment ownership)
+
+```text
+Take Lane A, A8a (M15a) only. Confirm M15.0 has merged and passed verification before starting.
+Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
+Enter owners for mounted renders and both fragment thunks. Prove restoration through cache, throw and repeated items. Show parent-owned actions inside a child. T1, T2, T7.
+Verify the LaneA showcase in samples/Ravia.Samples.M15. Keep the existing Render signature. Use filtered make test-lane checks and leave full gates to serial integration.
+Record evidence, review verdict and outstanding checks in this lane.
+```
+
+### Wave 8B prompt (`A8b` — Scoped Canvas drawing)
+
+```text
+Take Lane A, A8b (M15d) only. Confirm all of Wave 8A has merged and passed verification before starting.
+Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
+Implement exclusive Canvas drawing and balanced disposal. Show two independently measured canvases with drag and keyboard input. Test copies, failed opens and CPU/GPU equivalence. T5, T7.
+Verify the LaneA showcase in samples/Ravia.Samples.M15. Keep the existing Render signature. Use filtered make test-lane checks and leave full gates to serial integration.
+Record evidence, review verdict and outstanding checks in this lane.
 ```

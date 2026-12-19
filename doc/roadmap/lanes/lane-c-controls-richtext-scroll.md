@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Complete through `M14` (`C1`–`C7a`) — all slices shipped on `main` |
+| **Status** | ⬜ M15 queued · ✅ Complete through `M14` (`C1`–`C7a`) — all slices shipped on `main` |
+| **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · C8a → C8b |
 | **Owned Paths (Read/Write)** | `src/Ravia.Controls/`, `src/Ravia.Fx/` *(M13 Wave 6B and M14 Wave 7B)*, `src/Ravia.Navigation/`, `src/Ravia.RichText/`, `src/Ravia.A2Ui/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/`, `src/Ravia/Components/ErrorBoundary.cs`, `tests/Ravia.Tests/LaneC*.cs`, `tests/Ravia.Web.Tests/LaneC*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneC*Snippets.cs`, `samples/Ravia.Samples.M14/C/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web*/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -43,6 +44,15 @@
 
 - [x] **Wave 7B (`C7a` — `M14c`, `a465da8`)** Controls and effect substitutes.
   - **Shipped (`a465da8`):** Shared `ControlAccessibilityStyle` helper + zero-GC NativeAOT-safe `<CapabilityView>` (`src/Ravia.Controls/Feedback/CapabilityView.cs`, zero `Ravia.Fx` dependency, `0.0 px` outer-rect parity, `OnUnmount()` on `AllGpu -> None`, unconditional DRM preview suppression when `IsProtectedContent && !IsAvailable`, non-focusable `Group` + `Status`/`LivePolite`, focusable `FallbackActions`, `RaviaWebHost` HTML parity); surgical WCAG AA / focus-ring / Touch `44×44` / reduced-motion (`ProgressBar`) / High-Contrast & Reduced-Transparency scrim+border hardening across `ConfirmDialog`, `Checkbox`, `ProgressBar`, `Menu`/`Menu.Submenu`, `OverlayHost`/`ModalSheet`, `BottomSheet`, `NavigationDrawer`, `SnackbarPresenter`, all 5 picker sheet modals, and `RichTextEditor` (BadgeText inline `Code`/`Link` spans, `Focusable`/`Escape` link-bar buttons, High-Contrast root/toolbar borders, RTL `BlockQuote` padding); theme-adaptive static `Ravia.Fx` substitutes across all 5 components (`FxFill`, `FxLayer`, `GlassCard`, `Shimmer`, `LightScene`) + all 13 procedural specs & `MeshGradient` (preserving `Descriptor.Color0` WGSL parity and GPU `VisualLinter` honesty while resolving `SurfaceElevated`/`Surface` in CPU & High-Contrast with `0` animation leases); idle-rest interactive `samples/Ravia.Samples.M14/C/LaneCShowcasePage.ravia{,.cs}`, compile-checked `LaneCW7aSnippets.cs`, and `LaneCW7a*Tests` (`8/8` Must-Fail passing, `0 B` GC, `0` idle renders, live `tiny-skia` `0.0 px` CPU↔GPU parity). Plan: [`lane-c-w7a-controls-and-fx-fallbacks.plan.md`](../../plans/lane-c-w7a-controls-and-fx-fallbacks.plan.md).
+
+### [M15 component-aware rendering and RaviaComponent](../milestones/m15.md)
+
+[Rendering design](../m15-component-authoring.plan.md) · [milestone steps](../milestones/m15.md) · [integration rules](README.md#wave-8-ownership). Only the following M15 exceptions extend historical ownership. Use src/Ravia/Arena/FrameBuilder.Interaction.cs in 8A and src/Ravia.Controls/Inputs/{Slider,NumericField}.cs in 8B. Own `LaneCM15*Tests.cs` in the relevant test projects, `samples/Ravia.Samples.M15/LaneC/` and this tracker. Shared shell and signatures stay with the serial integrator.
+
+- [ ] **Wave 8A (`C8a` — `M15c.1`)** Interaction state and button dispatch. Start after M15.0 has merged and passed verification.
+  - Implement GetInteraction, Button, presets and duplicate detection. Show a default button and keyed actions under a row. Use the sync fixture until integration. T3, T4, T7.
+- [ ] **Wave 8B (`C8b` — `M15c.2`)** Slider and NumericField pilots. Start after all of Wave 8A has merged and passed verification.
+  - Port Slider and NumericField where semantics match. Show keyboard, focus, cancellation, IME and value commit behavior. No new control features. T4, T7.
 
 ---
 
@@ -166,4 +176,26 @@ Run Lane C slice C7a (M14c) after the Wave 7A benchmark review. Read AGENTS.md, 
 Exercise a shared form, virtualized list, menu, selection, text input, RTL text and keyboard focus with CPU capabilities. Verify contrast, hit targets, accessibility and reduced motion. Provide static FX substitutes and accessible preview content for unavailable views. Use merged 7A fixtures while A7b and D7b run.
 
 Limit product changes to src/Ravia.Controls/, src/Ravia.Fx/ and src/Ravia.RichText/. Include a runnable samples/Ravia.Samples.M14/C/ page, tests/Ravia.Tests/LaneCW7a*.cs and a dedicated Learn snippet. Keep shared contracts, routes and packaging with the coordinator. Track this slice here and in doc/plans/.
+```
+
+### Wave 8A prompt (`C8a` — Interaction state and button dispatch)
+
+```text
+Take Lane C, C8a (M15c.1) only. Confirm M15.0 has merged and passed verification before starting.
+Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
+Implement GetInteraction, Button, presets and duplicate detection. Show a default button and keyed actions under a row. Use the sync fixture until integration. T3, T4, T7.
+Verify the LaneC showcase in samples/Ravia.Samples.M15. Keep the existing Render signature. Use filtered make test-lane checks and leave full gates to serial integration.
+Record evidence, review verdict and outstanding checks in this lane.
+```
+
+### Wave 8B prompt (`C8b` — Slider and NumericField pilots)
+
+```text
+Take Lane C, C8b (M15c.2) only. Confirm all of Wave 8A has merged and passed verification before starting.
+Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
+Port Slider and NumericField where semantics match. Show keyboard, focus, cancellation, IME and value commit behavior. No new control features. T4, T7.
+Verify the LaneC showcase in samples/Ravia.Samples.M15. Keep the existing Render signature. Use filtered make test-lane checks and leave full gates to serial integration.
+Record evidence, review verdict and outstanding checks in this lane.
 ```

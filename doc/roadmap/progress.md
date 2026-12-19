@@ -16,12 +16,12 @@ Rules:
 
 | | |
 |---|---|
-| **Updated** | 2026-12-19 (Shipped **`M14` Serial Close-Out `E7b` / `M14e.2`** [`e674db6`, pushed to `origin/main`] — **closes `M14`** — plus lean build/docs optimizations [`df14233`, `3c739c0`] cutting `learn/_site` `929 → 245 MiB`, `native/target/debug` `3.2 GiB → 813 MiB`, and repo size `42 → 12 GiB`) |
+| **Updated** | 2026-12-19 · M14 complete, M15 scheduled after alpha.5 |
 | **Branch** | `main` |
-| **Last commit** | `3c739c0` (`chore(rust,build): strip dev debuginfo on third-party crates and clean mobile targets in clean-temp`; `2` local commits ahead of `origin/main` `e674db6`: `df14233`, `3c739c0`) |
-| **Uncommitted** | Build-hygiene & session-handoff updates only (`.agents/skills/session-handoff/SKILL.md`, `AGENTS.md`, `Makefile` [`make disk-usage`], and `doc/roadmap/{milestones/m14.md,lanes/lane-e-cli-packaging-devtools.md,roadmap.md,progress.md}`; `0` product/Lane F edits). |
-| **Current milestone** | **M14 ✅ Complete** (**`M14.0` ✅ `45272dd`, Wave 7A `76f4716`, Wave 7B `a465da8`, and serial `E7b` close-out `e674db6` shipped on `main`** — [`milestones/m14.md`](milestones/m14.md)); active parallel/follow-up tracks: **`0.1.0-alpha.5` NuGet release**, **`M6c.2b`** (`pt_app` rewrite), independent `Lane F` (`M10` `Ravia.Three`), and separate-machine **`M9`** (Windows & Linux). |
-| **Next step** | Commit & push remaining build-hygiene/handoff edits (`df14233`, `3c739c0` + uncommitted docs/Makefile) on user confirmation, then cut **`0.1.0-alpha.5`** (publishing the 38-package NuGet suite incl. `M12` Web, `M13` `Ravia.Fx`, and `M14` software fallback) or continue **`M6c.2b`** (`pt_app` production rewrite in `~/work/perfecttimeline/code/rust/pt-app/dotnet/`). |
+| **Last commit** | `e6a30bf` at planning time, tagged `v0.1.0-alpha.5`. Verify live HEAD and release publication separately. |
+| **Uncommitted** | M15 roadmap and design documentation at handoff. Check live git status before starting. |
+| **Current milestone** | ⬜ [M15 component-aware rendering](milestones/m15.md) follows [M14](milestones/m14.md). M6c.2b, F (M10) and G/H (M9) continue independently. |
+| **Next step** | Serial M15.0 on the alpha.5 baseline. Read the [design](m15-component-authoring.plan.md), [critique](m15-component-authoring.review.md) and [Wave 8 schedule](lanes/README.md#wave-8-ownership) before branching. |
 | **Tests** | **`M14` `E7b` close-out verified on `main`:** `make fmt-check` (`0` diffs), `make lint` (`0` warnings across Rust default/`--no-default-features`/`--features three`/`ravia_m6b_fixture` & C# `TreatWarningsAsErrors=true`), Rust `cargo llvm-cov` **`>= 90%`** (`ravia_native` `224/224` @ `90.85%`, `ravia_three` `104/104`, `ravia_m6b_fixture` `6/6` @ `97.60%`), C# **`90.04%`** merged line coverage (`262,133/291,122`, min `90%`: `Ravia.Compiler.Tests` `342/342`, `Ravia.LanguageServer.Tests` `66/66`, `Ravia.Web.Tests` `178/178`, `Ravia.Tests` `1,318/1,320` under Coverlet + `10/10` PASS standalone for the 2 Coverlet-transient tests & `ZeroGcAllocationGateTests` `8/8` at `0 B` GC; note: 1 untouched Lane F test in `Ravia.Three.Tests` `1,428/1,429` failed — out of scope); `make test-ide` PASS (Rider Gradle + VS Code `10/10`); `make aot-check` PASS **`13/13`** (`M14` Metal GPU `52.83/52.72 MiB` `p95=3.665 ms` + live `--renderer=software --tab=shared`: `BuiltInCpu`, `WgpuInitialized=False`, `HasMetalLayer=False`, `0` idle frames, `0 B` GC, `mean=8.983 ms`/`p95=9.290 ms` Retina, `76.64 MiB`); `make check-software-optout` PASS (`lib_delta=159,040 B`, `bin_delta=115,712 B`, `0` `software::` symbols, exact exit `1` + `UnsupportedMode`); `make check-rust-mobile` (`9/9`) + `make build-mobile` PASS; `make docs` PASS (`2,003` Starlight pages, `0` warnings); `make pack` **`PACK_NUGET_AUDIT_PASS` (`38/38`)**; `make verify-nuget` **`VERIFY_NUGET_FEED_PASS`** (incl. pure-NuGet `ravia preview --renderer software` + packaged `SingleApp.app` CPU `--smoke-check`). |
 | **Quality gate** | `make ci` (plus `make aot-check` and `make docs` on AOT/API/doc changes) |
 
@@ -45,6 +45,7 @@ Rules:
 | **M12** Production Web (`Ravia.Web` + `Ravia.WebGpu` Parity, CLI, Packaging & Live Browser E2E, `Lanes A–E`) | ✅ Complete — [details](milestones/m12.md) · [waves](lanes/README.md#14-live-parallel-wave-roadmap-lanes-ae) (**Wave 5A** `0d05e70` ✅, **Wave 5B** `c10d1e7` ✅, **Wave 5C** `6a49625` ✅, **Wave 5D Slice 4a `M12p`** `faf830e` ✅, & **Wave 5D Slice 4b `E5b`** `8e0ac7d` ✅ — all 11 slices shipped on `main`) |
 | **M13** Advanced GPU Visual Effects, Liquid Glass, Procedural Shaders (`Ravia.Fx`), 2.5D SDF Lighting & System Materials (`Lanes A–E`) | ✅ Complete — [details](milestones/m13.md) · [waves](lanes/README.md#14-live-parallel-wave-roadmap-lanes-ae) (**Pre-Wave-6 Sync** `7941f0e` ✅, **Wave 6A** `A6a` ∥ `B7a` ∥ `D6a` `b136d45` ✅, & **Wave 6B** `A6b` ∥ `C6a` ∥ `E6a` `6295d39` ✅ — all 7 slices shipped on `main`; `0` `ElementNode` ABI growth, `0 B` GC, `0.0%` idle CPU) |
 | **M14** [Software rendering fallback](milestones/m14.md) | ✅ Complete — **`M14.0` (`45272dd`), Wave 7A (`76f4716`), Wave 7B (`a465da8`), and serial `E7b` close-out (`e674db6`) shipped on `main`** ([`SW3` report](../benchmarks/m14-sw3-report.md)). Headless and macOS complete; Windows/Linux in separate `M9` track. |
+| **M15** [Component-aware rendering and RaviaComponent](milestones/m15.md) | ⬜ Scheduled · M15.0 → 8A → 8B → 8C → B8c → E8b |
 
 Milestone scope and "done when": [`doc/roadmap/roadmap.md`](roadmap.md).
 
@@ -72,7 +73,7 @@ Shipped & active milestone detail lives in [`milestones/`](milestones/) and lock
 The active milestone's remaining steps live in its progress file; this list holds only the next one or two concrete steps.
 
 - [x] **`M14` Serial Close-Out (`E7b` / `M14e.2`, `e674db6`) & Build-Hygiene Hardening (`df14233`, `3c739c0`) — Closes `M14`:** Verified end-to-end CPU-only capture/parity/packaged-startup, wired zero-GC CPU diagnostics & IDE profilers, shipped CLI `--renderer` & `doctor` + `SW4` opt-out/fail-closed NuGet symbol audits + Windows `three`-flavor guard parity + `F1` fix + `doc/benchmarks/m14-sw3-report.md` + Learn guide, and shrank `learn/_site` (`929 → 245 MiB`) & `native/target/debug` (`3.2 GiB → 813 MiB`).
-- [ ] **Next:** Commit/push the build-hygiene & handoff updates (`AGENTS.md`, `SKILL.md`, `Makefile`, `doc/roadmap/`), then cut **`0.1.0-alpha.5`** (publishing the 38-package NuGet suite including `M12` Web, `M13` `Ravia.Fx`, and `M14` software fallback) or continue **`M6c.2b`** (`pt_app` production rewrite in `~/work/perfecttimeline/code/rust/pt-app/dotnet/`). (`M9` Windows/Linux stays on its separate dedicated-machine track; `M10` Lane F runs independently.)
+- [ ] **Next** — Complete [M15.0](milestones/m15.md) pre-wave sync and record the verified base. Only then launch A8a ∥ B8a ∥ C8a.
 
 ## 5. Known issues and open points
 
@@ -105,6 +106,10 @@ Standard commands from the repository root (`make help` lists every target):
 - `tools/verify-pt-engine-ffi.sh` — opt-in NativeAOT + iOS `.xcframework` + Android `arm64-v8a` smoke check against local `pt-engine`
 
 ## 7. Session log
+
+### 2026-12-19 — Scheduled M15 after the alpha.5 tag
+
+- Added the [design](m15-component-authoring.plan.md), [review](m15-component-authoring.review.md), [steps](milestones/m15.md) and A–E assignments. Documentation only. All implementation checks remain open.
 
 ### 2026-12-19 — Completed `M14` Serial Close-Out (`E7b` / `M14e.2`, `e674db6`) & Build-Lean Hardening (`df14233`, `3c739c0`) — Closes `M14`
 
@@ -141,40 +146,11 @@ Standard commands from the repository root (`make help` lists every target):
   - **`E6a` (CLI, Testing, Diagnostics, IDE & `38`-pkg NuGet):** `ravia add fx` (`effects` alias), `RaviaTestHost` deterministic multi-frame golden strip composer + M14 capability-disabled verification, live FX/blur/light/compute counters (`GpuViewportManager.ExchangeFrameComputeDispatches()`) in `Ravia.Diagnostics` Perf Pill + VS Code & Rider profilers, `37 → 38` NuGet suite adding `Ravia.Fx` + new `Ravia.WebGpu` static assets (`SingleApp` `0 B` bloat + isolated `FxApp` `ravia add fx` NativeAOT check), and Learn *Visual Effects, Liquid Glass & `Ravia.Fx`* guide.
 - **Full M13 Close-Out Verification on `main`:** `make ci` (`90.02%` C# merged line coverage, Rust `92.44%`/`91.47%`/`97.60%`, `ravia_native` `189/189`), `make test-ide` (Rider + VS Code `8/8`), `make aot-check` **`12/12`** PASS (`M0` `35.84/38.64 MiB`, `M4b` `61.83/64.47 MiB`, `0 B` GC), `make build-mobile` PASS, `make docs` (`1,928` pages, `0` warnings), `make verify-web` **`VERIFY_WEB_PASS`**, `SCENARIO=visual-fx-glass-light make verify-web-parity` **`WEB_PARITY_PASS`** (`landmarks=9, maxDrift=1.3px, htmlGC=0B, gpuGC=0B, colors=201`), `make pack` **`38/38`**, and `make verify-nuget` **`VERIFY_NUGET_FEED_PASS`**; removed `.worktrees/lane-{a,c,e}` & branches and ignored `.pnpm-store/`.
 
-### 2026-12-17 — Shipped `M12` Wave 5D Slice 4b (`E5b` / `M12e.2`) Live Chromium E2E, `37`-Package Web NuGet & Learn Guides — Closes `M12` (`8e0ac7d`)
-
-- Planned and executed **`E5b` (`M12e.2`)** in isolated worktree `.worktrees/lane-e` (`lane/e-w5b`), passing `plan-critique-loop` (`W6-A`, Must-Fail #1–#7), `/implementation-readiness-check` (**GO**), and dual-model fresh-context review (`neon-r1` `0/0/3/2`, `carbon-r1` `0/0/1/3`, `spec-auditor: met`; all 9 findings fixed with regression tests):
-  - **NuGet Packaging (`31 → 37`):** Added `Ravia.Web`, `Ravia.WebGpu`, `Ravia.Video.Web`, `Ravia.MapLibre.Web`, `Ravia.Audio.Web`, and `Ravia.Camera.Web` to `tools/pack-nuget.sh`, `.github/workflows/publish-nuget.yml`, and `tools/verify-nuget-feed.sh` (with `build/`+`buildTransitive/` mirrors, `Ravia.Web.DevHost` pack guard, and Step 4b pure NuGet-mode single/split `--web` + `ravia package web` verification).
-  - **Live Chromium E2E (`make verify-web`):** Added `tools/verify-web.sh`, `tools/web-e2e/run-web-e2e.mjs`, `tools/web-e2e/lib/static-dist-server.mjs`, and deterministic `dataset.raviaRenderer`/`raviaWebgpuReady` readiness stamps in template & CLI `main.js`. Live E2E uncovered and fixed remaining Mono WASM `0 B` GC boxing (`Web*AdapterRegistry`, `MapTilePipeline`, `MapViewportSnapshot` + `MapsModuleInit`, `ArenaInterpolatedStringHandler` `F0`–`F4`), starter `NotesPage.ravia` `IOverlayService?`, and `WebFrameArenaTranslator` `position:relative;` stacking context after visible `PositionMode.Absolute` siblings.
-  - **Production Web Learn Guides & Verification:** Added `learn/src/content/docs/guides/deploying-web.md`, refreshed `web-and-webgpu.mdx` + `whats-new.md`, added compile-checked `LaneEW5bSnippets.cs`, and verified all gates on `main`: `make ci` (`3,148/3,148` C# @ **`90.23%`** merged line coverage, Rust `≥ 90%`, `0` warnings), `make aot-check` **`12/12`** PASS (`M0` `35.42/38.28 MiB`, `0 B` GC), `make docs` (`1,872` pages, `0` warnings), `make verify-web` **`VERIFY_WEB_PASS`**, `pack-nuget.sh` **`PACK_NUGET_AUDIT_PASS (37/37)`**, and `verify-nuget-feed.sh` **`VERIFY_NUGET_FEED_PASS`**; committed `8e0ac7d`, pushed `main`, and removed `.worktrees/lane-e` + `lane/e-w5b`.
-
 ## 8. Prompt for the next session
 
-Copy everything inside the block into a new chat in this repository.
-
 ```text
-You are continuing work on Ravia UI in this repository.
-
-Start by reading, in this order:
-1. AGENTS.md
-2. doc/roadmap/progress.md (status, what is next, known issues)
-3. doc/roadmap/roadmap.md (unified M0–M14 scope and done-when, v1.18)
-4. doc/roadmap/milestones/m14.md (completed M14 Software Rendering Fallback) and doc/benchmarks/m14-sw3-report.md
-
-State: branch main, last commit 3c739c0 (2 local commits ahead of origin/main e674db6: df14233 + 3c739c0), with uncommitted build-hygiene & session-handoff updates (.agents/skills/session-handoff/SKILL.md, AGENTS.md, Makefile [make disk-usage], and doc/roadmap/{milestones/m14.md,lanes/lane-e-cli-packaging-devtools.md,roadmap.md,progress.md}) ready to commit if still uncommitted. M14 (Software Rendering Fallback) is COMPLETE and pushed at e674db6 (all serial gates passed: make fmt-check, make lint, Rust llvm-cov 90.85%/97.60%, C# merged line coverage 90.04% [ZeroGcAllocationGateTests 8/8 + 2 Coverlet-transient tests 10/10 PASS standalone; 1 untouched Lane F Ravia.Three.Tests failure out of scope], make test-ide, make aot-check 13/13, make check-software-optout, make check-rust-mobile 9/9, make build-mobile, make docs 2,003 pages [learn/_site now 245 MiB via df14233], make pack 38/38, make verify-nuget VERIFY_NUGET_FEED_PASS). Build-lean commits df14233 & 3c739c0 cut native/target/debug to 813 MiB (-75%) and RaviaUi workspace to ~12 GiB.
-
-Check git status --short, git log -n 5 --oneline, and git worktree list FIRST:
-- Independent **Lane F (M10 Ravia.Three)** runs autonomously on a separate model track and may have uncommitted/staged files on main or active worktrees (.codex/worktrees/lane-f* / .worktrees/lane-f*) or active /tmp/ravia-lane-f-* dirs: NEVER touch Lane F worktrees, native/target/three, or revert/stage/commit Ravia.Three*/M10 files.
-
-Next task (confirm priority with me before starting):
-- Option A (Recommended): Commit & push the pending build-hygiene/handoff edits (and push df14233 + 3c739c0), then cut `0.1.0-alpha.5` publishing the 38-package NuGet suite (now including M12 Web, M13 Ravia.Fx, and M14 Software Rendering Fallback).
-- Option B: Continue `M6c.2b` (`pt_app` production rewrite in `~/work/perfecttimeline/code/rust/pt-app/dotnet/` against `pt-engine`).
-- Option C: Optional small polish or follow-up (e.g., wire `VideoPlayerFactory: RaviaVideo.CreateDefaultFactory` in `samples/Ravia.Samples.M14/Program.cs` so Tab D `<Video>` plays in GPU mode on Play click; or tackle live device-loss renderer switching / mobile CPU fallback evaluation / dedicated-machine `M9` Windows & Linux desktop hosts).
-
-Rules:
-- Follow all AGENTS.md invariants (0 B steady-state GC, NativeAOT with zero trim/AOT warnings, 0.0% idle CPU, zero Microsoft.Maui.Controls, <= 1,000 LOC per non-test file, >= 90% C# & Rust coverage).
-- Keep builds lean using `make clean-temp` after heavy gates/packaging runs and `make disk-usage` to audit sizes (never touch Lane F `native/target/three`, worktrees, or `/tmp/ravia-lane-f-*`).
-- Use `gemini-4-neon-high` for `plan-critic`, fresh-context reviewers (Lens A & Lens B), and `spec-auditor` per `.agents/skills/`.
-- If using an isolated worktree, **STOP and ask me whether it is safe to merge/move worktree changes onto `main`** before touching the root `main` working tree — another concurrent worker (e.g. Lane F / M10) may be landing onto `main` at the same time.
-- Never commit or push `main` without my explicit confirmation; use `Co-Authored-By: Gemini 4 Neon <noreply@google.com>` on commits when asked; use `session-handoff` when wrapping up.
+Read AGENTS.md, doc/roadmap/progress.md, doc/roadmap/milestones/m15.md, doc/roadmap/m15-component-authoring.plan.md and its review, then doc/roadmap/lanes/README.md.
+Check live git state and ancestry of v0.1.0-alpha.5. Start only M15.0 serial pre-wave sync.
+Resolve slot and Canvas safety proofs, baseline measurements, shared owner plumbing and sample registration following the planning and readiness workflow.
+Keep the existing Render signature until B8c. Publish the verified integration base in the tracker before starting parallel lanes.
 ```

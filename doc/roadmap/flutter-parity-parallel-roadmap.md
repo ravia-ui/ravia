@@ -1,8 +1,8 @@
-# Ravia UI — Flutter-Parity & Multi-Agent Parallel Roadmap Proposal (`M6d`–`M14`)
+# Ravia UI — Flutter-Parity & Multi-Agent Parallel Roadmap Proposal (`M6d`–`M15`)
 
 | | |
 |---|---|
-| **Status** | 2026-12-15 · [Roadmap v1.18](roadmap.md) · M12 Production Web → M13 GPU effects → [M14 software rendering](milestones/m14.md). Dedicated M9 machines and independent M10 Lane F remain separate. |
+| **Status** | 2026-12-19 · [Roadmap v1.19](roadmap.md) · M14 complete → v0.1.0-alpha.5 → [M15](milestones/m15.md). M9 and M10 remain separate. |
 | **Goal** | Reach **Flutter-equivalent production app-development capabilities across all platforms** using Ravia's `.ravia` Razor ergonomics, C# 15 NativeAOT, `~35–48 MiB` RAM footprint, `0 B` steady-state GC, and `0.0%` idle CPU |
 | **Execution Constraint** | Designed for **concurrent multi-agent sessions on a single Apple Silicon Mac** (macOS + iOS + Android + Web fully buildable & browser-testable locally through `M14`; Windows & Linux desktop hosts isolated on a separate `M9` track for dedicated Windows/Linux machines) |
 | **Lane Trackers & Prompts** | [`lanes/README.md`](lanes/README.md) · [`Lane A`](lanes/lane-a-engine-typography-graphics.md) · [`Lane B`](lanes/lane-b-compiler-l10n-web.md) · [`Lane C`](lanes/lane-c-controls-richtext-scroll.md) · [`Lane D`](lanes/lane-d-hosts-bridges-plugins.md) · [`Lane E`](lanes/lane-e-cli-packaging-devtools.md) · Separate-machine: [`Lane G` (Windows)](lanes/lane-g-windows-host.md) · [`Lane H` (Linux)](lanes/lane-h-linux-host.md) |
@@ -20,7 +20,7 @@
 
 ---
 
-## 2. Milestone Roadmap (`M6d` → `M14` + Separate `M9` / `M10` Tracks)
+## 2. Milestone Roadmap (`M6d` → `M15` + Separate `M9` / `M10` Tracks)
 
 ```mermaid
 flowchart LR
@@ -30,6 +30,7 @@ flowchart LR
     M11 --> M12["M12: Production Web (Ravia.Web + Ravia.WebGpu, Parity, Packaging and Browser E2E)"]
     M12 --> M13["M13: GPU Visual FX, Liquid Glass, Ravia.Fx, 2.5D SDF Lighting and System Materials"]
     M13 --> M14["M14: Software rendering fallback (tiny-skia, macOS and headless)"]
+    M14 --> Alpha5["v0.1.0-alpha.5"] --> M15["M15: Component-aware rendering and RaviaComponent"]
     M14 -.-> M9["Separate Track — M9: Windows (Win32/D3D12) and Linux (Wayland/Vulkan) on Dedicated Machines"]
 ```
 
@@ -166,6 +167,10 @@ During M13, define each effect’s behavior when unavailable. After M13, land sh
 
 ---
 
+### `M15` — [Component-aware rendering and RaviaComponent](milestones/m15.md) · L
+
+Start from the tagged alpha.5 baseline. Follow the [rendering contract](m15-component-authoring.plan.md) and [Wave 8 ownership rules](lanes/README.md#wave-8-ownership). Keep the existing signature throughout 8A–8C. The serial integrator owns the breaking migration and final consumer rebuild. No changes to the alpha.5 release.
+
 ## 3. Single-Mac Multi-Agent Execution Protocol (5 Swimlanes)
 
 To run **2–3 autonomous agents simultaneously across `Lanes A–E` on one Mac** without corrupting build outputs, triggering merge conflicts, or tripping memory-sensitive NativeAOT gates *(note: opt-in **Lane F** / `M10` `Ravia.Three` is completely independent and driven by a separate model—treat Lane F as a non-blocker and exclude it when planning parallel `Lanes A–E` waves)*:
@@ -219,6 +224,12 @@ Every slice across Lanes A–E must follow Ravia's two-stage **cross-model verif
 | **Wave 7A** | M14 prototype | **A7a** `tiny-skia` form in memory | — | — | **D7a** macOS bitmap presenter and fake adapters | **E7a** CPU capture fixtures and benchmarks |
 | **Wave 7B** | M14 core UI | **A7b** 2D coverage, caches and adapter retries | — | **C7a** controls and accessible FX fallbacks | **D7b** startup, services and native errors | — |
 | **Serial close-out** | M14 integration | — | — | — | — | **E7b** packaged CPU-only verification, diagnostics and Learn |
+| **Pre-Wave 8** | [M15.0 serial](milestones/m15.md) | Sync shared core, slot and sample contracts | — | — | — | — |
+| **Wave 8A** | [M15 foundation](milestones/m15.md) | A8a owners and fragments | B8a slot and key parity | C8a interaction and buttons | — | — |
+| **Wave 8B** | [M15 integration](milestones/m15.md) | A8b scoped Canvas | B8b Web adapters | C8b control pilots | — | — |
+| **Wave 8C** | [M15 validation](milestones/m15.md) | — | — | — | D8a hosts and devices | E8a benchmarks and snippets |
+| **Serial migration** | [M15b.3](milestones/m15.md) | — | B8c compiler and repository-wide Render change | — | — | — |
+| **Serial close-out** | [M15f.2](milestones/m15.md) | — | — | — | — | E8b Learn, packaging and gates |
 | **Separate Tracks** | `M9a` & `M9b` *(Dedicated Machines)* | — *(moved to [Lane G](lanes/lane-g-windows-host.md) `G1`–`G5` for Windows and [Lane H](lanes/lane-h-linux-host.md) `H1`–`H4` for Linux; single-Mac `Lanes A–E` are complete through `M14`)* | — | — | — | — |
 
 ---
@@ -232,4 +243,4 @@ To keep concurrent single-Mac development friction-free:
    - `make worktree-add LANE=c BRANCH=lane/c-w1` → creates `.worktrees/lane-c` on branch `lane/c-w1` from `main`.
    - `make worktree-list` / `make worktree-remove LANE=c` → lists or removes `.worktrees/lane-c`.
    - `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneCW1` → runs fast single-project tests (`-nr:false` so parallel worktrees do not leave idle `PPID=1` MSBuild worker nodes) without deleting `tests/*/TestResults` or rebuilding mobile/Rust targets across the whole solution.
-3. **`doc/roadmap/roadmap.md` (`v1.18`), `milestones/m11.md`, `milestones/m12.md`, `milestones/m13.md`, `milestones/m14.md` & `known-issues-later.md`:** Synced with this `M6d`–`M14` + Separate `M9`/`M10` Tracks sequence and [`lanes/README.md`](lanes/README.md).
+3. **`doc/roadmap/roadmap.md` (`v1.19`), `milestones/m11.md`, `milestones/m12.md`, `milestones/m13.md`, `milestones/m14.md`, `milestones/m15.md` & `known-issues-later.md`:** Synced with this `M6d`–`M15` + Separate `M9`/`M10` Tracks sequence and [`lanes/README.md`](lanes/README.md).

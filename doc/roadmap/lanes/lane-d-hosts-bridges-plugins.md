@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Complete through `M14` (`D1`–`D7b`) — all macOS/iOS/Android/Web slices shipped on `main` (Windows & Linux hosts moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
+| **Status** | ⬜ M15 queued · ✅ Complete through `M14` (`D1`–`D7b`) — all macOS/iOS/Android/Web slices shipped on `main` (Windows & Linux hosts moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
+| **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · D8a |
 | **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, **`src/Ravia.Web/Bridges/`**, **`src/Ravia.Web/wwwroot/ravia-bridges.js`**, **`samples/Ravia.Samples.M7d.Web/Showcases/WebBridgesShowcase.ravia{,.cs}`** *(Option 0A; Coordinator wires tabs & `M7d.Web.Browser` `.csproj` link at merge)*, Web media/map adapters *(for `M12` Waves `5A`/`5C`)*, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.Maps/`, `src/Ravia.MapLibre/`, `src/Ravia.{Audio,Billing,PushNotifications,WebView}*/`, `src/Ravia.Sqlite/`, `tools/Ravia.*NativeBuild.targets`, `tools/ensure-*.sh`, `tests/Ravia.Tests/LaneD*.cs`, `tests/Ravia.Web.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, `samples/Ravia.Samples.M14/D/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.WebGpu/`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.*`, `src/Ravia.Controls/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -83,6 +84,13 @@
   - **Shipped (`a465da8`, Path A across `D7b-1`..`D7b-7`):** `RaviaRendererCli` (`--renderer=auto|hardware|software|system-software` + `SW1` precedence, `0 B` GC) + `UseRendererArgs`/`UseRendererFailureReporter`, `IRendererFailureReporter`/`RaviaRendererFailureFormatter`/`ConsoleRendererFailureReporter` + main-thread-guarded `MacOsRendererFailureDialog` (`NSAlert`), `MacOsRendererStartupProbe` + `MacOsWindowRendererSession` (`A7b` native adapter-attempt detail retention, GPU surface failure rollback to `ActivateCpuPresentationLayer()`, partial-failure disposal), `MacOsWindowManager.Renderer` (pre-window uncompiled `SoftwareOnly` fast-fail, single-owner primary failure reporting after unattached backend disposal, secondary-window backend inheritance without re-probing `wgpu` + non-modal `RaviaRendererSelectionException`), `MacOsWindowHost` CPU capability clamping / `ClampMetricsForCpuResize` / `windowDidExpose:` hook + null-backend `GpuViewportManager(null)` & `VideoManager(null, null)`, `RaviaApp.SmokeCheck.Software` (`SW2` `FullRender` theme swap + CPU smoke gates) & `WarmupShaderCache` `SW1` skip, `<Video>` CPU fallback & `SyntheticYuvVideoPlayer` DRM non-readback guard, `<MapLibreView>` lazy render-time `MapLibreController.CreateUnavailable` + zero-collision `<Fallback>`, 2D `<MapView>` strict `1x` + `MaxCpuEnqueuesPerFrame = 8` CPU budgeting, upgraded `<ScrollView>`-wrapped `LaneDShowcasePage`, `LaneDW7bSnippets.cs`, and `LaneDW7b*.cs` (`MF1`–`MF8`). Verified: `make test-lane` `139/139` pass (`0 B` steady-state GC, `0` idle frames), `Ravia.Samples.M14` & `Ravia.Learn.Snippets` `0` warnings/errors, live macOS `Ravia.Samples.M14 --tab=d --renderer=software --smoke-check` exit `0` (`BuiltInCpu`, `WgpuInitialized=False`, `HasMetalLayer=False`, `0 B` GC, `0` idle frames, `SW2` ThemeSwap PASS, CPU cache trim PASS), max non-test file `911` LOC (`<= 1,000` LOC). Plan: [`lane-d-w7b-live-startup-and-service-fallback.plan.md`](../../plans/lane-d-w7b-live-startup-and-service-fallback.plan.md).
 
 *(Win32 `HWND` + CPU presentation + Windows bridges moved to [Lane G](lane-g-windows-host.md) `G2`–`G3`; Linux Wayland/X11 + CPU presentation + XDG Portals moved to [Lane H](lane-h-linux-host.md) `H2`–`H3`.)*
+
+### [M15 component-aware rendering and RaviaComponent](../milestones/m15.md)
+
+[Rendering design](../m15-component-authoring.plan.md) · [milestone steps](../milestones/m15.md) · [integration rules](README.md#wave-8-ownership). Only the following M15 exceptions extend historical ownership. Use src/Ravia.Camera.Web/WebCameraAdapterRegistry.cs and host test fixtures. Leave the final call signature to B8c. Own `LaneDM15*Tests.cs` in the relevant test projects, `samples/Ravia.Samples.M15/LaneD/` and this tracker. Shared shell and signatures stay with the serial integrator.
+
+- [ ] **Wave 8C (`D8a` — `M15e`)** Host and device validation. Start after all of Wave 8B has merged and passed verification.
+  - Check the existing camera reconciliation fragment owner, offscreen and multi-window isolation. Own device smoke on desktop, iOS and Android. Show an adapter nested in a fragment. Record unavailable checks. T6.
 
 ---
 
@@ -252,4 +260,15 @@ Run Lane D slice D7b (M14d.2) after the Wave 7A benchmark review. Read AGENTS.md
 Connect the real CPU presenter and renderer, honoring explicit modes and bounded adapter attempts. Handle failed surface creation before a GPU exists. Guard viewport, video, map and image service setup, retain accessible placeholders and show an actionable native error if all options fail. Test IME, resize, disposal and existing transient surface recovery.
 
 Limit product changes to src/Ravia.Host*/ and, for service fallbacks, src/Ravia.Video/, src/Ravia.Maps/ and src/Ravia.MapLibre/. Include a runnable samples/Ravia.Samples.M14/D/ page, tests/Ravia.Tests/LaneDW7b*.cs and a dedicated Learn snippet. Keep shared contracts, routes and packaging with the coordinator. Track this slice here and in doc/plans/.
+```
+
+### Wave 8C prompt (`D8a` — Host and device validation)
+
+```text
+Take Lane D, D8a (M15e) only. Confirm all of Wave 8B has merged and passed verification before starting.
+Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md.
+Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
+Check the existing camera reconciliation fragment owner, offscreen and multi-window isolation. Own device smoke on desktop, iOS and Android. Show an adapter nested in a fragment. Record unavailable checks. T6.
+Verify the LaneD showcase in samples/Ravia.Samples.M15. Keep the existing Render signature. Use filtered make test-lane checks and leave full gates to serial integration.
+Record evidence, review verdict and outstanding checks in this lane.
 ```

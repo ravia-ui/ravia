@@ -40,6 +40,16 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 | **Wave 7A (`M14` Prototype, after `M14.0` `45272dd`)** | ✅ Done | **`A7a` (`M14a.1`)** `tiny-skia` CPU renderer & software FFI (`76f4716`) ✅ | — | — | **`D7a` (`M14d.1`)** macOS detached `CALayer` bitmap presenter & startup selector (`76f4716`) ✅ | **`E7a` (`M14e.1`)** CPU capture, parity & `SW3` benchmark harness (`76f4716`) ✅ |
 | **Wave 7B (`M14` Core UI & Live Startup)** | ✅ Done | **`A7b` (`M14a.2`)** 2D paint coverage, damage tracking, bounded caches & adapter retries (`a465da8`) ✅ | — | **`C7a` (`M14c`)** `<CapabilityView>`, WCAG AA controls & static `Ravia.Fx` substitutes (`a465da8`) ✅ | **`D7b` (`M14d.2`)** Live `RaviaApp.Run` startup selection, CPU window loop, `NSAlert` failure & service fallbacks (`a465da8`) ✅ | — |
 | **Serial close-out (`M14`)** | ✅ Done | — | — | — | — | **`E7b` (`M14e.2`)** Packaged CPU-only verification, diagnostics/IDE profilers, CLI `--renderer`/`doctor`, `SW4` audits, `SW3` report & Learn guide (`e674db6`, closes `M14`) ✅ |
+| **Pre-Wave 8** | ⬜ [M15.0 serial](../milestones/m15.md) | Sync shared core, slot and sample contracts | — | — | — | — |
+| **Wave 8A** | ⬜ [M15 foundation](../milestones/m15.md) | A8a owners and fragments | B8a slot and key parity | C8a interaction and buttons | — | — |
+| **Wave 8B** | ⬜ [M15 integration](../milestones/m15.md) | A8b scoped Canvas | B8b Web adapters | C8b control pilots | — | — |
+| **Wave 8C** | ⬜ [M15 validation](../milestones/m15.md) | — | — | — | D8a hosts and devices | E8a benchmarks and snippets |
+| **Serial migration** | ⬜ [M15b.3](../milestones/m15.md) | — | B8c compiler and repository-wide Render change | — | — | — |
+| **Serial close-out** | ⬜ [M15f.2](../milestones/m15.md) | — | — | — | — | E8b Learn, packaging and gates |
+
+### Wave 8 ownership
+
+[M15](../milestones/m15.md) starts after `v0.1.0-alpha.5`. The [implementation contract](../m15-component-authoring.plan.md) and M15 assignments extend the older path matrix only for named files. Sync lands shared state, event plumbing and sample registration before branching. Each lane owns its own tests, lane page and `samples/Ravia.Samples.M15/Lane<X>/` only alongside the paths in its M15 entry. Use separate worktrees from the same verified base. Run at most three lanes simultaneously. Integrate 8A and 8B in A/B/C order and 8C in D/E order. No sibling dependency before merge. B8c and E8b run alone in that order. Apply §§3–4 throughout.
 
 ### Separate-Machine & Independent Tracks (Outside Single-Mac `Lanes A–E`)
 
@@ -58,7 +68,12 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 Create isolated worktrees inside `.worktrees/` (gitignored, sharing `.git` with `0 B` repo duplication and keeping all files inside this workspace):
 
 ```bash
-# Single-Mac Lanes A–E are complete through M14.
+# Wave 8A only after M15.0 has merged and passed its gates on main.
+make worktree-add LANE=a BRANCH=codex/a-m15-8a
+make worktree-add LANE=b BRANCH=codex/b-m15-8a
+make worktree-add LANE=c BRANCH=codex/c-m15-8a
+# Remove each finished worktree before reusing its lane for a later wave.
+
 # On dedicated Windows or Linux machines, create the matching separate-track worktree:
 make worktree-add LANE=g BRANCH=lane/g-m9a   # Windows machine (M9a)
 make worktree-add LANE=h BRANCH=lane/h-m9b   # Linux machine (M9b)
