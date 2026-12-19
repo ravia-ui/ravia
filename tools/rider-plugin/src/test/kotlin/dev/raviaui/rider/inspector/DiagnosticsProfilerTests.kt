@@ -214,4 +214,71 @@ class DiagnosticsProfilerTests {
         assertEquals("1 active · 2 pipelines · 4 bufs · WGSL compute", VramFormatters.formatViewportDetail(snap.vram))
         assertEquals("3 fx · 2 blur · 1 light · 2 inner-shadow · 1 compute", VramFormatters.formatFxDetail(snap.vram))
     }
+
+    @Test
+    fun parsesAndFormatsM14BuiltInCpuServerInfoAndMemoryBreakdown() {
+        val serverInfoJson = """
+            {
+              "serverVersion": "0.4.1",
+              "applicationTitle": "M14 CPU App",
+              "boundEndpoint": "ws://127.0.0.1:5921/",
+              "activeClientCount": 1,
+              "isLiveClockHost": true,
+              "canResizeWindow": true,
+              "logicalWidth": 960.0,
+              "logicalHeight": 620.0,
+              "dpiScale": 2.0,
+              "renderer": {
+                "requestedMode": "SoftwareOnly",
+                "activeBackend": "BuiltInCpu",
+                "activeCapabilitiesMask": 0,
+                "softwareCompiled": true,
+                "wgpuInitialized": false,
+                "preferSystemSoftwareAdapter": false,
+                "ignoredEnvironmentOverride": false,
+                "lastFailureStage": "None",
+                "startupAttemptCount": 1,
+                "wgpuProbed": false,
+                "startupAttempts": [
+                  {
+                    "attemptIndex": 0,
+                    "backendKind": "BuiltInCpu",
+                    "failureStage": "None",
+                    "statusCode": 0,
+                    "succeeded": true,
+                    "isFallbackAdapter": false
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val info = DiagnosticsWsClient.gson.fromJson(serverInfoJson, DiagnosticsServerInfo::class.java)
+        assertEquals("BuiltInCpu", info.renderer?.activeBackend)
+        assertEquals("SoftwareOnly", info.renderer?.requestedMode)
+        assertEquals(false, info.renderer?.wgpuInitialized)
+        assertEquals(1, info.renderer?.startupAttempts?.size)
+
+        val cpuVramJson = """
+            {
+              "glyphAtlasUsedBytes": 65536,
+              "imageCacheResidentBytes": 4194304,
+              "imageCacheBudgetBytes": 50331648,
+              "imageStandaloneCount": 2,
+              "swapchainEstimatedBytes": 0,
+              "totalGpuEstimatedBytes": 0,
+              "processFootprintBytes": 46137344,
+              "activeBackend": "BuiltInCpu",
+              "requestedMode": "SoftwareOnly",
+              "wgpuInitialized": false,
+              "cpuPixelBufferCount": 2,
+              "cpuPixelBufferBytes": 4761600
+            }
+        """.trimIndent()
+        val cpuVram = DiagnosticsWsClient.gson.fromJson(cpuVramJson, DiagnosticsVramBreakdown::class.java)
+        assertTrue(VramFormatters.isBuiltInCpu(cpuVram))
+        assertEquals(0L, cpuVram.totalGpuEstimatedBytes)
+        assertEquals(2, cpuVram.cpuPixelBufferCount)
+        assertTrue(VramFormatters.formatSummaryText(cpuVram).contains("Built-In CPU (tiny-skia)"))
+        assertEquals("2 active RGBA8/BGRA8 buffers (wgpu=off)", VramFormatters.formatCpuBufferDetail(cpuVram))
+    }
 }

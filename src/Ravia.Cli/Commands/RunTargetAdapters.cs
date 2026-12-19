@@ -52,7 +52,8 @@ internal sealed record RunTargetPlan(
         LanEnabled: LanEnabled,
         LanHost: LanHost,
         WebRenderer: WebRenderer,
-        LaunchBrowser: LaunchBrowser);
+        LaunchBrowser: LaunchBrowser,
+        Renderer: Options.Renderer);
 }
 
 /// <summary>
@@ -732,9 +733,15 @@ internal static partial class RunTargetAdapters
                         args.AddRange(["run", "--project", project.ProjectPath, "-f", tfm, "-c", options.Configuration]);
                     }
 
-                    if (options.AppArgs.Count > 0)
+                    if (!string.IsNullOrEmpty(options.Renderer) || options.AppArgs.Count > 0)
                     {
                         args.Add("--");
+                        if (!string.IsNullOrEmpty(options.Renderer))
+                        {
+                            args.Add($"--renderer={options.Renderer}");
+                            env["RAVIA_RENDERER"] = options.Renderer;
+                        }
+
                         args.AddRange(options.AppArgs);
                     }
 

@@ -66,6 +66,7 @@ internal sealed class DiagnosticsProfilerCollector
         public uint LightOccluderCount;
         public uint ComputeDispatchCount;
         public uint ActiveCapabilitiesMask;
+        public RaviaRendererBackendKind ActiveBackend;
     }
 
     private readonly Lock _lock = new();
@@ -83,6 +84,7 @@ internal sealed class DiagnosticsProfilerCollector
     private uint _lastFxPassCount;
     private uint _lastLightSceneCount;
     private uint _lastComputeDispatchCount;
+    private int _lastActiveBackendRaw;
 
     // 500 ms throttled zero-GC physical RAM cache for Perf Pill rendering.
     private long _lastFootprintTimestamp;
@@ -93,6 +95,11 @@ internal sealed class DiagnosticsProfilerCollector
     private uint _lastCanvasCommandCount;
     private uint _lastCanvasPointCount;
     private ulong _lastSwapchainEstimatedBytes;
+    private RaviaRendererBackendKind _lastActiveBackend;
+    private RaviaRendererMode _lastRequestedMode;
+    private bool _lastWgpuInitialized;
+    private int _lastCpuPixelBufferCount;
+    private ulong _lastCpuPixelBufferBytes;
     private ArenaFxTelemetry _lastFxTelemetry;
     private bool _lastComputeShadersSupported;
     private IGpuViewportBackend? _lastViewportBackend;
@@ -122,6 +129,9 @@ internal sealed class DiagnosticsProfilerCollector
 
     /// <summary>Active <c>&lt;GpuViewport&gt;</c> compute dispatches of the most recently recorded frame (0 B GC read).</summary>
     public uint LastComputeDispatchCount => Volatile.Read(ref _lastComputeDispatchCount);
+
+    /// <summary>Active rendering backend observed on the most recently recorded frame (0 B GC read).</summary>
+    public RaviaRendererBackendKind LastActiveBackend => (RaviaRendererBackendKind)Volatile.Read(ref _lastActiveBackendRaw);
 
     /// <summary>
     /// Returns the cached physical RAM footprint in bytes, refreshing at most once every 500 ms
@@ -176,10 +186,12 @@ internal sealed class DiagnosticsProfilerCollector
             ? clampedInstant
             : (_ewmaFps * (1.0 - FpsEwmaAlpha)) + (clampedInstant * FpsEwmaAlpha);
 
+        RaviaRendererInfo rendererInfo = controller.RendererInfo;
+        bool isBuiltInCpu = rendererInfo.ActiveBackend == RaviaRendererBackendKind.BuiltInCpu;
         ArenaFxTelemetry fx = CollectArenaFxTelemetryZeroGc(controller.Arena);
         ComponentHost? host = controller.Scene.DiagnosticsComponentHost;
-        fx.ComputeDispatchCount = host?.Viewports?.ExchangeFrameComputeDispatches() ?? 0u;
-        bool computeSupported = ResolveComputeSupportedZeroGc(controller, host);
+        fx.ComputeDispatchCount = isBuiltInCpu ? 0u : (host?.Viewports?.ExchangeFrameComputeDispatches() ?? 0u);
+        bool computeSupported = !isBuiltInCpu && ResolveComputeSupportedZeroGc(controller, host);
 
         Volatile.Write(ref _ewmaFps, nextFps);
         Volatile.Write(ref _lastTotalMs, totalMs);
@@ -189,8 +201,13 @@ internal sealed class DiagnosticsProfilerCollector
         Volatile.Write(ref _lastFxPassCount, fx.FxPassCount);
         Volatile.Write(ref _lastLightSceneCount, fx.LightSceneCount);
         Volatile.Write(ref _lastComputeDispatchCount, fx.ComputeDispatchCount);
+        Volatile.Write(ref _lastActiveBackendRaw, (int)rendererInfo.ActiveBackend);
 
-        ulong swapchainEst = controller.IsSurfaceAttached
+        int cpuBufCount = isBuiltInCpu ? Math.Max(0, controller.ActiveCpuPixelBufferCount) : 0;
+        ulong cpuBufBytes = isBuiltInCpu && cpuBufCount > 0
+            ? (ulong)cpuBufCount * controller.CurrentMetrics.PhysicalWidth * controller.CurrentMetrics.PhysicalHeight * 4UL
+            : 0UL;
+        ulong swapchainEst = !isBuiltInCpu && controller.IsSurfaceAttached
             ? (ulong)controller.CurrentMetrics.PhysicalWidth * controller.CurrentMetrics.PhysicalHeight * 4UL * 2UL
             : 0UL;
         _ = GetOrRefreshFootprintBytesZeroGc();
@@ -202,6 +219,11 @@ internal sealed class DiagnosticsProfilerCollector
             _lastCanvasCommandCount = controller.Arena.CanvasCommandCount;
             _lastCanvasPointCount = controller.Arena.CanvasPointCount;
             _lastSwapchainEstimatedBytes = swapchainEst;
+            _lastActiveBackend = rendererInfo.ActiveBackend;
+            _lastRequestedMode = rendererInfo.RequestedMode;
+            _lastWgpuInitialized = rendererInfo.WgpuInitialized;
+            _lastCpuPixelBufferCount = cpuBufCount;
+            _lastCpuPixelBufferBytes = cpuBufBytes;
             _lastFxTelemetry = fx;
             _lastComputeShadersSupported = computeSupported;
 
@@ -236,6 +258,7 @@ internal sealed class DiagnosticsProfilerCollector
                 LightOccluderCount = fx.LightOccluderCount,
                 ComputeDispatchCount = fx.ComputeDispatchCount,
                 ActiveCapabilitiesMask = fx.ActiveCapabilitiesMask,
+                ActiveBackend = rendererInfo.ActiveBackend,
             };
             _writeIndex = (_writeIndex + 1) % _samples.Length;
             if (_count < _samples.Length)
@@ -253,6 +276,8 @@ internal sealed class DiagnosticsProfilerCollector
     {
         ArgumentNullException.ThrowIfNull(controller);
 
+        RaviaRendererInfo rendererInfo = controller.RendererInfo;
+        bool isBuiltInCpu = rendererInfo.ActiveBackend == RaviaRendererBackendKind.BuiltInCpu;
         ulong processFootprint = ProcessMetrics.GetPhysicalFootprintBytes();
         uint canvasCmds = controller.Arena.CanvasCommandCount;
         uint canvasPts = controller.Arena.CanvasPointCount;
@@ -263,13 +288,26 @@ internal sealed class DiagnosticsProfilerCollector
         GpuViewportStats viewportStats = default;
         VideoGpuStats videoStats = default;
         ulong swapchainBytes = 0UL;
+        int cpuBufCount = 0;
+        ulong cpuBufBytes = 0UL;
         bool computeShadersSupported = false;
         ArenaFxTelemetry fx = CollectArenaFxTelemetryZeroGc(controller.Arena);
 
         if (controller.IsSurfaceAttached)
         {
             ViewportMetrics metrics = controller.CurrentMetrics;
-            swapchainBytes = (ulong)metrics.PhysicalWidth * metrics.PhysicalHeight * 4UL * 2UL;
+            if (isBuiltInCpu)
+            {
+                cpuBufCount = Math.Max(0, controller.ActiveCpuPixelBufferCount);
+                cpuBufBytes = cpuBufCount > 0
+                    ? (ulong)cpuBufCount * metrics.PhysicalWidth * metrics.PhysicalHeight * 4UL
+                    : 0UL;
+            }
+            else
+            {
+                swapchainBytes = (ulong)metrics.PhysicalWidth * metrics.PhysicalHeight * 4UL * 2UL;
+            }
+
             glyphAtlasBytes = controller.LastRenderStats.AtlasUsedBytes;
             ComponentHost? host = controller.Scene.DiagnosticsComponentHost;
 
@@ -285,42 +323,46 @@ internal sealed class DiagnosticsProfilerCollector
                 imageStats = default;
             }
 
-            try
+            if (!isBuiltInCpu)
             {
-                if (host?.Viewports is { } viewports)
+                try
                 {
-                    viewportStats = viewports.GetStats();
-                    computeShadersSupported = (controller.Arena.ActiveCapabilities & RenderCapabilities.ComputeShaders) != 0 &&
-                        viewports.Backend is { SupportsCompute: true };
+                    if (host?.Viewports is { } viewports)
+                    {
+                        viewportStats = viewports.GetStats();
+                        computeShadersSupported = (controller.Arena.ActiveCapabilities & RenderCapabilities.ComputeShaders) != 0 &&
+                            viewports.Backend is { SupportsCompute: true };
+                    }
                 }
-            }
-            catch (ObjectDisposedException)
-            {
-                viewportStats = default;
-                computeShadersSupported = false;
-            }
+                catch (ObjectDisposedException)
+                {
+                    viewportStats = default;
+                    computeShadersSupported = false;
+                }
 
-            try
-            {
-                if (host?.Videos is { } videos)
+                try
                 {
-                    videoStats = videos.GetStats();
+                    if (host?.Videos is { } videos)
+                    {
+                        videoStats = videos.GetStats();
+                    }
                 }
-            }
-            catch (ObjectDisposedException)
-            {
-                videoStats = default;
+                catch (ObjectDisposedException)
+                {
+                    videoStats = default;
+                }
             }
         }
 
-        ulong totalGpuBytes =
-            glyphAtlasBytes +
-            imageStats.ResidentBytes +
-            viewportStats.ResidentBytes +
-            videoStats.ResidentBytes +
-            canvasStagingBytes +
-            fx.FxStagingBytes +
-            swapchainBytes;
+        ulong totalGpuBytes = isBuiltInCpu
+            ? 0UL
+            : glyphAtlasBytes +
+              imageStats.ResidentBytes +
+              viewportStats.ResidentBytes +
+              videoStats.ResidentBytes +
+              canvasStagingBytes +
+              fx.FxStagingBytes +
+              swapchainBytes;
 
         var breakdown = new DiagnosticsVramBreakdown
         {
@@ -357,10 +399,22 @@ internal sealed class DiagnosticsProfilerCollector
             ComputeShadersSupported = computeShadersSupported,
             ComputeDispatchCount = fx.ComputeDispatchCount,
             ActiveCapabilitiesMask = fx.ActiveCapabilitiesMask,
+            ActiveBackend = rendererInfo.ActiveBackend,
+            RequestedMode = rendererInfo.RequestedMode,
+            WgpuInitialized = rendererInfo.WgpuInitialized,
+            CpuPixelBufferCount = cpuBufCount,
+            CpuPixelBufferBytes = cpuBufBytes,
         };
 
+        Volatile.Write(ref _lastActiveBackendRaw, (int)rendererInfo.ActiveBackend);
         lock (_lock)
         {
+            _lastActiveBackend = rendererInfo.ActiveBackend;
+            _lastRequestedMode = rendererInfo.RequestedMode;
+            _lastWgpuInitialized = rendererInfo.WgpuInitialized;
+            _lastCpuPixelBufferCount = cpuBufCount;
+            _lastCpuPixelBufferBytes = cpuBufBytes;
+            _lastSwapchainEstimatedBytes = swapchainBytes;
             _lastFxTelemetry = fx;
             _lastComputeShadersSupported = computeShadersSupported;
             _cachedVram = breakdown;
@@ -459,6 +513,7 @@ internal sealed class DiagnosticsProfilerCollector
                             LightOccluderCount = s.LightOccluderCount,
                             ComputeDispatchCount = s.ComputeDispatchCount,
                             ActiveCapabilitiesMask = s.ActiveCapabilitiesMask,
+                            ActiveBackend = s.ActiveBackend,
                         };
                     }
                 }
@@ -496,12 +551,14 @@ internal sealed class DiagnosticsProfilerCollector
 
     private DiagnosticsVramBreakdown BuildFallbackVramLocked()
     {
+        bool isBuiltInCpu = _lastActiveBackend == RaviaRendererBackendKind.BuiltInCpu;
         ulong canvasStaging = (_lastCanvasCommandCount * 64UL) + (_lastCanvasPointCount * 8UL);
         ulong footprint = _cachedFootprintBytes != 0UL
             ? _cachedFootprintBytes
             : ProcessMetrics.GetPhysicalFootprintBytesZeroGc();
         ArenaFxTelemetry fx = _lastFxTelemetry;
-        ulong totalGpu = _lastAtlasUsedBytes + canvasStaging + fx.FxStagingBytes + _lastSwapchainEstimatedBytes;
+        ulong swapchainBytes = isBuiltInCpu ? 0UL : _lastSwapchainEstimatedBytes;
+        ulong totalGpu = isBuiltInCpu ? 0UL : _lastAtlasUsedBytes + canvasStaging + fx.FxStagingBytes + swapchainBytes;
 
         return new DiagnosticsVramBreakdown
         {
@@ -509,7 +566,7 @@ internal sealed class DiagnosticsProfilerCollector
             CanvasCommandCount = _lastCanvasCommandCount,
             CanvasPointCount = _lastCanvasPointCount,
             CanvasStagingBytes = canvasStaging,
-            SwapchainEstimatedBytes = _lastSwapchainEstimatedBytes,
+            SwapchainEstimatedBytes = swapchainBytes,
             TotalGpuEstimatedBytes = totalGpu,
             ProcessFootprintBytes = footprint,
             BackdropBlurPassCount = fx.BackdropBlurCount,
@@ -522,9 +579,14 @@ internal sealed class DiagnosticsProfilerCollector
             LightSourceCount = fx.LightSourceCount,
             LightOccluderCount = fx.LightOccluderCount,
             FxStagingBytes = fx.FxStagingBytes,
-            ComputeShadersSupported = _lastComputeShadersSupported,
-            ComputeDispatchCount = fx.ComputeDispatchCount,
+            ComputeShadersSupported = !isBuiltInCpu && _lastComputeShadersSupported,
+            ComputeDispatchCount = isBuiltInCpu ? 0u : fx.ComputeDispatchCount,
             ActiveCapabilitiesMask = fx.ActiveCapabilitiesMask,
+            ActiveBackend = _lastActiveBackend,
+            RequestedMode = _lastRequestedMode,
+            WgpuInitialized = !isBuiltInCpu && _lastWgpuInitialized,
+            CpuPixelBufferCount = isBuiltInCpu ? _lastCpuPixelBufferCount : 0,
+            CpuPixelBufferBytes = isBuiltInCpu ? _lastCpuPixelBufferBytes : 0UL,
         };
     }
 
@@ -761,12 +823,19 @@ internal sealed class DiagnosticsProfilerCollector
 
     private DiagnosticsVramBreakdown RefreshCachedVramFxLocked(DiagnosticsVramBreakdown cached)
     {
+        bool hasLiveBackend = _lastActiveBackend != RaviaRendererBackendKind.Unknown;
+        RaviaRendererBackendKind activeBackend = hasLiveBackend
+            ? _lastActiveBackend
+            : cached.ActiveBackend;
+        bool isBuiltInCpu = activeBackend == RaviaRendererBackendKind.BuiltInCpu;
         ArenaFxTelemetry fx = _lastFxTelemetry;
         ulong baseGpuWithoutOldFx = cached.TotalGpuEstimatedBytes >= cached.FxStagingBytes
             ? cached.TotalGpuEstimatedBytes - cached.FxStagingBytes
             : 0UL;
+        ulong totalGpu = isBuiltInCpu ? 0UL : baseGpuWithoutOldFx + fx.FxStagingBytes;
         return cached with
         {
+            SwapchainEstimatedBytes = isBuiltInCpu ? 0UL : cached.SwapchainEstimatedBytes,
             BackdropBlurPassCount = fx.BackdropBlurCount,
             LiquidGlassPassCount = fx.LiquidGlassCount,
             FxDescriptorCount = fx.FxPassCount,
@@ -777,10 +846,15 @@ internal sealed class DiagnosticsProfilerCollector
             LightSourceCount = fx.LightSourceCount,
             LightOccluderCount = fx.LightOccluderCount,
             FxStagingBytes = fx.FxStagingBytes,
-            TotalGpuEstimatedBytes = baseGpuWithoutOldFx + fx.FxStagingBytes,
-            ComputeShadersSupported = _lastComputeShadersSupported,
-            ComputeDispatchCount = fx.ComputeDispatchCount,
+            TotalGpuEstimatedBytes = totalGpu,
+            ComputeShadersSupported = !isBuiltInCpu && _lastComputeShadersSupported,
+            ComputeDispatchCount = isBuiltInCpu ? 0u : fx.ComputeDispatchCount,
             ActiveCapabilitiesMask = fx.ActiveCapabilitiesMask,
+            ActiveBackend = activeBackend,
+            RequestedMode = hasLiveBackend ? _lastRequestedMode : cached.RequestedMode,
+            WgpuInitialized = !isBuiltInCpu && (hasLiveBackend ? _lastWgpuInitialized : cached.WgpuInitialized),
+            CpuPixelBufferCount = isBuiltInCpu ? (hasLiveBackend ? _lastCpuPixelBufferCount : cached.CpuPixelBufferCount) : 0,
+            CpuPixelBufferBytes = isBuiltInCpu ? (hasLiveBackend ? _lastCpuPixelBufferBytes : cached.CpuPixelBufferBytes) : 0UL,
         };
     }
 

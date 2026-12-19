@@ -34,13 +34,19 @@ namespace Ravia.Diagnostics;
         typeof(JsonStringEnumConverter<FlexWrap>),
         typeof(JsonStringEnumConverter<PositionMode>),
         typeof(JsonStringEnumConverter<MemoizationMissReason>),
-        typeof(JsonStringEnumConverter<FrameStepKind>)
+        typeof(JsonStringEnumConverter<FrameStepKind>),
+        typeof(JsonStringEnumConverter<RaviaRendererMode>),
+        typeof(JsonStringEnumConverter<RaviaRendererBackendKind>),
+        typeof(JsonStringEnumConverter<RaviaRendererFailureStage>)
     ])]
 [JsonSerializable(typeof(JsonRpcRequestEnvelope))]
 [JsonSerializable(typeof(JsonRpcResponseEnvelope))]
 [JsonSerializable(typeof(JsonRpcNotificationEnvelope))]
 [JsonSerializable(typeof(JsonRpcErrorDetail))]
 [JsonSerializable(typeof(DiagnosticsServerInfo))]
+[JsonSerializable(typeof(DiagnosticsRendererInfo))]
+[JsonSerializable(typeof(DiagnosticsRendererAttemptInfo))]
+[JsonSerializable(typeof(DiagnosticsRendererAttemptInfo[]))]
 [JsonSerializable(typeof(DiagnosticsSourceInfo))]
 [JsonSerializable(typeof(DiagnosticsStateEntry))]
 [JsonSerializable(typeof(DiagnosticsStateEntry[]))]

@@ -63,6 +63,23 @@ internal object VramFormatters {
         }
         return parts.joinToString(" · ")
     }
+
+    fun isBuiltInCpu(vram: DiagnosticsVramBreakdown): Boolean =
+        vram.activeBackend == "BuiltInCpu"
+
+    fun formatSummaryText(vram: DiagnosticsVramBreakdown): String =
+        if (isBuiltInCpu(vram)) {
+            "Renderer: Built-In CPU (tiny-skia) · CPU Buffers: ${formatBytes(vram.cpuPixelBufferBytes)} " +
+                "(${vram.cpuPixelBufferCount}) · Process RAM: ${formatBytes(vram.processFootprintBytes)}"
+        } else {
+            "GPU VRAM (est.): ${formatBytes(vram.totalGpuEstimatedBytes)} · " +
+                "Process RAM: ${formatBytes(vram.processFootprintBytes)}"
+        }
+
+    fun formatCpuBufferDetail(vram: DiagnosticsVramBreakdown): String {
+        val plural = if (vram.cpuPixelBufferCount == 1) "" else "s"
+        return "${vram.cpuPixelBufferCount} active RGBA8/BGRA8 buffer$plural (wgpu=off)"
+    }
 }
 
 /**
@@ -99,9 +116,39 @@ internal class VramPanel(
             return
         }
 
-        summaryLabel.text =
-            "GPU VRAM (est.): ${VramFormatters.formatBytes(vram.totalGpuEstimatedBytes)} · " +
-            "Process RAM: ${VramFormatters.formatBytes(vram.processFootprintBytes)}"
+        summaryLabel.text = VramFormatters.formatSummaryText(vram)
+
+        if (VramFormatters.isBuiltInCpu(vram)) {
+            val totalCpu = max(
+                vram.cpuPixelBufferBytes + vram.imageCacheResidentBytes + vram.glyphAtlasUsedBytes + vram.canvasStagingBytes,
+                1L
+            )
+            addBucketRow(
+                "CPU Pixel Buffers",
+                vram.cpuPixelBufferBytes,
+                0L,
+                totalCpu,
+                VramFormatters.formatCpuBufferDetail(vram)
+            )
+            addBucketRow(
+                "CPU Image Cache",
+                vram.imageCacheResidentBytes,
+                vram.imageCacheBudgetBytes,
+                totalCpu,
+                "${vram.imageAtlasCount} atlas · ${vram.imageStandaloneCount} standalone"
+            )
+            addBucketRow("Glyph Atlas (CPU)", vram.glyphAtlasUsedBytes, 0L, totalCpu, VramFormatters.formatBytes(vram.glyphAtlasUsedBytes))
+            addBucketRow(
+                "Vector <Canvas> Staging",
+                vram.canvasStagingBytes,
+                0L,
+                totalCpu,
+                "${vram.canvasCommandCount} cmds · ${vram.canvasPointCount} pts"
+            )
+            rowsPanel.revalidate()
+            rowsPanel.repaint()
+            return
+        }
 
         val totalGpu = max(vram.totalGpuEstimatedBytes, 1L)
         addBucketRow("Glyph Atlas", vram.glyphAtlasUsedBytes, 0L, totalGpu, VramFormatters.formatBytes(vram.glyphAtlasUsedBytes))

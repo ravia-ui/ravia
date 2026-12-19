@@ -109,6 +109,12 @@ public interface IFrameRenderer
     RaviaRendererInfo RendererInfo => RaviaRendererInfo.DefaultHardware;
 
     /// <summary>
+    /// Number of active CPU pixel buffers held by a built-in CPU software renderer (producer + optional presenter backing),
+    /// or <c>0</c> when running on a GPU backend (0 B GC).
+    /// </summary>
+    int ActiveCpuPixelBufferCount => 0;
+
+    /// <summary>
     /// Captures the most recently rendered scene into <paramref name="rgbaOutput"/> as tightly packed <c>Rgba8Unorm</c>.
     /// </summary>
     RaviaStatus TryCaptureRgba8(

@@ -53,6 +53,18 @@ public sealed class PreviewRunOptions
     /// to <c>ravia preview</c>) to render with the host OS system sans-serif font.
     /// </summary>
     public bool UseDeterministicTestFont { get; init; } = true;
+
+    /// <summary>
+    /// Requested startup renderer policy for headless preview rendering (<see cref="RaviaRendererMode.Auto"/>
+    /// by default; set <see cref="RaviaRendererMode.SoftwareOnly"/> to render via built-in CPU without initializing <c>wgpu</c>).
+    /// </summary>
+    public RaviaRendererMode RendererMode { get; init; } = RaviaRendererMode.Auto;
+
+    /// <summary>
+    /// When <c>true</c> under <see cref="RaviaRendererMode.Auto"/>, prefers a system software GPU adapter
+    /// (e.g., WARP / Lavapipe) before falling back to the built-in CPU renderer.
+    /// </summary>
+    public bool ForceSystemSoftwareAdapter { get; init; }
 }
 
 /// <summary>Single rendered preview artifact entry recorded in <see cref="PreviewRunManifest"/>.</summary>
@@ -74,7 +86,14 @@ public sealed record PreviewArtifactEntry(
     string? LintJsonFile,
     int LintViolationCount,
     int NodeCount,
-    long LastFrameAllocatedBytes);
+    long LastFrameAllocatedBytes)
+{
+    /// <summary>Active rendering backend used to capture this preview artifact.</summary>
+    public RaviaRendererBackendKind ActiveBackend { get; init; }
+
+    /// <summary><c>true</c> when <c>wgpu</c> was initialized to render this preview artifact.</summary>
+    public bool WgpuInitialized { get; init; }
+}
 
 /// <summary>Per-preview failure recorded in <see cref="PreviewRunManifest"/> without aborting the batch.</summary>
 public sealed record PreviewErrorEntry(
@@ -107,6 +126,15 @@ public sealed class PreviewRunManifest
 
     /// <summary>Errors captured while constructing or rendering individual previews.</summary>
     public IReadOnlyList<PreviewErrorEntry> Errors { get; init; } = Array.Empty<PreviewErrorEntry>();
+
+    /// <summary>Requested renderer policy for this preview run.</summary>
+    public RaviaRendererMode RequestedRendererMode { get; init; }
+
+    /// <summary>Active rendering backend observed on the rendered preview artifacts (or <see cref="RaviaRendererBackendKind.Unknown"/> if none rendered).</summary>
+    public RaviaRendererBackendKind ActiveBackend { get; init; }
+
+    /// <summary><c>true</c> if any preview host initialized <c>wgpu</c> during this run.</summary>
+    public bool WgpuInitialized { get; init; }
 }
 
 /// <summary>
@@ -141,6 +169,8 @@ public static class RaviaPreviewRunner
         var errors = new List<PreviewErrorEntry>();
         var usedSlugs = new HashSet<string>(StringComparer.Ordinal);
         int totalLintViolations = 0;
+        RaviaRendererBackendKind observedBackend = RaviaRendererBackendKind.Unknown;
+        bool anyWgpuInitialized = false;
 
         SettleOptions settle = options.SettleOptions ?? new SettleOptions { ThrowOnTimeout = false };
 
@@ -189,10 +219,19 @@ public static class RaviaPreviewRunner
                         EnableGpuRendering = true,
                         CaptureExceptions = true,
                         UseDeterministicTestFont = options.UseDeterministicTestFont,
+                        RendererMode = options.RendererMode,
+                        ForceSystemSoftwareAdapter = options.ForceSystemSoftwareAdapter,
                     };
 
                     host = RaviaTestHost.Create<RaviaComponent>(root, hostOptions);
                     _ = await host.WaitForSettledAsync(settle, ct).ConfigureAwait(false);
+                    RaviaRendererInfo hostRendererInfo = host.RendererInfo;
+                    if (observedBackend == RaviaRendererBackendKind.Unknown && hostRendererInfo.ActiveBackend != RaviaRendererBackendKind.Unknown)
+                    {
+                        observedBackend = hostRendererInfo.ActiveBackend;
+                    }
+
+                    anyWgpuInitialized |= hostRendererInfo.WgpuInitialized;
 
                     for (int t = 0; t < themes.Count; t++)
                     {
@@ -259,7 +298,11 @@ public static class RaviaPreviewRunner
                                 LintJsonFile: lintFile,
                                 LintViolationCount: lintCount,
                                 NodeCount: tree.TotalNodeCount,
-                                LastFrameAllocatedBytes: tree.Metrics.LastFrameAllocatedBytes));
+                                LastFrameAllocatedBytes: tree.Metrics.LastFrameAllocatedBytes)
+                            {
+                                ActiveBackend = host.RendererInfo.ActiveBackend,
+                                WgpuInitialized = host.RendererInfo.WgpuInitialized,
+                            });
                         }
                         catch (OperationCanceledException)
                         {
@@ -298,6 +341,9 @@ public static class RaviaPreviewRunner
             TotalErrors = errors.Count,
             Artifacts = artifacts,
             Errors = errors,
+            RequestedRendererMode = options.RendererMode,
+            ActiveBackend = observedBackend,
+            WgpuInitialized = anyWgpuInitialized,
         };
 
         string indexPath = Path.Combine(options.OutputDirectory, "index.json");

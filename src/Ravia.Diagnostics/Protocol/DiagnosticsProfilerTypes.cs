@@ -93,6 +93,9 @@ public sealed record DiagnosticsFrameTimingRecord
 
     /// <summary>Raw <see cref="RenderCapabilities"/> bitmask active on the frame.</summary>
     public uint ActiveCapabilitiesMask { get; init; }
+
+    /// <summary>Active rendering backend that produced this frame (<c>HardwareGpu</c>, <c>SystemSoftwareGpu</c>, or <c>BuiltInCpu</c>).</summary>
+    public RaviaRendererBackendKind ActiveBackend { get; init; }
 }
 
 /// <summary>
@@ -198,6 +201,21 @@ public sealed record DiagnosticsVramBreakdown
 
     /// <summary>Raw <see cref="RenderCapabilities"/> bitmask active on the latest frame.</summary>
     public uint ActiveCapabilitiesMask { get; init; }
+
+    /// <summary>Active rendering backend (<c>HardwareGpu</c>, <c>SystemSoftwareGpu</c>, or <c>BuiltInCpu</c>).</summary>
+    public RaviaRendererBackendKind ActiveBackend { get; init; }
+
+    /// <summary>Requested startup renderer policy (<c>Auto</c>, <c>HardwareOnly</c>, or <c>SoftwareOnly</c>).</summary>
+    public RaviaRendererMode RequestedMode { get; init; }
+
+    /// <summary><c>true</c> when <c>wgpu</c> is initialized on the host (<c>false</c> in <c>BuiltInCpu</c> mode).</summary>
+    public bool WgpuInitialized { get; init; }
+
+    /// <summary>Number of active CPU pixel buffers held in <c>BuiltInCpu</c> mode (<c>0</c> on GPU backends).</summary>
+    public int CpuPixelBufferCount { get; init; }
+
+    /// <summary>Estimated bytes occupied by active CPU pixel buffers (<c>0</c> on GPU backends).</summary>
+    public ulong CpuPixelBufferBytes { get; init; }
 }
 
 /// <summary>

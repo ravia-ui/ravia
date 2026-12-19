@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 using Ravia.Diagnostics;
+using Ravia.Gpu;
 
 namespace Ravia.Cli.Commands;
 
@@ -34,6 +35,25 @@ internal interface IDoctorEnvironment
     IReadOnlyList<string> EnumerateDirectories(string path);
     string? TryReadAllText(string path);
     string? FindExecutableOnPath(string toolName);
+
+    /// <summary>
+    /// Queries native renderer capabilities compiled into <c>ravia_native</c> (injectable for deterministic unit tests).
+    /// </summary>
+    bool TryQueryNativeRendererCapabilities(out RaviaNativeRendererCapabilities capabilities, out string? error)
+    {
+        try
+        {
+            capabilities = RaviaSoftwareRenderer.QueryNativeCapabilities();
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or RaviaNativeException)
+        {
+            capabilities = default;
+            error = ex.Message;
+            return false;
+        }
+    }
 }
 
 /// <summary>Live OS implementation of <see cref="IDoctorEnvironment"/>.</summary>

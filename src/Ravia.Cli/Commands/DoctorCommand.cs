@@ -87,6 +87,7 @@ internal static class DoctorCommand
 
         var checks = new List<DoctorCheckResult>(16);
         checks.AddRange(dotnetTask.Result);
+        checks.Add(DoctorProbes.ProbeSoftwareRenderer(env, target));
         checks.AddRange(appleTask.Result);
         checks.AddRange(androidTask.Result);
         checks.AddRange(rustTask.Result);

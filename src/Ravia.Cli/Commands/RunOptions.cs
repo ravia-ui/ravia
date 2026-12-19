@@ -39,6 +39,7 @@ internal sealed class RunCommandOptions
     public bool Qr { get; init; }
     public string? LanHost { get; init; }
     public string? WebRenderer { get; init; }
+    public string? Renderer { get; init; }
     public bool NoBrowser { get; init; }
     public bool DryRun { get; init; }
     public bool Json { get; init; }
@@ -97,7 +98,8 @@ internal sealed record RunExecutionPlanReport(
     bool LanEnabled = false,
     string? LanHost = null,
     string? WebRenderer = null,
-    bool LaunchBrowser = false);
+    bool LaunchBrowser = false,
+    string? Renderer = null);
 
 /// <summary>Parser and validator for <c>ravia run</c> command-line arguments.</summary>
 internal static class RunOptionsParser
@@ -126,6 +128,7 @@ internal static class RunOptionsParser
         bool qr = false;
         string? lanHost = null;
         string? webRenderer = null;
+        string? renderer = null;
         bool noBrowser = false;
         bool dryRun = false;
         bool json = false;
@@ -287,6 +290,20 @@ internal static class RunOptionsParser
                     webRenderer = normalizedRenderer;
                     break;
 
+                case "--renderer":
+                    if (!TryReadValue(args, ref i, arg, out string? rawDesktopRenderer, out error))
+                    {
+                        return false;
+                    }
+
+                    if (!TryNormalizeDesktopRenderer(rawDesktopRenderer!, out string? normalizedDesktopRenderer, out error))
+                    {
+                        return false;
+                    }
+
+                    renderer = normalizedDesktopRenderer;
+                    break;
+
                 case "--no-browser":
                     noBrowser = true;
                     break;
@@ -300,6 +317,18 @@ internal static class RunOptionsParser
                     break;
 
                 default:
+                    if (arg.StartsWith("--renderer=", StringComparison.Ordinal))
+                    {
+                        string inlineDesktopRenderer = arg["--renderer=".Length..];
+                        if (!TryNormalizeDesktopRenderer(inlineDesktopRenderer, out string? normalizedInlineRenderer, out error))
+                        {
+                            return false;
+                        }
+
+                        renderer = normalizedInlineRenderer;
+                        break;
+                    }
+
                     if (arg.StartsWith("-", StringComparison.Ordinal))
                     {
                         error = $"Unknown option '{arg}'. Run 'ravia run --help' for usage.";
@@ -333,6 +362,7 @@ internal static class RunOptionsParser
             Qr = qr,
             LanHost = lanHost,
             WebRenderer = webRenderer,
+            Renderer = renderer,
             NoBrowser = noBrowser,
             DryRun = dryRun,
             Json = json,
@@ -350,6 +380,20 @@ internal static class RunOptionsParser
         RunTarget.Web => "web",
         _ => "auto",
     };
+
+    private static bool TryNormalizeDesktopRenderer(string raw, out string? normalized, out string? error)
+    {
+        normalized = raw.Trim().ToLowerInvariant();
+        if (normalized is "auto" or "hardware" or "software" or "system-software")
+        {
+            error = null;
+            return true;
+        }
+
+        normalized = null;
+        error = $"Unsupported --renderer '{raw}'. Expected auto, hardware, software, or system-software.";
+        return false;
+    }
 
     private static bool TryParseTarget(string raw, out RunTarget target)
     {

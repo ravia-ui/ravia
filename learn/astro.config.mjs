@@ -126,6 +126,7 @@ export default defineConfig({
           label: 'Fundamentals',
           items: [
             { label: 'Startup & hosting', slug: 'fundamentals/startup-and-hosting' },
+            { label: 'Software Rendering Fallback (Built-In CPU)', slug: 'guides/software-rendering-fallback' },
             { label: 'Mobile hosts (iOS & Android)', slug: 'fundamentals/mobile-hosts' },
             { label: 'State Restoration, Background Tasks & Add-to-App RaviaView', slug: 'guides/state-restoration-background-and-add-to-app' },
             { label: 'Web & WebGPU (Ravia.Web & Ravia.WebGpu)', slug: 'guides/web-and-webgpu' },

@@ -105,7 +105,30 @@ with open(tmp_path, "wb") as fh:
 os.chmod(tmp_path, orig_mode)
 os.replace(tmp_path, path)
 subprocess.run(["codesign", "--force", "--sign", "-", path], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+print("FIXED")
 PY
+}
+
+align_macos_deps_dir() {
+  local target_root="$1"
+  local fixed_count=0
+  if [ "$(uname -s)" != "Darwin" ] || [ ! -d "${target_root}" ]; then
+    echo "0"
+    return 0
+  fi
+  local dylib out
+  for profile_dir in "${target_root}/debug/deps" "${target_root}/release/deps"; do
+    if [ ! -d "${profile_dir}" ]; then
+      continue
+    fi
+    while IFS= read -r -d '' dylib; do
+      out="$(align_macos_linkedit_stroff "${dylib}" || true)"
+      if [ "${out}" = "FIXED" ]; then
+        fixed_count=$((fixed_count + 1))
+      fi
+    done < <(find "${profile_dir}" -maxdepth 1 -type f -name '*.dylib' -print0)
+  done
+  echo "${fixed_count}"
 }
 
 if [ "${1:-}" = "--fix-macos-dylib" ]; then
@@ -113,7 +136,16 @@ if [ "${1:-}" = "--fix-macos-dylib" ]; then
     echo "Usage: $0 --fix-macos-dylib <path.dylib>" >&2
     exit 2
   fi
-  align_macos_linkedit_stroff "$2"
+  align_macos_linkedit_stroff "$2" >/dev/null
+  exit 0
+fi
+
+if [ "${1:-}" = "--fix-macos-deps" ]; then
+  if [ -z "${2:-}" ]; then
+    echo "Usage: $0 --fix-macos-deps <cargo-target-dir>" >&2
+    exit 2
+  fi
+  align_macos_deps_dir "$2" >/dev/null
   exit 0
 fi
 
@@ -302,9 +334,32 @@ if [ -n "${EXTRA_ARGS}" ]; then
 fi
 
 JSON_TMP="$(mktemp "${TMPDIR:-/tmp}/ravia-cargo-json-XXXXXX")"
-trap 'rm -f "${JSON_TMP}"' EXIT
+ERR_TMP="$(mktemp "${TMPDIR:-/tmp}/ravia-cargo-err-XXXXXX")"
+trap 'rm -f "${JSON_TMP}" "${ERR_TMP}"' EXIT
 
-cargo build "${CARGO_FLAGS[@]}" --message-format=json-render-diagnostics > "${JSON_TMP}"
+cargo_attempt=1
+cargo_max_attempts=5
+while true; do
+  : > "${JSON_TMP}"
+  : > "${ERR_TMP}"
+  if cargo build "${CARGO_FLAGS[@]}" --message-format=json-render-diagnostics > "${JSON_TMP}" 2> "${ERR_TMP}"; then
+    break
+  fi
+  if [ "$(uname -s)" = "Darwin" ] && [ "${cargo_attempt}" -lt "${cargo_max_attempts}" ] \
+      && grep -qE "mis-aligned LINKEDIT|LC_SYMTAB|LINKEDIT string pool|E0463|can't find crate for|proc-macro" "${ERR_TMP}" "${JSON_TMP}" 2>/dev/null; then
+    fixed_dylibs="$(align_macos_deps_dir "${TARGET_DIR}" || echo 0)"
+    if [ "${fixed_dylibs}" -gt 0 ]; then
+      echo "[ravia-cargo-build] Aligned ${fixed_dylibs} Xcode 27 misaligned Mach-O proc-macro dylib(s) in ${TARGET_DIR}/{debug,release}/deps; retrying cargo build (${cargo_attempt}/${cargo_max_attempts})..." >&2
+      cargo_attempt=$((cargo_attempt + 1))
+      continue
+    fi
+  fi
+  cat "${ERR_TMP}" >&2
+  exit 1
+done
+if [ -s "${ERR_TMP}" ]; then
+  cat "${ERR_TMP}" >&2
+fi
 
 PARSED_ENV="$(python3 -c '
 import json, shlex, sys
@@ -392,14 +447,14 @@ if [ -n "${STAGE_CDYLIB}" ]; then
     cp "${CDYLIB}" "${tmp_stage}"
     if [ "${TARGET_OS}" = "desktop" ] && [ "$(uname -s)" = "Darwin" ]; then
       install_name_tool -id "@rpath/lib${LIB_NAME}.dylib" "${tmp_stage}"
-      align_macos_linkedit_stroff "${tmp_stage}"
+      align_macos_linkedit_stroff "${tmp_stage}" >/dev/null
       codesign --force --sign - "${tmp_stage}" >/dev/null
     fi
     mv -f "${tmp_stage}" "${STAGE_CDYLIB}"
     printf '%s\n' "${src_sig}" > "${sig_file}"
   fi
 elif [ "${TARGET_OS}" = "desktop" ] && [ "$(uname -s)" = "Darwin" ] && [ -n "${CDYLIB}" ] && [ -f "${CDYLIB}" ]; then
-  align_macos_linkedit_stroff "${CDYLIB}"
+  align_macos_linkedit_stroff "${CDYLIB}" >/dev/null
 fi
 
 if [ -n "${STAGE_STATICLIB}" ]; then

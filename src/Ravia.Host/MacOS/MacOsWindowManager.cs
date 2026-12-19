@@ -191,7 +191,11 @@ internal sealed partial class MacOsWindowManager : IWindowManager, IDisposable
                 diagnosticsSession = RaviaDiagnosticsRegistry.TryAttach(
                     primaryHost.Controller,
                     new ManagerDiagnosticsDispatcher(primaryHost.Backend, this),
-                    new RaviaDiagnosticsHostOptions(_primaryOptions.Title, _primaryOptions.DiagnosticsPort, _primaryOptions.DiagnosticsAuthToken));
+                    new RaviaDiagnosticsHostOptions(
+                        _primaryOptions.Title,
+                        _primaryOptions.DiagnosticsPort,
+                        _primaryOptions.DiagnosticsAuthToken,
+                        _primaryRendererStartupSummary));
             }
 
             var uiSyncContext = new RaviaUiSynchronizationContext(

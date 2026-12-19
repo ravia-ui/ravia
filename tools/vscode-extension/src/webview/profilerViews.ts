@@ -11,6 +11,7 @@ import {
   computeFramePhaseBreakdown,
   formatBytes,
   formatFrameFxSummary,
+  formatRendererBackendBadge,
   truncateUrl,
 } from '../inspector/profilerHelpers';
 
@@ -155,7 +156,9 @@ export function renderVramTab(
 ): void {
   container.innerHTML = '';
   const summary = vram
-    ? `Estimated GPU VRAM: ${formatBytes(vram.totalGpuEstimatedBytes)} · Process Physical RAM: ${formatBytes(vram.processFootprintBytes)}`
+    ? vram.activeBackend === 'BuiltInCpu'
+      ? `Renderer: ${formatRendererBackendBadge(vram.activeBackend)} · CPU Buffers: ${formatBytes(vram.cpuPixelBufferBytes ?? 0)} (${vram.cpuPixelBufferCount ?? 0}) · Process Physical RAM: ${formatBytes(vram.processFootprintBytes)}`
+      : `Estimated GPU VRAM: ${formatBytes(vram.totalGpuEstimatedBytes)} · Process Physical RAM: ${formatBytes(vram.processFootprintBytes)}`
     : connected
       ? 'Click Refresh to sample live GPU VRAM.'
       : 'Attach to a live Ravia app to inspect VRAM.';

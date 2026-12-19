@@ -749,7 +749,7 @@ public sealed class LaneEW7aCpuCaptureAndBenchmarkTests
 
         UiElementRef? statusNode = await shellHost.FindByKeyAsync("lane-e-status");
         Assert.NotNull(statusNode);
-        Assert.Contains("E7a Ready", statusNode!.Text, StringComparison.Ordinal);
+        Assert.Contains("E7b Live", statusNode!.Text, StringComparison.Ordinal);
         Assert.NotNull(await shellHost.FindByKeyAsync("lane-e-caps-summary"));
         Assert.NotNull(await shellHost.FindByKeyAsync("lane-e-parity-swatch"));
         shellHost.AssertNoVisualIssues();

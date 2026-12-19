@@ -1,12 +1,14 @@
 using System.Globalization;
 using Ravia.Gpu;
+using Ravia.Host;
 
 namespace Ravia.Samples.M14.E;
 
 /// <summary>
-/// Interactive Lane E (<c>E7a</c>) showcase tab demonstrating <c>SW1</c> renderer policy resolution,
-/// live native renderer capability probing, checked <c>SW3</c> pixel-buffer memory footprints, and a
-/// deterministic flat-fill parity swatch with zero <c>Ravia.Testing</c> dependency and <c>0 B</c> steady-state GC.
+/// Interactive Lane E (<c>E7b</c>) showcase tab demonstrating <c>SW1</c> renderer policy resolution,
+/// live native renderer capability probing, checked <c>SW3</c> pixel-buffer memory footprints,
+/// <c>SW4</c> packaging/CLI telemetry, and a deterministic flat-fill parity swatch with zero
+/// <c>Ravia.Testing</c> dependency and <c>0 B</c> steady-state GC.
 /// </summary>
 public partial class LaneEShowcasePage : RaviaComponent
 {
@@ -34,6 +36,8 @@ public partial class LaneEShowcasePage : RaviaComponent
     private readonly string _budget1xText;
     private readonly string _budget2xText;
     private readonly string _budget4kText;
+    private readonly string _cliSummary;
+    private readonly string _packagingSummary;
 
     /// <summary>Initializes the Lane E showcase page and queries static native capabilities once.</summary>
     public LaneEShowcasePage()
@@ -46,6 +50,15 @@ public partial class LaneEShowcasePage : RaviaComponent
         _budget1xText = FormatResolutionBudget(960u, 620u);
         _budget2xText = FormatResolutionBudget(1920u, 1240u);
         _budget4kText = FormatResolutionBudget(3840u, 2160u);
+
+        RaviaRendererResolution processResolution = RaviaRendererCli.ResolvePolicy(
+            RaviaRendererMode.Auto,
+            Environment.GetCommandLineArgs(),
+            Environment.GetEnvironmentVariable(RaviaRendererPolicyResolver.EnvironmentVariableName));
+        _cliSummary = string.Create(
+            CultureInfo.InvariantCulture,
+            $"Process Policy: {processResolution.EffectiveMode} (Source={processResolution.Source}, PreferSysSw={processResolution.PreferSystemSoftwareAdapter}) · CLI: ravia run/preview --renderer software");
+        _packagingSummary = "SW3 Release (Apple Silicon): 960x620@1x p95 0.25/0.74/3.56 ms · 2x 12.30 ms · 4K 63.28 MiB · 0 B GC · SW4 AOT delta +113 KiB (mobile omitted)";
 
         RecomputePolicyLabels();
     }
@@ -119,7 +132,7 @@ public partial class LaneEShowcasePage : RaviaComponent
             $"IgnoredEnv: {res.IgnoredEnvironmentOverride} · EnvValid: {res.IsEnvironmentValueValid}");
         _statusText = string.Create(
             CultureInfo.InvariantCulture,
-            $"E7a Ready · {res.EffectiveMode} ({res.Source})");
+            $"E7b Live · {res.EffectiveMode} ({res.Source})");
     }
 
     private static string FormatResolutionBudget(uint width, uint height)

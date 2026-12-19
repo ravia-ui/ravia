@@ -52,9 +52,11 @@ internal static class MobileDevMenuOverlay
         NodeExt ignoreScale = new() { Flags = NodeExtFlags.IgnoreTextScale };
         using DirectionScope ltrScope = b.PushDirection(TextDirection.Ltr);
 
+        RaviaRendererInfo rendererInfo = controller.RendererInfo;
+
         if (options.ShowPerfPill)
         {
-            AppendPerfPill(ref b, sid, vpW, in safe, in ignoreScale, state, profiler);
+            AppendPerfPill(ref b, sid, vpW, in safe, in ignoreScale, state, profiler, rendererInfo.ActiveBackend);
         }
 
         if (options.ShowDevMenu)
@@ -70,6 +72,7 @@ internal static class MobileDevMenuOverlay
                 arena,
                 options,
                 state,
+                in rendererInfo,
                 totalErrorCount,
                 latestErrors,
                 totalNetworkCount,
@@ -84,7 +87,8 @@ internal static class MobileDevMenuOverlay
         in SafeAreaInsets safe,
         in NodeExt ignoreScale,
         MobileDevMenuState state,
-        DiagnosticsProfilerCollector profiler)
+        DiagnosticsProfilerCollector profiler,
+        RaviaRendererBackendKind activeBackend)
     {
         int fps = (int)Math.Round(profiler.CurrentFps);
         double totalMs = profiler.LastTotalMs;
@@ -97,11 +101,12 @@ internal static class MobileDevMenuOverlay
         uint computeDispatches = profiler.LastComputeDispatchCount;
 
         bool hasFxTelemetry = fxPasses > 0u || blurPasses > 0u || lightScenes > 0u || computeDispatches > 0u;
+        bool hasNonHardwareBackend = activeBackend is RaviaRendererBackendKind.BuiltInCpu or RaviaRendererBackendKind.SystemSoftwareGpu;
         float maxAllowedW = MathF.Max(120f, vpW - safe.Left - safe.Right - 16f);
         float pillW;
         const float pillH = 26f;
 
-        if (!hasFxTelemetry)
+        if (!hasFxTelemetry && !hasNonHardwareBackend)
         {
             pillW = MathF.Min(292f, MathF.Max(150f, maxAllowedW));
             float pillX = MathF.Max(safe.Left + 8f, vpW - safe.Right - pillW - 8f);
@@ -122,7 +127,7 @@ internal static class MobileDevMenuOverlay
             return;
         }
 
-        Span<byte> utf8Buf = stackalloc byte[192];
+        Span<byte> utf8Buf = stackalloc byte[224];
         int written = FormatPerfPillWithFxZeroGc(
             utf8Buf,
             fps,
@@ -133,7 +138,8 @@ internal static class MobileDevMenuOverlay
             fxPasses,
             blurPasses,
             lightScenes,
-            computeDispatches);
+            computeDispatches,
+            activeBackend);
 
         float desiredW = MathF.Max(292f, (written * 6.4f) + 20f);
         pillW = MathF.Min(desiredW, maxAllowedW);
@@ -188,7 +194,8 @@ internal static class MobileDevMenuOverlay
         uint fxPasses,
         uint blurPasses,
         uint lightScenes,
-        uint computeDispatches)
+        uint computeDispatches,
+        RaviaRendererBackendKind activeBackend = RaviaRendererBackendKind.HardwareGpu)
     {
         int pos = 0;
         if (!TryWriteInt(destination, ref pos, fps) ||
@@ -203,6 +210,23 @@ internal static class MobileDevMenuOverlay
             !TryWriteBytes(destination, ref pos, "d"u8))
         {
             return 0;
+        }
+
+        if (activeBackend == RaviaRendererBackendKind.BuiltInCpu)
+        {
+            int mark = pos;
+            if (!TryWriteBytes(destination, ref pos, " \u00B7 CPU"u8))
+            {
+                pos = mark;
+            }
+        }
+        else if (activeBackend == RaviaRendererBackendKind.SystemSoftwareGpu)
+        {
+            int mark = pos;
+            if (!TryWriteBytes(destination, ref pos, " \u00B7 SW-GPU"u8))
+            {
+                pos = mark;
+            }
         }
 
         if (fxPasses > 0u)
@@ -244,6 +268,28 @@ internal static class MobileDevMenuOverlay
         return pos;
     }
 
+    internal static int FormatRendererStripZeroGc(Span<byte> destination, in RaviaRendererInfo rendererInfo)
+    {
+        int pos = 0;
+        ReadOnlySpan<byte> backendLabel = rendererInfo.ActiveBackend switch
+        {
+            RaviaRendererBackendKind.BuiltInCpu => "BuiltInCpu"u8,
+            RaviaRendererBackendKind.SystemSoftwareGpu => "SystemSoftwareGpu"u8,
+            RaviaRendererBackendKind.HardwareGpu => "HardwareGpu"u8,
+            _ => "Unknown"u8,
+        };
+
+        if (!TryWriteBytes(destination, ref pos, "Renderer: "u8) ||
+            !TryWriteBytes(destination, ref pos, backendLabel) ||
+            !TryWriteBytes(destination, ref pos, " \u00B7 Caps: 0x"u8) ||
+            !TryWriteUIntHex(destination, ref pos, (uint)rendererInfo.ActiveCapabilities))
+        {
+            return 0;
+        }
+
+        return pos;
+    }
+
     private static bool TryWriteBytes(Span<byte> dest, ref int pos, ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length > dest.Length - pos)
@@ -270,6 +316,17 @@ internal static class MobileDevMenuOverlay
     private static bool TryWriteUInt(Span<byte> dest, ref int pos, uint value)
     {
         if (!value.TryFormat(dest[pos..], out int written, default, CultureInfo.InvariantCulture))
+        {
+            return false;
+        }
+
+        pos += written;
+        return true;
+    }
+
+    private static bool TryWriteUIntHex(Span<byte> dest, ref int pos, uint value)
+    {
+        if (!value.TryFormat(dest[pos..], out int written, "X", CultureInfo.InvariantCulture))
         {
             return false;
         }
@@ -311,14 +368,17 @@ internal static class MobileDevMenuOverlay
         FrameArena arena,
         DiagnosticsOverlayOptions options,
         MobileDevMenuState state,
+        in RaviaRendererInfo rendererInfo,
         int totalErrorCount,
         ReadOnlySpan<RuntimeErrorRecord?> latestErrors,
         long totalNetworkCount,
         ReadOnlySpan<DiagnosticsHttpRecord?> latestNetwork)
     {
         bool showLanStrip = state.IsLanEnabled && !state.LanLabelUtf8.IsEmpty;
-        float minDrawerH = showLanStrip ? 238f : 210f;
-        float maxDrawerH = showLanStrip ? 324f : 296f;
+        bool showRendererStrip = rendererInfo.ActiveBackend is RaviaRendererBackendKind.BuiltInCpu or RaviaRendererBackendKind.SystemSoftwareGpu;
+        float extraStripsH = (showLanStrip ? 28f : 0f) + (showRendererStrip ? 24f : 0f);
+        float minDrawerH = 210f + extraStripsH;
+        float maxDrawerH = 296f + extraStripsH;
         float drawerW = MathF.Min(340f, MathF.Max(220f, vpW - 16f));
         float availableVpH = MathF.Max(180f, vpH - 16f);
         float targetDrawerH = MathF.Min(maxDrawerH, MathF.Max(minDrawerH, vpH - safe.Top - 52f));
@@ -394,6 +454,41 @@ internal static class MobileDevMenuOverlay
             _ = b.Text(in lanTextStyle, in ignoreScale, state.LanLabelUtf8, sid);
             b.CloseRow();
             bodyY = lanY + lanH + 6f;
+        }
+
+        if (showRendererStrip)
+        {
+            const float stripH = 18f;
+            float stripY = showLanStrip ? bodyY : tabY + headerH + 4f;
+            Span<byte> rendererBuf = stackalloc byte[96];
+            int stripLen = FormatRendererStripZeroGc(rendererBuf, in rendererInfo);
+            if (stripLen > 0)
+            {
+                Style stripRowStyle = Style.Default with
+                {
+                    Position = PositionMode.Absolute,
+                    Inset = new Edges(stripY, float.NaN, float.NaN, bodyX),
+                    Width = Dimension.Px(bodyW),
+                    Height = Dimension.Px(stripH),
+                    Direction = FlexDirection.Row,
+                    AlignItems = AlignItems.Center,
+                    Padding = new Edges(0f, 6f, 0f, 6f),
+                    BorderRadius = Corners.All(4f),
+                    Background = RowBg,
+                };
+                Style stripTextStyle = Style.Default with
+                {
+                    FontSize = 10f,
+                    LineHeight = 13f,
+                    FontWeight = 600,
+                    TextColor = TextMuted,
+                    Flags = StyleFlags.TextNoWrap,
+                };
+                _ = b.OpenRow(in stripRowStyle, sid);
+                _ = b.Text(in stripTextStyle, in ignoreScale, rendererBuf[..stripLen], sid);
+                b.CloseRow();
+                bodyY = stripY + stripH + 6f;
+            }
         }
 
         float bodyMaxH = MathF.Max(80f, (drawerY + drawerH - 6f) - bodyY);

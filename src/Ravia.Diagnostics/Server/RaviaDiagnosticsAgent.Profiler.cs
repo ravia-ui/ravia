@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Ravia.Host;
 
 namespace Ravia.Diagnostics;
 
@@ -118,6 +119,71 @@ public sealed partial class RaviaDiagnosticsAgent
             TotalMemoMissCount = host.TotalMemoMissCount,
             TotalMemoHitCount = host.MemoizedSubtreeHitCount,
             Misses = dto,
+        };
+    }
+
+    private DiagnosticsServerInfo BuildServerInfo()
+    {
+        PruneStaleOverridePatchesOnUi();
+        ViewportMetrics m = _controller.CurrentMetrics;
+        return new DiagnosticsServerInfo(
+            ServerVersionString,
+            _applicationTitle,
+            _boundEndpoint.ToString(),
+            ActiveClientCount,
+            _dispatcher.IsLiveClockHost,
+            _dispatcher.CanResizeWindow,
+            m.LogicalWidth,
+            m.LogicalHeight,
+            m.DpiScale)
+        {
+            ActiveOverrideCount = _activeOverridePatches.Count,
+            LanEnabled = _lanEnabled,
+            LanHost = _lanEnabled ? _lanHost : null,
+            Renderer = BuildRendererInfoOnUi(),
+        };
+    }
+
+    private DiagnosticsRendererInfo BuildRendererInfoOnUi()
+    {
+        RaviaRendererInfo info = _controller.RendererInfo;
+        RaviaDiagnosticsRendererStartupSummary? startup = _rendererStartup;
+        DiagnosticsRendererAttemptInfo[] attempts = Array.Empty<DiagnosticsRendererAttemptInfo>();
+        if (startup is { Attempts: { Length: > 0 } rawAttempts })
+        {
+            attempts = new DiagnosticsRendererAttemptInfo[rawAttempts.Length];
+            for (int i = 0; i < rawAttempts.Length; i++)
+            {
+                RaviaRendererAttemptRecord rec = rawAttempts[i];
+                attempts[i] = new DiagnosticsRendererAttemptInfo
+                {
+                    AttemptIndex = rec.AttemptIndex,
+                    BackendKind = rec.BackendKind,
+                    FailureStage = rec.FailureStage,
+                    StatusCode = rec.StatusCode,
+                    Succeeded = rec.Succeeded,
+                    IsFallbackAdapter = rec.IsFallbackAdapter,
+                };
+            }
+        }
+
+        int attemptCount = startup is { } s ? Math.Max(s.TotalAttempts, attempts.Length) : 0;
+        bool wgpuProbed = startup is { } summary ? summary.WgpuProbed : info.WgpuInitialized;
+
+        return new DiagnosticsRendererInfo
+        {
+            RequestedMode = info.RequestedMode,
+            ActiveBackend = info.ActiveBackend,
+            ActiveCapabilitiesMask = (uint)info.ActiveCapabilities,
+            SoftwareCompiled = info.SoftwareCompiled,
+            WgpuInitialized = info.WgpuInitialized,
+            PreferSystemSoftwareAdapter = info.PreferSystemSoftwareAdapter,
+            IgnoredEnvironmentOverride = info.IgnoredEnvironmentOverride,
+            LastFailureStage = info.LastFailureStage,
+            AdapterName = info.AdapterName,
+            StartupAttemptCount = attemptCount,
+            WgpuProbed = wgpuProbed,
+            StartupAttempts = attempts,
         };
     }
 

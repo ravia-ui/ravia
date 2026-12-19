@@ -418,39 +418,52 @@ public sealed unsafe class SyntheticCpuPixelProducer : ICpuPixelProducer
         byte acB = FloatToByte(accent.B);
         uint bandHeight = Math.Max(4u, Math.Min(_physicalHeight / 4u, 32u + (nodeCount & 0x1Fu)));
 
+        Span<byte> pxBytes = stackalloc byte[4];
+        uint acPacked = PackPixel(pxBytes, acR, acG, acB, NativePixelFormat);
+        uint bgPacked = PackPixel(pxBytes, bgR, bgG, bgB, NativePixelFormat);
+        int width = checked((int)_physicalWidth);
+
         for (uint y = 0; y < _physicalHeight; y++)
         {
             byte* row = _buffer + ((nuint)y * _strideBytes);
-            bool inBand = y < bandHeight;
-            byte r = inBand ? acR : bgR;
-            byte g = inBand ? acG : bgG;
-            byte b = inBand ? acB : bgB;
-            const byte a = 255;
-
-            for (uint x = 0; x < _physicalWidth; x++)
-            {
-                byte* px = row + (x * 4u);
-                if (NativePixelFormat == RaviaCpuPixelFormat.Bgra8Premul)
-                {
-                    px[0] = b;
-                    px[1] = g;
-                    px[2] = r;
-                    px[3] = a;
-                }
-                else
-                {
-                    px[0] = r;
-                    px[1] = g;
-                    px[2] = b;
-                    px[3] = a;
-                }
-            }
+            new Span<uint>(row, width).Fill(y < bandHeight ? acPacked : bgPacked);
         }
+    }
+
+    private static uint PackPixel(Span<byte> tmp, byte r, byte g, byte b, RaviaCpuPixelFormat fmt)
+    {
+        if (fmt == RaviaCpuPixelFormat.Bgra8Premul)
+        {
+            tmp[0] = b;
+            tmp[1] = g;
+            tmp[2] = r;
+        }
+        else
+        {
+            tmp[0] = r;
+            tmp[1] = g;
+            tmp[2] = b;
+        }
+
+        tmp[3] = 255;
+        return System.Runtime.InteropServices.MemoryMarshal.Read<uint>(tmp);
     }
 
     private void CopyPixelsToStraightRgba8(Span<byte> dst)
     {
         int dstRowStride = checked((int)(_physicalWidth * 4u));
+        if (NativePixelFormat != RaviaCpuPixelFormat.Bgra8Premul)
+        {
+            // FillDeterministicPattern writes opaque (a == 255) pixels in RGBA byte order, so row copy is bit-exact.
+            for (uint y = 0; y < _physicalHeight; y++)
+            {
+                byte* srcRow = _buffer + ((nuint)y * _strideBytes);
+                new ReadOnlySpan<byte>(srcRow, dstRowStride).CopyTo(dst.Slice(checked((int)y * dstRowStride), dstRowStride));
+            }
+
+            return;
+        }
+
         for (uint y = 0; y < _physicalHeight; y++)
         {
             byte* srcRow = _buffer + ((nuint)y * _strideBytes);
@@ -459,34 +472,10 @@ public sealed unsafe class SyntheticCpuPixelProducer : ICpuPixelProducer
             {
                 byte* sp = srcRow + (x * 4u);
                 int di = dstRowOffset + (int)(x * 4u);
-                byte r;
-                byte g;
-                byte b;
-                byte a = sp[3];
-                if (NativePixelFormat == RaviaCpuPixelFormat.Bgra8Premul)
-                {
-                    b = sp[0];
-                    g = sp[1];
-                    r = sp[2];
-                }
-                else
-                {
-                    r = sp[0];
-                    g = sp[1];
-                    b = sp[2];
-                }
-
-                if (NativePixelFormat != RaviaCpuPixelFormat.Rgba8Straight && a is > 0 and < 255)
-                {
-                    r = (byte)Math.Min(255, (r * 255 + (a / 2)) / a);
-                    g = (byte)Math.Min(255, (g * 255 + (a / 2)) / a);
-                    b = (byte)Math.Min(255, (b * 255 + (a / 2)) / a);
-                }
-
-                dst[di] = r;
-                dst[di + 1] = g;
-                dst[di + 2] = b;
-                dst[di + 3] = a;
+                dst[di] = sp[2];
+                dst[di + 1] = sp[1];
+                dst[di + 2] = sp[0];
+                dst[di + 3] = sp[3];
             }
         }
     }

@@ -667,6 +667,40 @@ if include_push:
     for deps in get_dep_groups(push_android_spec).values():
         assert not any(d.startswith("Xamarin.AndroidX") for d in deps), f"Ravia.PushNotifications.Android must not depend on AndroidX: {deps}"
 
+# SW4 M14 software-renderer symbol audit (always runs on base desktop & mobile native packages):
+# 1. Exported C-ABI stub ravia_software_create must exist on all targets (NativeAOT <DirectPInvoke> parity).
+# 2. Full-table demangled/mangled ravia_native::software:: symbols must exist (> 0) on desktop osx-arm64
+#    and be completely omitted (0) on mobile iOS (both slices) and Android arm64-v8a.
+import shutil as _sw4_shutil
+import subprocess as _sw4_subprocess
+import tempfile as _sw4_tempfile
+
+def _audit_sw4_symbols(pkg_id: str, member: str, expect_software_impl: bool) -> None:
+    with zipfile.ZipFile(out_dir / f"{pkg_id}.{version}.nupkg") as zf, _sw4_tempfile.TemporaryDirectory() as tmp:
+        path = Path(zf.extract(member, tmp))
+        is_so = member.endswith(".so")
+        nm = (f"{ndk_llvm_bin}/llvm-nm" if ndk_llvm_bin else _sw4_shutil.which("llvm-nm")) if is_so else _sw4_shutil.which("nm")
+        assert nm and Path(nm).exists(), f"Missing nm/llvm-nm tool required for SW4 symbol audit of {pkg_id}:{member} (checked: {nm!r})"
+        exported = _sw4_subprocess.run([nm, "-gD" if is_so else "-g", str(path)], capture_output=True, text=True, check=False).stdout
+        assert "ravia_software_create" in exported, f"{pkg_id}:{member} missing exported ravia_software_create C-ABI symbol"
+        full_syms = _sw4_subprocess.run([nm, str(path)], capture_output=True, text=True, check=False).stdout
+        assert len(full_syms.splitlines()) > 100, f"{pkg_id}:{member} symbol table unexpectedly empty/stripped; cannot audit SW4"
+        sw_matches = [ln for ln in full_syms.splitlines() if ("12ravia_native8software" in ln or "ravia_native::software::" in ln)]
+        if expect_software_impl:
+            assert len(sw_matches) > 0, f"{pkg_id}:{member} missing desktop software:: implementation symbols (SW4)"
+        else:
+            assert len(sw_matches) == 0, f"{pkg_id}:{member} unexpectedly contains {len(sw_matches)} software:: symbols (SW4 mobile omission violated)"
+
+for _pkg_id, _member, _expect_impl in (
+    ("Ravia.Native.osx-arm64", "runtimes/osx-arm64/native/libravia_native.dylib", True),
+    ("Ravia.Native.osx-arm64", "native/osx-arm64/libravia_native.a", True),
+    ("Ravia.Native.ios", "native/ios/ravia_native.xcframework/ios-arm64/libravia_native.a", False),
+    ("Ravia.Native.ios", "native/ios/ravia_native.xcframework/ios-arm64-simulator/libravia_native.a", False),
+    ("Ravia.Native.android-arm64", "native/android/arm64-v8a/libravia_native.so", False),
+):
+    _audit_sw4_symbols(_pkg_id, _member, _expect_impl)
+print("Verified SW4 native symbols: desktop osx-arm64 includes software::; iOS (2 slices) & Android omit software:: while exporting ravia_software_create stubs")
+
 if include_three:
     import shutil
     import subprocess

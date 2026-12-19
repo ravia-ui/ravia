@@ -445,27 +445,6 @@ public sealed partial class RaviaDiagnosticsAgent
         }
     }
 
-    private DiagnosticsServerInfo BuildServerInfo()
-    {
-        PruneStaleOverridePatchesOnUi();
-        ViewportMetrics m = _controller.CurrentMetrics;
-        return new DiagnosticsServerInfo(
-            ServerVersionString,
-            _applicationTitle,
-            _boundEndpoint.ToString(),
-            ActiveClientCount,
-            _dispatcher.IsLiveClockHost,
-            _dispatcher.CanResizeWindow,
-            m.LogicalWidth,
-            m.LogicalHeight,
-            m.DpiScale)
-        {
-            ActiveOverrideCount = _activeOverridePatches.Count,
-            LanEnabled = _lanEnabled,
-            LanHost = _lanEnabled ? _lanHost : null,
-        };
-    }
-
     private DiagnosticsElementInspection? InspectElementOnUi(UiTarget target)
     {
         EnsureFreshFrameIfDirtyOnUi();

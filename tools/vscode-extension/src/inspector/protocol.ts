@@ -84,6 +84,30 @@ export interface UiTreeSnapshot {
   roots: UiTreeNode[];
 }
 
+export interface DiagnosticsRendererAttemptInfo {
+  attemptIndex: number;
+  backendKind: string;
+  failureStage: string;
+  statusCode: number;
+  succeeded: boolean;
+  isFallbackAdapter: boolean;
+}
+
+export interface DiagnosticsRendererInfo {
+  requestedMode: string;
+  activeBackend: string;
+  activeCapabilitiesMask: number;
+  softwareCompiled: boolean;
+  wgpuInitialized: boolean;
+  preferSystemSoftwareAdapter: boolean;
+  ignoredEnvironmentOverride: boolean;
+  lastFailureStage: string;
+  adapterName?: string | null;
+  startupAttemptCount: number;
+  wgpuProbed: boolean;
+  startupAttempts: DiagnosticsRendererAttemptInfo[];
+}
+
 export interface DiagnosticsServerInfo {
   serverVersion: string;
   applicationTitle: string;
@@ -95,6 +119,9 @@ export interface DiagnosticsServerInfo {
   logicalHeight: number;
   dpiScale: number;
   activeOverrideCount?: number;
+  lanEnabled?: boolean;
+  lanHost?: string | null;
+  renderer?: DiagnosticsRendererInfo | null;
 }
 
 export interface DiagnosticsSourceInfo {
@@ -231,6 +258,7 @@ export interface DiagnosticsFrameTimingRecord {
   lightOccluderCount?: number;
   computeDispatchCount?: number;
   activeCapabilitiesMask?: number;
+  activeBackend?: string;
 }
 
 export interface DiagnosticsVramBreakdown {
@@ -267,6 +295,11 @@ export interface DiagnosticsVramBreakdown {
   computeShadersSupported?: boolean;
   computeDispatchCount?: number;
   activeCapabilitiesMask?: number;
+  activeBackend?: string;
+  requestedMode?: string;
+  wgpuInitialized?: boolean;
+  cpuPixelBufferCount?: number;
+  cpuPixelBufferBytes?: number;
 }
 
 export interface DiagnosticsProfilerFramesSnapshot {

@@ -118,6 +118,24 @@ public sealed class CpuFrameRenderer : IFrameRenderer, IDisposable
     public RaviaRendererInfo RendererInfo => _rendererInfo;
 
     /// <inheritdoc />
+    public int ActiveCpuPixelBufferCount =>
+        _disposed ? 0 : (_presenter is MacOS.MacOsCpuBitmapPresenter ? 2 : 1);
+
+    /// <summary>
+    /// Estimated total bytes occupied by active CPU pixel buffers (<c>ActiveCpuPixelBufferCount * W * H * 4</c>, 0 B GC).
+    /// </summary>
+    public ulong EstimatedPixelBufferBytes
+    {
+        get
+        {
+            int count = ActiveCpuPixelBufferCount;
+            return count <= 0
+                ? 0UL
+                : (ulong)count * _producer.PhysicalWidth * _producer.PhysicalHeight * 4UL;
+        }
+    }
+
+    /// <inheritdoc />
     public void Resize(uint physicalWidth, uint physicalHeight) =>
         Resize(physicalWidth, physicalHeight, _dpiScale);
 

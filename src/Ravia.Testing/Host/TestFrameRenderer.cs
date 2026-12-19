@@ -91,6 +91,9 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
 
     public int ActivePixelBufferCount => _cpuProducer is not null ? (_readbackPtr != null ? 2 : 1) : 0;
 
+    /// <inheritdoc />
+    int IFrameRenderer.ActiveCpuPixelBufferCount => ActivePixelBufferCount;
+
     public RaviaRendererInfo RendererInfo
     {
         get

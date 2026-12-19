@@ -36,6 +36,73 @@ public static class DiagnosticsRpcErrorCodes
 }
 
 /// <summary>
+/// Individual startup backend-selection probe attempt serialized inside <see cref="DiagnosticsRendererInfo"/>.
+/// </summary>
+public sealed record DiagnosticsRendererAttemptInfo
+{
+    /// <summary>Zero-based attempt index within the bounded startup selection budget.</summary>
+    public uint AttemptIndex { get; init; }
+
+    /// <summary>Renderer backend attempted on this step.</summary>
+    public RaviaRendererBackendKind BackendKind { get; init; }
+
+    /// <summary>Failure stage recorded on this attempt, or <see cref="RaviaRendererFailureStage.None"/> on success.</summary>
+    public RaviaRendererFailureStage FailureStage { get; init; }
+
+    /// <summary>Structured native or host status code returned by this attempt.</summary>
+    public uint StatusCode { get; init; }
+
+    /// <summary><c>true</c> when this attempt succeeded.</summary>
+    public bool Succeeded { get; init; }
+
+    /// <summary><c>true</c> when this attempt targeted or selected a system fallback software GPU adapter.</summary>
+    public bool IsFallbackAdapter { get; init; }
+}
+
+/// <summary>
+/// Active renderer backend, requested policy, live capability mask, and startup selection trace
+/// exposed by <c>diagnostics.getServerInfo</c>.
+/// </summary>
+public sealed record DiagnosticsRendererInfo
+{
+    /// <summary>Requested startup renderer policy (<c>Auto</c>, <c>HardwareOnly</c>, or <c>SoftwareOnly</c>).</summary>
+    public RaviaRendererMode RequestedMode { get; init; }
+
+    /// <summary>Active rendering backend selected for the host.</summary>
+    public RaviaRendererBackendKind ActiveBackend { get; init; }
+
+    /// <summary>Raw <see cref="RenderCapabilities"/> bitmask currently active on the frame arena.</summary>
+    public uint ActiveCapabilitiesMask { get; init; }
+
+    /// <summary><c>true</c> when the built-in <c>tiny-skia</c> CPU renderer is compiled into the native library.</summary>
+    public bool SoftwareCompiled { get; init; }
+
+    /// <summary><c>true</c> when <c>wgpu</c> was initialized for this host (<c>false</c> in built-in CPU mode).</summary>
+    public bool WgpuInitialized { get; init; }
+
+    /// <summary><c>true</c> when policy resolution preferred a system software GPU adapter.</summary>
+    public bool PreferSystemSoftwareAdapter { get; init; }
+
+    /// <summary><c>true</c> when an explicit app policy ignored a conflicting <c>RAVIA_RENDERER</c> override.</summary>
+    public bool IgnoredEnvironmentOverride { get; init; }
+
+    /// <summary>Most recent startup or runtime renderer failure stage, or <see cref="RaviaRendererFailureStage.None"/>.</summary>
+    public RaviaRendererFailureStage LastFailureStage { get; init; }
+
+    /// <summary>Optional human-readable GPU adapter or software renderer label.</summary>
+    public string? AdapterName { get; init; }
+
+    /// <summary>Total startup selection probe attempts recorded by the host.</summary>
+    public int StartupAttemptCount { get; init; }
+
+    /// <summary><c>true</c> when <c>wgpu</c> was probed at any point during startup selection.</summary>
+    public bool WgpuProbed { get; init; }
+
+    /// <summary>Ordered list of startup selection attempts captured during primary host initialization.</summary>
+    public DiagnosticsRendererAttemptInfo[] StartupAttempts { get; init; } = Array.Empty<DiagnosticsRendererAttemptInfo>();
+}
+
+/// <summary>
 /// Server metadata snapshot returned by <c>diagnostics.getServerInfo</c>.
 /// </summary>
 public sealed record DiagnosticsServerInfo(
@@ -57,6 +124,9 @@ public sealed record DiagnosticsServerInfo(
 
     /// <summary>Non-secret detected LAN IP address of the running app when <see cref="LanEnabled"/> is <c>true</c>.</summary>
     public string? LanHost { get; init; }
+
+    /// <summary>Active renderer backend, capabilities, and startup selection telemetry (<c>M14</c>).</summary>
+    public DiagnosticsRendererInfo? Renderer { get; init; }
 }
 
 /// <summary>

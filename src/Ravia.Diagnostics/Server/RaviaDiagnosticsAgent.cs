@@ -37,6 +37,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
     private readonly TouchScrollGestureRecognizer _touchRecognizer;
     private readonly string _applicationTitle;
     private readonly string? _authToken;
+    private readonly RaviaDiagnosticsRendererStartupSummary? _rendererStartup;
     private readonly TcpListener _listener;
     private readonly Uri _boundEndpoint;
     private readonly CancellationTokenSource _cts = new();
@@ -70,7 +71,8 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         string? authToken,
         bool lanEnabled = false,
         string? lanHost = null,
-        int boundPort = 0)
+        int boundPort = 0,
+        RaviaDiagnosticsRendererStartupSummary? rendererStartup = null)
     {
         _controller = controller;
         _dispatcher = dispatcher;
@@ -79,6 +81,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         _boundEndpoint = boundEndpoint;
         _applicationTitle = applicationTitle;
         _authToken = authToken;
+        _rendererStartup = rendererStartup;
         _lanEnabled = lanEnabled;
         _lanHost = lanHost;
         _boundPort = boundPort > 0 ? boundPort : boundEndpoint.Port;
@@ -147,7 +150,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
             Console.Error.WriteLine($"[Ravia.Diagnostics] Default port {DefaultPort} is already in use; bound diagnostics agent to {endpoint}");
         }
 
-        var agent = new RaviaDiagnosticsAgent(controller, dispatcher, listener, endpoint, title, token, lanEnabled, lanHost, actualPort);
+        var agent = new RaviaDiagnosticsAgent(controller, dispatcher, listener, endpoint, title, token, lanEnabled, lanHost, actualPort, options.RendererStartup);
         controller.AttachDiagnosticsSession(agent);
         return agent;
     }
@@ -172,7 +175,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
             Console.Error.WriteLine($"[Ravia.Diagnostics] Default port {DefaultPort} is already in use; bound diagnostics agent to {endpoint}");
         }
 
-        return new RaviaDiagnosticsAgent(controller, dispatcher, listener, endpoint, title, token, lanEnabled, lanHost, actualPort);
+        return new RaviaDiagnosticsAgent(controller, dispatcher, listener, endpoint, title, token, lanEnabled, lanHost, actualPort, options.RendererStartup);
     }
 
     private static void ResolveRequestedPort(int? optionPort, out int port, out bool isExplicit)

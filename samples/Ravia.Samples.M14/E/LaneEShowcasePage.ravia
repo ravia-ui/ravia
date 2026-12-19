@@ -4,8 +4,8 @@
 <Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle overflow-hidden">
     <Row Class="w-full items-center justify-between gap-3">
         <Col Class="gap-0.5">
-            <Text Class="text-base font-bold text-primary">Lane E — Headless CPU Capture, Parity &amp; SW3 Benchmarks</Text>
-            <Text Class="text-xs text-secondary">Wave 7A (E7a) interactive policy resolver, native capability probe &amp; 4K memory budget cards.</Text>
+            <Text Class="text-base font-bold text-primary">Lane E — Integrated CPU E2E, Diagnostics, CLI &amp; SW3 Benchmarks</Text>
+            <Text Class="text-xs text-secondary">E7b close-out: SW1 policy lab, live diagnostics/CLI summary, native capability probe &amp; SW3 3x3 targets.</Text>
         </Col>
         <Box Class="px-3 py-1.5 bg-surface-elevated rounded-lg border border-subtle">
             <Text TestId="lane-e-status" Class="text-xs font-semibold text-primary">@_statusText</Text>
@@ -114,6 +114,13 @@
                         <Text Class="text-xs font-semibold text-white">Flat-Fill Parity Swatch (#1E3A8A)</Text>
                     </Box>
                 </Row>
+            </Col>
+
+            @* Section 4: E7b Close-Out Diagnostics, CLI & SW4 Packaging Verification *@
+            <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+                <Text Class="text-sm font-semibold text-primary">4. E7b Diagnostics, CLI &amp; SW4 Packaging Status</Text>
+                <Text TestId="lane-e-cli-summary" Class="text-xs text-primary">@_cliSummary</Text>
+                <Text TestId="lane-e-packaging-summary" Class="text-xs text-secondary">@_packagingSummary</Text>
             </Col>
         </Col>
     </ScrollView>

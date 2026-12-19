@@ -131,8 +131,34 @@ cp "${STAGE_DIR}/NuGet.Config" "${SINGLE_DIR}/NuGet.Config"
 dotnet test "${SINGLE_DIR}/SingleApp.Tests/SingleApp.Tests.csproj" -nr:false -p:NuGetAudit=false
 
 # Must-Fail #1b: standalone Ravia.Cli check over the NuGet-mode project.
-# GitHub-hosted macOS VMs lack Metal GPU passthrough, so --skip-gpu-preview verifies
-# Ravia.Cli execution via 'ravia schema' while local runs execute full Metal 'ravia preview'.
+# Always verify GPU-free CPU preview ('ravia preview --renderer software') which runs identically on
+# Metal Macs and GPU-less CI runners; additionally run default Metal preview unless --skip-gpu-preview is set.
+if ! "${CLI_TOOL_DIR}/ravia" preview \
+  --project "${SINGLE_DIR}/SingleApp/SingleApp.csproj" \
+  --filter NotesPage \
+  --themes light,dark \
+  --renderer software \
+  --fail-on-lint \
+  --out "${STAGE_DIR}/single-preview-cpu-out"; then
+  python3 -c '
+import glob, json, sys
+for f in sorted(glob.glob(sys.argv[1] + "/**/*.lint.json", recursive=True)):
+    data = json.load(open(f))
+    if data.get("violations"):
+        print(f, data["violations"])
+' "${STAGE_DIR}/single-preview-cpu-out" || true
+  exit 1
+fi
+python3 - "${STAGE_DIR}/single-preview-cpu-out/index.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+assert data.get("totalArtifacts", 0) >= 2, f"Expected >= 2 CPU preview artifacts, got {data}"
+assert data.get("totalErrors", 0) == 0, f"Unexpected CPU preview errors: {data}"
+assert data.get("activeBackend") == "BuiltInCpu", f"Expected BuiltInCpu preview backend, got {data.get('activeBackend')}"
+assert data.get("wgpuInitialized") is False, f"Expected wgpuInitialized=false in CPU preview, got {data.get('wgpuInitialized')}"
+print(f"Verified pure-NuGet CPU 'ravia preview --renderer software': {data['totalArtifacts']} artifacts, BuiltInCpu, wgpuInitialized=false")
+PY
+
 if [ "${SKIP_GPU_PREVIEW}" -eq 1 ]; then
   "${CLI_TOOL_DIR}/ravia" schema \
     --project "${SINGLE_DIR}/SingleApp/SingleApp.csproj" \
@@ -183,6 +209,21 @@ if strings "${PUB_MAC}/SingleApp" | grep -q "Ravia\.Fx\."; then
   exit 1
 fi
 echo "Verified SingleApp Release NativeAOT binary: 0 sidecar .dylib, RaviaDiagnosticsAgent trimmed, 0 B Ravia.Fx bloat"
+
+echo "=== 2a. Validating packaged SingleApp.app CPU-only macOS startup (M14 E7b) ==="
+PKG_MAC_OUT="${STAGE_DIR}/single-macos-bundle"
+"${CLI_TOOL_DIR}/ravia" package macos \
+  --project "${SINGLE_DIR}/SingleApp/SingleApp.csproj" \
+  --publish-dir "${PUB_MAC}" \
+  --no-sign \
+  --out "${PKG_MAC_OUT}"
+APP_BIN="${PKG_MAC_OUT}/SingleApp.app/Contents/MacOS/SingleApp"
+test -x "${APP_BIN}"
+CPU_SMOKE_LOG="${STAGE_DIR}/single-app-cpu-smoke.log"
+RAVIA_RENDERER=software RAVIA_NO_ERROR_DIALOG=1 "${APP_BIN}" --smoke-check | tee "${CPU_SMOKE_LOG}"
+grep -q "BuiltInCpu" "${CPU_SMOKE_LOG}"
+grep -q "WgpuInitialized=False" "${CPU_SMOKE_LOG}"
+echo "Verified packaged SingleApp.app launches and renders in BuiltInCpu mode with WgpuInitialized=False"
 
 echo "=== 2b. Validating isolated opt-in 'ravia add fx' + Ravia.Fx NativeAOT publish (M13e) ==="
 FX_DIR="${STAGE_DIR}/FxApp"

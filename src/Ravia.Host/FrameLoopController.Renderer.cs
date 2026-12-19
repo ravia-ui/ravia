@@ -8,4 +8,9 @@ public sealed partial class FrameLoopController
     /// </summary>
     public RaviaRendererInfo RendererInfo =>
         _renderer.RendererInfo.WithActiveCapabilities(_arena.ActiveCapabilities);
+
+    /// <summary>
+    /// Number of active CPU pixel buffers held by the attached renderer (<c>0</c> on GPU backends, 0 B GC).
+    /// </summary>
+    public int ActiveCpuPixelBufferCount => _renderer.ActiveCpuPixelBufferCount;
 }

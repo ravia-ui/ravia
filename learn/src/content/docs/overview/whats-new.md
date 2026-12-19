@@ -1,11 +1,20 @@
 ---
 title: "What's New & Roadmap"
-description: "Summary of shipped Ravia UI milestones through M12 Production Web and upcoming visual FX, software rendering, and Windows/Linux milestones."
+description: "Summary of shipped Ravia UI milestones through M14 Software Rendering Fallback and upcoming Windows/Linux and Ravia.Three milestones."
 ---
 
 Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every feature documented in **Ravia UI Learn** is shipped and verified by `make ci` (`>= 90%` line coverage) and `make aot-check`.
 
 ## Shipped Milestones
+
+### Milestone 14 — Software Rendering Fallback (`tiny-skia` Built-In CPU, Capability Degradation & `SW3`/`SW4` Gates)
+- **Native `tiny-skia` CPU Rasterizer & Adapter Probes (`M14a`):** Built-in CPU renderer inside `ravia_native` (reusing `taffy` layout, `cosmic-text`/`swash` shaping, `tiny-skia` vector/rounded-rect/gradient/clip/image/canvas rasterization, and a bounded `48 MiB` LRU CPU image cache), plus adapter/capability probing (`RaviaSoftwareRenderer.QueryNativeCapabilities`), headless `RaviaOffscreenRenderer` `SoftwareOnly`/`Auto` fallback, and `+113.0 KiB` (`+0.94%`) desktop NativeAOT binary delta (`0` software symbols on iOS & Android per `SW4`).
+- **Desktop Live Startup, `MacOsCpuBitmapPresenter` & Service Degradation (`M14c` / `M14d`):** Automatic `Auto` fallback chain (`HardwareGpu` -> `SystemSoftwareGpu` -> `BuiltInCpu`), `MacOsCpuBitmapPresenter` presenting onto a plain `CALayer` (`HasMetalLayer=false`, `WgpuInitialized=false`, `0 B` GC), secondary-window backend inheritance, non-blocking `IRendererFailureReporter`, `<CapabilityView>`, and clean CPU fallbacks for `Ravia.Fx`, `<SystemMaterial>`, `<Video>`, `<MapLibreView>`, and `<MapView>`.
+- **Diagnostics Telemetry, CLI `--renderer`, Parity, Packaging & `SW3` Benchmarks (`M14e`):** `Ravia.Diagnostics` server/frame/VRAM CPU telemetry + `0 B` GC Perf Pill `CPU`/`SW-GPU` badge + VS Code & Rider CPU memory panels, `ravia run --renderer`, `ravia preview --renderer software` (preserving custom `RaviaThemeTokens`), `ravia doctor` `desktop.software-renderer` probe, `-p:RaviaEnableSoftwareRenderer=false` opt-out (`make check-software-optout`), `SW4` symbol audits in `tools/pack-nuget.sh`, Release `SW3` 3×3 benchmark report (`0.25–3.56 ms` p95 @ `960x620@1x`, `0 B` GC, `0` idle frames), and [Software Rendering Fallback (Built-In CPU)](/guides/software-rendering-fallback/).
+
+### Milestone 13 — GPU Visual FX, Liquid Glass, Procedural Shaders (`Ravia.Fx`), 2.5D SDF Lighting & `<SystemMaterial>`
+- **Tier-1 Core Visual FX (`Ravia` & `Ravia.Compiler`):** Analytic Liquid & Fluted Glass backdrop refraction (`backdrop-glass-*`, `backdrop-fluted-*`), 2D mesh gradients, anti-banding dither & film grain, Gaussian inner shadows (`shadow-inner-*`), shimmer & outer SDF ring glow, and scoped 2.5D SDF `<LightScene>` with `0 B` steady-state GC and `0 B` `ElementNode`/`NodeEffectExt` ABI growth.
+- **Behind-Window `<SystemMaterial>`, Apple Metal EDR & Opt-In `Ravia.Fx`:** macOS `NSGlassEffectView` / `NSVisualEffectView` vibrancy with automatic opaque fallback under `PrefersReducedTransparency` / `RenderCapabilities.None`, `Rgba16Float` Metal EDR, `<GpuViewport>` WGSL compute shaders, pure-C# opt-in `Ravia.Fx` (`ravia add fx`), deterministic multi-frame golden strips, live FX profiler telemetry, and [Visual Effects, Liquid Glass & Ravia.Fx](/guides/visual-effects-liquid-glass-and-fx/).
 
 ### Milestone 12 — Production Web (`Ravia.Web` Semantic HTML + `Ravia.WebGpu` Engine, CLI, Browser E2E & 37-Package Suite)
 - **`Ravia.WebGpu` Production Engine (`M12a`):** Lazy `OffscreenCanvas` OS-shaped glyph & color-emoji shelf atlases (`0 B` bundled font bloat), `createImageBitmap` LRU `<Image>`/`<SvgImage>`/`<Icon>`/`ThumbHash` pipeline, hybrid direct-WGSL + bounded `16 MB` 2D `<Canvas>`, shared `InteractionController` (scroll physics, pointer capture, drag-drop ghosts, pinch, ripples, focus traps), hidden browser `<input>`/`<textarea>` IME proxy, `device.lost` recovery, and `visibilitychange` VRAM purge.
@@ -102,7 +111,5 @@ Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every f
 
 ## Upcoming Milestones (Not Yet Shipped)
 
-- **Milestone 13 — GPU Visual FX, Liquid Glass, Procedural Shaders (`Ravia.Fx`), 2.5D SDF Lighting & `<SystemMaterial>`:** Liquid & fluted glass backdrop refraction, mesh gradients, anti-banding dither/grain, inner shadows, shimmer, macOS behind-window vibrancy (`NSGlassEffectView`/`NSVisualEffectView`), `<GpuViewport>` WGSL Compute, Apple Metal EDR, and opt-in `Ravia.Fx` procedural shaders + scoped 2.5D `<LightScene>`.
-- **Milestone 14 — Software Rendering Fallback (`tiny-skia`):** Automatic desktop fallback rendering when no hardware GPU or driver is available, preserving layout, text shaping, input, and `0 B` steady-state GC.
 - **Milestone 9 — Windows & Linux Desktop Hosts *(Separate Hardware Track)*:** Native Win32 + D3D12/WARP and Wayland/X11 + Vulkan/Lavapipe hosts.
 - **Milestone 10 — `Ravia.Three` *(Active Independent Track)*:** three.js-compatible native 3D scene graph and R3F-style `.ravia` components over the shared `wgpu` device.

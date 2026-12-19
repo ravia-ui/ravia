@@ -7,8 +7,11 @@ internal sealed partial class MacOsWindowManager
 {
     private RaviaRendererSelectionResult _primaryRendererSelection;
     private bool _hasPrimaryRendererSelection;
+    private RaviaDiagnosticsRendererStartupSummary? _primaryRendererStartupSummary;
 
     internal RaviaRendererSelectionResult PrimaryRendererSelection => _primaryRendererSelection;
+
+    internal RaviaDiagnosticsRendererStartupSummary? PrimaryRendererStartupSummary => _primaryRendererStartupSummary;
 
     private RaviaRendererResolution ResolvePrimaryRendererPolicy() =>
         RaviaRendererCli.ResolvePolicy(
@@ -141,12 +144,22 @@ internal sealed partial class MacOsWindowManager
 
     /// <summary>
     /// Records the resolved primary-window renderer selection so subsequent secondary windows inherit
-    /// its backend without re-probing <c>wgpu</c> (<c>M14</c> <c>D7b</c>).
+    /// its backend without re-probing <c>wgpu</c> (<c>M14</c> <c>D7b</c>), and optionally captures startup
+    /// attempts for live diagnostics when <see cref="RaviaDiagnosticsRegistry.IsSupported"/> is <c>true</c>.
     /// </summary>
-    internal void RecordPrimaryRendererSelection(in RaviaRendererSelectionResult selection)
+    internal void RecordPrimaryRendererSelection(
+        in RaviaRendererSelectionResult selection,
+        ReadOnlySpan<RaviaRendererAttemptRecord> attempts = default)
     {
         _primaryRendererSelection = selection;
         _hasPrimaryRendererSelection = true;
+        if (RaviaDiagnosticsRegistry.IsSupported)
+        {
+            _primaryRendererStartupSummary = new RaviaDiagnosticsRendererStartupSummary(
+                TotalAttempts: selection.TotalAttempts,
+                WgpuProbed: selection.WgpuProbed,
+                Attempts: attempts.IsEmpty ? Array.Empty<RaviaRendererAttemptRecord>() : attempts.ToArray());
+        }
     }
 
     /// <summary>
@@ -306,7 +319,7 @@ internal sealed partial class MacOsWindowManager
             }
 
             session = probe.TakeSession(gpuContext, in selection, initialMetrics.DpiScale);
-            RecordPrimaryRendererSelection(in selection);
+            RecordPrimaryRendererSelection(in selection, attempts[..attemptCount]);
 
             primaryBackend = backend;
             primaryGpuContext = gpuContext;

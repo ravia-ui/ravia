@@ -13,9 +13,9 @@ public readonly record struct CpuPngCaptureResult(
     byte[]? PngBytes);
 
 /// <summary>
-/// Concrete single-buffer <see cref="ICpuCaptureHarness"/> (<c>M14</c> <c>E7a</c>) driving any
-/// <see cref="ICpuPixelProducer"/> (defaulting to <see cref="SyntheticCpuPixelProducer"/> in Wave 7A and
-/// swapping to <see cref="RaviaSoftwareRenderer"/> via <see cref="CreateNativeSoftware"/> post-merge)
+/// Concrete single-buffer <see cref="ICpuCaptureHarness"/> (<c>M14</c>) driving any
+/// <see cref="ICpuPixelProducer"/> (via <see cref="CreateNativeSoftware"/> for live <see cref="RaviaSoftwareRenderer"/>
+/// capture or <see cref="CreateSynthetic"/> for deterministic unit fault injection)
 /// without ever initializing <c>wgpu</c> or graphics drivers.
 /// </summary>
 /// <remarks>

@@ -32,6 +32,8 @@ internal static class PreviewCommand
         bool failOnLint = false;
         bool noBuild = false;
         bool useDeterministicTestFont = true;
+        RaviaRendererMode rendererMode = RaviaRendererMode.Auto;
+        bool forceSystemSoftwareAdapter = false;
 
         for (int i = 0; i < args.Count; i++)
         {
@@ -88,7 +90,18 @@ internal static class PreviewCommand
                 case "--system-font":
                     useDeterministicTestFont = false;
                     break;
+                case "--renderer":
+                    if (!TryReadOptionValue(args, ref i, arg, stderr, out string? rawRendererVal)) return 2;
+                    if (!TryParseRendererOption(rawRendererVal!, stderr, out rendererMode, out forceSystemSoftwareAdapter)) return 2;
+                    break;
                 default:
+                    if (arg.StartsWith("--renderer=", StringComparison.Ordinal))
+                    {
+                        string inlineRendererVal = arg["--renderer=".Length..];
+                        if (!TryParseRendererOption(inlineRendererVal, stderr, out rendererMode, out forceSystemSoftwareAdapter)) return 2;
+                        break;
+                    }
+
                     if (arg.StartsWith("-", StringComparison.Ordinal))
                     {
                         await stderr.WriteLineAsync($"Unknown option '{arg}' for 'ravia preview'.").ConfigureAwait(false);
@@ -178,6 +191,8 @@ internal static class PreviewCommand
             EmitRedlines = emitRedlines,
             RunVisualLinter = runLint,
             UseDeterministicTestFont = useDeterministicTestFont,
+            RendererMode = rendererMode,
+            ForceSystemSoftwareAdapter = forceSystemSoftwareAdapter,
         };
 
         PreviewRunManifest? manifest;
@@ -297,6 +312,8 @@ internal static class PreviewCommand
                     LightPalette = lightPalette,
                     DarkPalette = darkPalette,
                     UseDeterministicTestFont = options.UseDeterministicTestFont,
+                    RendererMode = options.RendererMode,
+                    ForceSystemSoftwareAdapter = options.ForceSystemSoftwareAdapter,
                 }
                 : options;
 
@@ -463,5 +480,36 @@ internal static class PreviewCommand
         stdout.WriteLine("      --fail-on-lint          Return exit code 1 when any visual lint violation occurs");
         stdout.WriteLine("      --no-build              Skip dotnet build before loading the assembly");
         stdout.WriteLine("      --system-font           Opt out of bundled deterministic RaviaGoldenSans and use OS system sans-serif");
+        stdout.WriteLine("      --renderer <mode>       Renderer policy: auto, hardware, software, or system-software (default: auto)");
+    }
+
+    private static bool TryParseRendererOption(
+        string rawValue,
+        TextWriter stderr,
+        out RaviaRendererMode rendererMode,
+        out bool forceSystemSoftwareAdapter)
+    {
+        rendererMode = RaviaRendererMode.Auto;
+        forceSystemSoftwareAdapter = false;
+        string normalized = rawValue.Trim().ToLowerInvariant();
+        switch (normalized)
+        {
+            case "auto":
+                rendererMode = RaviaRendererMode.Auto;
+                return true;
+            case "hardware":
+                rendererMode = RaviaRendererMode.HardwareOnly;
+                return true;
+            case "software":
+                rendererMode = RaviaRendererMode.SoftwareOnly;
+                return true;
+            case "system-software":
+                rendererMode = RaviaRendererMode.Auto;
+                forceSystemSoftwareAdapter = true;
+                return true;
+            default:
+                stderr.WriteLine($"Unsupported --renderer '{rawValue}'. Expected auto, hardware, software, or system-software.");
+                return false;
+        }
     }
 }

@@ -98,6 +98,30 @@ internal data class UiTreeSnapshot(
     val roots: List<UiTreeNode> = emptyList()
 )
 
+internal data class DiagnosticsRendererAttemptInfo(
+    val attemptIndex: Long = 0L,
+    val backendKind: String = "Unknown",
+    val failureStage: String = "None",
+    val statusCode: Long = 0L,
+    val succeeded: Boolean = false,
+    val isFallbackAdapter: Boolean = false
+)
+
+internal data class DiagnosticsRendererInfo(
+    val requestedMode: String = "Auto",
+    val activeBackend: String = "Unknown",
+    val activeCapabilitiesMask: Long = 0L,
+    val softwareCompiled: Boolean = false,
+    val wgpuInitialized: Boolean = false,
+    val preferSystemSoftwareAdapter: Boolean = false,
+    val ignoredEnvironmentOverride: Boolean = false,
+    val lastFailureStage: String = "None",
+    val adapterName: String? = null,
+    val startupAttemptCount: Int = 0,
+    val wgpuProbed: Boolean = false,
+    val startupAttempts: List<DiagnosticsRendererAttemptInfo> = emptyList()
+)
+
 internal data class DiagnosticsServerInfo(
     val serverVersion: String = "",
     val applicationTitle: String = "RaviaApp",
@@ -108,7 +132,10 @@ internal data class DiagnosticsServerInfo(
     val logicalWidth: Float = 0f,
     val logicalHeight: Float = 0f,
     val dpiScale: Float = 1f,
-    val activeOverrideCount: Int = 0
+    val activeOverrideCount: Int = 0,
+    val lanEnabled: Boolean = false,
+    val lanHost: String? = null,
+    val renderer: DiagnosticsRendererInfo? = null
 )
 
 internal data class DiagnosticsSourceInfo(
@@ -249,7 +276,8 @@ internal data class DiagnosticsFrameTimingRecord(
     val lightSourceCount: Int = 0,
     val lightOccluderCount: Int = 0,
     val computeDispatchCount: Int = 0,
-    val activeCapabilitiesMask: Long = 0L
+    val activeCapabilitiesMask: Long = 0L,
+    val activeBackend: String = "Unknown"
 )
 
 internal data class DiagnosticsVramBreakdown(
@@ -285,7 +313,12 @@ internal data class DiagnosticsVramBreakdown(
     val viewportBufferCount: Int = 0,
     val computeShadersSupported: Boolean = false,
     val computeDispatchCount: Int = 0,
-    val activeCapabilitiesMask: Long = 0L
+    val activeCapabilitiesMask: Long = 0L,
+    val activeBackend: String = "Unknown",
+    val requestedMode: String = "Auto",
+    val wgpuInitialized: Boolean = false,
+    val cpuPixelBufferCount: Int = 0,
+    val cpuPixelBufferBytes: Long = 0L
 )
 
 internal data class DiagnosticsProfilerFramesSnapshot(

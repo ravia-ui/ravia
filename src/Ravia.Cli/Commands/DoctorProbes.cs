@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Ravia.Diagnostics;
+using Ravia.Gpu;
 
 namespace Ravia.Cli.Commands;
 
@@ -71,6 +72,56 @@ internal static partial class DoctorProbes
         Task<DoctorCheckResult> iproxyTask = ProbeIproxyAsync(env, runner, timeout, ct);
         await Task.WhenAll(xcodeTask, simTask, iproxyTask).ConfigureAwait(false);
         return [xcodeTask.Result, packagingResult, simTask.Result, iproxyTask.Result];
+    }
+
+    public static DoctorCheckResult ProbeSoftwareRenderer(IDoctorEnvironment env, string target)
+    {
+        if (target is "ios" or "android" or "rust")
+        {
+            return new DoctorCheckResult(
+                Id: "desktop.software-renderer",
+                Category: "desktop",
+                Name: "Desktop Built-In CPU Software Renderer",
+                Status: DoctorCheckStatus.Skipped,
+                Required: false,
+                Summary: $"Skipped for --target {target} (desktop CPU fallback applies to desktop targets)");
+        }
+
+        if (!env.TryQueryNativeRendererCapabilities(out RaviaNativeRendererCapabilities caps, out string? error))
+        {
+            return new DoctorCheckResult(
+                Id: "desktop.software-renderer",
+                Category: "desktop",
+                Name: "Desktop Built-In CPU Software Renderer",
+                Status: DoctorCheckStatus.Warn,
+                Required: false,
+                Summary: string.IsNullOrWhiteSpace(error)
+                    ? "Native renderer capability probe unavailable on this host"
+                    : $"Native renderer capability probe unavailable: {error}",
+                FixCommand: "Ensure Ravia native runtime assets for this RID are built or installed.");
+        }
+
+        if (!caps.IsSoftwareCompiled)
+        {
+            return new DoctorCheckResult(
+                Id: "desktop.software-renderer",
+                Category: "desktop",
+                Name: "Desktop Built-In CPU Software Renderer",
+                Status: DoctorCheckStatus.Warn,
+                Required: false,
+                Summary: $"Built-in CPU software renderer is disabled in this native build (ABI v{caps.AbiVersion})",
+                FixCommand: "Rebuild without -p:RaviaEnableSoftwareRenderer=false to enable CPU fallback.");
+        }
+
+        return new DoctorCheckResult(
+            Id: "desktop.software-renderer",
+            Category: "desktop",
+            Name: "Desktop Built-In CPU Software Renderer",
+            Status: DoctorCheckStatus.Pass,
+            Required: false,
+            Summary: string.Create(
+                CultureInfo.InvariantCulture,
+                $"ABI v{caps.AbiVersion}, tiny-skia CPU fallback enabled (max {caps.MaxCpuBufferMiB} MiB buffer, {caps.DefaultCpuImageCacheMiB} MiB image cache)"));
     }
 
     private static DoctorCheckResult MakeNonMacOsResult(

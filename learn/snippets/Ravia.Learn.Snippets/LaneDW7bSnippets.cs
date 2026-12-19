@@ -7,7 +7,7 @@ namespace Ravia.Learn.Snippets.LaneDW7b;
 
 public static class LiveStartupAndServiceFallbackExamples
 {
-    // #region LaneDW7b_StartupAndFailureReporter
+    #region LaneDW7b_StartupAndFailureReporter
     public static RaviaAppBuilder ConfigureDesktopStartupWithFallback(string[] args)
     {
         return RaviaAppBuilder.Create()
@@ -22,9 +22,9 @@ public static class LiveStartupAndServiceFallbackExamples
         in RaviaRendererFailureInfo failure,
         ReadOnlySpan<RaviaRendererAttemptRecord> attempts) =>
         RaviaRendererFailureFormatter.Format(in failure, attempts);
-    // #endregion LaneDW7b_StartupAndFailureReporter
+    #endregion LaneDW7b_StartupAndFailureReporter
 
-    // #region LaneDW7b_ServiceFallback
+    #region LaneDW7b_ServiceFallback
     public static Ravia.Video.Video CreateCpuSafeVideoControl(object owner, ComponentId ownerId, bool drmProtected)
     {
         return new Ravia.Video.Video
@@ -103,5 +103,5 @@ public static class LiveStartupAndServiceFallbackExamples
             Interactive = true,
             AriaLabel = "2D Offline Slippy Map",
         };
-    // #endregion LaneDW7b_ServiceFallback
+    #endregion LaneDW7b_ServiceFallback
 }

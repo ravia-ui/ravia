@@ -36,15 +36,29 @@ public interface IDiagnosticsHostDispatcher
 }
 
 /// <summary>
+/// Cold-path startup selection summary forwarded from desktop hosts to <see cref="IRaviaDiagnosticsSession"/>
+/// when <see cref="RaviaDiagnosticsRegistry.IsSupported"/> is <c>true</c> (<c>0 B</c> in Release NativeAOT).
+/// </summary>
+/// <param name="TotalAttempts">Total startup probe attempts executed during primary window initialization.</param>
+/// <param name="WgpuProbed"><c>true</c> when <c>wgpu</c> was probed at any point during startup selection.</param>
+/// <param name="Attempts">Optional snapshot of individual startup probe attempts.</param>
+public readonly record struct RaviaDiagnosticsRendererStartupSummary(
+    int TotalAttempts,
+    bool WgpuProbed,
+    RaviaRendererAttemptRecord[]? Attempts = null);
+
+/// <summary>
 /// Options passed when attaching a <see cref="IRaviaDiagnosticsSession"/> to a running host.
 /// </summary>
 /// <param name="ApplicationTitle">Display name or bundle identifier of the hosted application.</param>
 /// <param name="Port">Explicit loopback TCP port override, or <c>null</c> to use <c>RAVIA_DIAGNOSTICS_PORT</c> / default <c>5921</c>.</param>
 /// <param name="AuthToken">Optional bearer token required on WebSocket HTTP Upgrade requests.</param>
+/// <param name="RendererStartup">Optional startup backend-selection summary captured during host initialization.</param>
 public readonly record struct RaviaDiagnosticsHostOptions(
     string ApplicationTitle,
     int? Port = null,
-    string? AuthToken = null);
+    string? AuthToken = null,
+    RaviaDiagnosticsRendererStartupSummary? RendererStartup = null);
 
 /// <summary>
 /// Pluggable live diagnostics session attached to <see cref="FrameLoopController"/> when

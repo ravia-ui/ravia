@@ -36,20 +36,33 @@
     <RaviaWebDiagnostics Condition="'$(Configuration)' == 'Release' and '$(EnableRaviaDiagnostics)' != 'true'">false</RaviaWebDiagnostics>
 
     <!-- Local repo native artifact paths when RaviaRepoRoot is set. -->
+    <RaviaEnableSoftwareRenderer Condition="'$(RaviaEnableSoftwareRenderer)' == ''">true</RaviaEnableSoftwareRenderer>
     <_RaviaNativeProfile Condition="'$(Configuration)' == 'Release'">release</_RaviaNativeProfile>
     <_RaviaNativeProfile Condition="'$(_RaviaNativeProfile)' == ''">debug</_RaviaNativeProfile>
-    <_RaviaNativeDir Condition="'$(RaviaRepoRoot)' != ''">$(RaviaRepoRoot)/native/target/$(_RaviaNativeProfile)</_RaviaNativeDir>
+    <!-- Windows has no three-flavour build yet: it links the default engine and Ravia.Three's TryCreate returns false. -->
+    <_RaviaNativeSubdir Condition="'$(RaviaNativeFlavor)' == 'three' and !$([MSBuild]::IsOSPlatform('Windows'))">three/</_RaviaNativeSubdir>
+    <_RaviaNativeSubdir Condition="'$(_RaviaNativeSubdir)' == '' and '$(RaviaEnableSoftwareRenderer)' == 'false'">no-software/</_RaviaNativeSubdir>
+    <_RaviaNativeDir Condition="'$(RaviaRepoRoot)' != ''">$(RaviaRepoRoot)/native/target/$(_RaviaNativeSubdir)$(_RaviaNativeProfile)</_RaviaNativeDir>
+    <_RaviaNativeCopyMode Condition="'$(RaviaNativeFlavor)' == 'three' or '$(RaviaEnableSoftwareRenderer)' == 'false'">Always</_RaviaNativeCopyMode>
+    <_RaviaNativeCopyMode Condition="'$(_RaviaNativeCopyMode)' == ''">PreserveNewest</_RaviaNativeCopyMode>
     <_RaviaDesktopDynamicLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</_RaviaDesktopDynamicLib>
     <_RaviaDesktopDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</_RaviaDesktopDynamicLib>
     <_RaviaDesktopDynamicLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</_RaviaDesktopDynamicLib>
   </PropertyGroup>
+
+  <Target Name="_RaviaAppValidateNativeFlavor"
+          BeforeTargets="BeforeBuild;ResolveReferences;GetCopyToOutputDirectoryItems"
+          Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(RaviaNativeFlavor)' == 'three' and '$(RaviaEnableSoftwareRenderer)' == 'false'">
+    <Error Code="RAVIA_FLAVOR"
+           Text="RaviaEnableSoftwareRenderer=false cannot be combined with RaviaNativeFlavor=three (Lane F stays independent of desktop software-renderer opt-out)." />
+  </Target>
 
   <Target Name="_RaviaAppIncludeDesktopNativeDynamicLib"
           BeforeTargets="GetCopyToOutputDirectoryItems"
           Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(PublishAot)' != 'true' and '$(TargetFramework)' != '' and '$(_RaviaEffectiveTargetPlatform)' == ''">
     <ItemGroup Condition="Exists('$(_RaviaNativeDir)/$(_RaviaDesktopDynamicLib)')">
       <ContentWithTargetPath Include="$(_RaviaNativeDir)/$(_RaviaDesktopDynamicLib)">
-        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToOutputDirectory>$(_RaviaNativeCopyMode)</CopyToOutputDirectory>
         <TargetPath>$(_RaviaDesktopDynamicLib)</TargetPath>
       </ContentWithTargetPath>
     </ItemGroup>
@@ -184,6 +197,22 @@
     <NativeLibrary Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Include="$(_RaviaNativeDir)/libravia_native.a" />
     <NativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="$(_RaviaNativeDir)/ravia_native.lib" />
   </ItemGroup>
+
+  <!-- Force NativeAOT relink when toggling RaviaEnableSoftwareRenderer / RaviaNativeFlavor in the same obj/ dir. -->
+  <Target Name="_RaviaAppInvalidateStaleNativeLinkFlavor"
+          BeforeTargets="LinkNative"
+          Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(_RaviaEffectiveTargetPlatform)' == '' and '$(IntermediateOutputPath)' != ''">
+    <PropertyGroup>
+      <_RaviaAppFlavorStampPath>$(IntermediateOutputPath)ravia-native-flavor.stamp</_RaviaAppFlavorStampPath>
+      <_RaviaAppPreviousFlavor Condition="Exists('$(_RaviaAppFlavorStampPath)')">$([System.IO.File]::ReadAllText('$(_RaviaAppFlavorStampPath)').Trim())</_RaviaAppPreviousFlavor>
+    </PropertyGroup>
+    <Delete Files="$(NativeBinary)"
+            Condition="'$(_RaviaAppPreviousFlavor)' != '$(_RaviaNativeDir)' and '$(NativeBinary)' != '' and Exists('$(NativeBinary)')" />
+    <WriteLinesToFile File="$(_RaviaAppFlavorStampPath)"
+                      Lines="$(_RaviaNativeDir)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+  </Target>
 
   <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'ios'">
     <DirectPInvoke Include="ravia_native" />

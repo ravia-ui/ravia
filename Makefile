@@ -13,9 +13,9 @@ RUST_THREE_ARGS := -p ravia_native --features three
 RUST_THREE_TARGET := native/target/three
 # Source opt-out software-renderer build (`--no-default-features`), isolated in its own target dir.
 RUST_NOSW_TARGET := native/target/no-software
-AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj
+AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj
 
-.PHONY: help build build-release build-three check-three-flavour build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget verify-web verify-web-parity bench ci clean
+.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -295,10 +295,59 @@ aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 			fi; \
 			"$$bin" --warmup-shader-cache; \
 			"$$bin" --smoke-check; \
+			if [ "$$name" = "Ravia.Samples.M14" ]; then \
+				RAVIA_NO_ERROR_DIALOG=1 "$$bin" --renderer=software --tab=shared --smoke-check; \
+			fi; \
+			if [ "$${KEEP_AOT_PUBLISH:-0}" != "1" ]; then rm -rf "$$pub_dir" "$$dir/bin/Release/net11.0/osx-arm64" "$$dir/obj/Release/net11.0/osx-arm64"; fi; \
 		done; \
 	else \
 		echo "No AOT_PROJECTS configured in Makefile yet (wire M0 host/sample here)."; \
 	fi
+
+check-software-optout: ## Verify SW4 source opt-out (-p:RaviaEnableSoftwareRenderer=false): NativeAOT link, 0 software:: symbols, fast-fail & size delta
+	@set -eu; \
+	RAVIA_CARGO_TARGET_DIR=$(RUST_NOSW_TARGET) tools/ravia-cargo-build.sh \
+		--manifest $(RUST_MANIFEST) --package ravia_native --lib-name ravia_native \
+		--target-os desktop --profile release --crate-type both --extra-args "--no-default-features"; \
+	nosw_a="$(RUST_NOSW_TARGET)/release/libravia_native.a"; \
+	test -f "$$nosw_a"; \
+	nm -g "$$nosw_a" 2>/dev/null | grep -q "ravia_software_create" || { echo "error: opt-out $$nosw_a missing exported ravia_software_create stub"; exit 1; }; \
+	if nm "$$nosw_a" 2>/dev/null | grep -qE "12ravia_native8software|ravia_native::software::"; then \
+		echo "error: opt-out $$nosw_a unexpectedly contains software:: symbols"; exit 1; \
+	fi; \
+	pub_nosw="samples/Ravia.Samples.M14/bin/Release/aot-publish-nosw"; \
+	rm -rf "$$pub_nosw"; \
+	dotnet publish samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj -c Release -p:RaviaEnableSoftwareRenderer=false -o "$$pub_nosw"; \
+	bin="$$pub_nosw/Ravia.Samples.M14"; \
+	test -x "$$bin"; \
+	nosw_log=$$(mktemp "$${TMPDIR:-/tmp}/ravia-nosw-smoke-XXXXXX"); \
+	trap 'rm -f "$$nosw_log"' EXIT; \
+	rc=0; \
+	RAVIA_NO_ERROR_DIALOG=1 "$$bin" --renderer=software --smoke-check > "$$nosw_log" 2>&1 || rc=$$?; \
+	if [ "$$rc" -ne 1 ]; then \
+		echo "error: opt-out M14 --renderer=software expected exit code 1, got $$rc"; cat "$$nosw_log"; exit 1; \
+	fi; \
+	if ! grep -q "UnsupportedMode" "$$nosw_log" || ! grep -q "not compiled into this build" "$$nosw_log"; then \
+		echo "error: opt-out M14 --renderer=software log missing expected UnsupportedMode / IsSoftwareCompiled==false diagnostic"; cat "$$nosw_log"; exit 1; \
+	fi; \
+	rm -f "$$nosw_log"; \
+	"$$bin" --warmup-shader-cache; \
+	"$$bin" --smoke-check; \
+	nosw_lib_bytes=$$(stat -f%z "$$nosw_a" 2>/dev/null || stat -c%s "$$nosw_a"); \
+	nosw_bin_bytes=$$(stat -f%z "$$bin" 2>/dev/null || stat -c%s "$$bin"); \
+	delta_msg=""; \
+	def_a="native/target/release/libravia_native.a"; \
+	def_bin="samples/Ravia.Samples.M14/bin/Release/aot-publish/Ravia.Samples.M14"; \
+	if [ -f "$$def_a" ]; then \
+		def_lib_bytes=$$(stat -f%z "$$def_a" 2>/dev/null || stat -c%s "$$def_a"); \
+		delta_msg=", lib_delta=$$((def_lib_bytes - nosw_lib_bytes)) B"; \
+	fi; \
+	if [ -f "$$def_bin" ]; then \
+		def_bin_bytes=$$(stat -f%z "$$def_bin" 2>/dev/null || stat -c%s "$$def_bin"); \
+		delta_msg="$${delta_msg}, bin_delta=$$((def_bin_bytes - nosw_bin_bytes)) B"; \
+	fi; \
+	echo "Verified SW4 opt-out: libravia_native.a=$${nosw_lib_bytes} B, Ravia.Samples.M14=$${nosw_bin_bytes} B$${delta_msg} (0 software:: symbols, --renderer=software exit 1 UnsupportedMode, GPU smoke PASS)"; \
+	if [ "$${KEEP_AOT_PUBLISH:-0}" != "1" ]; then rm -rf "$$pub_nosw" "samples/Ravia.Samples.M14/bin/Release/net11.0/osx-arm64" "samples/Ravia.Samples.M14/obj/Release/net11.0/osx-arm64"; fi
 
 docs: ## Build Ravia UI Learn site and API reference (DocFX metadata + Astro Starlight)
 	dotnet tool restore
@@ -348,3 +397,6 @@ clean: ## Remove .NET, Rust, and coverage build artifacts
 		dotnet clean $(DOTNET_SLN); \
 	fi
 	rm -rf target TestResults tests/*/TestResults BenchmarkDotNet.Artifacts artifacts/nuget *.profraw *.profdata learn/_site learn/.astro learn/api/*.yml learn/api/.manifest learn/src/content/docs/api learn/obj
+
+clean-temp: ## Remove disposable test results, AOT publish/intermediate folders, llvm-cov/no-software/M6b Cargo caches, Learn build outputs, and packed artifacts (keeps debug/release/three caches warm)
+	rm -rf TestResults tests/*/TestResults samples/*/bin/Release/aot-publish samples/*/bin/Release/aot-publish-nosw samples/*/bin/Release/net11.0/osx-arm64 samples/*/obj/Release/net11.0/osx-arm64 native/target/llvm-cov-target native/target/no-software samples/Ravia.Samples.M6b/rust/target learn/_site learn/.astro learn/api learn/src/content/docs/api learn/obj tools/rider-plugin/build artifacts/nuget artifacts/coverage artifacts/previews artifacts/web-e2e artifacts/web-parity *.profraw *.profdata BenchmarkDotNet.Artifacts

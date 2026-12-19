@@ -306,3 +306,49 @@ test('DiagnosticsClient round-trips all 6 profiler, VRAM, and network JSON-RPC m
     await new Promise<void>((resolve) => wss.close(() => resolve()));
   }
 });
+
+test('buildVramBucketRows renders CPU Pixel Buffers & CPU Image Cache in BuiltInCpu mode', () => {
+  const cpuVram: DiagnosticsVramBreakdown = {
+    glyphAtlasUsedBytes: 65536,
+    imageCacheResidentBytes: 4 * 1024 * 1024,
+    imageCacheBudgetBytes: 48 * 1024 * 1024,
+    imageAtlasCount: 0,
+    imageStandaloneCount: 3,
+    imageAtlasAllocated: false,
+    viewportResidentBytes: 0,
+    viewportBudgetBytes: 0,
+    activeViewportCount: 0,
+    videoResidentBytes: 0,
+    videoBudgetBytes: 0,
+    activeVideoCount: 0,
+    canvasCommandCount: 2,
+    canvasPointCount: 8,
+    canvasStagingBytes: 192,
+    swapchainEstimatedBytes: 0,
+    totalGpuEstimatedBytes: 0,
+    processFootprintBytes: 44 * 1024 * 1024,
+    activeBackend: 'BuiltInCpu',
+    requestedMode: 'SoftwareOnly',
+    wgpuInitialized: false,
+    cpuPixelBufferCount: 2,
+    cpuPixelBufferBytes: 960 * 620 * 4 * 2,
+  };
+
+  const rows = buildVramBucketRows(cpuVram);
+  assert.equal(rows.length, 4);
+  assert.equal(rows[0].id, 'cpu-pixels');
+  assert.equal(rows[0].label, 'CPU Pixel Buffers');
+  assert.equal(rows[0].usedBytes, 960 * 620 * 4 * 2);
+  assert.match(rows[0].detail, /2 active/);
+  assert.equal(rows[1].label, 'CPU Image Cache');
+  assert.equal(rows[1].budgetBytes, 48 * 1024 * 1024);
+  assert.equal(rows.some((r) => r.id === 'swapchain'), false);
+});
+
+test('formatRendererBackendBadge formats known backends with GPU fallback for legacy payloads', async () => {
+  const { formatRendererBackendBadge } = await import('../src/inspector/profilerHelpers');
+  assert.equal(formatRendererBackendBadge('BuiltInCpu'), 'Built-In CPU (tiny-skia)');
+  assert.equal(formatRendererBackendBadge('SystemSoftwareGpu'), 'System Software GPU');
+  assert.equal(formatRendererBackendBadge('HardwareGpu'), 'Hardware GPU');
+  assert.equal(formatRendererBackendBadge(undefined), 'GPU');
+});

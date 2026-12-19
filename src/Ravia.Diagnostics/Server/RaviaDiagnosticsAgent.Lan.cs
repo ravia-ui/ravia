@@ -252,7 +252,7 @@ public sealed partial class RaviaDiagnosticsAgent
             Console.Error.WriteLine($"[Ravia.Diagnostics] Default port {DefaultPort} is already in use; bound LAN diagnostics agent to {endpoint}");
         }
 
-        var agent = new RaviaDiagnosticsAgent(controller, dispatcher, listener, endpoint, title, token, lanEnabled, lanHost, actualPort);
+        var agent = new RaviaDiagnosticsAgent(controller, dispatcher, listener, endpoint, title, token, lanEnabled, lanHost, actualPort, options.RendererStartup);
         controller.AttachDiagnosticsSession(agent);
         return agent;
     }

@@ -59,6 +59,22 @@
     <NativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="$(RaviaNativeLinkDir)/ravia_native.lib" />
   </ItemGroup>
 
+  <!-- Force NativeAOT relink when toggling RaviaEnableSoftwareRenderer / RaviaNativeFlavor in the same obj/ dir. -->
+  <Target Name="_RaviaInvalidateStaleNativeLinkFlavor"
+          BeforeTargets="LinkNative"
+          Condition="'$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and '$(IntermediateOutputPath)' != ''">
+    <PropertyGroup>
+      <_RaviaFlavorStampPath>$(IntermediateOutputPath)ravia-native-flavor.stamp</_RaviaFlavorStampPath>
+      <_RaviaPreviousFlavor Condition="Exists('$(_RaviaFlavorStampPath)')">$([System.IO.File]::ReadAllText('$(_RaviaFlavorStampPath)').Trim())</_RaviaPreviousFlavor>
+    </PropertyGroup>
+    <Delete Files="$(NativeBinary)"
+            Condition="'$(_RaviaPreviousFlavor)' != '$(RaviaNativeLinkDir)' and '$(NativeBinary)' != '' and Exists('$(NativeBinary)')" />
+    <WriteLinesToFile File="$(_RaviaFlavorStampPath)"
+                      Lines="$(RaviaNativeLinkDir)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+  </Target>
+
   <ItemGroup Condition="'$(OutputType)' == 'Exe' and '$(RaviaTargetPlatform)' == 'ios'">
     <DirectPInvoke Include="ravia_native" />
   </ItemGroup>

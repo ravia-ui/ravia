@@ -48,6 +48,16 @@ internal static class RunCommand
             return 2;
         }
 
+        if (!string.IsNullOrEmpty(options.Renderer) && project!.Target != RunTarget.MacOs)
+        {
+            string targetName = RunOptionsParser.ToTargetToken(project.Target);
+            string guidance = project.Target == RunTarget.Web
+                ? " Use '--web-renderer <html|webgpu|both>' for Web targets."
+                : " Built-in desktop software rendering applies to desktop targets only.";
+            await stderr.WriteLineAsync($"Option '--renderer' is not supported for target '{targetName}'.{guidance}").ConfigureAwait(false);
+            return 2;
+        }
+
         if (options.AppArgs.Count > 0 && project!.Target is RunTarget.Android or RunTarget.Web)
         {
             string targetName = RunOptionsParser.ToTargetToken(project.Target);
@@ -739,6 +749,7 @@ internal static class RunCommand
         stdout.WriteLine();
         stdout.WriteLine("Options:");
         stdout.WriteLine("  -t, --target <auto|macos|ios|android|web>  Target platform (default: auto)");
+        stdout.WriteLine("  --renderer <auto|hardware|software|system-software>  Desktop renderer policy override (default: auto)");
         stdout.WriteLine("  --web-renderer <html|webgpu|both>          Web renderer override for '-t web' (default: project RaviaWebRenderer)");
         stdout.WriteLine("  --no-browser                               Do not auto-open the OS browser for '-t web'");
         stdout.WriteLine("  -d, --device <udid|name|booted|usb|serial> Target Simulator, physical iOS USB, or Android device");

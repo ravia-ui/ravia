@@ -84,9 +84,68 @@ export function formatFrameFxSummary(frame: DiagnosticsFrameTimingRecord): strin
 }
 
 /**
- * Computes normalized VRAM meter rows for the IDE VRAM tab.
+ * Formats a compact backend badge label for profiler/memory headers.
+ */
+export function formatRendererBackendBadge(activeBackend?: string | null): string {
+  switch (activeBackend) {
+    case 'BuiltInCpu':
+      return 'Built-In CPU (tiny-skia)';
+    case 'SystemSoftwareGpu':
+      return 'System Software GPU';
+    case 'HardwareGpu':
+      return 'Hardware GPU';
+    default:
+      return 'GPU';
+  }
+}
+
+/**
+ * Computes normalized VRAM or CPU memory meter rows for the IDE VRAM tab.
  */
 export function buildVramBucketRows(vram: DiagnosticsVramBreakdown): VramBucketRow[] {
+  if (vram.activeBackend === 'BuiltInCpu') {
+    const cpuPixelBytes = vram.cpuPixelBufferBytes ?? 0;
+    const cpuPixelCount = vram.cpuPixelBufferCount ?? 0;
+    const totalCpuEst = Math.max(
+      cpuPixelBytes + vram.imageCacheResidentBytes + vram.glyphAtlasUsedBytes + vram.canvasStagingBytes,
+      1,
+    );
+    return [
+      {
+        id: 'cpu-pixels',
+        label: 'CPU Pixel Buffers',
+        usedBytes: cpuPixelBytes,
+        budgetBytes: 0,
+        utilizationPct: clampPct((cpuPixelBytes / totalCpuEst) * 100),
+        detail: `${cpuPixelCount} active RGBA8/BGRA8 buffer${cpuPixelCount === 1 ? '' : 's'} (wgpu=off)`,
+      },
+      {
+        id: 'images',
+        label: 'CPU Image Cache',
+        usedBytes: vram.imageCacheResidentBytes,
+        budgetBytes: vram.imageCacheBudgetBytes,
+        utilizationPct: computeBudgetPct(vram.imageCacheResidentBytes, vram.imageCacheBudgetBytes, totalCpuEst),
+        detail: `${vram.imageAtlasCount} atlas · ${vram.imageStandaloneCount} standalone`,
+      },
+      {
+        id: 'glyphs',
+        label: 'Glyph Atlas (CPU)',
+        usedBytes: vram.glyphAtlasUsedBytes,
+        budgetBytes: 0,
+        utilizationPct: clampPct((vram.glyphAtlasUsedBytes / totalCpuEst) * 100),
+        detail: formatBytes(vram.glyphAtlasUsedBytes),
+      },
+      {
+        id: 'canvas',
+        label: 'Vector <Canvas> Staging',
+        usedBytes: vram.canvasStagingBytes,
+        budgetBytes: 0,
+        utilizationPct: clampPct((vram.canvasStagingBytes / totalCpuEst) * 100),
+        detail: `${vram.canvasCommandCount} cmds · ${vram.canvasPointCount} pts`,
+      },
+    ];
+  }
+
   const totalGpu = Math.max(vram.totalGpuEstimatedBytes, 1);
   const vpPipes = vram.viewportPipelineCount ?? 0;
   const vpBufs = vram.viewportBufferCount ?? 0;
