@@ -18,7 +18,7 @@ public sealed partial class Menu
         {
             MinWidth = Dimension.Px(196f),
             Direction = FlexDirection.Column,
-            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+            Background = ColorToken.FromTheme(ThemeColorId.Surface),
             BorderWidth = 1f,
             BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
             BorderRadius = Corners.All(10f),
@@ -32,6 +32,8 @@ public sealed partial class Menu
         {
             Style.ApplyTo(ref surfaceStyle);
         }
+
+        ControlAccessibilityStyle.ApplyHighContrastBorder(ref surfaceStyle, in _a11y);
 
         _ = b.OpenBox(in surfaceStyle);
 
@@ -72,6 +74,15 @@ public sealed partial class Menu
                         ? ThemeColorId.Danger
                         : ThemeColorId.TextPrimary;
 
+                bool destructiveHighlighted = highlighted && item.IsDestructive;
+                ColorToken rowBg = destructiveHighlighted
+                    ? ColorToken.FromTheme(ThemeColorId.Surface)
+                    : ColorToken.FromTheme(highlighted ? ThemeColorId.SurfaceHover : ThemeColorId.Transparent);
+                float rowBorderWidth = showFocusRing ? 2f : (destructiveHighlighted ? 1f : 0f);
+                ColorToken rowBorderColor = showFocusRing
+                    ? ColorToken.FromTheme(ThemeColorId.FocusRing)
+                    : (destructiveHighlighted ? ColorToken.FromTheme(ThemeColorId.Danger) : ColorToken.Transparent);
+
                 Style rowStyle = global::Ravia.Style.Default with
                 {
                     Width = Dimension.Percent(100f),
@@ -81,11 +92,16 @@ public sealed partial class Menu
                     Padding = new Edges(6f, 10f, 6f, 10f),
                     GapColumn = 10f,
                     BorderRadius = Corners.All(6f),
-                    Background = ColorToken.FromTheme(highlighted ? ThemeColorId.SurfaceHover : ThemeColorId.Transparent),
-                    BorderWidth = showFocusRing ? 1f : 0f,
-                    BorderColor = showFocusRing ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
+                    Background = rowBg,
+                    BorderWidth = rowBorderWidth,
+                    BorderColor = rowBorderColor,
                     Flags = StyleFlags.RoleButton,
                 };
+                if (item.IsDisabled)
+                {
+                    var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
+                    b.AttachVisualEffect(ref rowStyle, in dimFx);
+                }
 
                 // Child submenu rows omit Focusable so popping a submenu never drops focus from the root focus trap.
                 InteractionFlags flags = item.IsDisabled
@@ -154,7 +170,7 @@ public sealed partial class Menu
                     Style scStyle = global::Ravia.Style.Default with
                     {
                         FontSize = 11f,
-                        TextColor = ColorToken.FromTheme(ThemeColorId.TextMuted),
+                        TextColor = ColorToken.FromTheme(item.IsDisabled ? ThemeColorId.TextMuted : ThemeColorId.TextSecondary),
                         FlexShrink = 0f,
                         Flags = StyleFlags.TextNoWrap,
                     };

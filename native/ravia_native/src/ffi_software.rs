@@ -15,12 +15,8 @@ use crate::abi_m14::{
     checked_cpu_buffer_bytes, validate_software_renderer_options, validate_surface_adapter_flags,
     RaviaAdapterAttemptInfo, RaviaCpuPixelBufferView, RaviaGpuSelectionReport,
     RaviaNativeRendererCapabilities, RaviaSoftwareRendererOptions,
-    ADAPTER_ATTEMPT_FLAG_FALLBACK_ADAPTER, ADAPTER_ATTEMPT_FLAG_SUCCEEDED,
-    FAILURE_STAGE_ADAPTER_ENUMERATION, FAILURE_STAGE_DEVICE_CREATION, FAILURE_STAGE_NONE,
-    FAILURE_STAGE_SURFACE_CREATION, RENDERER_BACKEND_HARDWARE_GPU,
-    RENDERER_BACKEND_SYSTEM_SOFTWARE_GPU, RENDERER_BACKEND_UNKNOWN,
-    SURFACE_FLAG_FORCE_SYSTEM_SOFTWARE_ADAPTER,
 };
+use crate::gpu::adapter_select::write_selection_report;
 use crate::gpu::{RaviaHeadless, RaviaSurface};
 use crate::layout::RaviaContext;
 #[cfg(any(
@@ -71,55 +67,10 @@ fn validate_report_buffers(
     Ok(())
 }
 
-unsafe fn write_single_attempt_report(
-    attempts_out: *mut RaviaAdapterAttemptInfo,
-    attempts_cap: u32,
-    out_report: *mut RaviaGpuSelectionReport,
-    attempt: RaviaAdapterAttemptInfo,
-    selected_backend_kind: u32,
-    failure_stage: u32,
-) {
-    let written = if attempts_cap > 0 && !attempts_out.is_null() {
-        // SAFETY: Caller verified `attempts_out` is non-null, aligned, and has capacity >= 1.
-        unsafe {
-            *attempts_out = attempt;
-        }
-        1
-    } else {
-        0
-    };
-    if !out_report.is_null() {
-        // SAFETY: Caller verified `out_report` is non-null and aligned.
-        unsafe {
-            *out_report = RaviaGpuSelectionReport {
-                selected_backend_kind,
-                failure_stage,
-                attempt_count: written,
-                selected_wgpu_device_type: if selected_backend_kind == RENDERER_BACKEND_UNKNOWN {
-                    0
-                } else {
-                    attempt.wgpu_device_type
-                },
-                selected_vendor_id: if selected_backend_kind == RENDERER_BACKEND_UNKNOWN {
-                    0
-                } else {
-                    attempt.vendor_id
-                },
-                selected_device_id: if selected_backend_kind == RENDERER_BACKEND_UNKNOWN {
-                    0
-                } else {
-                    attempt.device_id
-                },
-            };
-        }
-    }
-}
-
-/// Creates a live GPU swapchain surface while recording structured adapter-selection attempts.
+/// Creates a live GPU swapchain surface while recording bounded multi-adapter selection attempts.
 ///
-/// In `M14.0`, validates adapter flags and delegates hardware creation to [`RaviaSurface::create`];
-/// `A7b` expands this entrypoint with bounded multi-adapter and system-software (`wgpu` fallback)
-/// enumeration.
+/// Validates pointers, report buffers, adapter flags, and surface descriptor fields before
+/// initializing `wgpu::Instance`, then probes up to `8` deterministic adapter candidates.
 ///
 /// # Safety
 /// `desc` and `out_surface` must be valid non-null aligned pointers. When `attempts_cap > 0`,
@@ -142,95 +93,29 @@ pub unsafe extern "C" fn ravia_surface_create_with_report(
         let desc_ref = unsafe { &*desc };
         validate_surface_adapter_flags(desc_ref.flags)?;
 
-        if (desc_ref.flags & SURFACE_FLAG_FORCE_SYSTEM_SOFTWARE_ADAPTER) != 0 {
-            let attempt = RaviaAdapterAttemptInfo {
-                attempt_index: 0,
-                backend_kind: RENDERER_BACKEND_SYSTEM_SOFTWARE_GPU,
-                failure_stage: FAILURE_STAGE_ADAPTER_ENUMERATION,
-                status: RaviaStatus::Unsupported as u32,
-                wgpu_device_type: 4,
-                vendor_id: 0,
-                device_id: 0,
-                flags: ADAPTER_ATTEMPT_FLAG_FALLBACK_ADAPTER,
-            };
-            // SAFETY: Report buffers validated above.
-            unsafe {
-                write_single_attempt_report(
-                    attempts_out,
-                    attempts_cap,
-                    out_report,
-                    attempt,
-                    RENDERER_BACKEND_UNKNOWN,
-                    FAILURE_STAGE_ADAPTER_ENUMERATION,
-                );
-            }
-            return Err(RaviaStatus::Unsupported);
-        }
-
         // SAFETY: Caller guarantees OS layer handle validity for surface lifetime.
-        match unsafe { RaviaSurface::create(desc_ref) } {
+        let (res, outcome) = unsafe { RaviaSurface::create_with_report(desc_ref) };
+        // SAFETY: Report buffers validated above.
+        unsafe {
+            write_selection_report(attempts_out, attempts_cap, out_report, &outcome);
+        }
+        match res {
             Ok(surface) => {
-                let attempt = RaviaAdapterAttemptInfo {
-                    attempt_index: 0,
-                    backend_kind: RENDERER_BACKEND_HARDWARE_GPU,
-                    failure_stage: FAILURE_STAGE_NONE,
-                    status: RaviaStatus::Ok as u32,
-                    wgpu_device_type: 0,
-                    vendor_id: 0,
-                    device_id: 0,
-                    flags: ADAPTER_ATTEMPT_FLAG_SUCCEEDED,
-                };
-                // SAFETY: `out_surface` and report buffers validated above.
+                // SAFETY: `out_surface` verified non-null and aligned above.
                 unsafe {
                     *out_surface = Box::into_raw(Box::new(surface));
-                    write_single_attempt_report(
-                        attempts_out,
-                        attempts_cap,
-                        out_report,
-                        attempt,
-                        RENDERER_BACKEND_HARDWARE_GPU,
-                        FAILURE_STAGE_NONE,
-                    );
                 }
                 Ok(())
             }
-            Err(status) => {
-                let stage = if status == RaviaStatus::InvalidArgument {
-                    FAILURE_STAGE_SURFACE_CREATION
-                } else {
-                    FAILURE_STAGE_DEVICE_CREATION
-                };
-                let attempt = RaviaAdapterAttemptInfo {
-                    attempt_index: 0,
-                    backend_kind: RENDERER_BACKEND_HARDWARE_GPU,
-                    failure_stage: stage,
-                    status: status as u32,
-                    wgpu_device_type: 0,
-                    vendor_id: 0,
-                    device_id: 0,
-                    flags: 0,
-                };
-                // SAFETY: Report buffers validated above.
-                unsafe {
-                    write_single_attempt_report(
-                        attempts_out,
-                        attempts_cap,
-                        out_report,
-                        attempt,
-                        RENDERER_BACKEND_UNKNOWN,
-                        stage,
-                    );
-                }
-                Err(status)
-            }
+            Err(status) => Err(status),
         }
     }))
 }
 
-/// Creates a headless GPU renderer while recording structured adapter-selection attempts.
+/// Creates a headless GPU renderer while recording bounded multi-adapter selection attempts.
 ///
-/// In `M14.0`, validates adapter flags and delegates hardware creation to [`RaviaHeadless::create`];
-/// `A7b` expands this entrypoint with bounded multi-adapter and system-software enumeration.
+/// Validates pointers, report buffers, adapter flags, and dimensions before initializing
+/// `wgpu::Instance`, then probes up to `8` deterministic adapter candidates.
 ///
 /// # Safety
 /// `out_headless` must be a valid non-null aligned pointer. When `attempts_cap > 0`, `attempts_out`
@@ -252,85 +137,21 @@ pub unsafe extern "C" fn ravia_headless_create_with_report(
         }
         validate_report_buffers(attempts_out, attempts_cap, out_report)?;
         validate_surface_adapter_flags(flags)?;
-        if width == 0 || height == 0 {
-            return Err(RaviaStatus::InvalidArgument);
-        }
 
-        if (flags & SURFACE_FLAG_FORCE_SYSTEM_SOFTWARE_ADAPTER) != 0 {
-            let attempt = RaviaAdapterAttemptInfo {
-                attempt_index: 0,
-                backend_kind: RENDERER_BACKEND_SYSTEM_SOFTWARE_GPU,
-                failure_stage: FAILURE_STAGE_ADAPTER_ENUMERATION,
-                status: RaviaStatus::Unsupported as u32,
-                wgpu_device_type: 4,
-                vendor_id: 0,
-                device_id: 0,
-                flags: ADAPTER_ATTEMPT_FLAG_FALLBACK_ADAPTER,
-            };
-            // SAFETY: Report buffers validated above.
-            unsafe {
-                write_single_attempt_report(
-                    attempts_out,
-                    attempts_cap,
-                    out_report,
-                    attempt,
-                    RENDERER_BACKEND_UNKNOWN,
-                    FAILURE_STAGE_ADAPTER_ENUMERATION,
-                );
-            }
-            return Err(RaviaStatus::Unsupported);
+        let (res, outcome) = RaviaHeadless::create_with_report(width, height, flags);
+        // SAFETY: Report buffers validated above.
+        unsafe {
+            write_selection_report(attempts_out, attempts_cap, out_report, &outcome);
         }
-
-        match RaviaHeadless::create(width, height) {
+        match res {
             Ok(headless) => {
-                let attempt = RaviaAdapterAttemptInfo {
-                    attempt_index: 0,
-                    backend_kind: RENDERER_BACKEND_HARDWARE_GPU,
-                    failure_stage: FAILURE_STAGE_NONE,
-                    status: RaviaStatus::Ok as u32,
-                    wgpu_device_type: 0,
-                    vendor_id: 0,
-                    device_id: 0,
-                    flags: ADAPTER_ATTEMPT_FLAG_SUCCEEDED,
-                };
-                // SAFETY: `out_headless` and report buffers validated above.
+                // SAFETY: `out_headless` verified non-null and aligned above.
                 unsafe {
                     *out_headless = Box::into_raw(Box::new(headless));
-                    write_single_attempt_report(
-                        attempts_out,
-                        attempts_cap,
-                        out_report,
-                        attempt,
-                        RENDERER_BACKEND_HARDWARE_GPU,
-                        FAILURE_STAGE_NONE,
-                    );
                 }
                 Ok(())
             }
-            Err(status) => {
-                let attempt = RaviaAdapterAttemptInfo {
-                    attempt_index: 0,
-                    backend_kind: RENDERER_BACKEND_HARDWARE_GPU,
-                    failure_stage: FAILURE_STAGE_DEVICE_CREATION,
-                    status: status as u32,
-                    wgpu_device_type: 0,
-                    vendor_id: 0,
-                    device_id: 0,
-                    flags: 0,
-                };
-                // SAFETY: Report buffers validated above.
-                unsafe {
-                    write_single_attempt_report(
-                        attempts_out,
-                        attempts_cap,
-                        out_report,
-                        attempt,
-                        RENDERER_BACKEND_UNKNOWN,
-                        FAILURE_STAGE_DEVICE_CREATION,
-                    );
-                }
-                Err(status)
-            }
+            Err(status) => Err(status),
         }
     }))
 }

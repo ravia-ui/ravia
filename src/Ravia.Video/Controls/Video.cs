@@ -11,6 +11,7 @@ namespace Ravia.Video;
 public sealed class Video : RaviaComponent
 {
     private const uint VideoKey = 0x5649_4445u; // 'VIDE'
+    private const uint FallbackSurfaceKey = 0x5649_4642u; // 'VIFB'
     private const uint PlayButtonKey = 0x5649_504Cu; // 'VIPL'
     private const uint MuteButtonKey = 0x5649_4D54u; // 'VIMT'
     private const uint ScrubberCallSiteId = 1u;
@@ -116,6 +117,13 @@ public sealed class Video : RaviaComponent
     /// <summary>Optional custom HUD/overlay slot (<c>&lt;Overlay Context="v"&gt;...&lt;/Overlay&gt;</c>).</summary>
     [Parameter]
     public RenderFragment<VideoControlsContext> Overlay { get; set; }
+
+    /// <summary>
+    /// Optional fallback fragment rendered inside the aspect-fitted video stage when GPU video
+    /// playback is unavailable (e.g., <c>M14</c> <see cref="RenderCapabilities.None"/> CPU mode).
+    /// </summary>
+    [Parameter]
+    public RenderFragment<VideoControlsContext> Fallback { get; set; }
 
     /// <summary>Optional callback invoked when <see cref="VideoPlaybackState"/> transitions.</summary>
     [Parameter]
@@ -294,22 +302,14 @@ public sealed class Video : RaviaComponent
 
         _ = b.OpenBox(in frameStyle);
 
-        _ = b.OpenVideo(
-            in videoStyle,
-            in videoProps,
-            componentId: selfId.Value,
-            stableKey: VideoKey,
-            interaction: InteractionFlags.None,
-            eventSlotId: VideoEventSlot,
-            ariaLabel: "Video Player Surface");
-        b.CloseVideo();
-
+        bool gpuVideoSupported = b.ActiveCapabilities != RenderCapabilities.None;
         float progress = _durationSeconds > 0.001
             ? Math.Clamp((float)(_positionSeconds / _durationSeconds), 0f, 1f)
             : 0f;
 
+        bool controlsPlaying = gpuVideoSupported && effectivePlaying;
         var ctx = new VideoControlsContext(
-            playing: effectivePlaying,
+            playing: controlsPlaying,
             muted: effectiveMuted,
             drmProtected: DrmProtected,
             state: _state,
@@ -322,22 +322,71 @@ public sealed class Video : RaviaComponent
             togglePlay: new UiCommand(selfId, PlayEventSlot),
             toggleMute: new UiCommand(selfId, MuteEventSlot));
 
-        if (Overlay.HasValue)
+        if (gpuVideoSupported)
         {
-            Overlay.Invoke(ref b, in ctx);
-        }
-        else if (ShowHud && !string.IsNullOrEmpty(Title))
-        {
-            RenderDefaultOverlay(ref b, Title, _state);
-        }
+            _ = b.OpenVideo(
+                in videoStyle,
+                in videoProps,
+                componentId: selfId.Value,
+                stableKey: VideoKey,
+                interaction: InteractionFlags.None,
+                eventSlotId: VideoEventSlot,
+                ariaLabel: "Video Player Surface");
+            b.CloseVideo();
 
-        if (Controls.HasValue)
-        {
-            Controls.Invoke(ref b, in ctx);
+            if (Overlay.HasValue)
+            {
+                Overlay.Invoke(ref b, in ctx);
+            }
+            else if (ShowHud && !string.IsNullOrEmpty(Title))
+            {
+                RenderDefaultOverlay(ref b, Title, _state, cpuUnavailable: false, drmProtected: DrmProtected);
+            }
+
+            if (Controls.HasValue)
+            {
+                Controls.Invoke(ref b, in ctx);
+            }
+            else if (ShowControls)
+            {
+                RenderDefaultControls(ref b, selfId, controlsPlaying, effectiveMuted, progress, activeController);
+            }
         }
-        else if (ShowControls)
+        else if (Fallback.HasValue)
         {
-            RenderDefaultControls(ref b, selfId, effectivePlaying, effectiveMuted, progress, activeController);
+            Fallback.Invoke(ref b, in ctx);
+
+            if (Overlay.HasValue)
+            {
+                Overlay.Invoke(ref b, in ctx);
+            }
+
+            if (Controls.HasValue)
+            {
+                Controls.Invoke(ref b, in ctx);
+            }
+        }
+        else
+        {
+            RenderCpuFallbackSurface(ref b, selfId, DrmProtected);
+
+            if (Overlay.HasValue)
+            {
+                Overlay.Invoke(ref b, in ctx);
+            }
+            else if (ShowHud && !string.IsNullOrEmpty(Title))
+            {
+                RenderDefaultOverlay(ref b, Title, _state, cpuUnavailable: true, drmProtected: DrmProtected);
+            }
+
+            if (Controls.HasValue)
+            {
+                Controls.Invoke(ref b, in ctx);
+            }
+            else if (ShowControls)
+            {
+                RenderDefaultControls(ref b, selfId, controlsPlaying, effectiveMuted, progress, activeController);
+            }
         }
 
         b.CloseBox();
@@ -556,7 +605,69 @@ public sealed class Video : RaviaComponent
         }
     }
 
-    private static void RenderDefaultOverlay(scoped ref FrameBuilder b, string title, VideoPlaybackState state)
+    private static void RenderCpuFallbackSurface(scoped ref FrameBuilder b, ComponentId selfId, bool drmProtected)
+    {
+        Style fallbackStyle = global::Ravia.Style.Default with
+        {
+            Direction = FlexDirection.Column,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Percent(100f),
+            AlignItems = AlignItems.Center,
+            JustifyContent = JustifyContent.Center,
+            Padding = new Edges(16f, 16f, 16f, 16f),
+            GapRow = 6f,
+            BorderRadius = Corners.All(11f),
+            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+            Overflow = OverflowMode.Clip,
+        };
+
+        Style titleStyle = global::Ravia.Style.Default with
+        {
+            FontSize = 13f,
+            FontWeight = 600,
+            TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
+        };
+
+        Style detailStyle = global::Ravia.Style.Default with
+        {
+            FontSize = 11f,
+            FontWeight = 400,
+            TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
+        };
+
+        uint node = b.OpenBox(in fallbackStyle, selfId.Value, FallbackSurfaceKey);
+        if (node != ElementNode.NoneIndex)
+        {
+            b.SetAccessibilityRole(node, selfId.Value, FallbackSurfaceKey, AccessibilityRole.Group);
+            b.SetAccessibilityLabel(
+                node,
+                selfId.Value,
+                FallbackSurfaceKey,
+                drmProtected
+                    ? "Protected video unavailable in CPU mode — hardware GPU required"
+                    : "Video playback unavailable in CPU mode — GPU acceleration required");
+        }
+
+        if (drmProtected)
+        {
+            _ = b.Text(in titleStyle, "Protected Video Unavailable"u8);
+            _ = b.Text(in detailStyle, "DRM playback requires hardware GPU acceleration (zero CPU readback)."u8);
+        }
+        else
+        {
+            _ = b.Text(in titleStyle, "Video Unavailable in CPU Mode"u8);
+            _ = b.Text(in detailStyle, "Hardware GPU acceleration is required for live video playback."u8);
+        }
+
+        b.CloseBox();
+    }
+
+    private static void RenderDefaultOverlay(
+        scoped ref FrameBuilder b,
+        string title,
+        VideoPlaybackState state,
+        bool cpuUnavailable,
+        bool drmProtected)
     {
         Style hudPillStyle = global::Ravia.Style.Default with
         {
@@ -586,7 +697,10 @@ public sealed class Video : RaviaComponent
 
         _ = b.OpenRow(in hudPillStyle);
         _ = b.Text(in titleStyle, $"{title}");
-        _ = b.Text(in stateStyle, FormatStateUtf8(state));
+        ReadOnlySpan<byte> statusUtf8 = cpuUnavailable
+            ? (drmProtected ? "DRM Unavailable (CPU)"u8 : "Unavailable (CPU)"u8)
+            : FormatStateUtf8(state);
+        _ = b.Text(in stateStyle, statusUtf8);
         b.CloseRow();
     }
 

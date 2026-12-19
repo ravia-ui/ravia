@@ -57,6 +57,7 @@ public sealed partial class ComponentHost : IComponentHost
     private bool _hasExplicitBridge;
     private FocusRingMode _focusRingMode = FocusRingMode.Always;
     private float _osTextScale = 1.0f;
+    private bool _hasPendingSelectionRedraw;
     private ImageCacheManager? _images;
     private GpuViewportManager? _viewports;
     private VideoManager? _videos;
@@ -301,8 +302,14 @@ public sealed partial class ComponentHost : IComponentHost
     /// <summary>Mounted root component identifier, or <see cref="ComponentId.None"/> if no root is mounted.</summary>
     public ComponentId RootId => _rootId;
 
-    /// <summary>True when at least one mounted component is currently marked dirty or has pending external invalidations.</summary>
-    public bool HasDirtyComponents => _dirtyCount > 0 || HasPendingExternalUpdates;
+    /// <summary>True when at least one mounted component is currently marked dirty or has pending external or selection highlight invalidations.</summary>
+    public bool HasDirtyComponents => _dirtyCount > 0 || _hasPendingSelectionRedraw || HasPendingExternalUpdates;
+
+    /// <summary>
+    /// Marks <c>&lt;SelectionArea&gt;</c> highlights dirty so the next frame refreshes highlights
+    /// through O(1) subtree memoization without re-rendering component trees (0 B GC).
+    /// </summary>
+    internal void MarkSelectionRedrawNeeded() => _hasPendingSelectionRedraw = true;
 
     /// <summary>True when a background Hot Reload notification is queued for the UI thread.</summary>
     public bool HasPendingHotReload => Volatile.Read(ref _hasPendingHotReload);
@@ -645,6 +652,7 @@ public sealed partial class ComponentHost : IComponentHost
         Array.Clear(_activeServiceStack, 0, _activeServiceStackDepth);
         _activeServiceStackDepth = 0;
         Volatile.Write(ref _hasPendingLocalizationDirty, false);
+        _hasPendingSelectionRedraw = false;
         ResetErrorBoundaryTracking();
         ClearControlStates();
         ClearDiagnosticsTables();

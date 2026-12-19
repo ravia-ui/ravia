@@ -232,6 +232,8 @@ fn m14_surface_report_entrypoint_validates_and_reports_cleanly() {
         RaviaStatus::InvalidArgument
     );
 
+    // Null native surface handle fails descriptor validation before `wgpu::Instance::new` even when
+    // `SURFACE_FLAG_FORCE_SYSTEM_SOFTWARE_ADAPTER` is set.
     let sw_desc = RaviaSurfaceDesc {
         flags: SURFACE_FLAG_FORCE_SYSTEM_SOFTWARE_ADAPTER,
         ..conflict_desc
@@ -246,11 +248,12 @@ fn m14_surface_report_entrypoint_validates_and_reports_cleanly() {
                 &raw mut surface,
             )
         },
-        RaviaStatus::Unsupported
+        RaviaStatus::InvalidArgument
     );
     assert_eq!(attempt.backend_kind, RENDERER_BACKEND_SYSTEM_SOFTWARE_GPU);
-    assert_eq!(attempt.failure_stage, FAILURE_STAGE_ADAPTER_ENUMERATION);
+    assert_eq!(attempt.failure_stage, FAILURE_STAGE_SURFACE_CREATION);
     assert_eq!(report.selected_backend_kind, RENDERER_BACKEND_UNKNOWN);
+    assert_eq!(report.failure_stage, FAILURE_STAGE_SURFACE_CREATION);
     assert_eq!(report.attempt_count, 1);
 
     let invalid_surf_desc = RaviaSurfaceDesc {

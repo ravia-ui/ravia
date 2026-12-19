@@ -90,6 +90,7 @@ internal sealed class DatePickerSheetModal : RaviaModalComponent<DatePickerSheet
 
         DateOnly today = Today ?? DateOnly.FromDateTime(DateTime.Today);
         bool todayAllowed = (!MinDate.HasValue || today >= MinDate.Value) && (!MaxDate.HasValue || today <= MaxDate.Value);
+        bool todayFocused = todayAllowed && b.ShouldShowFocusRing(selfId.Value, TodayBtnKey);
 
         Style todayBtn = global::Ravia.Style.Default with
         {
@@ -97,10 +98,18 @@ internal sealed class DatePickerSheetModal : RaviaModalComponent<DatePickerSheet
             MinHeight = Dimension.Px(btnH),
             BorderRadius = Corners.All(8f),
             Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+            BorderWidth = todayFocused ? 2f : 0f,
+            BorderColor = todayFocused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
             JustifyContent = JustifyContent.Center,
             AlignItems = AlignItems.Center,
             Flags = StyleFlags.RoleButton,
         };
+        if (!todayAllowed)
+        {
+            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
+            b.AttachVisualEffect(ref todayBtn, in dimFx);
+        }
+
         InteractionFlags todayFlags = todayAllowed
             ? InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple
             : InteractionFlags.None;
@@ -109,19 +118,22 @@ internal sealed class DatePickerSheetModal : RaviaModalComponent<DatePickerSheet
         {
             FontSize = 14f,
             FontWeight = 500,
-            TextColor = ColorToken.FromTheme(todayAllowed ? ThemeColorId.Accent : ThemeColorId.TextMuted),
+            TextColor = ColorToken.FromTheme(todayAllowed ? ThemeColorId.BadgeText : ThemeColorId.TextMuted),
         };
         _ = b.Text(in todayTxt, "Today"u8);
         b.CloseBox();
 
         if (Clearable && SelectedDate.HasValue)
         {
+            bool clearFocused = b.ShouldShowFocusRing(selfId.Value, ClearBtnKey);
             Style clearBtn = global::Ravia.Style.Default with
             {
                 FlexGrow = 1f,
                 MinHeight = Dimension.Px(btnH),
                 BorderRadius = Corners.All(8f),
-                Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+                Background = ColorToken.FromTheme(ThemeColorId.Surface),
+                BorderWidth = clearFocused ? 2f : 1f,
+                BorderColor = ColorToken.FromTheme(clearFocused ? ThemeColorId.FocusRing : ThemeColorId.BorderSubtle),
                 JustifyContent = JustifyContent.Center,
                 AlignItems = AlignItems.Center,
                 Flags = StyleFlags.RoleButton,

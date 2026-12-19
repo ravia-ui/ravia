@@ -8,8 +8,17 @@ use crate::abi::{
     ValidatedFramePacket, SURFACE_FLAG_ENABLE_EDR, SURFACE_KIND_ANDROID_NATIVE_WINDOW,
     SURFACE_KIND_CORE_ANIMATION_LAYER,
 };
+use crate::abi_m14::{
+    validate_surface_adapter_flags, ADAPTER_ATTEMPT_FLAG_FALLBACK_ADAPTER,
+    FAILURE_STAGE_DEVICE_CREATION, FAILURE_STAGE_SURFACE_CREATION, RENDERER_BACKEND_HARDWARE_GPU,
+    RENDERER_BACKEND_SYSTEM_SOFTWARE_GPU, SURFACE_FLAG_FORCE_SYSTEM_SOFTWARE_ADAPTER,
+};
 use crate::layout::RaviaContext;
 
+use super::adapter_select::{
+    enumerate_wgpu_candidates, select_adapter_bounded, single_failure_outcome,
+    AdapterCandidateMeta, SelectionOutcome, WGPU_DEVICE_TYPE_CPU, WGPU_DEVICE_TYPE_OTHER,
+};
 use super::pipeline::select_present_mode;
 use super::SharedRenderer;
 
@@ -118,20 +127,83 @@ struct SurfaceCaptureTarget {
 
 impl RaviaSurface {
     /// Creates a `wgpu` surface bound to an OS layer handle (`CAMetalLayer*` on macOS/iOS,
-    /// `ANativeWindow*` on Android).
+    /// `ANativeWindow*` on Android) using bounded multi-adapter probing (`<= 8` attempts).
     ///
     /// # Safety
     /// `desc.native_handle_primary` must be a valid, live `CAMetalLayer*` (when `kind == 1`) or
     /// `ANativeWindow*` (when `kind == 2`) that outlives the returned [`RaviaSurface`].
     ///
     /// # Errors
-    /// Returns [`RaviaStatus::InvalidArgument`] or [`RaviaStatus::GpuInitFailed`] on failure.
+    /// Returns [`RaviaStatus::InvalidArgument`], [`RaviaStatus::Unsupported`], or
+    /// [`RaviaStatus::GpuInitFailed`] on failure.
     pub unsafe fn create(desc: &RaviaSurfaceDesc) -> Result<Self, RaviaStatus> {
-        if desc.native_handle_primary.is_null()
+        // SAFETY: Caller upholds handle validity/lifetime contract documented on `Self::create`.
+        unsafe { Self::create_with_report(desc) }.0
+    }
+
+    /// Creates a `wgpu` surface while recording bounded multi-adapter telemetry (`<= 8` probes).
+    ///
+    /// Validates adapter flags and surface descriptor fields before initializing `wgpu::Instance`.
+    ///
+    /// # Safety
+    /// `desc.native_handle_primary` must be a valid, live `CAMetalLayer*` (when `kind == 1`) or
+    /// `ANativeWindow*` (when `kind == 2`) that outlives the returned [`RaviaSurface`].
+    #[allow(clippy::too_many_lines)]
+    pub unsafe fn create_with_report(
+        desc: &RaviaSurfaceDesc,
+    ) -> (Result<Self, RaviaStatus>, SelectionOutcome) {
+        let force_sw = (desc.flags & SURFACE_FLAG_FORCE_SYSTEM_SOFTWARE_ADAPTER) != 0;
+        let fail_backend = if force_sw {
+            RENDERER_BACKEND_SYSTEM_SOFTWARE_GPU
+        } else {
+            RENDERER_BACKEND_HARDWARE_GPU
+        };
+        let fail_dev_type = if force_sw {
+            WGPU_DEVICE_TYPE_CPU
+        } else {
+            WGPU_DEVICE_TYPE_OTHER
+        };
+        let fail_flags = if force_sw {
+            ADAPTER_ATTEMPT_FLAG_FALLBACK_ADAPTER
+        } else {
+            0
+        };
+
+        if let Err(status) = validate_surface_adapter_flags(desc.flags) {
+            return (
+                Err(status),
+                single_failure_outcome(
+                    fail_backend,
+                    FAILURE_STAGE_SURFACE_CREATION,
+                    status,
+                    fail_dev_type,
+                    fail_flags,
+                ),
+            );
+        }
+
+        let kind_supported = match desc.kind {
+            SURFACE_KIND_CORE_ANIMATION_LAYER => {
+                cfg!(any(target_os = "macos", target_os = "ios"))
+            }
+            SURFACE_KIND_ANDROID_NATIVE_WINDOW => cfg!(target_os = "android"),
+            _ => false,
+        };
+        if !kind_supported
+            || desc.native_handle_primary.is_null()
             || desc.physical_width == 0
             || desc.physical_height == 0
         {
-            return Err(RaviaStatus::InvalidArgument);
+            return (
+                Err(RaviaStatus::InvalidArgument),
+                single_failure_outcome(
+                    fail_backend,
+                    FAILURE_STAGE_SURFACE_CREATION,
+                    RaviaStatus::InvalidArgument,
+                    fail_dev_type,
+                    fail_flags,
+                ),
+            );
         }
 
         let backends = if cfg!(any(target_os = "macos", target_os = "ios")) {
@@ -147,87 +219,133 @@ impl RaviaSurface {
             ..wgpu::InstanceDescriptor::default()
         });
 
-        // SAFETY: Caller upholds handle validity/lifetime contract documented on `Self::create`.
-        let surface = unsafe { create_wgpu_surface(&instance, desc)? };
+        // SAFETY: Caller upholds handle validity/lifetime contract documented on `Self::create_with_report`.
+        let surface = match unsafe { create_wgpu_surface(&instance, desc) } {
+            Ok(s) => s,
+            Err(status) => {
+                return (
+                    Err(status),
+                    single_failure_outcome(
+                        fail_backend,
+                        FAILURE_STAGE_SURFACE_CREATION,
+                        status,
+                        fail_dev_type,
+                        fail_flags,
+                    ),
+                );
+            }
+        };
 
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::LowPower,
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-        }))
-        .ok_or(RaviaStatus::GpuInitFailed)?;
+        let (candidates, surface_rejected_all) =
+            enumerate_wgpu_candidates(&instance, backends, Some(&surface), desc.flags);
+        let metas: Vec<AdapterCandidateMeta> = candidates.iter().map(|(_, m)| *m).collect();
 
-        let required_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
-        let optional_features = adapter.features()
-            & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-                | wgpu::Features::TEXTURE_COMPRESSION_BC
-                | wgpu::Features::TEXTURE_COMPRESSION_ASTC);
-        #[cfg(target_os = "android")]
-        let (device, queue) = super::viewport_vulkan::open_android_vulkan_device(
-            &adapter,
-            "ravia_surface_device",
-            optional_features,
-            required_limits,
-        )?;
-        #[cfg(not(target_os = "android"))]
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("ravia_surface_device"),
-                required_features: optional_features,
-                required_limits,
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
+        let (selected, outcome) = select_adapter_bounded(
+            &metas,
+            desc.flags,
+            surface_rejected_all,
+            |cand_idx, _meta| {
+                let adapter = &candidates[cand_idx].0;
+                let required_limits =
+                    wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+                let optional_features = adapter.features()
+                    & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+                        | wgpu::Features::TEXTURE_COMPRESSION_BC
+                        | wgpu::Features::TEXTURE_COMPRESSION_ASTC);
+                #[cfg(target_os = "android")]
+                let (device, queue) = super::viewport_vulkan::open_android_vulkan_device(
+                    adapter,
+                    "ravia_surface_device",
+                    optional_features,
+                    required_limits,
+                )
+                .map_err(|status| (FAILURE_STAGE_DEVICE_CREATION, status))?;
+                #[cfg(not(target_os = "android"))]
+                let (device, queue) = pollster::block_on(adapter.request_device(
+                    &wgpu::DeviceDescriptor {
+                        label: Some("ravia_surface_device"),
+                        required_features: optional_features,
+                        required_limits,
+                        memory_hints: wgpu::MemoryHints::MemoryUsage,
+                    },
+                    None,
+                ))
+                .map_err(|_| (FAILURE_STAGE_DEVICE_CREATION, RaviaStatus::GpuInitFailed))?;
+
+                let max_texture_dim = device.limits().max_texture_dimension_2d;
+                let caps = surface.get_capabilities(adapter);
+                let Some(format) = select_surface_format_for_flags(&caps.formats, desc.flags)
+                else {
+                    drop(queue);
+                    drop(device);
+                    return Err((FAILURE_STAGE_SURFACE_CREATION, RaviaStatus::GpuInitFailed));
+                };
+
+                let present_mode = select_present_mode(&caps.present_modes, desc.present_mode);
+                let initial_alpha = if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque)
+                {
+                    wgpu::CompositeAlphaMode::Opaque
+                } else {
+                    caps.alpha_modes
+                        .first()
+                        .copied()
+                        .unwrap_or(wgpu::CompositeAlphaMode::Opaque)
+                };
+                let config = wgpu::SurfaceConfiguration {
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    format,
+                    width: desc.physical_width.min(max_texture_dim),
+                    height: desc.physical_height.min(max_texture_dim),
+                    present_mode,
+                    desired_maximum_frame_latency: 1,
+                    alpha_mode: initial_alpha,
+                    view_formats: vec![],
+                };
+                surface.configure(&device, &config);
+                #[cfg(target_os = "macos")]
+                if format == wgpu::TextureFormat::Rgba16Float
+                    && desc.kind == SURFACE_KIND_CORE_ANIMATION_LAYER
+                {
+                    // SAFETY: Caller guarantees `native_handle_primary` is a valid live `CAMetalLayer*`.
+                    let layer = unsafe {
+                        metal::MetalLayerRef::from_ptr(desc.native_handle_primary.cast())
+                    };
+                    layer.set_wants_extended_dynamic_range_content(true);
+                }
+
+                let msaa4_supported = super::viewport_alloc::probe_msaa4_support(adapter);
+                let renderer = SharedRenderer::new(device, queue, format, msaa4_supported);
+                Ok((
+                    config,
+                    caps.present_modes,
+                    caps.alpha_modes,
+                    max_texture_dim,
+                    renderer,
+                ))
             },
-            None,
-        ))
-        .map_err(|_| RaviaStatus::GpuInitFailed)?;
-        let max_texture_dim = device.limits().max_texture_dimension_2d;
+        );
 
-        let caps = surface.get_capabilities(&adapter);
-        let format = select_surface_format_for_flags(&caps.formats, desc.flags)
-            .ok_or(RaviaStatus::GpuInitFailed)?;
-
-        let present_mode = select_present_mode(&caps.present_modes, desc.present_mode);
-        let initial_alpha = if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) {
-            wgpu::CompositeAlphaMode::Opaque
-        } else {
-            caps.alpha_modes
-                .first()
-                .copied()
-                .unwrap_or(wgpu::CompositeAlphaMode::Opaque)
-        };
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            width: desc.physical_width.min(max_texture_dim),
-            height: desc.physical_height.min(max_texture_dim),
-            present_mode,
-            desired_maximum_frame_latency: 1,
-            alpha_mode: initial_alpha,
-            view_formats: vec![],
-        };
-        surface.configure(&device, &config);
-        #[cfg(target_os = "macos")]
-        if format == wgpu::TextureFormat::Rgba16Float
-            && desc.kind == SURFACE_KIND_CORE_ANIMATION_LAYER
-        {
-            // SAFETY: Caller guarantees `native_handle_primary` is a valid live `CAMetalLayer*`.
-            let layer =
-                unsafe { metal::MetalLayerRef::from_ptr(desc.native_handle_primary.cast()) };
-            layer.set_wants_extended_dynamic_range_content(true);
-        }
-
-        let msaa4_supported = super::viewport_alloc::probe_msaa4_support(&adapter);
-        let renderer = SharedRenderer::new(device, queue, format, msaa4_supported);
-        Ok(Self {
-            surface,
-            config,
-            supported_present_modes: caps.present_modes,
-            supported_alpha_modes: caps.alpha_modes,
-            transparent_swapchain: false,
-            max_texture_dim,
-            capture_target: None,
-            renderer,
-        })
+        let result = selected.map(
+            |(
+                config,
+                supported_present_modes,
+                supported_alpha_modes,
+                max_texture_dim,
+                renderer,
+            )| {
+                Self {
+                    surface,
+                    config,
+                    supported_present_modes,
+                    supported_alpha_modes,
+                    transparent_swapchain: false,
+                    max_texture_dim,
+                    capture_target: None,
+                    renderer,
+                }
+            },
+        );
+        (result, outcome)
     }
 
     /// Clones the surface's `Arc`-backed `wgpu::Device` and `wgpu::Queue` for shared-device

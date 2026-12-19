@@ -31,6 +31,7 @@ public sealed class BottomSheet : RaviaComponent
     private static readonly SpringConfig DetentSpring = new(stiffness: 320f, damping: 32f, mass: 1f, positionEpsilon: 0.25f);
 
     private ViewportInfo _viewport = ViewportInfo.Create(1024f, 768f, 1f, SafeAreaInsets.Zero);
+    private AccessibilityPreferences _a11y = AccessibilityPreferences.Default;
     private float _settledFullWidth;
     private float _settledFullHeight;
     private float _lastRenderedHeight;
@@ -100,13 +101,19 @@ public sealed class BottomSheet : RaviaComponent
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
+        bool changed = false;
         if (b.TryReadCascadingValue(name: null, out ViewportInfo next) && !_viewport.Equals(next))
         {
             _viewport = next;
-            return true;
+            changed = true;
         }
 
-        return false;
+        if (ControlAccessibilityStyle.UpdatePreferences(ref b, ref _a11y))
+        {
+            changed = true;
+        }
+
+        return changed;
     }
 
     /// <inheritdoc />
@@ -195,6 +202,7 @@ public sealed class BottomSheet : RaviaComponent
             OverflowY = OverflowAxis.Clip,
         };
         Style.ApplyTo(ref portalStyle);
+        ControlAccessibilityStyle.ApplyHighContrastBorder(ref portalStyle, in _a11y);
 
         if (translateY > 0.1f)
         {

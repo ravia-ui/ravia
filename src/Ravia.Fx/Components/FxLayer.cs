@@ -97,30 +97,42 @@ public sealed class FxLayer : RaviaComponent
         RenderCapabilities requiredCap = spec.RequiredCapability;
         bool hasCap = spec.IsActive &&
                       (requiredCap == RenderCapabilities.None || (caps & requiredCap) == requiredCap);
+        bool highContrast = FxComponentHelpers.IsHighContrast(in prefs);
+        bool effectiveHasCap = hasCap && !highContrast;
         GpuFxLayerMode effectiveLayerMode = LayerMode == GpuFxLayerMode.Fill
             ? GpuFxLayerMode.Fill
             : GpuFxLayerMode.Overlay;
 
         if (effectiveLayerMode == GpuFxLayerMode.Fill)
         {
-            ColorToken specFallback = spec.FallbackColor.IsVisible ? spec.FallbackColor : spec.Descriptor.Color0;
-            ColorToken opaqueFallback = b.ResolveFallbackFill(FallbackColor, specFallback, style.Background);
-            if (!hasCap)
+            if (!effectiveHasCap)
             {
-                style.Background = b.ResolveFallbackFill(style.Background, opaqueFallback, ColorToken.FromTheme(ThemeColorId.Surface));
+                style.Background = FxComponentHelpers.ResolveStaticFallbackFill(
+                    ref b,
+                    FallbackColor,
+                    spec.FallbackColor,
+                    style.Background,
+                    in prefs);
             }
             else if (!style.Background.IsVisible)
             {
-                style.Background = opaqueFallback;
+                ColorToken gpuBacking = spec.FallbackColor.IsVisible ? spec.FallbackColor : spec.Descriptor.Color0;
+                style.Background = b.ResolveFallbackFill(
+                    FallbackColor,
+                    gpuBacking,
+                    ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
             }
         }
+
+        FxComponentHelpers.ApplyHighContrastBorder(ref style, in prefs);
 
         uint nodeIdx = FxComponentHelpers.OpenStyledBox(
             ref b,
             ref style,
             in styleOverride,
             selfId.Value,
-            RootKey);
+            RootKey,
+            applyFxPatch: effectiveHasCap);
         FxComponentHelpers.ApplyMetadata(ref b, nodeIdx, selfId.Value, RootKey, AriaLabel, TestId);
 
         float safeIntensity = float.IsFinite(Intensity)
@@ -128,7 +140,7 @@ public sealed class FxLayer : RaviaComponent
             : 0f;
         float effectiveIntensity = Math.Clamp(spec.Descriptor.Intensity * safeIntensity, 0f, GpuFxDescriptor.MaxIntensity);
 
-        if (hasCap && effectiveIntensity > 1e-4f)
+        if (effectiveHasCap && effectiveIntensity > 1e-4f)
         {
             if (spec.Kind == GpuFxKind.NeonHeatGlow)
             {

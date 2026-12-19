@@ -153,11 +153,13 @@ public sealed class LightScene : RaviaComponent
         FxComponentHelpers.ReadEnvironment(ref b, out AccessibilityPreferences prefs, out RenderCapabilities caps, out bool isHtmlFallback);
 
         bool hasCap = (caps & RenderCapabilities.SdfLighting) != 0;
+        bool highContrast = FxComponentHelpers.IsHighContrast(in prefs);
+        bool effectiveHasCap = hasCap && !highContrast;
         float pointerIntensity = float.IsFinite(PointerLightIntensity)
             ? Math.Clamp(PointerLightIntensity, 0f, 8f)
             : 0f;
         bool trackPointer = FollowPointer &&
-                            hasCap &&
+                            effectiveHasCap &&
                             pointerIntensity > 1e-4f &&
                             !isHtmlFallback &&
                             !prefs.PrefersReducedMotion &&
@@ -178,13 +180,15 @@ public sealed class LightScene : RaviaComponent
             styleOverride.ApplyTo(ref style);
         }
 
-        if (!hasCap && !style.Background.IsVisible)
+        if (!effectiveHasCap && !style.Background.IsVisible)
         {
             style.Background = b.ResolveFallbackFill(
                 FallbackBackground,
                 ColorToken.Transparent,
                 ColorToken.FromTheme(ThemeColorId.Surface));
         }
+
+        FxComponentHelpers.ApplyHighContrastBorder(ref style, in prefs);
 
         // Never attach InteractionFlags.Hoverable here: child buttons would steal hover and fire
         // spurious PointerLeave on LightScene. PointerMove alone delivers clean pointer-parking.
@@ -198,7 +202,8 @@ public sealed class LightScene : RaviaComponent
             selfId.Value,
             RootKey,
             interaction,
-            eventSlotId);
+            eventSlotId,
+            applyFxPatch: effectiveHasCap);
         FxComponentHelpers.ApplyMetadata(ref b, sceneNode, selfId.Value, RootKey, AriaLabel, TestId);
 
         int clampedMaxOccluders = Math.Clamp(MaxOccluders, 0, LightSceneDesc.MaxOccludersPerScene);
@@ -218,7 +223,7 @@ public sealed class LightScene : RaviaComponent
 
         b.CloseBox();
 
-        if (!hasCap || sceneNode == ElementNode.NoneIndex)
+        if (!effectiveHasCap || sceneNode == ElementNode.NoneIndex)
         {
             return;
         }

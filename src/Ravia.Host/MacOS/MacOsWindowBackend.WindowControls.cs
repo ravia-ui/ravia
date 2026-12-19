@@ -24,6 +24,7 @@ internal sealed unsafe partial class MacOsWindowBackend
     private Action<WindowState>? _onStateChanged;
     private Action? _onBecameKey;
     private Action? _onPointerCancel;
+    private Action? _onExpose;
     private Func<float, float, bool>? _isInteractiveHitTest;
 
     internal nint WindowHandle => _window;
@@ -105,12 +106,14 @@ internal sealed unsafe partial class MacOsWindowBackend
         Action? onCloseRequested,
         Action<WindowState>? onStateChanged,
         Action? onBecameKey = null,
-        Action? onPointerCancel = null)
+        Action? onPointerCancel = null,
+        Action? onExpose = null)
     {
         _onCloseRequested = onCloseRequested;
         _onStateChanged = onStateChanged;
         _onBecameKey = onBecameKey;
         _onPointerCancel = onPointerCancel;
+        _onExpose = onExpose;
     }
 
     internal static nuint BuildWindowStyleMask(WindowOptions options)
@@ -556,6 +559,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         delegate* unmanaged[Cdecl]<nint, nint, nint, void> exitFsImp = &WindowDidExitFullScreenImp;
         delegate* unmanaged[Cdecl]<nint, nint, nint, void> miniImp = &WindowDidMiniaturizeImp;
         delegate* unmanaged[Cdecl]<nint, nint, nint, void> deminiImp = &WindowDidDeminiaturizeImp;
+        delegate* unmanaged[Cdecl]<nint, nint, nint, void> exposeImp = &WindowDidExposeImp;
 
         _ = ObjCRuntime.AddMethod(delegateCls, ObjCRuntime.RegisterSelector("windowShouldClose:"), (nint)closeImp, "B@:@");
         _ = ObjCRuntime.AddMethod(delegateCls, ObjCRuntime.RegisterSelector("windowDidResignKey:"), (nint)resignKeyImp, "v@:@");
@@ -564,6 +568,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = ObjCRuntime.AddMethod(delegateCls, ObjCRuntime.RegisterSelector("windowDidExitFullScreen:"), (nint)exitFsImp, "v@:@");
         _ = ObjCRuntime.AddMethod(delegateCls, ObjCRuntime.RegisterSelector("windowDidMiniaturize:"), (nint)miniImp, "v@:@");
         _ = ObjCRuntime.AddMethod(delegateCls, ObjCRuntime.RegisterSelector("windowDidDeminiaturize:"), (nint)deminiImp, "v@:@");
+        _ = ObjCRuntime.AddMethod(delegateCls, ObjCRuntime.RegisterSelector("windowDidExpose:"), (nint)exposeImp, "v@:@");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -682,6 +687,24 @@ internal sealed unsafe partial class MacOsWindowBackend
             if (MacOsWindowRegistry.TryGetByDelegate(self, out MacOsWindowBackend? inst))
             {
                 inst.UpdateWindowState(WindowState.Normal);
+                inst._onExpose?.Invoke();
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void WindowDidExposeImp(nint self, nint cmd, nint notification)
+    {
+        _ = cmd;
+        _ = notification;
+        try
+        {
+            if (MacOsWindowRegistry.TryGetByDelegate(self, out MacOsWindowBackend? inst))
+            {
+                inst._onExpose?.Invoke();
             }
         }
         catch

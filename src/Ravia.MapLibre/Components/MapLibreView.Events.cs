@@ -144,7 +144,10 @@ public sealed partial class MapLibreView
     /// <inheritdoc />
     public override void DispatchEvent(int slotId, in UiEvent e)
     {
-        MapLibreController controller = ResolveActiveController();
+        if (!TryGetActiveController(out MapLibreController? controller))
+        {
+            return;
+        }
 
         if (e.Kind == UiEventKind.Click)
         {

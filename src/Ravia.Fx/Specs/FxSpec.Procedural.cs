@@ -35,7 +35,7 @@ public readonly partial struct FxSpec
             Color1 = specularColor.IsVisible ? specularColor : ColorToken.FromHexRgba(0xF0F7FFFFu),
             Color2 = shadowColor.IsVisible ? shadowColor : ColorToken.FromHexRgba(0x171F2EFFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     /// <summary>
@@ -71,7 +71,7 @@ public readonly partial struct FxSpec
             Color2 = bandColor2.IsVisible ? bandColor2 : ColorToken.FromHexRgba(0x5C8FFAFFu),
             Color3 = bandColor3.IsVisible ? bandColor3 : ColorToken.FromHexRgba(0xD657E0FFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     /// <summary>
@@ -105,7 +105,7 @@ public readonly partial struct FxSpec
             Color1 = blobColorA.IsVisible ? blobColorA : ColorToken.FromHexRgba(0x3DADF9FFu),
             Color2 = blobColorB.IsVisible ? blobColorB : ColorToken.FromHexRgba(0xEB52B8FFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     /// <summary>
@@ -139,7 +139,7 @@ public readonly partial struct FxSpec
             Color1 = cellColorB.IsVisible ? cellColorB : ColorToken.FromHexRgba(0x3875C2FFu),
             Color2 = edgeColor.IsVisible ? edgeColor : ColorToken.FromHexRgba(0xD9F0FFFFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     /// <summary>
@@ -173,7 +173,7 @@ public readonly partial struct FxSpec
             Color1 = armColorA.IsVisible ? armColorA : ColorToken.FromHexRgba(0x5785F5FFu),
             Color2 = armColorB.IsVisible ? armColorB : ColorToken.FromHexRgba(0xDB61D1FFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     /// <summary>
@@ -207,7 +207,7 @@ public readonly partial struct FxSpec
             Color1 = waveColorA.IsVisible ? waveColorA : ColorToken.FromHexRgba(0x248FDBFFu),
             Color2 = waveColorB.IsVisible ? waveColorB : ColorToken.FromHexRgba(0x52DBF0FFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     /// <summary>
@@ -238,7 +238,7 @@ public readonly partial struct FxSpec
             Color1 = dotColorA.IsVisible ? dotColorA : ColorToken.FromHexRgba(0xEB7542FFu),
             Color2 = dotColorB.IsVisible ? dotColorB : ColorToken.FromHexRgba(0xFAD152FFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     /// <summary>
@@ -269,7 +269,7 @@ public readonly partial struct FxSpec
             Color1 = highlightColor.IsVisible ? highlightColor : ColorToken.FromHexRgba(0xFFFFFFFFu),
             Color2 = rimColor.IsVisible ? rimColor : ColorToken.FromHexRgba(0xA6D9FFFFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     /// <summary>
@@ -310,7 +310,7 @@ public readonly partial struct FxSpec
             Color1 = midColor.IsVisible ? midColor : ColorToken.FromHexRgba(0xFA4073FFu),
             Color2 = hotColor.IsVisible ? hotColor : ColorToken.FromHexRgba(0xFFEBBAFFu),
         };
-        return new FxSpec(in desc, coolingRate: safeCooling, fallbackColor: c0);
+        return new FxSpec(in desc, coolingRate: safeCooling);
     }
 
     /// <summary>
@@ -344,7 +344,7 @@ public readonly partial struct FxSpec
             Color0 = c0,
             Color1 = ringColor.IsVisible ? ringColor : ColorToken.FromHexRgba(0x47C7FFFFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     /// <summary>
@@ -378,7 +378,7 @@ public readonly partial struct FxSpec
             Color1 = glowColor.IsVisible ? glowColor : ColorToken.FromHexRgba(0x529EFFFFu),
             Color2 = coreColor.IsVisible ? coreColor : ColorToken.FromHexRgba(0xF5FAFFFFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     /// <summary>
@@ -412,7 +412,7 @@ public readonly partial struct FxSpec
             Color1 = midColor.IsVisible ? midColor : ColorToken.FromHexRgba(0xFA730FFFu),
             Color2 = tipColor.IsVisible ? tipColor : ColorToken.FromHexRgba(0xFFF094FFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     /// <summary>
@@ -446,7 +446,7 @@ public readonly partial struct FxSpec
             Color1 = starColorA.IsVisible ? starColorA : ColorToken.FromHexRgba(0xFFF5D1FFu),
             Color2 = starColorB.IsVisible ? starColorB : ColorToken.FromHexRgba(0xADDBFFFFu),
         };
-        return new FxSpec(in desc, fallbackColor: c0);
+        return new FxSpec(in desc);
     }
 
     private static GpuFxFlags BuildAnimatedFlags(float safeSpeed) =>

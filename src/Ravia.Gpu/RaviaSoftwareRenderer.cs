@@ -410,14 +410,26 @@ public sealed unsafe class RaviaSoftwareRenderer : ICpuPixelProducer, IRaviaCont
 public sealed unsafe partial class RaviaGpuSurface
 {
     internal RaviaGpuSurface(nint handle)
+        : this(handle, default)
+    {
+    }
+
+    internal RaviaGpuSurface(nint handle, in RaviaGpuSelectionReport selectionReport)
     {
         _handle = handle;
+        SelectionReport = selectionReport;
     }
 
     /// <summary>
-    /// Attempts to create a live GPU swapchain surface while populating structured adapter-selection
-    /// attempts and summary report (<c>M14</c> Wave 7B seam, 0 B managed allocation on failure).
+    /// Attempts to create a live GPU swapchain surface while populating bounded multi-adapter selection
+    /// attempts (up to <c>8</c> deterministic candidates, zero same-adapter retries) and summary report
+    /// (<c>M14</c> Wave 7B, 0 B managed allocation on failure).
     /// </summary>
+    /// <remarks>
+    /// Because native enumeration already bounds multi-adapter probing to at most <c>8</c> candidates,
+    /// desktop hosts (<c>D7b</c>) MUST configure <c>MaxHardwareAttempts = 1</c> over this entrypoint to
+    /// prevent multiplicative retry amplification.
+    /// </remarks>
     public static RaviaStatus TryCreateWithReport(
         in RaviaSurfaceDesc desc,
         Span<RaviaAdapterAttemptInfo> attemptsOut,
@@ -445,25 +457,37 @@ public sealed unsafe partial class RaviaGpuSurface
             return status;
         }
 
-        surface = new RaviaGpuSurface(handle);
+        surface = new RaviaGpuSurface(handle, in localReport);
         return RaviaStatus.Ok;
     }
 }
 
 public sealed unsafe partial class RaviaHeadlessRenderer
 {
-    private RaviaHeadlessRenderer(nint handle, uint width, uint height, bool fromNativeHandle)
+    private RaviaHeadlessRenderer(
+        nint handle,
+        uint width,
+        uint height,
+        in RaviaGpuSelectionReport selectionReport,
+        bool fromNativeHandle)
     {
         _ = fromNativeHandle;
         Width = width;
         Height = height;
         _handle = handle;
+        SelectionReport = selectionReport;
     }
 
     /// <summary>
-    /// Attempts to create a headless GPU renderer while populating structured adapter-selection
-    /// attempts and summary report (<c>M14</c> Wave 7B seam, 0 B managed allocation on failure).
+    /// Attempts to create a headless GPU renderer while populating bounded multi-adapter selection
+    /// attempts (up to <c>8</c> deterministic candidates, zero same-adapter retries) and summary report
+    /// (<c>M14</c> Wave 7B, 0 B managed allocation on failure).
     /// </summary>
+    /// <remarks>
+    /// Because native enumeration already bounds multi-adapter probing to at most <c>8</c> candidates,
+    /// desktop hosts (<c>D7b</c>) MUST configure <c>MaxHardwareAttempts = 1</c> over this entrypoint to
+    /// prevent multiplicative retry amplification.
+    /// </remarks>
     public static RaviaStatus TryCreateWithReport(
         uint width,
         uint height,
@@ -494,7 +518,7 @@ public sealed unsafe partial class RaviaHeadlessRenderer
             return status;
         }
 
-        renderer = new RaviaHeadlessRenderer(handle, width, height, fromNativeHandle: true);
+        renderer = new RaviaHeadlessRenderer(handle, width, height, in localReport, fromNativeHandle: true);
         return RaviaStatus.Ok;
     }
 }

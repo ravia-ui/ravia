@@ -86,6 +86,17 @@ mod tests_motion;
     )
 ))]
 mod tests_software;
+#[cfg(all(
+    test,
+    any(
+        all(
+            feature = "software-renderer",
+            not(any(target_os = "ios", target_os = "android"))
+        ),
+        feature = "mobile-software-renderer"
+    )
+))]
+mod tests_software_w7b;
 
 #[cfg(test)]
 mod tests_m13;

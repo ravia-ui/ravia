@@ -39,6 +39,7 @@ public sealed partial class OverlayHost : RaviaComponent
     private SnackbarSnapshot[] _snackbarScratch = new SnackbarSnapshot[4];
     private int _snackbarCount;
     private ViewportInfo _viewport = ViewportInfo.Create(1024f, 768f, 1f, SafeAreaInsets.Zero);
+    private AccessibilityPreferences _a11y = AccessibilityPreferences.Default;
     private float _cachedHostWidth;
     private float _cachedHostHeight = 768f;
     private bool _hasSettledHost;
@@ -82,13 +83,19 @@ public sealed partial class OverlayHost : RaviaComponent
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
+        bool changed = false;
         if (b.TryReadCascadingValue(name: null, out ViewportInfo next) && !_viewport.Equals(next))
         {
             _viewport = next;
-            return true;
+            changed = true;
         }
 
-        return false;
+        if (ControlAccessibilityStyle.UpdatePreferences(ref b, ref _a11y))
+        {
+            changed = true;
+        }
+
+        return changed;
     }
 
     /// <inheritdoc />
@@ -295,7 +302,9 @@ public sealed partial class OverlayHost : RaviaComponent
         {
             Width = Dimension.Percent(100f),
             Height = Dimension.Percent(100f),
-            Direction = FlexDirection.Column,
+            // Centered dialogs use Row so `Width: 100%, MaxWidth: maxW` clamps main-axis width
+            // BEFORE computing cross-axis height for wrapped multi-line body text.
+            Direction = presentAsCompactSheet ? FlexDirection.Column : FlexDirection.Row,
             JustifyContent = presentAsCompactSheet ? JustifyContent.FlexEnd : JustifyContent.Center,
             AlignItems = presentAsCompactSheet ? AlignItems.Stretch : AlignItems.Center,
             Padding = presentAsCompactSheet ? Edges.Zero : new Edges(24f, 24f, 24f, 24f),
@@ -310,7 +319,7 @@ public sealed partial class OverlayHost : RaviaComponent
             Inset = new Edges(0f, 0f, 0f, 0f),
             Width = Dimension.Percent(100f),
             Height = Dimension.Percent(100f),
-            Background = ColorToken.FromHexRgba(0x00000088u),
+            Background = ControlAccessibilityStyle.ResolveModalScrim(in _a11y),
         };
         _ = b.Box(
             in backdropStyle,
@@ -352,6 +361,7 @@ public sealed partial class OverlayHost : RaviaComponent
             ShadowOffsetY = 8f,
             ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
         };
+        ControlAccessibilityStyle.ApplyHighContrastBorder(ref panelStyle, in _a11y);
         if (b.TryReadCascadingValue<PresenceState>(null, out PresenceState presenceState))
         {
             float p = Math.Clamp(presenceState.Progress, 0f, 1f);

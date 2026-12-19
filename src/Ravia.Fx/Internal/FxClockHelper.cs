@@ -88,6 +88,42 @@ internal struct FxClockState
 /// </summary>
 internal static class FxComponentHelpers
 {
+    internal static bool IsHighContrast(in AccessibilityPreferences prefs) =>
+        prefs.PrefersHighContrast || prefs.InvertColors;
+
+    internal static ColorToken ResolveStaticFallbackFill(
+        scoped ref FrameBuilder b,
+        ColorToken explicitFallback,
+        ColorToken specFallback,
+        ColorToken styleBackground,
+        in AccessibilityPreferences prefs)
+    {
+        ColorToken defaultSurface = ColorToken.FromTheme(
+            IsHighContrast(in prefs) ? ThemeColorId.Surface : ThemeColorId.SurfaceElevated);
+        ColorToken fromStyleOrDefault = b.ResolveFallbackFill(styleBackground, defaultSurface, defaultSurface);
+        return b.ResolveFallbackFill(explicitFallback, specFallback, fromStyleOrDefault);
+    }
+
+    internal static void ApplyHighContrastBorder(
+        ref Style style,
+        in AccessibilityPreferences prefs,
+        bool isDegradedGlass = false)
+    {
+        if (IsHighContrast(in prefs))
+        {
+            style.BorderWidth = MathF.Max(style.BorderWidth, 2f);
+            style.BorderColor = ColorToken.FromTheme(ThemeColorId.BorderStrong);
+            return;
+        }
+
+        if (isDegradedGlass &&
+            style.BorderWidth > 0f &&
+            style.BorderColor == ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+        {
+            style.BorderColor = ColorToken.FromTheme(ThemeColorId.BorderStrong);
+        }
+    }
+
     internal static void ReadEnvironment(
         scoped ref FrameBuilder b,
         out AccessibilityPreferences preferences,

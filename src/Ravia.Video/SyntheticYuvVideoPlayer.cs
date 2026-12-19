@@ -30,6 +30,7 @@ public sealed unsafe class SyntheticYuvVideoPlayer : IVideoPlayer
     private readonly uint _uvStrideBytes;
     private readonly nuint _yByteLen;
     private readonly nuint _uvByteLen;
+    private readonly bool _drmProtected;
     private readonly SyntheticUnderlaySurface? _drmUnderlay;
 
     private byte* _yBuffer;
@@ -65,15 +66,18 @@ public sealed unsafe class SyntheticYuvVideoPlayer : IVideoPlayer
         _yByteLen = (nuint)_yStrideBytes * _height;
         _uvByteLen = (nuint)_uvStrideBytes * _uvHeight;
 
-        _yBuffer = (byte*)NativeMemory.AllocZeroed(_yByteLen);
-        _uvBuffer = (byte*)NativeMemory.AllocZeroed(_uvByteLen);
-
+        _drmProtected = drmProtected;
         if (drmProtected)
         {
             _drmUnderlay = new SyntheticUnderlaySurface();
+            _hasNewFrame = false;
         }
-
-        SynthesizeFrame(0);
+        else
+        {
+            _yBuffer = (byte*)NativeMemory.AllocZeroed(_yByteLen);
+            _uvBuffer = (byte*)NativeMemory.AllocZeroed(_uvByteLen);
+            SynthesizeFrame(0);
+        }
     }
 
     /// <summary>Finalizer safety net freeing unmanaged YUV staging slabs.</summary>
@@ -154,9 +158,13 @@ public sealed unsafe class SyntheticYuvVideoPlayer : IVideoPlayer
         }
 
         _positionSeconds = Math.Clamp(positionSeconds, 0.0, DefaultDurationSeconds);
-        int scanCol = ComputeScanColumn(_positionSeconds);
-        SynthesizeFrame(scanCol);
-        _hasNewFrame = true;
+        if (!_drmProtected)
+        {
+            int scanCol = ComputeScanColumn(_positionSeconds);
+            SynthesizeFrame(scanCol);
+            _hasNewFrame = true;
+        }
+
         if (_state == VideoPlaybackState.Ended && _positionSeconds < DefaultDurationSeconds)
         {
             _state = _playing ? VideoPlaybackState.Playing : VideoPlaybackState.Paused;
@@ -192,6 +200,11 @@ public sealed unsafe class SyntheticYuvVideoPlayer : IVideoPlayer
             }
         }
 
+        if (_drmProtected)
+        {
+            return false;
+        }
+
         int scanCol = ComputeScanColumn(_positionSeconds);
         if (scanCol != _lastScanColumn || !_frameSynthesized)
         {
@@ -206,7 +219,13 @@ public sealed unsafe class SyntheticYuvVideoPlayer : IVideoPlayer
     /// <inheritdoc />
     public bool SubmitLatestFrame(IVideoSurfaceBackend backend, VideoHandle handle)
     {
-        if (_disposed || _yBuffer == null || _uvBuffer == null || !handle.IsValid)
+        if (_disposed ||
+            _drmProtected ||
+            _drmUnderlay is not null ||
+            backend is null ||
+            _yBuffer == null ||
+            _uvBuffer == null ||
+            !handle.IsValid)
         {
             return false;
         }
@@ -238,7 +257,7 @@ public sealed unsafe class SyntheticYuvVideoPlayer : IVideoPlayer
     /// <inheritdoc />
     public void NotifySurfacePurged()
     {
-        if (!_disposed)
+        if (!_disposed && !_drmProtected)
         {
             _hasNewFrame = true;
         }

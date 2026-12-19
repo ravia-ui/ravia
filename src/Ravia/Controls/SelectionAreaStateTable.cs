@@ -337,7 +337,13 @@ public sealed partial class SelectionAreaStateTable
     }
 
     /// <summary>Sets the anchor and focus selection range on <paramref name="areaIndex"/> (0 B GC).</summary>
-    internal bool SetSelection(int areaIndex, int anchorEntryIndex, int anchorByteOffset, int focusEntryIndex, int focusByteOffset)
+    internal bool SetSelection(
+        int areaIndex,
+        int anchorEntryIndex,
+        int anchorByteOffset,
+        int focusEntryIndex,
+        int focusByteOffset,
+        ComponentHost? host = null)
     {
         if ((uint)areaIndex >= (uint)_areaCount ||
             (uint)anchorEntryIndex >= (uint)_entryCount ||
@@ -354,11 +360,13 @@ public sealed partial class SelectionAreaStateTable
         }
 
         // Clear any other area's selection so only one SelectionArea holds an active selection at a time.
+        bool clearedOther = false;
         for (int i = 0; i < _areaCount; i++)
         {
             if (i != areaIndex && _areas[i].HasSelection)
             {
                 ClearAreaSelection(ref _areas[i]);
+                clearedOther = true;
             }
         }
 
@@ -386,11 +394,16 @@ public sealed partial class SelectionAreaStateTable
         area.FocusByteOffset = clampedFocusByte;
 
         _activeAreaIndex = areaIndex;
+        if ((changed || clearedOther) && host is not null)
+        {
+            host.MarkSelectionRedrawNeeded();
+        }
+
         return changed;
     }
 
     /// <summary>Updates only the focus endpoint of an active selection drag (0 B GC).</summary>
-    internal bool UpdateFocus(int areaIndex, int focusEntryIndex, int focusByteOffset)
+    internal bool UpdateFocus(int areaIndex, int focusEntryIndex, int focusByteOffset, ComponentHost? host = null)
     {
         if ((uint)areaIndex >= (uint)_areaCount || (uint)focusEntryIndex >= (uint)_entryCount)
         {
@@ -416,11 +429,21 @@ public sealed partial class SelectionAreaStateTable
         area.FocusStableKey = focus.StableKey;
         area.FocusOrdinal = focus.Ordinal;
         area.FocusByteOffset = clampedFocusByte;
+        if (changed && host is not null)
+        {
+            host.MarkSelectionRedrawNeeded();
+        }
+
         return changed;
     }
 
     /// <summary>Selects all selectable text entries inside the active (or specified) <c>&lt;SelectionArea&gt;</c> (0 B GC).</summary>
-    public bool SelectAll(int areaIndex = -1)
+    public bool SelectAll(int areaIndex = -1) => SelectAllCore(host: null, areaIndex);
+
+    /// <summary>Selects all selectable text entries and marks the affected <c>&lt;SelectionArea&gt;</c> owner dirty (0 B GC).</summary>
+    internal bool SelectAll(ComponentHost host, int areaIndex = -1) => SelectAllCore(host, areaIndex);
+
+    private bool SelectAllCore(ComponentHost? host, int areaIndex)
     {
         int target = areaIndex >= 0 ? areaIndex : ResolveTargetAreaForSelectAll();
         if ((uint)target >= (uint)_areaCount)
@@ -437,7 +460,7 @@ public sealed partial class SelectionAreaStateTable
         int firstIdx = area.FirstEntryIndex;
         int lastIdx = area.FirstEntryIndex + area.EntryCount - 1;
         int lastLen = (int)_entries[lastIdx].TextUtf8Length;
-        return SetSelection(target, firstIdx, 0, lastIdx, lastLen);
+        return SetSelection(target, firstIdx, 0, lastIdx, lastLen, host);
     }
 
     /// <summary>Marks <paramref name="areaIndex"/> as the active area for subsequent <c>Cmd/Ctrl+A</c> shortcuts.</summary>
@@ -450,7 +473,12 @@ public sealed partial class SelectionAreaStateTable
     }
 
     /// <summary>Clears any active selection across all mounted <c>&lt;SelectionArea&gt;</c> scopes (0 B GC).</summary>
-    public bool ClearAllSelections()
+    public bool ClearAllSelections() => ClearAllSelectionsCore(host: null);
+
+    /// <summary>Clears any active selection across all mounted <c>&lt;SelectionArea&gt;</c> scopes and marks affected owners dirty (0 B GC).</summary>
+    internal bool ClearAllSelections(ComponentHost host) => ClearAllSelectionsCore(host);
+
+    private bool ClearAllSelectionsCore(ComponentHost? host)
     {
         bool cleared = false;
         for (int i = 0; i < _areaCount; i++)
@@ -460,6 +488,11 @@ public sealed partial class SelectionAreaStateTable
                 ClearAreaSelection(ref _areas[i]);
                 cleared = true;
             }
+        }
+
+        if (cleared && host is not null)
+        {
+            host.MarkSelectionRedrawNeeded();
         }
 
         return cleared;

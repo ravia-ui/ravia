@@ -1,61 +1,81 @@
 @namespace Ravia.Samples.M14.A
 @using Ravia
 
-<Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle overflow-hidden">
-    <Row Class="w-full items-center justify-between gap-3">
-        <Col Class="gap-0.5">
-            <Text Class="text-lg font-bold text-primary">Lane A — Native tiny-skia CPU Renderer (A7a)</Text>
-            <Text TestId="lane-a-status" Class="text-xs text-secondary">@StatusSummary</Text>
+<Col Class="w-full flex-1 gap-2 p-3 bg-surface rounded-xl border border-subtle overflow-hidden">
+    <Row Class="w-full items-center justify-between gap-2">
+        <Col Class="flex-1 gap-0.5 overflow-hidden">
+            <Text Class="text-base font-bold text-primary truncate">Lane A — Full 2D CPU Renderer &amp; Bounded GPU Probing (A7b)</Text>
+            <Text TestId="lane-a-status" Class="text-xs text-secondary truncate">@StatusSummary</Text>
         </Col>
         <Row Class="items-center gap-2">
             <Button TestId="lane-a-fit-toggle"
                     OnClick="@ToggleImageFit"
-                    Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary items-center justify-center">
+                    Class="px-2.5 h-8 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary items-center justify-center">
                 @FitToggleLabel
+            </Button>
+            <Button TestId="lane-a-probe-btn"
+                    OnClick="@ProbeGpuAdapters"
+                    Class="px-2.5 h-8 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary items-center justify-center">
+                Probe GPU Adapters
             </Button>
             <Button TestId="lane-a-capture-btn"
                     OnClick="@CaptureCpuSnapshot"
-                    Class="px-4 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center">
+                    Class="px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center">
                 Capture CPU Snapshot
             </Button>
         </Row>
     </Row>
 
-    <Row Class="w-full gap-3">
-        <Col Class="flex-1 p-3 gap-2 bg-surface-elevated rounded-lg border border-subtle">
-            <Text Class="text-xs font-semibold text-primary">Clipped Rounded Image &amp; ImageFit</Text>
-            <Row Class="items-center gap-3">
-                <Box Class="w-28 h-14 rounded-xl overflow-hidden bg-surface border border-subtle items-center justify-center">
+    <Row Class="w-full gap-2">
+        <Col Class="flex-1 p-2.5 gap-1.5 bg-surface-elevated rounded-lg border border-subtle overflow-hidden">
+            <Text Class="text-xs font-semibold text-primary truncate">2D &lt;Canvas&gt; Vector Parity (14 Ops on CPU)</Text>
+            <Canvas TestId="lane-a-w7b-canvas"
+                    OnPaint="PaintW7bCanvas"
+                    Class="w-full h-28 rounded-lg overflow-hidden border border-subtle bg-[#0F172A]" />
+        </Col>
+
+        <Col Class="flex-1 p-2.5 gap-1.5 bg-surface-elevated rounded-lg border border-subtle overflow-hidden">
+            <Text Class="text-xs font-semibold text-primary truncate">BiDi / &lt;RichText&gt; / Emoji &amp; Cropped Image</Text>
+            <RichText TestId="lane-a-bidi-richtext" Class="w-full text-xs text-secondary">
+                <Span Class="font-bold text-primary">Ravia CPU </Span>
+                <Span Class="text-[#2563EB] underline">مرحبا</Span>
+                <Span> · </Span>
+                <Span Class="italic text-primary">Bezier &amp; Emoji 🎨</Span>
+            </RichText>
+            <Row Class="w-full items-center gap-2">
+                <Box Class="w-24 h-12 rounded-lg overflow-hidden bg-surface border border-subtle items-center justify-center">
                     <Image Src="asset://Ravia.Samples.M14/assets/m14-badge.png"
                            Fit="@_imageFit"
+                           Crop="@_badgeCrop"
                            Alt="Lane A software renderer badge"
                            TestId="lane-a-badge"
                            Class="w-full h-full" />
                 </Box>
-                <Col Class="flex-1 gap-1">
-                    <Text Class="text-xs font-semibold text-primary truncate">Mode: @FitModeLabel · Clipped inside rounded-xl container</Text>
-                    <Text Class="text-xs text-secondary truncate">Zero wgpu init · Shared Taffy layout &amp; GlyphAtlas</Text>
+                <Col Class="flex-1 gap-0.5 overflow-hidden">
+                    <Text Class="text-xs font-semibold text-primary truncate">@FitModeLabel</Text>
+                    <Text Class="text-xs text-secondary text-fade">Zero wgpu init on mount · Shared Taffy &amp; GlyphAtlas</Text>
                 </Col>
             </Row>
         </Col>
+    </Row>
 
-        <Col Class="flex-1 p-3 gap-2 bg-surface-elevated rounded-lg border-l-4 border-[#1D4ED8]">
-            <Text Class="text-xs font-semibold text-primary">Per-Side Border &amp; Degraded Glass Card</Text>
-            <Text Class="text-xs text-secondary truncate">Fractional-DPI asymmetric left accent border with zero phantom hairlines.</Text>
-            <Box Class="px-3 py-1.5 rounded-lg backdrop-blur-md backdrop-glass bg-surface/65 border border-subtle">
-                <Text Class="text-xs text-primary truncate">M13 Glass/FX degrades unconditionally to legible theme surface.</Text>
+    <Row Class="w-full gap-2">
+        <Col Class="flex-1 p-2 gap-1 bg-surface-elevated rounded-lg border-l-4 border-[#1D4ED8] overflow-hidden">
+            <Text Class="text-xs font-semibold text-primary truncate">Static M13 Glass Degradation &amp; Probe Telemetry</Text>
+            <Box Class="px-2.5 py-1 rounded-md backdrop-blur-md backdrop-glass bg-surface/65 border border-subtle overflow-hidden">
+                <Text TestId="lane-a-probe-readout" Class="text-xs text-primary truncate">@_adapterProbeReadout</Text>
             </Box>
         </Col>
     </Row>
 
-    <Row Class="w-full items-center gap-3">
+    <Row Class="w-full items-center gap-2">
         <TextInput TestId="lane-a-preview-input"
                    AriaLabel="CPU text preview input"
                    Placeholder="Type text to preview in CPU snapshot..."
                    @bind-Value="_sampleText"
-                   Class="flex-1 h-10 px-3 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary" />
-        <Box Class="px-3 h-10 bg-surface-elevated border border-subtle rounded-lg items-center justify-center">
-            <Text TestId="lane-a-snapshot-readout" Class="text-xs text-primary">@_snapshotReadout</Text>
+                   Class="flex-1 h-9 px-3 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary" />
+        <Box Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg items-center justify-center overflow-hidden">
+            <Text TestId="lane-a-snapshot-readout" Class="text-xs text-primary truncate">@_snapshotReadout</Text>
         </Box>
     </Row>
 </Col>

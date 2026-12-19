@@ -15,6 +15,7 @@ public sealed class Checkbox : RaviaComponent
     private static readonly SpringConfig GlyphSpring = new(stiffness: 460f, damping: 30f, mass: 1f, positionEpsilon: 0.01f);
 
     private ViewportInfo _viewport = ViewportInfo.Create(1024f, 768f, 1f, SafeAreaInsets.Zero);
+    private AccessibilityPreferences _a11y = AccessibilityPreferences.Default;
 
     /// <summary>Current checked state.</summary>
     [Parameter]
@@ -55,26 +56,35 @@ public sealed class Checkbox : RaviaComponent
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
+        bool changed = false;
         if (b.TryReadCascadingValue(name: null, out ViewportInfo next) && !_viewport.Equals(next))
         {
             _viewport = next;
-            return true;
+            changed = true;
         }
 
-        return false;
+        if (ControlAccessibilityStyle.UpdatePreferences(ref b, ref _a11y))
+        {
+            changed = true;
+        }
+
+        return changed;
     }
 
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
+        bool standaloneTouch = string.IsNullOrEmpty(Label) && _viewport.InputModality == InputModality.Touch;
         bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, RootKey);
         bool filled = Value || Indeterminate;
 
         Style rowStyle = global::Ravia.Style.Default with
         {
+            MinWidth = standaloneTouch ? Dimension.Px(ControlMetrics.MinTouchTargetPt) : Dimension.Auto,
             MinHeight = Dimension.Px(minH),
             Direction = FlexDirection.Row,
+            JustifyContent = standaloneTouch ? JustifyContent.Center : JustifyContent.FlexStart,
             AlignItems = AlignItems.Center,
             GapColumn = 10f,
             Padding = new Edges(4f, 6f, 4f, 4f),
@@ -133,6 +143,11 @@ public sealed class Checkbox : RaviaComponent
             AlignItems = AlignItems.Center,
             FlexShrink = 0f,
         };
+        if (!focused)
+        {
+            ControlAccessibilityStyle.ApplyHighContrastBorder(ref boxStyle, in _a11y, baseWidth: 1.5f);
+        }
+
         _ = b.OpenBox(in boxStyle);
 
         if (glyphScale > 0.02f)
@@ -142,7 +157,7 @@ public sealed class Checkbox : RaviaComponent
             {
                 Width = Dimension.Px(12f),
                 Height = Dimension.Px(12f),
-                TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
+                TextColor = ColorToken.FromTheme(ThemeColorId.Surface),
             };
             var iconFx = new VisualEffect(0f, 0f, clampedScale, clampedScale, Math.Clamp(glyphScale, 0f, 1f));
             b.AttachVisualEffect(ref iconStyle, in iconFx);

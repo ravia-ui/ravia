@@ -187,7 +187,7 @@ public readonly partial struct FxSpec : IEquatable<FxSpec>
             Color2 = bottomRight,
             Color3 = bottomLeft,
         };
-        return new FxSpec(in desc, fallbackColor: topLeft);
+        return new FxSpec(in desc);
     }
 
     /// <summary>Creates a static anti-banding IGN dither and/or film grain overlay specification matching <c>fx_core.wgsl</c> (0 B GC).</summary>

@@ -17,6 +17,7 @@ internal sealed class MapTilePipeline : ICustomImageLoader
     private const int SlotBucketMask = SlotBucketCount - 1;
     internal const int MaxAncestorFallbackLevels = 4;
     internal const int MaxEnqueuesPerFrame = 24;
+    internal const int MaxCpuEnqueuesPerFrame = 8;
     internal static readonly double DefaultFailedRetryCooldownSeconds = 5.0;
 
     private sealed class TileSlot
@@ -96,7 +97,8 @@ internal sealed class MapTilePipeline : ICustomImageLoader
         in MapViewportSnapshot viewport,
         ImageCacheManager? images,
         ComponentId ownerId,
-        uint currentFrame)
+        uint currentFrame,
+        bool cpuMode = false)
     {
         IMapTileSource? source = _source;
         if (source is null || images is null || !viewport.HasSettledSize)
@@ -106,7 +108,8 @@ internal sealed class MapTilePipeline : ICustomImageLoader
 
         _lastImages = images;
         int tileZoom = Math.Clamp((int)Math.Floor(viewport.Zoom), source.MinZoom, source.MaxZoom);
-        byte primaryScale = source.SupportsRetina && viewport.DpiScale >= 1.5f ? (byte)2 : (byte)1;
+        byte primaryScale = !cpuMode && source.SupportsRetina && viewport.DpiScale >= 1.5f ? (byte)2 : (byte)1;
+        int maxEnqueues = cpuMode ? MaxCpuEnqueuesPerFrame : MaxEnqueuesPerFrame;
         ushort targetPx = (ushort)Math.Clamp(source.TileSize * primaryScale, 64, 2048);
 
         int tileCount = WebMercatorProjection.TilesCovering(
@@ -161,7 +164,7 @@ internal sealed class MapTilePipeline : ICustomImageLoader
                 else
                 {
                     double elapsed = Stopwatch.GetElapsedTime(slot.LastFailedTimestampTicks, nowTicks).TotalSeconds;
-                    if (elapsed >= _failedRetryCooldownSeconds && enqueuedThisFrame < MaxEnqueuesPerFrame)
+                    if (elapsed >= _failedRetryCooldownSeconds && enqueuedThisFrame < maxEnqueues)
                     {
                         slot.LastFailedTimestampTicks = 0;
                         lookup = images.RequestCustom(
@@ -183,7 +186,7 @@ internal sealed class MapTilePipeline : ICustomImageLoader
                 }
             }
             else if (lookup.Status == ImageLoadStatus.Idle &&
-                     (images.IsSynchronousMode || enqueuedThisFrame < MaxEnqueuesPerFrame))
+                     (images.IsSynchronousMode || enqueuedThisFrame < maxEnqueues))
             {
                 lookup = images.RequestCustom(
                     slot.CacheKey,
@@ -207,7 +210,8 @@ internal sealed class MapTilePipeline : ICustomImageLoader
                 in dst,
                 tile,
                 primaryScale,
-                source.SupportsRetina,
+                supportsRetina: !cpuMode && source.SupportsRetina,
+                allowAlternateScale: !cpuMode,
                 source.MinZoom,
                 source.TileSize,
                 images,
@@ -251,6 +255,7 @@ internal sealed class MapTilePipeline : ICustomImageLoader
         CoveringTile tile,
         byte primaryScale,
         bool supportsRetina,
+        bool allowAlternateScale,
         int minZoom,
         int tileSize,
         ImageCacheManager images,
@@ -261,7 +266,9 @@ internal sealed class MapTilePipeline : ICustomImageLoader
         int maxLevels = Math.Min(MaxAncestorFallbackLevels, tile.Z - minZoom);
 
         // First check alternate scale at same zoom level (smooth DPI monitor move without blur).
-        if (TryLookupAncestor(tile.ToTileKey(alternateScale), tileSize, allowSyncFetch: supportsRetina, images, ownerId, currentFrame, out ImageHandle sameZoomAlt))
+        // Disabled in CPU mode so 1x tiles never promote to @2x inside the bounded 48 MiB CPU cache.
+        if (allowAlternateScale &&
+            TryLookupAncestor(tile.ToTileKey(alternateScale), tileSize, allowSyncFetch: supportsRetina, images, ownerId, currentFrame, out ImageHandle sameZoomAlt))
         {
             ctx.DrawImageRect(sameZoomAlt, dst.DstX, dst.DstY, dst.DstWidth, dst.DstHeight);
             return true;
@@ -286,21 +293,24 @@ internal sealed class MapTilePipeline : ICustomImageLoader
                 return true;
             }
 
-            MapTileKey altAncestor = primaryAncestor with { ScaleFactor = alternateScale };
-            if (TryLookupAncestor(altAncestor, tileSize, allowSyncFetch: supportsRetina, images, ownerId, currentFrame, out ImageHandle altHandle))
+            if (allowAlternateScale)
             {
-                TileDrawRect sub = WebMercatorProjection.WithAncestorSubRect(in dst, tile.WrappedX, tile.Y, levelsUp);
-                ctx.DrawImageRect(
-                    altHandle,
-                    sub.DstX,
-                    sub.DstY,
-                    sub.DstWidth,
-                    sub.DstHeight,
-                    sub.SrcX,
-                    sub.SrcY,
-                    sub.SrcWidth,
-                    sub.SrcHeight);
-                return true;
+                MapTileKey altAncestor = primaryAncestor with { ScaleFactor = alternateScale };
+                if (TryLookupAncestor(altAncestor, tileSize, allowSyncFetch: supportsRetina, images, ownerId, currentFrame, out ImageHandle altHandle))
+                {
+                    TileDrawRect sub = WebMercatorProjection.WithAncestorSubRect(in dst, tile.WrappedX, tile.Y, levelsUp);
+                    ctx.DrawImageRect(
+                        altHandle,
+                        sub.DstX,
+                        sub.DstY,
+                        sub.DstWidth,
+                        sub.DstHeight,
+                        sub.SrcX,
+                        sub.SrcY,
+                        sub.SrcWidth,
+                        sub.SrcHeight);
+                    return true;
+                }
             }
         }
 

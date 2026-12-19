@@ -91,6 +91,7 @@ public sealed partial class OverlayHost
             ShadowOffsetY = -4f,
             ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
         };
+        ControlAccessibilityStyle.ApplyHighContrastBorder(ref panelStyle, in _a11y);
 
         if (translateY > 0.1f)
         {

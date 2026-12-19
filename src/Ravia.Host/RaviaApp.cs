@@ -34,12 +34,30 @@ public static partial class RaviaApp
             scene.ConfigureFocusRingMode(options.FocusRingMode.Value);
         }
 
-        if (options.SmokeCheckMode)
-        {
-            return RunSmokeCheck(options, scene, appConfig: null);
-        }
+        return RunCore(options, scene, appConfig: null);
+    }
 
-        return RunInteractive(options, scene, appConfig: null);
+    [ExcludeFromCodeCoverage]
+    private static int RunCore(WindowOptions options, IRaviaScene scene, RaviaAppConfiguration? appConfig)
+    {
+        try
+        {
+            return options.SmokeCheckMode
+                ? RunSmokeCheck(options, scene, appConfig)
+                : RunInteractive(options, scene, appConfig);
+        }
+        catch (RaviaRendererSelectionException ex)
+        {
+            // Non-manager fallback only (MacOsWindowManager.RunPrimary handles primary interactive
+            // reporting directly with the full attempt trace and returns 1 without throwing).
+            IRendererFailureReporter reporter = appConfig.ResolveFailureReporter(isInteractiveSession: false);
+            RaviaRendererFailureInfo failure = ex.Failure;
+            reporter.ReportTerminalFailure(
+                in failure,
+                ReadOnlySpan<RaviaRendererAttemptRecord>.Empty,
+                isInteractiveSession: false);
+            return 1;
+        }
     }
 
     /// <summary>
@@ -48,7 +66,7 @@ public static partial class RaviaApp
     /// </summary>
     /// <returns><c>0</c> on success.</returns>
     [ExcludeFromCodeCoverage]
-    public static int WarmupShaderCache() => WarmupShaderCache(scene: null);
+    public static int WarmupShaderCache() => WarmupShaderCache(scene: null, RaviaRendererMode.Auto);
 
     /// <summary>
     /// Pre-warms the OS GPU shader binary cache for Ravia's built-in shaders and—when
@@ -57,8 +75,27 @@ public static partial class RaviaApp
     /// </summary>
     /// <returns><c>0</c> on success.</returns>
     [ExcludeFromCodeCoverage]
-    public static int WarmupShaderCache(IRaviaScene? scene)
+    public static int WarmupShaderCache(IRaviaScene? scene) =>
+        WarmupShaderCache(scene, RaviaRendererMode.Auto);
+
+    /// <summary>
+    /// Pre-warms the OS GPU shader binary cache respecting <paramref name="rendererMode"/>, CLI
+    /// <c>--renderer=</c> flags, and <c>RAVIA_RENDERER</c> (<c>M14</c> <c>SW1</c>).
+    /// Returns <c>0</c> immediately without touching <c>CAMetalLayer</c> or <c>wgpu</c> when the
+    /// resolved effective mode is <see cref="RaviaRendererMode.SoftwareOnly"/>.
+    /// </summary>
+    /// <returns><c>0</c> on success.</returns>
+    [ExcludeFromCodeCoverage]
+    public static int WarmupShaderCache(IRaviaScene? scene, RaviaRendererMode rendererMode)
     {
+        if (ShouldSkipShaderWarmup(
+            rendererMode,
+            Environment.GetCommandLineArgs(),
+            Environment.GetEnvironmentVariable(RaviaRendererPolicyResolver.EnvironmentVariableName)))
+        {
+            return 0;
+        }
+
         if (IsSupportedMacOsHost())
         {
             ObjCRuntime.EnsureFrameworksLoaded();
@@ -94,6 +131,13 @@ public static partial class RaviaApp
         WarmupSceneViewports(scene, headless);
         return 0;
     }
+
+    internal static bool ShouldSkipShaderWarmup(
+        RaviaRendererMode rendererMode,
+        ReadOnlySpan<string> commandLineArgs,
+        string? environmentValue) =>
+        RaviaRendererCli.ResolvePolicy(rendererMode, commandLineArgs, environmentValue).EffectiveMode ==
+        RaviaRendererMode.SoftwareOnly;
 
     [ExcludeFromCodeCoverage]
     private static void WarmupSceneViewports(IRaviaScene? scene, IGpuViewportBackend backend)
@@ -145,14 +189,21 @@ public static partial class RaviaApp
     {
         private readonly RaviaGpuContext _context;
         private readonly IRaviaSurfaceRenderTarget _surface;
+        private readonly RaviaRendererInfo _rendererInfo;
         private ThemePalette _activePalette;
         private bool _hasPalette;
 
-        public SurfaceFrameRenderer(RaviaGpuContext context, IRaviaSurfaceRenderTarget surface)
+        public SurfaceFrameRenderer(
+            RaviaGpuContext context,
+            IRaviaSurfaceRenderTarget surface,
+            RaviaRendererInfo? rendererInfo = null)
         {
             _context = context;
             _surface = surface;
+            _rendererInfo = rendererInfo ?? RaviaRendererInfo.DefaultHardware;
         }
+
+        public RaviaRendererInfo RendererInfo => _rendererInfo;
 
         public void Resize(uint physicalWidth, uint physicalHeight) =>
             _surface.Resize(physicalWidth, physicalHeight);
@@ -235,15 +286,23 @@ public static partial class RaviaApp
         private readonly RaviaGpuContext _context;
         private readonly RaviaHeadlessRenderer _headless;
         private readonly byte[]? _readbackBuffer;
+        private readonly RaviaRendererInfo _rendererInfo;
         private ThemePalette _activePalette;
         private bool _hasPalette;
 
-        public HeadlessFrameRenderer(RaviaGpuContext context, RaviaHeadlessRenderer headless, byte[]? readbackBuffer = null)
+        public HeadlessFrameRenderer(
+            RaviaGpuContext context,
+            RaviaHeadlessRenderer headless,
+            byte[]? readbackBuffer = null,
+            RaviaRendererInfo? rendererInfo = null)
         {
             _context = context;
             _headless = headless;
             _readbackBuffer = readbackBuffer;
+            _rendererInfo = rendererInfo ?? RaviaRendererInfo.DefaultHardware;
         }
+
+        public RaviaRendererInfo RendererInfo => _rendererInfo;
 
         public void Resize(uint physicalWidth, uint physicalHeight)
         {

@@ -22,6 +22,7 @@ internal sealed class SnackbarPresenter : RaviaComponent
     private SnackbarSnapshot[] _entries = [];
     private int _entryCount;
     private ViewportInfo _viewport = ViewportInfo.Create(1024f, 768f, 1f, SafeAreaInsets.Zero);
+    private AccessibilityPreferences _a11y = AccessibilityPreferences.Default;
 
     public OverlayController? Controller { get; set; }
 
@@ -34,13 +35,19 @@ internal sealed class SnackbarPresenter : RaviaComponent
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
+        bool changed = false;
         if (b.TryReadCascadingValue(name: null, out ViewportInfo next) && !_viewport.Equals(next))
         {
             _viewport = next;
-            return true;
+            changed = true;
         }
 
-        return false;
+        if (ControlAccessibilityStyle.UpdatePreferences(ref b, ref _a11y))
+        {
+            changed = true;
+        }
+
+        return changed;
     }
 
     /// <inheritdoc />
@@ -185,6 +192,7 @@ internal sealed class SnackbarPresenter : RaviaComponent
             ShadowOffsetY = 4f,
             ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
         };
+        ControlAccessibilityStyle.ApplyHighContrastBorder(ref cardStyle, in _a11y);
         uint cardKey = RaviaKeys.Combine(ToastCardKeySalt, entry.Id);
         uint cardIdx = b.OpenBox(in cardStyle, selfId.Value, cardKey);
         b.SetAccessibilityRole(cardIdx, selfId.Value, cardKey, AccessibilityRole.Group);
@@ -224,12 +232,19 @@ internal sealed class SnackbarPresenter : RaviaComponent
         {
             uint actionKey = RaviaKeys.Combine(ActionKeySalt, entry.Id);
             float btnH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 30f, ControlMetrics.MinTouchTargetPt);
+            bool actionHovered = b.IsHovered(selfId.Value, actionKey);
+            bool actionFocused = b.ShouldShowFocusRing(selfId.Value, actionKey);
             Style actionStyle = global::Ravia.Style.Default with
             {
+                MinWidth = _viewport.InputModality == InputModality.Touch
+                    ? Dimension.Px(ControlMetrics.MinTouchTargetPt)
+                    : Dimension.Auto,
                 MinHeight = Dimension.Px(btnH),
                 Padding = new Edges(4f, 10f, 4f, 10f),
                 BorderRadius = Corners.All(6f),
-                Background = ColorToken.FromTheme(b.IsHovered(selfId.Value, actionKey) ? ThemeColorId.SurfaceHover : ThemeColorId.Transparent),
+                Background = ColorToken.FromTheme(actionHovered ? ThemeColorId.BadgeBackground : ThemeColorId.Transparent),
+                BorderWidth = actionFocused ? 2f : 0f,
+                BorderColor = actionFocused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
                 JustifyContent = JustifyContent.Center,
                 AlignItems = AlignItems.Center,
                 FlexShrink = 0f,
@@ -247,7 +262,7 @@ internal sealed class SnackbarPresenter : RaviaComponent
             {
                 FontSize = 13f,
                 FontWeight = 600,
-                TextColor = ColorToken.FromTheme(ThemeColorId.Accent),
+                TextColor = ColorToken.FromTheme(ThemeColorId.BadgeText),
                 Flags = StyleFlags.TextNoWrap,
             };
             _ = b.Text(in actText, $"{opts.ActionLabel}");
@@ -256,12 +271,15 @@ internal sealed class SnackbarPresenter : RaviaComponent
 
         uint dismissKey = RaviaKeys.Combine(DismissKeySalt, entry.Id);
         float closeSize = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 28f, ControlMetrics.MinTouchTargetPt);
+        bool dismissFocused = b.ShouldShowFocusRing(selfId.Value, dismissKey);
         Style dismissStyle = global::Ravia.Style.Default with
         {
             Width = Dimension.Px(closeSize),
             Height = Dimension.Px(closeSize),
             BorderRadius = Corners.All(6f),
             Background = ColorToken.FromTheme(b.IsHovered(selfId.Value, dismissKey) ? ThemeColorId.SurfaceHover : ThemeColorId.Transparent),
+            BorderWidth = dismissFocused ? 2f : 0f,
+            BorderColor = dismissFocused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
             JustifyContent = JustifyContent.Center,
             AlignItems = AlignItems.Center,
             FlexShrink = 0f,
@@ -279,7 +297,7 @@ internal sealed class SnackbarPresenter : RaviaComponent
         {
             Width = Dimension.Px(14f),
             Height = Dimension.Px(14f),
-            TextColor = ColorToken.FromTheme(ThemeColorId.TextMuted),
+            TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
         };
         _ = b.Icon(in closeIcon, RaviaIcon.Close);
         b.CloseBox();

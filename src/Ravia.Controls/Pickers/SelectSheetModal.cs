@@ -156,7 +156,7 @@ internal sealed class SelectSheetModal : RaviaModalComponent<SelectSheetResult>
             Style empty = global::Ravia.Style.Default with
             {
                 FontSize = 14f,
-                TextColor = ColorToken.FromTheme(ThemeColorId.TextMuted),
+                TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
                 Padding = new Edges(12f, 12f, 12f, 12f),
             };
             _ = b.Text(in empty, "No matching options"u8);
@@ -292,6 +292,7 @@ internal sealed class SelectSheetModal : RaviaModalComponent<SelectSheetResult>
             ? _bufferedSelection.Contains(opt.Value)
             : string.Equals(opt.Value, SelectedValue, StringComparison.Ordinal);
         bool hovered = !opt.IsDisabled && b.IsHovered(selfId.Value, key);
+        bool focused = !opt.IsDisabled && b.ShouldShowFocusRing(selfId.Value, key);
 
         Style rowStyle = global::Ravia.Style.Default with
         {
@@ -303,8 +304,15 @@ internal sealed class SelectSheetModal : RaviaModalComponent<SelectSheetResult>
             GapColumn = 10f,
             BorderRadius = Corners.All(8f),
             Background = ColorToken.FromTheme(isSelected ? ThemeColorId.AccentMuted : (hovered ? ThemeColorId.SurfaceHover : ThemeColorId.Transparent)),
+            BorderWidth = focused ? 2f : 0f,
+            BorderColor = focused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
             Flags = StyleFlags.RoleButton,
         };
+        if (opt.IsDisabled)
+        {
+            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
+            b.AttachVisualEffect(ref rowStyle, in dimFx);
+        }
 
         InteractionFlags flags = opt.IsDisabled
             ? InteractionFlags.None
@@ -348,7 +356,7 @@ internal sealed class SelectSheetModal : RaviaModalComponent<SelectSheetResult>
             Style descStyle = global::Ravia.Style.Default with
             {
                 FontSize = 12f,
-                TextColor = ColorToken.FromTheme(ThemeColorId.TextMuted),
+                TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
                 Flags = StyleFlags.TextNoWrap | StyleFlags.TextEllipsis,
             };
             _ = b.Text(in descStyle, $"{opt.Description}");
@@ -387,12 +395,15 @@ internal sealed class SelectSheetModal : RaviaModalComponent<SelectSheetResult>
 
             if (Clearable)
             {
+                bool clearFocused = b.ShouldShowFocusRing(selfId.Value, ClearBtnKey);
                 Style clearBtn = global::Ravia.Style.Default with
                 {
                     FlexGrow = 1f,
                     MinHeight = Dimension.Px(btnMinH),
                     BorderRadius = Corners.All(8f),
-                    Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+                    Background = ColorToken.FromTheme(ThemeColorId.Surface),
+                    BorderWidth = clearFocused ? 2f : 1f,
+                    BorderColor = ColorToken.FromTheme(clearFocused ? ThemeColorId.FocusRing : ThemeColorId.BorderSubtle),
                     JustifyContent = JustifyContent.Center,
                     AlignItems = AlignItems.Center,
                     Flags = StyleFlags.RoleButton,
@@ -408,12 +419,15 @@ internal sealed class SelectSheetModal : RaviaModalComponent<SelectSheetResult>
                 b.CloseBox();
             }
 
+            bool doneFocused = b.ShouldShowFocusRing(selfId.Value, DoneBtnKey);
             Style doneBtn = global::Ravia.Style.Default with
             {
                 FlexGrow = 1f,
                 MinHeight = Dimension.Px(btnMinH),
                 BorderRadius = Corners.All(8f),
                 Background = ColorToken.FromTheme(ThemeColorId.Accent),
+                BorderWidth = doneFocused ? 2f : 0f,
+                BorderColor = doneFocused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
                 JustifyContent = JustifyContent.Center,
                 AlignItems = AlignItems.Center,
                 Flags = StyleFlags.RoleButton,
@@ -422,7 +436,7 @@ internal sealed class SelectSheetModal : RaviaModalComponent<SelectSheetResult>
             Style doneText = global::Ravia.Style.Default with
             {
                 FontSize = 14f,
-                FontWeight = 600,
+                FontWeight = 700,
                 TextColor = ColorToken.FromTheme(ThemeColorId.Surface),
             };
             _ = b.Text(in doneText, "Done"u8);
@@ -434,12 +448,15 @@ internal sealed class SelectSheetModal : RaviaModalComponent<SelectSheetResult>
 
         if (Clearable && !string.IsNullOrEmpty(SelectedValue))
         {
+            bool clearFocused = b.ShouldShowFocusRing(selfId.Value, ClearBtnKey);
             Style clearBtn = global::Ravia.Style.Default with
             {
                 Width = Dimension.Percent(100f),
                 MinHeight = Dimension.Px(btnMinH),
                 BorderRadius = Corners.All(8f),
-                Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+                Background = ColorToken.FromTheme(ThemeColorId.Surface),
+                BorderWidth = clearFocused ? 2f : 1f,
+                BorderColor = ColorToken.FromTheme(clearFocused ? ThemeColorId.FocusRing : ThemeColorId.BorderSubtle),
                 JustifyContent = JustifyContent.Center,
                 AlignItems = AlignItems.Center,
                 Flags = StyleFlags.RoleButton,

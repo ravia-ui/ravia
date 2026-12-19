@@ -90,6 +90,8 @@ public sealed partial class ComponentHost
                 _selectionAreas.FinalizeFrameAndEmitHighlights(builder.Arena, _currentFrame);
             }
 
+            _hasPendingSelectionRedraw = false;
+
             RecomputeDescendantMetadata(slot);
             if (builder.Depth == depthBefore && !builder.Truncated && builder.Arena is not null)
             {

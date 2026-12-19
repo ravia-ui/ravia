@@ -5,11 +5,15 @@
 
 use crate::abi::{ColorToken, ThemePalette};
 use crate::abi_m5a2::{GradientSpec, GRADIENT_KIND_LINEAR, GRADIENT_KIND_RADIAL};
+use crate::abi_m5b1::{CANVAS_BLEND_MULTIPLY, CANVAS_BLEND_PLUS, CANVAS_BLEND_SCREEN};
 use crate::gpu::transform::Transform2D;
 use crate::paint_common::{
     compute_inner_radii_per_side, has_any_border, has_asymmetric_borders, resolve_color_token,
 };
 
+pub use super::blit::{
+    convert_premul_rgba_to_bgra, div255_u16, fill_solid_rect_fast, unpremultiply_rgba8,
+};
 pub use super::clip_mask::{ClipMaskPool, MaskOutcome, MAX_ROUNDED_CLIP_DEPTH};
 
 /// Cubic Bezier control-point factor for a 90-degree elliptical arc (`4 * (sqrt(2) - 1) / 3`).
@@ -40,19 +44,18 @@ pub fn resolve_color_rgba8(token: ColorToken, palette: &ThemePalette, opacity: f
 #[inline]
 #[must_use]
 pub fn resolve_color_premul_u8(token: ColorToken, palette: &ThemePalette, opacity: f32) -> [u8; 4] {
-    let [r, g, b, a] = resolve_color_rgba8(token, palette, opacity);
-    if a == 255 {
-        [r, g, b, 255]
-    } else if a == 0 {
-        [0, 0, 0, 0]
-    } else {
-        let a16 = u16::from(a);
-        [
-            ((u16::from(r) * a16 + 127) / 255) as u8,
-            ((u16::from(g) * a16 + 127) / 255) as u8,
-            ((u16::from(b) * a16 + 127) / 255) as u8,
-            a,
-        ]
+    premul_from_rgba8(resolve_color_rgba8(token, palette, opacity))
+}
+
+/// Converts a `CANVAS_BLEND_*` wire discriminant into a [`tiny_skia::BlendMode`].
+#[inline]
+#[must_use]
+pub const fn blend_mode_from_u8(mode: u8) -> tiny_skia::BlendMode {
+    match mode {
+        CANVAS_BLEND_MULTIPLY => tiny_skia::BlendMode::Multiply,
+        CANVAS_BLEND_SCREEN => tiny_skia::BlendMode::Screen,
+        CANVAS_BLEND_PLUS => tiny_skia::BlendMode::Plus,
+        _ => tiny_skia::BlendMode::SourceOver,
     }
 }
 
@@ -194,20 +197,48 @@ pub fn build_rounded_rect_path(rect: [f32; 4], radii: [f32; 4]) -> Option<tiny_s
     pb.finish()
 }
 
+/// Builds a solid-color [`tiny_skia::Paint`] with an explicit [`tiny_skia::BlendMode`] blending
+/// in perceptual sRGB (`ColorSpace::Linear`).
+#[inline]
+#[must_use]
+pub fn solid_paint_blended(
+    rgba8: [u8; 4],
+    blend_mode: tiny_skia::BlendMode,
+) -> tiny_skia::Paint<'static> {
+    tiny_skia::Paint {
+        shader: tiny_skia::Shader::SolidColor(tiny_skia::Color::from_rgba8(
+            rgba8[0], rgba8[1], rgba8[2], rgba8[3],
+        )),
+        blend_mode,
+        anti_alias: true,
+        force_hq_pipeline: false,
+        colorspace: tiny_skia::ColorSpace::Linear,
+    }
+}
+
+/// Builds a shader [`tiny_skia::Paint`] with an explicit [`tiny_skia::BlendMode`] blending in
+/// perceptual sRGB (`ColorSpace::Linear`).
+#[inline]
+#[must_use]
+pub const fn shader_paint_blended(
+    shader: tiny_skia::Shader<'static>,
+    blend_mode: tiny_skia::BlendMode,
+) -> tiny_skia::Paint<'static> {
+    tiny_skia::Paint {
+        shader,
+        blend_mode,
+        anti_alias: true,
+        force_hq_pipeline: false,
+        colorspace: tiny_skia::ColorSpace::Linear,
+    }
+}
+
 /// Builds a solid-color [`tiny_skia::Paint`] blending in perceptual sRGB (`ColorSpace::Linear`
 /// disables double gamma decoding so byte blending matches `wgpu::TextureFormat::Rgba8Unorm`).
 #[inline]
 #[must_use]
 pub fn solid_paint(rgba8: [u8; 4]) -> tiny_skia::Paint<'static> {
-    tiny_skia::Paint {
-        shader: tiny_skia::Shader::SolidColor(tiny_skia::Color::from_rgba8(
-            rgba8[0], rgba8[1], rgba8[2], rgba8[3],
-        )),
-        blend_mode: tiny_skia::BlendMode::SourceOver,
-        anti_alias: true,
-        force_hq_pipeline: false,
-        colorspace: tiny_skia::ColorSpace::Linear,
-    }
+    solid_paint_blended(rgba8, tiny_skia::BlendMode::SourceOver)
 }
 
 /// Builds a CSS-exact linear or radial [`tiny_skia::Shader`] matching `primitives.wgsl::eval_gradient`.
@@ -336,53 +367,35 @@ fn is_near_int(v: f32) -> bool {
     (v - v.round()).abs() <= 1e-3
 }
 
-/// Fast axis-aligned solid rectangle fill directly into `pixmap` (`0` path tessellation).
-pub fn fill_solid_rect_fast(
-    pixmap: &mut tiny_skia::Pixmap,
-    rect: [f32; 4],
-    clip_rect_px: [f32; 4],
-    premul: [u8; 4],
+/// Returns `true` when axis-aligned `clip` (`[x0, y0, x1, y1]`) lies strictly inside the flat,
+/// non-corner, non-AA interior of `mapped_rect` (`[x, y, w, h]`) with `mapped_radii` (`+1 px` AA
+/// margin).
+#[inline]
+#[must_use]
+pub fn clip_strictly_inside_rounded_rect(
+    mapped_rect: [f32; 4],
+    mapped_radii: [f32; 4],
+    clip: [f32; 4],
 ) -> bool {
-    if premul[3] == 0 {
+    let [x, y, w, h] = mapped_rect;
+    if w <= 2.0 || h <= 2.0 || clip[2] <= clip[0] || clip[3] <= clip[1] {
         return false;
     }
-    let w = pixmap.width();
-    let h = pixmap.height();
-    let x0 = (rect[0].max(clip_rect_px[0]).round().max(0.0) as u32).min(w);
-    let y0 = (rect[1].max(clip_rect_px[1]).round().max(0.0) as u32).min(h);
-    let x1 = ((rect[0] + rect[2]).min(clip_rect_px[2]).round().max(0.0) as u32).min(w);
-    let y1 = ((rect[1] + rect[3]).min(clip_rect_px[3]).round().max(0.0) as u32).min(h);
-    if x1 <= x0 || y1 <= y0 {
+    let in_outer = clip[0] >= x + 1.0
+        && clip[1] >= y + 1.0
+        && clip[2] <= x + w - 1.0
+        && clip[3] <= y + h - 1.0;
+    if !in_outer {
         return false;
     }
-    let stride = w as usize;
-    let dst = pixmap.data_mut();
-    if premul[3] == 255 {
-        for y in (y0 as usize)..(y1 as usize) {
-            let row = y * stride;
-            for x in (x0 as usize)..(x1 as usize) {
-                let off = (row + x) * 4;
-                dst[off..off + 4].copy_from_slice(&premul);
-            }
-        }
-    } else {
-        let inv_a = 255_u16 - u16::from(premul[3]);
-        for y in (y0 as usize)..(y1 as usize) {
-            let row = y * stride;
-            for x in (x0 as usize)..(x1 as usize) {
-                let off = (row + x) * 4;
-                dst[off] =
-                    premul[0].saturating_add(((u16::from(dst[off]) * inv_a + 127) / 255) as u8);
-                dst[off + 1] =
-                    premul[1].saturating_add(((u16::from(dst[off + 1]) * inv_a + 127) / 255) as u8);
-                dst[off + 2] =
-                    premul[2].saturating_add(((u16::from(dst[off + 2]) * inv_a + 127) / 255) as u8);
-                dst[off + 3] =
-                    premul[3].saturating_add(((u16::from(dst[off + 3]) * inv_a + 127) / 255) as u8);
-            }
-        }
-    }
-    true
+    let max_r = (w * 0.5).min(h * 0.5).max(0.0);
+    let tl = mapped_radii[0].clamp(0.0, max_r);
+    let tr = mapped_radii[1].clamp(0.0, max_r);
+    let br = mapped_radii[2].clamp(0.0, max_r);
+    let bl = mapped_radii[3].clamp(0.0, max_r);
+    let clear_y = clip[1] >= y + tl.max(tr) + 1.0 && clip[3] <= y + h - bl.max(br) - 1.0;
+    let clear_x = clip[0] >= x + tl.max(bl) + 1.0 && clip[2] <= x + w - tr.max(br) - 1.0;
+    clear_y || clear_x
 }
 
 #[inline]
@@ -406,7 +419,37 @@ pub fn draw_box_fill(
     clip_rect_px: [f32; 4],
     transform: Transform2D,
 ) -> u32 {
-    if rect[2] <= 0.0 || rect[3] <= 0.0 {
+    draw_box_fill_blended(
+        pixmap,
+        clips,
+        rect,
+        radii,
+        bg_rgba,
+        gradient,
+        palette,
+        opacity,
+        clip_rect_px,
+        transform,
+        tiny_skia::BlendMode::SourceOver,
+    )
+}
+
+/// Paints a rounded box fill with an explicit [`tiny_skia::BlendMode`].
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn draw_box_fill_blended(
+    pixmap: &mut tiny_skia::Pixmap,
+    clips: &mut ClipMaskPool,
+    rect: [f32; 4],
+    radii: [f32; 4],
+    bg_rgba: [u8; 4],
+    gradient: Option<&GradientSpec>,
+    palette: &ThemePalette,
+    opacity: f32,
+    clip_rect_px: [f32; 4],
+    transform: Transform2D,
+    blend_mode: tiny_skia::BlendMode,
+) -> u32 {
+    if clips.is_empty() || rect[2] <= 0.0 || rect[3] <= 0.0 {
         return 0;
     }
     let width = pixmap.width();
@@ -420,9 +463,10 @@ pub fn draw_box_fill(
         && gradient.is_some_and(|spec| gradient_is_fully_opaque(spec, palette));
 
     let is_axis_aligned = transform.is_axis_aligned();
+    let is_src_over = blend_mode == tiny_skia::BlendMode::SourceOver;
     if bg_rgba[3] > 0 && !skip_bg {
         let mut fast_painted = false;
-        if radii_are_zero(radii)
+        if is_src_over
             && is_axis_aligned
             && transform.a >= 0.0
             && transform.d >= 0.0
@@ -442,13 +486,33 @@ pub fn draw_box_fill(
                     (rect[3] * transform.d).abs(),
                 ]
             };
-            if is_near_int(mapped[0])
+            let mapped_radii = if transform.is_identity() {
+                radii
+            } else {
+                let s = transform.a.max(transform.d);
+                [radii[0] * s, radii[1] * s, radii[2] * s, radii[3] * s]
+            };
+            let exact_unrounded = radii_are_zero(radii)
+                && is_near_int(mapped[0])
                 && is_near_int(mapped[1])
                 && is_near_int(mapped[2])
-                && is_near_int(mapped[3])
+                && is_near_int(mapped[3]);
+            if exact_unrounded
+                || (bg_rgba[3] == 255
+                    && clip_strictly_inside_rounded_rect(mapped, mapped_radii, clip_rect_px))
             {
                 let premul = premul_from_rgba8(bg_rgba);
-                if fill_solid_rect_fast(pixmap, mapped, clip_rect_px, premul) {
+                let fill_target = if exact_unrounded {
+                    mapped
+                } else {
+                    [
+                        clip_rect_px[0],
+                        clip_rect_px[1],
+                        clip_rect_px[2] - clip_rect_px[0],
+                        clip_rect_px[3] - clip_rect_px[1],
+                    ]
+                };
+                if fill_solid_rect_fast(pixmap, fill_target, clip_rect_px, premul) {
                     painted += 1;
                 }
                 fast_painted = true;
@@ -462,7 +526,7 @@ pub fn draw_box_fill(
                     MaskOutcome::Mask(m) => Some(m),
                     MaskOutcome::Empty => return painted,
                 };
-                let paint = solid_paint(bg_rgba);
+                let paint = solid_paint_blended(bg_rgba, blend_mode);
                 pixmap.fill_path(
                     &path,
                     &paint,
@@ -483,13 +547,7 @@ pub fn draw_box_fill(
                 MaskOutcome::Mask(m) => Some(m),
                 MaskOutcome::Empty => return painted,
             };
-            let paint = tiny_skia::Paint {
-                shader,
-                blend_mode: tiny_skia::BlendMode::SourceOver,
-                anti_alias: true,
-                force_hq_pipeline: false,
-                colorspace: tiny_skia::ColorSpace::Linear,
-            };
+            let paint = shader_paint_blended(shader, blend_mode);
             pixmap.fill_path(
                 &path,
                 &paint,
@@ -506,7 +564,7 @@ pub fn draw_box_fill(
 
 /// Paints uniform or per-side borders (`[top, right, bottom, left]`) over the already-painted
 /// outer background fill, guarding collapsed inner rects and zero-width-side phantom AA hairlines.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments)]
 pub fn draw_node_borders(
     pixmap: &mut tiny_skia::Pixmap,
     clips: &mut ClipMaskPool,
@@ -517,7 +575,38 @@ pub fn draw_node_borders(
     clip_rect_px: [f32; 4],
     transform: Transform2D,
 ) -> u32 {
-    if border_rgba[3] == 0 || !has_any_border(borders_px) || rect[2] <= 0.0 || rect[3] <= 0.0 {
+    draw_node_borders_blended(
+        pixmap,
+        clips,
+        rect,
+        radii,
+        borders_px,
+        border_rgba,
+        clip_rect_px,
+        transform,
+        tiny_skia::BlendMode::SourceOver,
+    )
+}
+
+/// Paints uniform or per-side inset borders with an explicit [`tiny_skia::BlendMode`].
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn draw_node_borders_blended(
+    pixmap: &mut tiny_skia::Pixmap,
+    clips: &mut ClipMaskPool,
+    rect: [f32; 4],
+    radii: [f32; 4],
+    borders_px: [f32; 4],
+    border_rgba: [u8; 4],
+    clip_rect_px: [f32; 4],
+    transform: Transform2D,
+    blend_mode: tiny_skia::BlendMode,
+) -> u32 {
+    if clips.is_empty()
+        || border_rgba[3] == 0
+        || !has_any_border(borders_px)
+        || rect[2] <= 0.0
+        || rect[3] <= 0.0
+    {
         return 0;
     }
 
@@ -541,7 +630,7 @@ pub fn draw_node_borders(
                 MaskOutcome::Mask(clip_mask) => Some(clip_mask),
                 MaskOutcome::Empty => return 0,
             };
-            let paint = solid_paint(border_rgba);
+            let paint = solid_paint_blended(border_rgba, blend_mode);
             pixmap.fill_path(
                 &outer_path,
                 &paint,
@@ -552,6 +641,35 @@ pub fn draw_node_borders(
             return 1;
         }
         return 0;
+    }
+
+    // 1b. Hollow-interior clip cull: if `clip_rect_px` lies strictly inside the inner cutout
+    //     (away from all 4 border edges and corner arcs), this border paints zero pixels.
+    if transform.is_axis_aligned() && transform.a >= 0.0 && transform.d >= 0.0 {
+        let inner_mapped = if transform.is_identity() {
+            [x + bl, y + bt, inner_w, inner_h]
+        } else {
+            [
+                transform.a.mul_add(x + bl, transform.tx),
+                transform.d.mul_add(y + bt, transform.ty),
+                (inner_w * transform.a).abs(),
+                (inner_h * transform.d).abs(),
+            ]
+        };
+        let scale_r = if transform.is_identity() {
+            1.0
+        } else {
+            transform.a.max(transform.d)
+        };
+        let inner_radii_bound = [
+            radii[0] * scale_r,
+            radii[1] * scale_r,
+            radii[2] * scale_r,
+            radii[3] * scale_r,
+        ];
+        if clip_strictly_inside_rounded_rect(inner_mapped, inner_radii_bound, clip_rect_px) {
+            return 0;
+        }
     }
 
     // 2. Axis-aligned unrounded fast path: up to 4 exact non-overlapping edge rects.
@@ -575,7 +693,8 @@ pub fn draw_node_borders(
                 None
             },
         ];
-        let use_fast_rect = clips.active_mask().is_none()
+        let use_fast_rect = blend_mode == tiny_skia::BlendMode::SourceOver
+            && clips.active_mask().is_none()
             && transform.a >= 0.0
             && transform.d >= 0.0
             && is_near_int(clip_rect_px[0])
@@ -583,7 +702,7 @@ pub fn draw_node_borders(
             && is_near_int(clip_rect_px[2])
             && is_near_int(clip_rect_px[3]);
         let premul = premul_from_rgba8(border_rgba);
-        let paint = solid_paint(border_rgba);
+        let paint = solid_paint_blended(border_rgba, blend_mode);
         let skia_xform = to_skia_transform(transform);
         for edge in edges.into_iter().flatten() {
             if edge[2] <= 0.0 || edge[3] <= 0.0 {
@@ -629,7 +748,7 @@ pub fn draw_node_borders(
     }
 
     let has_zero_side = bt <= 0.0 || br <= 0.0 || bb <= 0.0 || bl <= 0.0;
-    let paint = solid_paint(border_rgba);
+    let paint = solid_paint_blended(border_rgba, blend_mode);
     let skia_xform = to_skia_transform(transform);
     let max_r = (w * 0.5).min(h * 0.5).max(0.0);
     let clamped_r = [
@@ -830,38 +949,6 @@ pub fn draw_simplified_shadow(
     1
 }
 
-/// Swaps `RGBA8` premultiplied pixels into `BGRA8` premultiplied pixels in `dst`.
-pub fn convert_premul_rgba_to_bgra(src: &[u8], dst: &mut [u8]) {
-    for (s, d) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
-        d[0] = s[2];
-        d[1] = s[1];
-        d[2] = s[0];
-        d[3] = s[3];
-    }
-}
-
-/// Converts premultiplied sRGB `RGBA8` bytes in `src` to straight sRGB `RGBA8` bytes in `dst`.
-pub fn unpremultiply_rgba8(src: &[u8], dst: &mut [u8]) {
-    for (s, d) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
-        let a = s[3];
-        if a == 0 {
-            d[0] = 0;
-            d[1] = 0;
-            d[2] = 0;
-            d[3] = 0;
-        } else if a == 255 {
-            d.copy_from_slice(s);
-        } else {
-            let a32 = u32::from(a);
-            let half = a32 / 2;
-            d[0] = ((u32::from(s[0].min(a)) * 255 + half) / a32) as u8;
-            d[1] = ((u32::from(s[1].min(a)) * 255 + half) / a32) as u8;
-            d[2] = ((u32::from(s[2].min(a)) * 255 + half) / a32) as u8;
-            d[3] = a;
-        }
-    }
-}
-
 #[inline]
 fn premul_from_rgba8(rgba: [u8; 4]) -> [u8; 4] {
     let a = rgba[3];
@@ -872,9 +959,9 @@ fn premul_from_rgba8(rgba: [u8; 4]) -> [u8; 4] {
     } else {
         let a16 = u16::from(a);
         [
-            ((u16::from(rgba[0]) * a16 + 127) / 255) as u8,
-            ((u16::from(rgba[1]) * a16 + 127) / 255) as u8,
-            ((u16::from(rgba[2]) * a16 + 127) / 255) as u8,
+            div255_u16(u16::from(rgba[0]) * a16),
+            div255_u16(u16::from(rgba[1]) * a16),
+            div255_u16(u16::from(rgba[2]) * a16),
             a,
         ]
     }

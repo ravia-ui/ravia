@@ -47,15 +47,34 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
     private nint _handle;
     private long _cachedFrameGeneration;
 
-    /// <summary>Creates a GPU swapchain surface attached to a native OS handle.</summary>
+    /// <summary>Creates a GPU swapchain surface attached to a native OS handle via bounded multi-adapter selection.</summary>
     public RaviaGpuSurface(in RaviaSurfaceDesc desc)
     {
         RaviaSurfaceDesc local = desc;
+        Span<RaviaAdapterAttemptInfo> attempts = stackalloc RaviaAdapterAttemptInfo[8];
+        RaviaGpuSelectionReport report = default;
         nint handle = 0;
-        RaviaStatus status = NativeMethods.SurfaceCreate(&local, &handle);
+        RaviaStatus status;
+        fixed (RaviaAdapterAttemptInfo* attemptsPtr = attempts)
+        {
+            status = NativeMethods.SurfaceCreateWithReport(
+                &local,
+                attemptsPtr,
+                (uint)attempts.Length,
+                &report,
+                &handle);
+        }
+
         RaviaNativeException.ThrowIfFailed("ravia_surface_create", status);
         _handle = handle;
+        SelectionReport = report;
     }
+
+    /// <summary>Bounded GPU adapter selection report captured during surface initialization.</summary>
+    public RaviaGpuSelectionReport SelectionReport { get; }
+
+    /// <summary>Active GPU backend selected for this swapchain surface.</summary>
+    public RaviaRendererBackendKind ActiveBackend => SelectionReport.SelectedBackend;
 
     /// <summary>Monotonic generation incremented on every completed <see cref="RenderFrame(RaviaGpuContext, FrameArena)"/>.</summary>
     public long CachedFrameGeneration => Volatile.Read(ref _cachedFrameGeneration);
@@ -81,7 +100,7 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
     {
         lock (_nativeLock)
         {
-            return new RaviaHeadlessRenderer(GetHandle(), width, height);
+            return new RaviaHeadlessRenderer(GetHandle(), width, height, SelectionReport);
         }
     }
 

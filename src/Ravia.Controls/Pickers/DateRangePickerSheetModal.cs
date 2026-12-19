@@ -90,12 +90,15 @@ internal sealed class DateRangePickerSheetModal : RaviaModalComponent<DateRangeP
         if (Clearable && SelectedRange.HasValue)
         {
             float btnH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
+            bool clearFocused = b.ShouldShowFocusRing(selfId.Value, ClearBtnKey);
             Style clearBtn = global::Ravia.Style.Default with
             {
                 Width = Dimension.Percent(100f),
                 MinHeight = Dimension.Px(btnH),
                 BorderRadius = Corners.All(8f),
-                Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+                Background = ColorToken.FromTheme(ThemeColorId.Surface),
+                BorderWidth = clearFocused ? 2f : 1f,
+                BorderColor = ColorToken.FromTheme(clearFocused ? ThemeColorId.FocusRing : ThemeColorId.BorderSubtle),
                 JustifyContent = JustifyContent.Center,
                 AlignItems = AlignItems.Center,
                 Flags = StyleFlags.RoleButton,

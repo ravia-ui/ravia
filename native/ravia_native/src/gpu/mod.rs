@@ -3,6 +3,7 @@
 //! Powers both live `CAMetalLayer` surfaces (`Bgra8Unorm`, `desired_maximum_frame_latency = 1`)
 //! and deterministic headless offscreen rendering (`Rgba8Unorm`).
 
+pub(crate) mod adapter_select;
 mod batch_encode;
 mod blur_pass;
 mod blur_pool;

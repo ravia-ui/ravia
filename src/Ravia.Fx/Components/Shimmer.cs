@@ -91,17 +91,24 @@ public sealed class Shimmer : RaviaComponent
         }
 
         bool hasCap = (caps & RenderCapabilities.ShimmerAndBeam) != 0;
-        ColorToken opaqueFallback = b.ResolveFallbackFill(
-            FallbackColor,
-            BaseTint,
-            ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
-        if (!hasCap)
+        bool highContrast = FxComponentHelpers.IsHighContrast(in prefs);
+        bool effectiveHasCap = hasCap && !highContrast;
+        if (!effectiveHasCap)
         {
-            style.Background = b.ResolveFallbackFill(style.Background, opaqueFallback, ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
+            style.Background = FxComponentHelpers.ResolveStaticFallbackFill(
+                ref b,
+                FallbackColor,
+                BaseTint,
+                style.Background,
+                in prefs);
+            FxComponentHelpers.ApplyHighContrastBorder(ref style, in prefs);
         }
         else if (!style.Background.IsVisible)
         {
-            style.Background = opaqueFallback;
+            style.Background = b.ResolveFallbackFill(
+                FallbackColor,
+                BaseTint,
+                ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
         }
 
         uint nodeIdx = FxComponentHelpers.OpenStyledBox(
@@ -109,7 +116,8 @@ public sealed class Shimmer : RaviaComponent
             ref style,
             in styleOverride,
             selfId.Value,
-            RootKey);
+            RootKey,
+            applyFxPatch: effectiveHasCap);
 
         if (Active && !ChildContent.HasValue && nodeIdx != ElementNode.NoneIndex)
         {
@@ -127,7 +135,7 @@ public sealed class Shimmer : RaviaComponent
             ? Math.Clamp(Intensity, 0f, GpuFxDescriptor.MaxIntensity)
             : 0f;
 
-        if (Active && hasCap && safeIntensity > 1e-4f)
+        if (Active && effectiveHasCap && safeIntensity > 1e-4f)
         {
             FxSpec spec = FxSpec.Shimmer(HighlightColor, BaseTint, AngleRadians, BandWidth, Speed, Softness, Seed);
             float timeSec = _clock.Resolve(

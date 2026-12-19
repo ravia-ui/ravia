@@ -122,14 +122,17 @@ public sealed class GlassCard : RaviaComponent
             ? Math.Clamp(BackdropSaturation, 0f, NodeEffectExt.MaxBackdropSaturation)
             : 1f;
 
-        bool glassActive = FxFallbackPolicy.IsBackdropEffectEnabled(in prefs, caps, RenderCapabilities.LiquidGlass);
-        bool blurCap = FxFallbackPolicy.IsBackdropEffectEnabled(in prefs, caps, RenderCapabilities.BackdropBlur);
+        bool highContrast = FxComponentHelpers.IsHighContrast(in prefs);
+        bool glassActive = !highContrast && FxFallbackPolicy.IsBackdropEffectEnabled(in prefs, caps, RenderCapabilities.LiquidGlass);
+        bool blurCap = !highContrast && FxFallbackPolicy.IsBackdropEffectEnabled(in prefs, caps, RenderCapabilities.BackdropBlur);
         bool effectiveBlur = blurCap && (safeBlurPx > 0f || MathF.Abs(safeSat - 1f) > 1e-3f);
 
+        ColorToken defaultGlassFallback = ColorToken.FromTheme(
+            highContrast ? ThemeColorId.Surface : ThemeColorId.SurfaceElevated);
         ColorToken resolvedFallback = b.ResolveFallbackFill(
             FallbackColor,
             style.Background,
-            ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
+            defaultGlassFallback);
 
         bool degradedToSolid = !glassActive && !effectiveBlur;
         if (degradedToSolid)
@@ -141,6 +144,8 @@ public sealed class GlassCard : RaviaComponent
             style.Background = ColorToken.FromThemeOpacity(ThemeColorId.SurfaceElevated, 72);
         }
 
+        FxComponentHelpers.ApplyHighContrastBorder(ref style, in prefs, isDegradedGlass: degradedToSolid);
+
         // Open box forwarding VisualEffect, Gradient, caller Effects (outer shadows/rings), and Layout.
         // applyFxPatch is false so GlassCard exclusively owns backdrop glass & capability-gated InnerShadow.
         uint nodeIdx = FxComponentHelpers.OpenStyledBox(
@@ -150,6 +155,11 @@ public sealed class GlassCard : RaviaComponent
             selfId.Value,
             RootKey,
             applyFxPatch: false);
+        if (nodeIdx != ElementNode.NoneIndex && !string.IsNullOrEmpty(AriaLabel))
+        {
+            b.SetAccessibilityRole(nodeIdx, selfId.Value, RootKey, AccessibilityRole.Group);
+        }
+
         FxComponentHelpers.ApplyMetadata(ref b, nodeIdx, selfId.Value, RootKey, AriaLabel, TestId);
 
         // Merge GlassCard's backdrop & fallback channels AFTER caller Style.Effects so outer shadows/rings survive.
@@ -186,7 +196,7 @@ public sealed class GlassCard : RaviaComponent
             }
         }
 
-        if ((caps & RenderCapabilities.InnerShadow) != 0)
+        if (!highContrast && (caps & RenderCapabilities.InnerShadow) != 0)
         {
             Span<InnerShadow> innerBuf = stackalloc InnerShadow[2];
             int innerCount = 0;

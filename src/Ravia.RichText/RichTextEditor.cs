@@ -85,6 +85,7 @@ public sealed partial class RichTextEditor : RaviaComponent, IMobileTextInputTar
     private string _linkUrlDraft = string.Empty;
     private RichDocumentSelection _linkTargetSelection;
     private bool _syncLinkInputOnNextRender;
+    private AccessibilityPreferences _a11y = AccessibilityPreferences.Default;
 
     // Mobile soft-keyboard IME proxy & keyboard overlap scroll state (0 B steady-state GC).
     private uint _mobileOverlayRevision = 1;
@@ -202,6 +203,23 @@ public sealed partial class RichTextEditor : RaviaComponent, IMobileTextInputTar
         }
 
         return HandleEditorTextInput(utf8);
+    }
+
+    private bool IsHighContrast => _a11y.PrefersHighContrast || _a11y.InvertColors;
+
+    /// <inheritdoc />
+    protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
+    {
+        AccessibilityPreferences next = b.TryReadCascadingValue(name: null, out AccessibilityPreferences cascaded)
+            ? cascaded
+            : AccessibilityPreferences.Default;
+        if (!_a11y.Equals(next))
+        {
+            _a11y = next;
+            return true;
+        }
+
+        return false;
     }
 
     /// <inheritdoc />

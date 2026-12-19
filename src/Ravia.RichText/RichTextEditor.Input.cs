@@ -134,6 +134,10 @@ public sealed partial class RichTextEditor
                 {
                     CommitLinkEditor(removeLink: false);
                 }
+                else if (e.Kind == UiEventKind.KeyDown && (KeyCode)e.KeyCode == KeyCode.Escape)
+                {
+                    CloseLinkEditor();
+                }
 
                 return;
             case EventSlotLinkRemove:
@@ -141,10 +145,15 @@ public sealed partial class RichTextEditor
                 {
                     CommitLinkEditor(removeLink: true);
                 }
+                else if (e.Kind == UiEventKind.KeyDown && (KeyCode)e.KeyCode == KeyCode.Escape)
+                {
+                    CloseLinkEditor();
+                }
 
                 return;
             case EventSlotLinkCancel:
-                if (e.Kind == UiEventKind.Click)
+                if (e.Kind == UiEventKind.Click ||
+                    (e.Kind == UiEventKind.KeyDown && (KeyCode)e.KeyCode == KeyCode.Escape))
                 {
                     CloseLinkEditor();
                 }

@@ -70,6 +70,7 @@ public sealed partial class Menu : RaviaComponent
     private readonly int[] _openPath = new int[MaxSubmenuDepth];
     private readonly int[] _highlightedIndices = new int[MaxSubmenuDepth];
     private ViewportInfo _viewport = ViewportInfo.Create(1024f, 768f, 1f, SafeAreaInsets.Zero);
+    private AccessibilityPreferences _a11y = AccessibilityPreferences.Default;
     private bool _portalMounted;
     private bool _wasOpen;
     private int _activeDepth;
@@ -167,13 +168,19 @@ public sealed partial class Menu : RaviaComponent
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
+        bool changed = false;
         if (b.TryReadCascadingValue(name: null, out ViewportInfo next) && !_viewport.Equals(next))
         {
             _viewport = next;
-            return true;
+            changed = true;
         }
 
-        return false;
+        if (ControlAccessibilityStyle.UpdatePreferences(ref b, ref _a11y))
+        {
+            changed = true;
+        }
+
+        return changed;
     }
 
     /// <inheritdoc />

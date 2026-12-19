@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Ravia.Bridge;
+using Ravia.Host.MacOS;
 
 namespace Ravia.Host;
 
@@ -13,6 +14,18 @@ public static class RaviaAppBuilderHostExtensions
     {
         public SmokeCheckOptions Options { get; } = options;
     }
+
+    private sealed class RendererArgsHolder(string[] args)
+    {
+        public string[] Args { get; } = args;
+    }
+
+    private sealed class RendererFailureReporterHolder(IRendererFailureReporter reporter)
+    {
+        public IRendererFailureReporter Reporter { get; } = reporter;
+    }
+
+    private static readonly ConsoleRendererFailureReporter s_defaultConsoleFailureReporter = new();
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<RaviaAppBuilder, ExtendedWindowOptionsHolder> s_windowOptions = new();
 
@@ -164,6 +177,39 @@ public static class RaviaAppBuilderHostExtensions
     }
 
     /// <summary>
+    /// Supplies explicit command-line arguments scanned for <c>--renderer=auto|hardware|software|system-software</c>
+    /// during startup policy resolution (<c>M14</c> <c>SW1</c>).
+    /// </summary>
+    /// <remarks>
+    /// When omitted under <see cref="RaviaRendererMode.Auto"/>, the desktop host scans
+    /// <see cref="Environment.GetCommandLineArgs"/>. Pass <see cref="Array.Empty{T}"/> in tests or
+    /// embedded hosts to prevent host-runner flags from influencing renderer selection.
+    /// </remarks>
+    public static RaviaAppBuilder UseRendererArgs(this RaviaAppBuilder builder, string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(args);
+        return builder.SetHostExtension(new RendererArgsHolder(args));
+    }
+
+    /// <summary>
+    /// Registers a custom <see cref="IRendererFailureReporter"/> invoked if terminal startup renderer
+    /// selection fails (<c>M14</c> <c>D7b</c>).
+    /// </summary>
+    /// <remarks>
+    /// When omitted, interactive macOS GUI sessions default to <see cref="MacOsRendererFailureDialog.Instance"/>
+    /// and headless / <c>--smoke-check</c> runs default to <see cref="ConsoleRendererFailureReporter"/>.
+    /// </remarks>
+    public static RaviaAppBuilder UseRendererFailureReporter(
+        this RaviaAppBuilder builder,
+        IRendererFailureReporter reporter)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(reporter);
+        return builder.SetHostExtension(new RendererFailureReporterHolder(reporter));
+    }
+
+    /// <summary>
     /// Registers strictly lazy macOS Cocoa <see cref="IRaviaBridge"/> defaults onto <paramref name="builder"/>
     /// (trims to <c>0 B</c> when uncalled).
     /// </summary>
@@ -198,6 +244,45 @@ public static class RaviaAppBuilderHostExtensions
 
         options = default;
         return false;
+    }
+
+    internal static bool TryGetRendererArgs(
+        this RaviaAppConfiguration configuration,
+        [MaybeNullWhen(false)] out string[] args)
+    {
+        if (configuration.TryGetHostExtension<RendererArgsHolder>(out RendererArgsHolder? holder))
+        {
+            args = holder.Args;
+            return true;
+        }
+
+        args = null;
+        return false;
+    }
+
+    internal static string[] ResolveCommandLineArgs(this RaviaAppConfiguration? configuration)
+    {
+        if (configuration is not null && configuration.TryGetRendererArgs(out string[]? explicitArgs))
+        {
+            return explicitArgs;
+        }
+
+        return Environment.GetCommandLineArgs();
+    }
+
+    internal static IRendererFailureReporter ResolveFailureReporter(
+        this RaviaAppConfiguration? configuration,
+        bool isInteractiveSession)
+    {
+        if (configuration is not null &&
+            configuration.TryGetHostExtension<RendererFailureReporterHolder>(out RendererFailureReporterHolder? holder))
+        {
+            return holder.Reporter;
+        }
+
+        return isInteractiveSession && OperatingSystem.IsMacOS()
+            ? MacOsRendererFailureDialog.Instance
+            : s_defaultConsoleFailureReporter;
     }
 
     internal static bool GetEdrEnabled(this RaviaAppConfiguration configuration) =>
@@ -373,9 +458,7 @@ public static partial class RaviaApp
             scene.ConfigureFocusRingMode(options.FocusRingMode.Value);
         }
 
-        return options.SmokeCheckMode
-            ? RunSmokeCheck(options, scene, config)
-            : RunInteractive(options, scene, config);
+        return RunCore(options, scene, config);
     }
 
     /// <summary>Disposes registered <see cref="IRaviaPlugin"/> <see cref="IDisposable"/> instances in reverse registration order.</summary>

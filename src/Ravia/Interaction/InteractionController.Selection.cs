@@ -66,7 +66,7 @@ public sealed partial class InteractionController
                 _hasPendingRichLink = false;
                 SelectionAreaStateTable.SelectableTextEntry entry = table.Entries[entryIdx];
                 int len = (int)entry.TextUtf8Length;
-                bool changed = table.SetSelection(areaIdx, entryIdx, 0, entryIdx, len);
+                bool changed = table.SetSelection(areaIdx, entryIdx, 0, entryIdx, len, host);
                 table.EmitHighlightsToArena(arena);
                 return changed || len > 0;
             }
@@ -78,7 +78,7 @@ public sealed partial class InteractionController
                 SelectionAreaStateTable.SelectableTextEntry entry = table.Entries[entryIdx];
                 ReadOnlySpan<byte> text = SliceNodeUtf8(arena, entry.TextUtf8Offset, entry.TextUtf8Length);
                 SelectionAreaStateTable.FindWordRange(text, byteOffset, out int wStart, out int wEnd);
-                bool changed = table.SetSelection(areaIdx, entryIdx, wStart, entryIdx, wEnd);
+                bool changed = table.SetSelection(areaIdx, entryIdx, wStart, entryIdx, wEnd, host);
                 table.EmitHighlightsToArena(arena);
                 return changed || wEnd > wStart;
             }
@@ -88,11 +88,11 @@ public sealed partial class InteractionController
             bool selectionChanged;
             if ((modifiers & KeyModifiers.Shift) != 0 && table.HasAnySelection && table.ActiveAreaIndex == areaIdx)
             {
-                selectionChanged = table.UpdateFocus(areaIdx, entryIdx, byteOffset);
+                selectionChanged = table.UpdateFocus(areaIdx, entryIdx, byteOffset, host);
             }
             else
             {
-                selectionChanged = table.SetSelection(areaIdx, entryIdx, byteOffset, entryIdx, byteOffset);
+                selectionChanged = table.SetSelection(areaIdx, entryIdx, byteOffset, entryIdx, byteOffset, host);
             }
 
             table.EmitHighlightsToArena(arena);
@@ -100,7 +100,7 @@ public sealed partial class InteractionController
         }
 
         // Clicked outside any selectable area: clear prior selection highlights cleanly.
-        bool cleared = table.ClearAllSelections();
+        bool cleared = table.ClearAllSelections(host);
         if (cleared)
         {
             table.EmitHighlightsToArena(arena);
@@ -139,7 +139,7 @@ public sealed partial class InteractionController
             return false;
         }
 
-        bool changed = table.UpdateFocus(_selectionDragAreaIndex, entryIdx, byteOffset);
+        bool changed = table.UpdateFocus(_selectionDragAreaIndex, entryIdx, byteOffset, host);
         if (changed)
         {
             table.EmitHighlightsToArena(arena);
@@ -216,14 +216,14 @@ public sealed partial class InteractionController
                 return true;
             }
 
-            if (key == KeyCode.A && table.SelectAll())
+            if (key == KeyCode.A && table.SelectAll(host))
             {
                 table.EmitHighlightsToArena(arena);
                 return true;
             }
         }
 
-        if (key == KeyCode.Escape && modifiers == KeyModifiers.None && table.ClearAllSelections())
+        if (key == KeyCode.Escape && modifiers == KeyModifiers.None && table.ClearAllSelections(host))
         {
             table.EmitHighlightsToArena(arena);
             return true;

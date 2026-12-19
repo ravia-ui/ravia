@@ -3,8 +3,17 @@
 use crate::abi::{
     RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, ThemePalette, ValidatedFramePacket,
 };
+use crate::abi_m14::{
+    validate_surface_adapter_flags, ADAPTER_ATTEMPT_FLAG_FALLBACK_ADAPTER,
+    FAILURE_STAGE_DEVICE_CREATION, FAILURE_STAGE_SURFACE_CREATION, RENDERER_BACKEND_HARDWARE_GPU,
+    RENDERER_BACKEND_SYSTEM_SOFTWARE_GPU, SURFACE_FLAG_FORCE_SYSTEM_SOFTWARE_ADAPTER,
+};
 use crate::layout::RaviaContext;
 
+use super::adapter_select::{
+    enumerate_wgpu_candidates, select_adapter_bounded, single_failure_outcome,
+    AdapterCandidateMeta, SelectionOutcome, WGPU_DEVICE_TYPE_CPU, WGPU_DEVICE_TYPE_OTHER,
+};
 use super::SharedRenderer;
 
 /// Deterministic offscreen `Rgba8Unorm` (or `Rgba16Float` in EDR tests) renderer sharing
@@ -21,63 +30,120 @@ pub struct RaviaHeadless {
 }
 
 impl RaviaHeadless {
-    /// Creates an offscreen `Rgba8Unorm` renderer of size `width × height` physical pixels.
+    /// Creates an offscreen `Rgba8Unorm` renderer of size `width × height` physical pixels
+    /// using bounded multi-adapter probing (`<= 8` attempts).
     ///
     /// # Errors
-    /// Returns [`RaviaStatus::InvalidArgument`] or [`RaviaStatus::GpuInitFailed`].
+    /// Returns [`RaviaStatus::InvalidArgument`], [`RaviaStatus::Unsupported`], or
+    /// [`RaviaStatus::GpuInitFailed`].
     pub fn create(width: u32, height: u32) -> Result<Self, RaviaStatus> {
+        Self::create_with_report(width, height, 0).0
+    }
+
+    /// Creates an offscreen `Rgba8Unorm` renderer while recording bounded multi-adapter telemetry.
+    ///
+    /// Validates `flags` and dimensions before initializing `wgpu::Instance`.
+    pub fn create_with_report(
+        width: u32,
+        height: u32,
+        flags: u32,
+    ) -> (Result<Self, RaviaStatus>, SelectionOutcome) {
+        let force_sw = (flags & SURFACE_FLAG_FORCE_SYSTEM_SOFTWARE_ADAPTER) != 0;
+        let fail_backend = if force_sw {
+            RENDERER_BACKEND_SYSTEM_SOFTWARE_GPU
+        } else {
+            RENDERER_BACKEND_HARDWARE_GPU
+        };
+        let fail_dev_type = if force_sw {
+            WGPU_DEVICE_TYPE_CPU
+        } else {
+            WGPU_DEVICE_TYPE_OTHER
+        };
+        let fail_flags = if force_sw {
+            ADAPTER_ATTEMPT_FLAG_FALLBACK_ADAPTER
+        } else {
+            0
+        };
+
+        if let Err(status) = validate_surface_adapter_flags(flags) {
+            return (
+                Err(status),
+                single_failure_outcome(
+                    fail_backend,
+                    FAILURE_STAGE_SURFACE_CREATION,
+                    status,
+                    fail_dev_type,
+                    fail_flags,
+                ),
+            );
+        }
         if width == 0 || height == 0 {
-            return Err(RaviaStatus::InvalidArgument);
+            return (
+                Err(RaviaStatus::InvalidArgument),
+                single_failure_outcome(
+                    fail_backend,
+                    FAILURE_STAGE_SURFACE_CREATION,
+                    RaviaStatus::InvalidArgument,
+                    fail_dev_type,
+                    fail_flags,
+                ),
+            );
         }
 
+        let backends = if cfg!(target_os = "macos") {
+            wgpu::Backends::METAL
+        } else if cfg!(target_os = "android") {
+            wgpu::Backends::VULKAN
+        } else {
+            wgpu::Backends::PRIMARY
+        };
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: if cfg!(target_os = "macos") {
-                wgpu::Backends::METAL
-            } else {
-                wgpu::Backends::PRIMARY
-            },
+            backends,
             ..wgpu::InstanceDescriptor::default()
         });
 
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::LowPower,
-            compatible_surface: None,
-            force_fallback_adapter: false,
-        }))
-        .ok_or(RaviaStatus::GpuInitFailed)?;
+        let (candidates, _) = enumerate_wgpu_candidates(&instance, backends, None, flags);
+        let metas: Vec<AdapterCandidateMeta> = candidates.iter().map(|(_, m)| *m).collect();
 
-        let required_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
-        let optional_features = adapter.features()
-            & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-                | wgpu::Features::TEXTURE_COMPRESSION_BC
-                | wgpu::Features::TEXTURE_COMPRESSION_ASTC);
-        #[cfg(target_os = "android")]
-        let (device, queue) = super::viewport_vulkan::open_android_vulkan_device(
-            &adapter,
-            "ravia_headless_device",
-            optional_features,
-            required_limits,
-        )?;
-        #[cfg(not(target_os = "android"))]
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("ravia_headless_device"),
-                required_features: optional_features,
+        select_adapter_bounded(&metas, flags, false, |cand_idx, _meta| {
+            let adapter = &candidates[cand_idx].0;
+            let required_limits =
+                wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+            let optional_features = adapter.features()
+                & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+                    | wgpu::Features::TEXTURE_COMPRESSION_BC
+                    | wgpu::Features::TEXTURE_COMPRESSION_ASTC);
+            #[cfg(target_os = "android")]
+            let (device, queue) = super::viewport_vulkan::open_android_vulkan_device(
+                adapter,
+                "ravia_headless_device",
+                optional_features,
                 required_limits,
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
-            },
-            None,
-        ))
-        .map_err(|_| RaviaStatus::GpuInitFailed)?;
-        let msaa4_supported = super::viewport_alloc::probe_msaa4_support(&adapter);
-        Self::create_with_device(
-            device,
-            queue,
-            width,
-            height,
-            wgpu::TextureFormat::Rgba8Unorm,
-            msaa4_supported,
-        )
+            )
+            .map_err(|status| (FAILURE_STAGE_DEVICE_CREATION, status))?;
+            #[cfg(not(target_os = "android"))]
+            let (device, queue) = pollster::block_on(adapter.request_device(
+                &wgpu::DeviceDescriptor {
+                    label: Some("ravia_headless_device"),
+                    required_features: optional_features,
+                    required_limits,
+                    memory_hints: wgpu::MemoryHints::MemoryUsage,
+                },
+                None,
+            ))
+            .map_err(|_| (FAILURE_STAGE_DEVICE_CREATION, RaviaStatus::GpuInitFailed))?;
+
+            let msaa4_supported = super::viewport_alloc::probe_msaa4_support(adapter);
+            Self::create_with_device(
+                device,
+                queue,
+                width,
+                height,
+                wgpu::TextureFormat::Rgba8Unorm,
+                msaa4_supported,
+            )
+            .map_err(|status| (FAILURE_STAGE_SURFACE_CREATION, status))
+        })
     }
 
     /// Creates an offscreen `Rgba16Float` EDR renderer for headless HDR readback tests.

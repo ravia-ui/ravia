@@ -257,7 +257,7 @@ public sealed partial class InteractionController
         }
 
         // Clicking an interactive control (e.g. a Button) clears any active read-only text selection.
-        if (host.SelectionAreas.ClearAllSelections())
+        if (host.SelectionAreas.ClearAllSelections(host))
         {
             host.SelectionAreas.EmitHighlightsToArena(arena);
         }

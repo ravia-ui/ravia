@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Ravia.Maps;
 
@@ -104,6 +105,14 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
     [Parameter]
     public RenderFragment ChildContent { get; set; }
 
+    /// <summary>
+    /// Optional fallback fragment rendered inside the map viewport when GPU rendering is unavailable
+    /// (e.g., <c>M14</c> <see cref="RenderCapabilities.None"/> CPU mode). Receives the current
+    /// <see cref="MapViewportSnapshot"/> so apps can mount a 2D <c>&lt;MapView&gt;</c> or custom card.
+    /// </summary>
+    [Parameter]
+    public RenderFragment<MapViewportSnapshot> Fallback { get; set; }
+
     /// <summary>Raised on the UI thread when the active style completes loading.</summary>
     [Parameter]
     public RaviaCallback OnStyleLoaded { get; set; }
@@ -123,13 +132,19 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
     /// <inheritdoc />
     protected override void OnInitialized()
     {
-        SyncControllerAndParameters();
+        if (TryGetActiveController(out MapLibreController? active))
+        {
+            SyncControllerAndParameters(active);
+        }
     }
 
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        SyncControllerAndParameters();
+        if (TryGetActiveController(out MapLibreController? active))
+        {
+            SyncControllerAndParameters(active);
+        }
     }
 
     /// <inheritdoc />
@@ -180,8 +195,9 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {
-        MapLibreController controller = ResolveActiveController();
-        SyncControllerAndParameters();
+        bool gpuMapSupported = b.ActiveCapabilities != RenderCapabilities.None;
+        MapLibreController controller = ResolveOrCreateControllerForRender(gpuMapSupported);
+        SyncControllerAndParameters(controller);
 
         Style outerStyle = global::Ravia.Style.Default with
         {
@@ -207,6 +223,13 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
             FlexGrow = 1f,
             Overflow = OverflowMode.Clip,
         };
+
+        if (!gpuMapSupported)
+        {
+            RenderCpuFallbackViewport(ref b, selfId, controller, in viewportStyle);
+            b.CloseBox();
+            return;
+        }
 
         InteractionFlags interaction = InteractionFlags.Hoverable;
         if (Interactive && ScrollZoomEnabled && WheelZoomMode != WheelZoomMode.Disabled)
@@ -483,19 +506,152 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
         b.CloseBox();
     }
 
-    private MapLibreController ResolveActiveController()
+    private void RenderCpuFallbackViewport(
+        scoped ref FrameBuilder b,
+        ComponentId selfId,
+        MapLibreController controller,
+        in Style viewportStyle)
+    {
+        uint fallbackNodeIdx = b.OpenBox(
+            in viewportStyle,
+            selfId.Value,
+            ViewportStableKey,
+            InteractionFlags.None,
+            eventSlotId: 0);
+
+        float settledW = 0f;
+        float settledH = 0f;
+        if (fallbackNodeIdx != ElementNode.NoneIndex)
+        {
+            LayoutBox settled = b.BeginLayoutBox(selfId, ViewportStableKey, fallbackNodeIdx);
+            settledW = settled.Width;
+            settledH = settled.Height;
+            if (settledW > 0f && settledH > 0f)
+            {
+                controller.SyncViewportMetrics(settledW, settledH, b.DpiScale);
+                if (controller.HasPendingResizeEvent)
+                {
+                    b.EnqueuePostPruneCallback(controller.FlushPendingResizeCallback);
+                }
+            }
+
+            b.SetAccessibilityRole(fallbackNodeIdx, selfId.Value, ViewportStableKey, AccessibilityRole.Group);
+            b.SetAccessibilityLabel(
+                fallbackNodeIdx,
+                selfId.Value,
+                ViewportStableKey,
+                !string.IsNullOrEmpty(AriaLabel) ? AriaLabel : "Map unavailable in CPU software mode");
+
+            if (!string.IsNullOrEmpty(TestId))
+            {
+                b.SetTestId(fallbackNodeIdx, selfId.Value, ViewportStableKey, TestId);
+            }
+        }
+
+        MapViewportSnapshot viewport = controller.CreateSnapshot(settledW, settledH, b.DpiScale);
+
+        if (Fallback.HasValue)
+        {
+            Fallback.Invoke(ref b, in viewport);
+        }
+        else
+        {
+            RenderCpuFallbackCard(ref b, in viewport);
+        }
+
+        if (ChildContent.HasValue)
+        {
+            MapLibrePopupHost popupHost = _popupHost;
+            using CascadingValueScope<MapLibrePopupHost> popupScope = b.PushCascadingValue(
+                selfId,
+                PopupCascadeCallSiteId,
+                PopupCascadeStableKey,
+                in popupHost,
+                isFixed: true);
+            using CascadingValueScope<MapViewportSnapshot> scope = b.PushCascadingValue(
+                selfId,
+                CascadeCallSiteId,
+                CascadeStableKey,
+                in viewport);
+            ChildContent.Invoke(ref b);
+        }
+
+        if (!Fallback.HasValue && viewport.HasSettledSize)
+        {
+            if (ShowScaleBar)
+            {
+                RenderScaleBarOverlay(ref b, in viewport);
+            }
+
+            RenderAttributionOverlay(ref b);
+        }
+
+        b.CloseBox();
+    }
+
+    private static void RenderCpuFallbackCard(scoped ref FrameBuilder b, in MapViewportSnapshot viewport)
+    {
+        Style cardStyle = global::Ravia.Style.Default with
+        {
+            Direction = FlexDirection.Column,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Percent(100f),
+            AlignItems = AlignItems.Center,
+            JustifyContent = JustifyContent.Center,
+            Padding = new Edges(16f, 16f, 16f, 16f),
+            GapRow = 6f,
+            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+            Overflow = OverflowMode.Clip,
+        };
+
+        Style titleStyle = global::Ravia.Style.Default with
+        {
+            FontSize = 13f,
+            FontWeight = 600,
+            TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
+        };
+
+        Style detailStyle = global::Ravia.Style.Default with
+        {
+            FontSize = 11f,
+            FontWeight = 400,
+            TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
+        };
+
+        _ = b.OpenBox(in cardStyle);
+        _ = b.Text(in titleStyle, "3D Vector Map Unavailable in CPU Mode"u8);
+        _ = b.Text(in detailStyle, "Hardware GPU acceleration is required for MapLibre rendering. Supply <Fallback> with <MapView> for 2D tiles."u8);
+        _ = b.Text(in detailStyle, $"Center {viewport.CenterLatitude:F2}, {viewport.CenterLongitude:F2} · Zoom {viewport.Zoom:F1}");
+        b.CloseBox();
+    }
+
+    private bool TryGetActiveController([MaybeNullWhen(false)] out MapLibreController controller)
+    {
+        controller = Controller ?? _defaultController;
+        return controller is not null;
+    }
+
+    private MapLibreController ResolveOrCreateControllerForRender(bool gpuMapSupported)
     {
         if (Controller is not null)
         {
             return Controller;
         }
 
-        return _defaultController ??= new MapLibreController();
+        if (_defaultController is not null)
+        {
+            return _defaultController;
+        }
+
+        _defaultController = gpuMapSupported
+            ? new MapLibreController()
+            : MapLibreController.CreateUnavailable(
+                "GPU 3D/vector map rendering requires hardware GPU acceleration.");
+        return _defaultController;
     }
 
-    private void SyncControllerAndParameters()
+    private void SyncControllerAndParameters(MapLibreController active)
     {
-        MapLibreController active = ResolveActiveController();
         if (!ReferenceEquals(_observedController, active))
         {
             EndViewUserGesture(_observedController);

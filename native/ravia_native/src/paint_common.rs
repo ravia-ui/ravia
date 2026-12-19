@@ -11,6 +11,10 @@ use crate::abi::{
 };
 use crate::abi_m13::GpuFxDescriptor;
 use crate::abi_m5a2::ImageCrop;
+use crate::abi_m5b1::{
+    CanvasPoint, CANVAS_PATH_VERB_CLOSE, CANVAS_PATH_VERB_CUBIC_TO, CANVAS_PATH_VERB_LINE_TO,
+    CANVAS_PATH_VERB_MOVE_TO, CANVAS_PATH_VERB_QUAD_TO,
+};
 use crate::abi_m6c::{NodeEffectExt, NODE_EFFECT_FLAG_HERO_OVERLAY};
 use crate::abi_m7a::NodeLayoutExt;
 use crate::gpu::transform::{aabb_intersects_clip, Transform2D};
@@ -484,4 +488,47 @@ pub const fn resolve_degraded_fx_fill(desc: &GpuFxDescriptor) -> ColorToken {
     } else {
         SURFACE_FALLBACK_TOKEN
     }
+}
+
+/// Decodes a validated `CANVAS_OP_PATH` verb packet stream into a [`tiny_skia::Path`].
+///
+/// Shared verbatim between `gpu/canvas_vector.rs` and `software/canvas.rs` (`wgpu`-free).
+#[must_use]
+pub(crate) fn build_tiny_skia_path(points: &[CanvasPoint]) -> Option<tiny_skia::Path> {
+    let mut pb = tiny_skia::PathBuilder::new();
+    let mut i = 0_usize;
+    while i < points.len() {
+        let verb = points[i].x as u32;
+        match verb {
+            CANVAS_PATH_VERB_MOVE_TO => {
+                let p = *points.get(i + 1)?;
+                pb.move_to(p.x, p.y);
+                i += 2;
+            }
+            CANVAS_PATH_VERB_LINE_TO => {
+                let p = *points.get(i + 1)?;
+                pb.line_to(p.x, p.y);
+                i += 2;
+            }
+            CANVAS_PATH_VERB_QUAD_TO => {
+                let c = *points.get(i + 1)?;
+                let p = *points.get(i + 2)?;
+                pb.quad_to(c.x, c.y, p.x, p.y);
+                i += 3;
+            }
+            CANVAS_PATH_VERB_CUBIC_TO => {
+                let c1 = *points.get(i + 1)?;
+                let c2 = *points.get(i + 2)?;
+                let p = *points.get(i + 3)?;
+                pb.cubic_to(c1.x, c1.y, c2.x, c2.y, p.x, p.y);
+                i += 4;
+            }
+            CANVAS_PATH_VERB_CLOSE => {
+                pb.close();
+                i += 1;
+            }
+            _ => return None,
+        }
+    }
+    pb.finish()
 }

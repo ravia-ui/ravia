@@ -13,19 +13,38 @@ public sealed unsafe partial class RaviaHeadlessRenderer : IGpuViewportBackend, 
     private nint _handle;
     private long _cachedFrameGeneration;
 
-    /// <summary>Creates an offscreen GPU renderer of <paramref name="width"/> × <paramref name="height"/> physical pixels.</summary>
+    /// <summary>Creates an offscreen GPU renderer of <paramref name="width"/> × <paramref name="height"/> physical pixels via bounded multi-adapter selection.</summary>
     public RaviaHeadlessRenderer(uint width, uint height)
     {
+        Span<RaviaAdapterAttemptInfo> attempts = stackalloc RaviaAdapterAttemptInfo[8];
+        RaviaGpuSelectionReport report = default;
         nint handle = 0;
-        RaviaStatus status = NativeMethods.HeadlessCreate(width, height, &handle);
+        RaviaStatus status;
+        fixed (RaviaAdapterAttemptInfo* attemptsPtr = attempts)
+        {
+            status = NativeMethods.HeadlessCreateWithReport(
+                width,
+                height,
+                RaviaSurfaceFlags.None,
+                attemptsPtr,
+                (uint)attempts.Length,
+                &report,
+                &handle);
+        }
+
         RaviaNativeException.ThrowIfFailed("ravia_headless_create", status);
         Width = width;
         Height = height;
         _handle = handle;
+        SelectionReport = report;
     }
 
     /// <summary>Creates an offscreen GPU renderer sharing a live surface's GPU device and queue.</summary>
-    internal RaviaHeadlessRenderer(nint sharedSurfaceHandle, uint width, uint height)
+    internal RaviaHeadlessRenderer(
+        nint sharedSurfaceHandle,
+        uint width,
+        uint height,
+        in RaviaGpuSelectionReport parentSelectionReport)
     {
         nint handle = 0;
         RaviaStatus status = NativeMethods.HeadlessCreateFromSurface(sharedSurfaceHandle, width, height, &handle);
@@ -33,7 +52,14 @@ public sealed unsafe partial class RaviaHeadlessRenderer : IGpuViewportBackend, 
         Width = width;
         Height = height;
         _handle = handle;
+        SelectionReport = parentSelectionReport;
     }
+
+    /// <summary>Bounded GPU adapter selection report captured during headless initialization (or inherited from the parent surface).</summary>
+    public RaviaGpuSelectionReport SelectionReport { get; }
+
+    /// <summary>Active GPU backend selected for this offscreen renderer.</summary>
+    public RaviaRendererBackendKind ActiveBackend => SelectionReport.SelectedBackend;
 
     /// <summary>Monotonic generation incremented on every completed <see cref="RenderFrame(RaviaGpuContext, FrameArena, Span{byte})"/>.</summary>
     public long CachedFrameGeneration => Volatile.Read(ref _cachedFrameGeneration);

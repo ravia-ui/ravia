@@ -14,6 +14,7 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
     private const ushort ConfirmSlotId = 2;
 
     private ViewportInfo _viewport = ViewportInfo.Create(1024f, 768f, 1f, SafeAreaInsets.Zero);
+    private AccessibilityPreferences _a11y = AccessibilityPreferences.Default;
 
     /// <summary>Dialog copy, button labels, and destructive styling options.</summary>
     [Parameter]
@@ -30,6 +31,11 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
         if (b.TryReadCascadingValue(name: null, out ViewportInfo next) && !_viewport.Equals(next))
         {
             _viewport = next;
+            changed = true;
+        }
+
+        if (ControlAccessibilityStyle.UpdatePreferences(ref b, ref _a11y))
+        {
             changed = true;
         }
 
@@ -78,13 +84,13 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
         if (opts.IsDestructive)
         {
             // Destructive actions focus Cancel first to prevent accidental Enter confirmation.
-            RenderButton(ref b, selfId, CancelKey, CancelSlotId, opts.CancelLabel, isPrimary: false, isDestructive: false, btnMinH);
-            RenderButton(ref b, selfId, ConfirmKey, ConfirmSlotId, opts.ConfirmLabel, isPrimary: true, isDestructive: true, btnMinH);
+            RenderButton(ref b, selfId, CancelKey, CancelSlotId, opts.CancelLabel, isPrimary: false, isDestructive: false, btnMinH, in _a11y);
+            RenderButton(ref b, selfId, ConfirmKey, ConfirmSlotId, opts.ConfirmLabel, isPrimary: true, isDestructive: true, btnMinH, in _a11y);
         }
         else
         {
-            RenderButton(ref b, selfId, ConfirmKey, ConfirmSlotId, opts.ConfirmLabel, isPrimary: true, isDestructive: false, btnMinH);
-            RenderButton(ref b, selfId, CancelKey, CancelSlotId, opts.CancelLabel, isPrimary: false, isDestructive: false, btnMinH);
+            RenderButton(ref b, selfId, ConfirmKey, ConfirmSlotId, opts.ConfirmLabel, isPrimary: true, isDestructive: false, btnMinH, in _a11y);
+            RenderButton(ref b, selfId, CancelKey, CancelSlotId, opts.CancelLabel, isPrimary: false, isDestructive: false, btnMinH, in _a11y);
         }
 
         b.CloseBox();
@@ -117,10 +123,12 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
         string label,
         bool isPrimary,
         bool isDestructive,
-        float minHeight)
+        float minHeight,
+        in AccessibilityPreferences a11y)
     {
         bool hovered = b.IsHovered(selfId.Value, key);
         bool focused = b.ShouldShowFocusRing(selfId.Value, key);
+        bool filledAction = isPrimary || isDestructive;
 
         ThemeColorId bg = isDestructive
             ? ThemeColorId.Danger
@@ -135,7 +143,7 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
             Padding = new Edges(8f, 16f, 8f, 16f),
             BorderRadius = Corners.All(8f),
             Background = ColorToken.FromTheme(bg),
-            BorderWidth = focused ? 2f : (isPrimary ? 0f : 1f),
+            BorderWidth = focused ? 2f : (filledAction ? 0f : 1f),
             BorderColor = focused
                 ? ColorToken.FromTheme(ThemeColorId.FocusRing)
                 : ColorToken.FromTheme(ThemeColorId.BorderSubtle),
@@ -143,6 +151,10 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
             AlignItems = AlignItems.Center,
             Flags = StyleFlags.RoleButton,
         };
+        if (!focused)
+        {
+            ControlAccessibilityStyle.ApplyHighContrastBorder(ref btnStyle, in a11y);
+        }
 
         const InteractionFlags Flags =
             InteractionFlags.Clickable |
@@ -156,8 +168,8 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
         Style textStyle = global::Ravia.Style.Default with
         {
             FontSize = 14f,
-            FontWeight = 600,
-            TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
+            FontWeight = filledAction ? (ushort)700 : (ushort)600,
+            TextColor = ColorToken.FromTheme(filledAction ? ThemeColorId.Surface : ThemeColorId.TextPrimary),
             Flags = StyleFlags.TextNoWrap,
         };
         _ = b.Text(in textStyle, $"{label}");

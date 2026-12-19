@@ -134,6 +134,32 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
         _engine.JumpTo(in _targetCamera);
     }
 
+    /// <summary>
+    /// Creates a <see cref="MapLibreController"/> backed by <see cref="UnavailableMapLibreEngine"/>
+    /// without loading <c>maplibre-native-c</c> or initializing Metal/OpenGL (<c>M14</c> <c>D7b</c>).
+    /// </summary>
+    public static MapLibreController CreateUnavailable(
+        string reason,
+        GeoPoint? center = null,
+        double zoom = 2.0,
+        double pitch = 0.0,
+        double bearing = 0.0,
+        MapProjectionKind projection = MapProjectionKind.Mercator,
+        MapLibreOptions? options = null)
+    {
+        string effectiveReason = string.IsNullOrWhiteSpace(reason)
+            ? "GPU 3D/vector map rendering requires hardware GPU acceleration."
+            : reason;
+        return new MapLibreController(
+            center: center,
+            zoom: zoom,
+            pitch: pitch,
+            bearing: bearing,
+            projection: projection,
+            options: options,
+            engineFactory: _ => new UnavailableMapLibreEngine(effectiveReason));
+    }
+
     /// <summary>Runtime options supplied when creating this controller.</summary>
     public MapLibreOptions Options { get; }
 

@@ -15,6 +15,7 @@ internal sealed unsafe partial class MacOsWindowBackend
     private static bool s_appDelegateClassRegistered;
     private static AppleHostHooksCoordinator? s_activeAppDelegateCoordinator;
     private static int s_hasFinishedLaunching;
+    private static int s_processAppFinishedLaunching;
 
     private readonly AppleHostHooksCoordinator _appleCoordinator = new();
     private readonly MacOsAppleHostHooks _appleHostHooks;
@@ -78,6 +79,32 @@ internal sealed unsafe partial class MacOsWindowBackend
     [ExcludeFromCodeCoverage]
     private static void MarkAppFinishedLaunching() =>
         Volatile.Write(ref s_hasFinishedLaunching, 1);
+
+    internal static bool TryMarkFinishLaunching() =>
+        TryClaimSingleLaunch(ref s_processAppFinishedLaunching);
+
+    internal static bool TryClaimSingleLaunch(ref int latch) =>
+        Interlocked.Exchange(ref latch, 1) == 0;
+
+    [ExcludeFromCodeCoverage]
+    internal static void EnsureAppFinishedLaunching(nint nsApp)
+    {
+        if (nsApp == 0)
+        {
+            return;
+        }
+
+        if (ObjCRuntime.MsgSend_Bool(nsApp, ObjCRuntime.RegisterSelector("isRunning")))
+        {
+            Volatile.Write(ref s_processAppFinishedLaunching, 1);
+            return;
+        }
+
+        if (TryMarkFinishLaunching())
+        {
+            ObjCRuntime.MsgSend_Void(nsApp, ObjCRuntime.RegisterSelector("finishLaunching"));
+        }
+    }
 
     [ExcludeFromCodeCoverage]
     private void DetachAndReleaseAppDelegate()

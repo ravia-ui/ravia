@@ -56,6 +56,7 @@ public sealed class NavigationDrawer : RaviaComponent
     private static readonly SpringConfig DrawerSpring = new(stiffness: 340f, damping: 34f, mass: 1f, positionEpsilon: 0.004f);
 
     private ViewportInfo _viewport = ViewportInfo.Create(1024f, 768f, 1f, SafeAreaInsets.Zero);
+    private AccessibilityPreferences _a11y = AccessibilityPreferences.Default;
     private ShellNavigationController? _observedShell;
     private bool _portalMounted;
     private bool _lastIsPhysicalLeft = true;
@@ -176,13 +177,19 @@ public sealed class NavigationDrawer : RaviaComponent
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
+        bool changed = false;
         if (b.TryReadCascadingValue(name: null, out ViewportInfo next) && !_viewport.Equals(next))
         {
             _viewport = next;
-            return true;
+            changed = true;
         }
 
-        return false;
+        if (ControlAccessibilityStyle.UpdatePreferences(ref b, ref _a11y))
+        {
+            changed = true;
+        }
+
+        return changed;
     }
 
     /// <inheritdoc />
@@ -255,14 +262,13 @@ public sealed class NavigationDrawer : RaviaComponent
             eventSlotId: exiting ? ElementNode.NoEventSlot : CloseSlotId);
 
         // Explicit clickable scrim filling the full-viewport portal behind the sliding panel.
-        float scrimAlpha = Math.Clamp(progress * 0.45f, 0f, 0.45f);
         Style scrimStyle = global::Ravia.Style.Default with
         {
             Position = PositionMode.Absolute,
             Inset = Edges.Zero,
             Width = Dimension.Percent(100f),
             Height = Dimension.Percent(100f),
-            Background = ColorToken.FromRgba(0, 0, 0, (byte)(scrimAlpha * 255f)),
+            Background = ControlAccessibilityStyle.ResolveModalScrim(in _a11y, opacityScale: progress),
         };
         uint scrimIdx = b.OpenBox(
             in scrimStyle,
@@ -302,6 +308,7 @@ public sealed class NavigationDrawer : RaviaComponent
             OverflowY = OverflowAxis.Clip,
         };
         Style.ApplyTo(ref panelStyle);
+        ControlAccessibilityStyle.ApplyHighContrastBorder(ref panelStyle, in _a11y);
 
         if (MathF.Abs(translateX) > 0.1f)
         {

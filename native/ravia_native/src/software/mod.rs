@@ -1,24 +1,26 @@
-//! Built-in `tiny-skia` CPU software renderer (`M14` `A7a` / `M14a.1`).
+//! Built-in `tiny-skia` CPU software renderer (`M14` `A7a` / `A7b`).
 //!
 //! Renders validated [`ValidatedFramePacket`] trees into reusable CPU pixel memory with zero
 //! `wgpu` initialization, sharing layout (`RaviaContext::compute_layout`), glyph shaping/masks
 //! (`GlyphAtlas`), staged image draining (`ImageStagingStore`), and paint-preparation math
 //! (`crate::paint_common`) with the GPU backend.
 
+pub mod blit;
+pub mod canvas;
+mod canvas_path;
 pub mod clip_mask;
+pub mod damage;
+mod damage_hash;
+pub mod effects;
 pub mod image_cache;
 pub mod raster;
 pub mod text;
 
 use crate::abi::{
-    ColorToken, RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, ThemePalette,
-    ValidatedFramePacket, ELEMENT_KIND_GPU_VIEWPORT, ELEMENT_KIND_IMAGE, ELEMENT_KIND_NATIVE_HOST,
-    ELEMENT_KIND_TEXT, ELEMENT_KIND_VIDEO, NONE_INDEX, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP,
-    STYLE_FLAG_DISPLAY_NONE, STYLE_FLAG_OVERLAY_PORTAL,
-};
-use crate::abi_m13::{
-    FX_FLAG_THEME_AWARE_FALLBACK, FX_KIND_FLUTED_GLASS, FX_KIND_LIQUID_GLASS, FX_LAYER_BACKDROP,
-    FX_LAYER_FILL,
+    RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, ThemePalette, ValidatedFramePacket,
+    ELEMENT_KIND_GPU_VIEWPORT, ELEMENT_KIND_IMAGE, ELEMENT_KIND_NATIVE_HOST, ELEMENT_KIND_TEXT,
+    ELEMENT_KIND_VIDEO, NONE_INDEX, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP, STYLE_FLAG_DISPLAY_NONE,
+    STYLE_FLAG_OVERLAY_PORTAL,
 };
 use crate::abi_m14::{
     checked_cpu_buffer_bytes, validate_software_renderer_options, RaviaCpuPixelBufferView,
@@ -27,6 +29,7 @@ use crate::abi_m14::{
 };
 use crate::abi_m4b::ELEMENT_KIND_ICON;
 use crate::abi_m5a::ELEMENT_KIND_RICH_TEXT;
+use crate::abi_m5b1::ELEMENT_KIND_CANVAS;
 use crate::atlas::PositionedGlyph;
 use crate::atlas_rich::{DecorationQuad, PositionedGlyphExt};
 use crate::gpu::transform::{aabb_intersects_clip, node_visual_effect, Transform2D};
@@ -34,14 +37,23 @@ use crate::layout::{snap_rect, PhysicalRect, RaviaContext};
 use crate::layout_direction::resolve_node_rtl;
 use crate::paint_common::{
     compute_content_clip, compute_inner_radii_per_side, finite_non_neg, has_any_border,
-    is_node_hero_overlay, resolve_degraded_backdrop_background, resolve_degraded_fx_fill,
-    resolve_node_borders_px,
+    is_node_hero_overlay, resolve_node_borders_px,
 };
 
+use self::blit::{
+    clear_pixmap_rect, convert_premul_rgba_to_bgra, convert_premul_rgba_to_bgra_rect,
+    unpremultiply_rgba8, unpremultiply_rgba8_rect,
+};
+use self::canvas::render_node_canvas;
+use self::damage::{DamageOutcome, DamageTracker};
+use self::effects::{
+    paint_node_inner_shadows, paint_node_ripples, paint_node_shadows,
+    resolve_unconditional_backdrop_fallback, resolve_unconditional_fx_fill_fallback,
+};
 use self::image_cache::{render_node_image, ImageCpuCache};
 use self::raster::{
-    convert_premul_rgba_to_bgra, draw_box_fill, draw_node_borders, draw_simplified_shadow,
-    resolve_color_rgba8, unpremultiply_rgba8, ClipMaskPool,
+    clip_strictly_inside_rounded_rect, draw_box_fill, draw_node_borders, resolve_color_rgba8,
+    ClipMaskPool,
 };
 use self::text::{render_node_icon, render_node_text, EpochBumped, GlyphAtlasCpuCache};
 
@@ -58,13 +70,18 @@ pub struct RaviaSoftware {
     is_leased: bool,
     current_frame_id: u64,
     current_theme: ThemePalette,
+    last_render_stats: RaviaRenderStats,
     clips: ClipMaskPool,
     glyph_cache: GlyphAtlasCpuCache,
     image_cache: ImageCpuCache,
+    damage: DamageTracker,
+    #[cfg(test)]
+    last_damage_outcome: DamageOutcome,
     glyph_scratch: Vec<PositionedGlyph>,
     glyph_ext_scratch: Vec<PositionedGlyphExt>,
     decoration_scratch: Vec<DecorationQuad>,
     overlay_scratch: Vec<(u32, bool)>,
+    path_layer_scratch: Vec<u8>,
 }
 
 impl RaviaSoftware {
@@ -89,13 +106,18 @@ impl RaviaSoftware {
             is_leased: false,
             current_frame_id: 0,
             current_theme: ThemePalette::default(),
+            last_render_stats: RaviaRenderStats::default(),
             clips: ClipMaskPool::new(),
             glyph_cache: GlyphAtlasCpuCache::new(),
             image_cache: ImageCpuCache::new(options.max_image_cache_bytes),
+            damage: DamageTracker::new(),
+            #[cfg(test)]
+            last_damage_outcome: DamageOutcome::Full,
             glyph_scratch: Vec::with_capacity(256),
             glyph_ext_scratch: Vec::with_capacity(256),
             decoration_scratch: Vec::with_capacity(32),
             overlay_scratch: Vec::with_capacity(16),
+            path_layer_scratch: Vec::new(),
         })
     }
 
@@ -128,10 +150,13 @@ impl RaviaSoftware {
         self.pixmap = next_pixmap;
         self.present_buf.clear();
         self.present_buf.shrink_to_fit();
+        self.path_layer_scratch.clear();
+        self.path_layer_scratch.shrink_to_fit();
         self.width = width;
         self.height = height;
         self.stride_bytes = stride_bytes;
         self.clips.release();
+        self.damage.invalidate();
         self.has_rendered = false;
         Ok(())
     }
@@ -215,7 +240,8 @@ impl RaviaSoftware {
         self.image_cache.set_budget_bytes(max_bytes);
     }
 
-    /// Trims the bounded CPU image cache (and releases clip masks & glyph mirrors when `aggressive`).
+    /// Trims the bounded CPU image cache (and releases clip masks, path scratch & glyph mirrors
+    /// when `aggressive`).
     pub fn trim_image_cache(&mut self, ctx: &mut RaviaContext, aggressive: bool) {
         self.image_cache.trim(
             ctx.id(),
@@ -226,6 +252,9 @@ impl RaviaSoftware {
         if aggressive {
             self.clips.release();
             self.glyph_cache.clear();
+            self.path_layer_scratch.clear();
+            self.path_layer_scratch.shrink_to_fit();
+            self.damage.invalidate();
         }
     }
 
@@ -235,16 +264,30 @@ impl RaviaSoftware {
         self.image_cache.stats()
     }
 
+    /// Forces the next rendered frame to perform a full redraw (used by bit-exact damage tests).
+    #[cfg(test)]
+    pub(crate) const fn invalidate_damage(&mut self) {
+        self.damage.invalidate();
+    }
+
+    /// Returns the most recent [`DamageOutcome`] computed by [`Self::render_frame`].
+    #[cfg(test)]
+    pub(crate) const fn last_damage_outcome(&self) -> DamageOutcome {
+        self.last_damage_outcome
+    }
+
     /// Detaches a disposing [`RaviaContext`], freeing its cached CPU images and glyph mirrors.
     pub fn detach_context(&mut self, ctx: &mut RaviaContext) {
         let context_id = ctx.id();
         self.image_cache
             .detach_context(context_id, ctx.image_store_mut());
         self.glyph_cache.detach_context(context_id);
+        self.damage.invalidate();
     }
 
-    /// Runs Flexbox layout, syncs staged images, paints the frame into reusable CPU pixel memory,
-    /// updates `present_buf` when non-`Rgba8Premul`, and returns deterministic [`RaviaRenderStats`].
+    /// Runs Flexbox layout, syncs staged images, evaluates conservative dirty-rect damage, paints
+    /// into reusable CPU pixel memory, updates `present_buf` when non-`Rgba8Premul`, and returns
+    /// deterministic [`RaviaRenderStats`].
     ///
     /// # Errors
     /// Returns [`RaviaStatus::RenderFailed`] if leased, or propagates layout errors from
@@ -277,16 +320,51 @@ impl RaviaSoftware {
         self.image_cache
             .sync_from_store(context_id, ctx.image_store_mut(), self.current_frame_id);
 
+        let damage_outcome = self.damage.compute_damage(
+            context_id,
+            self.width,
+            self.height,
+            &self.current_theme,
+            ctx.atlas().epoch(),
+            ctx.atlas().color_epoch(),
+            self.image_cache.mutation_epoch(),
+            packet,
+        );
+        #[cfg(test)]
+        {
+            self.last_damage_outcome = damage_outcome;
+        }
+
+        if damage_outcome == DamageOutcome::Unchanged && self.has_rendered {
+            self.generation = self.generation.wrapping_add(1).max(1);
+            let mut stats = self.last_render_stats;
+            stats.atlas_used_bytes = ctx.atlas().used_bytes();
+            return Ok(stats);
+        }
+
+        let mut partial_rect = match damage_outcome {
+            DamageOutcome::Partial(r) => Some(r),
+            DamageOutcome::Full | DamageOutcome::Unchanged => None,
+        };
+
         let mut stats = RaviaRenderStats::default();
-        self.pixmap.data_mut().fill(0);
+        if let Some(r) = partial_rect {
+            clear_pixmap_rect(&mut self.pixmap, r);
+        } else {
+            self.pixmap.data_mut().fill(0);
+        }
 
         if !packet.nodes.is_empty() && packet.root_node_index != NONE_INDEX {
-            let root_clip = [0.0, 0.0, self.width as f32, self.height as f32];
             for attempt in 0..2 {
                 if attempt == 1 {
+                    partial_rect = None;
                     self.pixmap.data_mut().fill(0);
                     stats = RaviaRenderStats::default();
                 }
+                let root_clip = match partial_rect {
+                    Some([x0, y0, x1, y1]) => [x0 as f32, y0 as f32, x1 as f32, y1 as f32],
+                    None => [0.0, 0.0, self.width as f32, self.height as f32],
+                };
                 self.clips.begin_frame();
                 let start_epoch = ctx.atlas().epoch();
                 let start_color_epoch = ctx.atlas().color_epoch();
@@ -301,6 +379,7 @@ impl RaviaSoftware {
                     Ok(()) => break,
                     Err(EpochBumped) => {
                         if attempt == 1 {
+                            self.damage.invalidate();
                             break;
                         }
                     }
@@ -308,23 +387,42 @@ impl RaviaSoftware {
             }
         }
 
-        self.sync_present_buffer();
+        self.damage.update_post_render_epochs(
+            ctx.atlas().epoch(),
+            ctx.atlas().color_epoch(),
+            self.image_cache.mutation_epoch(),
+        );
+        self.sync_present_buffer(partial_rect);
         self.has_rendered = true;
         self.generation = self.generation.wrapping_add(1).max(1);
         stats.atlas_used_bytes = ctx.atlas().used_bytes();
+        self.last_render_stats = stats;
         Ok(stats)
     }
 
-    fn sync_present_buffer(&mut self) {
+    fn sync_present_buffer(&mut self, partial_rect: Option<[u32; 4]>) {
         if self.preferred_format == CPU_PIXEL_FORMAT_RGBA8_PREMUL {
             return;
         }
         let needed = self.pixmap.data().len();
-        if self.present_buf.len() != needed {
+        let resized = self.present_buf.len() != needed;
+        if resized {
             self.present_buf.resize(needed, 0);
         }
+        let sub_rect = if resized { None } else { partial_rect };
         if self.preferred_format == CPU_PIXEL_FORMAT_BGRA8_PREMUL {
-            convert_premul_rgba_to_bgra(self.pixmap.data(), &mut self.present_buf);
+            if let Some(rect) = sub_rect {
+                convert_premul_rgba_to_bgra_rect(
+                    self.pixmap.data(),
+                    &mut self.present_buf,
+                    self.width,
+                    rect,
+                );
+            } else {
+                convert_premul_rgba_to_bgra(self.pixmap.data(), &mut self.present_buf);
+            }
+        } else if let Some(rect) = sub_rect {
+            unpremultiply_rgba8_rect(self.pixmap.data(), &mut self.present_buf, self.width, rect);
         } else {
             unpremultiply_rgba8(self.pixmap.data(), &mut self.present_buf);
         }
@@ -417,9 +515,6 @@ impl RaviaSoftware {
             return Ok(());
         }
 
-        // When the incoming clip rect is empty, skip all self-painting work but still traverse
-        // descendants so nested `OverlayPortal` / hero overlays are collected for Pass 2
-        // (matching `gpu/mod.rs:691-704` & `:877-891`).
         if clip_rect_px[2] <= clip_rect_px[0] || clip_rect_px[3] <= clip_rect_px[1] {
             let mut child = node.first_child_index;
             while child != NONE_INDEX {
@@ -471,7 +566,9 @@ impl RaviaSoftware {
 
         // 1. Simplified outer shadows (inline + ExtraShadows).
         if local_phys.width > 0.0 && local_phys.height > 0.0 {
-            self.paint_node_shadows(
+            let shadow_drawn = paint_node_shadows(
+                &mut self.pixmap,
+                &mut self.clips,
                 packet,
                 idx,
                 local_rect,
@@ -481,8 +578,8 @@ impl RaviaSoftware {
                 clip_rect_px,
                 transform,
                 &palette,
-                stats,
             );
+            record_primitives(stats, shadow_drawn);
         }
 
         // 2. Unconditional M13 GPU-FX backdrop degradation (BackdropBlur / LiquidGlass / FlutedGlass).
@@ -503,7 +600,7 @@ impl RaviaSoftware {
                 | ELEMENT_KIND_NATIVE_HOST
         ) && has_border;
 
-        // 3. Node background fill + optional CSS gradient + unconditional FX_LAYER_FILL fallback.
+        // 3. Node background fill + gradient + FX_LAYER_FILL fallback + ripples + inner shadows + borders.
         if intersects_clip
             && local_phys.width > 0.0
             && local_phys.height > 0.0
@@ -528,7 +625,6 @@ impl RaviaSoftware {
             );
             record_primitives(stats, fill_count);
 
-            // Unconditional M13 FX_LAYER_FILL capability degradation (0 extra frames).
             if !effective_bg.is_visible() && gradient.is_none() {
                 if let Some(fx_fallback) = resolve_unconditional_fx_fill_fallback(packet, idx) {
                     let fx_rgba = resolve_color_rgba8(fx_fallback, &palette, effective_opacity);
@@ -547,6 +643,37 @@ impl RaviaSoftware {
                     record_primitives(stats, fx_count);
                 }
             }
+
+            let ripple_count = paint_node_ripples(
+                &mut self.pixmap,
+                &mut self.clips,
+                packet,
+                idx,
+                local_rect,
+                local_radii,
+                scale,
+                effective_opacity,
+                clip_rect_px,
+                transform,
+                &palette,
+            );
+            record_primitives(stats, ripple_count);
+
+            let inner_shadow_count = paint_node_inner_shadows(
+                &mut self.pixmap,
+                &mut self.clips,
+                packet,
+                idx,
+                local_rect,
+                local_radii,
+                local_borders_px,
+                scale,
+                effective_opacity,
+                clip_rect_px,
+                transform,
+                &palette,
+            );
+            record_primitives(stats, inner_shadow_count);
 
             if has_border && !defer_textured_border {
                 let border_rgba =
@@ -582,7 +709,10 @@ impl RaviaSoftware {
             && style.effective_overflow_x() != 0
             && style.effective_overflow_y() != 0
             && (node.first_child_index != NONE_INDEX
-                || matches!(node.kind, ELEMENT_KIND_TEXT | ELEMENT_KIND_RICH_TEXT));
+                || matches!(
+                    node.kind,
+                    ELEMENT_KIND_TEXT | ELEMENT_KIND_RICH_TEXT | ELEMENT_KIND_CANVAS
+                ));
         if needs_child_rclip {
             let inner_radii = compute_inner_radii_per_side(local_radii, local_borders_px);
             if inner_radii[0] > 0.25
@@ -596,10 +726,36 @@ impl RaviaSoftware {
                 let bl = local_borders_px[3].max(0.0);
                 let inner_w = (local_phys.width - bl - br).max(0.0);
                 let inner_h = (local_phys.height - bt - bb).max(0.0);
-                if inner_w > 0.0 && inner_h > 0.0 {
+                let inner_rect = [local_phys.x + bl, local_phys.y + bt, inner_w, inner_h];
+                let clip_covered_by_flat_interior =
+                    transform.is_axis_aligned() && transform.a >= 0.0 && transform.d >= 0.0 && {
+                        let mapped_inner = if transform.is_identity() {
+                            inner_rect
+                        } else {
+                            [
+                                transform.a.mul_add(inner_rect[0], transform.tx),
+                                transform.d.mul_add(inner_rect[1], transform.ty),
+                                (inner_rect[2] * transform.a).abs(),
+                                (inner_rect[3] * transform.d).abs(),
+                            ]
+                        };
+                        let s = if transform.is_identity() {
+                            1.0
+                        } else {
+                            transform.a.max(transform.d)
+                        };
+                        let mapped_r = [
+                            inner_radii[0] * s,
+                            inner_radii[1] * s,
+                            inner_radii[2] * s,
+                            inner_radii[3] * s,
+                        ];
+                        clip_strictly_inside_rounded_rect(mapped_inner, mapped_r, content_clip)
+                    };
+                if inner_w > 0.0 && inner_h > 0.0 && !clip_covered_by_flat_interior {
                     pushed_rclip = true;
                     rclip_non_empty = self.clips.push_rounded_clip(
-                        [local_phys.x + bl, local_phys.y + bt, inner_w, inner_h],
+                        inner_rect,
                         inner_radii,
                         transform,
                         content_clip,
@@ -610,7 +766,7 @@ impl RaviaSoftware {
             }
         }
 
-        // 5. Node leaf content (Text / RichText / Icon / Image).
+        // 5. Node leaf content (Text / RichText / Icon / Image / Canvas).
         let content_result = if rclip_non_empty {
             self.paint_node_content(
                 ctx,
@@ -638,9 +794,7 @@ impl RaviaSoftware {
             return Err(err);
         }
 
-        // 6. Recurse into children under `content_clip` and active rounded clip mask. When the
-        //    effective clip is empty, pass `[0.0; 4]` so children skip painting while still
-        //    collecting nested `OverlayPortal` / hero overlays for Pass 2.
+        // 6. Recurse into children under `content_clip` and active rounded clip mask.
         let child_clip = if rclip_non_empty {
             content_clip
         } else {
@@ -695,99 +849,6 @@ impl RaviaSoftware {
         }
 
         Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn paint_node_shadows(
-        &mut self,
-        packet: &ValidatedFramePacket<'_>,
-        idx: usize,
-        local_rect: [f32; 4],
-        local_radii: [f32; 4],
-        scale: f32,
-        effective_opacity: f32,
-        clip_rect_px: [f32; 4],
-        transform: Transform2D,
-        palette: &ThemePalette,
-        stats: &mut RaviaRenderStats,
-    ) {
-        let style = &packet.nodes[idx].style;
-        let ox = if style.shadow_offset_x.is_finite() {
-            style.shadow_offset_x
-        } else {
-            0.0
-        };
-        let oy = if style.shadow_offset_y.is_finite() {
-            style.shadow_offset_y
-        } else {
-            0.0
-        };
-        let blur = finite_non_neg(style.shadow_blur);
-        let spread = if style.shadow_spread.is_finite() {
-            style.shadow_spread
-        } else {
-            0.0
-        };
-        if (blur > 0.0 || spread.abs() > 0.0 || ox.abs() > 0.0 || oy.abs() > 0.0)
-            && style.shadow_color.is_visible()
-        {
-            let rgba = resolve_color_rgba8(style.shadow_color, palette, effective_opacity);
-            let drawn = draw_simplified_shadow(
-                &mut self.pixmap,
-                &mut self.clips,
-                local_rect,
-                local_radii,
-                [ox * scale, oy * scale],
-                blur * scale,
-                spread * scale,
-                rgba,
-                clip_rect_px,
-                transform,
-            );
-            record_primitives(stats, drawn);
-        }
-
-        if let Some(fx) = packet.node_effect(idx) {
-            for sh in packet.extra_shadows_for(fx) {
-                let horiz = if sh.offset_x.is_finite() {
-                    sh.offset_x
-                } else {
-                    0.0
-                };
-                let vert = if sh.offset_y.is_finite() {
-                    sh.offset_y
-                } else {
-                    0.0
-                };
-                let extra_blur = finite_non_neg(sh.blur_px);
-                let extra_spread = if sh.spread_px.is_finite() {
-                    sh.spread_px
-                } else {
-                    0.0
-                };
-                if (extra_blur > 0.0
-                    || extra_spread.abs() > 0.0
-                    || horiz.abs() > 0.0
-                    || vert.abs() > 0.0)
-                    && sh.color.is_visible()
-                {
-                    let rgba = resolve_color_rgba8(sh.color, palette, effective_opacity);
-                    let drawn = draw_simplified_shadow(
-                        &mut self.pixmap,
-                        &mut self.clips,
-                        local_rect,
-                        local_radii,
-                        [horiz * scale, vert * scale],
-                        extra_blur * scale,
-                        extra_spread * scale,
-                        rgba,
-                        clip_rect_px,
-                        transform,
-                    );
-                    record_primitives(stats, drawn);
-                }
-            }
-        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -868,6 +929,28 @@ impl RaviaSoftware {
                 palette,
             );
             record_primitives(stats, img_drawn);
+        } else if node.kind == ELEMENT_KIND_CANVAS {
+            let canvas_counts = render_node_canvas(
+                &mut self.pixmap,
+                &mut self.clips,
+                &mut self.glyph_cache,
+                &mut self.image_cache,
+                &mut self.glyph_ext_scratch,
+                &mut self.decoration_scratch,
+                &mut self.path_layer_scratch,
+                ctx,
+                packet,
+                idx,
+                content_clip,
+                transform,
+                effective_opacity,
+                palette,
+                self.current_frame_id,
+                start_epoch,
+                start_color_epoch,
+            )?;
+            stats.glyph_count = stats.glyph_count.saturating_add(canvas_counts.glyph_count);
+            record_primitives(stats, canvas_counts.primitives + canvas_counts.glyph_count);
         }
         Ok(())
     }
@@ -879,57 +962,4 @@ const fn record_primitives(stats: &mut RaviaRenderStats, count: u32) {
         stats.draw_calls = stats.draw_calls.saturating_add(1);
         stats.instance_count = stats.instance_count.saturating_add(count);
     }
-}
-
-/// Unconditionally resolves M13 `BackdropBlur` / `LiquidGlass` / `FlutedGlass` fallback fill
-/// regardless of `packet.effective_capabilities()` (so direct `FrameArena` callers with
-/// `ActiveCapabilities == AllGpu` still render legible fallback cards in CPU mode).
-fn resolve_unconditional_backdrop_fallback(
-    packet: &ValidatedFramePacket<'_>,
-    node_index: usize,
-) -> Option<ColorToken> {
-    let fx = packet.node_effect(node_index)?;
-    let requested_glass = packet.fx_descriptors_for(fx).iter().find(|d| {
-        d.layer_mode == FX_LAYER_BACKDROP
-            && (d.kind == FX_KIND_LIQUID_GLASS || d.kind == FX_KIND_FLUTED_GLASS)
-            && d.intensity.is_finite()
-            && d.intensity > 1e-4
-    });
-    let requested_blur = fx.is_backdrop_active()
-        && (fx.safe_backdrop_blur_px() > 0.0
-            || (fx.safe_backdrop_saturation() - 1.0).abs() > 1e-4
-            || fx.is_backdrop_fallback_solid());
-    if !requested_blur && requested_glass.is_none() {
-        return None;
-    }
-    let use_surface_fallback = requested_glass
-        .is_some_and(|d| (d.flags & FX_FLAG_THEME_AWARE_FALLBACK) != 0)
-        || requested_blur;
-    let resolved = resolve_degraded_backdrop_background(
-        fx,
-        packet.nodes[node_index].style.background,
-        use_surface_fallback,
-    );
-    resolved.is_visible().then_some(resolved)
-}
-
-/// Unconditionally resolves M13 `FX_LAYER_FILL` (`MeshGradient`, procedural FX) fallback fill
-/// regardless of `packet.effective_capabilities()`.
-fn resolve_unconditional_fx_fill_fallback(
-    packet: &ValidatedFramePacket<'_>,
-    node_index: usize,
-) -> Option<ColorToken> {
-    let fx = packet.node_effect(node_index)?;
-    for desc in packet.fx_descriptors_for(fx) {
-        if desc.layer_mode != FX_LAYER_FILL
-            || desc.kind == FX_KIND_LIQUID_GLASS
-            || desc.kind == FX_KIND_FLUTED_GLASS
-        {
-            continue;
-        }
-        if (desc.flags & FX_FLAG_THEME_AWARE_FALLBACK) != 0 || desc.color0.is_visible() {
-            return Some(resolve_degraded_fx_fill(desc));
-        }
-    }
-    None
 }

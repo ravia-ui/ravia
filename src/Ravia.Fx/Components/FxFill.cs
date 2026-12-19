@@ -94,19 +94,29 @@ public sealed class FxFill : RaviaComponent
         RenderCapabilities requiredCap = spec.RequiredCapability;
         bool hasCap = spec.IsActive &&
                       (requiredCap == RenderCapabilities.None || (caps & requiredCap) == requiredCap);
+        bool highContrast = FxComponentHelpers.IsHighContrast(in prefs);
+        bool effectiveHasCap = hasCap && !highContrast;
 
-        ColorToken specFallback = spec.FallbackColor.IsVisible ? spec.FallbackColor : spec.Descriptor.Color0;
-        ColorToken opaqueFallback = b.ResolveFallbackFill(FallbackColor, specFallback, style.Background);
-
-        // Always keep an opaque base fill when transparent (for Light/Dark WCAG contrast), and enforce
-        // palette-aware opacity when capabilities are disabled (M14 readable static substitute).
-        if (!hasCap)
+        // Under CPU fallback or High Contrast, resolve explicit override -> theme-safe SurfaceElevated/Surface.
+        // Under active GPU normal contrast, preserve spec.Descriptor.Color0 backing so VisualLinter honestly
+        // catches dark-on-dark GPU text contrast defects.
+        if (!effectiveHasCap)
         {
-            style.Background = b.ResolveFallbackFill(style.Background, opaqueFallback, ColorToken.FromTheme(ThemeColorId.Surface));
+            style.Background = FxComponentHelpers.ResolveStaticFallbackFill(
+                ref b,
+                FallbackColor,
+                spec.FallbackColor,
+                style.Background,
+                in prefs);
+            FxComponentHelpers.ApplyHighContrastBorder(ref style, in prefs);
         }
         else if (!style.Background.IsVisible)
         {
-            style.Background = opaqueFallback;
+            ColorToken gpuBacking = spec.FallbackColor.IsVisible ? spec.FallbackColor : spec.Descriptor.Color0;
+            style.Background = b.ResolveFallbackFill(
+                FallbackColor,
+                gpuBacking,
+                ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
         }
 
         uint nodeIdx = FxComponentHelpers.OpenStyledBox(
@@ -114,7 +124,8 @@ public sealed class FxFill : RaviaComponent
             ref style,
             in styleOverride,
             selfId.Value,
-            RootKey);
+            RootKey,
+            applyFxPatch: effectiveHasCap);
         FxComponentHelpers.ApplyMetadata(ref b, nodeIdx, selfId.Value, RootKey, AriaLabel, TestId);
 
         float safeIntensity = float.IsFinite(Intensity)
@@ -122,7 +133,7 @@ public sealed class FxFill : RaviaComponent
             : 0f;
         float effectiveIntensity = Math.Clamp(spec.Descriptor.Intensity * safeIntensity, 0f, GpuFxDescriptor.MaxIntensity);
 
-        if (hasCap && effectiveIntensity > 1e-4f)
+        if (effectiveHasCap && effectiveIntensity > 1e-4f)
         {
             if (spec.Kind == GpuFxKind.NeonHeatGlow)
             {

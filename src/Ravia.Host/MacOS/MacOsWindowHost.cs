@@ -17,7 +17,7 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
     private readonly MacOsWindowBackend _backend;
     private readonly FrameArena _arena;
     private readonly RaviaGpuContext _gpuContext;
-    private readonly RaviaGpuSurface _surface;
+    private readonly MacOsWindowRendererSession _session;
     private readonly GpuViewportManager _viewportManager;
     private readonly VideoManager _videoManager;
     private readonly NativeHostManager _nativeHostManager;
@@ -51,7 +51,9 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         Func<IVideoPlayerFactory>? videoPlayerFactory,
         INativeHostBackend? customNativeHostBackend,
         ExternalTextureHost sharedExternalTextures,
-        MacOsWindowBackend? precreatedBackend = null)
+        MacOsWindowBackend backend,
+        RaviaGpuContext gpuContext,
+        MacOsWindowRendererSession session)
     {
         _manager = manager;
         Id = id;
@@ -63,38 +65,30 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         _scene = scene;
 
         _arena = new FrameArena();
-        _gpuContext = new RaviaGpuContext();
-        _backend = precreatedBackend ?? new MacOsWindowBackend(options, isPrimaryWindow: isMainWindow);
+        _gpuContext = gpuContext;
+        _backend = backend;
+        _session = session;
+        _requestedCapabilities = _session.IsBuiltInCpu ? RenderCapabilities.None : RenderCapabilities.AllGpu;
         ViewportMetrics initialMetrics = _backend.CurrentMetrics;
 
-        var surfaceDesc = new RaviaSurfaceDesc
-        {
-            NativeHandlePrimary = _backend.NativeSurfaceHandle,
-            NativeHandleSecondary = 0,
-            Kind = _backend.SurfaceKind,
-            PresentMode = RaviaPresentMode.FifoVsync,
-            PhysicalWidth = initialMetrics.PhysicalWidth,
-            PhysicalHeight = initialMetrics.PhysicalHeight,
-            DpiScale = initialMetrics.DpiScale,
-            Flags = MacOsMaterialPolicy.ResolveSurfaceFlags(options.EnableEdr, edrCapabilityEnabled: true),
-        };
-
-        using (_backend.EnterAutoreleasePool())
-        {
-            _surface = new RaviaGpuSurface(in surfaceDesc);
-        }
-
-        _surface.SetImageCacheBudget(options.MaxImageCacheBytes);
-        _surface.SetViewportBudget(options.MaxViewportBytes);
-        _surface.SetVideoBudget(options.MaxVideoBytes);
-
-        _viewportManager = new GpuViewportManager(_surface);
+        _viewportManager = _session.IsBuiltInCpu
+            ? new GpuViewportManager(backend: null)
+            : new GpuViewportManager(_session.GpuSurface);
         _externalTextures = sharedExternalTextures;
         _backend.AttachExternalTextureHost(_externalTextures);
-        _videoManager = new VideoManager(_surface, videoPlayerFactory?.Invoke());
+        _videoManager = _session.IsBuiltInCpu
+            ? new VideoManager(backend: null, playerFactory: null)
+            : new VideoManager(_session.GpuSurface, videoPlayerFactory?.Invoke());
         _nativeHostManager = new NativeHostManager(customNativeHostBackend ?? _backend.NativeHostBackend);
         _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
-        _imageManager.SetTrimGpuCacheHandler(aggressive => _surface.TrimImageCache(_gpuContext, aggressive));
+        if (_session.IsBuiltInCpu)
+        {
+            _imageManager.SetTrimGpuCacheHandler(aggressive => _session.SoftwareRenderer?.TrimImageCache(_gpuContext, aggressive));
+        }
+        else
+        {
+            _imageManager.SetTrimGpuCacheHandler(aggressive => _session.GpuSurface?.TrimImageCache(_gpuContext, aggressive));
+        }
 
         _scene.AttachBridge(sharedBridge);
         _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
@@ -104,11 +98,10 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         _scene.AttachSystemMaterialProvider(_backend.SystemMaterialProvider);
         ComponentSceneFactory.MountDeferredRootIfPending(_scene);
 
-        var renderer = new RaviaApp.SurfaceFrameRenderer(_gpuContext, _surface);
-        _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics);
+        _controller = new FrameLoopController(_scene, _arena, _session.FrameRenderer, initialMetrics);
         AccessibilityPreferences initialPrefs = _backend.CurrentAccessibilityPreferences;
         _ = _controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
-        _controller.SetWindowMaterialTransparentBackdropRequested(_backend.IsWindowMaterialActive);
+        _controller.SetWindowMaterialTransparentBackdropRequested(!_session.IsBuiltInCpu && _backend.IsWindowMaterialActive);
         SyncEffectiveRenderCapabilities();
         _controller.SetRenderCapabilitiesChangedHandler(OnControllerRenderCapabilitiesChanged);
 
@@ -125,7 +118,8 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
             onCloseRequested: RequestGuardedCloseFromUser,
             onStateChanged: next => StateChanged?.Invoke(next),
             onBecameKey: () => _manager.NotifyWindowBecameKey(this),
-            onPointerCancel: () => _ = _controller.HandlePointerCancel());
+            onPointerCancel: () => _ = _controller.HandlePointerCancel(),
+            onExpose: OnBackendExpose);
         _backend.SetQuitAndHitTestCallbacks(
             onQuitRequested: _manager.RequestGuardedQuitFromUser,
             isInteractiveHitTest: _controller.HasInteractiveHitAt);
@@ -248,7 +242,7 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
 
     public void SetMaterial(WindowMaterial material)
     {
-        if (_isClosed)
+        if (_isClosed || _session.IsBuiltInCpu)
         {
             return;
         }
@@ -420,7 +414,7 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         _controller.ReleaseDiagnosticsResources();
         _scene.UnmountScene();
         _scene.DetachWakeup();
-        _backend.SetWindowLifecycleCallbacks(null, null, null);
+        _backend.SetWindowLifecycleCallbacks(null, null, null, null, null);
         _backend.SetQuitAndHitTestCallbacks(null, null);
         _backend.SetFileDropCallback(null);
         _backend.SetAccessibilityPreferencesCallback(null);
@@ -440,7 +434,7 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         _nativeHostManager.Dispose();
         _videoManager.Dispose();
         _viewportManager.Dispose();
-        _surface.Dispose();
+        _session.Dispose();
         _backend.Dispose();
         _gpuContext.Dispose();
         _arena.Dispose();
@@ -450,6 +444,23 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
 
     private void SyncEffectiveRenderCapabilities()
     {
+        if (_session.IsBuiltInCpu)
+        {
+            _requestedCapabilities = RenderCapabilities.None;
+            _updatingCapabilities = true;
+            try
+            {
+                _controller.SetWindowMaterialTransparentBackdropRequested(false);
+                _ = _controller.SetRenderCapabilities(RenderCapabilities.None);
+            }
+            finally
+            {
+                _updatingCapabilities = false;
+            }
+
+            return;
+        }
+
         RenderCapabilities effective = MacOsMaterialPolicy.ResolveEffectiveCapabilities(
             _requestedCapabilities,
             _backend.IsSystemMaterialSupported,
@@ -473,6 +484,26 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
             return;
         }
 
+        if (_session.IsBuiltInCpu)
+        {
+            _requestedCapabilities = RenderCapabilities.None;
+            if (capabilities != RenderCapabilities.None)
+            {
+                _updatingCapabilities = true;
+                try
+                {
+                    _controller.SetWindowMaterialTransparentBackdropRequested(false);
+                    _ = _controller.SetRenderCapabilities(RenderCapabilities.None);
+                }
+                finally
+                {
+                    _updatingCapabilities = false;
+                }
+            }
+
+            return;
+        }
+
         _requestedCapabilities = capabilities;
         _updatingCapabilities = true;
         try
@@ -491,6 +522,70 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         {
             _updatingCapabilities = false;
         }
+    }
+
+    private void OnBackendExpose()
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        if (_session.IsBuiltInCpu)
+        {
+            _session.CpuPresenter?.Invalidate();
+            _controller.MarkDirty();
+            _manager.WakeEventLoop();
+        }
+    }
+
+    internal static ViewportMetrics ClampMetricsForCpuResize(ViewportMetrics metrics)
+    {
+        float dpi = float.IsFinite(metrics.DpiScale) && metrics.DpiScale > 0f ? metrics.DpiScale : 1f;
+        uint w = Math.Clamp(metrics.PhysicalWidth, 1u, CpuPixelBufferBounds.MaxDimension);
+        uint h = Math.Clamp(metrics.PhysicalHeight, 1u, CpuPixelBufferBounds.MaxDimension);
+        if (CpuPixelBufferBounds.TryComputeBufferLength(w, h, out _, out _))
+        {
+            return w == metrics.PhysicalWidth && h == metrics.PhysicalHeight
+                ? metrics
+                : ViewportMetrics.FromLogical(w / dpi, h / dpi, dpi);
+        }
+
+        double maxPixels = CpuPixelBufferBounds.MaxBufferBytes / 4.0;
+        double currentPixels = (double)w * h;
+        double scale = Math.Sqrt(maxPixels / currentPixels);
+        uint clampedW = Math.Clamp((uint)Math.Floor(w * scale), 1u, CpuPixelBufferBounds.MaxDimension);
+        uint clampedH = Math.Clamp((uint)Math.Floor(h * scale), 1u, CpuPixelBufferBounds.MaxDimension);
+        while (!CpuPixelBufferBounds.TryComputeBufferLength(clampedW, clampedH, out _, out _) &&
+               (clampedW > 1u || clampedH > 1u))
+        {
+            if (clampedW >= clampedH && clampedW > 1u)
+            {
+                clampedW--;
+            }
+            else if (clampedH > 1u)
+            {
+                clampedH--;
+            }
+        }
+
+        ViewportMetrics result = ViewportMetrics.FromLogical(clampedW / dpi, clampedH / dpi, dpi);
+        while (!CpuPixelBufferBounds.TryComputeBufferLength(result.PhysicalWidth, result.PhysicalHeight, out _, out _) &&
+               (clampedW > 1u || clampedH > 1u))
+        {
+            if (clampedW >= clampedH && clampedW > 1u)
+            {
+                clampedW--;
+            }
+            else if (clampedH > 1u)
+            {
+                clampedH--;
+            }
+
+            result = ViewportMetrics.FromLogical(clampedW / dpi, clampedH / dpi, dpi);
+        }
+
+        return result;
     }
 
     private void OnBackendSystemMaterialAvailabilityChanged()
@@ -607,7 +702,17 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
                 }
 
                 _lastResizeAnimTicks = nowTicks;
-                _ = _controller.HandleResize(metrics);
+                ViewportMetrics effectiveMetrics = _session.IsBuiltInCpu
+                    ? ClampMetricsForCpuResize(metrics)
+                    : metrics;
+                try
+                {
+                    _ = _controller.HandleResize(effectiveMetrics);
+                }
+                catch (RaviaNativeException ex) when (_session.IsBuiltInCpu && ex.Status == RaviaStatus.BudgetExceeded)
+                {
+                    // Guard against producer/presenter desync on extreme CPU resize bursts.
+                }
             },
             onKeyDown: (key, modifiers) =>
             {

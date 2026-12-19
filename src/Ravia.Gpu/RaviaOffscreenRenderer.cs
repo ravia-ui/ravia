@@ -30,7 +30,10 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
     private nuint _readbackScratchBytes;
     private bool _disposed;
 
-    private RaviaOffscreenRenderer(RaviaHeadlessRenderer headless, OffscreenRenderOptions options)
+    private RaviaOffscreenRenderer(
+        RaviaHeadlessRenderer headless,
+        OffscreenRenderOptions options,
+        in RaviaRendererResolution resolution)
     {
         _headless = headless;
         _software = null;
@@ -57,16 +60,27 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
 
         _images.SetTrimGpuCacheHandler(aggressive => _headless.TrimImageCache(_context, aggressive));
 
+        GpuSelectionReport = _headless.SelectionReport;
+        RaviaRendererBackendKind activeBackend = _headless.ActiveBackend != RaviaRendererBackendKind.Unknown
+            ? _headless.ActiveBackend
+            : RaviaRendererBackendKind.HardwareGpu;
         RaviaNativeRendererCapabilities caps = RaviaSoftwareRenderer.QueryNativeCapabilities();
         RendererInfo = new RaviaRendererInfo(
             RequestedMode: options.RendererMode,
-            ActiveBackend: RaviaRendererBackendKind.HardwareGpu,
+            ActiveBackend: activeBackend,
             ActiveCapabilities: RenderCapabilities.AllGpu,
             SoftwareCompiled: caps.IsSoftwareCompiled,
-            WgpuInitialized: true);
+            WgpuInitialized: true,
+            PreferSystemSoftwareAdapter: resolution.PreferSystemSoftwareAdapter,
+            IgnoredEnvironmentOverride: resolution.IgnoredEnvironmentOverride);
     }
 
-    private RaviaOffscreenRenderer(RaviaSoftwareRenderer software, OffscreenRenderOptions options)
+    private RaviaOffscreenRenderer(
+        RaviaSoftwareRenderer software,
+        OffscreenRenderOptions options,
+        in RaviaGpuSelectionReport gpuSelectionReport,
+        RaviaRendererFailureStage lastFailureStage,
+        in RaviaRendererResolution resolution)
     {
         _headless = null;
         _software = software;
@@ -88,7 +102,14 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
         _theme = options.Theme ?? ThemePalettes.Light;
 
         _images.SetTrimGpuCacheHandler(aggressive => _software.TrimImageCache(_context, aggressive));
-        RendererInfo = _software.RendererInfo with { RequestedMode = options.RendererMode };
+        GpuSelectionReport = gpuSelectionReport;
+        RendererInfo = _software.RendererInfo with
+        {
+            RequestedMode = options.RendererMode,
+            PreferSystemSoftwareAdapter = resolution.PreferSystemSoftwareAdapter,
+            IgnoredEnvironmentOverride = resolution.IgnoredEnvironmentOverride,
+            LastFailureStage = lastFailureStage,
+        };
     }
 
     /// <summary>
@@ -107,10 +128,13 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
                 nameof(options));
         }
 
+        RaviaRendererResolution resolution = RaviaRendererPolicyResolver.ResolveFromEnvironment(
+            options.RendererMode,
+            options.ForceSystemSoftwareAdapter);
         RaviaHeadlessRenderer headless = liveSurface.CreateSharedHeadless(options.Width, options.Height);
         try
         {
-            return new RaviaOffscreenRenderer(headless, options);
+            return new RaviaOffscreenRenderer(headless, options, in resolution);
         }
         catch
         {
@@ -131,9 +155,10 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
         CreateShared(liveSurface, MergeDimensions(widthPx, heightPx, options));
 
     /// <summary>
-    /// Creates a standalone <see cref="RaviaOffscreenRenderer"/> with its own headless GPU device or
-    /// built-in CPU software renderer (when <see cref="OffscreenRenderOptions.RendererMode"/> resolves to
-    /// <see cref="RaviaRendererMode.SoftwareOnly"/>, zero <c>wgpu</c> initialization occurs).
+    /// Creates a standalone <see cref="RaviaOffscreenRenderer"/> respecting <see cref="OffscreenRenderOptions.RendererMode"/>
+    /// and <c>RAVIA_RENDERER</c> policy (<c>SoftwareOnly</c> bypasses <c>wgpu</c> completely; <c>HardwareOnly</c>
+    /// enforces <see cref="RaviaSurfaceFlags.DisallowSystemSoftwareAdapter"/>; <c>Auto</c> probes hardware/system-software
+    /// adapters and falls back cleanly to <see cref="RaviaRendererBackendKind.BuiltInCpu"/>).
     /// </summary>
     public static RaviaOffscreenRenderer CreateStandalone(OffscreenRenderOptions options)
     {
@@ -143,37 +168,120 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
             options.ForceSystemSoftwareAdapter);
         if (resolution.EffectiveMode == RaviaRendererMode.SoftwareOnly)
         {
-            var swOpts = new RaviaSoftwareRendererOptions
-            {
-                Width = options.Width,
-                Height = options.Height,
-                PreferredFormat = RaviaCpuPixelFormat.Rgba8Premul,
-                Flags = 0,
-                MaxImageCacheBytes = options.MaxImageCacheBytes,
-            };
-            var software = new RaviaSoftwareRenderer(in swOpts);
+            RaviaGpuSelectionReport emptyReport = default;
+            return CreateStandaloneCpu(
+                options,
+                in resolution,
+                in emptyReport,
+                RaviaRendererFailureStage.None,
+                priorAttempts: 0,
+                isFallbackAfterGpuFailure: false);
+        }
+
+        Span<RaviaAdapterAttemptInfo> attempts = stackalloc RaviaAdapterAttemptInfo[8];
+        RaviaSurfaceFlags probeFlags = resolution.EffectiveMode == RaviaRendererMode.HardwareOnly
+            ? RaviaSurfaceFlags.DisallowSystemSoftwareAdapter
+            : (resolution.PreferSystemSoftwareAdapter
+                ? RaviaSurfaceFlags.ForceSystemSoftwareAdapter
+                : RaviaSurfaceFlags.None);
+
+        RaviaStatus gpuStatus = RaviaHeadlessRenderer.TryCreateWithReport(
+            options.Width,
+            options.Height,
+            probeFlags,
+            attempts,
+            out RaviaGpuSelectionReport gpuReport,
+            out RaviaHeadlessRenderer? headless);
+
+        if (gpuStatus == RaviaStatus.Ok && headless is not null)
+        {
             try
             {
-                return new RaviaOffscreenRenderer(software, options);
+                return new RaviaOffscreenRenderer(headless, options, in resolution);
             }
             catch
             {
-                software.Dispose();
+                headless.Dispose();
                 throw;
             }
         }
 
-        var headless = new RaviaHeadlessRenderer(options.Width, options.Height);
+        int gpuAttempts = (int)Math.Max(1u, gpuReport.AttemptCount);
+        RaviaRendererFailureStage gpuFailureStage = gpuReport.TerminalFailureStage != RaviaRendererFailureStage.None
+            ? gpuReport.TerminalFailureStage
+            : RaviaRendererFailureStage.AdapterEnumeration;
+
+        if (resolution.EffectiveMode == RaviaRendererMode.HardwareOnly)
+        {
+            throw new RaviaRendererSelectionException(new RaviaRendererFailureInfo(
+                RequestedMode: options.RendererMode,
+                FailureStage: gpuFailureStage,
+                StatusCode: (uint)gpuStatus,
+                AttemptCount: gpuAttempts,
+                Summary: "Hardware GPU initialization failed under HardwareOnly offscreen policy.",
+                Detail: $"status={gpuStatus}, attempts={gpuAttempts}, stage={gpuFailureStage}"));
+        }
+
+        return CreateStandaloneCpu(
+            options,
+            in resolution,
+            in gpuReport,
+            gpuFailureStage,
+            priorAttempts: gpuAttempts,
+            isFallbackAfterGpuFailure: true);
+    }
+
+    private static RaviaOffscreenRenderer CreateStandaloneCpu(
+        OffscreenRenderOptions options,
+        in RaviaRendererResolution resolution,
+        in RaviaGpuSelectionReport gpuReport,
+        RaviaRendererFailureStage lastFailureStage,
+        int priorAttempts,
+        bool isFallbackAfterGpuFailure)
+    {
+        ulong cpuImageCacheBytes = ResolveCpuImageCacheBytes(options.MaxImageCacheBytes);
+        var swOpts = new RaviaSoftwareRendererOptions
+        {
+            Width = options.Width,
+            Height = options.Height,
+            PreferredFormat = RaviaCpuPixelFormat.Rgba8Premul,
+            Flags = 0,
+            MaxImageCacheBytes = cpuImageCacheBytes,
+        };
+        RaviaStatus swStatus = RaviaSoftwareRenderer.TryCreate(in swOpts, out RaviaSoftwareRenderer? software);
+        if (swStatus != RaviaStatus.Ok || software is null)
+        {
+            RaviaRendererFailureStage terminalStage = isFallbackAfterGpuFailure
+                ? RaviaRendererFailureStage.AllBackendsFailed
+                : (swStatus == RaviaStatus.Unsupported
+                    ? RaviaRendererFailureStage.UnsupportedMode
+                    : RaviaRendererFailureStage.SoftwareInit);
+            throw new RaviaRendererSelectionException(new RaviaRendererFailureInfo(
+                RequestedMode: options.RendererMode,
+                FailureStage: terminalStage,
+                StatusCode: (uint)swStatus,
+                AttemptCount: priorAttempts + 1,
+                Summary: isFallbackAfterGpuFailure
+                    ? "All GPU and built-in CPU offscreen renderer backends failed."
+                    : "Built-in CPU offscreen renderer initialization failed.",
+                Detail: $"softwareStatus={swStatus}, width={options.Width}, height={options.Height}"));
+        }
+
         try
         {
-            return new RaviaOffscreenRenderer(headless, options);
+            return new RaviaOffscreenRenderer(software, options, in gpuReport, lastFailureStage, in resolution);
         }
         catch
         {
-            headless.Dispose();
+            software.Dispose();
             throw;
         }
     }
+
+    private static ulong ResolveCpuImageCacheBytes(ulong requestedBytes) =>
+        requestedBytes == 0 || requestedBytes > CpuPixelBufferBounds.DefaultImageCacheBytes
+            ? CpuPixelBufferBounds.DefaultImageCacheBytes
+            : requestedBytes;
 
     /// <summary>
     /// Creates a standalone <see cref="RaviaOffscreenRenderer"/> of <paramref name="widthPx"/> ×
@@ -187,6 +295,9 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
 
     /// <summary>Static backend identity and capability metadata for this offscreen renderer.</summary>
     public RaviaRendererInfo RendererInfo { get; }
+
+    /// <summary>Bounded GPU adapter selection report captured during standalone or shared GPU probing (<c>default</c> when <c>SoftwareOnly</c> bypassed <c>wgpu</c>).</summary>
+    public RaviaGpuSelectionReport GpuSelectionReport { get; }
 
     /// <summary>Output render target width in physical pixels.</summary>
     public uint PhysicalWidth => _software is not null ? _software.PhysicalWidth : _headless!.Width;
@@ -212,6 +323,19 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
     {
         ThrowIfDisposed();
         _theme = palette;
+    }
+
+    /// <summary>Queries the active GPU or CPU image cache telemetry for this offscreen renderer.</summary>
+    public bool TryGetImageCacheStats(out RaviaImageCacheStats stats)
+    {
+        ThrowIfDisposed();
+        if (_software is not null)
+        {
+            return _software.TryGetImageCacheStats(out stats);
+        }
+
+        stats = _headless!.GetImageCacheStats();
+        return true;
     }
 
     /// <summary>

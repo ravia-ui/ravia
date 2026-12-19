@@ -13,6 +13,7 @@ public sealed partial class RichTextEditor
         Background = ColorToken.FromTheme(ThemeColorId.Surface),
         BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
         BorderWidth = 1f,
+        Padding = Edges.All(1f),
         BorderRadius = Corners.All(8f),
         Overflow = OverflowMode.Clip,
     };
@@ -20,6 +21,8 @@ public sealed partial class RichTextEditor
     private static readonly Style FocusedRootStyle = DefaultRootStyle with
     {
         BorderColor = ColorToken.FromTheme(ThemeColorId.FocusRing),
+        BorderWidth = 2f,
+        Padding = Edges.Zero,
     };
 
     private static readonly Style BodyStyle = Ravia.Style.Default with
@@ -83,6 +86,10 @@ public sealed partial class RichTextEditor
         BorderRadius = Corners.All(4f),
     };
 
+    private static Style GetBlockQuoteStyle(bool isRtl) => isRtl
+        ? (BlockQuoteStyle with { Padding = new Edges(4f, 10f, 4f, 8f) })
+        : BlockQuoteStyle;
+
     private static readonly Style PrefixLabelStyle = Ravia.Style.Default with
     {
         FontSize = 14f,
@@ -137,6 +144,12 @@ public sealed partial class RichTextEditor
 
         Style rootStyle = isEditorFocused ? FocusedRootStyle : DefaultRootStyle;
         Style.ApplyTo(ref rootStyle);
+        if (!isEditorFocused && IsHighContrast)
+        {
+            rootStyle.BorderWidth = MathF.Max(rootStyle.BorderWidth, 2f);
+            rootStyle.BorderColor = ColorToken.FromTheme(ThemeColorId.BorderStrong);
+            rootStyle.Padding = Edges.Zero;
+        }
         bool usesInternalScroll =
             rootStyle.Height.Unit != DimensionUnit.Auto ||
             rootStyle.MaxHeight.Unit != DimensionUnit.Auto ||
@@ -376,7 +389,8 @@ public sealed partial class RichTextEditor
 
         if (wrappedInQuote)
         {
-            _ = b.OpenCol(in BlockQuoteStyle);
+            Style quoteStyle = GetBlockQuoteStyle(b.IsRtl);
+            _ = b.OpenCol(in quoteStyle);
         }
         else if (wrappedInRow)
         {
@@ -616,12 +630,12 @@ public sealed partial class RichTextEditor
         {
             span.FontSize = MathF.Max(11f, baseFontSize - 1f);
             span.LetterSpacingPx = 0.5f;
-            span.Color = ColorToken.FromTheme(ThemeColorId.Accent);
+            span.Color = ColorToken.FromTheme(ThemeColorId.BadgeText);
         }
 
         if (run.LinkUrl is not null)
         {
-            span.Color = ColorToken.FromTheme(ThemeColorId.Accent);
+            span.Color = ColorToken.FromTheme(ThemeColorId.BadgeText);
             span.SetUnderline(true);
         }
 

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Ravia.Bridge;
+using Ravia.Gpu;
 using Ravia.Host.MacOS.Bridge;
 
 namespace Ravia.Host.MacOS;
@@ -11,7 +12,7 @@ namespace Ravia.Host.MacOS;
 /// <see cref="MacOsWindowHost"/> windows at 0.0% idle CPU.
 /// </summary>
 [ExcludeFromCodeCoverage]
-internal sealed class MacOsWindowManager : IWindowManager, IDisposable
+internal sealed partial class MacOsWindowManager : IWindowManager, IDisposable
 {
     private const ulong NsEventMaskAny = ulong.MaxValue;
 
@@ -132,43 +133,57 @@ internal sealed class MacOsWindowManager : IWindowManager, IDisposable
 
         try
         {
-            // Materialize the primary AppKit backend first (with manager-owned app-wide teardown) so NSApp,
-            // RaviaMacOsAppDelegate, IDeepLinkHostSource, IAppleHostHooks, and _defaultMainMenu exist BEFORE
-            // bridge/plugin registration runs (and survive if Window 1 closes before Window 2).
-            _sharedExternalTextures = new ExternalTextureHost(TryPostManagerAction, _externalTextureStagingBytes);
-            var primaryBackend = new MacOsWindowBackend(
-                _primaryOptions,
-                isPrimaryWindow: true,
-                deferAppWideTeardownToManager: true);
-            primaryBackend.AttachExternalTextureHost(_sharedExternalTextures);
-            _appLifecycleOwner = primaryBackend;
-            _appAppleHostHooks = primaryBackend.AppleHostHooks;
-            _appDeepLinkSource = primaryBackend.DeepLinkHostSource;
+            // Resolve startup renderer policy (with pre-window uncompiled SoftwareOnly fast-fail),
+            // materialize the primary AppKit backend with manager-owned app-wide teardown, and select
+            // GPU vs CPU session before mounting the primary scene.
+            if (!TryInitializePrimaryBackendAndSession(
+                out MacOsWindowBackend? primaryBackend,
+                out RaviaGpuContext? primaryGpuContext,
+                out MacOsWindowRendererSession? primarySession))
+            {
+                return 1;
+            }
 
             // Configure shared bridge BEFORE mounting the primary scene so Constructor DI & OnInitialized see all
             // bridges, IDeepLinkService, IAppleHostHooks, IExternalTextureHost, and IWindowManager.
-            InitializeBridgeBeforePrimaryHost(out RaviaBridgeServices? rbs);
-
-            primaryHost = new MacOsWindowHost(
-                this,
-                new WindowId(_nextWindowId++),
-                isMainWindow: true,
-                _primaryOptions,
-                primaryScene,
-                _bridge!,
-                _imageFetcherFactory,
-                _videoPlayerFactory,
-                _customNativeHostBackend,
-                _sharedExternalTextures,
-                primaryBackend);
-
-            _mainHost = primaryHost;
-            _keyHost = primaryHost;
-            _hosts.Add(primaryHost);
-
-            if (rbs is not null && _sharedExternalTextures is not null)
+            try
             {
-                rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_sharedExternalTextures, ownsLifetime: false);
+                InitializeBridgeBeforePrimaryHost(out RaviaBridgeServices? rbs);
+
+                primaryHost = new MacOsWindowHost(
+                    this,
+                    new WindowId(_nextWindowId++),
+                    isMainWindow: true,
+                    _primaryOptions,
+                    primaryScene,
+                    _bridge!,
+                    _imageFetcherFactory,
+                    _videoPlayerFactory,
+                    _customNativeHostBackend,
+                    _sharedExternalTextures!,
+                    primaryBackend!,
+                    primaryGpuContext!,
+                    primarySession!);
+
+                _mainHost = primaryHost;
+                _keyHost = primaryHost;
+                _hosts.Add(primaryHost);
+
+                if (rbs is not null && _sharedExternalTextures is not null)
+                {
+                    rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_sharedExternalTextures, ownsLifetime: false);
+                }
+            }
+            catch
+            {
+                if (primaryHost is null)
+                {
+                    primarySession!.Dispose();
+                    primaryBackend!.Dispose();
+                    primaryGpuContext!.Dispose();
+                }
+
+                throw;
             }
 
             if (RaviaDiagnosticsRegistry.IsSupported)
@@ -332,19 +347,40 @@ internal sealed class MacOsWindowManager : IWindowManager, IDisposable
             ShutdownMode: ShutdownMode,
             CloseOnUnhandledEscape: options.CloseOnUnhandledEscape,
             Material: options.Material,
-            EnableEdr: options.EnableEdr);
+            EnableEdr: options.EnableEdr,
+            RendererMode: _primaryOptions.RendererMode);
 
-        var host = new MacOsWindowHost(
-            this,
-            new WindowId(_nextWindowId++),
-            isMainWindow: false,
+        CreateSecondaryBackendAndSession(
             winOpts,
-            scene,
-            _bridge!,
-            _imageFetcherFactory,
-            _videoPlayerFactory,
-            _customNativeHostBackend,
-            _sharedExternalTextures!);
+            out MacOsWindowBackend secondaryBackend,
+            out RaviaGpuContext secondaryGpuContext,
+            out MacOsWindowRendererSession secondarySession);
+
+        MacOsWindowHost host;
+        try
+        {
+            host = new MacOsWindowHost(
+                this,
+                new WindowId(_nextWindowId++),
+                isMainWindow: false,
+                winOpts,
+                scene,
+                _bridge!,
+                _imageFetcherFactory,
+                _videoPlayerFactory,
+                _customNativeHostBackend,
+                _sharedExternalTextures!,
+                secondaryBackend,
+                secondaryGpuContext,
+                secondarySession);
+        }
+        catch
+        {
+            secondarySession.Dispose();
+            secondaryBackend.Dispose();
+            secondaryGpuContext.Dispose();
+            throw;
+        }
 
         _hosts.Add(host);
         _keyHost = host;

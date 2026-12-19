@@ -1,10 +1,223 @@
 @namespace Ravia.Samples.M14.C
 @using Ravia
+@using Ravia.Controls
+@using Ravia.Fx
+@using Ravia.RichText
 
-<Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle">
-    <Text Class="text-lg font-bold text-primary">Lane C — Controls &amp; Accessible FX Substitutes</Text>
-    <Text Class="text-sm text-secondary">Reserved Wave 7B (C7a) showcase slot for CPU-capability controls, menus, RTL text, focus, contrast, and static FX fallbacks.</Text>
-    <Box Class="p-3 bg-surface-elevated rounded-lg border border-subtle">
-        <Text TestId="lane-c-status" Class="text-sm text-primary">Status: M14.0 contract slot ready (C7a pending).</Text>
-    </Box>
-</Col>
+<OverlayHost Controller="@_overlays" Class="w-full flex-1 min-h-0">
+    <Directionality Direction="@_direction">
+        <Col Class="w-full flex-1 min-h-0 gap-2 p-3 bg-surface rounded-xl border border-subtle overflow-hidden">
+            @* Header & Quick Interactive Controls *@
+            <Row Class="w-full items-center justify-between flex-wrap gap-2">
+                <Col Class="gap-0.5">
+                    <Text Class="text-base font-bold text-primary">Lane C — Controls, RichText &amp; Accessible FX Substitutes</Text>
+                    <Text TestId="lane-c-status" Class="text-xs text-secondary">Status: @_statusLabel · Dir=@DirectionLabel · Progress=@ProgressModeLabel · FX=@FxModeLabel</Text>
+                </Col>
+                <Row Class="items-center flex-wrap gap-2">
+                    <Button TestId="lane-c-rtl-btn"
+                            OnClick="@ToggleDirection"
+                            Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary items-center justify-center">
+                        @DirectionToggleLabel
+                    </Button>
+                    <Button TestId="lane-c-progress-btn"
+                            OnClick="@ToggleIndeterminate"
+                            Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary items-center justify-center">
+                        @ProgressToggleLabel
+                    </Button>
+                    <Button TestId="lane-c-fx-btn"
+                            OnClick="@ToggleFxAnimation"
+                            Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary items-center justify-center">
+                        @FxToggleLabel
+                    </Button>
+                    <Menu @bind-IsOpen="_menuOpen"
+                          Items="@s_menuItems"
+                          OnSelect="@_menuSelectCallback"
+                          TestId="lane-c-menu">
+                        <Button TestId="lane-c-menu-btn"
+                                OnClick="@ToggleMenu"
+                                Class="px-3 h-9 bg-badge border border-badge rounded-lg text-xs font-semibold text-badge items-center justify-center">
+                            Actions Menu
+                        </Button>
+                    </Menu>
+                    <Button TestId="lane-c-dialog-btn"
+                            OnClick="@OpenConfirmDialog"
+                            Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary items-center justify-center">
+                        Confirm Dialog
+                    </Button>
+                    <Button TestId="lane-c-toast-btn"
+                            OnClick="@ShowSnackbar"
+                            Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary items-center justify-center">
+                        Show Toast
+                    </Button>
+                </Row>
+            </Row>
+
+            <ScrollView TestId="lane-c-scroll" Class="w-full flex-1 min-h-0 pr-2">
+                <Col Class="w-full gap-3 pb-2">
+                    @* Section 1: Controls & Form Strip *@
+                    <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+                        <Text Class="text-xs font-bold text-primary">1. Controls, Focus &amp; Reduced-Motion Progress</Text>
+                        <Row Class="w-full items-center flex-wrap gap-3">
+                            <TextInput TestId="lane-c-note-input"
+                                       AriaLabel="Lane C note"
+                                       Placeholder="Type CPU-safe note..."
+                                       @bind-Value="_noteText"
+                                       Class="flex-1 min-w-44 h-9 px-3 bg-surface border border-subtle rounded-lg text-xs text-primary" />
+                            <Checkbox TestId="lane-c-checkbox"
+                                      Label="WCAG AA Checked"
+                                      @bind-Value="_checked" />
+                            <Switch TestId="lane-c-switch"
+                                    Label="Compact Density"
+                                    @bind-Value="_switchOn" />
+                        </Row>
+                        <Row Class="w-full items-center gap-3">
+                            <Slider TestId="lane-c-slider"
+                                    AriaLabel="Progress level"
+                                    Min="0"
+                                    Max="100"
+                                    Step="5"
+                                    ShowValueLabel="true"
+                                    @bind-Value="_sliderValue"
+                                    Class="flex-1" />
+                        </Row>
+                        <ProgressBar TestId="lane-c-progress"
+                                     AriaLabel="CPU progress indicator"
+                                     Value="@_sliderValue"
+                                     Indeterminate="@_indeterminateProgress"
+                                     Animated="false"
+                                     Class="w-full" />
+                    </Col>
+
+                    @* Section 2: SelectionArea & RichTextEditor (LTR / RTL) *@
+                    <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+                        <Text Class="text-xs font-bold text-primary">2. SelectionArea &amp; RichTextEditor (LTR / RTL)</Text>
+                        <SelectionArea TestId="lane-c-selection" Class="w-full p-2 bg-surface rounded-lg border border-subtle">
+                            <Text Class="text-xs text-primary">Selectable CPU text · مرحبا بالعالم (BiDi RTL sample)</Text>
+                        </SelectionArea>
+                        <RichTextEditor TestId="lane-c-richtext"
+                                        AriaLabel="Lane C rich text editor"
+                                        Document="@_richDoc"
+                                        ToolbarMode="RichTextToolbarMode.Standard"
+                                        Class="w-full h-40" />
+                    </Col>
+
+                    @* Section 3: Accessible Static Ravia.Fx Substitutes *@
+                    <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+                        <Text Class="text-xs font-bold text-primary">3. Accessible Static Ravia.Fx Substitutes (0 Leases at Rest)</Text>
+                        <Row Class="w-full flex-wrap gap-2">
+                            <FxFill TestId="lane-c-fx-aurora"
+                                    Spec="@s_auroraSpec"
+                                    FallbackColor="@s_auroraFallback"
+                                    Animated="@_animateFx"
+                                    AriaLabel="Aurora static substitute"
+                                    Class="flex-1 min-w-44 p-3 rounded-lg border border-subtle gap-1">
+                                <Text Class="text-xs font-bold text-[#F8FAFC]">Aurora Substitute</Text>
+                                <Text Class="text-xs text-[#E2E8F0]">Explicit dark fallback</Text>
+                            </FxFill>
+                            <FxFill TestId="lane-c-fx-metal"
+                                    Spec="@s_liquidMetalSpec"
+                                    Animated="@_animateFx"
+                                    AriaLabel="Liquid metal static substitute"
+                                    Class="flex-1 min-w-44 p-2 rounded-lg border border-subtle gap-1">
+                                <Col Class="w-full p-2 rounded bg-surface gap-0.5">
+                                    <Text Class="text-xs font-bold text-primary">LiquidMetal Substitute</Text>
+                                    <Text Class="text-xs text-secondary">Theme-adaptive CPU surface</Text>
+                                </Col>
+                            </FxFill>
+                            <FxLayer TestId="lane-c-fx-neon"
+                                     Spec="@s_neonHeatSpec"
+                                     PulseNonce="@_neonPulseNonce"
+                                     AriaLabel="Neon heat cooling layer"
+                                     Class="flex-1 min-w-44 p-3 bg-surface rounded-lg border border-subtle gap-1">
+                                <Text Class="text-xs font-bold text-primary">NeonHeat Layer</Text>
+                                <Text Class="text-xs text-secondary">Idle 0 animation leases</Text>
+                            </FxLayer>
+                        </Row>
+                        <Row Class="w-full flex-wrap gap-2">
+                            <GlassCard TestId="lane-c-glass-card"
+                                       Variant="GlassCardVariant.Liquid"
+                                       AriaLabel="Glass card static substitute"
+                                       Class="flex-1 min-w-48 p-3 gap-1">
+                                <Text Class="text-xs font-bold text-primary">GlassCard Solid Fallback</Text>
+                                <Text Class="text-xs text-secondary">Opaque fill + crisp border</Text>
+                            </GlassCard>
+                            <LightScene TestId="lane-c-light-scene"
+                                        FollowPointer="false"
+                                        AriaLabel="Light scene static substitute"
+                                        Class="flex-1 min-w-48 p-3 rounded-lg border border-subtle gap-1">
+                                <Text Class="text-xs font-bold text-primary">LightScene Substitute</Text>
+                                <Button TestId="lane-c-light-btn"
+                                        OnClick="@HandleLightSceneAction"
+                                        Class="px-3 h-9 bg-surface border border-subtle rounded-lg text-xs font-semibold text-primary items-center justify-center">
+                                    Invoke Scene Child
+                                </Button>
+                            </LightScene>
+                        </Row>
+                        <Shimmer TestId="lane-c-shimmer"
+                                 Active="@_shimmerActive"
+                                 AriaLabel="Static shimmer placeholder"
+                                 Class="w-full h-3 rounded" />
+                    </Col>
+
+                    @* Section 4: CapabilityView GPU-Only & Protected DRM Fallbacks *@
+                    <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+                        <Text Class="text-xs font-bold text-primary">4. CapabilityView — GPU-Only &amp; Protected Media Fallbacks</Text>
+                        <Row Class="w-full flex-wrap gap-2">
+                            <CapabilityView RequiredCapabilities="RenderCapabilities.ComputeShaders"
+                                            Title="Compute Fluid Viewport"
+                                            Description="Compute shaders are unavailable in CPU mode. Showing static preview."
+                                            TestId="lane-c-cap-compute"
+                                            Class="flex-1 min-w-64 h-44 rounded-xl">
+                                <ChildContent>
+                                    <Box TestId="lane-c-gpu-compute-child" Class="w-full flex-1 bg-surface items-center justify-center">
+                                        <Text Class="text-xs font-semibold text-primary">GPU Compute Pipeline Active</Text>
+                                    </Box>
+                                </ChildContent>
+                                <PreviewContent>
+                                    <Image Src="asset://Ravia.Samples.M14/assets/m14-badge.png"
+                                           Fit="ImageFit.Contain"
+                                           Alt="Static compute fluid preview"
+                                           TestId="lane-c-cap-preview-img"
+                                           Class="w-12 h-12 rounded-lg" />
+                                </PreviewContent>
+                                <FallbackActions>
+                                    <Button TestId="lane-c-cap-action-btn"
+                                            OnClick="@HandleCapabilityFallbackAction"
+                                            Class="px-3 h-9 bg-surface border border-subtle rounded-lg text-xs font-semibold text-primary items-center justify-center">
+                                        Export Snapshot
+                                    </Button>
+                                </FallbackActions>
+                            </CapabilityView>
+
+                            <CapabilityView RequiredCapabilities="RenderCapabilities.ComputeShaders"
+                                            IsProtectedContent="true"
+                                            Title="Protected Video Stream"
+                                            TestId="lane-c-cap-protected"
+                                            Class="flex-1 min-w-64 h-44 rounded-xl">
+                                <ChildContent>
+                                    <Box TestId="lane-c-gpu-protected-child" Class="w-full flex-1 bg-surface items-center justify-center">
+                                        <Text Class="text-xs font-semibold text-primary">Hardware Protected Video</Text>
+                                    </Box>
+                                </ChildContent>
+                                <PreviewContent>
+                                    <Image Src="asset://Ravia.Samples.M14/assets/m14-badge.png"
+                                           Fit="ImageFit.Contain"
+                                           Alt="Suppressed protected preview"
+                                           TestId="lane-c-cap-drm-img"
+                                           Class="w-12 h-12 rounded-lg" />
+                                </PreviewContent>
+                                <FallbackActions>
+                                    <Button TestId="lane-c-cap-drm-btn"
+                                            OnClick="@HandleProtectedFallbackAction"
+                                            Class="px-3 h-9 bg-surface border border-subtle rounded-lg text-xs font-semibold text-primary items-center justify-center">
+                                        Playback Requirements
+                                    </Button>
+                                </FallbackActions>
+                            </CapabilityView>
+                        </Row>
+                    </Col>
+                </Col>
+            </ScrollView>
+        </Col>
+    </Directionality>
+</OverlayHost>

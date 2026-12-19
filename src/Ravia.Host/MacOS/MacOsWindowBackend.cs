@@ -186,7 +186,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
                     }
                 }
 
-                ObjCRuntime.MsgSend_Void(_nsApp, ObjCRuntime.RegisterSelector("finishLaunching"));
+                EnsureAppFinishedLaunching(_nsApp);
                 MarkAppFinishedLaunching();
             }
 

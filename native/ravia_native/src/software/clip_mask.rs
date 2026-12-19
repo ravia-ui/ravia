@@ -1,17 +1,23 @@
 //! Bounded lazy clip-mask pool (`ClipMaskPool`) for `tiny-skia` software rendering.
 //!
-//! Allocates `0 B` on unclipped frames; supports up to `4` nested rounded-clip masks (matching
-//! `primitives.wgsl::eval_rounded_clip`) plus `1` straddle/shape-clip scratch mask (`1 B/px`),
-//! tracking `±1 px` clamped dirty bounds so steady-state frames incur zero heap allocations.
+//! Allocates `0 B` on unclipped frames; supports up to `8` nested rounded/rotated clip masks
+//! (`4` DOM + up to `4` nested `<Canvas>` clips) plus `1` straddle/shape-clip scratch mask
+//! (`1 B/px`), tracking `±1 px` clamped dirty bounds and `empty_since_depth` so empty clips
+//! never sample stale mask bytes and steady-state frames incur zero heap allocations.
 
 use crate::gpu::transform::Transform2D;
 
+use super::blit::div255_u16;
 use super::raster::{
     build_rounded_rect_path, clamp_clip_bounds, to_skia_transform, transformed_rect_aabb,
 };
 
-/// Maximum nested rounded-clip depth matching `primitives.wgsl::eval_rounded_clip` (`4`).
+/// Maximum DOM nested rounded-clip depth matching `primitives.wgsl::eval_rounded_clip` (`4`).
 pub const MAX_ROUNDED_CLIP_DEPTH: usize = 4;
+
+/// Maximum total lazy nested rounded/rotated clip depth (`4` DOM + up to `4` nested `<Canvas>`
+/// clips; `0 B` when unused).
+pub const MAX_TOTAL_ROUNDED_CLIP_DEPTH: usize = 8;
 
 /// Outcome of resolving an effective clip mask for a primitive against `clip_rect_px` and
 /// any active nested rounded clips.
@@ -54,12 +60,13 @@ impl ClipMaskSlot {
     }
 }
 
-/// Bounded lazy clip-mask pool (`0 B` on unclipped frames; up to `4` nested rounded-clip masks +
-/// `1` straddle/asymmetric-border scratch mask, `1 B/px`).
+/// Bounded lazy clip-mask pool (`0 B` on unclipped frames; up to `8` nested rounded/rotated clip
+/// masks + `1` straddle/asymmetric-border scratch mask, `1 B/px`).
 pub struct ClipMaskPool {
     rounded_slots: Vec<ClipMaskSlot>,
     straddle_slot: Option<ClipMaskSlot>,
     depth: usize,
+    empty_since_depth: Option<usize>,
 }
 
 impl Default for ClipMaskPool {
@@ -76,12 +83,14 @@ impl ClipMaskPool {
             rounded_slots: Vec::new(),
             straddle_slot: None,
             depth: 0,
+            empty_since_depth: None,
         }
     }
 
     /// Resets active nesting depth at the start of a frame while preserving warm mask capacity.
     pub const fn begin_frame(&mut self) {
         self.depth = 0;
+        self.empty_since_depth = None;
     }
 
     /// Releases all lazily allocated clip masks (called on resize and aggressive cache trim).
@@ -90,12 +99,25 @@ impl ClipMaskPool {
         self.rounded_slots.shrink_to_fit();
         self.straddle_slot = None;
         self.depth = 0;
+        self.empty_since_depth = None;
     }
 
-    /// Returns the currently active rounded-clip mask (if nesting depth `>= 1`).
+    /// Current logical nesting depth of pushed rounded/rotated clip masks.
+    #[must_use]
+    pub const fn current_depth(&self) -> usize {
+        self.depth
+    }
+
+    /// Returns `true` when any currently active clip level intersected to empty or failed allocation.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.empty_since_depth.is_some()
+    }
+
+    /// Returns the currently active rounded-clip mask (if nesting depth `>= 1` and non-empty).
     #[must_use]
     pub fn active_mask(&self) -> Option<&tiny_skia::Mask> {
-        if self.depth == 0 || self.rounded_slots.is_empty() {
+        if self.depth == 0 || self.empty_since_depth.is_some() || self.rounded_slots.is_empty() {
             return None;
         }
         let idx = (self.depth - 1).min(self.rounded_slots.len() - 1);
@@ -105,10 +127,10 @@ impl ClipMaskPool {
     /// Pushes a nested rounded-rect clip intersected with BOTH the active parent rounded mask (if
     /// any) AND the current axis-aligned `clip_rect_px`.
     ///
-    /// Returns `false` when the clip intersection is empty so the caller can short-circuit the
-    /// entire subtree. When depth exceeds [`MAX_ROUNDED_CLIP_DEPTH`], preserves slot 3 and
-    /// `clip_rect_px` without overwriting slot 3.
-    #[allow(clippy::too_many_arguments)]
+    /// Returns `false` when the clip intersection is empty (or allocation fails), recording
+    /// `empty_since_depth` so callers never sample stale mask bytes while keeping paired pops
+    /// balanced.
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     pub fn push_rounded_clip(
         &mut self,
         rect: [f32; 4],
@@ -119,26 +141,46 @@ impl ClipMaskPool {
         height: u32,
     ) -> bool {
         self.depth += 1;
+        if self.empty_since_depth.is_some() {
+            return false;
+        }
         let Some([cx0, cy0, cx1, cy1]) = clamp_clip_bounds(clip_rect_px, width, height) else {
+            self.empty_since_depth = Some(self.depth);
             return false;
         };
-        if self.depth > MAX_ROUNDED_CLIP_DEPTH {
+        if self.depth > MAX_TOTAL_ROUNDED_CLIP_DEPTH {
             return true;
         }
         let slot_idx = self.depth - 1;
         if self.rounded_slots.len() <= slot_idx {
             let Some(slot) = ClipMaskSlot::new(width, height) else {
+                self.empty_since_depth = Some(self.depth);
                 return false;
             };
             self.rounded_slots.push(slot);
         }
 
         let Some(path) = build_rounded_rect_path(rect, radii) else {
+            self.empty_since_depth = Some(self.depth);
             return false;
         };
         let skia_xform = to_skia_transform(transform);
         let path_aabb = transformed_rect_aabb(rect, transform);
-        let dirty = pad_aabb_clamped(path_aabb, width, height);
+        let full_dirty = pad_aabb_clamped(path_aabb, width, height);
+        let clip_padded = [
+            cx0.saturating_sub(1),
+            cy0.saturating_sub(1),
+            cx1.saturating_add(1).min(width),
+            cy1.saturating_add(1).min(height),
+        ];
+        let left_bound = full_dirty[0].max(clip_padded[0]);
+        let top_bound = full_dirty[1].max(clip_padded[1]);
+        let right_bound = full_dirty[2].min(clip_padded[2]);
+        let bottom_bound = full_dirty[3].min(clip_padded[3]);
+        if right_bound <= left_bound || bottom_bound <= top_bound {
+            self.empty_since_depth = Some(self.depth);
+            return false;
+        }
 
         let (parent_slice, slot) = if slot_idx > 0 {
             let (left, right) = self.rounded_slots.split_at_mut(slot_idx);
@@ -148,25 +190,46 @@ impl ClipMaskPool {
         };
 
         slot.clear_dirty();
-        if dirty[2] <= dirty[0] || dirty[3] <= dirty[1] {
-            return false;
-        }
         slot.mask
             .fill_path(&path, tiny_skia::FillRule::Winding, true, skia_xform);
-        slot.dirty_bounds = dirty;
+        // Record full `path_aabb` dirty bounds so the next reuse clears all pixels written by
+        // `fill_path`, while restricting the per-pixel intersection pass to `dirty ∩ clip_rect_px (±1 px)`.
+        slot.dirty_bounds = full_dirty;
 
         let w = width as usize;
         let data = slot.mask.data_mut();
         let mut any_nonzero = false;
 
-        for y in (dirty[1] as usize)..(dirty[3] as usize) {
+        // Zero outer strips of `full_dirty \ [cx0..cx1, cy0..cy1]` so `slot.mask` is guaranteed
+        // `0` everywhere outside `clip_rect_px` even on partial-damage redraws.
+        let fx0 = full_dirty[0] as usize;
+        let fy0 = full_dirty[1] as usize;
+        let fx1 = full_dirty[2] as usize;
+        let fy1 = full_dirty[3] as usize;
+        let lb = left_bound as usize;
+        let tb = top_bound as usize;
+        let rb = right_bound as usize;
+        let bb = bottom_bound as usize;
+        for y in fy0..tb {
+            data[y * w + fx0..y * w + fx1].fill(0);
+        }
+        for y in bb..fy1 {
+            data[y * w + fx0..y * w + fx1].fill(0);
+        }
+        for y in tb..bb {
             let row = y * w;
+            if fx0 < lb {
+                data[row + fx0..row + lb].fill(0);
+            }
+            if rb < fx1 {
+                data[row + rb..row + fx1].fill(0);
+            }
             let in_y = (y as u32) >= cy0 && (y as u32) < cy1;
             if !in_y {
-                data[row + (dirty[0] as usize)..row + (dirty[2] as usize)].fill(0);
+                data[row + lb..row + rb].fill(0);
                 continue;
             }
-            for x in (dirty[0] as usize)..(dirty[2] as usize) {
+            for x in lb..rb {
                 let idx = row + x;
                 let a = data[idx];
                 if a == 0 {
@@ -177,7 +240,7 @@ impl ClipMaskPool {
                     continue;
                 }
                 let combined = parent_slice.map_or(a, |parent| {
-                    ((u16::from(a) * u16::from(parent[idx]) + 127) / 255) as u8
+                    div255_u16(u16::from(a) * u16::from(parent[idx]))
                 });
                 data[idx] = combined;
                 if combined != 0 {
@@ -186,21 +249,55 @@ impl ClipMaskPool {
             }
         }
 
+        if !any_nonzero {
+            self.empty_since_depth = Some(self.depth);
+        }
         any_nonzero
+    }
+
+    /// Pushes a non-axis-aligned rectangular clip mask (used by `<Canvas>` rotated/sheared
+    /// `PUSH_CLIP_RECT`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_rotated_rect_clip(
+        &mut self,
+        rect: [f32; 4],
+        transform: Transform2D,
+        clip_rect_px: [f32; 4],
+        width: u32,
+        height: u32,
+    ) -> bool {
+        self.push_rounded_clip(rect, [0.0; 4], transform, clip_rect_px, width, height)
     }
 
     /// Pops the most recently pushed rounded-clip level.
     pub const fn pop_rounded_clip(&mut self) {
         self.depth = self.depth.saturating_sub(1);
+        if let Some(empty_d) = self.empty_since_depth {
+            if self.depth < empty_d {
+                self.empty_since_depth = None;
+            }
+        }
+    }
+
+    /// Unwinds the rounded-clip stack back to `target` depth (used by `<Canvas>` `POP_CLIP` and
+    /// unconditional unwind on exit / `EpochBumped`).
+    pub const fn pop_to_depth(&mut self, target: usize) {
+        if self.depth > target {
+            self.depth = target;
+        }
+        if let Some(empty_d) = self.empty_since_depth {
+            if self.depth < empty_d {
+                self.empty_since_depth = None;
+            }
+        }
     }
 
     /// Returns the effective clip mask outcome for a primitive with screen-space `prim_aabb`:
+    /// - When an active clip is empty, returns [`MaskOutcome::Empty`] immediately.
     /// - When `prim_aabb` lies completely inside `clip_rect_px`, returns `active_mask()` directly
     ///   with `0 B` straddle allocation (`MaskOutcome::None` or `MaskOutcome::Mask`).
     /// - When `prim_aabb` straddles `clip_rect_px`, lazily populates the single `straddle_slot`
     ///   intersecting `clip_rect_px` with `active_mask()` strictly inside `prim_aabb ± 1 px`.
-    /// - Returns `MaskOutcome::Empty` when the clip intersection is empty OR the straddle mask
-    ///   cannot be allocated, ensuring callers skip drawing instead of dropping clipping.
     pub fn effective_mask_for(
         &mut self,
         clip_rect_px: [f32; 4],
@@ -208,6 +305,9 @@ impl ClipMaskPool {
         width: u32,
         height: u32,
     ) -> MaskOutcome<'_> {
+        if self.empty_since_depth.is_some() {
+            return MaskOutcome::Empty;
+        }
         let inside_clip = prim_aabb[0] >= clip_rect_px[0] - 0.01
             && prim_aabb[1] >= clip_rect_px[1] - 0.01
             && prim_aabb[2] <= clip_rect_px[2] + 0.01
@@ -265,7 +365,7 @@ impl ClipMaskPool {
     }
 
     /// Populates `straddle_slot` with `outer_path ∩ clip_rect_px ∩ active_mask()` for rounded
-    /// asymmetric border clipping and rounded image inner-radii clipping.
+    /// asymmetric border clipping, inner shadows, ripples, and rounded image inner-radii clipping.
     #[allow(clippy::too_many_arguments)]
     pub fn build_shape_clip_mask(
         &mut self,
@@ -276,6 +376,9 @@ impl ClipMaskPool {
         width: u32,
         height: u32,
     ) -> Option<&tiny_skia::Mask> {
+        if self.empty_since_depth.is_some() {
+            return None;
+        }
         if self.straddle_slot.is_none() {
             self.straddle_slot = ClipMaskSlot::new(width, height);
         }
@@ -293,6 +396,9 @@ impl ClipMaskPool {
             return None;
         }
         let [cx0, cy0, cx1, cy1] = clamp_clip_bounds(clip_rect_px, width, height)?;
+        if dirty[2] <= cx0 || dirty[0] >= cx1 || dirty[3] <= cy0 || dirty[1] >= cy1 {
+            return None;
+        }
 
         slot.mask.fill_path(
             path,
@@ -321,7 +427,7 @@ impl ClipMaskPool {
                     continue;
                 }
                 if let Some(parent) = parent_data {
-                    data[idx] = ((u16::from(a) * u16::from(parent[idx]) + 127) / 255) as u8;
+                    data[idx] = div255_u16(u16::from(a) * u16::from(parent[idx]));
                 }
             }
         }

@@ -271,6 +271,28 @@ public readonly struct RaviaCpuPixelBufferView : IEquatable<RaviaCpuPixelBufferV
 }
 
 /// <summary>
+/// <c>wgpu::DeviceType</c> classification codes matching Rust <c>abi_m14</c> and
+/// <c>gpu::adapter_select::WGPU_DEVICE_TYPE_*</c>.
+/// </summary>
+public enum RaviaWgpuDeviceType : uint
+{
+    /// <summary>Other or unknown adapter class.</summary>
+    Other = 0,
+
+    /// <summary>Integrated GPU sharing system memory (e.g., Apple Silicon, Intel/AMD iGPU).</summary>
+    IntegratedGpu = 1,
+
+    /// <summary>Discrete GPU with dedicated VRAM.</summary>
+    DiscreteGpu = 2,
+
+    /// <summary>Virtual or paravirtualized GPU.</summary>
+    VirtualGpu = 3,
+
+    /// <summary>CPU / system software rasterizer adapter (e.g., WARP, Lavapipe).</summary>
+    Cpu = 4,
+}
+
+/// <summary>
 /// Blittable per-attempt GPU adapter/device creation record (<c>32</c> bytes, align <c>4</c>)
 /// matching Rust <c>abi_m14::RaviaAdapterAttemptInfo</c>.
 /// </summary>
@@ -300,6 +322,9 @@ public readonly struct RaviaAdapterAttemptInfo : IEquatable<RaviaAdapterAttemptI
 
     /// <summary>Attempt flags.</summary>
     public readonly RaviaAdapterAttemptFlags Flags;
+
+    /// <summary>Typed <c>wgpu::DeviceType</c> classification for this attempted adapter.</summary>
+    public RaviaWgpuDeviceType DeviceType => (RaviaWgpuDeviceType)WgpuDeviceType;
 
     /// <summary>Converts this C-ABI attempt record into a portable <see cref="RaviaRendererAttemptRecord"/> (0 B GC).</summary>
     public RaviaRendererAttemptRecord ToPortableRecord() => new(
@@ -362,6 +387,9 @@ public readonly struct RaviaGpuSelectionReport : IEquatable<RaviaGpuSelectionRep
 
     /// <summary>Typed selected backend kind.</summary>
     public RaviaRendererBackendKind SelectedBackend => (RaviaRendererBackendKind)SelectedBackendKind;
+
+    /// <summary>Typed selected <c>wgpu::DeviceType</c> classification (<see cref="RaviaWgpuDeviceType.Other"/> on failure).</summary>
+    public RaviaWgpuDeviceType SelectedDeviceType => (RaviaWgpuDeviceType)SelectedWgpuDeviceType;
 
     /// <summary>Typed terminal failure stage.</summary>
     public RaviaRendererFailureStage TerminalFailureStage => (RaviaRendererFailureStage)FailureStage;

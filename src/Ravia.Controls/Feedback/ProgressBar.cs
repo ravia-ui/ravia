@@ -16,6 +16,7 @@ public sealed class ProgressBar : RaviaComponent
 
     private float _settledWidth;
     private float _settledHeight;
+    private AccessibilityPreferences _a11y = AccessibilityPreferences.Default;
 
     /// <summary>Current determinate value in <c>[0, Max]</c>.</summary>
     [Parameter]
@@ -50,6 +51,10 @@ public sealed class ProgressBar : RaviaComponent
     public StyleOverride Style { get; set; }
 
     /// <inheritdoc />
+    protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b) =>
+        ControlAccessibilityStyle.UpdatePreferences(ref b, ref _a11y);
+
+    /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {
         if (TryGetSettledLayoutBox(out LayoutBox settled, TrackKey) && settled.Width > 1f)
@@ -71,6 +76,11 @@ public sealed class ProgressBar : RaviaComponent
             OverflowY = OverflowAxis.Clip,
         };
         Style.ApplyTo(ref trackStyle);
+        if (ControlAccessibilityStyle.IsHighContrast(in _a11y))
+        {
+            trackStyle.BorderWidth = MathF.Max(trackStyle.BorderWidth, 1f);
+            trackStyle.BorderColor = ColorToken.FromTheme(ThemeColorId.BorderStrong);
+        }
 
         uint trackIdx = b.OpenBox(in trackStyle, selfId.Value, TrackKey);
         b.RegisterLayoutSettleWaiter(selfId, trackIdx, _settledWidth, _settledHeight, TrackKey);
@@ -86,10 +96,23 @@ public sealed class ProgressBar : RaviaComponent
         {
             b.SetAccessibilityValue(trackIdx, selfId.Value, TrackKey, "Busy"u8);
             b.SetAccessibilityState(trackIdx, selfId.Value, TrackKey, AccessibilityStates.Busy);
-            float phase = b.UseLoopPhase(selfId, IndeterminateLoopKey, 1.4f, LoopMode.Repeat, out _);
+            bool isRtl = b.IsRtl;
             float trackW = _settledWidth > 1f ? _settledWidth : 200f;
             float segW = trackW * 0.35f;
-            float translateX = (-segW) + (phase * (trackW + segW));
+            float translateX;
+            if (_a11y.PrefersReducedMotion || _a11y.LowPowerMode)
+            {
+                // Release the indeterminate loop lease (0.0% idle CPU) and keep the busy segment centered and visible.
+                float halfSpan = (trackW - segW) * 0.5f;
+                translateX = isRtl ? -halfSpan : halfSpan;
+            }
+            else
+            {
+                float phase = b.UseLoopPhase(selfId, IndeterminateLoopKey, 1.4f, LoopMode.Repeat, out _);
+                translateX = isRtl
+                    ? (segW - (phase * (trackW + segW)))
+                    : ((-segW) + (phase * (trackW + segW)));
+            }
 
             Style barStyle = global::Ravia.Style.Default with
             {

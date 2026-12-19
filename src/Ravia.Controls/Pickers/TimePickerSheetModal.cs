@@ -105,14 +105,15 @@ internal sealed class TimePickerSheetModal : RaviaModalComponent<TimePickerSheet
         };
         _ = b.OpenBox(in footer);
 
+        bool doneFocused = b.ShouldShowFocusRing(selfId.Value, DoneBtnKey);
         Style doneBtn = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
             MinHeight = Dimension.Px(btnH),
             BorderRadius = Corners.All(8f),
             Background = ColorToken.FromTheme(ThemeColorId.BadgeBackground),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BadgeBorder),
+            BorderWidth = doneFocused ? 2f : 1f,
+            BorderColor = ColorToken.FromTheme(doneFocused ? ThemeColorId.FocusRing : ThemeColorId.BadgeBorder),
             JustifyContent = JustifyContent.Center,
             AlignItems = AlignItems.Center,
             Flags = StyleFlags.RoleButton,
@@ -129,12 +130,15 @@ internal sealed class TimePickerSheetModal : RaviaModalComponent<TimePickerSheet
 
         if (Clearable && SelectedTime.HasValue)
         {
+            bool clearFocused = b.ShouldShowFocusRing(selfId.Value, ClearBtnKey);
             Style clearBtn = global::Ravia.Style.Default with
             {
                 FlexGrow = 1f,
                 MinHeight = Dimension.Px(btnH),
                 BorderRadius = Corners.All(8f),
-                Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+                Background = ColorToken.FromTheme(ThemeColorId.Surface),
+                BorderWidth = clearFocused ? 2f : 1f,
+                BorderColor = ColorToken.FromTheme(clearFocused ? ThemeColorId.FocusRing : ThemeColorId.BorderSubtle),
                 JustifyContent = JustifyContent.Center,
                 AlignItems = AlignItems.Center,
                 Flags = StyleFlags.RoleButton,

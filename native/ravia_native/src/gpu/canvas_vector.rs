@@ -11,9 +11,9 @@ use crate::abi::{ColorToken, ThemePalette, THEME_ALPHA_SCALE_FLAG, THEME_SLOT_CO
 use crate::abi_m5a2::{GradientSpec, GRADIENT_KIND_LINEAR, GRADIENT_KIND_RADIAL};
 use crate::abi_m5b1::{
     CanvasCommand, CanvasPoint, CANVAS_FLAG_FILL_ACTIVE, CANVAS_FLAG_HAS_DASH,
-    CANVAS_FLAG_STROKE_ACTIVE, CANVAS_PATH_VERB_CLOSE, CANVAS_PATH_VERB_CUBIC_TO,
-    CANVAS_PATH_VERB_LINE_TO, CANVAS_PATH_VERB_MOVE_TO, CANVAS_PATH_VERB_QUAD_TO,
+    CANVAS_FLAG_STROKE_ACTIVE,
 };
+use crate::paint_common::build_tiny_skia_path;
 
 use super::transform::Transform2D;
 
@@ -419,45 +419,6 @@ impl VectorCanvasCache {
         }
         evicted_any
     }
-}
-
-fn build_tiny_skia_path(points: &[CanvasPoint]) -> Option<tiny_skia::Path> {
-    let mut pb = tiny_skia::PathBuilder::new();
-    let mut i = 0_usize;
-    while i < points.len() {
-        let verb = points[i].x as u32;
-        match verb {
-            CANVAS_PATH_VERB_MOVE_TO => {
-                let p = *points.get(i + 1)?;
-                pb.move_to(p.x, p.y);
-                i += 2;
-            }
-            CANVAS_PATH_VERB_LINE_TO => {
-                let p = *points.get(i + 1)?;
-                pb.line_to(p.x, p.y);
-                i += 2;
-            }
-            CANVAS_PATH_VERB_QUAD_TO => {
-                let c = *points.get(i + 1)?;
-                let p = *points.get(i + 2)?;
-                pb.quad_to(c.x, c.y, p.x, p.y);
-                i += 3;
-            }
-            CANVAS_PATH_VERB_CUBIC_TO => {
-                let c1 = *points.get(i + 1)?;
-                let c2 = *points.get(i + 2)?;
-                let p = *points.get(i + 3)?;
-                pb.cubic_to(c1.x, c1.y, c2.x, c2.y, p.x, p.y);
-                i += 4;
-            }
-            CANVAS_PATH_VERB_CLOSE => {
-                pb.close();
-                i += 1;
-            }
-            _ => return None,
-        }
-    }
-    pb.finish()
 }
 
 fn build_paint(

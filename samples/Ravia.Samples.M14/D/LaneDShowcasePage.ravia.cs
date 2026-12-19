@@ -3,13 +3,16 @@ using System.Text;
 using Ravia.Gpu;
 using Ravia.Host;
 using Ravia.Host.MacOS;
+using Ravia.Maps;
 
 namespace Ravia.Samples.M14.D;
 
 /// <summary>
-/// Interactive <c>M14</c> Wave 7A (<c>D7a</c>) Lane D showcase exercising
-/// <see cref="RaviaRendererSelector"/> across all 7 startup scenarios and driving a live detached
-/// <see cref="MacOsCpuBitmapPresenter"/> on macOS with deterministic unmanaged buffer cleanup.
+/// Interactive <c>M14</c> Wave 7A/7B (<c>D7a</c>/<c>D7b</c>) Lane D showcase exercising
+/// <see cref="RaviaRendererSelector"/> across all 7 startup scenarios, CLI <c>--renderer=</c>
+/// policy resolution and <see cref="RaviaRendererFailureFormatter"/> previews, a live detached
+/// <see cref="MacOsCpuBitmapPresenter"/> on macOS, and CPU service degradation for
+/// <c>&lt;Video&gt;</c> (standard/DRM/custom fallback) and 2D <c>&lt;MapView&gt;</c>.
 /// </summary>
 public unsafe partial class LaneDShowcasePage : RaviaComponent, IDisposable
 {
@@ -18,11 +21,17 @@ public unsafe partial class LaneDShowcasePage : RaviaComponent, IDisposable
     private const uint ExtraStridePaddingBytes = 64u;
 
     private static readonly string?[] s_envOverrides = [null, "software", "system-software", "hardware"];
+    private static readonly string?[] s_cliFlags =
+        [null, "--renderer=auto", "--renderer=hardware", "--renderer=software", "--renderer=system-software", "--renderer=bogus"];
 
     private int _selectedScenario = 1;
     private RaviaRendererMode _requestedMode = RaviaRendererMode.Auto;
     private int _envOverrideIndex;
+    private int _cliFlagIndex;
     private bool _softwareCompiled = true;
+    private bool _videoDrmProtected;
+    private bool _videoCustomFallback;
+    private readonly ProceduralMapTileSource _proceduralTiles = new(darkTheme: true);
     private RaviaRendererSelectionReport? _lastReport;
     private string _secondarySummary = "Secondary window: press Simulate Secondary after a successful primary selection.";
 
@@ -51,8 +60,8 @@ public unsafe partial class LaneDShowcasePage : RaviaComponent, IDisposable
     }
 
     private string StatusSummary => _lastReport is { } r
-        ? $"Status: D7a Active · Scenario S{_selectedScenario} · Backend={r.Result.RendererInfo.ActiveBackend} · WgpuProbed={r.Result.WgpuProbed}"
-        : "Status: D7a Ready";
+        ? $"Status: D7b Active · Scenario S{_selectedScenario} · Backend={r.Result.RendererInfo.ActiveBackend} · WgpuProbed={r.Result.WgpuProbed}"
+        : "Status: D7b Ready";
 
     private string AttemptCountSummary => _lastReport is { } r
         ? $"Attempts: {r.Result.TotalAttempts}/{RaviaRendererSelector.MaxTotalAttempts}"
@@ -69,6 +78,54 @@ public unsafe partial class LaneDShowcasePage : RaviaComponent, IDisposable
     private string DpiButtonLabel => _presenterDpi > 1.5f ? "DPI: 2x" : "DPI: 1x";
 
     private string StrideButtonLabel => _usePaddedStride ? "Stride: +64B" : "Stride: Tight";
+
+    private string CliFlagButtonLabel => $"CLI: {s_cliFlags[_cliFlagIndex] ?? "none"}";
+
+    private string VideoDrmButtonLabel => _videoDrmProtected ? "Video: DRM" : "Video: Standard";
+
+    private string VideoFallbackButtonLabel => _videoCustomFallback ? "Fallback: Custom" : "Fallback: Default";
+
+    private string VideoLabSummary => _videoDrmProtected
+        ? "Protected DRM clip — skips OpenVideo & never reads back pixels on CPU"
+        : "Standard clip — skips GPU YUV allocation & keeps 0 idle frames on CPU";
+
+    private string CliPolicySummary
+    {
+        get
+        {
+            string? cliFlag = s_cliFlags[_cliFlagIndex];
+            string[] cliArgs = cliFlag is null ? Array.Empty<string>() : [cliFlag];
+            RaviaRendererResolution res = RaviaRendererCli.ResolvePolicy(
+                _requestedMode,
+                cliArgs,
+                s_envOverrides[_envOverrideIndex]);
+            return $"Effective={res.EffectiveMode} · Source={res.Source} · PreferSysSW={res.PreferSystemSoftwareAdapter} · IgnoredEnv={res.IgnoredEnvironmentOverride}";
+        }
+    }
+
+    private string FailureDialogPreviewSummary
+    {
+        get
+        {
+            if (_lastReport is { } report && !report.Result.Succeeded && report.Result.Failure is { } fail)
+            {
+                RaviaRendererAttemptRecord[] arr = report.Attempts is RaviaRendererAttemptRecord[] a ? a : [.. report.Attempts];
+                RaviaRendererFailureMessage msg = RaviaRendererFailureFormatter.Format(in fail, arr);
+                return $"Dialog [{msg.Title}] · {msg.Remediation}";
+            }
+
+            var sampleFailure = new RaviaRendererFailureInfo(
+                RequestedMode: _requestedMode,
+                FailureStage: RaviaRendererFailureStage.AllBackendsFailed,
+                StatusCode: (uint)RaviaStatus.GpuInitFailed,
+                AttemptCount: 3,
+                Summary: "Preview: all permitted GPU and CPU backends failed.");
+            RaviaRendererFailureMessage preview = RaviaRendererFailureFormatter.Format(
+                in sampleFailure,
+                ReadOnlySpan<RaviaRendererAttemptRecord>.Empty);
+            return $"Dialog Preview (select S7 Fail for live trace) · {preview.Remediation}";
+        }
+    }
 
     private string SelectionResultSummary
     {
@@ -232,18 +289,45 @@ public unsafe partial class LaneDShowcasePage : RaviaComponent, IDisposable
         StateHasChanged();
     }
 
+    private void CycleCliFlag()
+    {
+        _cliFlagIndex = (_cliFlagIndex + 1) % s_cliFlags.Length;
+        RunSelectedScenario();
+        StateHasChanged();
+    }
+
+    private void ToggleVideoDrm()
+    {
+        _videoDrmProtected = !_videoDrmProtected;
+        StateHasChanged();
+    }
+
+    private void ToggleVideoCustomFallback()
+    {
+        _videoCustomFallback = !_videoCustomFallback;
+        StateHasChanged();
+    }
+
     private void RunSelectedScenario()
     {
         IRendererStartupProbe probe = CreateScenarioProbe(_selectedScenario, _softwareCompiled);
+        string? cliFlag = s_cliFlags[_cliFlagIndex];
+        string[] cliArgs = cliFlag is null ? Array.Empty<string>() : [cliFlag];
+        RaviaRendererResolution resolvedPolicy = RaviaRendererCli.ResolvePolicy(
+            _requestedMode,
+            cliArgs,
+            s_envOverrides[_envOverrideIndex]);
         var request = new RaviaRendererSelectionRequest(
-            AppRequestedMode: _requestedMode,
-            EnvironmentValue: s_envOverrides[_envOverrideIndex],
-            ForceSystemSoftwareAdapter: false,
+            AppRequestedMode: resolvedPolicy.RequestedMode,
+            EnvironmentValue: null,
+            ForceSystemSoftwareAdapter: resolvedPolicy.PreferSystemSoftwareAdapter,
             PhysicalWidth: 960u,
             PhysicalHeight: 620u,
             DpiScale: 2f,
             MaxImageCacheBytes: CpuPixelBufferBounds.DefaultImageCacheBytes,
-            RequireCpuPresenter: true);
+            RequireCpuPresenter: true,
+            InheritedBackend: null,
+            InheritedPolicyResolution: resolvedPolicy);
         _lastReport = RaviaRendererSelector.SelectWithReport(probe, in request);
         _secondarySummary = "Secondary window: ready to simulate inheritance from current primary selection.";
     }

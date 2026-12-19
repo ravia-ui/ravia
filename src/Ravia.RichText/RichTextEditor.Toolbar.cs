@@ -198,9 +198,9 @@ public sealed partial class RichTextEditor
             eventSlotId: EventSlotLinkInput);
         b.SetAccessibilityLabel(linkInputIdx, id.Value, LinkInputKey, "Link URL");
 
-        RenderLinkBarButton(ref b, id, EventSlotLinkApply, "Apply"u8, "Apply link", primary: true, isTouch);
-        RenderLinkBarButton(ref b, id, EventSlotLinkRemove, "Unlink"u8, "Remove link", primary: false, isTouch);
-        RenderLinkBarButton(ref b, id, EventSlotLinkCancel, "Cancel"u8, "Cancel link edit", primary: false, isTouch);
+        RenderLinkBarButton(ref b, id, EventSlotLinkApply, "Apply"u8, "Apply link", primary: true, isTouch, IsHighContrast);
+        RenderLinkBarButton(ref b, id, EventSlotLinkRemove, "Unlink"u8, "Remove link", primary: false, isTouch, IsHighContrast);
+        RenderLinkBarButton(ref b, id, EventSlotLinkCancel, "Cancel"u8, "Cancel link edit", primary: false, isTouch, IsHighContrast);
 
         b.CloseRow();
     }
@@ -212,8 +212,11 @@ public sealed partial class RichTextEditor
         ReadOnlySpan<byte> labelUtf8,
         string ariaLabel,
         bool primary,
-        bool isTouch)
+        bool isTouch,
+        bool highContrast)
     {
+        uint key = GetToolbarStableKey(slotId);
+        bool focused = b.ShouldShowFocusRing(id.Value, key);
         Style btnStyle = primary ? LinkApplyButtonStyle : LinkActionButtonStyle;
         if (isTouch)
         {
@@ -224,12 +227,22 @@ public sealed partial class RichTextEditor
             };
         }
 
-        uint key = GetToolbarStableKey(slotId);
+        if (focused)
+        {
+            btnStyle.BorderWidth = 2f;
+            btnStyle.BorderColor = ColorToken.FromTheme(ThemeColorId.FocusRing);
+        }
+        else if (highContrast)
+        {
+            btnStyle.BorderWidth = MathF.Max(btnStyle.BorderWidth, 2f);
+            btnStyle.BorderColor = ColorToken.FromTheme(ThemeColorId.BorderStrong);
+        }
+
         uint btnIdx = b.OpenButton(
             in btnStyle,
             id.Value,
             key,
-            InteractionFlags.Clickable | InteractionFlags.Hoverable,
+            InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput,
             slotId);
         b.SetAccessibilityLabel(btnIdx, id.Value, key, ariaLabel);
 
@@ -243,7 +256,7 @@ public sealed partial class RichTextEditor
         b.CloseButton();
     }
 
-    private static void RenderToolbarButton(
+    private void RenderToolbarButton(
         scoped ref FrameBuilder b,
         ComponentId id,
         ushort slotId,
@@ -266,6 +279,12 @@ public sealed partial class RichTextEditor
                 MinWidth = Dimension.Px(44f),
                 MinHeight = Dimension.Px(44f),
             };
+        }
+
+        if (active && !disabled && IsHighContrast)
+        {
+            btnStyle.BorderWidth = MathF.Max(btnStyle.BorderWidth, 2f);
+            btnStyle.BorderColor = ColorToken.FromTheme(ThemeColorId.BorderStrong);
         }
 
         uint key = GetToolbarStableKey(slotId);

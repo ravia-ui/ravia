@@ -44,7 +44,7 @@
 ### [M14 software rendering fallback](../milestones/m14.md)
 
 - [x] **Wave 7A (`A7a` — `M14a.1`)** Headless `tiny-skia` prototype ([plan](../../plans/lane-a-w7a-tiny-skia-prototype.plan.md), [review](../../plans/lane-a-w7a-tiny-skia-prototype.review.md)). Implemented `paint_common.rs`, `software/{mod,clip_mask,raster,text,image_cache}.rs`, wired `ffi_software.rs`, `RaviaSoftwareRenderer.RequiredRgba8ByteLength`, `RaviaOffscreenRenderer` `SoftwareOnly`, `LaneAShowcasePage`, `LaneAW7aSnippets`, and `LaneAW7aSoftwareRendererTests` (Round-1 review fixes applied; awaiting coordinator Round-2 gate & merge).
-- [ ] **Wave 7B (`A7b` — `M14a.2`)** 2D coverage and native adapter retries. Start after the Wave 7A benchmark review.
+- [x] **Wave 7B (`A7b` — `M14a.2`)** 2D coverage and native adapter retries ([plan](../../plans/lane-a-w7b-software-coverage-and-adapters.plan.md), [review](../../plans/lane-a-w7b-software-coverage-and-adapters.review.md)). Implemented full 14-op 2D `<Canvas>` CPU renderer (`software/{canvas,canvas_path}.rs`), `software/{blit,effects,damage}.rs`, `TextOverflow::Fade`, color-emoji alpha, deep/empty `ClipMaskPool`, post-shrink LRU image cache eviction, bounded multi-adapter probing (`gpu/adapter_select.rs`, `RaviaGpuSurface`/`RaviaHeadlessRenderer`/`RaviaOffscreenRenderer`), `LaneAShowcasePage` `A7b` demo, `LaneAW7bSnippets`, `tests_software_w7b.rs`, and `LaneAW7bSoftwareCoverageAndAdaptersTests` (Tier 2 damage tracker kept: `5.4×–23.3×` dirty typing speedup, `0` max-channel delta, `0 B` steady-state GC).
 - [ ] **Separate M9 track** In M9a/M9b, verify WARP and Lavapipe enumeration, capability reporting and continued startup when neither is available.
 
 ---

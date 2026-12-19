@@ -1,97 +1,167 @@
 @namespace Ravia.Samples.M14.D
 @using Ravia
+@using Ravia.Video
+@using Ravia.Maps
 
-<Col Class="w-full flex-1 gap-3 p-4 bg-surface rounded-xl border border-subtle">
-    <Row Class="w-full items-center justify-between gap-2">
-        <Col Class="gap-0.5">
-            <Text Class="text-base font-bold text-primary">Lane D — macOS CPU Bitmap Presenter &amp; Startup Policy</Text>
-            <Text TestId="lane-d-status" Class="text-xs text-secondary">@StatusSummary</Text>
-        </Col>
-        <Box Class="px-3 py-1 rounded-lg bg-surface-elevated border border-subtle">
-            <Text TestId="lane-d-attempt-count" Class="text-xs font-semibold text-primary">@AttemptCountSummary</Text>
-        </Box>
-    </Row>
+<Col Class="w-full h-full flex-1 min-h-0 bg-surface rounded-xl border border-subtle overflow-hidden">
+    <ScrollView TestId="lane-d-scroll" Class="w-full flex-1 min-h-0">
+        <Col Class="w-full gap-3 p-4">
+            <Row Class="w-full items-center justify-between gap-2">
+                <Col Class="gap-0.5">
+                    <Text Class="text-base font-bold text-primary">Lane D — Live Startup Selection, Failure Dialogs &amp; CPU Service Fallback</Text>
+                    <Text TestId="lane-d-status" Class="text-xs text-secondary">@StatusSummary</Text>
+                </Col>
+                <Box Class="px-3 py-1 rounded-lg bg-surface-elevated border border-subtle">
+                    <Text TestId="lane-d-attempt-count" Class="text-xs font-semibold text-primary">@AttemptCountSummary</Text>
+                </Box>
+            </Row>
 
-    @* Section 1: Startup Selection Policy Lab (m14.md §6 scenarios) *@
-    <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-lg border border-subtle">
-        <Text Class="text-sm font-semibold text-primary">1. Startup Selection Policy Lab (7 M14 Scenarios)</Text>
+            @* Section 1: Startup Selection Policy Lab (m14.md §6 scenarios) *@
+            <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-lg border border-subtle">
+                <Text Class="text-sm font-semibold text-primary">1. Startup Selection Policy Lab (7 M14 Scenarios)</Text>
 
-        <Row Class="w-full items-center gap-2">
-            <Button TestId="lane-d-scenario-1"
-                    OnClick="@SelectScenario1"
-                    Class="@(_selectedScenario == 1 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
-                S1 HW
-            </Button>
-            <Button TestId="lane-d-scenario-2"
-                    OnClick="@SelectScenario2"
-                    Class="@(_selectedScenario == 2 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
-                S2 Retry
-            </Button>
-            <Button TestId="lane-d-scenario-3"
-                    OnClick="@SelectScenario3"
-                    Class="@(_selectedScenario == 3 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
-                S3 SysSW
-            </Button>
-            <Button TestId="lane-d-scenario-4"
-                    OnClick="@SelectScenario4"
-                    Class="@(_selectedScenario == 4 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
-                S4 NoAPI
-            </Button>
-            <Button TestId="lane-d-scenario-5"
-                    OnClick="@SelectScenario5"
-                    Class="@(_selectedScenario == 5 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
-                S5 Surf
-            </Button>
-            <Button TestId="lane-d-scenario-6"
-                    OnClick="@SelectScenario6"
-                    Class="@(_selectedScenario == 6 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
-                S6 Force
-            </Button>
-            <Button TestId="lane-d-scenario-7"
-                    OnClick="@SelectScenario7"
-                    Class="@(_selectedScenario == 7 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
-                S7 Fail
-            </Button>
-        </Row>
+                <Row Class="w-full items-center gap-2">
+                    <Button TestId="lane-d-scenario-1"
+                            OnClick="@SelectScenario1"
+                            Class="@(_selectedScenario == 1 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        S1 HW
+                    </Button>
+                    <Button TestId="lane-d-scenario-2"
+                            OnClick="@SelectScenario2"
+                            Class="@(_selectedScenario == 2 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        S2 Retry
+                    </Button>
+                    <Button TestId="lane-d-scenario-3"
+                            OnClick="@SelectScenario3"
+                            Class="@(_selectedScenario == 3 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        S3 SysSW
+                    </Button>
+                    <Button TestId="lane-d-scenario-4"
+                            OnClick="@SelectScenario4"
+                            Class="@(_selectedScenario == 4 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        S4 NoAPI
+                    </Button>
+                    <Button TestId="lane-d-scenario-5"
+                            OnClick="@SelectScenario5"
+                            Class="@(_selectedScenario == 5 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        S5 Surf
+                    </Button>
+                    <Button TestId="lane-d-scenario-6"
+                            OnClick="@SelectScenario6"
+                            Class="@(_selectedScenario == 6 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        S6 Force
+                    </Button>
+                    <Button TestId="lane-d-scenario-7"
+                            OnClick="@SelectScenario7"
+                            Class="@(_selectedScenario == 7 ? "px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                        S7 Fail
+                    </Button>
+                </Row>
 
-        <Row Class="w-full items-center gap-2">
-            <Button TestId="lane-d-mode-toggle" OnClick="@CycleRequestedMode" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@ModeButtonLabel</Button>
-            <Button TestId="lane-d-env-toggle" OnClick="@CycleEnvironmentOverride" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@EnvButtonLabel</Button>
-            <Button TestId="lane-d-compiled-toggle" OnClick="@ToggleSoftwareCompiled" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@CompiledButtonLabel</Button>
-            <Button TestId="lane-d-secondary" OnClick="@SimulateSecondaryWindow" Class="px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center">Simulate Secondary</Button>
-        </Row>
+                <Row Class="w-full items-center gap-2">
+                    <Button TestId="lane-d-mode-toggle" OnClick="@CycleRequestedMode" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@ModeButtonLabel</Button>
+                    <Button TestId="lane-d-env-toggle" OnClick="@CycleEnvironmentOverride" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@EnvButtonLabel</Button>
+                    <Button TestId="lane-d-compiled-toggle" OnClick="@ToggleSoftwareCompiled" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@CompiledButtonLabel</Button>
+                    <Button TestId="lane-d-secondary" OnClick="@SimulateSecondaryWindow" Class="px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center">Simulate Secondary</Button>
+                </Row>
 
-        <Col Class="w-full p-2 gap-1 bg-surface rounded-lg border border-subtle">
-            <Text TestId="lane-d-result-summary" Class="text-xs font-semibold text-primary">@SelectionResultSummary</Text>
-            <Text TestId="lane-d-attempt-trace" Class="text-xs text-secondary">@AttemptTraceSummary</Text>
-            <Text TestId="lane-d-secondary-summary" Class="text-xs text-secondary">@SecondarySummary</Text>
-        </Col>
-    </Col>
-
-    @* Section 2: macOS CPU Bitmap Presenter Probe *@
-    <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-lg border border-subtle">
-        <Text Class="text-sm font-semibold text-primary">2. macOS CPU Bitmap Presenter Probe (Detached CALayer)</Text>
-
-        <Row Class="w-full items-center gap-2">
-            <Button TestId="lane-d-presenter-format" OnClick="@CyclePresenterFormat" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@FormatButtonLabel</Button>
-            <Button TestId="lane-d-presenter-dpi" OnClick="@TogglePresenterDpi" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@DpiButtonLabel</Button>
-            <Button TestId="lane-d-presenter-stride" OnClick="@TogglePresenterStride" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@StrideButtonLabel</Button>
-            <Button TestId="lane-d-presenter-present" OnClick="@PresentSampleFrame" Class="px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center">Present Frame</Button>
-        </Row>
-
-        <Row Class="w-full items-center gap-3">
-            <Box Class="p-1 rounded-lg bg-surface border border-subtle overflow-hidden">
-                <Image Src="@_presenterPreviewImage"
-                       Fit="ImageFit.Contain"
-                       Alt="Presented CPU bitmap preview"
-                       TestId="lane-d-presenter-preview"
-                       Class="w-[192px] h-[108px] rounded-md" />
-            </Box>
-            <Col Class="flex-1 p-2.5 gap-1 bg-surface rounded-lg border border-subtle">
-                <Text TestId="lane-d-presenter-summary" Class="text-xs font-semibold text-primary">@PresenterTelemetrySummary</Text>
-                <Text TestId="lane-d-presenter-gc" Class="text-xs text-secondary">@PresenterGcSummary</Text>
-                <Text Class="text-xs text-secondary">Live 256×144 bitmap presented to detached CALayer (color tint reflects pixel format; stripes advance each Present Frame).</Text>
+                <Col Class="w-full p-2 gap-1 bg-surface rounded-lg border border-subtle">
+                    <Text TestId="lane-d-result-summary" Class="text-xs font-semibold text-primary">@SelectionResultSummary</Text>
+                    <Text TestId="lane-d-attempt-trace" Class="text-xs text-secondary">@AttemptTraceSummary</Text>
+                    <Text TestId="lane-d-secondary-summary" Class="text-xs text-secondary">@SecondarySummary</Text>
+                </Col>
             </Col>
-        </Row>
-    </Col>
+
+            @* Section 2: macOS CPU Bitmap Presenter Probe *@
+            <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-lg border border-subtle">
+                <Text Class="text-sm font-semibold text-primary">2. macOS CPU Bitmap Presenter Probe (Detached CALayer)</Text>
+
+                <Row Class="w-full items-center gap-2">
+                    <Button TestId="lane-d-presenter-format" OnClick="@CyclePresenterFormat" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@FormatButtonLabel</Button>
+                    <Button TestId="lane-d-presenter-dpi" OnClick="@TogglePresenterDpi" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@DpiButtonLabel</Button>
+                    <Button TestId="lane-d-presenter-stride" OnClick="@TogglePresenterStride" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@StrideButtonLabel</Button>
+                    <Button TestId="lane-d-presenter-present" OnClick="@PresentSampleFrame" Class="px-3 h-8 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center">Present Frame</Button>
+                </Row>
+
+                <Row Class="w-full items-center gap-3">
+                    <Box Class="p-1 rounded-lg bg-surface border border-subtle overflow-hidden">
+                        <Image Src="@_presenterPreviewImage"
+                               Fit="ImageFit.Contain"
+                               Alt="Presented CPU bitmap preview"
+                               TestId="lane-d-presenter-preview"
+                               Class="w-[192px] h-[108px] rounded-md" />
+                    </Box>
+                    <Col Class="flex-1 p-2.5 gap-1 bg-surface rounded-lg border border-subtle">
+                        <Text TestId="lane-d-presenter-summary" Class="text-xs font-semibold text-primary">@PresenterTelemetrySummary</Text>
+                        <Text TestId="lane-d-presenter-gc" Class="text-xs text-secondary">@PresenterGcSummary</Text>
+                        <Text Class="text-xs text-secondary">Live 256×144 bitmap presented to detached CALayer (color tint reflects pixel format; stripes advance each Present Frame).</Text>
+                    </Col>
+                </Row>
+            </Col>
+
+            @* Section 3: CLI --renderer= Precedence & Failure Dialog Formatter Preview (D7b) *@
+            <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-lg border border-subtle">
+                <Text Class="text-sm font-semibold text-primary">3. CLI --renderer= Policy &amp; Native Failure Dialog Preview</Text>
+
+                <Row Class="w-full items-center gap-2">
+                    <Button TestId="lane-d-cli-toggle" OnClick="@CycleCliFlag" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@CliFlagButtonLabel</Button>
+                    <Text TestId="lane-d-cli-summary" Class="text-xs font-semibold text-primary flex-1">@CliPolicySummary</Text>
+                </Row>
+
+                <Col Class="w-full p-2 gap-1 bg-surface rounded-lg border border-subtle">
+                    <Text TestId="lane-d-failure-preview" Class="text-xs text-secondary">@FailureDialogPreviewSummary</Text>
+                </Col>
+            </Col>
+
+            @* Section 4: CPU Service Degradation Lab (<Video> Standard/DRM + 2D <MapView>) *@
+            <Col Class="w-full p-3 gap-2 bg-surface-elevated rounded-lg border border-subtle">
+                <Row Class="w-full items-center justify-between gap-2">
+                    <Text Class="text-sm font-semibold text-primary">4. CPU Service Degradation (&lt;Video&gt; Standard/DRM &amp; 2D &lt;MapView&gt;)</Text>
+                    <Row Class="items-center gap-2">
+                        <Button TestId="lane-d-video-drm-toggle" OnClick="@ToggleVideoDrm" Class="px-3 h-7 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@VideoDrmButtonLabel</Button>
+                        <Button TestId="lane-d-video-fallback-toggle" OnClick="@ToggleVideoCustomFallback" Class="px-3 h-7 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center">@VideoFallbackButtonLabel</Button>
+                    </Row>
+                </Row>
+
+                <Row Class="w-full gap-3">
+                    <Col Class="flex-1 gap-1">
+                        <Text TestId="lane-d-video-summary" Class="text-xs text-secondary">@VideoLabSummary</Text>
+                        @if (_videoCustomFallback)
+                        {
+                            <Video Source="synthetic://nv12"
+                                   Title="M14 Showcase Clip"
+                                   DrmProtected="@_videoDrmProtected"
+                                   AutoPlay="false"
+                                   ShowControls="true"
+                                   Class="w-full h-[156px] rounded-lg">
+                                <Fallback Context="v">
+                                    <Col Class="w-full h-full items-center justify-center p-3 gap-1 bg-surface">
+                                        <Text TestId="lane-d-video-custom-fallback" Class="text-xs font-semibold text-primary">Custom CPU Fallback (@(v.DrmProtected ? "DRM" : "Standard"))</Text>
+                                        <Text Class="text-xs text-secondary">Zero GPU YUV upload, zero DRM pixel readback.</Text>
+                                    </Col>
+                                </Fallback>
+                            </Video>
+                        }
+                        else
+                        {
+                            <Video Source="synthetic://nv12"
+                                   Title="M14 Showcase Clip"
+                                   DrmProtected="@_videoDrmProtected"
+                                   AutoPlay="false"
+                                   ShowControls="true"
+                                   Class="w-full h-[156px] rounded-lg" />
+                        }
+                    </Col>
+                    <Col Class="flex-1 gap-1">
+                        <Text Class="text-xs text-secondary">2D &lt;MapView&gt; (Ravia.Maps Canvas, 1x CPU tile cap)</Text>
+                        <MapView TileSource="@_proceduralTiles"
+                                 Interactive="true"
+                                 AriaLabel="Lane D 2D Offline Slippy Map"
+                                 TestId="lane-d-2d-map"
+                                 Class="w-full h-[156px] rounded-lg" />
+                    </Col>
+                </Row>
+            </Col>
+        </Col>
+    </ScrollView>
 </Col>

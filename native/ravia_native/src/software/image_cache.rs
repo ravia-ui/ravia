@@ -23,8 +23,8 @@ use crate::layout::{PhysicalRect, RaviaContext};
 use crate::paint_common::{compute_fitted_image_rect_and_uv, compute_media_box, ContextImageKey};
 
 use super::raster::{
-    build_rounded_rect_path, clamp_clip_bounds, radii_are_zero, solid_paint, to_skia_transform,
-    transformed_rect_aabb, ClipMaskPool, MaskOutcome,
+    build_rounded_rect_path, clamp_clip_bounds, radii_are_zero, solid_paint_blended,
+    to_skia_transform, transformed_rect_aabb, ClipMaskPool, MaskOutcome,
 };
 
 /// Minimum configurable CPU image cache byte budget (`1 MiB`), matching `ImageGpuCache`.
@@ -56,6 +56,7 @@ pub struct ImageCpuCache {
     renderer_id: u64,
     budget_bytes: u64,
     resident_bytes: u64,
+    mutation_epoch: u64,
     entries: BTreeMap<ContextImageKey, CpuImageEntry>,
     pending_ids_scratch: Vec<u32>,
     released_scratch: Vec<RaviaImageHandle>,
@@ -76,11 +77,23 @@ impl ImageCpuCache {
             renderer_id: NEXT_SOFTWARE_RENDERER_ID.fetch_add(1, Ordering::Relaxed),
             budget_bytes,
             resident_bytes: 0,
+            mutation_epoch: 0,
             entries: BTreeMap::new(),
             pending_ids_scratch: Vec::new(),
             released_scratch: Vec::new(),
             evict_keys_scratch: Vec::new(),
         }
+    }
+
+    /// Monotonic counter incremented on every upload, release, eviction, trim, or context detach.
+    #[must_use]
+    pub const fn mutation_epoch(&self) -> u64 {
+        self.mutation_epoch
+    }
+
+    #[inline]
+    const fn bump_mutation_epoch(&mut self) {
+        self.mutation_epoch = self.mutation_epoch.wrapping_add(1);
     }
 
     /// Updates the configured byte budget (clamped to `>= 1 MiB`).
@@ -162,6 +175,7 @@ impl ImageCpuCache {
             let key = ContextImageKey { context_id, handle };
             if let Some(removed) = self.entries.remove(&key) {
                 self.resident_bytes = self.resident_bytes.saturating_sub(removed.byte_size);
+                self.mutation_epoch = self.mutation_epoch.wrapping_add(1);
             }
         }
 
@@ -213,6 +227,7 @@ impl ImageCpuCache {
                 if let Some(entry_mut) = store.get_mut(id) {
                     entry_mut.uploaded_renderer_id = self.renderer_id;
                 }
+                self.bump_mutation_epoch();
                 continue;
             }
 
@@ -239,6 +254,7 @@ impl ImageCpuCache {
             if !budget_ok {
                 if let Some(prev) = self.entries.remove(&key) {
                     self.resident_bytes = self.resident_bytes.saturating_sub(prev.byte_size);
+                    self.bump_mutation_epoch();
                 }
                 if force_standalone {
                     if let Some(entry_mut) = store.get_mut(id) {
@@ -309,6 +325,24 @@ impl ImageCpuCache {
                     entry_mut.uploaded_renderer_id = self.renderer_id;
                 }
             }
+            self.bump_mutation_epoch();
+        }
+
+        // Enforce lowered `budget_bytes` (`set_budget_bytes`) even when 0 new images uploaded.
+        if self.resident_bytes > self.budget_bytes {
+            let _ = self.evict_for_budget(
+                0,
+                ContextImageKey {
+                    context_id: u64::MAX,
+                    handle: RaviaImageHandle {
+                        id: 0,
+                        generation: 0,
+                    },
+                },
+                context_id,
+                store,
+                current_frame,
+            );
         }
     }
 
@@ -339,6 +373,7 @@ impl ImageCpuCache {
                 if key.context_id == context_id {
                     store.record_evicted(key.handle);
                 }
+                self.bump_mutation_epoch();
             }
         }
         true
@@ -354,6 +389,7 @@ impl ImageCpuCache {
         aggressive: bool,
     ) {
         if aggressive {
+            let had_entries = !self.entries.is_empty();
             for key in self.entries.keys().copied() {
                 if key.context_id == context_id {
                     store.record_evicted(key.handle);
@@ -361,6 +397,9 @@ impl ImageCpuCache {
             }
             self.entries.clear();
             self.resident_bytes = 0;
+            if had_entries {
+                self.bump_mutation_epoch();
+            }
             return;
         }
 
@@ -377,6 +416,7 @@ impl ImageCpuCache {
                 if key.context_id == context_id {
                     store.record_evicted(key.handle);
                 }
+                self.bump_mutation_epoch();
             }
         }
     }
@@ -394,6 +434,7 @@ impl ImageCpuCache {
             if let Some(removed) = self.entries.remove(&key) {
                 self.resident_bytes = self.resident_bytes.saturating_sub(removed.byte_size);
                 store.record_evicted(key.handle);
+                self.bump_mutation_epoch();
             }
         }
     }
@@ -455,7 +496,7 @@ pub fn render_node_image(
         clip_rect_px,
         transform,
         false,
-        false,
+        transform.is_sheared_or_flipped(),
     ) else {
         return 0;
     };
@@ -678,7 +719,7 @@ fn render_single_image(
             let skia_xform = to_skia_transform(transform);
             pixmap.fill_path(
                 &card_path,
-                &solid_paint(tint),
+                &solid_paint_blended(tint, tiny_skia::BlendMode::SourceOver),
                 tiny_skia::FillRule::Winding,
                 skia_xform,
                 mask,
@@ -702,7 +743,168 @@ fn render_single_image(
                 let cue_alpha = (opacity.clamp(0.0, 1.0) * 160.0).round() as u8;
                 pixmap.stroke_path(
                     &diag,
-                    &solid_paint([180, 196, 220, cue_alpha]),
+                    &solid_paint_blended(
+                        [180, 196, 220, cue_alpha],
+                        tiny_skia::BlendMode::SourceOver,
+                    ),
+                    &stroke,
+                    skia_xform,
+                    mask,
+                );
+            }
+            1
+        }
+    }
+}
+
+/// Blits a `<Canvas>` `CANVAS_OP_IMAGE_RECT` sub-rectangle (`src_uv_xywh = [sx, sy, sw, sh]`) with
+/// optional uniform corner radius, opacity, [`tiny_skia::BlendMode`], and compressed-substitute
+/// card support.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub(super) fn draw_canvas_image_rect(
+    pixmap: &mut tiny_skia::Pixmap,
+    clips: &mut ClipMaskPool,
+    image_cache: &mut ImageCpuCache,
+    ctx: &mut RaviaContext,
+    handle: RaviaImageHandle,
+    local_rect: [f32; 4],
+    src_uv_xywh: [f32; 4],
+    radius_px: f32,
+    clip_rect_px: [f32; 4],
+    dpi_scale: f32,
+    transform: Transform2D,
+    opacity: f32,
+    blend_mode: tiny_skia::BlendMode,
+    current_frame: u64,
+) -> u32 {
+    if local_rect[2] <= 0.0 || local_rect[3] <= 0.0 || opacity <= 0.001 {
+        return 0;
+    }
+    let context_id = ctx.id();
+    let Some(entry) =
+        image_cache.resolve_and_pin(context_id, handle, current_frame, ctx.image_store_mut())
+    else {
+        return 0;
+    };
+
+    let pm_w = pixmap.width();
+    let pm_h = pixmap.height();
+    let dst_aabb = transformed_rect_aabb(local_rect, transform);
+    let eff_clip = [
+        clip_rect_px[0].max(dst_aabb[0]),
+        clip_rect_px[1].max(dst_aabb[1]),
+        clip_rect_px[2].min(dst_aabb[2]),
+        clip_rect_px[3].min(dst_aabb[3]),
+    ];
+    if clamp_clip_bounds(eff_clip, pm_w, pm_h).is_none() {
+        return 0;
+    }
+
+    let radii = [radius_px.max(0.0); 4];
+    let needs_rounded_mask = !radii_are_zero(radii);
+
+    match &entry.payload {
+        CpuImagePayload::Rgba8Premul {
+            pixels,
+            width,
+            height,
+        } => {
+            let Some(src_pixmap) = tiny_skia::PixmapRef::from_bytes(pixels, *width, *height) else {
+                return 0;
+            };
+            let u0 = src_uv_xywh[0].clamp(0.0, 1.0);
+            let v0 = src_uv_xywh[1].clamp(0.0, 1.0);
+            let u_span = src_uv_xywh[2].clamp(1e-5, 1.0 - u0 + 1e-5);
+            let v_span = src_uv_xywh[3].clamp(1e-5, 1.0 - v0 + 1e-5);
+            let img_width_f = *width as f32;
+            let img_height_f = *height as f32;
+            let sx = local_rect[2] / (u_span * img_width_f);
+            let sy = local_rect[3] / (v_span * img_height_f);
+            let tx = (u0 * img_width_f).mul_add(-sx, local_rect[0]);
+            let ty = (v0 * img_height_f).mul_add(-sy, local_rect[1]);
+            let img_xform = tiny_skia::Transform::from_row(sx, 0.0, 0.0, sy, tx, ty);
+            let combined_xform = to_skia_transform(transform).pre_concat(img_xform);
+
+            let is_cropped =
+                u0 > 1e-4 || v0 > 1e-4 || (u0 + u_span) < 1.0 - 1e-4 || (v0 + v_span) < 1.0 - 1e-4;
+            let use_shape_clip = needs_rounded_mask || (is_cropped && !transform.is_axis_aligned());
+            let mask = if use_shape_clip {
+                let Some(clip_path) = build_rounded_rect_path(local_rect, radii) else {
+                    return 0;
+                };
+                let Some(shape_mask) = clips
+                    .build_shape_clip_mask(&clip_path, transform, dst_aabb, eff_clip, pm_w, pm_h)
+                else {
+                    return 0;
+                };
+                Some(shape_mask)
+            } else {
+                let draw_aabb =
+                    transformed_rect_aabb([tx, ty, img_width_f * sx, img_height_f * sy], transform);
+                match clips.effective_mask_for(eff_clip, draw_aabb, pm_w, pm_h) {
+                    MaskOutcome::None => None,
+                    MaskOutcome::Mask(m) => Some(m),
+                    MaskOutcome::Empty => return 0,
+                }
+            };
+
+            let paint = tiny_skia::PixmapPaint {
+                opacity: opacity.clamp(0.0, 1.0),
+                blend_mode,
+                quality: tiny_skia::FilterQuality::Bilinear,
+            };
+            pixmap.draw_pixmap(0, 0, src_pixmap, &paint, combined_xform, mask);
+            1
+        }
+        CpuImagePayload::CompressedSubstitute { format } => {
+            let Some(card_path) = build_rounded_rect_path(local_rect, radii) else {
+                return 0;
+            };
+            let mask = if !needs_rounded_mask && transform.is_axis_aligned() {
+                match clips.effective_mask_for(eff_clip, dst_aabb, pm_w, pm_h) {
+                    MaskOutcome::None => None,
+                    MaskOutcome::Mask(m) => Some(m),
+                    MaskOutcome::Empty => return 0,
+                }
+            } else {
+                let Some(card_mask) = clips
+                    .build_shape_clip_mask(&card_path, transform, dst_aabb, eff_clip, pm_w, pm_h)
+                else {
+                    return 0;
+                };
+                Some(card_mask)
+            };
+            let alpha = (opacity.clamp(0.0, 1.0) * 235.0).round() as u8;
+            let tint = match format {
+                ImagePixelFormat::Bc7 => [72, 86, 110, alpha],
+                _ => [82, 78, 108, alpha],
+            };
+            let skia_xform = to_skia_transform(transform);
+            pixmap.fill_path(
+                &card_path,
+                &solid_paint_blended(tint, blend_mode),
+                tiny_skia::FillRule::Winding,
+                skia_xform,
+                mask,
+            );
+            let stroke_w = (1.5 * dpi_scale).max(1.0);
+            let inset_x = stroke_w.min(local_rect[2] * 0.25);
+            let inset_y = stroke_w.min(local_rect[3] * 0.25);
+            let mut pb = tiny_skia::PathBuilder::new();
+            pb.move_to(local_rect[0] + inset_x, local_rect[1] + inset_y);
+            pb.line_to(
+                local_rect[0] + local_rect[2] - inset_x,
+                local_rect[1] + local_rect[3] - inset_y,
+            );
+            if let Some(diag) = pb.finish() {
+                let stroke = tiny_skia::Stroke {
+                    width: stroke_w,
+                    ..tiny_skia::Stroke::default()
+                };
+                let cue_alpha = (opacity.clamp(0.0, 1.0) * 160.0).round() as u8;
+                pixmap.stroke_path(
+                    &diag,
+                    &solid_paint_blended([180, 196, 220, cue_alpha], blend_mode),
                     &stroke,
                     skia_xform,
                     mask,

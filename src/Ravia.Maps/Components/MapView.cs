@@ -214,7 +214,13 @@ public sealed class MapView : RaviaComponent
         {
             if (viewport.HasSettledSize)
             {
-                _ = _pipeline.PaintTiles(ref ctx, in viewport, b.Images, selfId, b.CurrentFrame);
+                _ = _pipeline.PaintTiles(
+                    ref ctx,
+                    in viewport,
+                    b.Images,
+                    selfId,
+                    b.CurrentFrame,
+                    cpuMode: b.ActiveCapabilities == RenderCapabilities.None);
                 PaintPolylines(ref ctx, in viewport);
             }
 
