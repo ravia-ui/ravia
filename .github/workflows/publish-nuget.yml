@@ -41,7 +41,9 @@ jobs:
       - name: Select Xcode matching installed .NET for iOS workload
         run: |
           set -euo pipefail
-          REQ_XCODE="$(dotnet msbuild src/Ravia.Host.iOS/Ravia.Host.iOS.csproj -nologo -nr:false -getProperty:RecommendedXcodeVersion | tr -d '[:space:]')"
+          # Pass -p:OutputType=Exe because .NET for iOS pins OutputType=Library to the baseline TPV (e.g. 27.2),
+          # whereas iOS app builds (SingleApp / SplitApp.iOS) use the latest installed workload TPV (e.g. 27.3).
+          REQ_XCODE="$(dotnet msbuild src/Ravia.Host.iOS/Ravia.Host.iOS.csproj -nologo -nr:false -p:OutputType=Exe -getProperty:RecommendedXcodeVersion | tr -d '[:space:]')"
           if [ -z "$REQ_XCODE" ]; then
             echo "::error::Failed to resolve RecommendedXcodeVersion from installed .NET for iOS workload."
             exit 1

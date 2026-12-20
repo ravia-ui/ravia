@@ -300,10 +300,10 @@ public sealed class M6c2aPackagingAndHotReloadTests
         string publishWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "publish-nuget.yml"));
         Assert.Contains("runs-on: xcode-27", publishWorkflow, StringComparison.Ordinal);
         int workloadInstallIdx = publishWorkflow.IndexOf("dotnet workload install maui-mobile wasm-tools", StringComparison.Ordinal);
-        int xcodeResolveIdx = publishWorkflow.IndexOf("-getProperty:RecommendedXcodeVersion", StringComparison.Ordinal);
+        int xcodeResolveIdx = publishWorkflow.IndexOf("-p:OutputType=Exe -getProperty:RecommendedXcodeVersion", StringComparison.Ordinal);
         int xcodeSelectIdx = publishWorkflow.IndexOf("sudo xcode-select -s \"${XCODE_APP}/Contents/Developer\"", StringComparison.Ordinal);
         Assert.True(workloadInstallIdx >= 0, "Publish workflow must install maui-mobile and wasm-tools workloads.");
-        Assert.True(xcodeResolveIdx > workloadInstallIdx, "Publish workflow must resolve RecommendedXcodeVersion after installing workloads.");
+        Assert.True(xcodeResolveIdx > workloadInstallIdx, "Publish workflow must resolve app RecommendedXcodeVersion (-p:OutputType=Exe) after installing workloads.");
         Assert.True(xcodeSelectIdx > xcodeResolveIdx, "Publish workflow must xcode-select the resolved Xcode bundle.");
         Assert.Contains("--skip-gpu-preview", publishWorkflow, StringComparison.Ordinal);
         Assert.Contains(".snupkg", packScript, StringComparison.Ordinal);
