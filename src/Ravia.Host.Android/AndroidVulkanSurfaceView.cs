@@ -4,6 +4,7 @@ using Android.Graphics;
 using Android.Runtime;
 using Android.Views;
 using Android.Views.Accessibility;
+using Ravia.Gpu;
 
 namespace Ravia.Host.Android;
 
@@ -25,6 +26,25 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
     private AndroidChoreographerDriver? _choreographer;
     private AndroidAccessibilityProvider? _accessibilityProvider;
     private nint _nativeWindow;
+    private bool _translucentOverlay;
+
+    internal void ConfigureUnderlay()
+    {
+        SetZOrderMediaOverlay(true);
+        if (Holder is { } holder)
+        {
+            holder.SetFormat(Format.Translucent);
+            _translucentOverlay = true;
+        }
+    }
+
+    internal RaviaSurfaceFlags GetWindowFlags(FrameLoopController controller, AndroidNativeHostBackend? backend) =>
+        backend is not null && ReferenceEquals(controller.NativeOverlaySink, backend) &&
+        ReferenceEquals(controller.HostNativeHosts?.Backend, backend) &&
+        _translucentOverlay && OperatingSystem.IsAndroidVersionAtLeast(36) && CompositionOrder == -1
+            ? RaviaGpuSurface.AndroidTranslucentWindow
+            : RaviaSurfaceFlags.None;
+
     private SafeAreaInsets _safeArea;
 
     /// <summary>Creates an <see cref="AndroidVulkanSurfaceView"/>.</summary>
@@ -58,11 +78,38 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
     /// <summary>Current logical safe-area and IME insets.</summary>
     public SafeAreaInsets CurrentSafeArea => _safeArea;
 
+    private FrameLoopController? _loop;
+    private bool _awaitingSize;
+
+    internal static bool FilterKey(FrameLoopController? loop, KeyEvent? e)
+    {
+        if (loop is null || e is null || e.KeyCode == global::Android.Views.Keycode.Back) return false;
+        long key = ((long)e.DeviceId << 32) | (uint)(e.ScanCode == 0 ? -(int)e.KeyCode : e.ScanCode);
+        return loop.FilterHardwareKey(key, !e.IsCanceled && e.Action == KeyEventActions.Down, e.RepeatCount > 0);
+    }
+
+    /// <inheritdoc />
+    public override void OnWindowFocusChanged(bool hasWindowFocus)
+    {
+        base.OnWindowFocusChanged(hasWindowFocus);
+        if (!hasWindowFocus) _loop?.ResetHeldInput();
+    }
+
+    private void OnIsolationChanged()
+    {
+        SendAccessibilityEvent(EventTypes.WindowContentChanged);
+        if (_loop?.IsSurfaceIsolated != true) return;
+        FocusableInTouchMode = true;
+        RequestFocus();
+    }
+
     internal void AttachRuntime(
         TouchScrollGestureRecognizer touchRecognizer,
         AndroidChoreographerDriver choreographer,
         IAccessibilityHostTarget accessibilityTarget)
     {
+        _loop = accessibilityTarget as FrameLoopController;
+        if (_loop is not null) _loop.IsolationChanged += OnIsolationChanged;
         _touchRecognizer = touchRecognizer;
         _choreographer = choreographer;
         _accessibilityProvider = new AndroidAccessibilityProvider(this, accessibilityTarget, () => DpiScale, choreographer.RequestFrame);
@@ -90,9 +137,9 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
             _nativeWindow = window;
             try
             {
-                uint w = (uint)Math.Max(1, Width);
-                uint h = (uint)Math.Max(1, Height);
-                _onSurfaceCreated(_nativeWindow, w, h, DpiScale);
+                _awaitingSize = Width <= 0 || Height <= 0;
+                if (_awaitingSize) _onSurfaceChanged(0, 0, DpiScale);
+                else _onSurfaceCreated(_nativeWindow, (uint)Width, (uint)Height, DpiScale);
             }
             catch
             {
@@ -107,8 +154,16 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
     /// <inheritdoc />
     public void SurfaceChanged(ISurfaceHolder holder, [GeneratedEnum] Format format, int width, int height)
     {
+        if (width <= 0 || height <= 0) _onSurfaceChanged(0, 0, DpiScale);
         if (width > 0 && height > 0)
         {
+            if (_awaitingSize && _nativeWindow != 0)
+            {
+                _awaitingSize = false;
+                _onSurfaceCreated(_nativeWindow, (uint)width, (uint)height, DpiScale);
+                return;
+            }
+
             _onSurfaceChanged((uint)width, (uint)height, DpiScale);
         }
     }
@@ -178,10 +233,13 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
             return base.OnTouchEvent(e);
         }
 
+        bool blocked = _loop?.InputBlocked == true;
         if (e.ActionMasked == MotionEventActions.Cancel)
         {
             // ACTION_CANCEL cancels all active pointers regardless of ActionIndex.
+            _loop?.CancelAllTouches();
             _touchRecognizer.Reset();
+            if (blocked) return true;
             _choreographer?.RequestFrame();
             _choreographer?.SyncGestureTimer();
             return true;
@@ -231,6 +289,7 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
             }
         }
 
+        if (blocked) return true;
         if (handled)
         {
             _choreographer?.RequestFrame();
@@ -255,6 +314,7 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
     {
         if (disposing)
         {
+            if (_loop is not null) _loop.IsolationChanged -= OnIsolationChanged;
             Holder?.RemoveCallback(this);
             _accessibilityProvider?.Dispose();
             _accessibilityProvider = null;

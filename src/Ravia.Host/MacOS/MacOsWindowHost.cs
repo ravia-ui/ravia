@@ -98,13 +98,16 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         _scene.AttachSystemMaterialProvider(_backend.SystemMaterialProvider);
         ComponentSceneFactory.MountDeferredRootIfPending(_scene);
 
-        _controller = new FrameLoopController(_scene, _arena, _session.FrameRenderer, initialMetrics);
+        _controller = new FrameLoopController(_scene, _arena, _session.FrameRenderer, initialMetrics) { HostNativeHosts = _nativeHostManager };
+        _controller.Recovery.Bind((_, _) => _backend.PostWakeup(), static () => { },
+            () => !ShouldClose && _controller.SurfaceEligible);
         AccessibilityPreferences initialPrefs = _backend.CurrentAccessibilityPreferences;
         _ = _controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
         _controller.SetWindowMaterialTransparentBackdropRequested(!_session.IsBuiltInCpu && _backend.IsWindowMaterialActive);
         SyncEffectiveRenderCapabilities();
         _controller.SetRenderCapabilitiesChangedHandler(OnControllerRenderCapabilitiesChanged);
 
+        _controller.IsolationChanged += _backend.ResetPointerButtons;
         _backend.SetImeTarget(_controller);
         _backend.SetAccessibilityTarget(_controller);
         _controller.SetDiscardImeHandler(_backend.DiscardImeMarkedText);
@@ -116,10 +119,15 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         _backend.SetFileDropCallback(evt => FileDropped?.Invoke(evt));
         _backend.SetWindowLifecycleCallbacks(
             onCloseRequested: RequestGuardedCloseFromUser,
-            onStateChanged: next => StateChanged?.Invoke(next),
+            onStateChanged: next =>
+            {
+                _controller.SetSurfaceHidden(next == WindowState.Minimized);
+                StateChanged?.Invoke(next);
+            },
             onBecameKey: () => _manager.NotifyWindowBecameKey(this),
             onPointerCancel: () => _ = _controller.HandlePointerCancel(),
             onExpose: OnBackendExpose);
+        _controller.SetSurfaceHidden(_backend.WindowState == WindowState.Minimized);
         _backend.SetQuitAndHitTestCallbacks(
             onQuitRequested: _manager.RequestGuardedQuitFromUser,
             isInteractiveHitTest: _controller.HasInteractiveHitAt);
@@ -328,6 +336,8 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
 
     internal bool TryRenderInitialFrame() => TryStepFrame(out _);
 
+    internal long RecoverySnapshot { get; set; }
+
     internal bool PumpTick(long nowTicks, out bool renderSkipped, out double frameElapsedMs)
     {
         renderSkipped = false;
@@ -336,6 +346,14 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         if (ShouldClose)
         {
             return false;
+        }
+
+        long ticket = RecoverySnapshot;
+        RecoverySnapshot = 0;
+        if (ticket != 0 && ticket == _controller.Recovery.Ticket && _controller.Recovery.DelayMilliseconds == 0)
+        {
+            renderSkipped = !TryStepFrame(out frameElapsedMs, ticket);
+            return !renderSkipped;
         }
 
         if (_controller.HasActiveAnimations)
@@ -411,6 +429,8 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         }
 
         _isClosed = true;
+        _controller.IsolationChanged -= _backend.ResetPointerButtons;
+        _controller.SuspendRecovery();
         _controller.ReleaseDiagnosticsResources();
         _scene.UnmountScene();
         _scene.DetachWakeup();
@@ -665,14 +685,19 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         }
     }
 
-    private bool TryStepFrame(out double elapsedMs)
+    private bool TryStepFrame(out double elapsedMs, long ticket = 0)
     {
         long start = Stopwatch.GetTimestamp();
         try
         {
             using (_backend.EnterAutoreleasePool())
             {
-                _ = _controller.StepIfDirty();
+                var step = ticket == 0 ? _controller.StepIfDirty() : _controller.StepScheduledFrame(ticket);
+                if (step.Kind == FrameStepKind.SurfaceTimeout || (ticket != 0 && step.Kind == FrameStepKind.Idle))
+                {
+                    elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                    return false;
+                }
             }
 
             elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
@@ -726,7 +751,7 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
                 return handled;
             },
             onTextInput: utf8 => _ = _controller.HandleTextInput(utf8),
-            onPointer: pointerEvent => _ = _controller.HandlePointerEvent(in pointerEvent),
+            onPointer: pointerEvent => _ = _controller.DispatchFilteredPointer(in pointerEvent),
             onWindowResignKey: () => _controller.HandleWindowResignKey());
 
         _backend.SetExtendedInputCallbacks(

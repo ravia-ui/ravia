@@ -6,6 +6,23 @@ namespace Ravia.Gpu;
 /// </summary>
 internal interface IRaviaSurfaceRenderTarget
 {
+    SurfaceSubmissionResult Present(RaviaGpuContext context, FrameArena arena, in ThemePalette palette,
+        in SurfaceDeadline deadline, out long generation, out RaviaRenderStats stats)
+    {
+        if (deadline.Expired)
+        {
+            generation = 0;
+            stats = default;
+            return new(RaviaStatus.Ok, true);
+        }
+
+        stats = RenderFrame(context, arena, in palette, out generation);
+        return default;
+    }
+
+    SurfaceSubmissionResult PresentCached(long generation, in ThemePalette palette, out RaviaRenderStats stats) =>
+        new(TrySetThemeAndRedraw(in palette, generation, out stats) ? RaviaStatus.Ok : RaviaStatus.CacheInvalidated);
+
     void Resize(uint physicalWidth, uint physicalHeight);
     void SetTheme(in ThemePalette palette);
     bool SetTransparentSwapchain(bool enabled)
@@ -68,6 +85,22 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
         RaviaNativeException.ThrowIfFailed("ravia_surface_create", status);
         _handle = handle;
         SelectionReport = report;
+        if ((desc.Flags & AndroidTranslucentWindow) != 0)
+        {
+            // A missing success record must never admit an unverified backing layer.
+            RequiresLowerSurface = RequiresLowerSurfaceForAttempt(attempts, report.AttemptCount);
+        }
+    }
+
+    // Private Android handshake with gpu/surface.rs. The public adapter mask is unchanged.
+    internal const RaviaSurfaceFlags AndroidTranslucentWindow = (RaviaSurfaceFlags)(1u << 3);
+    internal bool RequiresLowerSurface { get; }
+
+    internal static bool RequiresLowerSurfaceForAttempt(ReadOnlySpan<RaviaAdapterAttemptInfo> attempts, uint count)
+    {
+        const RaviaAdapterAttemptFlags inherit = (RaviaAdapterAttemptFlags)(1u << 2);
+        return count == 0 || count > attempts.Length ||
+            (attempts[(int)count - 1].Flags & (RaviaAdapterAttemptFlags.Succeeded | inherit)) != RaviaAdapterAttemptFlags.Succeeded;
     }
 
     /// <summary>Bounded GPU adapter selection report captured during surface initialization.</summary>
@@ -76,7 +109,7 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
     /// <summary>Active GPU backend selected for this swapchain surface.</summary>
     public RaviaRendererBackendKind ActiveBackend => SelectionReport.SelectedBackend;
 
-    /// <summary>Monotonic generation incremented on every completed <see cref="RenderFrame(RaviaGpuContext, FrameArena)"/>.</summary>
+    /// <summary>Monotonic generation invalidating previous ownership on every attempted <see cref="RenderFrame(RaviaGpuContext, FrameArena)"/>.</summary>
     public long CachedFrameGeneration => Volatile.Read(ref _cachedFrameGeneration);
 
     /// <summary>
@@ -172,6 +205,17 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
         in ThemePalette palette,
         out long renderedFrameGeneration)
     {
+        Submit(context, arena, applyTheme, in palette, default, out renderedFrameGeneration, out var stats).CheckFull();
+        return stats;
+    }
+
+    SurfaceSubmissionResult IRaviaSurfaceRenderTarget.Present(RaviaGpuContext context, FrameArena arena,
+        in ThemePalette palette, in SurfaceDeadline deadline, out long generation, out RaviaRenderStats stats) =>
+        Submit(context, arena, true, in palette, in deadline, out generation, out stats);
+
+    private SurfaceSubmissionResult Submit(RaviaGpuContext context, FrameArena arena, bool applyTheme,
+        in ThemePalette palette, in SurfaceDeadline deadline, out long generation, out RaviaRenderStats stats)
+    {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(arena);
         if (arena.NodeExtCount > 0)
@@ -181,24 +225,9 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
 
         context.RegisterAttachedRenderer(this);
         FramePacket packet = arena.BuildPacket();
-        ThemePalette localPalette = palette;
-        RaviaRenderStats stats = default;
-        lock (_nativeLock)
-        {
-            nint handle = GetHandle();
-            long nextGeneration = Interlocked.Increment(ref _cachedFrameGeneration);
-            if (applyTheme)
-            {
-                RaviaStatus themeStatus = NativeMethods.SurfaceSetTheme(handle, &localPalette);
-                RaviaNativeException.ThrowIfFailed("ravia_surface_set_theme", themeStatus);
-            }
-
-            RaviaStatus status = NativeMethods.SurfaceRenderFrame(handle, context.Handle, &packet, &stats);
-            RaviaNativeException.ThrowIfFailed("ravia_surface_render_frame", status);
-            renderedFrameGeneration = nextGeneration;
-        }
-
-        return stats;
+        NativeOps ops = new(this);
+        return SurfaceSubmission.Full(_nativeLock, ref _cachedFrameGeneration, ref ops, context,
+            in packet, applyTheme, in palette, in deadline, out generation, out stats);
     }
 
     /// <summary>Re-presents cached GPU instances with the current <see cref="ThemePalette"/> UBO (zero relayout).</summary>
@@ -250,36 +279,19 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
         in ThemePalette palette,
         out RaviaRenderStats stats)
     {
-        ThemePalette localPalette = palette;
-        RaviaRenderStats local = default;
-        lock (_nativeLock)
-        {
-            if (checkGeneration &&
-                (_cachedFrameGeneration == 0 || _cachedFrameGeneration != expectedFrameGeneration))
-            {
-                stats = default;
-                return false;
-            }
+        return SubmitCached(checkGeneration ? expectedFrameGeneration : null, applyTheme, in palette, out stats).CheckCached();
+    }
 
-            nint handle = GetHandle();
-            if (applyTheme)
-            {
-                RaviaStatus themeStatus = NativeMethods.SurfaceSetTheme(handle, &localPalette);
-                RaviaNativeException.ThrowIfFailed("ravia_surface_set_theme", themeStatus);
-            }
+    SurfaceSubmissionResult IRaviaSurfaceRenderTarget.PresentCached(long generation,
+        in ThemePalette palette, out RaviaRenderStats stats) =>
+        SubmitCached(generation, true, in palette, out stats);
 
-            RaviaStatus status = NativeMethods.SurfaceRedrawCached(handle, &local);
-            if (status == RaviaStatus.CacheInvalidated)
-            {
-                stats = default;
-                return false;
-            }
-
-            RaviaNativeException.ThrowIfFailed("ravia_surface_redraw_cached", status);
-        }
-
-        stats = local;
-        return true;
+    private SurfaceSubmissionResult SubmitCached(long? expected, bool applyTheme,
+        in ThemePalette palette, out RaviaRenderStats stats)
+    {
+        NativeOps ops = new(this);
+        return SurfaceSubmission.Cached(_nativeLock, ref _cachedFrameGeneration, ref ops,
+            expected, applyTheme, in palette, out stats);
     }
 
     /// <summary>Queries the surface's currently configured swapchain dimensions in physical pixels (0 B GC).</summary>

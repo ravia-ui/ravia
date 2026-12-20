@@ -58,6 +58,9 @@ public enum RaviaStatus : uint
     /// native <c>three</c> feature) or by the active GPU adapter (for example 4× MSAA viewports).
     /// </summary>
     Unsupported = 16,
+    /// <summary>Surface texture acquisition timed out before presentation.</summary>
+    SurfaceTimeout = 17,
+
 
     /// <summary>An internal Rust panic was safely trapped at the FFI boundary.</summary>
     InternalPanic = 255,

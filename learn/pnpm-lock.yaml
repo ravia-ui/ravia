@@ -4,13 +4,16 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@astrojs/starlight@0.34.8': 939d27353fc67d87aec99ebed3abe30ae579b38a556a58bdb8de38e2b99acd83
+
 importers:
 
   .:
     dependencies:
       '@astrojs/starlight':
         specifier: ^0.34.3
-        version: 0.34.8(astro@5.18.2(@types/node@26.6.11)(rollup@4.68.9)(typescript@5.9.3))
+        version: 0.34.8(patch_hash=939d27353fc67d87aec99ebed3abe30ae579b38a556a58bdb8de38e2b99acd83)(astro@5.18.2(@types/node@26.6.11)(rollup@4.68.9)(typescript@5.9.3))
       astro:
         specifier: ^5.7.10
         version: 5.18.2(@types/node@26.6.11)(rollup@4.68.9)(typescript@5.9.3)
@@ -2081,7 +2084,7 @@ snapshots:
       sitemap: 10.0.0
       zod: 4.6.7
 
-  '@astrojs/starlight@0.34.8(astro@5.18.2(@types/node@26.6.11)(rollup@4.68.9)(typescript@5.9.3))':
+  '@astrojs/starlight@0.34.8(patch_hash=939d27353fc67d87aec99ebed3abe30ae579b38a556a58bdb8de38e2b99acd83)(astro@5.18.2(@types/node@26.6.11)(rollup@4.68.9)(typescript@5.9.3))':
     dependencies:
       '@astrojs/markdown-remark': 6.3.11
       '@astrojs/mdx': 4.3.14(astro@5.18.2(@types/node@26.6.11)(rollup@4.68.9)(typescript@5.9.3))

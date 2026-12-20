@@ -30,6 +30,11 @@
           Visible="false" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <_RaviaPackIosFramework>$(_RaviaNativeIosXcframework)</_RaviaPackIosFramework>
+  </PropertyGroup>
+  <Import Project="../../tools/Ravia.IosExports.targets" />
+
   <Target Name="_VerifyRaviaNativeIosArtifacts" BeforeTargets="GenerateNuspec">
     <Error Condition="!Exists('$(_RaviaNativeIosXcframework)/Info.plist')"
            Text="Missing Release iOS XCFramework Info.plist at '$(_RaviaNativeIosXcframework)/Info.plist'. Run tools/pack-nuget.sh first." />

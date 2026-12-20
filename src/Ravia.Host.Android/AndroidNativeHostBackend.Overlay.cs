@@ -11,7 +11,7 @@ namespace Ravia.Host.Android;
 /// Frames are integer device pixels from <see cref="NativeOverlayFrameMath.ComputePixels"/>; views become
 /// <see cref="ViewStates.Invisible"/> (state kept) while a Ravia <c>OverlayPortal</c> intersects them.
 /// </summary>
-internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
+internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink, ISurfaceFailureSink
 {
     private struct OverlayEntry
     {
@@ -27,6 +27,19 @@ internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
 
     private OverlayEntry[] _overlays = new OverlayEntry[2];
     private int _overlayCount;
+    private bool _surfaceHidden;
+    private bool _lastTransparent;
+
+    public void SetSurfaceHidden(bool hidden)
+    {
+        _surfaceHidden = hidden;
+        ApplyUnderlayMode(!hidden && _lastTransparent && _underlayRequested && VisibleTrueUnderlayCount > 0);
+        for (int i = 0; i < _overlayCount; i++)
+        {
+            _overlays[i].DeferHideForSnapshot = false;
+            ApplyOverlay(ref _overlays[i]);
+        }
+    }
 
     /// <inheritdoc />
     public void OnNativeHostsSynced(FrameArena arena, bool transparentSwapchainActive)
@@ -36,7 +49,8 @@ internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
             return;
         }
 
-        ApplyUnderlayMode(_underlayRequested && transparentSwapchainActive && VisibleTrueUnderlayCount > 0);
+        _lastTransparent = transparentSwapchainActive;
+        ApplyUnderlayMode(!_surfaceHidden && _underlayRequested && transparentSwapchainActive && VisibleTrueUnderlayCount > 0);
         if (_overlayCount == 0)
         {
             return;
@@ -62,7 +76,7 @@ internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
                     }
                     finally
                     {
-                        entry.DeferHideForSnapshot = entry.Listener?.IsOcclusionSnapshotPending == true;
+                        entry.DeferHideForSnapshot = !_surfaceHidden && entry.Listener?.IsOcclusionSnapshotPending == true;
                         ApplyOverlay(ref entry);
                     }
                 }
@@ -221,7 +235,7 @@ internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
 
         float scale = entry.Placement.DpiScale > 0f ? entry.Placement.DpiScale : _getDpiScale();
         NativeOverlayFrameMath.ComputePixels(in entry.Placement, scale, out OverlayPixelFrames f);
-        if (f.Hidden || (entry.Occluded && !entry.DeferHideForSnapshot))
+        if (_surfaceHidden || f.Hidden || (entry.Occluded && !entry.DeferHideForSnapshot))
         {
             if (entry.Child is { HasFocus: true } focused)
             {

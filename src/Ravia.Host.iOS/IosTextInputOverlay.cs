@@ -9,6 +9,7 @@ namespace Ravia.Host.iOS;
 internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 {
     private readonly UIView _hostView;
+    private readonly IosMetalView _metal;
     private readonly Action _requestFrame;
     private NativeTextInputOverlayCoordinator? _coordinator;
 
@@ -40,18 +41,21 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
     private int _tvLastSelStart;
     private int _tvLastSelLen;
 
+    private bool _pendingComposition;
     private bool _isShowing;
     private bool _usingTextView;
     private bool _activeIsMultiline;
     private bool _activeIsImeProxy;
     private bool _isApplyingProgrammaticState;
     private bool _disposed;
+    private long _generation;
 
-    public IosTextInputOverlay(UIView hostView, Action requestFrame)
+    public IosTextInputOverlay(UIView hostView, Action requestFrame, IosMetalView metal)
     {
         ArgumentNullException.ThrowIfNull(hostView);
         ArgumentNullException.ThrowIfNull(requestFrame);
         _hostView = hostView;
+        _metal = metal;
         _requestFrame = requestFrame;
     }
 
@@ -67,6 +71,12 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
         if (_disposed)
         {
             return;
+        }
+
+        if (_coordinator is { } coordinator && coordinator.EditingGeneration != _generation)
+        {
+            ReleaseEditors();
+            _generation = coordinator.EditingGeneration;
         }
 
         bool useTextView = (spec.IsMultiline || isImeProxy) && !spec.IsPassword;
@@ -95,6 +105,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 
     public void Hide()
     {
+        _pendingComposition = false;
         _isShowing = false;
         if (_textField is not null)
         {
@@ -121,7 +132,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
     {
         if (_textField is null)
         {
-            _textField = new UITextField
+            _textField = new TrackedTextField(_metal, this)
             {
                 BorderStyle = UITextBorderStyle.None,
                 BackgroundColor = UIColor.Clear,
@@ -129,8 +140,9 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
             };
             _textField.EditingChanged += OnTextFieldEditingChanged;
             _textField.EditingDidEnd += OnTextFieldEditingDidEnd;
-            _textField.ShouldReturn = _ =>
+            _textField.ShouldReturn = field =>
             {
+                if (field != _textField || _generation != _coordinator?.EditingGeneration) return false;
                 if (_isShowing && !_usingTextView && _coordinator is not null && _coordinator.HandleNativeSubmit())
                 {
                     _requestFrame();
@@ -237,7 +249,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
     {
         if (_textView is null)
         {
-            _textView = new PassThroughUITextView
+            _textView = new PassThroughUITextView(_metal, this)
             {
                 BackgroundColor = UIColor.Clear,
                 TextContainerInset = UIEdgeInsets.Zero,
@@ -251,6 +263,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
             _textView.SelectionChanged += OnTextViewSelectionChanged;
             _textView.ShouldChangeText = (tv, _, replacementText) =>
             {
+                if (tv != _textView || _generation != _coordinator?.EditingGeneration) return false;
                 if (_isShowing &&
                     _usingTextView &&
                     !_activeIsMultiline &&
@@ -464,11 +477,14 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 
     private void OnTextFieldEditingChanged(object? sender, EventArgs e)
     {
+        if (!ReferenceEquals(sender, _textField) || _generation != _coordinator?.EditingGeneration) return;
         if (_isApplyingProgrammaticState || !_isShowing || _usingTextView || _textField is null || _coordinator is null)
         {
             return;
         }
 
+        _pendingComposition = _textField.MarkedTextRange is not null;
+        if (_pendingComposition) return;
         string text = _textField.Text ?? string.Empty;
         GetSelectionUtf16(_textField, text.Length, out int start, out int length);
         _tfLastSelStart = start;
@@ -481,6 +497,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 
     private void OnTextFieldEditingDidEnd(object? sender, EventArgs e)
     {
+        if (!ReferenceEquals(sender, _textField) || _generation != _coordinator?.EditingGeneration) return;
         if (_isApplyingProgrammaticState || !_isShowing || _usingTextView)
         {
             return;
@@ -494,12 +511,15 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 
     private void OnTextViewChanged(object? sender, EventArgs e)
     {
+        if (!ReferenceEquals(sender, _textView) || _generation != _coordinator?.EditingGeneration) return;
         if (_isApplyingProgrammaticState || !_isShowing || !_usingTextView || _textView is null || _coordinator is null)
         {
             return;
         }
 
         UpdateTextViewPlaceholderVisibility();
+        _pendingComposition = _textView.MarkedTextRange is not null;
+        if (_pendingComposition) return;
         string text = _textView.Text ?? string.Empty;
         GetSelectionUtf16(_textView, text.Length, out int start, out int length);
         _tvLastSelStart = start;
@@ -512,6 +532,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 
     private void OnTextViewSelectionChanged(object? sender, EventArgs e)
     {
+        if (!ReferenceEquals(sender, _textView) || _generation != _coordinator?.EditingGeneration) return;
         if (_isApplyingProgrammaticState ||
             !_isShowing ||
             !_usingTextView ||
@@ -539,6 +560,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 
     private void OnTextViewEnded(object? sender, EventArgs e)
     {
+        if (!ReferenceEquals(sender, _textView) || _generation != _coordinator?.EditingGeneration) return;
         if (_isApplyingProgrammaticState || !_isShowing || !_usingTextView)
         {
             return;
@@ -672,6 +694,13 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
         }
 
         _disposed = true;
+        ReleaseEditors();
+    }
+
+    private void ReleaseEditors()
+    {
+        _tfHasStyledOnce = _tvHasStyledOnce = false;
+        _pendingComposition = false;
         _isShowing = false;
 
         if (_textField is not null)
@@ -713,8 +742,63 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
         }
     }
 
-    private sealed class PassThroughUITextView : UITextView
+    private sealed class TrackedTextField(IosMetalView metal, IosTextInputOverlay owner) : UITextField
     {
+        public override void UnmarkText()
+        {
+            base.UnmarkText();
+            if (owner._pendingComposition) owner.OnTextFieldEditingChanged(this, EventArgs.Empty);
+        }
+
+        public override void PressesBegan(NSSet<UIPress> presses, UIPressesEvent evt)
+        {
+            if (!metal.FilterPresses(this, presses, evt, true, false, "pressesBegan:withEvent:")) base.PressesBegan(presses, evt);
+        }
+
+        public override void PressesChanged(NSSet<UIPress> presses, UIPressesEvent evt)
+        {
+            if (!metal.FilterPresses(this, presses, evt, true, true, "pressesChanged:withEvent:")) base.PressesChanged(presses, evt);
+        }
+
+        public override void PressesEnded(NSSet<UIPress> presses, UIPressesEvent evt)
+        {
+            if (!metal.FilterPresses(this, presses, evt, false, false, "pressesEnded:withEvent:")) base.PressesEnded(presses, evt);
+        }
+
+        public override void PressesCancelled(NSSet<UIPress> presses, UIPressesEvent evt)
+        {
+            if (!metal.FilterPresses(this, presses, evt, false, false, "pressesCancelled:withEvent:")) base.PressesCancelled(presses, evt);
+        }
+    }
+
+    private sealed class PassThroughUITextView(IosMetalView metal, IosTextInputOverlay owner) : UITextView
+    {
+        public override void UnmarkText()
+        {
+            base.UnmarkText();
+            if (owner._pendingComposition) owner.OnTextViewChanged(this, EventArgs.Empty);
+        }
+
+        public override void PressesBegan(NSSet<UIPress> presses, UIPressesEvent evt)
+        {
+            if (!metal.FilterPresses(this, presses, evt, true, false, "pressesBegan:withEvent:")) base.PressesBegan(presses, evt);
+        }
+
+        public override void PressesChanged(NSSet<UIPress> presses, UIPressesEvent evt)
+        {
+            if (!metal.FilterPresses(this, presses, evt, true, true, "pressesChanged:withEvent:")) base.PressesChanged(presses, evt);
+        }
+
+        public override void PressesEnded(NSSet<UIPress> presses, UIPressesEvent evt)
+        {
+            if (!metal.FilterPresses(this, presses, evt, false, false, "pressesEnded:withEvent:")) base.PressesEnded(presses, evt);
+        }
+
+        public override void PressesCancelled(NSSet<UIPress> presses, UIPressesEvent evt)
+        {
+            if (!metal.FilterPresses(this, presses, evt, false, false, "pressesCancelled:withEvent:")) base.PressesCancelled(presses, evt);
+        }
+
         public bool PassThroughTouches { get; set; }
 
         public override bool PointInside(CGPoint point, UIEvent? uievent) =>

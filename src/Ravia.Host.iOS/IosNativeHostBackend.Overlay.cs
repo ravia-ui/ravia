@@ -9,7 +9,7 @@ namespace Ravia.Host.iOS;
 /// are hosted in a clipping <see cref="UIView"/> above <see cref="IosMetalView"/> so UIKit hit-testing delivers touches,
 /// scrolling and the keyboard to them directly. Views are hidden while a Ravia <c>OverlayPortal</c> intersects them.
 /// </summary>
-internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
+internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink, ISurfaceFailureSink
 {
     private struct OverlayEntry
     {
@@ -27,6 +27,20 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
 
     private OverlayEntry[] _overlays = new OverlayEntry[2];
     private int _overlayCount;
+    private bool _surfaceHidden;
+    private bool _lastTransparent;
+
+    public void SetSurfaceHidden(bool hidden)
+    {
+        _surfaceHidden = hidden;
+        ApplyUnderlayMode(!hidden && _lastTransparent && _underlayRequested && VisibleTrueUnderlayCount > 0);
+        _underlayContainer.Hidden = hidden || !_lastTransparent;
+        for (int i = 0; i < _overlayCount; i++)
+        {
+            _overlays[i].DeferHideForSnapshot = false;
+            ApplyOverlay(ref _overlays[i]);
+        }
+    }
 
     /// <inheritdoc />
     public void OnNativeHostsSynced(FrameArena arena, bool transparentSwapchainActive)
@@ -36,7 +50,9 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
             return;
         }
 
-        ApplyUnderlayMode(_underlayRequested && transparentSwapchainActive && VisibleTrueUnderlayCount > 0);
+        _lastTransparent = transparentSwapchainActive;
+        ApplyUnderlayMode(!_surfaceHidden && _underlayRequested && transparentSwapchainActive && VisibleTrueUnderlayCount > 0);
+        _underlayContainer.Hidden = _surfaceHidden || !transparentSwapchainActive;
         if (_overlayCount == 0)
         {
             return;
@@ -67,7 +83,7 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
                     }
                     finally
                     {
-                        entry.DeferHideForSnapshot = entry.Listener?.IsOcclusionSnapshotPending == true;
+                        entry.DeferHideForSnapshot = !_surfaceHidden && entry.Listener?.IsOcclusionSnapshotPending == true;
                         ApplyOverlay(ref entry);
                     }
                 }
@@ -305,7 +321,7 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
         float scale = (float)(_metalView.ContentScaleFactor > 0 ? _metalView.ContentScaleFactor : 1);
         float height = (float)_metalView.Bounds.Height;
         NativeOverlayFrameMath.Compute(in entry.Placement, height, containerFlipped: true, scale, out OverlayFrames f);
-        bool hidden = f.Hidden || (entry.Occluded && !entry.DeferHideForSnapshot);
+        bool hidden = _surfaceHidden || f.Hidden || (entry.Occluded && !entry.DeferHideForSnapshot);
         CATransaction.Begin();
         try
         {

@@ -264,7 +264,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
     {
         try
         {
-            if (!MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? inst) || inst._imeTarget is null)
+            if (!MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? inst) || inst._imeTarget is null or FrameLoopController { InputBlocked: true })
             {
                 return;
             }
@@ -292,7 +292,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
     {
         try
         {
-            if (!MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? inst) || inst._imeTarget is null)
+            if (!MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? inst) || inst._imeTarget is null or FrameLoopController { InputBlocked: true })
             {
                 return;
             }
@@ -317,7 +317,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
     {
         try
         {
-            if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? inst) && inst._imeTarget is not null)
+            if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? inst) && inst._imeTarget is not null and not FrameLoopController { InputBlocked: true })
             {
                 if (inst._imeTarget.HandleImeUnmarkText())
                 {
@@ -336,7 +336,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
         try
         {
             if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? inst) &&
-                inst._imeTarget is not null &&
+                inst._imeTarget is not null and not FrameLoopController { InputBlocked: true } &&
                 inst._imeTarget.TryGetImeSelectionUtf16(out int loc, out int len))
             {
                 return new ObjCRuntime.NSRange((ulong)Math.Max(0, loc), (ulong)Math.Max(0, len));
@@ -355,7 +355,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
         try
         {
             if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? inst) &&
-                inst._imeTarget is not null &&
+                inst._imeTarget is not null and not FrameLoopController { InputBlocked: true } &&
                 inst._imeTarget.TryGetImeMarkedRangeUtf16(out int loc, out int len))
             {
                 return new ObjCRuntime.NSRange((ulong)Math.Max(0, loc), (ulong)Math.Max(0, len));
@@ -373,7 +373,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
     {
         try
         {
-            if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? inst) && inst._imeTarget is not null)
+            if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? inst) && inst._imeTarget is not null and not FrameLoopController { InputBlocked: true })
             {
                 ImeFocusState state = inst._imeTarget.GetImeFocusState();
                 return (byte)(state.IsFocused && state.HasMarkedText ? 1 : 0);
@@ -396,7 +396,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
         try
         {
             if (!MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? inst) ||
-                inst._imeTarget is null ||
+                inst._imeTarget is null or FrameLoopController { InputBlocked: true } ||
                 range.IsNotFound)
             {
                 return 0;

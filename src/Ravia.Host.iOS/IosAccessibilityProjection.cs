@@ -45,6 +45,18 @@ internal sealed class IosAccessibilityProjection : IDisposable
 
         ClearElements();
         AccessibilityTree tree = _projection.GetOrRefreshTree(_target);
+        if (_target is FrameLoopController { IsSurfaceIsolated: true })
+        {
+            _cachedVersion = version;
+            _cachedElements = [new RaviaAccessibilityElement(_hostView, _target, _requestFrame, 0, 0, 0, false, false, recoveryRoot: true)
+            {
+                AccessibilityLabel = "Retry display",
+                AccessibilityFrameInContainerSpace = _hostView.Bounds,
+                AccessibilityTraits = (ulong)UIAccessibilityTrait.Button,
+            }];
+            return _cachedElements;
+        }
+
         // Skip synthetic full-screen Window node at index 0.
         int count = Math.Max(0, tree.Nodes.Length - 1);
         var elements = new NSObject[count];
@@ -83,15 +95,21 @@ internal sealed class IosAccessibilityProjection : IDisposable
         uint stableKey,
         ushort eventSlotId,
         bool canPress,
-        bool canAdjust) : UIAccessibilityElement(container)
+        bool canAdjust,
+        bool recoveryRoot = false) : UIAccessibilityElement(container)
     {
         public uint ComponentId => componentId;
         public uint StableKey => stableKey;
 
+        private readonly uint _generation = (target as FrameLoopController)?.IsolationGeneration ?? 0;
+        private bool Current => target is not FrameLoopController loop || _generation == loop.IsolationGeneration;
+
         [Export("accessibilityActivate")]
         public bool AccessibilityActivate()
         {
-            if (canPress && target.PerformAccessibilityPress(componentId, stableKey, eventSlotId))
+            if (recoveryRoot && !Current) return false;
+            if (target is FrameLoopController controller && controller.RequestSurfaceProbe()) return true;
+            if (Current && canPress && target.PerformAccessibilityPress(componentId, stableKey, eventSlotId))
             {
                 requestFrame();
                 return true;
@@ -102,7 +120,7 @@ internal sealed class IosAccessibilityProjection : IDisposable
 
         public override void AccessibilityIncrement()
         {
-            if (canAdjust && target.PerformAccessibilityAdjust(componentId, stableKey, eventSlotId, increment: true))
+            if (Current && canAdjust && target.PerformAccessibilityAdjust(componentId, stableKey, eventSlotId, increment: true))
             {
                 requestFrame();
                 RefreshValueFromTarget();
@@ -111,7 +129,7 @@ internal sealed class IosAccessibilityProjection : IDisposable
 
         public override void AccessibilityDecrement()
         {
-            if (canAdjust && target.PerformAccessibilityAdjust(componentId, stableKey, eventSlotId, increment: false))
+            if (Current && canAdjust && target.PerformAccessibilityAdjust(componentId, stableKey, eventSlotId, increment: false))
             {
                 requestFrame();
                 RefreshValueFromTarget();

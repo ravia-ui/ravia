@@ -1,5 +1,6 @@
 using System.Net;
 using Ravia.Diagnostics;
+using Ravia.Gpu;
 using Ravia.Host;
 using Ravia.Testing;
 using Xunit;
@@ -129,6 +130,36 @@ public sealed class LaneEW3bMobileDevMenuTests
                 Assert.NotEqual(DiagnosticsOverlayIds.SentinelComponentId, nodes[i].ComponentId);
             }
         }
+    }
+
+    [Fact]
+    public void SurfaceTimeoutCancelsDiagnosticsHoldAndPointerLatch()
+    {
+        using var arena = new FrameArena();
+        SurfaceTimeoutRecoveryTests.Display display = new() { Delay = 1250 };
+        var loop = display.Create(arena);
+        using RaviaDiagnosticsAgent agent = RaviaDiagnosticsAgent.Attach(
+            loop, new InlineSyncDispatcher(), new RaviaDiagnosticsHostOptions("HoldTimeout", Port: 0));
+        var recognizer = new TouchScrollGestureRecognizer(loop);
+        for (int id = 1; id <= 3; id++)
+            recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Down, id, id * 10, 20, 1));
+        Assert.True(loop.NextGestureTimerDelaySeconds > 0);
+        agent.DevMenuState.AddHitRegion(0, 0, 10, 10, DevMenuAction.ToggleDevMenu);
+        var down = new PointerInputEvent(PointerEventKind.Down, 5, 5, PointerButton.Primary);
+        Assert.True(agent.DevMenuState.HandlePointerEvent(in down, true, false, out _, out _));
+
+        loop.StepIfDirty();
+        for (int id = 1; id <= 3; id++)
+            Assert.True(recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Up, id, id * 10, 20, 2)));
+        Assert.True(loop.RequestSurfaceProbe());
+        display.Status = RaviaStatus.Ok;
+        Assert.Equal(FrameStepKind.FullRender, loop.StepScheduledFrame(display.Ticket).Kind);
+        Assert.False(loop.InputBlocked);
+        Assert.Equal(-1f, loop.NextGestureTimerDelaySeconds);
+        Assert.False(loop.TickGestureTimers(1f));
+        Assert.False(agent.CurrentOverlayOptions.ShowDevMenu);
+        var up = new PointerInputEvent(PointerEventKind.Up, 5, 5, PointerButton.Primary);
+        Assert.False(agent.DevMenuState.HandlePointerEvent(in up, true, false, out _, out _));
     }
 
     [Fact]

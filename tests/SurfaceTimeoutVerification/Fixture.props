@@ -1,0 +1,24 @@
+<Project>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+    <RootNamespace>Ravia.Verification.Timeout</RootNamespace>
+    <ApplicationId Condition="'$(VerificationHost)' == 'Embedded'">dev.raviaui.verification.timeout.embedded</ApplicationId>
+    <ApplicationId Condition="'$(VerificationHost)' == 'Window'">dev.raviaui.verification.timeout.window</ApplicationId>
+    <DefineConstants Condition="'$(VerificationHost)' == 'Embedded'">$(DefineConstants);EMBEDDED</DefineConstants>
+    <DefineConstants Condition="'$(VerificationHost)' == 'Window'">$(DefineConstants);WINDOW_HOST</DefineConstants>
+    <DefineConstants Condition="'$(VerifyAllocations)' == 'true'">$(DefineConstants);CHECK_ALLOCATIONS</DefineConstants>
+    <IntermediateOutputPath Condition="'$(ArtifactsPath)' == ''">obj/$(VerificationHost)/$(Configuration)/</IntermediateOutputPath>
+    <OutputPath Condition="'$(ArtifactsPath)' == ''">bin/$(VerificationHost)/$(Configuration)/</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/*.cs" Exclude="../Shared/Observer.cs" />
+    <ProjectReference Include="../../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="../../../src/Ravia.Host/Ravia.Host.csproj" />
+  </ItemGroup>
+  <Target Name="CheckVerificationMode" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(VerificationHost)' != 'Window' and '$(VerificationHost)' != 'Embedded'"
+           Text="Specify VerificationHost=Window or Embedded." />
+  </Target>
+</Project>

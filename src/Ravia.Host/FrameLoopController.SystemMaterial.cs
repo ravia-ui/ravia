@@ -109,7 +109,7 @@ public sealed partial class FrameLoopController
             }
 
             _windowMaterialBackdropActiveForFrame = false;
-            overlaySink?.OnNativeHostsSynced(_arena, _transparentSwapchainActive);
+            if (!_isolated) overlaySink?.OnNativeHostsSynced(_arena, _transparentSwapchainActive);
             return;
         }
 
@@ -126,6 +126,6 @@ public sealed partial class FrameLoopController
             }
         }
 
-        overlaySink?.OnNativeHostsSynced(_arena, _transparentSwapchainActive);
+        if (!_isolated) overlaySink?.OnNativeHostsSynced(_arena, _transparentSwapchainActive);
     }
 }

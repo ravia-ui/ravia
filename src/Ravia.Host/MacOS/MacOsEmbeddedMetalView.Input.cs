@@ -14,6 +14,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
             return;
         }
 
+        if (controller.FilterPointer(kind, button)) return;
         if (kind == PointerEventKind.Down)
         {
             nint win = WindowHandle;
@@ -30,7 +31,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
         KeyModifiers mods = TranslateModifiers(ObjCRuntime.MsgSend_Ulong(ev, _selModifierFlags));
 
         var evt = new PointerInputEvent(kind, logicalX, logicalY, button, mods);
-        _ = controller.HandlePointerEvent(in evt);
+        _ = controller.DispatchFilteredPointer(in evt);
         _onStepFrame();
         SyncAnimationTimer();
     }
@@ -38,7 +39,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
     private void DispatchScrollEvent(nint ev)
     {
         FrameLoopController? controller = _controller;
-        if (Volatile.Read(ref _disposedFlag) != 0 || _view == 0 || controller is null)
+        if (Volatile.Read(ref _disposedFlag) != 0 || _view == 0 || controller is null || controller.InputBlocked)
         {
             return;
         }
@@ -73,6 +74,9 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
         {
             return false;
         }
+
+        if (controller.FilterHardwareKey(ObjCRuntime.MsgSend_Ushort(ev, _selKeyCode), true,
+            ObjCRuntime.MsgSend_Bool(ev, _selIsARepeat))) return true;
 
         ulong rawMods = ObjCRuntime.MsgSend_Ulong(ev, _selModifierFlags);
         KeyModifiers mods = TranslateModifiers(rawMods);
@@ -110,6 +114,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
         ulong rawMods = ObjCRuntime.MsgSend_Ulong(ev, _selModifierFlags);
         ushort macKeyCode = ObjCRuntime.MsgSend_Ushort(ev, _selKeyCode);
         bool isRepeat = ObjCRuntime.MsgSend_Bool(ev, _selIsARepeat);
+        if (controller.FilterHardwareKey(macKeyCode, true, isRepeat)) return;
         KeyModifiers mods = TranslateModifiers(rawMods);
         KeyCode mapped = MacOsWindowBackend.TranslateKeyCodeExtended(macKeyCode);
         bool hasShortcutMod = (mods & (KeyModifiers.Meta | KeyModifiers.Control)) != 0;
@@ -211,6 +216,39 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView
         if ((phaseMask & (1UL << 3)) != 0) return ScrollPhase.Ended;
         if ((phaseMask & ((1UL << 2) | (1UL << 1))) != 0) return ScrollPhase.Changed;
         return ScrollPhase.None;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void FlagsChangedImp(nint self, nint cmd, nint ev)
+    {
+        try
+        {
+            if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? view) &&
+                view._controller is { } loop &&
+                loop.FilterModifiers(TranslateModifiers(ObjCRuntime.MsgSend_Ulong(ev, view._selModifierFlags)))) return;
+
+            nint implementation = ObjCRuntime.MsgSend_IntPtr_IntPtr(ObjCRuntime.ClassGetSuperclass(s_viewClass),
+                ObjCRuntime.RegisterSelector("instanceMethodForSelector:"), cmd);
+            if (implementation != 0)
+                ((delegate* unmanaged[Cdecl]<nint, nint, nint, void>)implementation)(self, cmd, ev);
+        }
+        catch { }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void KeyUpImp(nint self, nint cmd, nint ev)
+    {
+        try
+        {
+            if (!MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? view) ||
+                view._controller is not { } loop) return;
+            ushort code = ObjCRuntime.MsgSend_Ushort(ev, view._selKeyCode);
+            if (loop.FilterHardwareKey(code, false, false)) return;
+            KeyCode key = MacOsWindowBackend.TranslateKeyCodeExtended(code);
+            if (key != KeyCode.Unknown && loop.HandleKeyUp(key, TranslateModifiers(ObjCRuntime.MsgSend_Ulong(ev, view._selModifierFlags))))
+                view._onStepFrame();
+        }
+        catch { }
     }
 }
 

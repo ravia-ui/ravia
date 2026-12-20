@@ -91,7 +91,7 @@ pub unsafe extern "C" fn ravia_surface_create_with_report(
         validate_report_buffers(attempts_out, attempts_cap, out_report)?;
         // SAFETY: `desc` verified non-null and aligned above.
         let desc_ref = unsafe { &*desc };
-        validate_surface_adapter_flags(desc_ref.flags)?;
+        RaviaSurface::validate_window_flags(desc_ref)?;
 
         // SAFETY: Caller guarantees OS layer handle validity for surface lifetime.
         let (res, outcome) = unsafe { RaviaSurface::create_with_report(desc_ref) };

@@ -12,6 +12,8 @@ public sealed class MobileAccessibilityProjection
 {
     private AccessibilityTree? _cachedTree;
     private uint _cachedVersion;
+    private uint _isolationGeneration;
+    private bool _isolated;
     private readonly Dictionary<ulong, int> _stableToVirtualId = new();
     private readonly Dictionary<int, ulong> _virtualToStableId = new();
     private int _nextVirtualId = 1;
@@ -24,11 +26,23 @@ public sealed class MobileAccessibilityProjection
 
     /// <summary>
     /// Materializes or returns the cached <see cref="AccessibilityTree"/> for <paramref name="target"/>,
-    /// rebuilding strictly when <see cref="IAccessibilityHostTarget.AccessibilityVersion"/> advances.
+    /// rebuilding on a new accessibility version or surface isolation transition.
     /// </summary>
     public AccessibilityTree GetOrRefreshTree(IAccessibilityHostTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
+        var controller = target as FrameLoopController;
+        uint generation = controller?.IsolationGeneration ?? 0;
+        bool isolated = controller?.IsSurfaceIsolated == true;
+        // TalkBack can skip the entire unavailable interval and next send a queued
+        // action. Retire the old IDs even if no one ever requested the empty tree.
+        if (generation != _isolationGeneration || isolated != _isolated)
+        {
+            Reset();
+            _isolationGeneration = generation;
+            _isolated = isolated;
+        }
+
         uint version = target.AccessibilityVersion;
         if (_cachedTree is not null && _cachedVersion == version)
         {
@@ -49,7 +63,6 @@ public sealed class MobileAccessibilityProjection
         _cachedVersion = 0;
         _stableToVirtualId.Clear();
         _virtualToStableId.Clear();
-        _nextVirtualId = 1;
     }
 
     /// <summary>Returns the stable positive Android virtual view ID assigned to <paramref name="stableId"/>.</summary>

@@ -111,6 +111,8 @@
     <DirectPInvoke Include="ravia_native" />
   </ItemGroup>
 
+  <Import Project="tools/Ravia.IosExports.targets" Condition="'$(RaviaTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe'" />
+
   <Target Name="_RaviaAddHostIosNativeReference"
           BeforeTargets="_ExpandNativeReferences;_ComputeLinkNativeExecutableInputs"
           DependsOnTargets="PrepareProjectReferences"
@@ -128,7 +130,6 @@
     </MSBuild>
     <ItemGroup Condition="'@(_RaviaHostIosNativeReference)' != ''">
       <NativeReference Include="@(_RaviaHostIosNativeReference)" Exclude="@(NativeReference)" />
-      <_ProcessedReferenceNativeSymbol Condition="'$(_ExportSymbolsExplicitly)' == 'true'" Include="_ravia_%2A" />
     </ItemGroup>
   </Target>
 

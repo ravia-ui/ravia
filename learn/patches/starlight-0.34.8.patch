@@ -1,0 +1,32 @@
+diff --git a/index.ts b/index.ts
+--- a/index.ts
++++ b/index.ts
+@@ -13,3 +13,5 @@
+ import { spawn } from 'node:child_process';
+-import { dirname, relative } from 'node:path';
++import { findPackageJSON } from 'node:module';
++import { readFileSync } from 'node:fs';
++import { dirname, resolve as resolvePath } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+@@ -157,8 +159,13 @@
+-				const cwd = dirname(fileURLToPath(import.meta.url));
+-				const relativeDir = relative(cwd, targetDir);
+-				return new Promise<void>((resolve) => {
+-					spawn('npx', ['-y', 'pagefind', ...loglevelFlag, '--site', relativeDir], {
+-						stdio: 'inherit',
+-						shell: true,
+-						cwd,
+-					}).on('close', () => resolve());
++				const manifest = findPackageJSON('pagefind', import.meta.url);
++				if (!manifest) throw new Error('Pagefind package not found');
++				const { bin } = JSON.parse(readFileSync(manifest, 'utf8'));
++				const runner = resolvePath(dirname(manifest), typeof bin === 'string' ? bin : bin.pagefind);
++				return new Promise<void>((resolve, reject) => {
++					spawn(process.execPath, [runner, ...loglevelFlag, '--site', targetDir], {
++						stdio: 'inherit',
++					})
++						.on('error', reject)
++						.on('close', (code) => {
++							if (code === 0) resolve();
++							else reject(new Error(`Pagefind exited with code ${code}`));
++						});

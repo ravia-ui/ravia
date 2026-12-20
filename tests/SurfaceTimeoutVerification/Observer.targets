@@ -1,0 +1,46 @@
+<Project>
+  <!-- Import only via the direct fixture invocation in an isolated artifacts tree. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Ravia.Gpu' or '$(MSBuildProjectName)' == 'Ravia.Host'">
+    <ObservingTimeout>true</ObservingTimeout>
+    <DefineConstants Condition="'$(MSBuildProjectName)' == 'Ravia.Gpu'">$(DefineConstants);OBSERVE_GPU</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == '$(TimeoutFixture)'">
+    <DefineConstants>$(DefineConstants);TIMEOUT_OBSERVER</DefineConstants>
+    <TimeoutPlatform>$(MSBuildProjectName.Replace('Ravia.Verification.Timeout.', ''))</TimeoutPlatform>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == '$(TimeoutFixture)'">
+    <ProjectReference Update="@(ProjectReference)" AdditionalProperties="TimeoutFixtureOrigin=$(MSBuildProjectFullPath)" />
+  </ItemGroup>
+  <Target Name="CheckTimeoutScope" BeforeTargets="PrepareForBuild">
+    <PropertyGroup>
+      <TimeoutArtifactDirectory>$([System.IO.Path]::GetFileName('$(ArtifactsPath)'))</TimeoutArtifactDirectory>
+    </PropertyGroup>
+    <Error Condition="'$(Configuration)' != 'Debug' or '$(TimeoutFixture)' == '' or '$(ArtifactsPath)' == '' or
+                      '$(TimeoutArtifactDirectory)' != 'diagnostic-artifacts'"
+           Text="Use a dedicated diagnostic-artifacts tree for the Debug fixture only." />
+    <Exec Condition="'$(MSBuildProjectName)' == '$(TimeoutFixture)'"
+          Command="python3 -B &quot;$(MSBuildThisFileDirectory)prepare_observer.py&quot; &quot;$(TimeoutPlatform)&quot; --configuration Debug --verify &quot;$(TimeoutCopies)&quot;" />
+  </Target>
+  <Target Name="SelectTimeoutCopies" BeforeTargets="CoreCompile" Condition="'$(ObservingTimeout)' == 'true'">
+    <Error Condition="'$(Configuration)' != 'Debug' or '$(ArtifactsPath)' == '' or '$(TimeoutCopies)' == '' or
+                      !Exists('$(TimeoutCopies)/observer.diff') or
+                      ('$(TimeoutFixture)' != 'Ravia.Verification.Timeout.Mac' and
+                       '$(TimeoutFixture)' != 'Ravia.Verification.Timeout.iOS' and
+                       '$(TimeoutFixture)' != 'Ravia.Verification.Timeout.Android')"
+           Text="A generated isolated Debug timeout fixture is required." />
+    <PropertyGroup>
+      <TimeoutPlatform>$(TimeoutFixture.Replace('Ravia.Verification.Timeout.', ''))</TimeoutPlatform>
+      <ExpectedFixture>$(MSBuildThisFileDirectory)$(TimeoutPlatform)/$(TimeoutFixture).csproj</ExpectedFixture>
+    </PropertyGroup>
+    <Error Condition="'$(TimeoutFixtureOrigin)' != '$(ExpectedFixture)' or !Exists('$(ExpectedFixture)')"
+           Text="Only references from the selected verification project can substitute diagnostic sources." />
+    <Exec Command="python3 -B &quot;$(MSBuildThisFileDirectory)prepare_observer.py&quot; &quot;$(TimeoutPlatform)&quot; --configuration Debug --verify &quot;$(TimeoutCopies)&quot;" />
+    <ItemGroup>
+      <Compile Remove="SurfaceSubmission.cs" Condition="'$(MSBuildProjectName)' == 'Ravia.Gpu'" />
+      <Compile Remove="FrameLoopController.SurfaceRecovery.cs;SurfaceRecoveryPump.cs" Condition="'$(MSBuildProjectName)' == 'Ravia.Host'" />
+      <Compile Include="$(TimeoutCopies)/SurfaceSubmission.cs" Condition="'$(MSBuildProjectName)' == 'Ravia.Gpu'" />
+      <Compile Include="$(TimeoutCopies)/FrameLoopController.SurfaceRecovery.cs;$(TimeoutCopies)/SurfaceRecoveryPump.cs" Condition="'$(MSBuildProjectName)' == 'Ravia.Host'" />
+      <Compile Include="$(MSBuildThisFileDirectory)Shared/Observer.cs" />
+    </ItemGroup>
+  </Target>
+</Project>

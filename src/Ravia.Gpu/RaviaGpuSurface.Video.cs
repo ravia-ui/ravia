@@ -4,7 +4,7 @@ public sealed unsafe partial class RaviaGpuSurface
 {
     /// <summary>
     /// Dynamically toggles transparent swapchain compositing for <c>&lt;NativeHost&gt;</c> / DRM underlays
-    /// (<c>PostMultiplied</c> on Apple Metal; <c>PreMultiplied</c> on Android Vulkan).
+    /// (<c>PostMultiplied</c> on Apple Metal, <c>PreMultiplied</c> or qualified <c>Inherit</c> on Android Vulkan).
     /// Returns <c>true</c> if the swapchain alpha mode was applied, or <c>false</c> when the surface does
     /// not support the required transparent composite alpha mode (<see cref="RaviaStatus.UnsupportedFormat"/>).
     /// </summary>

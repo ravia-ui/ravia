@@ -20,7 +20,7 @@ Ravia UI apps boot through a thin, zero-reflection entrypoint in `Program.cs` us
 | `LogicalHeight` | `float` | `620f` | Initial logical height in points. |
 | `SmokeCheckMode` | `bool` | `false` | When `true`, runs deterministic telemetry gates and exits with `0` (pass) or `1` (fail). |
 | `MaxImageCacheBytes` | `ulong` | `48 MiB` | Maximum resident GPU byte budget for `<Image>` textures (shelf atlas + standalone pool). Clamps to `1 MiB` minimum. |
-| `SmokeCheckOptions` | `SmokeCheckOptions?` | `null` | Optional overrides for image-populated smoke checks. Leave `null` for strict `< 35 MiB` / `1` draw call gates. |
+| `SmokeCheckOptions` | `SmokeCheckOptions?` | `null` | Workload-specific smoke check settings. With `null`, idle and active memory must each stay below 45 MiB and the first frame must use one draw call. |
 | `ImageFetcherFactory` | `Func<IImageFetcher>?` | `null` | Lazy factory for remote `http://` / `https://` `<Image>` URLs (e.g., `HttpImageFetcher.CreateDefault`). |
 | `BridgeFactory` | `Func<IBridgeHostContext, IRaviaBridge>?` | `null` | Opt-in factory for native OS bridge capabilities (e.g., `MacOsBridge.CreateDefault`). Leave `null` for minimal apps to keep optional adapters trimmed. |
 

@@ -211,9 +211,18 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
             ObjCRuntime.MsgSend_Void_CGRect(_metalLayer, _selSetFrame, rect);
             ObjCRuntime.MsgSend_Void_IntPtr(_rootLayer, selAddSublayer, _metalLayer);
 
-            // Cache kCFRunLoopCommonModes NSString & NSArray([commonMode]) once for 0-alloc wakeups and display-link/timer scheduling.
-            nint commonMode = ObjCRuntime.CreateNSString("kCFRunLoopCommonModes");
-            _commonModeStr = commonMode != 0 ? ObjCRuntime.MsgSend_IntPtr(commonMode, _selRetain) : 0;
+            // Common modes are a CoreFoundation sentinel. An equal NSString can register a private mode
+            // that the main run loop never enters, stranding the first recovery display link.
+            nint coreFoundation = NativeLibrary.Load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
+            try
+            {
+                nint commonMode = *(nint*)NativeLibrary.GetExport(coreFoundation, "kCFRunLoopCommonModes");
+                _commonModeStr = ObjCRuntime.MsgSend_IntPtr(commonMode, _selRetain);
+            }
+            finally
+            {
+                NativeLibrary.Free(coreFoundation);
+            }
             nint modesArr = _commonModeStr != 0 ? ObjCRuntime.MsgSend_IntPtr_IntPtr(_clsNSArray, _selArrayWithObject, _commonModeStr) : 0;
             _commonModesArray = modesArr != 0 ? ObjCRuntime.MsgSend_IntPtr(modesArr, _selRetain) : 0;
 
@@ -315,6 +324,8 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
 
         ObjCRuntime.CGRect bounds = ObjCRuntime.MsgSend_CGRect(_view, _selBounds);
         float scale = (float)ResolveScale();
+        if (bounds.Size.Width <= 0 || bounds.Size.Height <= 0)
+            return new ViewportMetrics(0, 0, (float)scale, 0, 0);
         return ViewportMetrics.FromLogical(
             MathF.Max(0f, (float)bounds.Size.Width),
             MathF.Max(0f, (float)bounds.Size.Height),
@@ -349,6 +360,15 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
         }
     }
 
+    private bool _delayWake;
+
+    internal void RequestRecovery(long ticket, long due)
+    {
+        if (_controller?.Recovery.Ticket != ticket) return;
+        StopAnimationTimer();
+        SyncAnimationTimer();
+    }
+
     public void SyncAnimationTimer()
     {
         if (Volatile.Read(ref _disposedFlag) != 0 || _view == 0)
@@ -357,7 +377,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
             return;
         }
 
-        if (_needsAnimationTimer())
+        if (_needsAnimationTimer() || _controller?.Recovery.Ticket is > 0)
         {
             StartAnimationTimer();
         }
@@ -390,6 +410,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
         {
             StopAnimationTimer();
             DiscardImeMarkedText();
+            ObserveWindow(0);
             MacOsEmbeddedViewRegistry.Unregister(_view);
             if (_view != 0)
             {
@@ -453,7 +474,9 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
             }
 
             // macOS 14+ native ProMotion-aware CADisplayLink attached to NSView; fall back to NSTimer on macOS 13.
-            if (ObjCRuntime.MsgSend_Bool_IntPtr(_view, _selRespondsToSelector, _selDisplayLinkWithTarget))
+            int delay = _controller?.Recovery.DelayMilliseconds ?? 0;
+            _delayWake = delay > 0;
+            if (!_delayWake && ObjCRuntime.MsgSend_Bool_IntPtr(_view, _selRespondsToSelector, _selDisplayLinkWithTarget))
             {
                 nint displayLink = ObjCRuntime.MsgSend_IntPtr_IntPtr_IntPtr(_view, _selDisplayLinkWithTarget, _view, _selAnimationTick);
                 if (displayLink != 0)
@@ -467,7 +490,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
 
             nint timerCls = ObjCRuntime.GetClass("NSTimer");
             nint selTimer = ObjCRuntime.RegisterSelector("timerWithTimeInterval:target:selector:userInfo:repeats:");
-            nint timer = MsgSend_IntPtr_Double_IntPtr_IntPtr_IntPtr_Bool(timerCls, selTimer, 1.0 / 120.0, _view, _selAnimationTick, 0, true);
+            nint timer = MsgSend_IntPtr_Double_IntPtr_IntPtr_IntPtr_Bool(timerCls, selTimer, _delayWake ? delay / 1000.0 : 1.0 / 120.0, _view, _selAnimationTick, 0, !_delayWake);
             if (timer == 0)
             {
                 return;
@@ -551,10 +574,24 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
         delegate* unmanaged[Cdecl]<nint, nint, nint, void> mouseMovedImp = &MouseMovedImp;
         delegate* unmanaged[Cdecl]<nint, nint, nint, void> mouseExitedImp = &MouseExitedImp;
         delegate* unmanaged[Cdecl]<nint, nint, nint, void> scrollWheelImp = &ScrollWheelImp;
+        delegate* unmanaged[Cdecl]<nint, nint, nint> accessibilityLabel = &AccessibilityLabelImp;
+        _ = ObjCRuntime.AddMethod(cls, ObjCRuntime.RegisterSelector("accessibilityLabel"), (nint)accessibilityLabel, "@@:");
+        delegate* unmanaged[Cdecl]<nint, nint, nint> accessibilityRole = &AccessibilityRoleImp;
+        _ = ObjCRuntime.AddMethod(cls, ObjCRuntime.RegisterSelector("accessibilityRole"), (nint)accessibilityRole, "@@:");
+        delegate* unmanaged[Cdecl]<nint, nint, byte> accessibilityPerformPress = &AccessibilityPerformPressImp;
+        _ = ObjCRuntime.AddMethod(cls, ObjCRuntime.RegisterSelector("accessibilityPerformPress"), (nint)accessibilityPerformPress, "B@:");
+        delegate* unmanaged[Cdecl]<nint, nint, byte> isAccessibilityElement = &IsAccessibilityElementImp;
+        _ = ObjCRuntime.AddMethod(cls, ObjCRuntime.RegisterSelector("isAccessibilityElement"), (nint)isAccessibilityElement, "B@:");
+        delegate* unmanaged[Cdecl]<nint, nint, nint, void> flagsImp = &FlagsChangedImp;
+        _ = ObjCRuntime.AddMethod(cls, ObjCRuntime.RegisterSelector("flagsChanged:"), (nint)flagsImp, "v@:@");
+        delegate* unmanaged[Cdecl]<nint, nint, nint, void> keyUpImp = &KeyUpImp;
+        _ = ObjCRuntime.AddMethod(cls, ObjCRuntime.RegisterSelector("keyUp:"), (nint)keyUpImp, "v@:@");
         delegate* unmanaged[Cdecl]<nint, nint, nint, void> keyDownImp = &KeyDownImp;
         delegate* unmanaged[Cdecl]<nint, nint, nint, byte> performKeyEqImp = &PerformKeyEquivalentImp;
         delegate* unmanaged[Cdecl]<nint, nint, ObjCRuntime.CGSize, void> setFrameSizeImp = &SetFrameSizeImp;
         delegate* unmanaged[Cdecl]<nint, nint, void> backingChangedImp = &ViewDidChangeBackingPropertiesImp;
+        delegate* unmanaged[Cdecl]<nint, nint, nint, void> keyLost = &WindowResignedImp;
+        _ = ObjCRuntime.AddMethod(cls, ObjCRuntime.RegisterSelector("raviaWindowResigned:"), (nint)keyLost, "v@:@");
         delegate* unmanaged[Cdecl]<nint, nint, void> movedToWindowImp = &ViewDidMoveToWindowImp;
         delegate* unmanaged[Cdecl]<nint, nint, void> didHideImp = &ViewDidHideImp;
         delegate* unmanaged[Cdecl]<nint, nint, void> didUnhideImp = &ViewDidUnhideImp;
@@ -590,6 +627,40 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte BecomeFirstResponderImp(nint self, nint cmd) => 1;
 
+    private nint _observedWindow;
+
+    private void ObserveWindow(nint window)
+    {
+        if (window == _observedWindow) return;
+        nint center = ObjCRuntime.MsgSend_IntPtr(ObjCRuntime.GetClass("NSNotificationCenter"),
+            ObjCRuntime.RegisterSelector("defaultCenter"));
+        nint name = ObjCRuntime.CreateNSString("NSWindowDidResignKeyNotification");
+        if (_observedWindow != 0)
+        {
+            ObjCRuntime.MsgSend_Void_Nint_IntPtr_IntPtr(center, ObjCRuntime.RegisterSelector("removeObserver:name:object:"),
+                _view, name, _observedWindow);
+            _controller?.ResetHeldInput();
+        }
+
+        _observedWindow = window;
+        if (window != 0)
+            ObjCRuntime.MsgSend_Void_IntPtr_IntPtr_IntPtr_IntPtr(center, ObjCRuntime.RegisterSelector("addObserver:selector:name:object:"),
+                _view, ObjCRuntime.RegisterSelector("raviaWindowResigned:"), name, window);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void WindowResignedImp(nint self, nint cmd, nint notification)
+    {
+        try
+        {
+            if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? view))
+                view._controller?.ResetHeldInput();
+        }
+        catch
+        {
+        }
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte ResignFirstResponderImp(nint self, nint cmd)
     {
@@ -597,7 +668,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
         {
             if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? view))
             {
-                view._controller?.HandleWindowResignKey();
+                if (view._controller is { InputBlocked: false } loop) loop.HandleWindowResignKey();
                 view.DiscardImeMarkedText();
                 view._onStepFrame();
                 view.SyncAnimationTimer();
@@ -653,6 +724,9 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
             ObjCRuntime.MsgSendSuper_Void(&sup, cmd);
             if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? v))
             {
+                if (v._observedWindow != 0 && v.WindowHandle != 0 && v._observedWindow != v.WindowHandle)
+                    v._onWindowAttachedChanged(false);
+                v.ObserveWindow(v.WindowHandle);
                 bool attached = v.WindowHandle != 0;
                 v._onWindowAttachedChanged(attached);
                 if (attached)
@@ -726,6 +800,20 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
         {
             if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? v))
             {
+                if (timer != v._animationTimer) return;
+                if (v._controller is { } controller && controller.Recovery.Ticket is > 0 and var ticket)
+                {
+                    bool delayed = v._delayWake;
+                    v.StopAnimationTimer();
+                    if (!delayed)
+                    {
+                        controller.StepScheduledFrame(ticket);
+                        if (controller.IsDirty) v.PostWakeup();
+                    }
+                    v.SyncAnimationTimer();
+                    return;
+                }
+
                 long now = Stopwatch.GetTimestamp();
                 float dt = v._lastTickTimestamp != 0
                     ? Math.Clamp((float)((now - v._lastTickTimestamp) / (double)Stopwatch.Frequency), 0.001f, 0.05f)
@@ -733,7 +821,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
                 v._lastTickTimestamp = now;
                 v._onAnimationTick(dt);
                 v._onStepFrame();
-                if (!v._needsAnimationTimer())
+                if (!v._needsAnimationTimer() && v._controller?.Recovery.Ticket is not > 0)
                 {
                     v.StopAnimationTimer();
                 }
@@ -762,4 +850,64 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
         nint actionSel,
         nint userInfo,
         [MarshalAs(UnmanagedType.U1)] bool repeats);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte IsAccessibilityElementImp(nint self, nint cmd)
+    {
+        try
+        {
+            if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? view) &&
+                view._controller is { IsSurfaceIsolated: true } loop) return 1;
+            nint implementation = ObjCRuntime.MsgSend_IntPtr_IntPtr(ObjCRuntime.ClassGetSuperclass(s_viewClass),
+                ObjCRuntime.RegisterSelector("instanceMethodForSelector:"), cmd);
+            if (implementation == 0) return 0;
+            return ((delegate* unmanaged[Cdecl]<nint, nint, byte>)implementation)(self, cmd);
+        }
+        catch { return 0; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte AccessibilityPerformPressImp(nint self, nint cmd)
+    {
+        try
+        {
+            if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? view) &&
+                view._controller is { IsSurfaceIsolated: true } loop) return loop.RequestSurfaceProbe() ? (byte)1 : (byte)0;
+            nint implementation = ObjCRuntime.MsgSend_IntPtr_IntPtr(ObjCRuntime.ClassGetSuperclass(s_viewClass),
+                ObjCRuntime.RegisterSelector("instanceMethodForSelector:"), cmd);
+            if (implementation == 0) return 0;
+            return ((delegate* unmanaged[Cdecl]<nint, nint, byte>)implementation)(self, cmd);
+        }
+        catch { return 0; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint AccessibilityRoleImp(nint self, nint cmd)
+    {
+        try
+        {
+            if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? view) &&
+                view._controller is { IsSurfaceIsolated: true } loop) return ObjCRuntime.CreateNSString("AXButton");
+            nint implementation = ObjCRuntime.MsgSend_IntPtr_IntPtr(ObjCRuntime.ClassGetSuperclass(s_viewClass),
+                ObjCRuntime.RegisterSelector("instanceMethodForSelector:"), cmd);
+            if (implementation == 0) return 0;
+            return ((delegate* unmanaged[Cdecl]<nint, nint, nint>)implementation)(self, cmd);
+        }
+        catch { return 0; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint AccessibilityLabelImp(nint self, nint cmd)
+    {
+        try
+        {
+            if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? view) &&
+                view._controller is { IsSurfaceIsolated: true } loop) return ObjCRuntime.CreateNSString("Retry display");
+            nint implementation = ObjCRuntime.MsgSend_IntPtr_IntPtr(ObjCRuntime.ClassGetSuperclass(s_viewClass),
+                ObjCRuntime.RegisterSelector("instanceMethodForSelector:"), cmd);
+            if (implementation == 0) return 0;
+            return ((delegate* unmanaged[Cdecl]<nint, nint, nint>)implementation)(self, cmd);
+        }
+        catch { return 0; }
+    }
 }

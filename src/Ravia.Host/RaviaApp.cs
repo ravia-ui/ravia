@@ -185,13 +185,28 @@ public static partial class RaviaApp
         return windowManager.RunPrimary(scene);
     }
 
-    internal sealed class SurfaceFrameRenderer : IFrameRenderer
+    internal sealed class SurfaceFrameRenderer : IFrameRenderer, ISurfaceFramePresenter
     {
         private readonly RaviaGpuContext _context;
         private readonly IRaviaSurfaceRenderTarget _surface;
         private readonly RaviaRendererInfo _rendererInfo;
         private ThemePalette _activePalette;
         private bool _hasPalette;
+
+        public HostSubmission Present(FrameArena arena, in ThemePalette palette, in HostDeadline deadline,
+            out long generation, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Full(_surface, _context, arena, in palette, in deadline, out generation, out stats);
+        }
+
+        public HostSubmission PresentCached(long generation, in ThemePalette palette, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Cached(_surface, generation, in palette, out stats);
+        }
 
         public SurfaceFrameRenderer(
             RaviaGpuContext context,

@@ -28,7 +28,7 @@ public abstract partial class AndroidRaviaActivity
     {
         if (OperatingSystem.IsAndroidVersionAtLeast(33))
         {
-            RunOnUiThread(() => SyncAndroidBackInvokedRegistration(canHandleBack));
+            SyncAndroidBackInvokedRegistration(_controller?.CanHandleBack ?? false);
         }
     }
 
@@ -60,6 +60,7 @@ public abstract partial class AndroidRaviaActivity
             return;
         }
 
+        if (_controller.BackBlocked) return;
         if (_controller.HandleBack())
         {
             _choreographer?.RequestFrame();
@@ -78,7 +79,9 @@ public abstract partial class AndroidRaviaActivity
             return;
         }
 
+        bool blocked = _controller.BackBlocked;
         bool handled = _controller.HandlePredictiveBack(in e);
+        if (blocked) return;
         if (handled || _controller.IsDirty)
         {
             _choreographer?.RequestFrame();

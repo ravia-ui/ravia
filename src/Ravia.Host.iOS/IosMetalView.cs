@@ -1,4 +1,5 @@
 using CoreAnimation;
+using Native = Ravia.Host.MacOS.ObjCRuntime;
 using ObjCRuntime;
 using Ravia.Host.MacOS;
 
@@ -28,8 +29,17 @@ public sealed class IosMetalView : UIView
     private readonly NSSetEnumerator _touchEnumerator;
     private TouchEventKind _pendingTouchKind;
     private bool _pendingTouchHandled;
-    private nint _touchHandle0;
-    private nint _touchHandle1;
+    private readonly nint[] _touchHandles = new nint[32];
+    private readonly NSSetEnumerator _pressEnumerator;
+    private NSObject? _resignKeyObserver;
+    private bool _pressDown;
+    private bool _pressRepeat;
+    private HardwarePressBatch _pressBatch;
+    private readonly NSSetEnumerator _collectSystemPress;
+    private nint _systemPresses;
+    private MobileWindowAttachment _attachment;
+    internal RaviaEmbeddedRuntime? EmbeddedRuntime { get; set; }
+    internal Action? EmbeddedWindowChanged { get; set; }
 
     /// <summary>Creates an <see cref="IosMetalView"/> sized to <paramref name="frame"/>.</summary>
     public IosMetalView(CGRect frame)
@@ -38,6 +48,8 @@ public sealed class IosMetalView : UIView
         IsAccessibilityElement = false;
         MultipleTouchEnabled = true;
         _touchEnumerator = OnEnumerateTouch;
+        _pressEnumerator = OnEnumeratePress;
+        _collectSystemPress = CollectSystemPress;
         ContentScaleFactor = ResolveScreenScale();
         if (Layer is CAMetalLayer metalLayer)
         {
@@ -58,6 +70,19 @@ public sealed class IosMetalView : UIView
                 metalLayer.ContentsScale = scale;
             }
         }
+
+        nint window = Window?.Handle.Handle ?? 0;
+        if (_controller is null || window == _attachment.Window || EmbeddedRuntime?.IsDisposed == true) return;
+        _keyboardOverlapPt = 0;
+        Array.Clear(_touchHandles);
+        if (window != 0) UpdateDrawableSize();
+        _attachment.Move(window, _controller, ComputeMetrics(), EmbeddedRuntime, _touchRecognizer);
+        EmbeddedWindowChanged?.Invoke();
+        if (window != 0)
+        {
+            OnIsolationChanged();
+            _displayLink?.RequestFrame();
+        }
     }
 
     /// <summary>Returns <see cref="CAMetalLayer"/> as the backing Core Animation layer class.</summary>
@@ -74,10 +99,16 @@ public sealed class IosMetalView : UIView
         IosAccessibilityProjection accessibility)
     {
         _controller = controller;
+        _attachment = new MobileWindowAttachment(Window?.Handle.Handle ?? 0);
+        controller.IsolationChanged += OnIsolationChanged;
         _touchRecognizer = touchRecognizer;
         _displayLink = displayLink;
         _accessibility = accessibility;
 
+        _resignKeyObserver = UIWindow.Notifications.ObserveDidResignKey((_, args) =>
+        {
+            if (args.Notification.Object == Window) controller.ResetHeldInput();
+        });
         _kbWillChangeObserver = UIKeyboard.Notifications.ObserveWillChangeFrame((_, args) =>
         {
             CGRect endFrame = ConvertRectFromView(args.FrameEnd, null);
@@ -202,6 +233,7 @@ public sealed class IosMetalView : UIView
             (float)insets.Bottom,
             (float)insets.Left,
             _keyboardOverlapPt);
+        if (Bounds.Width <= 0 || Bounds.Height <= 0) return new ViewportMetrics(0, 0, scale, 0, 0);
         return ViewportMetrics.FromLogical((float)Bounds.Width, (float)Bounds.Height, scale, safeArea, InputModality.Touch);
     }
 
@@ -209,6 +241,14 @@ public sealed class IosMetalView : UIView
     public override void LayoutSubviews()
     {
         base.LayoutSubviews();
+        UpdateDrawableSize();
+        if (EmbeddedRuntime is { } runtime) runtime.HandleResize(ComputeMetrics());
+        else _controller?.HandleResize(ComputeMetrics());
+        _displayLink?.RequestFrame();
+    }
+
+    private void UpdateDrawableSize()
+    {
         if (Layer is CAMetalLayer metalLayer)
         {
             metalLayer.ContentsScale = ContentScaleFactor;
@@ -216,16 +256,14 @@ public sealed class IosMetalView : UIView
                 Math.Max(1.0, Math.Round(Bounds.Width * ContentScaleFactor)),
                 Math.Max(1.0, Math.Round(Bounds.Height * ContentScaleFactor)));
         }
-
-        _controller?.HandleResize(ComputeMetrics());
-        _displayLink?.RequestFrame();
     }
 
     /// <inheritdoc />
     public override void SafeAreaInsetsDidChange()
     {
         base.SafeAreaInsetsDidChange();
-        _controller?.HandleSafeAreaChanged(ComputeMetrics().SafeArea);
+        if (EmbeddedRuntime is { } runtime) runtime.HandleResize(ComputeMetrics());
+        else _controller?.HandleSafeAreaChanged(ComputeMetrics().SafeArea);
         _displayLink?.RequestFrame();
     }
 
@@ -286,8 +324,82 @@ public sealed class IosMetalView : UIView
     private void UpdateKeyboardOverlap(float overlapPt)
     {
         _keyboardOverlapPt = float.IsFinite(overlapPt) && overlapPt > 0f ? overlapPt : 0f;
-        _controller?.HandleSafeAreaChanged(ComputeMetrics().SafeArea);
+        if (EmbeddedRuntime is { } runtime) runtime.HandleResize(ComputeMetrics());
+        else _controller?.HandleSafeAreaChanged(ComputeMetrics().SafeArea);
         _displayLink?.RequestFrame();
+    }
+
+    /// <inheritdoc />
+    public override bool CanBecomeFirstResponder => _controller?.InputBlocked == true || base.CanBecomeFirstResponder;
+
+    private void OnIsolationChanged()
+    {
+        if (_controller?.IsSurfaceIsolated == true && Window is not null) BecomeFirstResponder();
+    }
+
+    internal bool FilterPresses(UIView receiver, NSSet<UIPress> presses, UIPressesEvent evt,
+        bool down, bool repeat, string selector)
+    {
+        if (_controller is null) return false;
+        _pressBatch = default;
+        _pressDown = down;
+        _pressRepeat = repeat;
+        presses.Enumerate(_pressEnumerator);
+        if (!_pressBatch.Consumed) return false;
+        if (_pressBatch.HasSystemPress) ForwardSystemPresses(receiver, presses, evt, selector);
+        return true;
+    }
+
+    private void OnEnumeratePress(NSObject obj, ref bool stop)
+    {
+        if (_controller is null || obj is not UIPress press) return;
+        long? code = press.Key is { } key ? (long)key.KeyCode : null;
+        _pressBatch.Observe(_controller, code == 0 ? (long)press.Handle.Handle : code, _pressDown, _pressRepeat);
+    }
+
+    private void CollectSystemPress(NSObject obj, ref bool stop)
+    {
+        if (obj is UIPress { Key: null })
+            Native.MsgSend_Void_IntPtr(_systemPresses, Native.RegisterSelector("addObject:"), obj.Handle);
+    }
+
+    // NSMutableSet<T> is not an NSSet<T> in the managed binding. Dispatch the
+    // autoreleased subset directly to the UIKit base implementation without a GC copy.
+    private unsafe void ForwardSystemPresses(UIView receiver, NSSet<UIPress> presses, UIPressesEvent evt, string selector)
+    {
+        nint subset = Native.MsgSend_IntPtr(Native.GetClass("NSMutableSet"), Native.RegisterSelector("set"));
+        _systemPresses = subset;
+        try { presses.Enumerate(_collectSystemPress); }
+        finally { _systemPresses = 0; }
+
+        nint baseClass = Native.GetClass(receiver is UITextField ? "UITextField" : receiver is UITextView ? "UITextView" : "UIView");
+        nint cmd = Native.RegisterSelector(selector);
+        nint implementation = Native.MsgSend_IntPtr_IntPtr(baseClass, Native.RegisterSelector("instanceMethodForSelector:"), cmd);
+        ((delegate* unmanaged<nint, nint, nint, nint, void>)implementation)(receiver.Handle, cmd, subset, evt.Handle);
+    }
+
+    /// <inheritdoc />
+    public override void PressesBegan(NSSet<UIPress> presses, UIPressesEvent evt)
+    {
+        if (!FilterPresses(this, presses, evt, true, false, "pressesBegan:withEvent:")) base.PressesBegan(presses, evt);
+    }
+
+    /// <inheritdoc />
+    public override void PressesChanged(NSSet<UIPress> presses, UIPressesEvent evt)
+    {
+        if (!FilterPresses(this, presses, evt, true, true, "pressesChanged:withEvent:")) base.PressesChanged(presses, evt);
+    }
+
+    /// <inheritdoc />
+    public override void PressesEnded(NSSet<UIPress> presses, UIPressesEvent evt)
+    {
+        if (!FilterPresses(this, presses, evt, false, false, "pressesEnded:withEvent:")) base.PressesEnded(presses, evt);
+    }
+
+    /// <inheritdoc />
+    public override void PressesCancelled(NSSet<UIPress> presses, UIPressesEvent evt)
+    {
+        if (!FilterPresses(this, presses, evt, false, false, "pressesCancelled:withEvent:")) base.PressesCancelled(presses, evt);
     }
 
     private void DispatchTouch(NSSet touches, TouchEventKind kind)
@@ -297,9 +409,11 @@ public sealed class IosMetalView : UIView
             return;
         }
 
+        bool blocked = _controller?.InputBlocked == true;
         _pendingTouchKind = kind;
         _pendingTouchHandled = false;
         touches.Enumerate(_touchEnumerator);
+        if (blocked) return;
         if (_pendingTouchHandled)
         {
             _displayLink?.RequestFrame();
@@ -338,44 +452,17 @@ public sealed class IosMetalView : UIView
 
     private int ResolveTouchPointerId(nint handle, TouchEventKind kind)
     {
-        if (handle == _touchHandle0)
-        {
-            return 0;
-        }
-
-        if (handle == _touchHandle1)
-        {
-            return 1;
-        }
-
-        if (kind == TouchEventKind.Down)
-        {
-            if (_touchHandle0 == 0)
-            {
-                _touchHandle0 = handle;
-                return 0;
-            }
-
-            if (_touchHandle1 == 0)
-            {
-                _touchHandle1 = handle;
-                return 1;
-            }
-        }
-
-        return -1;
+        int index = _touchHandles.AsSpan().IndexOf(handle);
+        if (index >= 0 || kind != TouchEventKind.Down) return index;
+        index = _touchHandles.AsSpan().IndexOf(0);
+        if (index >= 0) _touchHandles[index] = handle;
+        return index;
     }
 
     private void ReleaseTouchPointerId(nint handle)
     {
-        if (_touchHandle0 == handle)
-        {
-            _touchHandle0 = 0;
-        }
-        else if (_touchHandle1 == handle)
-        {
-            _touchHandle1 = 0;
-        }
+        int index = _touchHandles.AsSpan().IndexOf(handle);
+        if (index >= 0) _touchHandles[index] = 0;
     }
 
     /// <inheritdoc />
@@ -383,6 +470,7 @@ public sealed class IosMetalView : UIView
     {
         if (disposing)
         {
+            _resignKeyObserver?.Dispose();
             _kbWillChangeObserver?.Dispose();
             _kbWillHideObserver?.Dispose();
             _reduceMotionObserver?.Dispose();
@@ -408,6 +496,9 @@ public sealed class IosMetalView : UIView
             _darkerColorsObserver = null;
             _invertColorsObserver = null;
             _traitChangeRegistration = null;
+            if (_controller is not null) _controller.IsolationChanged -= OnIsolationChanged;
+            EmbeddedWindowChanged = null;
+            EmbeddedRuntime = null;
             _controller = null;
             _touchRecognizer = null;
             _displayLink = null;

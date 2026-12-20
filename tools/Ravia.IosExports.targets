@@ -1,0 +1,48 @@
+<Project>
+  <!-- Apple's linker expands _ravia_* but strip uses literal names from the same list.
+       Inspect only defined external machine-code symbols. Rust bitcode may be newer than Xcode. -->
+  <PropertyGroup>
+    <_RaviaListIosExports>/bin/bash -o pipefail -c "export LC_ALL=C; xcrun nm --no-llvm-bc -gjU libravia_native.a | grep -E '^_ravia_[A-Za-z0-9_]+$' | sort -u"</_RaviaListIosExports>
+  </PropertyGroup>
+
+  <Target Name="_RaviaAddIosExports" AfterTargets="_RaviaAddHostIosNativeReference"
+          Condition="'$(_ExportSymbolsExplicitly)' == 'true' and '@(_RaviaHostIosNativeReference)' != ''">
+    <Exec Command="$(_RaviaListIosExports)" WorkingDirectory="%(_RaviaHostIosNativeReference.RootDir)%(_RaviaHostIosNativeReference.Directory)"
+          ConsoleToMSBuild="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput" ItemName="_RaviaIosExportsOutput" />
+    </Exec>
+    <ItemGroup>
+      <_RaviaIosExports Include="@(_RaviaIosExportsOutput)"
+          Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_RaviaIosExportsOutput.Identity)', '^_ravia_[A-Za-z0-9_]+$'))" />
+    </ItemGroup>
+    <Error Condition="!@(_RaviaIosExports->AnyHaveMetadataValue('Identity', '_ravia_context_create'))"
+           Text="Ravia iOS engine does not export ravia_context_create." />
+    <ItemGroup>
+      <_ProcessedReferenceNativeSymbol Include="@(_RaviaIosExports)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Generate per-slice manifests at pack time. NuGet consumers never need to run nm. -->
+  <ItemGroup Condition="'$(_RaviaPackIosFramework)' != ''">
+    <_RaviaPackSlice Include="ios-arm64;ios-arm64-simulator" />
+  </ItemGroup>
+  <Target Name="_RaviaPackIosExports" BeforeTargets="_GetPackageFiles" DependsOnTargets="_VerifyRaviaNativeIosArtifacts"
+          Condition="'$(_RaviaPackIosFramework)' != ''" Outputs="%(_RaviaPackSlice.Identity)">
+    <Exec Command="$(_RaviaListIosExports)" WorkingDirectory="$(_RaviaPackIosFramework)/%(_RaviaPackSlice.Identity)"
+          ConsoleToMSBuild="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput" ItemName="_RaviaSliceExportsOutput" />
+    </Exec>
+    <ItemGroup>
+      <_RaviaSliceExports Include="@(_RaviaSliceExportsOutput)"
+          Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_RaviaSliceExportsOutput.Identity)', '^_ravia_[A-Za-z0-9_]+$'))" />
+    </ItemGroup>
+    <Error Condition="!@(_RaviaSliceExports->AnyHaveMetadataValue('Identity', '_ravia_context_create'))"
+           Text="Ravia iOS package slice %(_RaviaPackSlice.Identity) does not export ravia_context_create." />
+    <WriteLinesToFile File="$(IntermediateOutputPath)%(_RaviaPackSlice.Identity).exports"
+                      Lines="@(_RaviaSliceExports)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <None Include="$(IntermediateOutputPath)%(_RaviaPackSlice.Identity).exports"
+            Pack="true" PackagePath="native/ios/%(_RaviaPackSlice.Identity).exports" />
+    </ItemGroup>
+  </Target>
+</Project>

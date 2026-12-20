@@ -12,22 +12,23 @@ public sealed partial class FrameLoopController
     public CursorStyle CurrentCursor => _currentCursor;
 
     /// <summary>True when a pending 2D pan gesture has <c>GestureEager</c> enabled.</summary>
-    public bool HasPendingEagerPan => _scene.HasPendingEagerPan;
+    public bool HasPendingEagerPan => !InputBlocked && _scene.HasPendingEagerPan;
 
     /// <summary>True while a 2D pan gesture is actively tracking pointer/touch movement.</summary>
-    public bool HasActivePan => _scene.HasActivePan;
+    public bool HasActivePan => !InputBlocked && _scene.HasActivePan;
 
     /// <summary>True while a <c>&lt;Draggable&gt;</c> source is armed and awaiting drag activation.</summary>
-    public bool HasPendingDrag => _scene.HasPendingDrag;
+    public bool HasPendingDrag => !InputBlocked && _scene.HasPendingDrag;
 
     /// <summary>True while an in-app <c>&lt;Draggable&gt;</c> drag session is active.</summary>
-    public bool HasActiveDrag => _scene.HasActiveDrag;
+    public bool HasActiveDrag => !InputBlocked && _scene.HasActiveDrag;
 
     /// <summary>Remaining seconds until the next demand-driven gesture timer fires, or <c>-1</c> when idle.</summary>
     public float NextGestureTimerDelaySeconds
     {
         get
         {
+            if (InputBlocked) return -1f;
             float sceneDelay = _scene.NextGestureTimerDelaySeconds;
             if (!RaviaDiagnosticsRegistry.IsSupported || _diagnosticsSession is null)
             {
@@ -50,6 +51,7 @@ public sealed partial class FrameLoopController
     /// <summary>Dispatches a 2-finger touch or trackpad pinch/scale/rotate event to the scene.</summary>
     public bool HandlePinchEvent(in PinchInputEvent e)
     {
+        if (InputBlocked) return true;
         UpdateActiveInputModality(e.Modality);
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnPinchEvent(in e, _arena, ref invalidation);
@@ -60,6 +62,7 @@ public sealed partial class FrameLoopController
     /// <summary>Dispatches a key-up event to the scene and merges invalidations.</summary>
     public bool HandleKeyUp(KeyCode key, KeyModifiers modifiers = KeyModifiers.None)
     {
+        if (InputBlocked) return true;
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnKeyUp(key, modifiers, ref invalidation, _arena);
         MergeInvalidation(in invalidation);
@@ -69,6 +72,7 @@ public sealed partial class FrameLoopController
     /// <summary>Notifies the scene of a live held-modifier transition (e.g., macOS <c>FlagsChanged</c>).</summary>
     public bool HandleModifiersChanged(KeyModifiers modifiers)
     {
+        if (InputBlocked) return true;
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnModifiersChanged(modifiers, ref invalidation);
         MergeInvalidation(in invalidation);
@@ -77,11 +81,12 @@ public sealed partial class FrameLoopController
 
     /// <summary>Read-only peek checking whether an active <c>&lt;ShortcutScope&gt;</c> matches the chord.</summary>
     public bool HasMatchingShortcut(KeyCode key, KeyModifiers modifiers, bool isRepeat = false) =>
-        _scene.HasMatchingShortcut(key, modifiers, isRepeat, _arena);
+        !InputBlocked && _scene.HasMatchingShortcut(key, modifiers, isRepeat, _arena);
 
     /// <summary>Advances demand-driven gesture timers (<c>OnLongPress</c>, long-press drag, diagnostics 3-finger hold) by <paramref name="deltaTimeSeconds"/>.</summary>
     public bool TickGestureTimers(float deltaTimeSeconds)
     {
+        if (InputBlocked) return false;
         bool diagTriggered = false;
         if (RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null)
         {
@@ -106,6 +111,7 @@ public sealed partial class FrameLoopController
     /// <summary>Re-evaluates and applies the desktop cursor at (<paramref name="logicalX"/>, <paramref name="logicalY"/>).</summary>
     public void SyncCursorAt(float logicalX, float logicalY)
     {
+        if (InputBlocked) return;
         _hasLastPointerPos = true;
         _lastPointerX = logicalX;
         _lastPointerY = logicalY;

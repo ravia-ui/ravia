@@ -39,12 +39,13 @@ internal sealed partial class IosNativeHostBackend : INativeHostBackend, IDispos
     public void SetUnderlayModeActive(bool active)
     {
         _underlayRequested = active;
-        ApplyUnderlayMode(active && VisibleTrueUnderlayCount > 0);
+        ApplyUnderlayMode(!_surfaceHidden && active && VisibleTrueUnderlayCount > 0);
     }
 
-    // D10b: the metal layer only turns non-opaque while a visible true underlay exists (overlays never need it).
+    // Hiding native views during recovery must preserve alpha for the first successful drawable.
     private void ApplyUnderlayMode(bool active)
     {
+        active = MetalLayerPolicy.ResolveAlpha(_surfaceHidden, _lastTransparent, active);
         if (_disposed || _metalView.Handle == NativeHandle.Zero || active == _underlayApplied)
         {
             return;

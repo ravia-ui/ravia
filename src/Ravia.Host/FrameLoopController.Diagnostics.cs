@@ -93,7 +93,7 @@ public sealed partial class FrameLoopController
         width = 0;
         height = 0;
 
-        if (!_surfaceAttached || _lifecycleState == AppLifecycleState.Background)
+        if (_isolated || _stepping || !SurfaceEligible || !Recovery.Eligible)
         {
             return false;
         }
@@ -112,7 +112,7 @@ public sealed partial class FrameLoopController
 
             if (IsDirty)
             {
-                _ = StepIfDirty();
+                if (StepIfDirty().Kind is FrameStepKind.Idle or FrameStepKind.SurfaceTimeout) return false;
             }
 
             _renderer.GetConfiguredDimensions(out uint physW, out uint physH);
@@ -139,7 +139,7 @@ public sealed partial class FrameLoopController
             if (status == RaviaStatus.CacheInvalidated)
             {
                 _layoutDirty = true;
-                _ = StepIfDirty();
+                if (StepIfDirty().Kind is FrameStepKind.Idle or FrameStepKind.SurfaceTimeout) return false;
                 _renderer.GetConfiguredDimensions(out physW, out physH);
                 if (physW == 0 || physH == 0)
                 {
@@ -215,10 +215,12 @@ public sealed partial class FrameLoopController
         out long renderedFrameGen,
         out long frameAllocBytes)
     {
+        frameAllocBytes = 0;
         RaviaRenderStats stats;
         if (!RaviaDiagnosticsRegistry.IsSupported || _diagnosticsSession is not { } session)
         {
-            stats = _renderer.RenderFrame(_arena, in _activePalette, out renderedFrameGen);
+            stats = PresentFull(out renderedFrameGen);
+            if (SubmissionFailed) return default;
             _lastRenderStats = stats;
             _lastFrameCpuMs = Stopwatch.GetElapsedTime(frameStartTimestamp).TotalMilliseconds;
             frameAllocBytes = 0L;
@@ -241,7 +243,7 @@ public sealed partial class FrameLoopController
             {
                 session.AppendOverlay(ref overlayBuilder, this, _arena);
                 gpuStart = Stopwatch.GetTimestamp();
-                stats = _renderer.RenderFrame(_arena, in _activePalette, out renderedFrameGen);
+                stats = PresentFull(out renderedFrameGen);
             }
             finally
             {
@@ -251,9 +253,10 @@ public sealed partial class FrameLoopController
         else
         {
             gpuStart = Stopwatch.GetTimestamp();
-            stats = _renderer.RenderFrame(_arena, in _activePalette, out renderedFrameGen);
+            stats = PresentFull(out renderedFrameGen);
         }
 
+        if (SubmissionFailed) return default;
         long gpuTicks = Stopwatch.GetTimestamp() - gpuStart;
         double totalMs = Stopwatch.GetElapsedTime(frameStartTimestamp).TotalMilliseconds;
         _lastRenderStats = stats;

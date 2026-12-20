@@ -186,8 +186,8 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             NativeHandleSecondary = 0,
             Kind = RaviaSurfaceKind.CoreAnimationLayer,
             PresentMode = RaviaPresentMode.FifoVsync,
-            PhysicalWidth = initialMetrics.PhysicalWidth,
-            PhysicalHeight = initialMetrics.PhysicalHeight,
+            PhysicalWidth = Math.Max(1u, initialMetrics.PhysicalWidth),
+            PhysicalHeight = Math.Max(1u, initialMetrics.PhysicalHeight),
             DpiScale = initialMetrics.DpiScale,
             Flags = MacOsMaterialPolicy.ResolveSurfaceFlags(enableEdr, edrCapabilityEnabled: true),
         };
@@ -276,7 +276,8 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         ComponentSceneFactory.MountDeferredRootIfPending(_scene);
 
         var renderer = new SurfaceRendererAdapter(_gpuContext, _surface);
-        _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics);
+        _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics) { HostNativeHosts = _nativeHostManager };
+        if (initialMetrics.PhysicalWidth == 0 || initialMetrics.PhysicalHeight == 0) _controller.HandleResize(default);
         if (nativeHostBackend is null)
         {
             _controller.NativeOverlaySink = _nativeHostBackend;
@@ -303,7 +304,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             });
         });
 
-        var textOverlay = new IosTextInputOverlay(_rootView, _displayLink.RequestFrame);
+        var textOverlay = new IosTextInputOverlay(_rootView, _displayLink.RequestFrame, _metalView);
         _overlayCoordinator = new NativeTextInputOverlayCoordinator(_controller, textOverlay);
         textOverlay.AttachCoordinator(_overlayCoordinator);
         _touchRecognizer = new TouchScrollGestureRecognizer(_controller, _overlayCoordinator);
@@ -718,10 +719,26 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         _uiSyncContext = null;
     }
 
-    private sealed class SurfaceRendererAdapter(RaviaGpuContext context, RaviaGpuSurface surface) : IFrameRenderer
+    private sealed class SurfaceRendererAdapter(RaviaGpuContext context, RaviaGpuSurface surface) : IFrameRenderer, ISurfaceFramePresenter
     {
         private ThemePalette _activePalette;
         private bool _hasPalette;
+
+        public HostSubmission Present(FrameArena arena, in ThemePalette palette, in HostDeadline deadline,
+            out long generation, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Full(surface, context, arena, in palette, in deadline, out generation, out stats);
+        }
+
+        public HostSubmission PresentCached(long generation, in ThemePalette palette, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Cached(surface, generation, in palette, out stats);
+        }
+
 
         public void Resize(uint physicalWidth, uint physicalHeight) => surface.Resize(physicalWidth, physicalHeight);
         public void SetTheme(in ThemePalette palette) { _activePalette = palette; _hasPalette = true; }

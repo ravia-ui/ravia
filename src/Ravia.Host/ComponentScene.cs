@@ -14,7 +14,7 @@ internal interface IViewScene
 /// spring animations, and live Hot Reload support.
 /// </summary>
 /// <typeparam name="TRoot">Root component type (compiled from <c>.razor</c> or authored in C#).</typeparam>
-public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInputRegistry, IViewScene
+public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInputRegistry, IViewScene, ISurfaceInputCancellation
     where TRoot : RaviaComponent
 {
     private readonly ComponentHost _host;
@@ -322,7 +322,27 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
     public void AttachVideoManager(VideoManager? videos) => _host.AttachVideoManager(videos);
 
     /// <inheritdoc />
-    public void AttachNativeHostManager(NativeHostManager? nativeHosts) => _host.AttachNativeHostManager(nativeHosts);
+    public void AttachNativeHostManager(NativeHostManager? nativeHosts)
+    {
+        _nativeHostManager = nativeHosts;
+        _host.AttachNativeHostManager(nativeHosts);
+    }
+
+    private NativeHostManager? _nativeHostManager;
+    NativeHostManager? ISurfaceInputCancellation.NativeHosts => _nativeHostManager;
+
+    void ISurfaceInputCancellation.RestorePreparedProducers(bool viewports, bool videos)
+    {
+        // Full preparation drains slot flags independently of the cached redraw markers.
+        if (viewports) _host.ViewportSlots.MarkAllActiveDirty();
+        if (videos) _host.VideoSlots.MarkAllActiveDirty();
+    }
+
+    void ISurfaceInputCancellation.CancelForSurfaceFailure()
+    {
+        _interaction.HandleImeCancelComposition(_host);
+        _interaction.CancelPredictiveBack();
+    }
 
     /// <inheritdoc />
     public void AttachSystemMaterialProvider(ISystemMaterialProvider? provider) => _host.AttachSystemMaterialProvider(provider);

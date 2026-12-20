@@ -93,14 +93,6 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="_RaviaHostIosExportSymbols"
-          BeforeTargets="_ComputeLinkNativeExecutableInputs"
-          Condition="'$(RaviaPackNuGet)' != 'true' and '$(OutputType)' == 'Exe'">
-    <ItemGroup>
-      <_ProcessedReferenceNativeSymbol Condition="'$(_ExportSymbolsExplicitly)' == 'true'" Include="_ravia_%2A" />
-    </ItemGroup>
-  </Target>
-
   <Target Name="_RequireRaviaPackNuGetIos" BeforeTargets="GenerateNuspec">
     <Error Condition="'$(RaviaPackNuGet)' != 'true'"
            Text="Pack Ravia.Host.iOS via tools/pack-nuget.sh (-p:RaviaPackNuGet=true) so libravia_native is referenced via Ravia.Native.ios instead of embedded." />

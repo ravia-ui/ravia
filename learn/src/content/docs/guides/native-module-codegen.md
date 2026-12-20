@@ -88,7 +88,7 @@ On Android (`Target = NativeModuleTarget.Android`, `<RaviaNativeModuleTarget>And
 
 Include the emitted R8/ProGuard keep rule in your Android library's `consumer-rules.pro`:
 
-```proguard
+```text
 -keep class dev.raviaui.plugin.PluginIdentFacade {
     public static *;
     native <methods>;

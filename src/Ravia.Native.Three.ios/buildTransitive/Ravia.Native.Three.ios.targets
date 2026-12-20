@@ -20,8 +20,15 @@
   <Target Name="_RaviaNativeThreeIosExportSymbols"
           BeforeTargets="_ComputeLinkNativeExecutableInputs"
           Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeThreeIosTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and Exists('$(_RaviaNativeThreeIosStaticLib)')">
-    <ItemGroup>
-      <_ProcessedReferenceNativeSymbol Condition="'$(_ExportSymbolsExplicitly)' == 'true'" Include="_ravia_%2A" />
+    <!-- The iOS linker accepts globs, but the subsequent strip step needs exact names. -->
+    <ReadLinesFromFile Condition="'$(_ExportSymbolsExplicitly)' == 'true'"
+                       File="$(MSBuildThisFileDirectory)../native/ios/$(_RaviaNativeThreeIosSliceDir).exports">
+      <Output TaskParameter="Lines" ItemName="_RaviaNativeThreeIosExports" />
+    </ReadLinesFromFile>
+    <Error Condition="'$(_ExportSymbolsExplicitly)' == 'true' and !@(_RaviaNativeThreeIosExports->AnyHaveMetadataValue('Identity', '_ravia_context_create'))"
+           Text="Missing Ravia iOS exports for $(_RaviaNativeThreeIosSliceDir)." />
+    <ItemGroup Condition="'$(_ExportSymbolsExplicitly)' == 'true'">
+      <_ProcessedReferenceNativeSymbol Include="@(_RaviaNativeThreeIosExports)" />
     </ItemGroup>
   </Target>
 </Project>

@@ -5,6 +5,14 @@ description: "Run portable .ravia (Razor-based) views on bare net11.0-ios (CAMet
 
 Ravia UI targets **iOS (`net11.0-ios`)** and **Android (`net11.0-android`)** using bare OS hosts (**zero `Microsoft.Maui.Controls`** and zero `AppCompatActivity`), sharing the exact same `.ravia` (or `.razor`) components, Flexbox engine, and single-pass `wgpu` shaders as desktop.
 
+## When the display stops updating
+
+If the GPU times out while acquiring a surface texture, Ravia skips that frame and hides native views. It cancels unfinished text composition and suspends interaction until a full redraw succeeds. The host can make one automatic attempt on a later display callback if less than 1,250 ms has elapsed since the original frame began. A driver call already in progress can take longer.
+
+If recovery stalls, tap the view, press a hardware key, or activate **Retry display** with a screen reader. Ravia consumes that interaction through release. Use a new interaction after the display returns. After a failed manual attempt, further requests within one second share a single delayed attempt. Returning to the foreground or replacing the surface also allows a fresh redraw.
+
+This behavior applies to standalone and embedded Android, iOS, and macOS hosts. Deploy matching native and managed libraries. Older native libraries cannot report `RaviaStatus.SurfaceTimeout` (17). Low-level surface calls still throw `RaviaNativeException` on timeout. A host observing `FrameStepKind.SurfaceTimeout` should count no presentation.
+
 ## Portable `.ravia` / `.razor` with Safe-Area & Keyboard Tokens
 
 Use compile-time safe-area tokens (`pt-safe`, `pr-safe`, `pb-safe`, `pl-safe`, `p-safe`, `px-safe`, `py-safe`, and `pb-keyboard`) to adapt additively to notches, Dynamic Island, home indicators, and animated software keyboards with **0 B GC allocation per frame**:

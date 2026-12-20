@@ -3,21 +3,24 @@ namespace Ravia.Host;
 public sealed partial class FrameLoopController
 {
     private bool _lastCanHandleBack;
+    private bool _predictiveStarted;
+    private bool _blockedBack;
+    internal bool BackBlocked => _isolated || _blockedBack;
 
     /// <summary>True when a leading-edge pointer press may promote into a directional edge pan.</summary>
-    public bool HasPendingEdgePan => _scene.HasPendingEdgePan;
+    public bool HasPendingEdgePan => !InputBlocked && _scene.HasPendingEdgePan;
 
     /// <summary>True while a directional leading-edge pan gesture is actively captured.</summary>
-    public bool HasActiveEdgePan => _scene.HasActiveEdgePan;
+    public bool HasActiveEdgePan => !InputBlocked && _scene.HasActiveEdgePan;
 
     /// <summary>True when a pointer press inside a bidirectional horizontal-pan viewport may promote into a swipe.</summary>
-    public bool HasPendingHorizontalPan => _scene.HasPendingHorizontalPan;
+    public bool HasPendingHorizontalPan => !InputBlocked && _scene.HasPendingHorizontalPan;
 
     /// <summary>True while a bidirectional horizontal pan gesture is actively captured.</summary>
-    public bool HasActiveHorizontalPan => _scene.HasActiveHorizontalPan;
+    public bool HasActiveHorizontalPan => !InputBlocked && _scene.HasActiveHorizontalPan;
 
     /// <summary>True when a platform Back navigation action would currently be handled by the active scene.</summary>
-    public bool CanHandleBack => _scene.CanHandleBack(_arena);
+    public bool CanHandleBack => BackBlocked || _scene.CanHandleBack(_arena);
 
     /// <summary>
     /// Raised whenever <see cref="CanHandleBack"/> flips between <c>true</c> and <c>false</c>
@@ -26,7 +29,7 @@ public sealed partial class FrameLoopController
     public event Action<bool>? CanHandleBackChanged;
 
     /// <summary>Current zero-GC snapshot of any active Android API 34+ continuous predictive-back gesture.</summary>
-    public PredictiveBackState PredictiveBackState => _scene.PredictiveBackState;
+    public PredictiveBackState PredictiveBackState => BackBlocked ? default : _scene.PredictiveBackState;
 
     /// <summary>
     /// Dispatches a platform system Back navigation action into the scene, returning <c>true</c> if
@@ -34,6 +37,7 @@ public sealed partial class FrameLoopController
     /// </summary>
     public bool HandleBack()
     {
+        if (BackBlocked) return true;
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnBack(_arena, ref invalidation);
         MergeInvalidation(in invalidation);
@@ -47,6 +51,16 @@ public sealed partial class FrameLoopController
     /// </summary>
     public bool HandlePredictiveBack(in PredictiveBackEvent e)
     {
+        bool terminal = e.Phase is PredictiveBackPhase.Committed or PredictiveBackPhase.Cancelled;
+        if (e.Phase == PredictiveBackPhase.Started) _predictiveStarted = true;
+        if (terminal) _predictiveStarted = false;
+        if (BackBlocked)
+        {
+            _blockedBack = !terminal;
+            SyncCanHandleBack(force: terminal);
+            return true;
+        }
+
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnPredictiveBack(in e, _arena, ref invalidation);
         MergeInvalidation(in invalidation);
@@ -59,12 +73,12 @@ public sealed partial class FrameLoopController
     /// (<paramref name="logicalX"/>, <paramref name="logicalY"/>) in the active rendered frame (0 B GC).
     /// </summary>
     public bool HasInteractiveHitAt(float logicalX, float logicalY) =>
-        _scene.HasInteractiveHitAt(_arena, logicalX, logicalY);
+        !InputBlocked && _scene.HasInteractiveHitAt(_arena, logicalX, logicalY);
 
-    internal void SyncCanHandleBack()
+    internal void SyncCanHandleBack(bool force = false)
     {
-        bool canHandle = _scene.CanHandleBack(_arena);
-        if (canHandle != _lastCanHandleBack)
+        bool canHandle = CanHandleBack;
+        if (force || canHandle != _lastCanHandleBack)
         {
             _lastCanHandleBack = canHandle;
             CanHandleBackChanged?.Invoke(canHandle);

@@ -80,15 +80,19 @@ public sealed class RaviaView : IDisposable
             onDisposeSurface: DisposeGpuSurface,
             onHostInfrastructureReady: _hostContext.AttachHostInfrastructure);
 
+        _runtime.SetVisible(false);
         _hostContext.AttachRuntime(_runtime);
         _metalView.AttachController(_runtime.Controller);
-        _runtime.Scene.AttachWakeup(_metalView.PostWakeup);
-
-        if (logicalWidth > 0f && logicalHeight > 0f)
+        Controller.Recovery.Bind(_metalView.RequestRecovery, _metalView.StopAnimationTimer, () => _runtime.CanRenderFrame);
+        _runtime.Scene.AttachWakeup(() =>
         {
-            EnsureSurfaceCreated(_metalView.QueryCurrentMetrics());
-        }
+            if (!Controller.IsSurfaceIsolated) _metalView.PostWakeup();
+        });
+
     }
+
+    private bool _windowAttached;
+    private bool _viewHidden;
 
     /// <summary>Creates a brownfield macOS <see cref="RaviaView"/> hosting <typeparamref name="TRoot"/>.</summary>
     public static RaviaView Create<TRoot>(
@@ -200,6 +204,7 @@ public sealed class RaviaView : IDisposable
 
         if (metrics.LogicalWidth <= 0f || metrics.LogicalHeight <= 0f)
         {
+            _runtime.HandleResize(metrics);
             return;
         }
 
@@ -214,16 +219,9 @@ public sealed class RaviaView : IDisposable
             return;
         }
 
-        _runtime.SetVisible(attached);
-        if (attached)
-        {
-            ViewportMetrics metrics = _metalView.QueryCurrentMetrics();
-            if (metrics.LogicalWidth > 0f && metrics.LogicalHeight > 0f)
-            {
-                EnsureSurfaceCreated(metrics);
-                _metalView.PostWakeup();
-            }
-        }
+        _windowAttached = attached;
+        if (!attached) Controller.ResetHeldInput();
+        SyncWindowVisibility();
     }
 
     private void OnVisibilityChanged(bool visible)
@@ -233,16 +231,28 @@ public sealed class RaviaView : IDisposable
             return;
         }
 
-        _runtime.SetVisible(visible);
-        if (visible)
+        _viewHidden = !visible;
+        SyncWindowVisibility();
+    }
+
+    private void SyncWindowVisibility()
+    {
+        if (!_windowAttached || _viewHidden)
         {
-            _metalView.PostWakeup();
+            _runtime.SetVisible(false);
+            return;
         }
+
+        ViewportMetrics metrics = _metalView.QueryCurrentMetrics();
+        _runtime.HandleResize(metrics);
+        EnsureSurfaceCreated(metrics);
+        _runtime.SetVisible(true);
+        _metalView.PostWakeup();
     }
 
     private void EnsureSurfaceCreated(ViewportMetrics metrics)
     {
-        if (_surface is not null ||
+        if (!_windowAttached || _viewHidden || _surface is not null ||
             Volatile.Read(ref _disposedFlag) != 0 ||
             _runtime.GpuContext is null ||
             metrics.LogicalWidth <= 0f ||
@@ -304,10 +314,26 @@ public sealed class RaviaView : IDisposable
     private sealed class EmbeddedSurfaceRendererAdapter(
         RaviaGpuContext context,
         RaviaGpuSurface surface,
-        MacOsEmbeddedMetalView metalView) : IFrameRenderer
+        MacOsEmbeddedMetalView metalView) : IFrameRenderer, ISurfaceFramePresenter
     {
         private ThemePalette _activePalette;
         private bool _hasPalette;
+
+        public HostSubmission Present(FrameArena arena, in ThemePalette palette, in HostDeadline deadline,
+            out long generation, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Full(surface, context, arena, in palette, in deadline, out generation, out stats);
+        }
+
+        public HostSubmission PresentCached(long generation, in ThemePalette palette, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Cached(surface, generation, in palette, out stats);
+        }
+
 
         public void Resize(uint physicalWidth, uint physicalHeight) => surface.Resize(physicalWidth, physicalHeight);
         public void SetTheme(in ThemePalette palette) { _activePalette = palette; _hasPalette = true; }

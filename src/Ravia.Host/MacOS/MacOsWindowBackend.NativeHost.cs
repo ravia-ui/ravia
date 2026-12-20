@@ -330,7 +330,7 @@ internal sealed unsafe partial class MacOsWindowBackend
                 double relBottom = (bounds.ClipY + bounds.ClipHeight) - (bounds.Y + bounds.Height);
                 var childFrame = new ObjCRuntime.CGRect(relX, relBottom, bounds.Width, bounds.Height);
 
-                ObjCRuntime.MsgSend_Void_Bool(entry.ClipView, _selSetHidden, false);
+                ObjCRuntime.MsgSend_Void_Bool(entry.ClipView, _selSetHidden, _surfaceHidden);
                 ObjCRuntime.MsgSend_Void_CGRect(entry.ClipView, _selSetFrame, clipFrame);
                 if (entry.ChildView != 0)
                 {
@@ -399,7 +399,7 @@ internal sealed unsafe partial class MacOsWindowBackend
             double relBottom = (bounds.ClipY + bounds.ClipHeight) - (bounds.Y + bounds.Height);
             var childFrame = new ObjCRuntime.CGRect(relX, relBottom, bounds.Width, bounds.Height);
 
-            ObjCRuntime.MsgSend_Void_Bool(entry.ClipLayer, _selSetHidden, false);
+            ObjCRuntime.MsgSend_Void_Bool(entry.ClipLayer, _selSetHidden, _surfaceHidden);
             ObjCRuntime.MsgSend_Void_CGRect(entry.ClipLayer, _selSetFrame, clipFrame);
             if (entry.ChildLayer != 0)
             {
@@ -510,8 +510,9 @@ internal sealed unsafe partial class MacOsWindowBackend
     }
 
     [ExcludeFromCodeCoverage]
-    private sealed class MacOsNativeHostBackend(MacOsWindowBackend owner) : INativeHostBackend, INativeOverlayFrameSink
+    private sealed class MacOsNativeHostBackend(MacOsWindowBackend owner) : INativeHostBackend, INativeOverlayFrameSink, ISurfaceFailureSink
     {
+        public void SetSurfaceHidden(bool hidden) => owner.SetSurfaceHidden(hidden);
         public int VisibleTrueUnderlayCount => owner._visibleTrueUnderlays;
 
         public void OnNativeHostsSynced(FrameArena arena, bool transparentSwapchainActive) =>

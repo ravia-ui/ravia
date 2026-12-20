@@ -43,6 +43,7 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
 - [ ] **`F5` — `M10f` Node materials/TSL, render targets & post-processing** (`lane/f-m10f`)
 - [ ] **`F6` — `M10g` DX, docs & agent close-out** (`lane/f-m10g`)
   - [ ] **Mandatory before F6 sign-off** — [physical mid-range Android shadow test](../milestones/m10.md#61-physical-android-shadow-test). Run when hardware is available. Record all three 60 s runs at ≥60 fps with four shadowed lights. On a valid miss ship TiledLighting and pass the same test.
+  - [ ] **Mandatory before F6 sign-off** — [physical Android transparent underlay recovery](../milestones/m10.md#62-physical-android-transparent-underlay-recovery). Verify both Android hosts on capable Vulkan hardware. Opaque emulator evidence covers only the fallback.
 - [ ] **`F7` — `M10h` Phase-2 Web (real-three.js adapter)** (`lane/f-m10h`)
 
 Slice scope and "done when" live in [architecture §6](../ravia-three-3d-roadmap.md#6-milestones--slices). Per-step state and commits live in [`m10.md`](../milestones/m10.md).
@@ -284,6 +285,6 @@ You are the **Lane F** agent (all previous Lane F steps committed on main). Work
 1. Run `plan-critique-loop` -> `doc/plans/<plan from m10.md §1>` with a contrasting-model plan-critic, covering every bullet of your slice in architecture §6 and its "done when" examples. Pass `implementation-readiness-check` (GO) and STOP for approval.
 2. Implement (0 B GC, <= 1,000 LOC, goldens vs three.js r186, runnable samples/Ravia.Samples.M10* routes).
 3. Run `fresh-context-review-loop` + `spec-auditor`, rebase onto main, tick the step here and in m10.md, and report for Approval 1 (§2.3). Never land on main without my approvals.
-For F6 include the mandatory physical Android test in m10.md §6.1. Require measured evidence before sign-off.
+For F6 include both mandatory physical Android tests in m10.md §§6.1–6.2. Require measured evidence before sign-off.
 Slices: F4 = M10e (animation, skinning, instancing), F5 = M10f (NodeMaterial/TSL, render targets, post-processing), F6 = M10g (Learn guides, gallery, agent skill, Diagnostics inspector + MCP, Hot Reload, template), F7 = M10h (web viewport mount hooks + Ravia.Three.Web real-three.js adapter; F7 may also edit `src/Ravia.Web*/` mount-hook files listed in its plan).
 ```

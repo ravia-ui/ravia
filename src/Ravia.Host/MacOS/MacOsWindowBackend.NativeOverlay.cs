@@ -34,6 +34,27 @@ internal sealed unsafe partial class MacOsWindowBackend
 
     private OverlayEntry[] _overlays = new OverlayEntry[2];
     private int _overlayCount;
+    private bool _surfaceHidden;
+    private bool _lastTransparent;
+
+    public void SetSurfaceHidden(bool hidden)
+    {
+        _surfaceHidden = hidden;
+        SyncSurfaceComposition();
+        if (hidden)
+        {
+            if (IsFirstResponderInOverlay()) FocusRaviaViewForOverlay();
+            OverlayInputRouter.ResetAllState(ref _overlayRouter, ref _overlayButtons);
+            _overlaySnapshot.Clear();
+        }
+
+        for (int i = 0; i < _overlayCount; i++)
+        {
+            _overlays[i].DeferHideForSnapshot = false;
+            if (_overlays[i].HasPlacement) ApplyOverlayFrame(ref _overlays[i]);
+        }
+    }
+
     private UnderlayVisibility[] _underlayVis = new UnderlayVisibility[4];
     private int _underlayVisCount;
     private int _visibleTrueUnderlays;
@@ -178,7 +199,7 @@ internal sealed unsafe partial class MacOsWindowBackend
             containerFlipped: false,
             _metrics.DpiScale,
             out OverlayFrames frames);
-        bool hidden = frames.Hidden || (entry.Occluded && !entry.DeferHideForSnapshot);
+        bool hidden = _surfaceHidden || frames.Hidden || (entry.Occluded && !entry.DeferHideForSnapshot);
 
         ObjCRuntime.MsgSend_Void(_clsCATransaction, _selBegin);
         try
@@ -325,6 +346,7 @@ internal sealed unsafe partial class MacOsWindowBackend
     /// </summary>
     private void SyncOverlaySnapshotRects()
     {
+        if (_surfaceHidden) { _overlaySnapshot.Clear(); return; }
         _overlaySnapshot.OverlayCount = 0;
         _overlaySnapshot.OccludedMask = 0;
         for (int i = 0; i < _overlayCount; i++)
@@ -370,7 +392,7 @@ internal sealed unsafe partial class MacOsWindowBackend
                     u.Visible = visible;
                 }
 
-                u.AppliedHidden = !visible;
+                u.AppliedHidden = _surfaceHidden || !visible;
                 return;
             }
         }
@@ -380,7 +402,7 @@ internal sealed unsafe partial class MacOsWindowBackend
             Array.Resize(ref _underlayVis, _underlayVis.Length * 2);
         }
 
-        _underlayVis[_underlayVisCount++] = new UnderlayVisibility { HostId = hostId, Visible = visible, AppliedHidden = !visible };
+        _underlayVis[_underlayVisCount++] = new UnderlayVisibility { HostId = hostId, Visible = visible, AppliedHidden = _surfaceHidden || !visible };
         if (visible)
         {
             _visibleTrueUnderlays++;
@@ -420,6 +442,7 @@ internal sealed unsafe partial class MacOsWindowBackend
 
     private void ApplyUnderlayMode(bool active)
     {
+        active = MetalLayerPolicy.ResolveAlpha(_surfaceHidden, _lastTransparent, active);
         if (_underlayModeApplied == active)
         {
             return;
@@ -429,13 +452,9 @@ internal sealed unsafe partial class MacOsWindowBackend
         SetUnderlayModeActiveInternal(active);
     }
 
-    private void OnNativeHostsSyncedInternal(FrameArena arena, bool transparentSwapchainActive)
+    private void SyncSurfaceComposition()
     {
-        if (Volatile.Read(ref _disposedFlag) != 0)
-        {
-            return;
-        }
-
+        bool transparentSwapchainActive = !_surfaceHidden && _lastTransparent;
         bool wantWindowBackdrop =
             (_overlayController is not null ? _overlayController.IsWindowMaterialBackdropActiveForFrame : IsWindowMaterialActive) &&
             transparentSwapchainActive;
@@ -444,6 +463,17 @@ internal sealed unsafe partial class MacOsWindowBackend
         ApplyTrueUnderlayHiding(transparentSwapchainActive);
         bool anyVisibleMaterialUnderlay = transparentSwapchainActive && HasVisibleMaterialUnderlays();
         SyncWindowBackdropAndWindowOpacity(wantWindowBackdrop, anyVisibleMaterialUnderlay);
+    }
+
+    private void OnNativeHostsSyncedInternal(FrameArena arena, bool transparentSwapchainActive)
+    {
+        if (Volatile.Read(ref _disposedFlag) != 0)
+        {
+            return;
+        }
+
+        _lastTransparent = transparentSwapchainActive;
+        SyncSurfaceComposition();
         if (_overlayCount == 0)
         {
             if (_overlaySnapshot.OverlayCount != 0 || _overlayRouter.Capture != OverlayCapture.None || _overlayButtons != 0)
@@ -484,7 +514,7 @@ internal sealed unsafe partial class MacOsWindowBackend
                     }
                     finally
                     {
-                        entry.DeferHideForSnapshot = entry.Listener?.IsOcclusionSnapshotPending == true;
+                        entry.DeferHideForSnapshot = !_surfaceHidden && entry.Listener?.IsOcclusionSnapshotPending == true;
                         if (entry.HasPlacement)
                         {
                             ApplyOverlayFrame(ref entry);

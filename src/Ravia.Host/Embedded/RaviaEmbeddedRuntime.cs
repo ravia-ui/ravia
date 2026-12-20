@@ -51,6 +51,8 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
     private bool _hasSurface;
     private bool _isVisible = true;
     private bool _isPaused;
+    private ViewportMetrics _requested;
+    private bool _forceResize;
     private int _disposedFlag;
 
     /// <summary>
@@ -186,7 +188,8 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
         ViewportMetrics metrics = initialMetrics.DpiScale > 0f
             ? initialMetrics
             : new ViewportMetrics(0f, 0f, 1f, 0u, 0u);
-        _controller = new FrameLoopController(_scene, _arena, renderer, metrics);
+        _requested = metrics;
+        _controller = new FrameLoopController(_scene, _arena, renderer, metrics) { HostNativeHosts = _nativeHostManager };
         // Brownfield embedded views do not own top-level NSWindow/Activity chrome or EDR surfaces by default.
         _ = _controller.SetRenderCapabilities(RenderCapabilities.StandardGpu);
         if (initialRenderer is null)
@@ -247,8 +250,8 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
         _hasSurface &&
         _isVisible &&
         !_isPaused &&
-        _controller.CurrentMetrics.LogicalWidth > 0f &&
-        _controller.CurrentMetrics.LogicalHeight > 0f;
+        _requested.LogicalWidth > 0f && _requested.LogicalHeight > 0f &&
+        _requested.PhysicalWidth > 0 && _requested.PhysicalHeight > 0;
 
     /// <summary>True when the runtime needs a vsync frame step.</summary>
     public bool NeedsFrame => CanRenderFrame && (_controller.IsDirty || _controller.HasActiveAnimations);
@@ -265,13 +268,12 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
             return;
         }
 
+        _controller.SuspendRecovery();
+        _requested = metrics;
+        _forceResize = true;
         _hasSurface = true;
         _controller.ResumeSurface(renderer);
         SyncLifecycleState();
-        if (metrics.LogicalWidth > 0f && metrics.LogicalHeight > 0f && metrics.PhysicalWidth > 0u && metrics.PhysicalHeight > 0u)
-        {
-            _ = _controller.HandleResize(metrics);
-        }
     }
 
     /// <summary>Detaches the live GPU surface while keeping component state alive for clean recreation.</summary>
@@ -295,6 +297,7 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
             return;
         }
 
+        if (!visible) _forceResize = true;
         _isVisible = visible;
         SyncLifecycleState();
     }
@@ -322,24 +325,36 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
             return new FrameStepResult(FrameStepKind.Idle, default);
         }
 
-        if (newMetrics.LogicalWidth <= 0f || newMetrics.LogicalHeight <= 0f ||
-            newMetrics.PhysicalWidth == 0u || newMetrics.PhysicalHeight == 0u)
+        bool previous = CanRenderFrame;
+        _requested = newMetrics;
+        if (!CanRenderFrame)
         {
-            return new FrameStepResult(FrameStepKind.Idle, default);
+            if (previous)
+            {
+                _forceResize = true;
+                _controller.SuspendRecovery();
+            }
+            return default;
         }
 
-        if (!CanRenderFrame && _hasSurface && _isVisible && !_isPaused)
-        {
-            // Transitioning from 0x0 to positive dimensions — allow HandleResize to present Frame 1.
-            return _controller.HandleResize(newMetrics);
-        }
+        if (!previous) _controller.RestoreRecovery();
+        return ApplyRequested();
+    }
 
-        if (!_hasSurface || !_isVisible || _isPaused)
-        {
-            return new FrameStepResult(FrameStepKind.Idle, default);
-        }
+    internal void RefreshWindowMetrics(ViewportMetrics metrics)
+    {
+        _forceResize = true;
+        HandleResize(metrics);
+    }
 
-        return _controller.HandleResize(newMetrics);
+    internal FrameStepResult HandleSafeAreaChanged(SafeAreaInsets insets) =>
+        HandleResize(_requested.WithSafeArea(insets));
+
+    private FrameStepResult ApplyRequested()
+    {
+        bool force = _forceResize;
+        _forceResize = false;
+        return _controller.ResizeSurface(_requested, force);
     }
 
     /// <summary>Forwards an OS memory-pressure notification to <see cref="FrameLoopController"/>.</summary>
@@ -487,6 +502,7 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
         bool active = _hasSurface && _isVisible && !_isPaused;
         _state = active ? RaviaEmbeddedState.Attached : RaviaEmbeddedState.Paused;
         _controller.HandleLifecycleChanged(active ? AppLifecycleState.Active : AppLifecycleState.Background);
+        if (CanRenderFrame) _ = ApplyRequested();
     }
 
     private sealed class DetachedFrameRenderer : IFrameRenderer

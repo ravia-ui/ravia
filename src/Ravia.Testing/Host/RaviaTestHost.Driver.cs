@@ -148,7 +148,7 @@ public partial class RaviaTestHost
             _controller.UpdateActiveInputModality(nextModality);
             FrameStepResult step = _controller.HandleResize(nextMetrics);
             _ = ApplyPendingAutoFallbackCapabilityDowngrade();
-            if (step.Kind != FrameStepKind.Idle)
+            if (step.Kind is FrameStepKind.FullRender or FrameStepKind.CachedThemeRedraw or FrameStepKind.CachedViewportRedraw or FrameStepKind.CachedVideoRedraw)
             {
                 _lastStats = step.Stats;
             }

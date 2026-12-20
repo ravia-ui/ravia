@@ -36,7 +36,7 @@ public interface IAndroidContextNativeHostSurface : IAndroidNativeHostSurface
 /// are only mounted when <see cref="AndroidRaviaActivity.EnableNativeHostUnderlay"/> is opted in.
 /// </summary>
 [ExcludeFromCodeCoverage]
-internal sealed partial class AndroidNativeHostBackend : INativeHostBackend, IDisposable
+internal sealed partial class AndroidNativeHostBackend : INativeHostBackend, IUnderlayPlacementPolicy, IDisposable
 {
     private struct AttachedEntry
     {
@@ -62,10 +62,18 @@ internal sealed partial class AndroidNativeHostBackend : INativeHostBackend, IDi
         _getDpiScale = getDpiScale;
     }
 
+    internal bool RequiresLowerSurface { get; set; }
+
+    private static bool IsLowerSurface(View? view) =>
+        OperatingSystem.IsAndroidVersionAtLeast(36) && view is SurfaceView { CompositionOrder: < -1 };
+
+    public bool SupportsUnderlay(INativeHostSurface surface) =>
+        !RequiresLowerSurface || (surface is IAndroidNativeHostSurface android && IsLowerSurface(android.NativeView));
+
     public void SetUnderlayModeActive(bool active)
     {
         _underlayRequested = active;
-        ApplyUnderlayMode(active && VisibleTrueUnderlayCount > 0);
+        ApplyUnderlayMode(!_surfaceHidden && active && VisibleTrueUnderlayCount > 0);
     }
 
     // D10b: the underlay container is only shown while a visible true underlay exists (overlays never need it).
@@ -151,6 +159,7 @@ internal sealed partial class AndroidNativeHostBackend : INativeHostBackend, IDi
 
         if (!bounds.IsVisible || bounds.ClipWidth <= 0f || bounds.ClipHeight <= 0f || bounds.Width <= 0f || bounds.Height <= 0f)
         {
+            if (view.HasFocus) view.ClearFocus();
             view.Visibility = ViewStates.Gone;
             return;
         }
@@ -270,6 +279,7 @@ internal sealed partial class AndroidNativeHostBackend : INativeHostBackend, IDi
             {
                 if (_entries[i].Visible)
                 {
+                    if (RequiresLowerSurface && !IsLowerSurface(_entries[i].View)) return 0;
                     count++;
                 }
             }

@@ -136,7 +136,7 @@ public interface IFrameRenderer
 /// </summary>
 public enum FrameStepKind
 {
-    /// <summary>Scene was clean; 0 GPU frames rendered (0.0% idle CPU).</summary>
+    /// <summary>No frame presented because the scene was clean, the step was declined or a retry expired.</summary>
     Idle = 0,
 
     /// <summary>Full scene render + Flexbox layout + GPU submission occurred.</summary>
@@ -150,6 +150,9 @@ public enum FrameStepKind
 
     /// <summary>Decoded <c>&lt;Video&gt;</c> frame upload + cached GPU UI composite occurred (0 relayouts, 0 B GC).</summary>
     CachedVideoRedraw = 4,
+
+    /// <summary>Surface acquisition timed out. No frame was presented.</summary>
+    SurfaceTimeout = 5,
 }
 
 /// <summary>
@@ -253,7 +256,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     /// triggering a layout frame whenever the primary separating feature changes.
     /// </summary>
     public FrameStepResult UpdateDisplayFeatures(ReadOnlySpan<Ravia.Bridge.DisplayFeatureRect> features) =>
-        HandleResize(_metrics.WithDisplayFeatures(features));
+        _zeroSize ? default : HandleResize(_metrics.WithDisplayFeatures(features));
 
     /// <summary>
     /// Updates the active <see cref="RenderCapabilities"/> mask on the controller's <see cref="FrameArena"/>
@@ -306,18 +309,18 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
 
     /// <summary>True when layout, theme, component state, viewport redraw, video redraw, or Hot Reload invalidations require a frame.</summary>
     public bool IsDirty =>
-        _surfaceAttached &&
+        !_hidden && !_zeroSize && (!_isolated || _freshBudget) && _surfaceAttached &&
         _lifecycleState != AppLifecycleState.Background &&
         (!_hasRenderedInitialFrame || _layoutDirty || _themeDirty || _scene.HasPendingUpdates || _scene.HasPendingViewportRedraws || _scene.HasPendingVideoRedraws);
 
     /// <summary>True while at least one spring, scroll, viewport animation, or video playback is active and the host is foregrounded with an attached surface.</summary>
     public bool HasActiveAnimations =>
-        _surfaceAttached &&
+        !_hidden && !_zeroSize && !_isolated && _surfaceAttached &&
         _lifecycleState != AppLifecycleState.Background &&
         (_scene.HasActiveAnimations || _scene.HasActiveViewportAnimations || _scene.HasActiveVideoPlayback);
 
     /// <summary>True when active pointer capture belongs to a raw <c>OnPointerMove</c> drag target (e.g., <c>&lt;GpuViewport&gt;</c>).</summary>
-    public bool HasRawPointerMoveCapture => _scene.HasRawPointerMoveCapture;
+    public bool HasRawPointerMoveCapture => !InputBlocked && _scene.HasRawPointerMoveCapture;
     internal bool PendingView => _scene is IViewScene { Pending: true };
 
     /// <summary>
@@ -327,8 +330,10 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     public void SuspendSurface()
     {
         Exception? failure = null;
-        try { _activeTouchRecognizer?.Reset(); }
+        try { SuspendRecovery(); }
         catch (Exception ex) { failure = ex; }
+        try { _activeTouchRecognizer?.Reset(); }
+        catch (Exception ex) { failure ??= ex; }
         try { _ = HandlePointerCancel(); }
         catch (Exception ex) { failure ??= ex; }
         _surfaceAttached = false;
@@ -343,6 +348,9 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
         catch (Exception ex) { failure ??= ex; }
         try { _scene.HideNativeHosts(); }
         catch (Exception ex) { failure ??= ex; }
+        // Retire outstanding holds only after the old placements are hidden.
+        try { ResetHeldInput(); }
+        catch (Exception ex) { failure ??= ex; }
         try { _afterRenderSync?.Invoke(); }
         catch (Exception ex) { failure ??= ex; }
         if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
@@ -355,8 +363,15 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     public void ResumeSurface(IFrameRenderer renderer)
     {
         ArgumentNullException.ThrowIfNull(renderer);
+        if (!ReferenceEquals(_renderer, renderer) || !_surfaceAttached)
+        {
+            SuspendRecovery();
+            ResetHeldInput();
+            NotifyAttachmentChanged();
+        }
         _renderer = renderer;
         _surfaceAttached = true;
+        RestoreRecovery();
         _transparentSwapchainActive = false;
         _transparentSwapchainSupported = true;
         _lastRenderedFrameGeneration = 0;
@@ -368,7 +383,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     /// Updates safe-area and software keyboard insets without reconfiguring the GPU swapchain.
     /// </summary>
     public FrameStepResult HandleSafeAreaChanged(SafeAreaInsets safeArea) =>
-        HandleResize(_metrics.WithSafeArea(safeArea));
+        _zeroSize ? default : HandleResize(_metrics.WithSafeArea(safeArea));
 
     /// <summary>
     /// Handles a host <see cref="AppLifecycleState"/> transition: aggressively trims GPU image caches
@@ -379,6 +394,8 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     {
         AppLifecycleState previous = _lifecycleState;
         _lifecycleState = state;
+        if (state == AppLifecycleState.Background && previous != state) SuspendRecovery();
+        if (state == AppLifecycleState.Active && previous == AppLifecycleState.Background) RestoreRecovery();
 
         SceneInvalidation invalidation = default;
         _scene.OnLifecycleChanged(state, ref invalidation);
@@ -434,11 +451,12 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
 
     /// <inheritdoc />
     public AccessibilityTree BuildAccessibilityTree() =>
-        _scene.BuildAccessibilityTree(_arena, _accessibilityVersion);
+        _isolated ? AccessibilityTree.Empty : _scene.BuildAccessibilityTree(_arena, _accessibilityVersion);
 
     /// <inheritdoc />
     public bool PerformAccessibilityPress(uint componentId, uint stableKey, ushort eventSlotId)
     {
+        if (RequestSurfaceProbe()) return true;
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnAccessibilityPress(componentId, stableKey, eventSlotId, _arena, ref invalidation);
         MergeInvalidation(in invalidation);
@@ -454,6 +472,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     /// <inheritdoc />
     public bool PerformAccessibilityAdjust(uint componentId, uint stableKey, ushort eventSlotId, bool increment)
     {
+        if (_isolated) return false;
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnAccessibilityAdjust(componentId, stableKey, eventSlotId, increment, _arena, ref invalidation);
         MergeInvalidation(in invalidation);
@@ -469,6 +488,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     /// <inheritdoc />
     public bool PerformAccessibilityFocus(uint componentId, uint stableKey)
     {
+        if (_isolated) return false;
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnAccessibilityFocus(componentId, stableKey, _arena, ref invalidation);
         MergeInvalidation(in invalidation);
@@ -485,6 +505,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     /// <inheritdoc />
     public bool PerformAccessibilitySetValue(uint componentId, uint stableKey, string value)
     {
+        if (_isolated) return false;
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnAccessibilitySetValue(componentId, stableKey, value, _arena, ref invalidation);
         MergeInvalidation(in invalidation);
@@ -500,6 +521,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     /// <inheritdoc />
     public bool PerformAccessibilitySetSelectedTextRange(uint componentId, uint stableKey, int locationUtf16, int lengthUtf16)
     {
+        if (_isolated) return false;
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnAccessibilitySetSelectedTextRange(
             componentId,
@@ -545,6 +567,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     public bool TickAnimations(float deltaTimeSeconds)
     {
         SceneInvalidation invalidation = default;
+        if (_isolated || !SurfaceEligible) return false;
         bool stepped = _scene.TickAnimations(deltaTimeSeconds, ref invalidation);
         MergeInvalidation(in invalidation);
         stepped |= _scene.TickGpuViewports(deltaTimeSeconds);
@@ -556,9 +579,26 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     /// Handles a synchronous window resize or DPI backing change, immediately resizing the
     /// swapchain and presenting an updated frame so live resizing has zero lag or flicker.
     /// </summary>
-    public FrameStepResult HandleResize(ViewportMetrics newMetrics)
+    public FrameStepResult HandleResize(ViewportMetrics newMetrics) => ResizeSurface(newMetrics, false);
+
+    internal FrameStepResult ResizeSurface(ViewportMetrics newMetrics, bool force)
     {
-        bool sizeChanged =
+        if (newMetrics.LogicalWidth <= 0 || newMetrics.LogicalHeight <= 0 ||
+            newMetrics.PhysicalWidth == 0 || newMetrics.PhysicalHeight == 0)
+        {
+            _zeroSize = true;
+            SuspendRecovery();
+            return default;
+        }
+
+        if (_zeroSize)
+        {
+            _zeroSize = false;
+            RestoreRecovery();
+            force = true;
+        }
+
+        bool sizeChanged = force ||
             newMetrics.PhysicalWidth != _metrics.PhysicalWidth ||
             newMetrics.PhysicalHeight != _metrics.PhysicalHeight ||
             MathF.Abs(newMetrics.LogicalWidth - _metrics.LogicalWidth) > 0.001f ||
@@ -591,7 +631,9 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     /// Executes at most one frame if dirty, or returns <see cref="FrameStepKind.Idle"/> (0 GPU work)
     /// when the scene is clean, backgrounded, or detached from a live GPU surface.
     /// </summary>
-    public FrameStepResult StepIfDirty()
+    public FrameStepResult StepIfDirty() => Step(0);
+
+    private FrameStepResult StepCore()
     {
         if (!_surfaceAttached || _lifecycleState == AppLifecycleState.Background)
         {
@@ -607,140 +649,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
         }
 
         if (!_hasRenderedInitialFrame || _layoutDirty || _scene.HasPendingUpdates)
-        {
-            // Mark layout dirty before _scene.Render drains pending updates so a transient
-            // RenderFailed (e.g. occluded/minimized swapchain) preserves dirty state for retry.
-            _layoutDirty = true;
-            bool recordPhaseTimings = RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null;
-            long buildTicks = 0L;
-            long layoutTicks = 0L;
-            long diagAllocBefore = SampleDiagnosticsThreadAllocBeforeFrame();
-
-            if (_themeDirty)
-            {
-                _renderer.SetTheme(in _activePalette);
-            }
-
-            SafeAreaInsets activeSafeArea = _metrics.SafeArea;
-            FrameBuilder builder = _arena.BeginFrame(
-                _metrics.LogicalWidth,
-                _metrics.LogicalHeight,
-                _metrics.DpiScale,
-                in activeSafeArea,
-                _activeInputModality);
-            long buildStart = recordPhaseTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
-            _scene.Render(ref builder, _metrics);
-            if (recordPhaseTimings)
-            {
-                buildTicks += System.Diagnostics.Stopwatch.GetTimestamp() - buildStart;
-            }
-
-            // Bounded pre-present layout-settle pass (max 2 layout-only passes) gated strictly on
-            // initial frame, unsettled waiters, pending scroll settle, or viewport/safe-area changes
-            // with active waiters — keeping steady-state hover/typing/animation frames at 1x taffy layout.
-            bool hasFreshLayout = RunPrePresentSettlePassIfNeeded(
-                in activeSafeArea,
-                recordPhaseTimings,
-                ref buildTicks,
-                ref layoutTicks);
-
-            bool windowBackdropActive = EvaluateWindowMaterialBackdropForFrame();
-            if (_scene.HasGpuViewports || _scene.HasVideos || _scene.HasNativeHosts)
-            {
-                if (!hasFreshLayout)
-                {
-                    hasFreshLayout = RunComputeLayoutOnlyTimed(recordPhaseTimings, ref layoutTicks);
-                }
-
-                if (_scene.HasGpuViewports)
-                {
-                    _scene.PrepareGpuViewports(_arena);
-                }
-
-                if (_scene.HasVideos)
-                {
-                    _scene.PrepareVideos(_arena);
-                }
-
-                ReconcileNativeHostsAndSwapchainTransparency(windowBackdropActive);
-            }
-            else if (windowBackdropActive || _transparentSwapchainActive)
-            {
-                ReconcileNativeHostsAndSwapchainTransparency(windowBackdropActive);
-            }
-
-            if (_scene.HasCurrentFrameFlipLayoutTargets && !hasFreshLayout)
-            {
-                hasFreshLayout = RunComputeLayoutOnlyTimed(recordPhaseTimings, ref layoutTicks);
-            }
-
-            if (_scene.HasAnyFlipLayoutTargets)
-            {
-                _scene.ApplyPostLayoutFlip(_arena, hasFreshLayout, snapToLayout: _viewportOrSafeAreaChanged);
-            }
-
-            bool hasHeroTargets = _scene.HasCurrentFrameHeroTargets;
-            if (hasHeroTargets && !hasFreshLayout)
-            {
-                hasFreshLayout = RunComputeLayoutOnlyTimed(recordPhaseTimings, ref layoutTicks);
-            }
-
-            if (hasHeroTargets)
-            {
-                _scene.ApplyPostLayoutHero(_arena);
-            }
-
-            RaviaRenderStats stats;
-            long renderedFrameGen;
-            long diagFrameAllocBytes;
-            try
-            {
-                stats = RenderFrameWithDiagnosticsOverlayIfActive(
-                    hasFreshLayout,
-                    frameStartTimestamp,
-                    diagAllocBefore,
-                    buildTicks,
-                    layoutTicks,
-                    out renderedFrameGen,
-                    out diagFrameAllocBytes);
-            }
-            finally
-            {
-                if (hasHeroTargets)
-                {
-                    _scene.RestorePostLayoutHero(_arena);
-                }
-            }
-            _lastRenderedFrameGeneration = renderedFrameGen;
-            _scene.OnAfterRender(_arena);
-            NativeOverlaySink?.OnFramePresented();
-            _themeDirty = false;
-            _layoutDirty = false;
-            _viewportOrSafeAreaChanged = false;
-            _hasRenderedInitialFrame = true;
-            FullRenderCount++;
-            NotifyDiagnosticsAfterFrame(in stats, diagFrameAllocBytes);
-            BumpAccessibilityVersion();
-            if (_a11yNotify is not null)
-            {
-                _a11yNotify(AccessibilityNotificationKind.LayoutChanged);
-                _scene.GetFocusedAccessibilityTarget(out uint focComp, out uint focKey);
-                if (focComp != _lastA11yFocusedComp || focKey != _lastA11yFocusedKey)
-                {
-                    _lastA11yFocusedComp = focComp;
-                    _lastA11yFocusedKey = focKey;
-                    _a11yNotify(AccessibilityNotificationKind.FocusChanged);
-                }
-            }
-
-            if (!_suppressAfterRenderSync)
-            {
-                _afterRenderSync?.Invoke();
-            }
-
-            SyncCanHandleBack();
-            return new FrameStepResult(FrameStepKind.FullRender, stats);
-        }
+            return StepFull(frameStartTimestamp);
 
         if (_themeDirty || _scene.HasPendingViewportRedraws || _scene.HasPendingVideoRedraws)
         {
@@ -755,14 +664,10 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
 
             if (hadViewportDirty && !_scene.RenderDirtyGpuViewportsOnly())
             {
-                _scene.RestoreViewportDirtyAfterFailedRedraw();
-                if (hadVideoDirty)
-                {
-                    _scene.RestoreVideoDirtyAfterFailedRedraw();
-                }
+                RestoreDirtyProducers(true, hadVideoDirty);
 
                 _layoutDirty = true;
-                return StepIfDirty();
+                return StepFull(frameStartTimestamp);
             }
 
             bool submittedVideo = false;
@@ -779,7 +684,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
                         }
 
                         _layoutDirty = true;
-                        return StepIfDirty();
+                        return StepFull(frameStartTimestamp);
                     }
 
                     if (!hadThemeDirty && !hadViewportDirty)
@@ -796,24 +701,17 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
                 : 0L;
             try
             {
-                cachedOk = _renderer.TryRedrawCached(_lastRenderedFrameGeneration, in _activePalette, out stats);
+                cachedOk = PresentCached(out stats);
             }
             catch
             {
-                if (hadViewportDirty)
-                {
-                    _scene.RestoreViewportDirtyAfterFailedRedraw();
-                }
-
-                if (submittedVideo)
-                {
-                    _scene.RestoreVideoDirtyAfterFailedRedraw();
-                }
-
+                // Run both cleanup hooks without replacing the original presentation/cancellation error.
+                try { RestoreDirtyProducers(hadViewportDirty, submittedVideo); }
+                catch { }
                 throw;
             }
 
-            if (cachedOk)
+            if (cachedOk && !StepInvalidated)
             {
                 long cachedGpuTicks = cachedGpuStart != 0L
                     ? System.Diagnostics.Stopwatch.GetTimestamp() - cachedGpuStart
@@ -836,22 +734,161 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             }
 
             // Cached batches were invalidated or replaced by another host sharing the renderer; fall back to full render.
-            if (hadViewportDirty)
-            {
-                _scene.RestoreViewportDirtyAfterFailedRedraw();
-            }
+            RestoreDirtyProducers(hadViewportDirty, submittedVideo);
 
-            if (submittedVideo)
-            {
-                _scene.RestoreVideoDirtyAfterFailedRedraw();
-            }
-
+            if (SubmissionFailed) return default;
             _layoutDirty = true;
             _themeDirty = true;
-            return StepIfDirty();
+            return StepFull(frameStartTimestamp);
         }
 
         return new FrameStepResult(FrameStepKind.Idle, default);
+    }
+
+    private FrameStepResult StepFull(long frameStartTimestamp)
+    {
+        if (StepInvalidated) return default;
+
+        // Mark layout dirty before _scene.Render drains pending updates so a transient
+        // RenderFailed (e.g. occluded/minimized swapchain) preserves dirty state for retry.
+        _layoutDirty = true;
+        bool recordPhaseTimings = RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null;
+        long buildTicks = 0L;
+        long layoutTicks = 0L;
+        long diagAllocBefore = SampleDiagnosticsThreadAllocBeforeFrame();
+
+        if (_themeDirty)
+        {
+            _renderer.SetTheme(in _activePalette);
+        }
+
+        SafeAreaInsets activeSafeArea = _metrics.SafeArea;
+        FrameBuilder builder = _arena.BeginFrame(
+            _metrics.LogicalWidth,
+            _metrics.LogicalHeight,
+            _metrics.DpiScale,
+            in activeSafeArea,
+            _activeInputModality);
+        long buildStart = recordPhaseTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+        _scene.Render(ref builder, _metrics);
+        if (StepInvalidated) return default;
+        if (recordPhaseTimings)
+        {
+            buildTicks += System.Diagnostics.Stopwatch.GetTimestamp() - buildStart;
+        }
+
+        // Bounded pre-present layout-settle pass (max 2 layout-only passes) gated strictly on
+        // initial frame, unsettled waiters, pending scroll settle, or viewport/safe-area changes
+        // with active waiters — keeping steady-state hover/typing/animation frames at 1x taffy layout.
+        bool hasFreshLayout = RunPrePresentSettlePassIfNeeded(
+            in activeSafeArea,
+            recordPhaseTimings,
+            ref buildTicks,
+            ref layoutTicks);
+
+        bool windowBackdropActive = EvaluateWindowMaterialBackdropForFrame();
+        if (_scene.HasGpuViewports || _scene.HasVideos || _scene.HasNativeHosts)
+        {
+            if (!hasFreshLayout)
+            {
+                hasFreshLayout = RunComputeLayoutOnlyTimed(recordPhaseTimings, ref layoutTicks);
+            }
+
+            if (_scene.HasGpuViewports)
+            {
+                _preparedViewports = true;
+                _scene.PrepareGpuViewports(_arena);
+            }
+
+            if (_scene.HasVideos)
+            {
+                _preparedVideos = true;
+                _scene.PrepareVideos(_arena);
+            }
+
+            if (StepInvalidated) return default;
+            ReconcileNativeHostsAndSwapchainTransparency(windowBackdropActive);
+        }
+        else if (windowBackdropActive || _transparentSwapchainActive)
+        {
+            if (StepInvalidated) return default;
+            ReconcileNativeHostsAndSwapchainTransparency(windowBackdropActive);
+        }
+
+        if (_scene.HasCurrentFrameFlipLayoutTargets && !hasFreshLayout)
+        {
+            hasFreshLayout = RunComputeLayoutOnlyTimed(recordPhaseTimings, ref layoutTicks);
+        }
+
+        if (_scene.HasAnyFlipLayoutTargets)
+        {
+            _scene.ApplyPostLayoutFlip(_arena, hasFreshLayout, snapToLayout: _viewportOrSafeAreaChanged);
+        }
+
+        bool hasHeroTargets = _scene.HasCurrentFrameHeroTargets;
+        if (hasHeroTargets && !hasFreshLayout)
+        {
+            hasFreshLayout = RunComputeLayoutOnlyTimed(recordPhaseTimings, ref layoutTicks);
+        }
+
+        if (hasHeroTargets)
+        {
+            _scene.ApplyPostLayoutHero(_arena);
+        }
+
+        RaviaRenderStats stats;
+        long renderedFrameGen;
+        long diagFrameAllocBytes;
+        try
+        {
+            stats = RenderFrameWithDiagnosticsOverlayIfActive(
+                hasFreshLayout,
+                frameStartTimestamp,
+                diagAllocBefore,
+                buildTicks,
+                layoutTicks,
+                out renderedFrameGen,
+                out diagFrameAllocBytes);
+        }
+        catch when (hasHeroTargets)
+        {
+            try { _scene.RestorePostLayoutHero(_arena); }
+            catch { /* Preserve the original submission or cancellation error. */ }
+            throw;
+        }
+
+        if (hasHeroTargets) _scene.RestorePostLayoutHero(_arena);
+        if (SubmissionFailed || !TryCommitRecovery()) return default;
+        _preparedVideos = _preparedViewports = false;
+        _lastRenderedFrameGeneration = renderedFrameGen;
+        _scene.OnAfterRender(_arena);
+        NativeOverlaySink?.OnFramePresented();
+        _themeDirty = false;
+        _layoutDirty = false;
+        _viewportOrSafeAreaChanged = false;
+        _hasRenderedInitialFrame = true;
+        FullRenderCount++;
+        NotifyDiagnosticsAfterFrame(in stats, diagFrameAllocBytes);
+        BumpAccessibilityVersion();
+        if (_a11yNotify is not null)
+        {
+            _a11yNotify(AccessibilityNotificationKind.LayoutChanged);
+            _scene.GetFocusedAccessibilityTarget(out uint focComp, out uint focKey);
+            if (focComp != _lastA11yFocusedComp || focKey != _lastA11yFocusedKey)
+            {
+                _lastA11yFocusedComp = focComp;
+                _lastA11yFocusedKey = focKey;
+                _a11yNotify(AccessibilityNotificationKind.FocusChanged);
+            }
+        }
+
+        if (!_suppressAfterRenderSync)
+        {
+            _afterRenderSync?.Invoke();
+        }
+
+        SyncCanHandleBack();
+        return new FrameStepResult(FrameStepKind.FullRender, stats);
     }
 
     /// <summary>
@@ -860,7 +897,8 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     /// </summary>
     public INativeOverlayFrameSink? NativeOverlaySink { get; set; }
 
-    private static bool WantTransparentSwapchain(INativeOverlayFrameSink? sink, bool anyVisibleHost) =>
+    private bool WantTransparentSwapchain(INativeOverlayFrameSink? sink, bool anyVisibleHost) =>
+        PlacementManager is { Staging: true } manager ? anyVisibleHost && manager.DesiredUnderlays > 0 :
         sink is null ? anyVisibleHost : anyVisibleHost && sink.VisibleTrueUnderlayCount > 0;
 
     private bool SetTransparentSwapchainIfChanged(bool enabled)

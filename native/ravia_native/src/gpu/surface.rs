@@ -1,5 +1,53 @@
 //! Live native OS swapchain surface (`CAMetalLayer` on macOS/iOS, `ANativeWindow` on Android).
 
+mod acquire;
+
+// Private creation handshake with RaviaGpuSurface. Never pass window bits to adapter probes.
+const WINDOW_ANDROID_TRANSLUCENT: u32 = 1 << 3;
+const ATTEMPT_ANDROID_INHERIT: u32 = 1 << 2;
+
+const fn split_window_flags(kind: u32, flags: u32, android: bool) -> (u32, bool) {
+    if android
+        && kind == SURFACE_KIND_ANDROID_NATIVE_WINDOW
+        && flags & WINDOW_ANDROID_TRANSLUCENT != 0
+    {
+        (flags & !WINDOW_ANDROID_TRANSLUCENT, true)
+    } else {
+        (flags, false)
+    }
+}
+
+fn uses_android_inherit(configured: bool, modes: &[wgpu::CompositeAlphaMode]) -> bool {
+    configured && modes == [wgpu::CompositeAlphaMode::Inherit]
+}
+
+// Only the winning adapter may advertise the qualified Android window mode.
+fn record_selected_alpha(
+    outcome: &mut SelectionOutcome,
+    configured: bool,
+    modes: &[wgpu::CompositeAlphaMode],
+) -> bool {
+    let inherit = uses_android_inherit(configured, modes);
+    if inherit {
+        if let Some(attempt) = outcome.attempts[..outcome.recorded_count].last_mut() {
+            attempt.flags |= ATTEMPT_ANDROID_INHERIT;
+        }
+    }
+    inherit
+}
+
+fn window_alpha_mode(
+    modes: &[wgpu::CompositeAlphaMode],
+    enabled: bool,
+    android_inherit: bool,
+) -> Result<wgpu::CompositeAlphaMode, RaviaStatus> {
+    if enabled && android_inherit {
+        Ok(wgpu::CompositeAlphaMode::Inherit)
+    } else {
+        select_swapchain_alpha_mode(modes, enabled)
+    }
+}
+
 #[cfg(target_os = "macos")]
 use foreign_types::ForeignTypeRef;
 
@@ -110,6 +158,7 @@ pub struct RaviaSurface {
     supported_present_modes: Vec<wgpu::PresentMode>,
     supported_alpha_modes: Vec<wgpu::CompositeAlphaMode>,
     transparent_swapchain: bool,
+    android_inherit: bool,
     max_texture_dim: u32,
     capture_target: Option<SurfaceCaptureTarget>,
     renderer: SharedRenderer,
@@ -141,6 +190,11 @@ impl RaviaSurface {
         unsafe { Self::create_with_report(desc) }.0
     }
 
+    pub(crate) const fn validate_window_flags(desc: &RaviaSurfaceDesc) -> Result<(), RaviaStatus> {
+        let (flags, _) = split_window_flags(desc.kind, desc.flags, cfg!(target_os = "android"));
+        validate_surface_adapter_flags(flags)
+    }
+
     /// Creates a `wgpu` surface while recording bounded multi-adapter telemetry (`<= 8` probes).
     ///
     /// Validates adapter flags and surface descriptor fields before initializing `wgpu::Instance`.
@@ -152,6 +206,12 @@ impl RaviaSurface {
     pub unsafe fn create_with_report(
         desc: &RaviaSurfaceDesc,
     ) -> (Result<Self, RaviaStatus>, SelectionOutcome) {
+        let (adapter_flags, configured) =
+            split_window_flags(desc.kind, desc.flags, cfg!(target_os = "android"));
+        let desc = &RaviaSurfaceDesc {
+            flags: adapter_flags,
+            ..*desc
+        };
         let force_sw = (desc.flags & SURFACE_FLAG_FORCE_SYSTEM_SOFTWARE_ADAPTER) != 0;
         let fail_backend = if force_sw {
             RENDERER_BACKEND_SYSTEM_SOFTWARE_GPU
@@ -240,7 +300,7 @@ impl RaviaSurface {
             enumerate_wgpu_candidates(&instance, backends, Some(&surface), desc.flags);
         let metas: Vec<AdapterCandidateMeta> = candidates.iter().map(|(_, m)| *m).collect();
 
-        let (selected, outcome) = select_adapter_bounded(
+        let (selected, mut outcome) = select_adapter_bounded(
             &metas,
             desc.flags,
             surface_rejected_all,
@@ -333,7 +393,10 @@ impl RaviaSurface {
                 max_texture_dim,
                 renderer,
             )| {
+                let android_inherit =
+                    record_selected_alpha(&mut outcome, configured, &supported_alpha_modes);
                 Self {
+                    android_inherit,
                     surface,
                     config,
                     supported_present_modes,
@@ -365,7 +428,7 @@ impl RaviaSurface {
     ///
     /// On Apple Metal (`wgpu-hal 24.0.4`), selects `PostMultiplied` (the mode that sets
     /// `CAMetalLayer.opaque = NO` while `CoreAnimation` still composites premultiplied).
-    /// On Vulkan / Android, requires `PreMultiplied` to match `primitives.wgsl` + `hole_punch.wgsl`.
+    /// Android prefers `PreMultiplied`. Qualified translucent windows may expose only `Inherit`.
     ///
     /// # Errors
     /// Returns [`RaviaStatus::UnsupportedFormat`] if the platform swapchain does not support the
@@ -374,7 +437,8 @@ impl RaviaSurface {
         if self.transparent_swapchain == enabled {
             return Ok(());
         }
-        let target_mode = select_swapchain_alpha_mode(&self.supported_alpha_modes, enabled)?;
+        let target_mode =
+            window_alpha_mode(&self.supported_alpha_modes, enabled, self.android_inherit)?;
         self.config.alpha_mode = target_mode;
         self.surface.configure(&self.renderer.device, &self.config);
         self.transparent_swapchain = enabled;
@@ -459,7 +523,8 @@ impl RaviaSurface {
     /// Computes layout, updates instances, and presents a frame to the swapchain.
     ///
     /// # Errors
-    /// Returns [`RaviaStatus::SurfaceLost`] or [`RaviaStatus::RenderFailed`] if swapchain acquisition fails.
+    /// Returns [`RaviaStatus::SurfaceTimeout`], [`RaviaStatus::SurfaceLost`] or
+    /// [`RaviaStatus::RenderFailed`] if swapchain acquisition fails.
     pub fn render_frame(
         &mut self,
         ctx: &mut RaviaContext,
@@ -473,22 +538,17 @@ impl RaviaSurface {
     /// Re-presents the cached instance buffer with the current `ThemePalette` UBO (zero relayout).
     ///
     /// # Errors
-    /// Returns [`RaviaStatus::CacheInvalidated`], [`RaviaStatus::SurfaceLost`], or
+    /// Returns [`RaviaStatus::CacheInvalidated`], [`RaviaStatus::SurfaceTimeout`],
+    /// [`RaviaStatus::SurfaceLost`], or
     /// [`RaviaStatus::RenderFailed`] on error.
     pub fn redraw_cached(&mut self) -> Result<RaviaRenderStats, RaviaStatus> {
         if self.renderer.is_cached_frame_invalidated() {
             return Err(RaviaStatus::CacheInvalidated);
         }
-        let output = match self.surface.get_current_texture() {
-            Ok(tex) => tex,
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                self.surface.configure(&self.renderer.device, &self.config);
-                self.surface
-                    .get_current_texture()
-                    .map_err(|_| RaviaStatus::SurfaceLost)?
-            }
-            Err(_) => return Err(RaviaStatus::RenderFailed),
-        };
+        let output = acquire::acquire(
+            || self.surface.get_current_texture(),
+            || self.surface.configure(&self.renderer.device, &self.config),
+        )?;
 
         let view = output
             .texture
@@ -817,5 +877,71 @@ pub fn select_swapchain_alpha_mode(
         Ok(wgpu::CompositeAlphaMode::PreMultiplied)
     } else {
         Err(RaviaStatus::UnsupportedFormat)
+    }
+}
+
+#[cfg(test)]
+mod android_tests {
+    use super::*;
+    use wgpu::CompositeAlphaMode::{Inherit, Opaque, PostMultiplied, PreMultiplied};
+
+    #[test]
+    fn private_window_bit_never_relaxes_adapter_validation() {
+        let bit = WINDOW_ANDROID_TRANSLUCENT;
+        let kind = SURFACE_KIND_ANDROID_NATIVE_WINDOW;
+        assert!(validate_surface_adapter_flags(bit).is_err());
+        for (k, android) in [(kind, false), (SURFACE_KIND_CORE_ANIMATION_LAYER, true)] {
+            assert_eq!(split_window_flags(k, bit, android), (bit, false));
+        }
+        assert_eq!(split_window_flags(kind, 0, true), (0, false));
+        assert_eq!(
+            split_window_flags(kind, bit | SURFACE_FLAG_ENABLE_EDR, true),
+            (SURFACE_FLAG_ENABLE_EDR, true)
+        );
+        let (bad, _) = split_window_flags(kind, bit | (1 << 31), true);
+        assert!(validate_surface_adapter_flags(bad).is_err());
+    }
+
+    #[test]
+    fn only_winning_attempt_records_inherit_and_enables_transparency() {
+        let mut outcome = SelectionOutcome {
+            recorded_count: 2,
+            ..SelectionOutcome::default()
+        };
+        let success = crate::abi_m14::ADAPTER_ATTEMPT_FLAG_SUCCEEDED;
+        outcome.attempts[1].flags = success;
+        assert!(!record_selected_alpha(&mut outcome, false, &[Inherit]));
+        assert!(!record_selected_alpha(&mut outcome, true, &[Opaque]));
+        assert_eq!(outcome.attempts[1].flags, success);
+        assert!(record_selected_alpha(&mut outcome, true, &[Inherit]));
+        assert_eq!(outcome.attempts[0].flags, 0);
+        assert_eq!(outcome.attempts[1].flags, success | ATTEMPT_ANDROID_INHERIT);
+        assert_eq!(outcome.attempts[2].flags, 0);
+        assert_eq!(window_alpha_mode(&[Inherit], true, true), Ok(Inherit));
+        assert_eq!(window_alpha_mode(&[Inherit], false, true), Ok(Inherit));
+        assert_eq!(
+            window_alpha_mode(&[Inherit], true, false),
+            Err(RaviaStatus::UnsupportedFormat)
+        );
+    }
+
+    #[test]
+    fn only_qualified_singleton_inherits() {
+        assert!(uses_android_inherit(true, &[Inherit]));
+        assert!(!uses_android_inherit(false, &[Inherit]));
+        for modes in [
+            &[][..],
+            &[Opaque],
+            &[PreMultiplied, Inherit],
+            &[Inherit, PostMultiplied],
+            &[Inherit, Opaque],
+        ] {
+            assert!(!uses_android_inherit(true, modes));
+        }
+        assert_eq!(select_swapchain_alpha_mode(&[Inherit], false), Ok(Inherit));
+        assert_eq!(
+            select_swapchain_alpha_mode(&[Inherit], true),
+            Err(RaviaStatus::UnsupportedFormat)
+        );
     }
 }

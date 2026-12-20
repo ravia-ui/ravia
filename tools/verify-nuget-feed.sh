@@ -266,9 +266,31 @@ fi
 grep -q "Ravia.Native.osx-arm64 supports macOS Apple Silicon (osx-arm64) only" "${OSX_X64_LOG}"
 echo "Verified osx-x64 fail-fast architecture error on Ravia.Native.osx-arm64 (app + test/library)"
 
+verify_ios_exports() {
+  python3 - "$1" "${NUGET_PACKAGES}/$2/${VERSION}/native/ios" <<'PY'
+import plistlib, re, subprocess, sys
+from pathlib import Path
+
+project, native = map(Path, sys.argv[1:])
+apps = list((project / "bin/Release/net11.0-ios").glob("*/*.app"))
+assert apps, f"No iOS app under {project}"
+for app in apps:
+    info = plistlib.loads((app / "Info.plist").read_bytes())
+    executable = app / info["CFBundleExecutable"]
+    slice_name = {"iphoneos": "ios-arm64", "iphonesimulator": "ios-arm64-simulator"}[info["DTPlatformName"]]
+    expected = set((native / f"{slice_name}.exports").read_text(encoding="utf-8-sig").splitlines())
+    output = subprocess.check_output(["xcrun", "dyld_info", "-exports", executable], text=True)
+    actual = set(re.findall(r"\s(_ravia_\w+)$", output, re.MULTILINE))
+    assert "_ravia_context_create" in expected and expected <= actual, f"{app} missing exports: {sorted(expected - actual)}"
+    assert ("_ravia_three_renderer_create" in actual) == ("_ravia_three_renderer_create" in expected), app
+    print(f"Verified {app.name} retains {len(expected)} Ravia exports ({slice_name})")
+PY
+}
+
 if [ "${SKIP_MOBILE}" -eq 0 ]; then
   echo "=== 3. Validating SingleApp iOS & Android Release builds (Must-Fail #3) ==="
   dotnet build "${SINGLE_DIR}/SingleApp/SingleApp.csproj" -f net11.0-ios -c Release -nr:false -p:NuGetAudit=false
+  verify_ios_exports "${SINGLE_DIR}/SingleApp" ravia.native.ios
   dotnet build "${SINGLE_DIR}/SingleApp/SingleApp.csproj" -f net11.0-android -c Release -nr:false -p:NuGetAudit=false
 
   python3 - "${SINGLE_DIR}/SingleApp" <<'PY'
@@ -322,6 +344,7 @@ dotnet publish "${SPLIT_DIR}/SplitApp.Desktop/SplitApp.Desktop.csproj" -c Releas
 test -x "${STAGE_DIR}/pub-split-macos/SplitApp.Desktop"
 if [ "${SKIP_MOBILE}" -eq 0 ]; then
   dotnet build "${SPLIT_DIR}/SplitApp.iOS/SplitApp.iOS.csproj" -c Release -nr:false -p:NuGetAudit=false
+  verify_ios_exports "${SPLIT_DIR}/SplitApp.iOS" ravia.native.ios
   dotnet build "${SPLIT_DIR}/SplitApp.Android/SplitApp.Android.csproj" -c Release -nr:false -p:NuGetAudit=false
   python3 - "${SPLIT_DIR}/SplitApp.iOS" "${SPLIT_DIR}/SplitApp.Android" <<'PY'
 import json, sys
@@ -734,6 +757,7 @@ PY
   if [ "${SKIP_MOBILE}" -eq 0 ]; then
     # 8c/8d: iOS links only the three-flavour slice; the APK holds one three-flavour libravia_native.so.
     dotnet build "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -f net11.0-ios -c Release -nr:false -p:NuGetAudit=false
+    verify_ios_exports "${THREE_DIR}/ThreeApp" ravia.native.three.ios
     dotnet build "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -f net11.0-android -c Release -nr:false -p:NuGetAudit=false
     dotnet msbuild "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -nologo -nr:false -p:TargetFramework=net11.0-ios -p:Configuration=Release -getItem:NativeReference >"${STAGE_DIR}/three-ios-items.json"
     NDK_NM="$(find "${ANDROID_NDK_HOME:-${HOME}/Library/Android/sdk/ndk}" -name llvm-nm -type f 2>/dev/null | head -n 1 || true)"

@@ -377,6 +377,20 @@ public sealed partial class InteractionController
         return false;
     }
 
+    internal bool CancelPredictiveBack()
+    {
+        IPredictiveBackHandler? handler = _activePredictiveBackHandler;
+        _activePredictiveBackHandler = null;
+        _predictiveBackState = default;
+        if (handler is null)
+        {
+            return false;
+        }
+
+        handler.OnPredictiveBackCancelled();
+        return true;
+    }
+
     /// <summary>
     /// Zero-GC dispatcher for Android API 34+ <c>IOnBackAnimationCallback</c> continuous predictive-back events
     /// (<see cref="PredictiveBackPhase.Started"/> -&gt; <see cref="PredictiveBackPhase.Progressed"/> -&gt;
@@ -440,18 +454,7 @@ public sealed partial class InteractionController
                 }
 
             case PredictiveBackPhase.Cancelled:
-                {
-                    IPredictiveBackHandler? handler = _activePredictiveBackHandler;
-                    _activePredictiveBackHandler = null;
-                    _predictiveBackState = default;
-                    if (handler is null)
-                    {
-                        return false;
-                    }
-
-                    handler.OnPredictiveBackCancelled();
-                    return true;
-                }
+                return CancelPredictiveBack();
 
             case PredictiveBackPhase.Committed:
                 {

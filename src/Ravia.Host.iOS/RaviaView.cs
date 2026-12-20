@@ -93,7 +93,7 @@ public sealed class RaviaView : UIView
             _runtime.Controller.NativeOverlaySink = _nativeHostBackend;
         }
 
-        _displayLink = new IosDisplayLinkDriver(_runtime.Controller);
+        _displayLink = new IosDisplayLinkDriver(_runtime.Controller, () => _runtime.CanRenderFrame);
         CancellationToken shutdownToken = _runtime.ShutdownToken;
         _runtime.Scene.AttachWakeup(() =>
         {
@@ -115,12 +115,15 @@ public sealed class RaviaView : UIView
             });
         });
 
-        var textOverlay = new IosTextInputOverlay(this, _displayLink.RequestFrame);
+        var textOverlay = new IosTextInputOverlay(this, _displayLink.RequestFrame, _metalView);
         _overlayCoordinator = new NativeTextInputOverlayCoordinator(_runtime.Controller, textOverlay);
         textOverlay.AttachCoordinator(_overlayCoordinator);
         _touchRecognizer = new TouchScrollGestureRecognizer(_runtime.Controller, _overlayCoordinator);
         _accessibility = new IosAccessibilityProjection(_metalView, _runtime.Controller, _displayLink.RequestFrame);
         _runtime.Controller.SetAccessibilityNotificationHandler(_accessibility.NotifyChanged);
+        // Wait for the Metal child to acquire the new screen scale before resuming.
+        _metalView.EmbeddedRuntime = _runtime;
+        _metalView.EmbeddedWindowChanged = SyncLifecyclePause;
         _metalView.AttachHost(_runtime.Controller, _touchRecognizer, _displayLink, _accessibility);
 
         _bgObserver = UIApplication.Notifications.ObserveDidEnterBackground((_, _) =>
@@ -204,23 +207,6 @@ public sealed class RaviaView : UIView
     }
 
     /// <inheritdoc />
-    public override void MovedToWindow()
-    {
-        base.MovedToWindow();
-        if (Volatile.Read(ref _disposedFlag) != 0)
-        {
-            return;
-        }
-
-        if (Window is not null && Bounds.Width > 0 && Bounds.Height > 0)
-        {
-            EnsureSurfaceCreated();
-        }
-
-        SyncLifecyclePause();
-    }
-
-    /// <inheritdoc />
     public override void LayoutSubviews()
     {
         base.LayoutSubviews();
@@ -231,6 +217,12 @@ public sealed class RaviaView : UIView
 
         _underlayContainer.Frame = Bounds;
         _metalView.Frame = Bounds;
+
+        if (Bounds.Width <= 0 || Bounds.Height <= 0)
+        {
+            _runtime.HandleResize(default);
+            return;
+        }
 
         // AutoLayout / SwiftUI views often initialize with CGRect.Empty (0x0) and obtain positive
         // bounds strictly during LayoutSubviews(). Create the Metal surface here once valid.
@@ -319,7 +311,7 @@ public sealed class RaviaView : UIView
             return;
         }
 
-        bool shouldPause = _explicitPaused || _appBackgrounded || Window is null || Hidden;
+        bool shouldPause = _explicitPaused || _appBackgrounded || Window is null || _metalView.Window != Window || Hidden;
         if (shouldPause)
         {
             _displayLink.Pause();
@@ -352,10 +344,26 @@ public sealed class RaviaView : UIView
         _surface = null;
     }
 
-    private sealed class EmbeddedIosSurfaceRenderer(RaviaGpuContext context, RaviaGpuSurface surface) : IFrameRenderer
+    private sealed class EmbeddedIosSurfaceRenderer(RaviaGpuContext context, RaviaGpuSurface surface) : IFrameRenderer, ISurfaceFramePresenter
     {
         private ThemePalette _activePalette;
         private bool _hasPalette;
+
+        public HostSubmission Present(FrameArena arena, in ThemePalette palette, in HostDeadline deadline,
+            out long generation, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Full(surface, context, arena, in palette, in deadline, out generation, out stats);
+        }
+
+        public HostSubmission PresentCached(long generation, in ThemePalette palette, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Cached(surface, generation, in palette, out stats);
+        }
+
 
         public void Resize(uint physicalWidth, uint physicalHeight) => surface.Resize(physicalWidth, physicalHeight);
         public void SetTheme(in ThemePalette palette) { _activePalette = palette; _hasPalette = true; }

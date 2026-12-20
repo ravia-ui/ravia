@@ -178,6 +178,8 @@ pub enum RaviaStatus {
     /// The operation is not supported by this native build (for example a `three`-only producer
     /// kind without `--features three`) or by the active GPU adapter (for example 4× MSAA).
     Unsupported = 16,
+    /// Surface texture acquisition timed out before presentation.
+    SurfaceTimeout = 17,
     /// An unexpected Rust panic was caught at the FFI boundary.
     InternalPanic = 255,
 }

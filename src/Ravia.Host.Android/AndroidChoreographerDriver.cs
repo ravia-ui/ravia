@@ -10,8 +10,24 @@ namespace Ravia.Host.Android;
 /// <see cref="FrameLoopController.HasActiveAnimations"/> is true (0.0% idle CPU on Android, with
 /// one-shot <see cref="Handler.PostDelayed(Java.Lang.IRunnable, long)"/> wakeup for armed long-press gestures).
 /// </summary>
-internal sealed class AndroidChoreographerDriver : Java.Lang.Object, Choreographer.IFrameCallback
+internal sealed class AndroidChoreographerDriver : Java.Lang.Object
 {
+    private sealed class FrameCallback(AndroidChoreographerDriver owner) : Java.Lang.Object, Choreographer.IFrameCallback
+    {
+        public void DoFrame(long frameTimeNanos)
+        {
+            if (ReferenceEquals(owner._callback, this)) owner.DoFrame(frameTimeNanos);
+        }
+    }
+
+    private FrameCallback _callback;
+    private void ReplaceCallback()
+    {
+        Pause();
+        _callback.Dispose();
+        _callback = new FrameCallback(this);
+    }
+
     private readonly FrameLoopController _controller;
     private readonly Handler? _mainHandler;
     private readonly Java.Lang.Runnable _gestureTimerRunnable;
@@ -21,23 +37,60 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object, Choreograph
     private long _lastFrameNanos;
     private bool _disposed;
 
-    public AndroidChoreographerDriver(FrameLoopController controller)
+    public AndroidChoreographerDriver(FrameLoopController controller, Func<bool>? eligible = null)
     {
         ArgumentNullException.ThrowIfNull(controller);
         _controller = controller;
+        _callback = new FrameCallback(this);
+        controller.AttachmentChanged = ReplaceCallback;
         _mainHandler = Looper.MainLooper is { } looper ? new Handler(looper) : null;
+        _armRecovery = new Java.Lang.Runnable(ArmRecovery);
         _gestureTimerRunnable = new Java.Lang.Runnable(OnGestureTimerFired);
+        controller.Recovery.Bind(RequestRecoveryFrame, Pause, eligible ?? IsEligible);
+        controller.IsolationChanged += OnIsolationChanged;
+    }
+
+    private bool IsEligible() => !_disposed && _controller.SurfaceEligible;
+
+    private void OnIsolationChanged()
+    {
+        if (_controller.IsSurfaceIsolated) Pause();
+    }
+
+    private long _recoveryTicket;
+    private readonly Java.Lang.Runnable _armRecovery;
+    private bool _arming;
+
+    private void RequestRecoveryFrame(long ticket, long due)
+    {
+        if (_disposed || ticket != _controller.Recovery.Ticket || !_controller.Recovery.Eligible) return;
+        _recoveryTicket = ticket;
+        // Choreographer may already have extracted a cancelled callback into this frame.
+        // Leave that delivery inert until the main Looper returns from the entire batch.
+        _arming = true;
+        if (_mainHandler is null || !_mainHandler.Post(_armRecovery)) ArmRecovery();
+    }
+
+    private void ArmRecovery()
+    {
+        _arming = false;
+        if (_disposed || _recoveryTicket == 0 || _recoveryTicket != _controller.Recovery.Ticket ||
+            !_controller.Recovery.Eligible) return;
+        int delay = _controller.Recovery.DelayMilliseconds;
+        _frameScheduled = true;
+        Choreographer.Instance?.PostFrameCallbackDelayed(_callback, delay);
     }
 
     public void RequestFrame()
     {
+        if (!_controller.OrdinaryFrameAllowed) return;
         if (_disposed || _frameScheduled)
         {
             return;
         }
 
         _frameScheduled = true;
-        Choreographer.Instance?.PostFrameCallback(this);
+        Choreographer.Instance?.PostFrameCallback(_callback);
     }
 
     public void SyncGestureTimer()
@@ -65,9 +118,16 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object, Choreograph
 
     public void Pause()
     {
+        _recoveryTicket = 0;
         if (_disposed)
         {
             return;
+        }
+
+        if (_arming)
+        {
+            _arming = false;
+            _mainHandler?.RemoveCallbacks(_armRecovery);
         }
 
         CancelGestureTimer();
@@ -78,7 +138,7 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object, Choreograph
 
         _frameScheduled = false;
         _lastFrameNanos = 0;
-        Choreographer.Instance?.RemoveFrameCallback(this);
+        Choreographer.Instance?.RemoveFrameCallback(_callback);
     }
 
     private void OnGestureTimerFired()
@@ -109,9 +169,28 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object, Choreograph
 
     public void DoFrame(long frameTimeNanos)
     {
+        if (_arming || !_frameScheduled) return;
         _frameScheduled = false;
         if (_disposed)
         {
+            return;
+        }
+
+        long ticket = _recoveryTicket;
+        if (ticket != 0)
+        {
+            _recoveryTicket = 0;
+            _controller.StepScheduledFrame(ticket);
+            if (_controller.Recovery.Ticket == ticket && _controller.Recovery.Eligible)
+                RequestRecoveryFrame(ticket, _controller.Recovery.Due);
+            else if (_controller.IsDirty || _controller.HasActiveAnimations)
+                RequestFrame();
+            return;
+        }
+
+        if (!_controller.OrdinaryFrameAllowed)
+        {
+            Pause();
             return;
         }
 
@@ -128,6 +207,7 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object, Choreograph
 
         _lastFrameNanos = frameTimeNanos;
         _ = _controller.StepIfDirty();
+        if (_recoveryTicket != 0) return;
 
         if (_controller.IsDirty || _controller.HasActiveAnimations)
         {
@@ -145,6 +225,11 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object, Choreograph
         if (!_disposed && disposing)
         {
             Pause();
+            _controller.IsolationChanged -= OnIsolationChanged;
+            _controller.SuspendRecovery();
+            _controller.AttachmentChanged = null;
+            _callback.Dispose();
+            _armRecovery.Dispose();
             _gestureTimerRunnable.Dispose();
             _mainHandler?.Dispose();
             _disposed = true;

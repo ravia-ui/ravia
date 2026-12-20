@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+  <Import Project="../Fixture.props" />
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Ravia.Host.Android/Ravia.Host.Android.csproj" />
+  </ItemGroup>
+</Project>

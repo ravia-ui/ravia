@@ -1,4 +1,12 @@
+using Ravia.Bridge;
+
 namespace Ravia;
+
+// Staged recovery must qualify the desired set before any native views are attached.
+internal interface IUnderlayPlacementPolicy
+{
+    bool SupportsUnderlay(INativeHostSurface surface);
+}
 
 /// <summary>
 /// Host-owned, zero-GC coordinator managing sibling OS underlay surfaces (<c>&lt;NativeHost&gt;</c>
@@ -15,7 +23,8 @@ public sealed class NativeHostManager : IDisposable
 
     private INativeHostBackend? _backend;
     private NativeHostSlotTable? _slotTable;
-    private bool _underlayModeActive;
+    // A throwing backend may already have changed mode. Force the next request through.
+    private bool? _underlayModeActive = false;
     private bool _disposed;
 
     private PendingDetach[] _pendingDetaches = new PendingDetach[4];
@@ -32,6 +41,10 @@ public sealed class NativeHostManager : IDisposable
 
     /// <summary>True when at least one underlay slot is currently visible and swapchain transparency should be enabled.</summary>
     public bool HasVisibleUnderlays => _slotTable is { HasVisibleSlots: true };
+
+    internal bool Staging { get; set; }
+    internal bool HasOverlaySink { get; set; }
+    internal int DesiredUnderlays { get; private set; }
 
     /// <summary>True when unmounted or replaced underlay surfaces await detachment from the platform backend.</summary>
     public bool HasPendingDetaches => _pendingDetachCount > 0;
@@ -64,7 +77,7 @@ public sealed class NativeHostManager : IDisposable
         {
             _slotTable?.DetachAllFromBackend(this);
             DrainPendingDetaches(_backend);
-            if (_underlayModeActive)
+            if (_underlayModeActive != false)
             {
                 _backend.SetUnderlayModeActive(false);
                 _underlayModeActive = false;
@@ -95,8 +108,10 @@ public sealed class NativeHostManager : IDisposable
             DrainPendingDetaches(backend);
         }
 
+        DesiredUnderlays = 0;
         if (!slotTable.HasAnySlots)
         {
+            if (Staging) return false;
             slotTable.SetHasVisibleSlots(false);
             UpdateBackendUnderlayMode(backend, active: false);
             return false;
@@ -111,6 +126,7 @@ public sealed class NativeHostManager : IDisposable
         float dpiScale = arena.DpiScale;
 
         bool anyVisible = false;
+        bool rejectedUnderlay = false;
         Span<NativeHostSlotTable.NativeHostSlot> slots = slotTable.SlotsSpan;
         for (int i = 0; i < slots.Length; i++)
         {
@@ -180,6 +196,16 @@ public sealed class NativeHostManager : IDisposable
                 anyVisible = true;
             }
 
+            bool overlay = slot.Surface is INativeHostLayerSurface { Layer: NativeHostLayer.InteractiveOverlay };
+            if (visible && !overlay && backend is IUnderlayPlacementPolicy policy && !policy.SupportsUnderlay(slot.Surface))
+                rejectedUnderlay = true;
+
+            if (Staging)
+            {
+                if (visible && (!HasOverlaySink || !overlay)) DesiredUnderlays++;
+                continue;
+            }
+
             float radiusScale = MathF.Min(nodeTransform.ScaleX, nodeTransform.ScaleY);
             var radii = new Corners(
                 MathF.Max(0f, NonNeg(node.Style.BorderRadius.TopLeft) - border) * radiusScale,
@@ -201,30 +227,38 @@ public sealed class NativeHostManager : IDisposable
                 dpiScale,
                 radii);
 
-            if (backend is not null)
+            if (backend is not null && !slot.AttachedToBackend)
             {
-                if (!slot.AttachedToBackend)
+                // OnAttached can throw after the backend has already mounted the surface.
+                slot.HasLastPlacement = false;
+                try { backend.AttachUnderlay(slot.HostId, slot.Surface); }
+                catch
                 {
-                    backend.AttachUnderlay(slot.HostId, slot.Surface);
-                    slot.AttachedToBackend = true;
+                    try { backend.DetachUnderlay(slot.HostId, slot.Surface); }
+                    catch { /* Preserve the original attachment error. */ }
+                    throw;
                 }
-
-                if (!slot.HasLastPlacement || !slot.LastPlacement.Matches(in placement))
-                {
-                    backend.UpdateUnderlay(slot.HostId, slot.Surface, in placement);
-                    slot.Surface.OnPlacementUpdated(in placement);
-                    slot.LastPlacement = placement;
-                    slot.HasLastPlacement = true;
-                }
+                slot.AttachedToBackend = true;
             }
-            else if (!slot.HasLastPlacement || !slot.LastPlacement.Matches(in placement))
+
+            if (!slot.HasLastPlacement || !slot.LastPlacement.Matches(in placement))
             {
+                // Either callback may reveal a layer before throwing. HideAll must visit that slot.
+                slot.HasLastPlacement = false;
+                backend?.UpdateUnderlay(slot.HostId, slot.Surface, in placement);
                 slot.Surface.OnPlacementUpdated(in placement);
                 slot.LastPlacement = placement;
                 slot.HasLastPlacement = true;
             }
         }
 
+        if (Staging)
+        {
+            if (rejectedUnderlay) DesiredUnderlays = 0;
+            return anyVisible && !rejectedUnderlay;
+        }
+
+        anyVisible &= !rejectedUnderlay;
         slotTable.SetHasVisibleSlots(anyVisible);
         UpdateBackendUnderlayMode(backend, anyVisible);
         return anyVisible;
@@ -238,6 +272,7 @@ public sealed class NativeHostManager : IDisposable
             return;
         }
 
+        Exception? first = null;
         INativeHostBackend? backend = _backend;
         Span<NativeHostSlotTable.NativeHostSlot> slots = slotTable.SlotsSpan;
         for (int i = 0; i < slots.Length; i++)
@@ -251,19 +286,26 @@ public sealed class NativeHostManager : IDisposable
             var hidden = new NativeHostPlacement(slot.HostId, false, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 1f, default);
             if (!slot.HasLastPlacement || slot.LastPlacement.IsVisible)
             {
+                // Keep cleaning up other surfaces even if a backend or application callback fails.
+                slot.HasLastPlacement = false;
+                bool applied = true;
                 if (backend is not null && slot.AttachedToBackend)
                 {
-                    backend.UpdateUnderlay(slot.HostId, slot.Surface, in hidden);
+                    try { backend.UpdateUnderlay(slot.HostId, slot.Surface, in hidden); }
+                    catch (Exception ex) { first ??= ex; applied = false; }
                 }
 
-                slot.Surface.OnPlacementUpdated(in hidden);
+                try { slot.Surface.OnPlacementUpdated(in hidden); }
+                catch (Exception ex) { first ??= ex; applied = false; }
                 slot.LastPlacement = hidden;
-                slot.HasLastPlacement = true;
+                slot.HasLastPlacement = applied;
             }
         }
 
         slotTable.SetHasVisibleSlots(false);
-        UpdateBackendUnderlayMode(backend, active: false);
+        try { UpdateBackendUnderlayMode(backend, active: false); }
+        catch (Exception ex) { first ??= ex; }
+        if (first is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
     }
 
     /// <inheritdoc />
@@ -279,7 +321,7 @@ public sealed class NativeHostManager : IDisposable
         {
             _slotTable?.DetachAllFromBackend(this);
             DrainPendingDetaches(_backend);
-            if (_underlayModeActive)
+            if (_underlayModeActive != false)
             {
                 _backend.SetUnderlayModeActive(false);
                 _underlayModeActive = false;
@@ -294,6 +336,7 @@ public sealed class NativeHostManager : IDisposable
     {
         if (backend is not null && _underlayModeActive != active)
         {
+            _underlayModeActive = null;
             backend.SetUnderlayModeActive(active);
             _underlayModeActive = active;
         }

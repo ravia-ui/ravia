@@ -38,6 +38,8 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
     private bool _isShowing;
     private bool _isApplyingProgrammaticState;
     private bool _disposed;
+    private bool _pendingComposition;
+    private long _generation;
 
     public AndroidTextInputOverlay(Context context, FrameLayout container, Func<float> getDpiScale, Action requestFrame)
     {
@@ -65,9 +67,19 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
             return;
         }
 
+        if (_coordinator is { } coordinator && coordinator.EditingGeneration != _generation)
+        {
+            ReleaseEditors();
+            _generation = coordinator.EditingGeneration;
+        }
+
         if (_editText is null)
         {
-            _editText = new PassThroughEditText(_context, OnSelectionChanged)
+            long generation = _generation;
+            _editText = new PassThroughEditText(_context, this, (start, end) =>
+            {
+                if (generation == _coordinator?.EditingGeneration) OnSelectionChanged(start, end);
+            })
             {
                 Background = null,
                 ImeOptions = ImeAction.Done | (ImeAction)ImeFlags.NoExtractUi,
@@ -261,6 +273,7 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
 
     public void Hide()
     {
+        _pendingComposition = false;
         _isShowing = false;
         if (_editText is null)
         {
@@ -283,14 +296,24 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
 
     private void OnTextChanged(object? sender, TextChangedEventArgs e)
     {
+        if (!ReferenceEquals(sender, _editText) || _generation != _coordinator?.EditingGeneration) return;
         if (_isApplyingProgrammaticState || !_isShowing || _editText is null || _coordinator is null)
         {
             return;
         }
 
-        string text = _editText.Text ?? string.Empty;
-        int rawStart = _editText.SelectionStart;
-        int rawEnd = _editText.SelectionEnd;
+        _pendingComposition = HasComposingSpan(_editText.EditableText);
+        if (!_pendingComposition) PublishCommittedText(_editText);
+    }
+
+    private void PublishCommittedText(PassThroughEditText editor)
+    {
+        if (!_isShowing || _isApplyingProgrammaticState || _coordinator is null ||
+            _generation != _coordinator.EditingGeneration || !ReferenceEquals(editor, _editText)) return;
+        _pendingComposition = false;
+        string text = editor.Text ?? string.Empty;
+        int rawStart = editor.SelectionStart;
+        int rawEnd = editor.SelectionEnd;
         int start = Math.Clamp(Math.Min(rawStart, rawEnd), 0, text.Length);
         int end = Math.Clamp(Math.Max(rawStart, rawEnd), start, text.Length);
         _lastSelStart = start;
@@ -331,6 +354,7 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
 
     private void OnEditorAction(object? sender, TextView.EditorActionEventArgs e)
     {
+        if (!ReferenceEquals(sender, _editText) || _generation != _coordinator?.EditingGeneration) return;
         if (!_isShowing || _lastAllowEnterNewline || HasComposingSpan(_editText?.EditableText))
         {
             e.Handled = false;
@@ -353,6 +377,7 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
 
     private void OnFocusChange(object? sender, View.FocusChangeEventArgs e)
     {
+        if (!ReferenceEquals(sender, _editText) || _generation != _coordinator?.EditingGeneration) return;
         if (_isApplyingProgrammaticState || !_isShowing)
         {
             return;
@@ -409,6 +434,12 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
         }
 
         _disposed = true;
+        ReleaseEditors();
+    }
+
+    private void ReleaseEditors()
+    {
+        _pendingComposition = false;
         _isShowing = false;
         if (_editText is not null)
         {
@@ -421,14 +452,39 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
         }
     }
 
+    private sealed class EditorConnection(IInputConnection target, PassThroughEditText editor, AndroidTextInputOverlay owner)
+        : InputConnectionWrapper(target, false)
+    {
+        private bool IsCurrent => !owner._disposed && owner._isShowing && ReferenceEquals(editor, owner._editText) &&
+            owner._generation == owner._coordinator?.EditingGeneration;
+
+        public override bool FinishComposingText()
+        {
+            if (!IsCurrent) return false;
+            bool result = base.FinishComposingText();
+            if (result && IsCurrent && owner._pendingComposition && !HasComposingSpan(editor.EditableText))
+                owner.PublishCommittedText(editor);
+            return result;
+        }
+    }
+
     private sealed class PassThroughEditText : EditText
     {
         private readonly Action<int, int>? _onSelectionChanged;
 
-        public PassThroughEditText(Context context, Action<int, int> onSelectionChanged)
+        private readonly AndroidTextInputOverlay _owner;
+
+        public PassThroughEditText(Context context, AndroidTextInputOverlay owner, Action<int, int> onSelectionChanged)
             : base(context)
         {
+            _owner = owner;
             _onSelectionChanged = onSelectionChanged;
+        }
+
+        public override IInputConnection? OnCreateInputConnection(EditorInfo? outAttrs)
+        {
+            var target = base.OnCreateInputConnection(outAttrs);
+            return target is null ? null : new EditorConnection(target, this, _owner);
         }
 
         public bool PassThroughTouches { get; set; }

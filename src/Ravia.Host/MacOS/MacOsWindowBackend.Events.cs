@@ -116,6 +116,24 @@ internal sealed unsafe partial class MacOsWindowBackend
 
     internal void DispatchEventForSelf(nint ev, ulong evType)
     {
+        if (_imeTarget is FrameLoopController loop)
+        {
+            if (evType is NsEventTypeKeyDown or NsEventTypeKeyUp)
+            {
+                bool down = evType == NsEventTypeKeyDown;
+                if (loop.FilterHardwareKey(ObjCRuntime.MsgSend_Ushort(ev, _selKeyCode), down,
+                    down && ObjCRuntime.MsgSend_Bool(ev, _selIsARepeat))) return;
+            }
+            else if (evType == NsEventTypeFlagsChanged)
+            {
+                if (loop.FilterModifiers(TranslateModifiers(ObjCRuntime.MsgSend_Ulong(ev, _selModifierFlags)))) return;
+            }
+            else if (loop.InputBlocked && evType is NsEventTypeMagnify or NsEventTypeRotate)
+            {
+                return;
+            }
+        }
+
 
         if (evType == NsEventTypeKeyDown)
         {
@@ -281,6 +299,8 @@ internal sealed unsafe partial class MacOsWindowBackend
         Interlocked.Exchange(ref _wakeupPending, 0);
     }
 
+    private MacPointerRouting _pointerRouting;
+
     private bool HandlePointerAppKitEvent(nint ev, ulong evType)
     {
         nint evWindow = ObjCRuntime.MsgSend_IntPtr(ev, _selWindow);
@@ -301,20 +321,38 @@ internal sealed unsafe partial class MacOsWindowBackend
         }
 
         ObjCRuntime.CGPoint windowPt = ObjCRuntime.MsgSend_CGPoint(ev, _selLocationInWindow);
-        if (evType == NsEventTypeLeftMouseDown && IsPointInNativeTitlebarWidget(windowPt))
-        {
-            // Native macOS traffic-light buttons under fullSizeContentView route straight to [NSApp sendEvent:].
-            return false;
-        }
-
+        bool nativeWidget = (evType is NsEventTypeLeftMouseDown or NsEventTypeRightMouseDown) &&
+            IsPointInNativeTitlebarWidget(windowPt);
         ObjCRuntime.CGPoint viewPt = ObjCRuntime.MsgSend_CGPoint_CGPoint_IntPtr(_view, _selConvertPointFromView, windowPt, 0);
         ObjCRuntime.CGRect bounds = ObjCRuntime.MsgSend_CGRect(_view, _selBounds);
 
         float logicalX = (float)viewPt.X;
         float logicalY = (float)(bounds.Size.Height - viewPt.Y);
         bool inViewBounds =
-            viewPt.X >= 0.0 && viewPt.X <= bounds.Size.Width &&
-            viewPt.Y >= 0.0 && viewPt.Y <= bounds.Size.Height;
+            viewPt.X >= 0.0 && viewPt.X < bounds.Size.Width &&
+            viewPt.Y >= 0.0 && viewPt.Y < bounds.Size.Height;
+
+        if (_imeTarget is FrameLoopController loop)
+        {
+            var kind = evType switch
+            {
+                NsEventTypeLeftMouseDown or NsEventTypeRightMouseDown => PointerEventKind.Down,
+                NsEventTypeLeftMouseUp or NsEventTypeRightMouseUp => PointerEventKind.Up,
+                _ => PointerEventKind.Move,
+            };
+            var button = evType switch
+            {
+                NsEventTypeRightMouseDown or NsEventTypeRightMouseUp or NsEventTypeRightMouseDragged => PointerButton.Secondary,
+                NsEventTypeLeftMouseDown or NsEventTypeLeftMouseUp or NsEventTypeLeftMouseDragged => PointerButton.Primary,
+                _ => PointerButton.None,
+            };
+            MacPointerRoute route = _pointerRouting.Route(loop, kind, button, inViewBounds && !nativeWidget);
+            if (route != MacPointerRoute.Normal) return route == MacPointerRoute.Consume;
+        }
+        else if (nativeWidget)
+        {
+            return false;
+        }
 
         if (_overlayCount > 0 && RouteOverlayPointer(evType, logicalX, logicalY, mods))
         {

@@ -266,7 +266,7 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         RunWithUiContext(() =>
         {
             result = _controller.UpdateAccessibilityPreferences(in copy);
-            if (result.Kind != FrameStepKind.Idle)
+            if (result.Kind is FrameStepKind.FullRender or FrameStepKind.CachedThemeRedraw or FrameStepKind.CachedViewportRedraw or FrameStepKind.CachedVideoRedraw)
             {
                 _lastStats = result.Stats;
             }
@@ -286,7 +286,7 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         RunWithUiContext(() =>
         {
             result = _controller.UpdateDisplayFeatures(copy);
-            if (result.Kind != FrameStepKind.Idle)
+            if (result.Kind is FrameStepKind.FullRender or FrameStepKind.CachedThemeRedraw or FrameStepKind.CachedViewportRedraw or FrameStepKind.CachedVideoRedraw)
             {
                 _lastStats = result.Stats;
             }
@@ -541,7 +541,7 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
                 }
 
                 FrameStepResult step = StepControllerWithMetrics();
-                bool didWork = drainedAny || step.Kind != FrameStepKind.Idle || _controller.IsDirty || _controller.HasActiveAnimations;
+                bool didWork = drainedAny || step.Kind is FrameStepKind.FullRender or FrameStepKind.CachedThemeRedraw or FrameStepKind.CachedViewportRedraw or FrameStepKind.CachedVideoRedraw || _controller.IsDirty || _controller.HasActiveAnimations;
 
                 if (didWork)
                 {
@@ -735,7 +735,7 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         long before = GC.GetAllocatedBytesForCurrentThread();
         FrameStepResult step = _controller.StepIfDirty();
         long after = GC.GetAllocatedBytesForCurrentThread();
-        if (step.Kind != FrameStepKind.Idle)
+        if (step.Kind is FrameStepKind.FullRender or FrameStepKind.CachedThemeRedraw or FrameStepKind.CachedViewportRedraw or FrameStepKind.CachedVideoRedraw)
         {
             _lastStats = step.Stats;
             _lastFrameAllocatedBytes = Math.Max(0L, after - before);

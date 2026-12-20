@@ -475,6 +475,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _primaryPressed = false;
         _secondaryPressed = false;
         _ctrlSecondaryClickActive = false;
+        if (_imeTarget is FrameLoopController loop) _pointerRouting.HandOffWindowDrag(loop);
         _onPointerCancel?.Invoke();
         _onPointer?.Invoke(new PointerInputEvent(PointerEventKind.Leave));
         Interlocked.Exchange(ref _wakeupPending, 0);

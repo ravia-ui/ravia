@@ -228,6 +228,7 @@ public static partial class RaviaApp
             using (backend.EnterAutoreleasePool())
             {
                 firstStep = controller.StepIfDirty();
+                if (controller.SurfaceTimeoutCount != 0) return 1;
             }
 
             double engineFirstFrameMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
@@ -241,11 +242,13 @@ public static partial class RaviaApp
                        !backend.ShouldClose)
                 {
                     backend.WaitAndPumpEvents(0.01);
+                    if (controller.SurfaceTimeoutCount != 0) return 1;
                     if (controller.IsDirty)
                     {
                         using (backend.EnterAutoreleasePool())
                         {
                             firstStep = controller.StepIfDirty();
+                            if (controller.SurfaceTimeoutCount != 0) return 1;
                         }
                     }
                 }
@@ -258,11 +261,13 @@ public static partial class RaviaApp
             while (Stopwatch.GetElapsedTime(idleStart).TotalMilliseconds < GuiIdleObserveMs && !backend.ShouldClose)
             {
                 backend.WaitAndPumpEvents(0.05);
+                if (controller.SurfaceTimeoutCount != 0) return 1;
                 if (controller.IsDirty)
                 {
                     using (backend.EnterAutoreleasePool())
                     {
                         _ = controller.StepIfDirty();
+                        if (controller.SurfaceTimeoutCount != 0) return 1;
                     }
                 }
             }
@@ -282,6 +287,7 @@ public static partial class RaviaApp
             using (backend.EnterAutoreleasePool())
             {
                 themeSwapOk = RunSmokeThemeSwapStage(controller, effectiveThemeToggleKey, out _);
+                if (controller.SurfaceTimeoutCount != 0) return 1;
             }
 
             ulong activeFootprintBytes = ProcessMetrics.GetPhysicalFootprintBytes();
@@ -296,6 +302,7 @@ public static partial class RaviaApp
                 // before measuring steady-state 0 B GC across the 8-frame live drawable cycle.
                 controller.MarkDirty();
                 _ = controller.StepIfDirty();
+                if (controller.SurfaceTimeoutCount != 0) return 1;
             }
 
             int presentedBeforeCycle = controller.TotalPresentedFrames;
@@ -306,6 +313,7 @@ public static partial class RaviaApp
                 {
                     controller.MarkDirty();
                     _ = controller.StepIfDirty();
+                    if (controller.SurfaceTimeoutCount != 0) return 1;
                 }
             }
 
@@ -335,6 +343,7 @@ public static partial class RaviaApp
                     {
                         benchController.MarkDirty();
                         _ = benchController.StepIfDirty();
+                        if (benchController.SurfaceTimeoutCount != 0) return 1;
                     }
 
                     long benchImgWait = Stopwatch.GetTimestamp();
@@ -345,6 +354,7 @@ public static partial class RaviaApp
                         if (benchController.IsDirty)
                         {
                             _ = benchController.StepIfDirty();
+                            if (benchController.SurfaceTimeoutCount != 0) return 1;
                         }
                     }
                 }
@@ -353,6 +363,7 @@ public static partial class RaviaApp
                 {
                     benchController.MarkDirty();
                     _ = benchController.StepIfDirty();
+                    if (benchController.SurfaceTimeoutCount != 0) return 1;
                 }
 
                 long gcBefore = GC.GetAllocatedBytesForCurrentThread();
@@ -361,6 +372,7 @@ public static partial class RaviaApp
                     long fStart = Stopwatch.GetTimestamp();
                     benchController.MarkDirty();
                     _ = benchController.StepIfDirty();
+                    if (benchController.SurfaceTimeoutCount != 0) return 1;
                     frameMs[i] = Stopwatch.GetElapsedTime(fStart).TotalMilliseconds;
                 }
 

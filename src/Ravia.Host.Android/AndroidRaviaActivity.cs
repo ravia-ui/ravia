@@ -1,6 +1,5 @@
 using Android.Content;
 using Android.Content.Res;
-using Android.Graphics;
 using Android.OS;
 using Android.Provider;
 using Android.Views;
@@ -88,6 +87,13 @@ public abstract partial class AndroidRaviaActivity : Activity
     protected virtual bool EnableNativeHostUnderlay => false;
 
     /// <inheritdoc />
+    public override bool DispatchKeyEvent(global::Android.Views.KeyEvent? e)
+    {
+        if (AndroidVulkanSurfaceView.FilterKey(_controller, e)) return true;
+        return base.DispatchKeyEvent(e);
+    }
+
+    /// <inheritdoc />
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
@@ -131,8 +137,7 @@ public abstract partial class AndroidRaviaActivity : Activity
             OnSafeAreaChanged);
         if (enableUnderlay)
         {
-            _surfaceView.SetZOrderMediaOverlay(true);
-            _surfaceView.Holder?.SetFormat(Format.Translucent);
+            _surfaceView.ConfigureUnderlay();
         }
 
         _rootLayout.AddView(
@@ -229,7 +234,7 @@ public abstract partial class AndroidRaviaActivity : Activity
         ViewportMetrics initialMetrics = ViewportMetrics
             .FromLogical(1f, 1f, scale, initialModality: InputModality.Touch)
             .WithDisplayFeatures(_activeDisplayFeatures);
-        _controller = new FrameLoopController(_scene, _arena, DetachedFrameRenderer.Instance, initialMetrics);
+        _controller = new FrameLoopController(_scene, _arena, DetachedFrameRenderer.Instance, initialMetrics) { HostNativeHosts = _nativeHostManager };
         _ = _controller.SetRenderCapabilities(RenderCapabilities.StandardGpu);
         if (nativeHostBackend is null)
         {
@@ -321,6 +326,7 @@ public abstract partial class AndroidRaviaActivity : Activity
     /// <inheritdoc />
     public override void OnBackPressed()
     {
+        if (_controller?.BackBlocked == true) return;
         if (_controller is not null && _controller.HandleBack())
         {
             _choreographer?.RequestFrame();
@@ -503,9 +509,10 @@ public abstract partial class AndroidRaviaActivity : Activity
             PhysicalWidth = physicalWidth,
             PhysicalHeight = physicalHeight,
             DpiScale = dpiScale,
-            Flags = RaviaSurfaceFlags.None,
+            Flags = _surfaceView?.GetWindowFlags(_controller, _nativeHostBackend) ?? RaviaSurfaceFlags.None,
         };
         _surface = new RaviaGpuSurface(in desc);
+        if (_nativeHostBackend is not null) _nativeHostBackend.RequiresLowerSurface = _surface.RequiresLowerSurface;
         _surface.SetImageCacheBudget(_effectiveImageCacheBytes);
         _surface.SetViewportBudget(_effectiveViewportBytes);
         _surface.SetVideoBudget(_effectiveVideoBytes);
@@ -522,7 +529,7 @@ public abstract partial class AndroidRaviaActivity : Activity
             _surfaceView?.CurrentSafeArea ?? SafeAreaInsets.Zero,
             InputModality.Touch)
             .WithDisplayFeatures(_activeDisplayFeatures);
-        _ = _controller.HandleResize(metrics);
+        _ = _controller.ResizeSurface(metrics, force: true);
         _choreographer?.RequestFrame();
     }
 
@@ -530,6 +537,12 @@ public abstract partial class AndroidRaviaActivity : Activity
     {
         if (_controller is null)
         {
+            return;
+        }
+
+        if (physicalWidth == 0 || physicalHeight == 0)
+        {
+            _controller.HandleResize(default);
             return;
         }
 
@@ -753,6 +766,7 @@ public abstract partial class AndroidRaviaActivity : Activity
             }
 
             _surface = null;
+            if (_nativeHostBackend is not null) _nativeHostBackend.RequiresLowerSurface = false;
         }
     }
 
@@ -771,10 +785,26 @@ public abstract partial class AndroidRaviaActivity : Activity
         public RaviaRenderStats RedrawCached() => default;
     }
 
-    private sealed class SurfaceRendererAdapter(RaviaGpuContext context, RaviaGpuSurface surface) : IFrameRenderer
+    private sealed class SurfaceRendererAdapter(RaviaGpuContext context, RaviaGpuSurface surface) : IFrameRenderer, ISurfaceFramePresenter
     {
         private ThemePalette _activePalette;
         private bool _hasPalette;
+
+        public HostSubmission Present(FrameArena arena, in ThemePalette palette, in HostDeadline deadline,
+            out long generation, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Full(surface, context, arena, in palette, in deadline, out generation, out stats);
+        }
+
+        public HostSubmission PresentCached(long generation, in ThemePalette palette, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Cached(surface, generation, in palette, out stats);
+        }
+
 
         public void Resize(uint physicalWidth, uint physicalHeight) => surface.Resize(physicalWidth, physicalHeight);
         public void SetTheme(in ThemePalette palette) { _activePalette = palette; _hasPalette = true; }

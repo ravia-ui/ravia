@@ -65,6 +65,7 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
         _controller = controller;
         _host = host;
         _controller.SetUseNativeTextInputOverlay(true);
+        _controller.SuspendEditor = Suspend;
         _controller.SetAfterRenderSyncHandler(Sync);
     }
 
@@ -148,6 +149,7 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
     /// </summary>
     public void Sync()
     {
+        if (_controller.InputBlocked) return;
         if (_disposed)
         {
             return;
@@ -217,7 +219,7 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
         int selectionStartUtf16,
         int selectionLengthUtf16)
     {
-        if (_disposed || _isSuppressingNativeCallbacks || !_isVisible)
+        if (_disposed || _controller.InputBlocked || _isSuppressingNativeCallbacks || !_isVisible)
         {
             return false;
         }
@@ -288,7 +290,7 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
     /// </summary>
     public bool HandleNativeSelectionChanged(int selectionStartUtf16, int selectionLengthUtf16)
     {
-        if (_disposed || _isSuppressingNativeCallbacks || !_isVisible)
+        if (_disposed || _controller.InputBlocked || _isSuppressingNativeCallbacks || !_isVisible)
         {
             return false;
         }
@@ -339,7 +341,7 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
     /// </summary>
     public bool HandleNativeBlur()
     {
-        if (_disposed || _isSuppressingNativeCallbacks || !_isVisible)
+        if (_disposed || _controller.InputBlocked || _isSuppressingNativeCallbacks || !_isVisible)
         {
             return false;
         }
@@ -353,7 +355,7 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
     /// <summary>Forwards a native soft-keyboard return/submit action to the focused input or editor.</summary>
     public bool HandleNativeSubmit()
     {
-        if (_disposed || _isSuppressingNativeCallbacks || !_isVisible)
+        if (_disposed || _controller.InputBlocked || _isSuppressingNativeCallbacks || !_isVisible)
         {
             return false;
         }
@@ -370,11 +372,24 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
         }
 
         _disposed = true;
+        _controller.SuspendEditor = null;
         _controller.SetAfterRenderSyncHandler(null);
         _controller.SetSuppressNativeOverlayActivation(false);
         _controller.SetUseNativeTextInputOverlay(false);
         HideIfVisible();
         _host.Dispose();
+    }
+
+    internal long EditingGeneration { get; private set; }
+
+    private void Suspend()
+    {
+        EditingGeneration++;
+        _hasTouchDownFocusSnapshot = false;
+        SuppressActivationDuringTouch = false;
+        HideIfVisible();
+        _lastIsImeProxy = false;
+        _lastSyncedRevision = 0;
     }
 
     private void HideIfVisible()

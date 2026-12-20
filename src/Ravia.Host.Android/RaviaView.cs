@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Android.Content;
-using Android.Graphics;
 using Android.OS;
 using Android.Runtime;
 using Android.Views;
@@ -73,8 +72,7 @@ public sealed class RaviaView : FrameLayout
             intersectInsetsWithViewBounds: true);
         if (enableUnderlay)
         {
-            _surfaceView.SetZOrderMediaOverlay(true);
-            _surfaceView.Holder?.SetFormat(Format.Translucent);
+            _surfaceView.ConfigureUnderlay();
         }
 
         AddView(
@@ -109,7 +107,7 @@ public sealed class RaviaView : FrameLayout
             _runtime.Controller.NativeOverlaySink = _nativeHostBackend;
         }
 
-        _choreographer = new AndroidChoreographerDriver(_runtime.Controller);
+        _choreographer = new AndroidChoreographerDriver(_runtime.Controller, () => _runtime.CanRenderFrame);
         CancellationToken shutdownToken = _runtime.ShutdownToken;
         _runtime.Scene.AttachWakeup(() =>
         {
@@ -191,6 +189,13 @@ public sealed class RaviaView : FrameLayout
     }
 
     /// <inheritdoc />
+    public override bool DispatchKeyEvent(global::Android.Views.KeyEvent? e)
+    {
+        if (AndroidVulkanSurfaceView.FilterKey(Controller, e)) return true;
+        return base.DispatchKeyEvent(e);
+    }
+
+    /// <inheritdoc />
     protected override void OnAttachedToWindow()
     {
         base.OnAttachedToWindow();
@@ -265,9 +270,10 @@ public sealed class RaviaView : FrameLayout
             PhysicalWidth = physicalWidth,
             PhysicalHeight = physicalHeight,
             DpiScale = dpiScale,
-            Flags = RaviaSurfaceFlags.None,
+            Flags = _surfaceView.GetWindowFlags(_runtime.Controller, _nativeHostBackend),
         };
         _surface = new RaviaGpuSurface(in desc);
+        _nativeHostBackend.RequiresLowerSurface = _surface.RequiresLowerSurface;
         _surface.SetImageCacheBudget(_runtime.Options.MaxImageCacheBytes);
         _surface.SetViewportBudget(_runtime.Options.MaxViewportBytes);
         _surface.SetVideoBudget(_runtime.Options.MaxVideoBytes);
@@ -288,8 +294,14 @@ public sealed class RaviaView : FrameLayout
 
     private void OnSurfaceChanged(uint physicalWidth, uint physicalHeight, float dpiScale)
     {
-        if (Volatile.Read(ref _disposedFlag) != 0 || _surface is null || physicalWidth == 0u || physicalHeight == 0u)
+        if (Volatile.Read(ref _disposedFlag) != 0 || _surface is null)
         {
+            return;
+        }
+
+        if (physicalWidth == 0 || physicalHeight == 0)
+        {
+            _runtime.HandleResize(default);
             return;
         }
 
@@ -320,7 +332,7 @@ public sealed class RaviaView : FrameLayout
             return;
         }
 
-        _ = _runtime.Controller.HandleSafeAreaChanged(safeArea);
+        _ = _runtime.HandleSafeAreaChanged(safeArea);
         if (_runtime.NeedsFrame)
         {
             _choreographer.RequestFrame();
@@ -397,6 +409,7 @@ public sealed class RaviaView : FrameLayout
 
         _surface?.Dispose();
         _surface = null;
+        _nativeHostBackend.RequiresLowerSurface = false;
     }
 
     private static Activity? ResolveHostingActivity(Context? context)
@@ -452,10 +465,26 @@ public sealed class RaviaView : FrameLayout
             (targetActivity.PeerReference.IsValid && activity.Equals(targetActivity));
     }
 
-    private sealed class EmbeddedAndroidSurfaceRenderer(RaviaGpuContext context, RaviaGpuSurface surface) : IFrameRenderer
+    private sealed class EmbeddedAndroidSurfaceRenderer(RaviaGpuContext context, RaviaGpuSurface surface) : IFrameRenderer, ISurfaceFramePresenter
     {
         private ThemePalette _activePalette;
         private bool _hasPalette;
+
+        public HostSubmission Present(FrameArena arena, in ThemePalette palette, in HostDeadline deadline,
+            out long generation, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Full(surface, context, arena, in palette, in deadline, out generation, out stats);
+        }
+
+        public HostSubmission PresentCached(long generation, in ThemePalette palette, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return SurfacePresenter.Cached(surface, generation, in palette, out stats);
+        }
+
 
         public void Resize(uint physicalWidth, uint physicalHeight) => surface.Resize(physicalWidth, physicalHeight);
         public void SetTheme(in ThemePalette palette) { _activePalette = palette; _hasPalette = true; }

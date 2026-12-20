@@ -76,6 +76,7 @@ public sealed class TouchScrollGestureRecognizer
     /// <summary>Processes a raw <see cref="TouchInputEvent"/> with 0 B GC allocation.</summary>
     public bool ProcessTouch(in TouchInputEvent e)
     {
+        if (_controller.FilterTouch(in e)) return true;
         _controller.SetActiveTouchRecognizer(this);
         if (RaviaDiagnosticsRegistry.IsSupported)
         {

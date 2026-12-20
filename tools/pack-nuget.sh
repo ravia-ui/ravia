@@ -479,6 +479,25 @@ assert "runtimes/osx-arm64/native/libravia_native.dylib" in osx_names, osx_names
 assert "native/osx-arm64/libravia_native.a" in osx_names, osx_names
 assert "buildTransitive/Ravia.Native.osx-arm64.targets" in osx_names, osx_names
 
+def verify_ios_exports(pkg_id):
+    """Match the exact names used by strip to each packaged engine, including the selected flavour."""
+    import subprocess
+    import tempfile
+
+    with zipfile.ZipFile(out_dir / f"{pkg_id}.{version}.nupkg") as package, tempfile.TemporaryDirectory() as tmp:
+        for slice_name in ("ios-arm64", "ios-arm64-simulator"):
+            archive = package.extract(f"native/ios/ravia_native.xcframework/{slice_name}/libravia_native.a", tmp)
+            symbols = subprocess.check_output(["xcrun", "nm", "--no-llvm-bc", "-gjU", archive], text=True)
+            expected = sorted({s for s in symbols.splitlines() if s.startswith("_ravia_")})
+            actual = package.read(f"native/ios/{slice_name}.exports").decode("utf-8-sig").splitlines()
+            assert actual == expected, f"{pkg_id} export manifest mismatch for {slice_name}"
+            assert "_ravia_context_create" in actual, f"{pkg_id} missing context constructor for {slice_name}"
+            assert ("_ravia_three_renderer_create" in actual) == (pkg_id == "Ravia.Native.Three.ios"), pkg_id
+
+verify_ios_exports("Ravia.Native.ios")
+if include_three:
+    verify_ios_exports("Ravia.Native.Three.ios")
+
 ios_names, _ = load_pkg("Ravia.Native.ios")
 assert "native/ios/ravia_native.xcframework/Info.plist" in ios_names, ios_names
 assert "native/ios/ravia_native.xcframework/ios-arm64/libravia_native.a" in ios_names, ios_names

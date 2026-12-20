@@ -226,7 +226,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            if (!MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) || inst._imeTarget is null)
+            if (!MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) || inst._imeTarget is null or FrameLoopController { InputBlocked: true })
             {
                 return;
             }
@@ -257,7 +257,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            if (!MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) || inst._imeTarget is null)
+            if (!MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) || inst._imeTarget is null or FrameLoopController { InputBlocked: true })
             {
                 return;
             }
@@ -285,7 +285,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            if (!MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) || inst._imeTarget is null)
+            if (!MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) || inst._imeTarget is null or FrameLoopController { InputBlocked: true })
             {
                 return;
             }
@@ -375,7 +375,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            return MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) && inst._imeTarget is not null && !proposedRange.IsNotFound && proposedRange.Length != 0
+            return MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) && inst._imeTarget is not null and not FrameLoopController { InputBlocked: true } && !proposedRange.IsNotFound && proposedRange.Length != 0
                 ? inst.CopyAttributedSubstring(proposedRange, actualRange)
                 : 0;
         }

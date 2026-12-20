@@ -892,8 +892,10 @@ public sealed partial class VideoAndNativeHostTests
         }
     }
 
-    private sealed class MockNativeHostSurface(nint handle) : INativeHostSurface
+    private sealed class MockNativeHostSurface(nint handle) : INativeHostSurface, Ravia.Bridge.INativeHostLayerSurface
     {
+        public Ravia.Bridge.NativeHostLayer Layer { get; init; }
+        public ulong NodeKey => 0;
         public nint NativeLayerHandle => handle;
         public NativeHostPlacement LastPlacement { get; private set; }
         public int AttachedCount { get; private set; }
@@ -904,8 +906,77 @@ public sealed partial class VideoAndNativeHostTests
         public void OnDetached() => DetachedCount++;
     }
 
-    private sealed class MockNativeHostBackend : INativeHostBackend
+    [Fact]
+    public void AndroidInherit_RequiresSuccessfulAttemptAndChecksOnlySelectedAdapter()
     {
+        Span<RaviaAdapterAttemptInfo> entries = stackalloc RaviaAdapterAttemptInfo[8];
+        entries.Clear();
+        Assert.True(RaviaGpuSurface.RequiresLowerSurfaceForAttempt(entries, 0));
+        Assert.True(RaviaGpuSurface.RequiresLowerSurfaceForAttempt(entries, 9));
+        Assert.True(RaviaGpuSurface.RequiresLowerSurfaceForAttempt(entries, 8));
+        Span<uint> fields = MemoryMarshal.Cast<RaviaAdapterAttemptInfo, uint>(entries);
+        fields[7] = 5; // Inherit on the first attempt.
+        Assert.True(RaviaGpuSurface.RequiresLowerSurfaceForAttempt(entries, 1));
+        fields[^1] = 1; // Explicit mode on the final attempt.
+        Assert.False(RaviaGpuSurface.RequiresLowerSurfaceForAttempt(entries, 8));
+    }
+
+    [Fact]
+    public void AndroidInherit_MixedPlacementRejectsWholeSetAndRecovers()
+    {
+        using var arena = new FrameArena();
+        using var ctx = new RaviaGpuContext();
+        using var headless = new RaviaHeadlessRenderer(200, 120);
+        var backend = new MockNativeHostBackend();
+        using var manager = new NativeHostManager(backend) { HasOverlaySink = true };
+        var root = new MixedHosts();
+        var scene = new ComponentScene<MixedHosts>(root);
+        scene.AttachNativeHostManager(manager);
+        var renderer = new RaviaApp.HeadlessFrameRenderer(ctx, headless);
+        var loop = new FrameLoopController(scene, arena, renderer, ViewportMetrics.FromLogical(200, 120, 1f));
+        _ = loop.StepIfDirty();
+        foreach (bool staged in new[] { false, true })
+        {
+            manager.Staging = staged;
+            foreach (var rejected in new INativeHostSurface?[] { null, root.Second, root.First, root.Overlay, null })
+            {
+                backend.Rejected = rejected;
+                bool allowed = rejected is null || rejected == root.Overlay;
+                Assert.Equal(allowed, scene.SyncNativeHosts(arena));
+                if (staged) Assert.Equal(allowed ? 2 : 0, manager.DesiredUnderlays);
+                else Assert.Equal(allowed, backend.UnderlayModeActive);
+            }
+        }
+
+        manager.Staging = false;
+        scene.AttachNativeHostManager(null);
+    }
+
+    private sealed class MixedHosts : RaviaComponent
+    {
+        public MockNativeHostSurface First { get; } = new(1);
+        public MockNativeHostSurface Second { get; } = new(2);
+        public MockNativeHostSurface Overlay { get; } = new(3) { Layer = Ravia.Bridge.NativeHostLayer.InteractiveOverlay };
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
+            Style host = Style.Default with { Width = Dimension.Px(20f), Height = Dimension.Px(20f) };
+            _ = b.OpenBox(in root);
+            _ = b.OpenNativeHost(in host, First, selfId.Value, 1u);
+            b.CloseNativeHost();
+            _ = b.OpenNativeHost(in host, Second, selfId.Value, 2u);
+            b.CloseNativeHost();
+            _ = b.OpenNativeHost(in host, Overlay, selfId.Value, 3u);
+            b.CloseNativeHost();
+            b.CloseBox();
+        }
+    }
+
+    private sealed class MockNativeHostBackend : INativeHostBackend, IUnderlayPlacementPolicy
+    {
+        public INativeHostSurface? Rejected { get; set; }
+        public bool SupportsUnderlay(INativeHostSurface surface) => surface != Rejected;
         public bool UnderlayModeActive { get; private set; }
         public int AttachCount { get; private set; }
         public int UpdateCount { get; private set; }

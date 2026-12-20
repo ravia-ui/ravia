@@ -84,6 +84,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private bool _primaryPressed;
     private bool _secondaryPressed;
     private bool _ctrlSecondaryClickActive;
+    internal void ResetPointerButtons() => _ctrlSecondaryClickActive = _primaryPressed = _secondaryPressed = false;
     private int _disposedFlag;
     private int _wakeupPending;
 
@@ -747,6 +748,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         }
 
         SyncSiblingLayerFrames(bounds, scale);
+        if (bounds.Size.Width <= 0 || bounds.Size.Height <= 0)
+            return new ViewportMetrics(0, 0, (float)scale, 0, 0);
         return ViewportMetrics.FromLogical((float)bounds.Size.Width, (float)bounds.Size.Height, (float)scale);
     }
 
@@ -773,6 +776,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             _primaryPressed = false;
             _secondaryPressed = false;
             _ctrlSecondaryClickActive = false;
+            _pointerRouting = default;
             ResetOverlayInputStateOnResignKey();
             _onWindowResignKey?.Invoke();
         }
@@ -818,6 +822,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             _ = ObjCRuntime.AddMethod(viewCls, ObjCRuntime.RegisterSelector("keyDown:"), (nint)keyDownImp, "v@:@");
             RegisterImeProtocolAndMethods(viewCls);
             RegisterAccessibilityMethods(viewCls);
+            RegisterRecoveryActions(viewCls);
             RegisterCursorUpdateMethod(viewCls);
             RegisterPreferencesViewMethods(viewCls);
             RegisterFileDropMethods(viewCls);

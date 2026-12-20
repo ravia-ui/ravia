@@ -45,6 +45,13 @@ internal sealed class AndroidAccessibilityProvider : AccessibilityNodeProvider
             }
 
             _hostView.OnInitializeAccessibilityNodeInfo(root);
+            if (_target is FrameLoopController { IsSurfaceIsolated: true })
+            {
+                root.ContentDescription = "Retry display";
+                root.Clickable = true;
+                root.AddAction(AccessibilityNodeInfo.AccessibilityAction.ActionClick);
+                return root;
+            }
             for (int i = 1; i < tree.Nodes.Length; i++)
             {
                 root.AddChild(_hostView, _projection.GetOrAssignVirtualId(tree.Nodes[i].StableId));
@@ -169,6 +176,9 @@ internal sealed class AndroidAccessibilityProvider : AccessibilityNodeProvider
 
     public override bool PerformAction(int virtualViewId, global::Android.Views.Accessibility.Action action, Bundle? arguments)
     {
+        if (_target is FrameLoopController { IsSurfaceIsolated: true } controller)
+            return action == global::Android.Views.Accessibility.Action.Click && controller.RequestSurfaceProbe();
+
         AccessibilityTree tree = _projection.GetOrRefreshTree(_target);
         if (!_projection.TryFindNodeByVirtualId(tree, virtualViewId, out int nodeIdx))
         {

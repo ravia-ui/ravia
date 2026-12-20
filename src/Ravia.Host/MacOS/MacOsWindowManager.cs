@@ -524,8 +524,12 @@ internal sealed partial class MacOsWindowManager : IWindowManager, IDisposable
 
     private void RunEventLoop()
     {
+        // Bootstrap can present synchronously. A retry must cross the first AppKit wait.
+        bool crossedWait = false;
         while (_hosts.Count > 0 && !_shutdownCts.IsCancellationRequested)
         {
+            for (int i = 0; i < _hosts.Count; i++)
+                _hosts[i].RecoverySnapshot = crossedWait ? _hosts[i].Controller.Recovery.Ticket : 0;
             DrainManagerActions();
             TeardownClosedHosts();
             if (_hosts.Count == 0)
@@ -617,8 +621,16 @@ internal sealed partial class MacOsWindowManager : IWindowManager, IDisposable
                 waitTimeout = minGestureDelay >= 0f ? minGestureDelay : null;
             }
 
+            for (int i = 0; i < _hosts.Count; i++)
+            {
+                var pump = _hosts[i].Controller.Recovery;
+                if (pump.Ticket != 0)
+                    waitTimeout = Math.Min(waitTimeout ?? double.MaxValue, pump.DelayMilliseconds / 1000.0);
+            }
+
             long waitStart = Stopwatch.GetTimestamp();
             WaitAndPumpSharedEvents(waitTimeout);
+            crossedWait = true;
 
             if (!anyAnimating && minGestureDelay >= 0f)
             {

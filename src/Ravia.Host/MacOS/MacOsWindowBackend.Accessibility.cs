@@ -7,6 +7,7 @@ internal sealed unsafe partial class MacOsWindowBackend
 {
     private static nint s_a11yElementClass;
 
+    private readonly MacProxyRecovery _proxyRecovery = new();
     private IAccessibilityHostTarget? _a11yTarget;
     private bool _a11yActive;
     private AccessibilityTree? _a11yTree;
@@ -36,6 +37,7 @@ internal sealed unsafe partial class MacOsWindowBackend
             _a11yTarget.SetAccessibilityNotificationHandler(null);
         }
 
+        _proxyRecovery.Bind(target as FrameLoopController);
         _a11yTarget = target;
         if (_a11yActive && _a11yTarget is not null)
         {
@@ -89,6 +91,7 @@ internal sealed unsafe partial class MacOsWindowBackend
 
     private void ReleaseAccessibilityResources()
     {
+        _proxyRecovery.Bind(null);
         _a11yActive = false;
         _a11yTree = null;
         if (_a11yTarget is not null)
@@ -124,7 +127,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         }
     }
 
-    private static void DetachAndReleaseProxy(nint proxy, nint destroyedNotif, nint selRelease)
+    private static void DetachAndReleaseProxy(nint proxy, nint destroyedNotif, nint selRelease, ulong recoveryToken = 0)
     {
         if (proxy == 0)
         {
@@ -133,6 +136,7 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         SetProxyDetached(proxy, detached: true);
         SetProxyOwnerView(proxy, 0);
+        SetProxyStableId(proxy, recoveryToken);
         if (destroyedNotif != 0)
         {
             ObjCRuntime.NSAccessibilityPostNotification(proxy, destroyedNotif);
@@ -208,7 +212,7 @@ internal sealed unsafe partial class MacOsWindowBackend
                 ulong staleId = _a11yRemovalScratch[i];
                 if (_a11yProxies.Remove(staleId, out nint staleProxy))
                 {
-                    DetachAndReleaseProxy(staleProxy, _notifElementDestroyed, selRelease);
+                    DetachAndReleaseProxy(staleProxy, _notifElementDestroyed, selRelease, _proxyRecovery.DetachToken);
                 }
             }
         }
@@ -426,7 +430,8 @@ internal sealed unsafe partial class MacOsWindowBackend
     {
         _ = self;
         _ = cmd;
-        return 0; // Container exposing semantic children on demand.
+        try { return RecoveryTarget(self) is null ? (byte)0 : (byte)1; }
+        catch { return 0; }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -436,7 +441,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            return ObjCRuntime.CreateNSString("AXGroup");
+            return ObjCRuntime.CreateNSString(RecoveryTarget(self) is null ? "AXGroup" : "AXButton");
         }
         catch
         {
@@ -847,12 +852,12 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
-                inst._a11yTarget is null ||
-                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
-            {
+            if (IsProxyDetached(self))
+                return MacProxyRecovery.Press(GetProxyStableId(self)) ? (byte)1 : (byte)0;
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) || inst._a11yTarget is null)
                 return 0;
-            }
+            if (inst._a11yTarget is FrameLoopController controller && controller.RequestSurfaceProbe()) return 1;
+            if (!inst.TryResolveNodeForProxy(self, out AccessibilityNode node)) return 0;
 
             if ((node.Actions & AccessibilityActions.Press) == 0)
             {
@@ -871,5 +876,31 @@ internal sealed unsafe partial class MacOsWindowBackend
         {
             return 0;
         }
+    }
+
+    private static FrameLoopController? RecoveryTarget(nint view) =>
+        MacOsWindowRegistry.TryGetByView(view, out MacOsWindowBackend? backend) &&
+        backend._a11yTarget is FrameLoopController { IsSurfaceIsolated: true } controller ? controller : null;
+
+    private static void RegisterRecoveryActions(nint cls)
+    {
+        delegate* unmanaged[Cdecl]<nint, nint, byte> press = &RecoveryPressImp;
+        delegate* unmanaged[Cdecl]<nint, nint, nint> label = &RecoveryLabelImp;
+        _ = ObjCRuntime.AddMethod(cls, ObjCRuntime.RegisterSelector("accessibilityPerformPress"), (nint)press, "B@:");
+        _ = ObjCRuntime.AddMethod(cls, ObjCRuntime.RegisterSelector("accessibilityLabel"), (nint)label, "@@:");
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte RecoveryPressImp(nint self, nint cmd)
+    {
+        try { return RecoveryTarget(self)?.RequestSurfaceProbe() == true ? (byte)1 : (byte)0; }
+        catch { return 0; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static nint RecoveryLabelImp(nint self, nint cmd)
+    {
+        try { return RecoveryTarget(self) is null ? 0 : ObjCRuntime.CreateNSString("Retry display"); }
+        catch { return 0; }
     }
 }

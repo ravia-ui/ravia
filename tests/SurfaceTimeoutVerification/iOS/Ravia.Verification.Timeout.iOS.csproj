@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+  <Import Project="../Fixture.props" />
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />
+  </ItemGroup>
+</Project>
