@@ -28,11 +28,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select Xcode 27.2
-        run: |
-          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
-          xcodebuild -version
-
       - name: Setup .NET 11 SDK
         uses: actions/setup-dotnet@v4
         with:
@@ -42,6 +37,42 @@ jobs:
         run: |
           dotnet workload install maui-mobile wasm-tools
           dotnet workload list
+
+      - name: Select Xcode matching installed .NET for iOS workload
+        run: |
+          set -euo pipefail
+          REQ_XCODE="$(dotnet msbuild src/Ravia.Host.iOS/Ravia.Host.iOS.csproj -nologo -nr:false -getProperty:RecommendedXcodeVersion | tr -d '[:space:]')"
+          if [ -z "$REQ_XCODE" ]; then
+            echo "::error::Failed to resolve RecommendedXcodeVersion from installed .NET for iOS workload."
+            exit 1
+          fi
+          echo "Installed .NET for iOS workload requires Xcode ${REQ_XCODE}"
+          REQ_MAJOR_MINOR="$(printf '%s' "$REQ_XCODE" | awk -F. '{print $1 "." ($2 == "" ? "0" : $2)}')"
+          XCODE_APP=""
+          if [ -d "/Applications/Xcode_${REQ_XCODE}.app/Contents/Developer" ]; then
+            XCODE_APP="/Applications/Xcode_${REQ_XCODE}.app"
+          else
+            for app in /Applications/Xcode*.app; do
+              [ -d "${app}/Contents/Developer" ] || continue
+              ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${app}/Contents/Info.plist" 2>/dev/null || true)"
+              ver_mm="$(printf '%s' "$ver" | awk -F. '{print $1 "." ($2 == "" ? "0" : $2)}')"
+              if [ "$ver" = "$REQ_XCODE" ]; then
+                XCODE_APP="$app"
+                break
+              fi
+              if [ -z "$XCODE_APP" ] && [ "$ver_mm" = "$REQ_MAJOR_MINOR" ]; then
+                XCODE_APP="$app"
+              fi
+            done
+          fi
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::No installed Xcode matches RecommendedXcodeVersion=${REQ_XCODE}. Available bundles:"
+            ls -ld /Applications/Xcode*.app || true
+            exit 1
+          fi
+          echo "Selecting ${XCODE_APP}"
+          sudo xcode-select -s "${XCODE_APP}/Contents/Developer"
+          xcodebuild -version
 
       - name: Provision Android SDK API 37 and verify Android NDK
         run: |

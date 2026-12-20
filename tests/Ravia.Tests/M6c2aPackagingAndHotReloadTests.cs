@@ -292,14 +292,19 @@ public sealed class M6c2aPackagingAndHotReloadTests
             repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.targets"));
         Assert.Contains("'$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx'))", appTargets, StringComparison.Ordinal);
 
-        // 7. Publish workflow uses xcode-27 + Xcode 27.2 + maui-mobile & wasm-tools workloads,
+        // 7. Publish workflow uses xcode-27 + maui-mobile & wasm-tools workloads + dynamic Xcode matching
+        //    RecommendedXcodeVersion from the installed .NET for iOS workload (ordered after workload install),
         //    verifies via --skip-gpu-preview on GPU-less GitHub runners, and independently verifies the exact
         //    38-package manifest + .snupkg siblings without blind *.nupkg push.
         string packScript = File.ReadAllText(Path.Combine(repoRoot, "tools", "pack-nuget.sh"));
         string publishWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "publish-nuget.yml"));
         Assert.Contains("runs-on: xcode-27", publishWorkflow, StringComparison.Ordinal);
-        Assert.Contains("Xcode_27.2.app", publishWorkflow, StringComparison.Ordinal);
-        Assert.Contains("dotnet workload install maui-mobile wasm-tools", publishWorkflow, StringComparison.Ordinal);
+        int workloadInstallIdx = publishWorkflow.IndexOf("dotnet workload install maui-mobile wasm-tools", StringComparison.Ordinal);
+        int xcodeResolveIdx = publishWorkflow.IndexOf("-getProperty:RecommendedXcodeVersion", StringComparison.Ordinal);
+        int xcodeSelectIdx = publishWorkflow.IndexOf("sudo xcode-select -s \"${XCODE_APP}/Contents/Developer\"", StringComparison.Ordinal);
+        Assert.True(workloadInstallIdx >= 0, "Publish workflow must install maui-mobile and wasm-tools workloads.");
+        Assert.True(xcodeResolveIdx > workloadInstallIdx, "Publish workflow must resolve RecommendedXcodeVersion after installing workloads.");
+        Assert.True(xcodeSelectIdx > xcodeResolveIdx, "Publish workflow must xcode-select the resolved Xcode bundle.");
         Assert.Contains("--skip-gpu-preview", publishWorkflow, StringComparison.Ordinal);
         Assert.Contains(".snupkg", packScript, StringComparison.Ordinal);
         Assert.Contains("tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj", packScript, StringComparison.Ordinal);

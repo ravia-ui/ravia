@@ -16,12 +16,12 @@ Rules:
 
 | | |
 |---|---|
-| **Updated** | 2026-12-20 · M14 complete. M15 scheduled after alpha.5, M16–M19 queued. [Detailed designs and slice assignments](design/README.md). |
+| **Updated** | 2026-12-20 · `M14` complete, `v0.1.0-alpha.5` tagged (`e6a30bf`), `M15`–`M19` planned & detailed ([designs & slice assignments](design/README.md)); `M15.0` next. |
 | **Branch** | `main` |
-| **Planning baseline** | `939c081` (M15 roadmap), after `v0.1.0-alpha.5` (`e6a30bf`). Verify live HEAD and release publication separately. |
-| **Handoff** | M15–M19 documentation only. Verify live git status and record the actual M15.0 base before branching. |
-| **Current milestone** | ⬜ [M15 component-aware rendering](milestones/m15.md) follows [M14](milestones/m14.md). M6c.2b, F (M10) and G/H (M9) continue independently. |
-| **Next step** | Serial M15.0 on the alpha.5 baseline. Read the [design](m15-component-authoring.plan.md), [critique](m15-component-authoring.review.md) and [Wave 8 schedule](lanes/README.md#wave-8-ownership) before branching. |
+| **Last commit** | `a28e82f` (`docs(m15-m19): detail rendering, styling, editing and workspace designs across lanes`; `2` local commits ahead of `origin/main` `e6a30bf` / `v0.1.0-alpha.5`: `939c081`, `a28e82f`) |
+| **Uncommitted** | `doc/roadmap/progress.md` handoff sync only (`0` product/Lane F edits). |
+| **Current milestone** | ⬜ [M15 component-aware rendering](milestones/m15.md) follows [M14](milestones/m14.md) (followed by [M16](milestones/m16.md) → [M17](milestones/m17.md) → [M18](milestones/m18.md) → [M19](milestones/m19.md)). `M6c.2b`, `Lane F` (`M10`), `Lane G` (`M9a` Windows), and `Lane H` (`M9b` Linux) continue independently. |
+| **Next step** | (1) Optionally fix Xcode `27.2` → `27.3` selection in `.github/workflows/publish-nuget.yml` (run `50544117904` failed on `.NET for iOS 27.3.11109`) & re-dispatch `0.1.0-alpha.5` NuGet publish; (2) Push `939c081`..`a28e82f` and run serial **`M15.0`** pre-wave sync on `main` (see [m15.md](milestones/m15.md), [design](m15-component-authoring.plan.md), [critique](m15-component-authoring.review.md), and [Wave 8 schedule](lanes/README.md#wave-8-ownership)) before branching Wave 8A `A8a ∥ B8a ∥ C8a`. |
 | **Tests** | **`M14` `E7b` close-out verified on `main`:** `make fmt-check` (`0` diffs), `make lint` (`0` warnings across Rust default/`--no-default-features`/`--features three`/`ravia_m6b_fixture` & C# `TreatWarningsAsErrors=true`), Rust `cargo llvm-cov` **`>= 90%`** (`ravia_native` `224/224` @ `90.85%`, `ravia_three` `104/104`, `ravia_m6b_fixture` `6/6` @ `97.60%`), C# **`90.04%`** merged line coverage (`262,133/291,122`, min `90%`: `Ravia.Compiler.Tests` `342/342`, `Ravia.LanguageServer.Tests` `66/66`, `Ravia.Web.Tests` `178/178`, `Ravia.Tests` `1,318/1,320` under Coverlet + `10/10` PASS standalone for the 2 Coverlet-transient tests & `ZeroGcAllocationGateTests` `8/8` at `0 B` GC; note: 1 untouched Lane F test in `Ravia.Three.Tests` `1,428/1,429` failed — out of scope); `make test-ide` PASS (Rider Gradle + VS Code `10/10`); `make aot-check` PASS **`13/13`** (`M14` Metal GPU `52.83/52.72 MiB` `p95=3.665 ms` + live `--renderer=software --tab=shared`: `BuiltInCpu`, `WgpuInitialized=False`, `HasMetalLayer=False`, `0` idle frames, `0 B` GC, `mean=8.983 ms`/`p95=9.290 ms` Retina, `76.64 MiB`); `make check-software-optout` PASS (`lib_delta=159,040 B`, `bin_delta=115,712 B`, `0` `software::` symbols, exact exit `1` + `UnsupportedMode`); `make check-rust-mobile` (`9/9`) + `make build-mobile` PASS; `make docs` PASS (`2,003` Starlight pages, `0` warnings); `make pack` **`PACK_NUGET_AUDIT_PASS` (`38/38`)**; `make verify-nuget` **`VERIFY_NUGET_FEED_PASS`** (incl. pure-NuGet `ravia preview --renderer software` + packaged `SingleApp.app` CPU `--smoke-check`). |
 | **Quality gate** | `make ci` (plus `make aot-check` and `make docs` on AOT/API/doc changes) |
 
@@ -36,7 +36,7 @@ Rules:
 | **M3** `<GpuViewport>`, `<Video>`, `<NativeHost>` & Fragments | ✅ Done — [details](milestones/m3.md) (`M3a` `1a21701`/`9fb86fb` ✅, `M3b` `6597ec8` ✅, `M3b.2` `0e20134` ✅) |
 | **M4** Blazor app DX, Responsive Layouts, `Ravia.Controls`, Animations, `Ravia.Testing`, Dev Tooling & `.ravia` Libraries | ✅ Done — [details](milestones/m4.md) (`c562a8a`, `314a474`, `847c48e`, `e501168`, `de4d8f4`, `2a861d7`, `751d045`, `83d5b2b`, `5eaad46`, `65034ba`) |
 | **M5** Studio canvas, variable fonts, 2D `<Canvas>`, gestures, `Ravia.Maps` & `Ravia.A2Ui` | ✅ Done — [details](milestones/m5.md) (`43480e7`, `7210ca5`, `6048b90`, `d809e8b`, `f0073e9`, `77527cc`, `d4a9a78`, `71291e6`, `9ff4a88`, `bf1c75b`) |
-| **M6** Extensible `Ravia.Bridge`, Native Swift/Kotlin/Rust Plugins, `pt_app` rewrite & `M6d` control/IME stabilization | 🟡 In progress — [details](milestones/m6.md) (`M6a.1`–`M6c.2a`, `0.1.0-alpha.2`, `0.1.0-alpha.3` [`a48fe2a`/`b8a5fca`], and **`0.1.0-alpha.4`** [`f160fcb` / `v0.1.0-alpha.4`, `31/31` packed & verified, publish run `49330664097` in progress] shipped; `M6d` shipped; `M6c.2b` in progress in `pt-app/dotnet/`) |
+| **M6** Extensible `Ravia.Bridge`, Native Swift/Kotlin/Rust Plugins, `pt_app` rewrite & `M6d` control/IME stabilization | 🟡 In progress — [details](milestones/m6.md) (`M6a.1`–`M6c.2a`, `0.1.0-alpha.2`, `0.1.0-alpha.3` [`a48fe2a`], `0.1.0-alpha.4` [`f160fcb`, `31/31` live on NuGet.org, run `49330664097` ✅], & `M6d` shipped; `v0.1.0-alpha.5` [`e6a30bf`, `38/38` locally verified] CI publish blocked by Xcode 27.2→27.3 runner mismatch in run `50544117904`; `M6c.2b` in progress in `pt-app/dotnet/`) |
 | **M7** Global Typography (`A1`/`A2`), CLDR `l10n` (`B1`), `@typeparam` Generics (`B2`), Multi-Window (`D2`) & Phase-2 Web (`B3`) | ✅ Complete — **`A1` (`M7a.1`), `B1` (`M7b.1`), Pre-Wave-2 ABI (`089f2b7`), Wave 2A (`A2` + `B2`, `0d57232`), `D2` (`M7c` Multi-Window, `f8df7ea`), and `B3` (`M7d` Phase-2 Web `Ravia.Web` + `Ravia.WebGpu` + `M7d.Web.Browser`, Wave 3A)** all shipped on `main` ([parallel roadmap](flutter-parity-parallel-roadmap.md) & [`lanes/`](lanes/README.md)) |
 | **M8** Controls v2, Sliver Scroll, Vector `<Canvas>`/Lottie, Audio/Camera/Commercial Bridges & `ravia` CLI | ✅ Complete — **Wave 2B (`f8df7ea`)**, **Wave 3A (`7a4ac5b`)**, **Wave 3B.1 (`a7289eb`)**, **Wave 3B.2 (`a7f9c4b`)**, **Wave 3B.3 (`fbe8df2`)**, and **Wave 4A (`D3c`, `e4d1340`)** all shipped on `main` ([lanes roadmap](lanes/README.md#14-live-parallel-wave-roadmap-lanes-ae)) |
 | **M9** Windows & Linux desktop hosts *(Separate Dedicated-Machine Lanes)* | ⬜ Separate tracks — [`Lane G`](lanes/lane-g-windows-host.md) (`M9a` Windows: `G1`–`G5`, Win32+D3D12/WARP/CPU) & [`Lane H`](lanes/lane-h-linux-host.md) (`M9b` Linux: `H1`–`H4`, Wayland/X11+Vulkan/Lavapipe/CPU); decoupled from `Lanes A–E` |
@@ -88,7 +88,7 @@ Issues that affect day-to-day work now. Cross-milestone items deferred to `M5`�
 | `M0`–`M2a` default NativeAOT idle `phys_footprint` gate (`make aot-check`) | Raised from `35 MiB` to `45 MiB` (`2026-12-12`). The idle reading on macOS depends on machine load, not code: the same `M0` built at `a2f7fcb` (passed at `33.95 MiB` on `2026-12-11`), `04ebe4c` and `M10.0` all read `~35` or `~41 MiB` with load averages of `60`–`85` from parallel worktree builds. Active Retina gate stays `45 MiB`. The GPU swapchain-init gate was likewise raised from `30 ms` to `50 ms` (`M1` read `35.17 ms` at load `72`; `~14 ms` when quiet). Per-sample idle/active overrides: `M2a2` `86`/`91`, `M3a` `62`/`70`, `M3b` `62`/`70`, `M4b` `70`/`72 MiB` (bumped +2 MiB in `6295d39` for `Ravia.Fx` + `/fx-gallery` + `/light-lab`; warm `M4b` reads `61.83/64.47 MiB`). Profile with `footprint -p` / `vmmap -summary` if quiet `M0` rises above `~36 MiB`. |
 | Mobile `.NET` SDK paths in JetBrains Rider (`RaviaUi.slnx`) | `Ravia.Host.iOS`, `Ravia.Host.Android`, `Ravia.Bridge.MauiEssentials`, and `Ravia.Samples.M2c.{iOS,Android}` build directly in `RaviaUi.slnx` (`net11.0-ios` Xcode `27.2`, `net11.0-android` API `37.0`). In Rider, ensure *Settings → Build, Execution, Deployment → Android* points to `~/Library/Android/sdk` and *Apple Platforms* points to `/Applications/Xcode-27.2.0.app`. |
 | Wave 3B Part 2 & 3 native artifacts & owed checks | In-repo builds now auto-build both Apple Swift `.xcframework`s (`tools/Ravia.AppleNativeBuild.targets`, opt out `-p:RaviaSkipAppleNativeBuild=true`) and Android Kotlin `.aar`s (`tools/Ravia.AndroidNativeBuild.targets`, opt out `-p:RaviaSkipAndroidNativeBuild=true`) across `Camera`/`Audio`/`WebView`/`Billing`/`PushNotifications`. Owed manual macOS WebView + device camera/audio/billing/push checks and pre-existing Android issues: [`known-issues-later.md`](known-issues-later.md#wave-3b-part-2-follow-ups-c3b--d3a-2026-12-13). |
-| NuGet `Ravia` / `Ravia.*` name reservation | `0.1.0-alpha.1` (`b5db0ff`), `0.1.0-alpha.2` (`7af5f44`), and `0.1.0-alpha.3` (`a48fe2a`) are live on NuGet.org; `0.1.0-alpha.4` (`f160fcb` / `v0.1.0-alpha.4`, `31/31` packages) publish workflow run `49330664097` is in progress; still request official `Ravia.` ID prefix reservation on NuGet.org (`doc/05` §2). |
+| NuGet `Ravia` / `Ravia.*` name reservation & `0.1.0-alpha.5` CI publish | `0.1.0-alpha.1`–`0.1.0-alpha.4` (`49330664097` ✅) are live on NuGet.org. `v0.1.0-alpha.5` (`e6a30bf`, `38/38` locally verified) Learn Docs deployed (`50543589410` ✅), but `Publish NuGet Packages` (`50544117904`) failed because `dotnet workload install maui-mobile` installed `.NET for iOS 27.3.11109` while `.github/workflows/publish-nuget.yml` hardcodes `Xcode_27.2.app`; update Xcode selection and re-dispatch `0.1.0-alpha.5`. Still request official `Ravia.` ID prefix reservation on NuGet.org (`doc/05` §2). |
 
 ## 6. Working locally
 
@@ -147,9 +147,39 @@ Standard commands from the repository root (`make help` lists every target):
 
 ## 8. Prompt for the next session
 
+Copy everything inside the block into a new chat in this repository.
+
 ```text
-Read AGENTS.md, doc/roadmap/progress.md, doc/roadmap/milestones/m15.md, doc/roadmap/m15-component-authoring.plan.md and its review, then doc/roadmap/lanes/README.md.
-Check live git state and ancestry of v0.1.0-alpha.5. Start only M15.0 serial pre-wave sync.
-Include all five M16 compatibility probes without implementing global styles. Resolve slot and Canvas safety proofs, baseline measurements, shared owner plumbing and sample registration following the planning and readiness workflow.
-Keep the existing Render signature until B8c. Publish the verified integration base in the tracker before starting parallel lanes.
+You are continuing work on Ravia UI in this repository.
+
+Start by reading, in this order:
+1. AGENTS.md
+2. doc/roadmap/progress.md (live status, snapshot, known issues)
+3. doc/roadmap/roadmap.md (unified M0–M19 scope and done-when, v1.21)
+4. doc/roadmap/milestones/m15.md (M15 Component-Aware Rendering & RaviaComponent Authoring)
+5. doc/roadmap/m15-component-authoring.plan.md and doc/roadmap/m15-component-authoring.review.md
+6. doc/roadmap/design/README.md and doc/roadmap/design/m15/{component-authoring,razor-and-fragments}.md
+7. doc/roadmap/lanes/README.md (Waves 8–12 ownership, verification coverage & serial merge gate)
+
+State: branch main, HEAD a28e82f (2 local commits ahead of origin/main e6a30bf / tag v0.1.0-alpha.5: 939c081 M15 schedule + a28e82f M15–M19 detailed designs; plus uncommitted doc/roadmap/progress.md handoff sync if not yet committed). M0–M5, M6a–M6d, M7–M8, and M11–M14 are COMPLETE on main; v0.1.0-alpha.5 (38 packages) passed local make pack + make verify-nuget and deployed Learn Docs (run 50543589410), but GitHub Actions Publish NuGet Packages (run 50544117904) failed on the macOS runner because `dotnet workload install maui-mobile` installed `.NET for iOS 27.3.11109` while `.github/workflows/publish-nuget.yml` hardcodes `Xcode_27.2.app`. Roadmap is now extended through M15–M19 (Waves 8–12); Windows (M9a → Lane G) and Linux (M9b → Lane H) live in dedicated-machine lanes.
+
+Check git status --short, git log -n 5 --oneline, and git worktree list FIRST:
+- Independent **Lane F (M10 Ravia.Three)** runs autonomously on a separate model track and may have uncommitted/staged files on main or active worktrees (.codex/worktrees/lane-f* / .worktrees/lane-f*) or active /tmp/ravia-lane-f-* dirs: NEVER touch Lane F worktrees, native/target/three, or revert/stage/commit Ravia.Three*/M10 files.
+
+Next task (confirm priority with me before starting):
+- Option A (Recommended): Start **M15.0 serial pre-wave sync** on `main` (verify ancestry of `v0.1.0-alpha.5` and record live base commit first). Run `plan-critique-loop` (`plan-critic` on `gemini-4-neon-high`) + `implementation-readiness-check` (**GO**) and STOP for approval before coding. M15.0 must:
+  1. Freeze all five M16 compatibility probes/seams without implementing global styles (including two same-named assembly targets and a placement marker independent of event ownership).
+  2. Compile the public Canvas budget probe with a non-friend consumer and verify the minimal mutable Canvas scope fixture (copy safety, interleaved writes, two passive measured targets, balanced failed opens).
+  3. Inventory every render contract, invocation, generator string, and reserved slot value, and capture `v0.1.0-alpha.5` behavioral/timing baselines + M15 verification coverage workloads in `m15.md` §5.
+  4. Land shared core plumbing (`RenderOwner`, builder state field, `OwnerId`, key resolver, owner scope & `RenderOwned`, shared simple-event constant, `OnEvent`/base routing) while **preserving the existing 2-argument `Render` signature until `B8c`**, and pre-wire isolated `samples/Ravia.Samples.M15/Lane{A..E}/` routes & shared build registration so Wave 8A (`A8a ∥ B8a ∥ C8a`) can branch cleanly.
+- Option B (Quick 5-min release unblock first): Fix the Xcode 27.2 → 27.3 selection in `.github/workflows/publish-nuget.yml`, push `main` (including `939c081`..`a28e82f`), and re-dispatch `Publish NuGet Packages` for `0.1.0-alpha.5` so all 38 packages land live on NuGet.org before starting `M15.0`.
+- Option C: Continue independent `M6c.2b` (`pt_app` rewrite in `~/work/perfecttimeline/code/rust/pt-app/dotnet/`).
+
+Rules:
+- Follow all AGENTS.md invariants (0 B steady-state GC, NativeAOT with zero trim/AOT warnings, 0.0% idle CPU, zero Microsoft.Maui.Controls, <= 1,000 LOC per non-test file, >= 90% C# & Rust coverage).
+- Keep builds lean using `make clean-temp` after heavy gates/packaging runs and `make disk-usage` to audit sizes (never touch Lane F `native/target/three`, worktrees, or `/tmp/ravia-lane-f-*`).
+- Use `gemini-4-neon-high` for `plan-critic`, fresh-context reviewers (Lens A & Lens B), and `spec-auditor` per `.agents/skills/`.
+- Do NOT launch Wave 8A parallel worktrees (`A8a ∥ B8a ∥ C8a`) until `M15.0` is merged, gate-verified, and recorded as the integration base in `doc/roadmap/milestones/m15.md`.
+- If using an isolated worktree, **STOP and ask me whether it is safe to merge/move worktree changes onto `main`** before touching the root `main` working tree — another concurrent worker (e.g. Lane F / M10) may be landing onto `main` at the same time.
+- Never commit or push `main` without my explicit confirmation; use `Co-Authored-By: Gemini 4 Neon <noreply@google.com>` on commits when asked; use `session-handoff` when wrapping up.
 ```
