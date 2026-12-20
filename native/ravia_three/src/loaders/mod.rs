@@ -1,7 +1,11 @@
 //! Cold-path, generation-checked glTF document workers. No renderer or host references.
 mod accessors;
+mod animation;
 mod document;
 mod glb;
+mod materials;
+mod meshopt;
+mod scene;
 mod sections;
 mod strings;
 #[cfg(test)]
@@ -185,6 +189,7 @@ struct Job {
     error_len: usize,
     dependencies: Vec<(String, usize)>,
     sections: Vec<Vec<u8>>,
+    slots: Vec<usize>,
     next: usize,
     finished: bool,
     sealed: bool,
@@ -218,16 +223,30 @@ impl Job {
             }
             5 if self.next == self.dependencies.len() => {
                 let root = self.root.take().ok_or(Error::INVALID)?;
-                validate::finish(&root, &self.sections, stop)?;
-                let metadata = sections::describe(&root, &self.sections, &mut self.remaining)?;
-                self.sections.try_reserve(1).map_err(|_| Error::LIMIT)?;
+                let packed = validate::finish(
+                    &root,
+                    &self.sections,
+                    &self.slots,
+                    &mut self.remaining,
+                    self.max_json * 2,
+                    stop,
+                )?;
+                if !packed.is_empty() {
+                    self.sections.push(packed);
+                }
+                check_cancel(stop)?;
+                let metadata =
+                    sections::describe(&root, &self.sections, &self.slots, &mut self.remaining)?;
+                self.slots = Vec::new();
                 self.sections.insert(0, metadata);
                 self.finished = true;
                 self.dependencies = Vec::new();
             }
             13 if self.finished && !self.sealed => {
                 self.sealed = true;
-                return Ok(self.sections.iter().map(Vec::capacity).sum::<usize>() + 65536);
+                return Ok(self.sections.iter().map(Vec::capacity).sum::<usize>()
+                    + 65536
+                    + self.sections.capacity() * size_of::<Vec<u8>>());
             }
             6 if self.sealed => return Ok(self.sections.len()),
             7 if self.sealed => return send(self.sections.get(i).ok_or(Error::INVALID)?, out),
@@ -245,21 +264,34 @@ impl Job {
             return Err(Error::LIMIT);
         }
         let root = document::parse(json, &mut self.remaining, stop)?;
-        validate::header(&root)?;
+        validate::header(&root, self.remaining)?;
+        let buffers = array(&root, "buffers")?;
+        charge(
+            &mut self.remaining,
+            260 * size_of::<Vec<u8>>()
+                + buffers.len() * size_of::<usize>()
+                + 256 * size_of::<(String, usize)>(),
+        )?;
+        self.slots = reserved(buffers.len())?;
         self.sections
-            .try_reserve_exact(259)
+            .try_reserve_exact(260)
             .map_err(|_| Error::LIMIT)?;
         self.dependencies
             .try_reserve_exact(256)
             .map_err(|_| Error::LIMIT)?;
         self.sections
             .push(sections::table(&root, &mut self.remaining)?);
-        let buffers = array(&root, "buffers")?;
+        let allow_placeholder = meshopt::required(&root)?;
         if bin.is_some() && buffers.first().is_none_or(|b| b.get("uri").is_some()) {
             return Err(Error::ROOT);
         }
         for (i, b) in buffers.iter().enumerate() {
             let length = positive(&b["byteLength"])?;
+            if b.get("uri").is_none() && (bin.is_none() || i != 0) && allow_placeholder {
+                self.slots.push(0);
+                continue;
+            }
+            self.slots.push(self.sections.len());
             if b.get("uri").is_some() {
                 self.dependency(&b["uri"], "buffer")?;
             } else {
@@ -293,6 +325,7 @@ impl Job {
         if uri.len() > 8192 && !uri.starts_with("data:") {
             return Err(Error::LIMIT);
         }
+        charge(&mut self.remaining, kind.len() + 1 + uri.len())?;
         let mut descriptor = String::new();
         descriptor
             .try_reserve_exact(kind.len() + 1 + uri.len())
@@ -311,3 +344,7 @@ fn reserved<T>(count: usize) -> Result<Vec<T>> {
     values.try_reserve_exact(count).map_err(|_| Error::LIMIT)?;
     Ok(values)
 }
+#[cfg(test)]
+mod tests_meshopt;
+#[cfg(test)]
+mod tests_scene;

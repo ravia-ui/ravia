@@ -90,6 +90,7 @@ public abstract class LightShadow
     }
 
     /// <summary>Copies settings and camera state from another shadow of the same kind.</summary>
+    /// <remarks>Each camera keeps its own children. Copying a shadow never acquires their resource leases.</remarks>
     public LightShadow Copy(LightShadow source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -105,7 +106,7 @@ public abstract class LightShadow
             throw new ArgumentException("Expected a shadow of the same kind.", nameof(source));
         }
 
-        Camera.Copy(source.Camera);
+        Camera.Copy(source.Camera, recursive: false);
         _mapSize = source.MapSize;
         Bias = source.Bias;
         NormalBias = source.NormalBias;
@@ -115,7 +116,7 @@ public abstract class LightShadow
         return this;
     }
 
-    /// <summary>Creates a copy with its own camera.</summary>
+    /// <summary>Creates a copy with its own camera and no camera children.</summary>
     public abstract LightShadow Clone();
 }
 

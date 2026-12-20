@@ -235,7 +235,7 @@ pub unsafe extern "C" fn ravia_three_renderer_reset_gpu_state(
 /// [`RaviaStatus::NullPointer`] when any pointer is null or misaligned.
 ///
 /// # Safety
-/// `decoded` must be null or a live image from `ravia_image_decode_fit` / `ravia_image_decode`
+/// `decoded` must be null or a live image from `ravia_image_decode_fit` or `ravia_image_decode`
 /// (not freed, not staged); `out_ptr` and `out_len` must be null or writable, aligned `u64`s.
 #[no_mangle]
 pub unsafe extern "C" fn ravia_three_decoded_image_pixels(

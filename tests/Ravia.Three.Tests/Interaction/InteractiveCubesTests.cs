@@ -73,42 +73,52 @@ public sealed class InteractiveCubesTests
     [Fact]
     public void CameraClaimSurvivesCrossingAndReplacementEndsIt()
     {
+        long before = global::Ravia.Three.Loaders.F3Admission.Interaction.Used;
         var page = new Ravia.Samples.M10.Shared.InteractiveCubes();
         using var rig = new Tests.Components.CanvasTestRig<Ravia.Samples.M10.Shared.InteractiveCubes>(page, 480, 640);
-        rig.RunUntilIdle();
-        var state = page.Canvas!.State!;
-        var route = rig.Harness.Scene.Host.Routes!;
-        var box = rig.Harness.Arena.ActiveLayoutBoxes[(int)route.Node];
-        float x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
-        var trace = new List<string>();
-        state.EnsureInput().Registry.Add(state.Scene, route.Owner, default(PointerHandlers) with
+        try
         {
-            PointerMove = new(trace, static (o, e) =>
+            rig.RunUntilIdle();
+            var state = page.Canvas!.State!;
+            var route = rig.Harness.Scene.Host.Routes!;
+            var box = rig.Harness.Arena.ActiveLayoutBoxes[(int)route.Node];
+            float x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
+            var trace = new List<string>();
+            state.EnsureInput().Registry.Add(state.Scene, route.Owner, default(PointerHandlers) with
             {
-                var moves = (List<string>)o;
-                if (moves.Count > 0) e.StopPropagation();
-                moves.Add("move");
-            }),
-            PointerCancel = new(trace, static (o, _) => ((List<string>)o).Add("cancel"))
-        });
-        void Send(PointerEventKind kind, float dx) =>
-            rig.Controller.HandlePointerEvent(new PointerInputEvent(kind, x + dx, y, PointerButton.Primary));
-        Send(PointerEventKind.Down, 0);
-        Send(PointerEventKind.Move, 6);
-        Send(PointerEventKind.Move, 0);
-        Assert.True(rig.Controller.HasRawPointerMoveCapture);
-        Assert.Equal(new[] { "move", "cancel" }, trace);
-        var replacement = new PerspectiveCamera { Position = (0, 0, 6) };
-        state.PushDefaultCamera(replacement, true);
-        state.Advance(100000);
-        Assert.False(rig.Controller.HasRawPointerMoveCapture);
-        Assert.False(state.Control!.Pending);
-        Send(PointerEventKind.Up, 0);
-        Assert.Equal(-1, page.Selected);
-        Send(PointerEventKind.Down, 0);
-        Send(PointerEventKind.Move, 10);
-        Assert.True(rig.Controller.HasRawPointerMoveCapture);
-        Send(PointerEventKind.Up, 10);
+                PointerMove = new(trace, static (o, e) =>
+                {
+                    var moves = (List<string>)o;
+                    if (moves.Count > 0) e.StopPropagation();
+                    moves.Add("move");
+                }),
+                PointerCancel = new(trace, static (o, _) => ((List<string>)o).Add("cancel"))
+            });
+            void Send(PointerEventKind kind, float dx) =>
+                rig.Controller.HandlePointerEvent(new PointerInputEvent(kind, x + dx, y, PointerButton.Primary));
+            Send(PointerEventKind.Down, 0);
+            Send(PointerEventKind.Move, 6);
+            Send(PointerEventKind.Move, 0);
+            Assert.True(rig.Controller.HasRawPointerMoveCapture);
+            Assert.Equal(new[] { "move", "cancel" }, trace);
+            var replacement = new PerspectiveCamera { Position = (0, 0, 6) };
+            state.PushDefaultCamera(replacement, true);
+            state.Advance(100000);
+            Assert.False(rig.Controller.HasRawPointerMoveCapture);
+            Assert.False(state.Control!.Pending);
+            Send(PointerEventKind.Up, 0);
+            Assert.Equal(-1, page.Selected);
+            Send(PointerEventKind.Down, 0);
+            Send(PointerEventKind.Move, 10);
+            Assert.True(rig.Controller.HasRawPointerMoveCapture);
+            Send(PointerEventKind.Up, 10);
+        }
+        finally
+        {
+            rig.Harness.Scene.UnmountScene();
+        }
+
+        Assert.Equal(before, global::Ravia.Three.Loaders.F3Admission.Interaction.Used);
     }
 
     private sealed class FailingRenderer(Rendering.ReadbackRenderer renderer) : IFrameRenderer
@@ -168,41 +178,51 @@ public sealed class InteractiveCubesTests
     [Fact]
     public void EmptyHoldLeavesOrbitAvailableAndCancelledPinchDropsDamping()
     {
+        long before = global::Ravia.Three.Loaders.F3Admission.Interaction.Used;
         var page = new Ravia.Samples.M10.Shared.InteractiveCubes();
         using var rig = new Tests.Components.CanvasTestRig<Ravia.Samples.M10.Shared.InteractiveCubes>(page, 480, 640);
-        rig.RunUntilIdle();
-        var state = page.Canvas!.State!;
-        var dispatcher = state.EnsureInput();
-        // A 2x transform halves the local displacement while recognition uses screen points.
-        ViewInput input = new()
+        try
         {
-            Action = ViewAction.Down,
-            Touch = true,
-            Width = 100,
-            Height = 100,
-            X = 1,
-            Y = 1,
-            Routed = true,
-            ScreenX = 2,
-            ScreenY = 2
-        };
-        dispatcher.Dispatch(ref input);
-        input.Action = ViewAction.Hold;
-        dispatcher.Dispatch(ref input);
-        Assert.False(input.Claim);
-        input.Action = ViewAction.Move;
-        input.Dx = 2.5f;
-        input.X += 2.5f;
-        input.ScreenX += 5;
-        dispatcher.Dispatch(ref input);
-        Assert.True(input.Claim);
-        dispatcher.Cancel();
-        var route = rig.Harness.Scene.Host.Routes!;
-        var box = rig.Harness.Arena.ActiveLayoutBoxes[(int)route.Node];
-        float x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
-        rig.Controller.HandlePinchEvent(new PinchInputEvent(GesturePhase.Began, x, y, 1.1f));
-        Assert.True(state.Control!.Pending);
-        rig.Controller.HandlePinchEvent(new PinchInputEvent(GesturePhase.Cancelled, x, y));
-        Assert.False(state.Control.Pending);
+            rig.RunUntilIdle();
+            var state = page.Canvas!.State!;
+            var dispatcher = state.EnsureInput();
+            // A 2x transform halves the local displacement while recognition uses screen points.
+            ViewInput input = new()
+            {
+                Action = ViewAction.Down,
+                Touch = true,
+                Width = 100,
+                Height = 100,
+                X = 1,
+                Y = 1,
+                Routed = true,
+                ScreenX = 2,
+                ScreenY = 2
+            };
+            dispatcher.Dispatch(ref input);
+            input.Action = ViewAction.Hold;
+            dispatcher.Dispatch(ref input);
+            Assert.False(input.Claim);
+            input.Action = ViewAction.Move;
+            input.Dx = 2.5f;
+            input.X += 2.5f;
+            input.ScreenX += 5;
+            dispatcher.Dispatch(ref input);
+            Assert.True(input.Claim);
+            dispatcher.Cancel();
+            var route = rig.Harness.Scene.Host.Routes!;
+            var box = rig.Harness.Arena.ActiveLayoutBoxes[(int)route.Node];
+            float x = box.X + box.Width / 2, y = box.Y + box.Height / 2;
+            rig.Controller.HandlePinchEvent(new PinchInputEvent(GesturePhase.Began, x, y, 1.1f));
+            Assert.True(state.Control!.Pending);
+            rig.Controller.HandlePinchEvent(new PinchInputEvent(GesturePhase.Cancelled, x, y));
+            Assert.False(state.Control.Pending);
+        }
+        finally
+        {
+            rig.Harness.Scene.UnmountScene();
+        }
+
+        Assert.Equal(before, global::Ravia.Three.Loaders.F3Admission.Interaction.Used);
     }
 }

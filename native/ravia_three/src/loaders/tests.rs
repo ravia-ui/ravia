@@ -4,11 +4,10 @@ use serde_json::{json, Value};
 fn header(value: &Value) -> Result<()> {
     let source = value.to_string();
     let mut budget = 128 << 20;
-    validate::header(&document::parse(
-        source.as_bytes(),
-        &mut budget,
-        &AtomicBool::new(false),
-    )?)
+    validate::header(
+        &document::parse(source.as_bytes(), &mut budget, &AtomicBool::new(false))?,
+        budget,
+    )
 }
 
 fn parse(input: &[u8], dependencies: &[&[u8]]) -> Result<Vec<Vec<u8>>> {
@@ -167,10 +166,51 @@ fn sparse_strided_mesh_and_finite_values() {
 fn images_and_textures() {
     let root=br#"{"asset":{"version":"2.0"},"images":[{"uri":"img"}],"textures":[{"source":0}],"materials":[{"normalTexture":{"index":0}}]}"#;
     let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01";
-    let jpg = &[255, 216, 255, 192, 0, 7, 8, 0, 2, 0, 1];
+    let jpg = &[255, 216, 255, 192, 0, 11, 8, 0, 2, 0, 1, 1, 1, 17, 0];
+    for length in [2, 7, 10, 12] {
+        let mut malformed = *jpg;
+        malformed[5] = length;
+        assert!(parse(root, &[&malformed]).is_err());
+    }
     assert!(parse(root, &[png]).is_ok());
     assert!(parse(root, &[jpg]).is_ok());
     assert!(parse(root, &[b"nope"]).is_err());
+
+    let mut optional = json!({"asset":{"version":"2.0"},"extensionsUsed":["KHR_texture_basisu"],
+        "images":[{"uri":"img"}],"textures":[{"extensions":{"KHR_texture_basisu":{"source":0}}}]});
+    assert!(parse(optional.to_string().as_bytes(), &[png]).is_err());
+    optional["textures"][0]["source"] = json!(0);
+    assert!(parse(optional.to_string().as_bytes(), &[png]).is_ok());
+}
+
+#[test]
+fn material_blocks_require_objects() {
+    for bad in [json!(false), json!(null), json!(12)] {
+        for material in [
+            json!({"extensions":bad}),
+            json!({"extensions":{"KHR_materials_unlit":bad}}),
+            json!({"extensions":{"KHR_materials_clearcoat":bad}}),
+            json!({"pbrMetallicRoughness":bad}),
+            json!({"normalTexture":{"index":0,"extensions":{"KHR_texture_transform":bad}}}),
+        ] {
+            let root = json!({"asset":{"version":"2.0"},"textures":[{"source":0}],
+                "images":[{"uri":"img"}],"materials":[material]});
+            assert!(header(&root).is_err(), "{root}");
+        }
+    }
+}
+
+#[test]
+fn camera_constraints_survive_float_conversion() {
+    for camera in [
+        json!({"type":"perspective","perspective":{"znear":1,"zfar":1.00000001,"yfov":1}}),
+        json!({"type":"perspective","perspective":{"znear":1e-50,"yfov":1}}),
+        json!({"type":"orthographic","orthographic":{"znear":1,"zfar":1.00000001,"xmag":1,"ymag":1}}),
+        json!({"type":"orthographic","orthographic":{"znear":0,"zfar":1,"xmag":1e-50,"ymag":1}}),
+    ] {
+        let root = json!({"asset":{"version":"2.0"},"cameras":[camera]});
+        assert!(header(&root).is_err(), "{root}");
+    }
 }
 
 #[test]
@@ -186,6 +226,11 @@ fn metadata_camera_and_expansion() {
     let expanded =
         json!({"asset":{"version":"2.0"},"nodes":[{}],"scenes":vec![json!({"nodes":[0]});16385]});
     assert_eq!(header(&expanded), Err(Error::LIMIT));
+    let mut boundary = json!({"asset":{"version":"2.0"},"nodes":[{}],
+        "scenes":vec![json!({"nodes":[0]});8192]});
+    assert!(header(&boundary).is_ok());
+    boundary["scenes"].as_array_mut().unwrap().push(json!({}));
+    assert_eq!(header(&boundary), Err(Error::LIMIT));
 }
 
 #[test]
@@ -211,7 +256,7 @@ fn escaped_keys_and_values() {
     let source = br#"{"\u0061sset":{"version":"2.0"},"extras":"\uD83C\uDF10\n\r\t\b\f\/\\\""}"#;
     let tree = document::parse(source, &mut (1_usize << 20), &AtomicBool::new(false)).unwrap();
     assert_eq!(tree["extras"].as_str(), Some("🌐\n\r\t\x08\x0c/\\\""));
-    assert!(validate::header(&tree).is_ok());
+    assert!(validate::header(&tree, 128 << 20).is_ok());
     for bad in [
         r#"{"a":1,"\u0061":2}"#,
         r#""\uD800""#,
@@ -260,7 +305,7 @@ fn extension_payloads_have_preflighted_limits() {
     assert!(sections[1]
         .windows(20)
         .any(|s| s == b"18446744073709551616"));
-    let huge = json!({"asset":{"version":"2.0"},"extensionsUsed":["x".repeat(12000)]});
+    let huge = json!({"asset":{"version":"2.0"},"extensionsUsed":["x".repeat(65536)]});
     assert_eq!(parse(huge.to_string().as_bytes(), &[]), Err(Error::LIMIT));
 }
 
@@ -280,4 +325,102 @@ fn rejects_broken_resource_and_rig_links() {
         scene["asset"] = json!({"version":"2.0"});
         assert!(parse(scene.to_string().as_bytes(), &[]).is_err(), "{scene}");
     }
+}
+
+#[test]
+fn scene_directory_requires_version_two() {
+    let rows = parse(br#"{"asset":{"version":"2.0"}}"#, &[]).unwrap();
+    let directory: Value = serde_json::from_slice(&rows[0]).unwrap();
+    assert_eq!(directory["version"], 2);
+}
+
+#[test]
+fn supported_compression_and_quantization_extensions() {
+    for name in ["EXT_meshopt_compression", "KHR_mesh_quantization"] {
+        header(
+            &json!({"asset":{"version":"2.0"},"extensionsUsed":[name],"extensionsRequired":[name]}),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn optional_meshopt_requires_valid_fallback_indices() {
+    let mut doc = json!({"asset":{"version":"2.0"},"extensionsUsed":[meshopt::KEY],
+      "buffers":[{"uri":"a","byteLength":52}],
+      "bufferViews":[{"buffer":0,"byteLength":36},
+        {"buffer":0,"byteOffset":36,"byteLength":6,"extensions":{"EXT_meshopt_compression":{
+         "buffer":0,"byteOffset":44,"byteLength":8,"byteStride":2,"count":3,"mode":"INDICES"}}}],
+      "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[0,0,0]},
+        {"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],
+      "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}]});
+    let mut bytes = [0; 52];
+    bytes[44..].copy_from_slice(&[0xd1, 0, 4, 4, 0, 0, 0, 0]);
+    assert!(parse(doc.to_string().as_bytes(), &[&bytes]).is_ok());
+    bytes[36] = 3;
+    assert!(parse(doc.to_string().as_bytes(), &[&bytes]).is_err());
+    bytes[36] = 0;
+    doc["bufferViews"][1]["byteOffset"] = json!(37);
+    assert!(parse(doc.to_string().as_bytes(), &[&bytes]).is_err());
+}
+
+#[test]
+fn skin_indices_respect_every_instance_and_sparse_values() {
+    let mut doc = json!({"asset":{"version":"2.0"},
+      "buffers":[{"uri":"a","byteLength":56}],
+      "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12},
+        {"buffer":0,"byteOffset":48,"byteLength":1},{"buffer":0,"byteOffset":52,"byteLength":4}],
+      "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[0,0,0]},
+        {"bufferView":1,"componentType":5121,"count":3,"type":"VEC4","sparse":{"count":1,
+        "indices":{"bufferView":2,"componentType":5121},"values":{"bufferView":3}}},
+        {"bufferView":1,"componentType":5121,"normalized":true,"count":3,"type":"VEC4"}],
+      "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}}]}],
+      "skins":[{"joints":[2,3]},{"joints":[2]}],"nodes":[{"mesh":0,"skin":0},{"mesh":0,"skin":1},{},{}]});
+    let mut bytes = [0; 56];
+    assert!(parse(doc.to_string().as_bytes(), &[&bytes]).is_ok());
+    bytes[55] = 1;
+    assert!(parse(doc.to_string().as_bytes(), &[&bytes]).is_err());
+    doc["nodes"][1]["skin"] = json!(0);
+    assert!(parse(doc.to_string().as_bytes(), &[&bytes]).is_ok());
+    let attrs = "/meshes/0/primitives/0/attributes";
+    doc.pointer_mut(attrs).unwrap()["NORMAL"] = json!(1);
+    assert!(parse(doc.to_string().as_bytes(), &[&bytes]).is_err());
+    *doc.pointer_mut(attrs).unwrap() = json!({"POSITION":0,"JOINTS_0":1});
+    assert!(parse(doc.to_string().as_bytes(), &[&bytes]).is_err());
+}
+
+#[test]
+fn node_weights_rotation_and_spot_cones() {
+    let mut model = json!({"asset":{"version":"2.0"},"extensionsUsed":["KHR_lights_punctual"],
+        "extensions":{"KHR_lights_punctual":{"lights":[{"type":"spot","spot":{"innerConeAngle":0.1,"outerConeAngle":0.5}}]}},
+        "nodes":[{"rotation":[0,0,0,1],"extensions":{"KHR_lights_punctual":{"light":0}}}]});
+    header(&model).unwrap();
+    for light in [
+        json!({"type":"area"}),
+        json!({"type":"point","spot":{}}),
+        json!({"type":"spot","spot":{"innerConeAngle":0.3,"outerConeAngle":0.3}}),
+        json!({"type":"spot","spot":{"outerConeAngle":2}}),
+    ] {
+        let mut invalid = model.clone();
+        invalid["extensions"]["KHR_lights_punctual"]["lights"][0] = light;
+        assert!(header(&invalid).is_err());
+    }
+    model["nodes"][0]["extensions"]["KHR_lights_punctual"]["light"] = json!(1);
+    assert!(header(&model).is_err());
+    model["nodes"][0] = json!({"rotation":[0,0,0,0]});
+    assert!(header(&model).is_err());
+
+    let mut weights = json!({"meshes":[{"primitives":[{"targets":[{},{}]}]}],"nodes":[{"mesh":0,"weights":[0.25,0.75]}]});
+    let check = |m: &Value| {
+        let tree = document::parse(
+            m.to_string().as_bytes(),
+            &mut (1 << 20),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        scene::validate(&tree)
+    };
+    check(&weights).unwrap();
+    weights["nodes"][0]["weights"] = json!([1]);
+    assert!(check(&weights).is_err());
 }

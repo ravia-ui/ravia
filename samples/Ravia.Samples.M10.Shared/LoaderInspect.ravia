@@ -2,13 +2,18 @@
 @using Ravia
 @using Ravia.Three.Components
 
-<Col Class="flex-1 w-full p-3 gap-3" AriaLabel="Inspect a glTF document">
-    <Text Class="text-primary font-semibold">inspect.gltf</Text>
+<Col Class="flex-1 w-full p-3 gap-3" AriaLabel="Inspect and load a glTF scene">
+    <Text Class="text-primary font-semibold">glTF scene and clone</Text>
     <Text Class="text-secondary text-sm" TestId="loader-result">@_result</Text>
     <Row Class="gap-2">
         <Button OnClick="Inspect" TestId="loader-start" Class="px-3 py-1.5 rounded-lg bg-accent text-primary text-xs">Inspect again</Button>
         <Button OnClick="Cancel" TestId="loader-cancel" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">Cancel</Button>
     </Row>
-    <Text Class="text-secondary text-xs">Document inspection only. The canvas below drives publication.</Text>
-    <ThreeCanvas OnCreated="Created" TestId="loader-canvas" Class="w-full h-[48px]" />
+    <Row Class="gap-2">
+        <Button OnClick="LoadScene" TestId="loader-scene" Class="px-3 py-1.5 rounded-lg bg-accent text-primary text-xs">Load pair</Button>
+        <Button OnClick="UnloadOriginal" TestId="loader-unload-original" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">Remove left</Button>
+        <Button OnClick="UnloadCopy" TestId="loader-unload-copy" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">Remove right</Button>
+    </Row>
+    <Text Class="text-secondary text-xs">Load the model and its clone. Remove either one to check that the other stays visible.</Text>
+    <ThreeCanvas OnCreated="Created" TestId="loader-canvas" Class="flex-1 w-full" />
 </Col>

@@ -690,10 +690,11 @@ pub unsafe extern "C" fn ravia_image_decode(
     }))
 }
 
-/// Frees an unstaged [`RaviaDecodedImage`] returned by [`ravia_image_decode`].
+/// Frees an unstaged [`RaviaDecodedImage`] from an image decoder.
 ///
 /// # Safety
-/// `decoded` must be null or an unstaged pointer previously returned by [`ravia_image_decode`].
+/// `decoded` must be null or an unstaged pointer from [`ravia_image_decode`] or
+/// `ravia_image_decode_fit`, with no remaining readers.
 #[no_mangle]
 pub unsafe extern "C" fn ravia_decoded_image_free(decoded: *mut RaviaDecodedImage) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {

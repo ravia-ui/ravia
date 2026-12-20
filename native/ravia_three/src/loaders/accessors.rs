@@ -29,6 +29,18 @@ impl<'a> View<'a> {
         })
     }
 
+    pub fn decoded(v: &Value, bytes: &'a [u8]) -> Result<Self> {
+        let stride = optional(v, "byteStride")?;
+        if v.get("byteStride").is_some() && (!(4..=252).contains(&stride) || stride % 4 != 0) {
+            return Err(Error::ROOT);
+        }
+        Ok(Self {
+            bytes,
+            stride,
+            offset: 0,
+        })
+    }
+
     fn slice(self, offset: usize, count: usize, width: usize, align: usize) -> Result<Data<'a>> {
         let stride = if self.stride == 0 { width } else { self.stride };
         if stride < width
@@ -74,6 +86,8 @@ pub(super) struct Accessor {
     pub kind: usize,
     pub lanes: usize,
     pub maximum: Option<usize>,
+    pub max_joint: usize,
+    pub columns: usize,
     pub normalized: bool,
     pub bounded: bool,
     pub timeline: bool,
@@ -103,6 +117,7 @@ impl Accessor {
         let count = positive(&v["count"])?;
         super::charge(work, count)?;
         let Layout {
+            cols,
             kind,
             lanes,
             width,
@@ -164,6 +179,8 @@ impl Accessor {
             }
             if kind == 5126 {
                 bounds.add(item, width)?;
+            } else if lanes <= 4 && kind <= 5123 {
+                bounds.add_integer(item, kind, lanes)?;
             }
         }
         if sparse.is_some_and(|(n, _, _)| n != cursor) {
@@ -175,6 +192,12 @@ impl Accessor {
             lanes,
             maximum,
             normalized,
+            max_joint: if lanes == 4 && matches!(kind, 5121 | 5123) {
+                bounds.high[..4].iter().copied().fold(0.0, f32::max) as usize
+            } else {
+                0
+            },
+            columns: cols,
             bounded: bounds.matches(v, lanes),
             timeline: bounds.increasing,
             affine_count: bounds.affine_count,
@@ -183,6 +206,7 @@ impl Accessor {
 }
 
 struct Layout {
+    cols: usize,
     kind: usize,
     lanes: usize,
     width: usize,
@@ -239,6 +263,7 @@ fn layout(v: &Value) -> Result<Layout> {
         }
     }
     Ok(Layout {
+        cols,
         kind,
         lanes,
         width,
@@ -290,6 +315,30 @@ impl Bounds {
             self.high[i] = self.high[i].max(value);
         }
         self.affine_count += usize::from(affine);
+        Ok(())
+    }
+    fn add_integer(
+        &mut self,
+        item: Option<(Data<'_>, usize)>,
+        kind: usize,
+        lanes: usize,
+    ) -> Result<()> {
+        let size = if kind <= 5121 { 1 } else { 2 };
+        let data = if let Some((d, i)) = item {
+            d.bytes.get(i * d.stride..).ok_or(Error::ROOT)?
+        } else {
+            &[0; 8]
+        };
+        for (i, p) in data.chunks_exact(size).take(lanes).enumerate() {
+            let v = match kind {
+                5120 => f32::from(i8::from_ne_bytes([p[0]])),
+                5121 => f32::from(p[0]),
+                5122 => f32::from(i16::from_le_bytes([p[0], p[1]])),
+                _ => f32::from(u16::from_le_bytes([p[0], p[1]])),
+            };
+            self.low[i] = self.low[i].min(v);
+            self.high[i] = self.high[i].max(v);
+        }
         Ok(())
     }
     fn matches(&self, v: &Value, n: usize) -> bool {

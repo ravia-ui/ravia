@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Ravia.Three.Addons.Loaders;
 using Ravia.Three.Loaders;
 using Xunit;
@@ -13,7 +14,7 @@ public sealed class DocumentTests
     private const string Minimal = """{"asset":{"version":"2.0"},"nodes":[{}],"scenes":[{"nodes":[0]}]}""";
     private static MemoryStream Source(string text) => new(Encoding.UTF8.GetBytes(text));
 
-    private sealed class Loop : IDisposable
+    internal sealed class Loop : IDisposable
     {
         private readonly ConcurrentQueue<Action> _posts = new();
         private Action<long>? _frame;
@@ -25,8 +26,11 @@ public sealed class DocumentTests
             Manager = NewManager();
         }
 
+        internal volatile bool RejectPosts;
+
         private bool Post(Action action)
         {
+            if (RejectPosts) return false;
             _posts.Enqueue(action);
             return true;
         }
@@ -50,6 +54,7 @@ public sealed class DocumentTests
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
+        internal bool HasPendingPost => !_posts.IsEmpty;
         internal void WaitForFrame() => Wait(() => _frame is not null, false);
 
         internal void Wait(Func<bool> done, bool advance = true)
@@ -90,7 +95,7 @@ public sealed class DocumentTests
             return path switch
             {
                 "models/fox.gltf" => Source("""
-                    {"asset":{"version":"2.0"},"extensionsUsed":["EXTRA"],"nodes":[{}],"scenes":[{"nodes":[0]}],
+                    {"asset":{"version":"2.0"},"extensionsUsed":["EXTRA","KHR_materials_unlit"],"nodes":[{}],"scenes":[{"nodes":[0]}],
                      "buffers":[{"uri":"../data/fox.bin","byteLength":4},{"uri":"data:application/octet-stream;base64,AQID","byteLength":3}]}
                     """),
                 "data/fox.bin" => new MemoryStream([1, 2, 3, 4]),
@@ -387,8 +392,66 @@ public sealed class DocumentTests
         Assert.Throws<AssetFailure>(() => GltfDocument.ValidateTable([7, 1, 0, 0, 0, 0, 0]));
         Assert.Throws<AssetFailure>(() => GltfDocument.ValidateTable([7, 1, 0, 0, 0, 5, 1, 0, 0, 0, 255, 0]));
         Assert.Throws<AssetFailure>(() => GltfDocument.ValidateTable([7, 1, 0, 0, 0, 5, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 240, 127]));
-        Assert.Throws<AssetFailure>(() => GltfDocument.Validate(new ModelHeader(1, 0, 0, [], [new("buffer", 3)]), 2));
-        Assert.Throws<AssetFailure>(() => GltfDocument.Validate(new ModelHeader(1, 0, 0, [], [new("manifest", 0)]), 2));
+        var stale = Assert.Throws<AssetFailure>(() => GltfDocument.Validate(new ModelHeader(1, 0, 0, [], [], [new("table-v1", 3, 0)]), 2));
+        Assert.Equal(4, stale.Status);
+        Assert.Throws<AssetFailure>(() => GltfDocument.Validate(new ModelHeader(2, 0, 0, [], [], [new("manifest", 0, 0)]), 2));
+    }
+
+    [Fact]
+    public void DirectoryAndFailureWireShapesUseExplicitAotContracts()
+    {
+        const string wire = """
+            {"version":2,"scenes":1,"nodes":2,"extensions":["EXT_meshopt_compression"],"required":["EXT_meshopt_compression"],"sections":[{"kind":"table-v1","length":75,"index":0},{"kind":"buffer","length":18,"index":1},{"kind":"decoded","length":22,"index":0}]}
+            """;
+        var header = JsonSerializer.Deserialize(wire, AssetJson.Default.ModelHeader)!;
+        GltfDocument.Validate(header, 4);
+        // Freeze the first guard from 248a48b GltfDocument.Validate. Even a
+        // directory without a decoded section must fail on an old reader.
+        static void LegacyVersionGate(ModelHeader candidate)
+        {
+            if (candidate.Version != 1) throw new AssetFailure(3, string.Empty);
+        }
+
+        Assert.Equal(3, Assert.Throws<AssetFailure>(() => LegacyVersionGate(header)).Status);
+        LegacyVersionGate(header with { Version = 1 });
+        Assert.Equal(wire, JsonSerializer.Serialize(header, AssetJson.Default.ModelHeader));
+        const string failure = """{"pointer":"/images","resource":4}""";
+        var diagnostic = JsonSerializer.Deserialize(failure, AssetJson.Default.AssetDiagnostic)!;
+        Assert.Equal(failure, JsonSerializer.Serialize(diagnostic, AssetJson.Default.AssetDiagnostic));
+        var error = new GltfLoadException("Malformed", "asset://Gallery/models/panel.glb", diagnostic.Pointer, diagnostic.Resource);
+        Assert.Equal("/images", error.Pointer);
+        Assert.Equal(4, error.ResourceIndex);
+        Assert.Equal("asset://Gallery/models/panel.glb", error.Location);
+    }
+
+    [Fact]
+    public void UnknownLargeIntegerPayloadRemainsExact()
+    {
+        byte[] digits = "-18446744073709551617"u8.ToArray();
+        byte[] table = [7, 1, 0, 0, 0, 5, 1, 0, 0, 0, (byte)'x', 9, (byte)digits.Length, 0, 0, 0, .. digits];
+        GltfDocument.ValidateTable(table);
+        table[^1] = (byte)'e';
+        Assert.Throws<AssetFailure>(() => GltfDocument.ValidateTable(table));
+        table[^1] = (byte)'7';
+        table[^20] = (byte)'0';
+        Assert.Throws<AssetFailure>(() => GltfDocument.ValidateTable(table));
+    }
+
+    [Theory]
+    [InlineData(259)]
+    [InlineData(260)]
+    [InlineData(261)]
+    public void DirectorySectionCeilingIncludesTheDirectory(int count)
+    {
+        var sections = new SectionInfo[count - 1];
+        sections[0] = new("table-v1", 5, 0);
+        for (int i = 1; i < sections.Length - 1; i++) sections[i] = new("buffer", 4, i - 1);
+        sections[^1] = new("decoded", 20, 0);
+        var header = new ModelHeader(2, 1, 1, [], [], sections);
+        if (count > 260) Assert.Throws<AssetFailure>(() => GltfDocument.Validate(header, count));
+        else GltfDocument.Validate(header, count);
+        sections[1] = new("decoded", 20, 0);
+        Assert.Throws<AssetFailure>(() => GltfDocument.Validate(header, count));
     }
 
     [Fact]

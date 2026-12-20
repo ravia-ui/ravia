@@ -16,18 +16,21 @@ const outDir = path.join(repo, 'tests/Ravia.Three.Tests/Goldens/three-r186');
 const args = process.argv.slice(2);
 const arg = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const only = arg('--only')?.split(',');
+const loader = args.includes('--loader');
+if (loader && (only || arg('--out'))) throw new Error('Use --loader on its own');
 const pngDir = arg('--out') ? path.resolve(arg('--out')) : outDir;
 const chromePath = arg('--chrome') ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const file = JSON.parse(fs.readFileSync(path.join(outDir, 'scenes.json'), 'utf8'));
 // Schema 2 and 3: every scene receives the file-level texture dictionary (golden.js loads only the ones it references).
-const scenes = file.scenes.filter((s) => !only || only.includes(s.name)).map((s) => ({ ...s, textures: file.textures ?? {} }));
+const scenes = loader ? [] : file.scenes.filter((s) => !only || only.includes(s.name)).map((s) => ({ ...s, textures: file.textures ?? {} }));
 
 if (only && scenes.length !== new Set(only).size) throw new Error('Unrecognized scene in --only');
 const types = { '.hdr': 'application/octet-stream', '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
 const server = http.createServer((req, res) => {
   // /goldens/<path> serves the goldens folder (schema-2 scene textures); everything else the harness folder.
   const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (loader && pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   const root = pathname.startsWith('/goldens/') ? outDir : here;
   const p = path.join(root, root === outDir ? pathname.slice('/goldens/'.length) : pathname);
   if (!p.startsWith(root) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
@@ -69,8 +72,36 @@ try {
   const page = await browser.newPage();
   page.on('console', (m) => console.log(`[page] ${m.text()}`));
   page.on('pageerror', (e) => console.error(`[page error] ${e.message}`));
+  if (loader) page.on('response', r => {
+    if (r.status() >= 400) throw new Error('Failed loader resource ' + r.url());
+  });
   await page.goto(`http://127.0.0.1:${port}/golden-page/index.html`);
   await page.waitForFunction('window.goldenReady === true', { timeout: 30000 });
+  if (loader) {
+    const dir = path.join(repo, 'tests/Ravia.Three.Tests/Loaders');
+    const inputs = {};
+    for (const name of ['scene.gltf', 'scene.glb', 'quantized.glb', 'meshopt.glb', 'bindings.glb', 'Fox.glb']) {
+      inputs[name] = fs.readFileSync(path.join(dir, 'Fixtures', name)).toString('base64');
+    }
+    const expected = await page.evaluate(async data => {
+      const { inspectFixtures } = await import('/golden-page/loaders/fixtures.js');
+      return inspectFixtures(data);
+    }, inputs);
+    const { pixels, ...info } = await page.evaluate(async bytes => {
+      const { renderImported } = await import('/golden-page/loaders/scene.js');
+      return renderImported(bytes);
+    }, inputs['scene.glb']);
+    const rgba = Buffer.from(pixels, 'base64');
+    if (info.revision !== '186' || info.size !== 512 || rgba.length !== 512 * 512 * 4 ||
+        !rgba.some((v, i) => i % 4 !== 3 && v > 0)) throw new Error('Invalid imported golden');
+    const gold = path.join(dir, 'Goldens');
+    fs.mkdirSync(gold, { recursive: true });
+    const json = (target, value) => fs.writeFileSync(target, JSON.stringify(value, null, 2) + '\n');
+    json(path.join(dir, 'Fixtures', 'expected.json'), expected);
+    json(path.join(gold, 'scene.json'), { ...info, chrome: manifest.chrome, renderer: 'webgpu' });
+    fs.writeFileSync(path.join(gold, 'scene.png'), encodePng(info.size, info.size, rgba));
+    console.log('ok   imported scene', info);
+  }
   for (const scene of scenes) {
     try {
       const r = await page.evaluate((d) => window.renderScene(d), scene);
@@ -88,6 +119,7 @@ try {
   await browser.close();
   server.close();
 }
+if (loader) process.exit(0);
 const manifestPath = path.join(outDir, 'manifest.json');
 // --out is a scratch render: manifest.json describes the committed goldens only.
 if (pngDir === outDir && !only) {

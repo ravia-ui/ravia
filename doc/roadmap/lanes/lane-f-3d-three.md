@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | 🟡 F3a-1 (`5024f78`) and F3b-1 (`3879bcd`) landed on local `main` on 2026-12-16. F3a-2 and F3b-2 are next. |
+| **Status** | 🟡 F3b-2 landed on local `main` as `2ca7b82` on 2026-12-16 with both approvals. F3a-2 is in progress on `lane/f-m10c-2`. |
 | **Owned Paths (Read/Write)** | `native/ravia_three/`, `src/Ravia.Three/`, `src/Ravia.Three.Addons/`, `src/Ravia.Three.Analyzers/`, `src/Ravia.Three.Web/` (`F7`), `src/Ravia.Native.Three.*/`, `tests/Ravia.Three.Tests/`, `samples/Ravia.Samples.M10*/`, `tools/three-reference/`, `learn/src/content/docs/three/`, `learn/snippets/Ravia.Learn.Snippets/LaneF*` (widened from `LaneF*Snippets.cs` by the operator 2026-12-13), `.agents/skills/ravia-three/`, `doc/plans/m10*.plan.md` / `.review.md` (**gitignored, local-only: always written to the main checkout**, see §2.2), `doc/roadmap/three-api-coverage.md`, `doc/roadmap/milestones/m10.md`, and this file |
 | **Shared Files (`F0` only, or integrator while landing on `main`)** | `RaviaUi.slnx`, `native/Cargo.toml`, `native/Cargo.lock`, `native/ravia_native/` (`Cargo.toml`, `ffi_three.rs`, `gpu/three_producer.rs`, viewport ABI files), `src/Ravia/Viewports/`, `src/Ravia.Gpu/` (viewport interop), `src/Ravia.Compiler/` (`<GpuViewport>` emitter), `tools/pack-nuget.sh`, `Makefile`, `learn/astro.config.mjs`, docfx config, `doc/roadmap/roadmap.md`, `doc/roadmap/progress.md` — see [architecture §12.2](../ravia-three-3d-roadmap.md#122-shared-files-outside-lane-f-touched-only-in-f0-or-by-the-integrator-at-merge-time) |
 | **Off-Limits (Read-Only)** | Everything else, notably other lanes' owned paths (`src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `src/Ravia.Web*/` outside `F7`) |
@@ -33,12 +33,14 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
   - [x] **`F2d`** — PMREM/HDR environments, `CanvasTexture`, `VideoTexture` and remaining maps landed on `main` as `f528821` on 2026-12-15 with both approvals. All 74 reference scenes passed. See `m10b-three-lights-pbr-shadows-delta-f2d.plan.md` §§18–22 for Android recovery, reviews, retries and landing evidence.
 - [ ] **`F3a` — `M10c` glTF & asset pipeline** (`lane/f-m10c`, worktree `.worktrees/lane-f`) — can run in parallel with `F3b`
   - [x] F3a-1 document parsing, validation, package resolution and progress landed on main as `5024f78` on 2026-12-16 with both approvals.
-  - [ ] F3a-2 scene construction, materials, metadata and shared leases
+  - [ ] F3a-2 scene construction, materials, metadata and shared leases are in progress on route 31. Verify imported clones with both exact and BVH picking, capture cancellation, disposal and return to idle.
   - [ ] F3a-3 compressed textures
   - [ ] F3a-4 declarative loading, optimization and gallery
+  - [ ] M10c still needs a transmission and volume rendering decision and the ≤110 MiB DamagedHelmet + HDR check on physical iOS and Android. Physical Android testing is postponed until hardware is available. The physical iOS requirement is unchanged.
 - [ ] **`F3b` — `M10d` Raycasting, controls, pointer events, `<Html>`, 3D a11y** (`lane/f-m10d`, worktree `.worktrees/lane-f2`) — can run in parallel with `F3a`
-  - [ ] F3b-2 mesh events and Orbit/Map navigation in progress on route 302. Retain button picking 301. Combined imported clone checks follow on the later branch.
-  - [x] F3b-1 camera rays, exact mesh hits and native BVH landed on main as `3879bcd` on 2026-12-16 with both approvals. Verified on macOS, iOS Simulator and Android Emulator. F3b-3 editor controls, F3b-4 labels and accessibility, F3b-5 text follow separately.
+  - [x] F3b-1 camera rays, exact mesh hits and native BVH landed on main as `3879bcd` on 2026-12-16 with both approvals. Verified on macOS, iOS Simulator and Android Emulator.
+  - [x] F3b-2 mesh pointer events, OrbitControls and MapControls landed on local `main` as `2ca7b82` on 2026-12-16 with both approvals. Interactive cubes (302) joins button picking (301).
+  - [ ] F3b-3 editor and pointer-lock controls, F3b-4 labels and accessibility, and F3b-5 text remain open.
 - [ ] **`F4` — `M10e` Animation, skinning & instancing at scale** (`lane/f-m10e`)
 - [ ] **`F5` — `M10f` Node materials/TSL, render targets & post-processing** (`lane/f-m10f`)
 - [ ] **`F6` — `M10g` DX, docs & agent close-out** (`lane/f-m10g`)

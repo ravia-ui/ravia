@@ -1,11 +1,33 @@
 //! Scalar ABI for bounded Three loader jobs.
+mod image;
+mod image_jpeg;
+mod image_png;
+mod image_rows;
+mod image_storage;
+mod jpeg_color;
+mod jpeg_entropy;
+mod jpeg_idct;
+mod jpeg_markers;
+mod jpeg_planes;
+mod jpeg_progressive;
+mod jpeg_scans;
+mod png_structure;
 use ravia_three::loaders::{acquire, create};
 
 /// Executes one versioned document operation. Copy operations accept null/0 size queries.
 ///
 /// # Safety
 /// Caller provides a writable aligned result and disjoint, live, readable (4/11)
-/// or writable (3/7/12) storage for exactly len bytes until return. No retention.
+/// or writable (3/7/12) storage for exactly len bytes until return. No input retention.
+/// Image ABI v2 only: op 14 inspects immutable input and returns u16 width,
+/// u16 height, u32 scratch bytes. Op 15 handle must address an aligned,
+/// initialized readable [u64; 5] (pixels, byte count, workspace, scratch bytes,
+/// inspect result) whenever structurally valid, even if other fields are invalid.
+/// Input and each buffer occupy one live, initialized, nonmoving allocation.
+/// Caller grants exclusive write access to pixels and workspace on valid calls.
+/// Invalid overlap is rejected before slice construction or writes. The result
+/// may be untouched if disjointness cannot be established. On success 0/8/16/24
+/// the result is the pixel byte count. No ownership transfer or pointer retention.
 #[no_mangle]
 pub unsafe extern "C" fn ravia_three_asset_step(
     version: u32,
@@ -18,6 +40,10 @@ pub unsafe extern "C" fn ravia_three_asset_step(
 ) -> i32 {
     if result.is_null() || !result.is_aligned() {
         return 1;
+    }
+    if matches!(op, 14 | 15) {
+        // SAFETY: image operations use the caller contract above.
+        return unsafe { image_storage::dispatch(version, op, handle, index, ptr, len, result) };
     }
     // SAFETY: caller guarantees a live aligned result for this call.
     unsafe {
@@ -113,3 +139,12 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod image_budget_tests;
+#[cfg(test)]
+mod image_tests;
+#[cfg(test)]
+mod jpeg_malformed_tests;
+#[cfg(test)]
+mod jpeg_reference_tests;

@@ -3,7 +3,7 @@ title: Inspect a glTF document
 description: Validate glTF 2.0 or GLB files in the background, resolve packaged dependencies and cancel pending work.
 ---
 
-Use `GLTFLoader.ParseAsync` to check a model before using it. It returns scene and node counts and warnings for optional extensions. This release covers document inspection only. Scene creation, rendering, animation and compressed model extensions are unavailable.
+Use `GLTFLoader.ParseAsync` to check a model before using it. It returns scene and node counts and warnings for optional extensions. To display the model, use [LoadAsync](/three/gltf-scenes/).
 
 ## Package the model
 
@@ -29,10 +29,10 @@ The resolver uses local and referenced asset manifests. Package IDs ignore case.
 
 Subscribe to `manager.Progress` before parsing. Use `RequestId` to group updates. Dependencies can increase `Discovered` after the root arrives. Byte counts are cumulative and `Total` can stay unknown until completion. Intermediate updates may be coalesced. Keep callbacks short.
 
-Cancel an individual token to detach that caller. Concurrent callers using the same loader and address share the worker. Dispose each returned document. The last owner releases its storage. In manual frame mode continue calling `Advance` until publication. Demand mode requests a frame when work is ready.
+Cancel an individual token to detach that caller. Callers using the same loader and address can share an in-flight parse. Once scene construction starts, new callers start a separate request. Dispose each returned document. The last owner releases its storage. In manual frame mode continue calling `Advance` until publication. Demand mode requests a frame when work is ready.
 
 ## Load over HTTP
 
 Networking is disabled by default. Supply a trusted, reusable `HttpClient` as the third loader argument. Configure its handler with `AllowAutoRedirect = false`, `UseCookies = false` and no credentials. Keep URL rewriting disabled. The loader cannot prevent a custom handler from forwarding a request. Sidecars must stay within the same origin or package. Each resource has a 30-second timeout. File paths and cross-origin redirects are rejected.
 
-Handle `OperationCanceledException` separately from `GltfLoadException`. Check `Code`, `Pointer` and `ResourceIndex` for context. Required extensions fail with `Unsupported`. Validation checks document structure and buffer ranges. Image checks inspect headers and dimensions only. A `Limit` result can mean a full request queue, exhausted document storage, excessive nesting or a resource too large for staging.
+Handle `OperationCanceledException` separately from `GltfLoadException`. Check `Code`, `Pointer` and `ResourceIndex` for context. Unsupported required extensions fail with `Unsupported`. Validation checks document structure and buffer ranges. Image checks inspect headers and dimensions only. A `Limit` result can mean a full request queue, exhausted document storage, excessive nesting or a resource too large for staging.

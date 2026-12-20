@@ -447,7 +447,17 @@ public partial struct Matrix4
 
         float c, d;
 
-        if (reversedDepth)
+        if (float.IsPositiveInfinity(far))
+        {
+            c = reversedDepth ? 0 : -1;
+            d = reversedDepth ? near : coordinateSystem switch
+            {
+                CoordinateSystem.WebGL => -2 * near,
+                CoordinateSystem.WebGPU => -near,
+                _ => throw new ArgumentOutOfRangeException(nameof(coordinateSystem))
+            };
+        }
+        else if (reversedDepth)
         {
             c = near / (far - near);
             d = far * near / (far - near);

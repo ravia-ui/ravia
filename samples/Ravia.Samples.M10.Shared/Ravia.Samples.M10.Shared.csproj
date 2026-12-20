@@ -11,6 +11,7 @@
     <!-- The F2b textures route: the eight repo-generated golden textures, embedded as "Assets/<name>.png". -->
     <RaviaAsset Include="Assets/*.png" />
     <RaviaAsset Include="Assets/inspect.gltf" />
+    <RaviaAsset Include="Assets/scene.glb" />
     <EmbeddedResource Include="../../tests/Ravia.Three.Tests/Goldens/three-r186/textures/studio.hdr" LogicalName="Assets/studio.hdr" />
     <EmbeddedResource Include="../Ravia.Samples.M3b/Assets/sample-clip.mp4" LogicalName="Assets/sample-clip.mp4" />
   </ItemGroup>

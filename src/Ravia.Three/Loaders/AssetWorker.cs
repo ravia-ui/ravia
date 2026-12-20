@@ -49,6 +49,22 @@ internal sealed class AssetWorker : IDisposable
 {
     internal static readonly SemaphoreSlim Worker = new(1, 1);
     internal static readonly SemaphoreSlim Requests = new(5, 5);
+    internal static readonly F3Admission.Partition Transient = new(32, 128);
+
+    internal static void ReserveTransient(long bytes)
+    {
+        if (!Transient.TryReserve(bytes)) throw new AssetFailure(5, string.Empty);
+        if (F3Admission.Assets.TryReserve(bytes)) return;
+        Transient.Release(bytes);
+        throw new AssetFailure(5, string.Empty);
+    }
+
+    internal static void ReleaseTransient(long bytes)
+    {
+        F3Admission.Assets.Release(bytes);
+        Transient.Release(bytes);
+    }
+
     internal static readonly F3Admission.Partition Retained = new(32, 128);
     private readonly CancellationTokenRegistration _registration;
     private readonly CancellationToken _token;
@@ -59,8 +75,10 @@ internal sealed class AssetWorker : IDisposable
     internal AssetWorker(CancellationToken token)
     {
         _token = token;
-        _transient = F3Admission.Assets.Limit / 2;
-        if (!F3Admission.Assets.TryReserve(_transient)) throw new AssetFailure(5, string.Empty);
+        // The parser requires its entire platform grant. Only the subsequent
+        // image phase may use remaining headroom alongside staged handles.
+        _transient = Transient.Limit;
+        ReserveTransient(_transient);
         int capacity = checked((int)(_transient / 4));
         try
         {
@@ -108,7 +126,7 @@ internal sealed class AssetWorker : IDisposable
         int committed = Call(13);
         long unused = _transient - 2L * Buffer.Length - committed;
         if (committed < 65536 || unused < 0) throw new AssetFailure(5, string.Empty);
-        F3Admission.Assets.Release(unused);
+        ReleaseTransient(unused);
         _transient -= unused;
     }
 
@@ -126,6 +144,7 @@ internal sealed class AssetWorker : IDisposable
         _registration.Dispose();
         if (_handle != 0) ThreeNative.AssetStep(1, 9, _handle, 0, 0, 0, out _);
         ((IDisposable?)Buffer)?.Dispose();
-        F3Admission.Assets.Release(_transient);
+        ReleaseTransient(Interlocked.Exchange(ref _transient, 0));
+        _handle = 0;
     }
 }

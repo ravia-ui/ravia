@@ -77,6 +77,9 @@ public class TextureSource
     /// <see langword="null"/> for data the application supplied.
     /// </summary>
     internal ImageSource? Origin { get; set; }
+    internal int ImportedClaims;
+    internal bool HasClaims => ImportedClaims != 0 || PendingRenderers is { Count: > 0 };
+    internal Loaders.GltfImageOrigin? Imported { get; set; }
 
     /// <summary>
     /// The decoded image (plan D9: an owned native <c>RaviaDecodedImage*</c> wrapped in a <see cref="SafeHandle"/>,

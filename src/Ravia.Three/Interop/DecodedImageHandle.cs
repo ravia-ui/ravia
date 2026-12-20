@@ -3,8 +3,8 @@ using System.Runtime.InteropServices;
 namespace Ravia.Three.Interop;
 
 /// <summary>
-/// Owns one native <c>RaviaDecodedImage*</c> (straight-alpha RGBA8 pixels decoded on a worker by
-/// <c>ravia_image_decode_fit</c>, plan m10b F2b D9) and frees it exactly once with <c>ravia_decoded_image_free</c>,
+/// Owns an ordinary native decoded image or an exclusively mapped glTF pixel range.
+/// Releases it once via the corresponding native free or mapping release,
 /// from <see cref="SafeHandle.Dispose()"/> or the AOT-safe critical finalizer. Owned by a <see cref="TextureSource"/>
 /// and shared by every texture and renderer using it; pixels never enter the managed heap.
 /// </summary>
@@ -15,6 +15,26 @@ namespace Ravia.Three.Interop;
 internal sealed class DecodedImageHandle : SafeHandle
 {
     private static int s_live;
+    private long _transient;
+    private Loaders.GltfImageStorage? _storage;
+
+    // Preallocate the managed owner before op 15. Transfer under the scheduler lock.
+    internal DecodedImageHandle(int width, int height) : base(nint.Zero, ownsHandle: true)
+    {
+        Width = width;
+        Height = height;
+        ByteCount = (long)width * height * 4;
+    }
+
+    internal void Adopt(nint pointer, long charge, Loaders.GltfImageStorage storage)
+    {
+        _transient = charge;
+        _storage = storage;
+        SetHandle(pointer);
+        _ = Interlocked.Increment(ref s_live);
+        _ = Interlocked.Add(ref s_liveBytes, ByteCount);
+    }
+
     private static long s_liveBytes;
 
     /// <summary>Wraps a decoded image of <paramref name="width"/> × <paramref name="height"/> RGBA8 texels.</summary>
@@ -55,11 +75,18 @@ internal sealed class DecodedImageHandle : SafeHandle
     public override bool IsInvalid => handle == nint.Zero;
 
     /// <summary>
-    /// Reads the pixel view of the live image (<c>ravia_three_decoded_image_pixels</c>). The caller must hold a
+    /// Reads the pixel view of the live image. The caller must hold a
     /// <see cref="SafeHandle.DangerousAddRef"/> for as long as it uses the pointer. Allocation-free.
     /// </summary>
     internal unsafe bool TryGetPixels(out ulong pointer, out ulong length)
     {
+        if (_storage != null)
+        {
+            pointer = (ulong)handle;
+            length = (ulong)ByteCount;
+            return !IsClosed && pointer != 0;
+        }
+
         ulong p = 0;
         ulong n = 0;
         bool ok = !IsClosed && ThreeNative.DecodedImagePixels(handle, &p, &n) == ThreeNativeStatus.Ok;
@@ -68,12 +95,22 @@ internal sealed class DecodedImageHandle : SafeHandle
         return ok && p != 0 && n == (ulong)ByteCount;
     }
 
+    // Checked synchronously only during rollback, before any reader can hold the handle.
+    internal bool ReleaseFailed { get; private set; }
+
     /// <inheritdoc />
     protected override bool ReleaseHandle()
     {
-        ThreeNativeStatus status = ThreeNative.DecodedImageFree(handle);
+        ThreeNativeStatus status = ThreeNativeStatus.Ok;
+        if (_storage == null) status = ThreeNative.DecodedImageFree(handle);
+        else if (!_storage.Release(handle, _transient - Loaders.GltfImageStorage.OwnerBytes))
+        {
+            ReleaseFailed = true;
+            return false;
+        }
         _ = Interlocked.Decrement(ref s_live);
         _ = Interlocked.Add(ref s_liveBytes, -ByteCount);
+        if (_transient != 0) Loaders.AssetWorker.ReleaseTransient(_transient);
         try
         {
             Released?.Invoke();

@@ -88,12 +88,12 @@ public struct Frustum
 
         if (reversedDepth)
         {
-            Planes[4].SetComponents(me2, me6, me10, me14).Normalize(); // far
+            Planes[4].SetComponents(me2, me6, me10, me14); // far
             Planes[5].SetComponents(me3 - me2, me7 - me6, me11 - me10, me15 - me14).Normalize(); // near
         }
         else
         {
-            Planes[4].SetComponents(me3 - me2, me7 - me6, me11 - me10, me15 - me14).Normalize(); // far
+            Planes[4].SetComponents(me3 - me2, me7 - me6, me11 - me10, me15 - me14); // far
 
             if (coordinateSystem == CoordinateSystem.WebGL)
             {
@@ -108,6 +108,11 @@ public struct Frustum
                 throw new ArgumentOutOfRangeException(nameof(coordinateSystem), coordinateSystem, "THREE.Frustum.SetFromProjectionMatrix(): Invalid coordinate system.");
             }
         }
+
+        // A perspective camera without a far cutoff has an always-positive half-space.
+        ref Plane far = ref Planes[4];
+        if (far.Normal.X != 0 || far.Normal.Y != 0 || far.Normal.Z != 0 || !(far.Constant > 0))
+            far.Normalize();
 
         return ref this;
     }

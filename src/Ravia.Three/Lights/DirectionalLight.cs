@@ -27,19 +27,64 @@ public class DirectionalLight : Light
     /// The object the light points at (default at the origin). As in three.js, the renderer reads its
     /// <see cref="Object3D.MatrixWorld"/>: add it to the scene (or call <c>Target.UpdateMatrixWorld()</c>) after moving it.
     /// </summary>
-    public Object3D Target { get; set; } = new();
+    public Object3D Target
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(value, field)) return;
+            var old = TakeOwnedTarget();
+            field = value;
+            if (old is not null) RollbackTree(old);
+        }
+    } = new();
+
+    private Object3D? _ownedTarget;
+    [ThreadStatic] private static HashSet<Object3D>? t_copying;
+
+    internal override Object3D? TakeOwnedTarget()
+    {
+        Object3D? target = _ownedTarget;
+        _ownedTarget = null;
+        if (target is not { DetachedTarget: true, Parent: null }) return null;
+        target.DetachedTarget = false;
+        return target;
+    }
 
     /// <inheritdoc />
-    public override Object3D Copy(Object3D source, bool recursive = true)
-    {
-        base.Copy(source, recursive);
-        if (source is DirectionalLight light)
-        {
-            Shadow.Copy(light.Shadow);
-            Target = light.Target.Clone();
-        }
+    public override Object3D Copy(Object3D source, bool recursive = true) => CopyLight(source, recursive, true);
 
-        return this;
+    internal void CopyWithoutTarget(Object3D source) => CopyLight(source, false, false);
+
+    private Object3D CopyLight(Object3D source, bool recursive, bool copyTarget)
+    {
+        int count = Children.Count;
+        var active = t_copying ??= new(ReferenceEqualityComparer.Instance);
+        if (!active.Add(source)) throw new InvalidOperationException("Cyclic light target.");
+        try
+        {
+            base.Copy(source, recursive);
+            if (source is not DirectionalLight light) return this;
+            Shadow.Copy(light.Shadow);
+            if (copyTarget)
+            {
+                Object3D target = light.Target.Clone();
+                Target = target;
+                _ownedTarget = target;
+                target.DetachedTarget = true;
+            }
+
+            return this;
+        }
+        catch
+        {
+            RollbackChildren(count);
+            throw;
+        }
+        finally
+        {
+            active.Remove(source);
+        }
     }
 
     /// <inheritdoc />

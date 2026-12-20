@@ -116,6 +116,7 @@ export default defineConfig({
             { label: 'Environments and reflections', slug: 'three/environments' },
             { label: 'Canvas and video textures', slug: 'three/dynamic-textures' },
             { label: 'Inspect a glTF document', slug: 'three/gltf-loading' },
+            { label: 'Display a glTF scene', slug: 'three/gltf-scenes' },
             { label: 'Pick a mesh', slug: 'three/interaction-picking' },
             { label: 'Select and navigate', slug: 'three/interaction-controls' },
             { label: 'Coming from React Three Fiber', slug: 'three/r3f-to-ravia' },

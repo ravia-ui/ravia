@@ -1,0 +1,35 @@
+---
+title: Display a glTF scene
+description: Load a packaged scene, position a copy and release it when the view closes.
+---
+
+Use `GLTFLoader.LoadAsync` when you want to display a model. Start with the [package and resolver setup](/three/gltf-loading/), include `models/panel.glb` and create the loader on the canvas owner thread. Keep its loading manager alive while the view uses the model. In the M10 sample, open *Inspect glTF* and load the scene to try removing either copy.
+
+## Keep a copy on screen
+
+Call this helper from an owner-thread callback that resumes on the owner after awaiting. Pass a token that cancels when the view goes away. Keep the returned root in the component and call `HideClone` when replacing it or closing the view.
+
+[!code-csharp[LaneFW3a2Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3a2Snippets.cs#ShowClone)]
+
+The example disposes the original asset before the caller receives the copy. A cloned scene owns an independent resource lease. Its transforms and joint bindings are independent, while geometry, materials and textures are shared. Editing a shared material affects every copy.
+
+For a single instance, attach `asset.Scene` directly and retain the asset until you remove it. Disposing the asset detaches its original roots, including any you moved to a different parent. A mesh alone borrows its resources. Keep an owning scene alive for as long as you use the mesh. Each root releases its own lease on `Dispose()`. When discarding a cloned group or scene with nested imported roots, call `GltfScene.DisposeRoots(copy)`. This also releases roots inside detached light targets owned by the copy. Dispose separately any roots moved out of the copy. For a `GltfScene` copy, check `copy.CloneWarnings` for external light targets and joints left unbound during cloning.
+
+## Choose a camera and inspect the result
+
+The canvas keeps its active camera. Inspect `asset.Cameras` before selecting a model camera. The default root is `asset.Scene`, and `asset.Scenes` lists all roots. Each triangle primitive produces a `GltfMesh`. Use `SourceIds` to identify its original node, mesh and primitive. Pass the first element offset of a rendered triangle to `TryGetSourceFace` to recover source indices, including strip winding.
+
+Inspect `asset.Warnings` for import diagnostics. The loader handles meshopt compression and quantized attributes. Skin, morph and animation data are available for inspection. Animation playback, Draco decoding and KTX2 textures are outside this loader profile. Transmission and volume data do not guarantee a matching rendered effect.
+
+## Prepare texture images
+
+Use PNG or 8-bit Huffman JPEG. Grayscale and common YCbCr baseline and progressive JPEGs are supported. Export CMYK or RGB-only JPEGs as PNG. Bake orientation into the pixels before packaging. The decoder skips EXIF and ICC processing and keeps data maps linear.
+
+| Limit | Mobile | Desktop |
+| --- | ---: | ---: |
+| Maximum edge | 2,048 px | 4,096 px |
+| Distinct encoded image ranges per document | 8 MiB | 32 MiB |
+
+A smaller configured decode edge takes precedence. Large images can also exceed the working memory budget. The loader rejects them without resizing. Reduce the source dimensions when you receive a `Limit` error.
+
+PNG decoding reduces 16-bit samples to 8 bits and reports a warning. Only zero padding after the compressed stream inside IDAT is tolerated, also with a warning. Export with a standard 32 KiB zlib window. Smaller windows are accepted only when the entire filtered output fits the declared window. Dynamic DEFLATE blocks declaring 31 or 32 distance codes are unsupported even when the extra codes go unused. Re-encode these images before packaging.

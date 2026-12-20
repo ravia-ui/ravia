@@ -81,7 +81,36 @@ public partial class Object3D
     public virtual string Type => "Object3D";
 
     /// <summary>The parent in the scene graph, or <see langword="null"/>. Change it with <see cref="Add(Object3D)"/>/<see cref="Remove(Object3D)"/>.</summary>
-    public Object3D? Parent { get; private set; }
+    public Object3D? Parent
+    {
+        get;
+        private set
+        {
+            field = value;
+            if (value is not null) DetachedTarget = false;
+        }
+    }
+
+    internal bool DetachedTarget { get; set; }
+    internal virtual Object3D? TakeOwnedTarget() => null;
+
+    internal static void RollbackTree(Object3D node)
+    {
+        if (node.TakeOwnedTarget() is { } target) RollbackTree(target);
+        var items = node._children.Items;
+        for (int i = items.Count - 1; i >= 0; i--) RollbackTree(items[i]);
+        if (node is ICloneLeaseRoot root) root.RollbackClone();
+    }
+
+    internal void RollbackChildren(int count)
+    {
+        while (_children.Items.Count > count)
+        {
+            Object3D child = _children.Items[^1];
+            Remove(child);
+            RollbackTree(child);
+        }
+    }
 
     /// <summary>The child objects (read-only view; see <see cref="ChildCollection"/>).</summary>
     public ChildCollection Children => _children;
@@ -203,9 +232,29 @@ public partial class Object3D
         if (recursive)
         {
             List<Object3D> children = source._children.Items;
-            for (int i = 0; i < children.Count; i++)
+            if (ReferenceEquals(source, this)) throw new InvalidOperationException("Recursive self-copy.");
+            int count = _children.Items.Count;
+            _children.Items.EnsureCapacity(checked(count + children.Count));
+            Object3D? pending = null;
+            try
             {
-                Add(children[i].Clone());
+                for (int i = 0; i < children.Count; i++)
+                {
+                    pending = children[i].Clone();
+                    Add(pending);
+                    pending = null;
+                }
+            }
+            catch
+            {
+                if (pending is not null)
+                {
+                    pending.RemoveFromParent();
+                    RollbackTree(pending);
+                }
+
+                RollbackChildren(count);
+                throw;
             }
         }
 
@@ -223,4 +272,10 @@ public partial class Object3D
 
     /// <inheritdoc />
     public override string ToString() => Name.Length == 0 ? $"{Type}#{Id}" : $"{Type}#{Id} '{Name}'";
+}
+
+/// <summary>Owned scene roots participate in clone rollback without a dependency on Addons.</summary>
+internal interface ICloneLeaseRoot
+{
+    void RollbackClone();
 }

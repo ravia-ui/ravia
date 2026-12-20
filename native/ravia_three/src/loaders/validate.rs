@@ -2,7 +2,7 @@
 use super::Value;
 use super::{
     accessors::{Accessor, View},
-    array, check_cancel, number, positive, Error, Result,
+    array, charge, check_cancel, meshopt, number, optional, positive, reserved, Error, Result,
 };
 use std::sync::atomic::AtomicBool;
 
@@ -14,19 +14,44 @@ fn reference(v: &Value, key: &str, count: usize) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn header(root: &Value) -> Result<()> {
+pub(super) fn header(root: &Value, mut scratch: usize) -> Result<()> {
     if root["asset"]["version"] != "2.0"
         || root["asset"].get("minVersion").is_some_and(|v| v != "2.0")
     {
         return Err(Error::ROOT);
     }
-    if !array(root, "extensionsRequired")?.is_empty() {
-        return Err(Error(4, "/extensionsRequired", Some(0)));
+    let used = array(root, "extensionsUsed")?;
+    let required = array(root, "extensionsRequired")?;
+    for (i, key) in required.iter().enumerate() {
+        let name = key.as_str().ok_or(Error::ROOT)?;
+        if !matches!(
+            name,
+            "EXT_meshopt_compression"
+                | "KHR_mesh_quantization"
+                | "KHR_lights_punctual"
+                | "KHR_texture_transform"
+                | "KHR_materials_emissive_strength"
+                | "KHR_materials_clearcoat"
+                | "KHR_materials_sheen"
+                | "KHR_materials_specular"
+                | "KHR_materials_ior"
+                | "KHR_materials_unlit"
+                | "KHR_materials_transmission"
+                | "KHR_materials_volume"
+        ) {
+            return Err(Error(4, "/extensionsRequired", Some(i)));
+        }
+        if !used.iter().any(|e| e == name) || required[..i].iter().any(|e| e == name) {
+            return Err(Error::ROOT);
+        }
     }
-    if array(root, "extensionsUsed")?
-        .iter()
-        .any(|e| !e.is_string())
-    {
+    charge(&mut scratch, used.len() * size_of::<&str>())?;
+    let mut names = reserved(used.len())?;
+    for key in used {
+        names.push(key.as_str().filter(|n| !n.is_empty()).ok_or(Error::ROOT)?);
+    }
+    names.sort_unstable();
+    if names.windows(2).any(|s| s[0] == s[1]) {
         return Err(Error::ROOT);
     }
     for key in [
@@ -49,6 +74,14 @@ pub(super) fn header(root: &Value) -> Result<()> {
         }
     }
     cameras(root)?;
+    super::scene::validate(root)?;
+    super::materials::validate(root)?;
+    super::animation::validate(root, scratch)?;
+    let per_node = size_of::<bool>()
+        + size_of::<usize>()
+        + size_of::<(usize, usize)>()
+        + size_of::<Option<usize>>();
+    charge(&mut scratch, array(root, "nodes")?.len() * per_node)?;
     hierarchy(root)
 }
 
@@ -128,6 +161,8 @@ fn hierarchy(root: &Value) -> Result<()> {
         return Err(Error::ROOT);
     }
     let mut left = 16384;
+    // Each scene constructs a Group, including the synthetic empty scene.
+    charge(&mut left, scenes.len().max(1))?;
     let mut seen = super::reserved(nodes.len())?;
     seen.resize(nodes.len(), None);
     for (i, s) in scenes.iter().enumerate() {
@@ -142,26 +177,106 @@ fn hierarchy(root: &Value) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn finish(root: &Value, sections: &[Vec<u8>], stop: &AtomicBool) -> Result<()> {
-    let mut buffers = super::reserved(array(root, "buffers")?.len())?;
-    for (i, b) in array(root, "buffers")?.iter().enumerate() {
+pub(super) fn finish(
+    root: &Value,
+    sections: &[Vec<u8>],
+    slots: &[usize],
+    left: &mut usize,
+    max_image: usize,
+    stop: &AtomicBool,
+) -> Result<Vec<u8>> {
+    let source = array(root, "buffers")?;
+    let descriptors = array(root, "bufferViews")?;
+    charge(
+        left,
+        source.len() * (size_of::<&[u8]>() + 1)
+            + descriptors.len() * size_of::<View>()
+            + array(root, "accessors")?.len() * size_of::<Accessor>(),
+    )?;
+    let mut buffers = reserved(source.len())?;
+    let mut used = reserved(source.len())?;
+    used.resize(source.len(), false);
+    for (i, b) in source.iter().enumerate() {
         let n = positive(&b["byteLength"])?;
-        buffers.push(
+        let slot = slots[i];
+        let bytes = if slot == 0 {
+            &[][..]
+        } else {
             sections
-                .get(i + 1)
+                .get(slot)
                 .and_then(|s| s.get(..n))
-                .ok_or_else(|| Error::at("/buffers", i))?,
-        );
+                .ok_or_else(|| Error::at("/buffers", i))?
+        };
+        buffers.push(bytes);
     }
-    let mut views = super::reserved(array(root, "bufferViews")?.len())?;
-    for (i, v) in array(root, "bufferViews")?.iter().enumerate() {
-        views.push(View::new(v, &buffers).map_err(|_| Error::at("/bufferViews", i))?);
+    let packed = meshopt::pack(root, &buffers, left, stop)?;
+    let mut views = reserved(descriptors.len())?;
+    let mut record = 0;
+    for (i, v) in descriptors.iter().enumerate() {
+        check_cancel(stop)?;
+        let id = number(&v["buffer"])?;
+        let b = source.get(id).ok_or(Error::ROOT)?;
+        let length = positive(&v["byteLength"])?;
+        let end = optional(v, "byteOffset")?
+            .checked_add(length)
+            .ok_or(Error::ROOT)?;
+        if end > positive(&b["byteLength"])? {
+            return Err(Error::at("/bufferViews", i));
+        }
+        let view = if v["extensions"].get(meshopt::KEY).is_some() {
+            used[id] = true;
+            let data = meshopt::slice(&packed, record, i, length)?;
+            record += 1;
+            View::decoded(v, data)
+        } else {
+            View::new(v, &buffers)
+        };
+        views.push(view.map_err(|_| Error::at("/bufferViews", i))?);
     }
-    let mut accessors = super::reserved(array(root, "accessors")?.len())?;
+    if slots
+        .iter()
+        .zip(used)
+        .any(|(&slot, referenced)| slot == 0 && !referenced)
+    {
+        return Err(Error::ROOT);
+    }
     let mut work = 16 << 20;
+    let fallback = !packed.is_empty() && !meshopt::required(root)?;
+    let first = 1 + slots.iter().filter(|&&slot| slot != 0).count();
+    images(
+        root,
+        &sections[first..],
+        &views,
+        fallback.then_some(buffers.as_slice()),
+        left,
+        max_image,
+        stop,
+    )?;
+    if fallback {
+        // Reuse the view directory and the remaining work allowance. The real
+        // fallback must stand alone even when this reader selects compressed data.
+        validate_payload(root, &views, stop, &mut work, *left)?;
+        for (i, v) in descriptors.iter().enumerate() {
+            if v["extensions"].get(meshopt::KEY).is_some() {
+                views[i] = View::new(v, &buffers).map_err(|_| Error::at("/bufferViews", i))?;
+            }
+        }
+    }
+    validate_payload(root, &views, stop, &mut work, *left)?;
+    Ok(packed)
+}
+
+fn validate_payload(
+    root: &Value,
+    views: &[View],
+    stop: &AtomicBool,
+    work: &mut usize,
+    available: usize,
+) -> Result<()> {
+    let mut accessors = super::reserved(array(root, "accessors")?.len())?;
     for (i, v) in array(root, "accessors")?.iter().enumerate() {
         check_cancel(stop)?;
-        accessors.push(Accessor::new(v, &views, stop, &mut work).map_err(|e| {
+        accessors.push(Accessor::new(v, views, stop, work).map_err(|e| {
             if e == Error::ROOT {
                 Error::at("/accessors", i)
             } else {
@@ -169,37 +284,36 @@ pub(super) fn finish(root: &Value, sections: &[Vec<u8>], stop: &AtomicBool) -> R
             }
         })?);
     }
-    let mut image_index = buffers.len() + 1;
-    for (i, image) in array(root, "images")?.iter().enumerate() {
-        let bytes = if let Some(view) = image.get("bufferView") {
-            if !image["mimeType"].is_string() {
-                return Err(Error::at("/images", i));
-            }
-            views.get(number(view)?).ok_or(Error::ROOT)?.bytes
-        } else {
-            image_index += 1;
-            sections.get(image_index - 1).ok_or(Error::ROOT)?.as_slice()
-        };
-        validate_image(bytes, image["mimeType"].as_str()).map_err(|_| Error::at("/images", i))?;
-    }
-    for tex in array(root, "textures")? {
+    for (i, tex) in array(root, "textures")?.iter().enumerate() {
+        // No extension-defined image source is supported by this loader yet.
+        if tex.get("source").is_none() && tex.get("extensions").is_some() {
+            return Err(Error::at("/textures", i));
+        }
         reference(tex, "source", array(root, "images")?.len())?;
         reference(tex, "sampler", array(root, "samplers")?.len())?;
     }
-    for mat in array(root, "materials")? {
-        for map in [
-            &mat["normalTexture"],
-            &mat["emissiveTexture"],
-            &mat["occlusionTexture"],
-            &mat["pbrMetallicRoughness"]["baseColorTexture"],
-            &mat["pbrMetallicRoughness"]["metallicRoughnessTexture"],
-        ] {
-            if !map.is_null() && number(&map["index"])? >= array(root, "textures")?.len() {
-                return Err(Error::ROOT);
-            }
+    let quant = array(root, "extensionsUsed")?
+        .iter()
+        .any(|e| e == "KHR_mesh_quantization");
+    let meshes = array(root, "meshes")?;
+    let mut scratch = available;
+    charge(&mut scratch, meshes.len() * size_of::<usize>())?;
+    let mut limits = reserved(meshes.len())?;
+    limits.resize(meshes.len(), usize::MAX);
+    for node in array(root, "nodes")? {
+        if let Some(skin) = node.get("skin") {
+            let joints = array(
+                array(root, "skins")?
+                    .get(number(skin)?)
+                    .ok_or(Error::ROOT)?,
+                "joints",
+            )?
+            .len();
+            let limit = limits.get_mut(number(&node["mesh"])?).ok_or(Error::ROOT)?;
+            *limit = (*limit).min(joints);
         }
     }
-    for mesh in array(root, "meshes")? {
+    for (mesh, limit) in meshes.iter().zip(limits) {
         let primitives = array(mesh, "primitives")?;
         if primitives.is_empty() {
             return Err(Error::ROOT);
@@ -212,12 +326,12 @@ pub(super) fn finish(root: &Value, sections: &[Vec<u8>], stop: &AtomicBool) -> R
             if array(p, "targets")?.len() != targets {
                 return Err(Error::ROOT);
             }
-            primitive(p, &accessors, array(root, "materials")?.len())?;
+            primitive(p, &accessors, array(root, "materials")?.len(), quant, limit)?;
         }
     }
-    rig(root, &accessors)
+    rig(root, &accessors, available)
 }
-fn rig(root: &Value, accessors: &[Accessor]) -> Result<()> {
+fn rig(root: &Value, accessors: &[Accessor], available: usize) -> Result<()> {
     for skin in array(root, "skins")? {
         let joints = array(skin, "joints")?;
         if joints.is_empty()
@@ -229,6 +343,8 @@ fn rig(root: &Value, accessors: &[Accessor]) -> Result<()> {
         {
             return Err(Error::ROOT);
         }
+        let mut scratch = available;
+        charge(&mut scratch, joints.len() * size_of::<usize>())?;
         let mut ids = super::reserved(joints.len())?;
         for j in joints {
             ids.push(number(j)?);
@@ -296,7 +412,8 @@ fn rig(root: &Value, accessors: &[Accessor]) -> Result<()> {
                 }
                 _ => return Err(Error::ROOT),
             };
-            if output.lanes != lanes
+            if output.columns != 1
+                || output.lanes != lanes
                 || output.count != count
                 || (output.kind != 5126 && !(output.normalized && (lanes == 1 || lanes == 4)))
             {
@@ -306,16 +423,55 @@ fn rig(root: &Value, accessors: &[Accessor]) -> Result<()> {
     }
     Ok(())
 }
-fn primitive(p: &Value, a: &[Accessor], materials: usize) -> Result<()> {
+fn primitive(
+    p: &Value,
+    a: &[Accessor],
+    materials: usize,
+    quant: bool,
+    joints: usize,
+) -> Result<()> {
     reference(p, "material", materials)?;
     let attrs = p["attributes"].as_object().ok_or(Error::ROOT)?;
     let get = |v: &Value| a.get(number(v)?).ok_or(Error::ROOT);
     let pos = get(&p["attributes"]["POSITION"])?;
-    if pos.kind != 5126 || pos.lanes != 3 || !pos.bounded {
+    if !(pos.kind == 5126 || quant && matches!(pos.kind, 5120..=5123))
+        || pos.lanes != 3
+        || !pos.bounded
+    {
         return Err(Error::ROOT);
     }
-    for (_, id) in attrs {
-        if get(id)?.count != pos.count {
+    if joints != usize::MAX && p["attributes"].get("JOINTS_0").is_none() {
+        return Err(Error::ROOT);
+    }
+    for (name, id) in attrs {
+        let attr = get(id)?;
+        let float = attr.kind == 5126;
+        let unsigned = matches!(attr.kind, 5121 | 5123);
+        let unit = float || unsigned && attr.normalized;
+        let normal = float || quant && matches!(attr.kind, 5120 | 5122) && attr.normalized;
+        let paired = |key: &str, suffix: &str| {
+            attrs
+                .binary_search_by(|(name, _)| name.bytes().cmp(key.bytes().chain(suffix.bytes())))
+                .is_ok()
+        };
+        let valid = match name.as_str() {
+            "NORMAL" => attr.lanes == 3 && normal,
+            "TANGENT" => attr.lanes == 4 && normal,
+            n if n.starts_with("TEXCOORD_") => {
+                attr.lanes == 2 && (unit || quant && matches!(attr.kind, 5120..=5123))
+            }
+            n if n.starts_with("COLOR_") => matches!(attr.lanes, 3 | 4) && unit,
+            n if n.starts_with("JOINTS_") => {
+                attr.lanes == 4
+                    && unsigned
+                    && !attr.normalized
+                    && attr.max_joint < joints
+                    && paired("WEIGHTS_", &n[7..])
+            }
+            n if n.starts_with("WEIGHTS_") => attr.lanes == 4 && unit && paired("JOINTS_", &n[8..]),
+            _ => true,
+        };
+        if !valid || attr.columns != 1 || attr.count != pos.count {
             return Err(Error::ROOT);
         }
     }
@@ -327,7 +483,7 @@ fn primitive(p: &Value, a: &[Accessor], materials: usize) -> Result<()> {
         for (semantic, id) in deltas {
             let delta = get(id)?;
             if delta.count != pos.count
-                || delta.kind != 5126
+                || !(delta.kind == 5126 || quant && matches!(delta.kind, 5120 | 5122))
                 || (matches!(semantic.as_str(), "POSITION" | "NORMAL" | "TANGENT")
                     && delta.lanes != 3)
                 || (semantic == "POSITION" && !delta.bounded)
@@ -360,7 +516,74 @@ fn primitive(p: &Value, a: &[Accessor], materials: usize) -> Result<()> {
         Err(Error::ROOT)
     }
 }
-fn validate_image(bytes: &[u8], mime: Option<&str>) -> Result<()> {
+fn images(
+    root: &Value,
+    external: &[Vec<u8>],
+    views: &[View],
+    fallback: Option<&[&[u8]]>,
+    left: &mut usize,
+    mut allowance: usize,
+    stop: &AtomicBool,
+) -> Result<()> {
+    let items = array(root, "images")?;
+    let descriptors = array(root, "bufferViews")?;
+    let capacity = items
+        .len()
+        .checked_mul(1 + usize::from(fallback.is_some()))
+        .ok_or(Error::LIMIT)?;
+    charge(
+        left,
+        capacity
+            .checked_mul(size_of::<(&[u8], usize)>())
+            .ok_or(Error::LIMIT)?,
+    )?;
+    let mut spans = reserved(capacity)?;
+    let mut iter = external.iter();
+    for (i, item) in items.iter().enumerate() {
+        check_cancel(stop)?;
+        let data = if let Some(view) = item.get("bufferView") {
+            if !item["mimeType"].is_string() {
+                return Err(Error::at("/images", i));
+            }
+            let index = number(view)?;
+            let descriptor = descriptors.get(index).ok_or(Error::ROOT)?;
+            if let Some(buffers) = fallback {
+                if descriptor["extensions"].get(meshopt::KEY).is_some() {
+                    spans.push((View::new(descriptor, buffers)?.bytes, i));
+                }
+            }
+            views.get(index).ok_or(Error::ROOT)?.bytes
+        } else {
+            iter.next().ok_or(Error::ROOT)?.as_slice()
+        };
+        spans.push((data, i));
+    }
+    spans.sort_unstable_by_key(|(b, i)| (b.as_ptr(), b.len(), *i));
+    let groups = || spans.chunk_by(|(a, _), (b, _)| std::ptr::eq(*a, *b));
+    let edge = if allowance == 8 << 20 { 2048 } else { 4096 };
+    for group in groups() {
+        check_cancel(stop)?;
+        charge(&mut allowance, group[0].0.len())
+            .map_err(|e| Error(e.0, "/images", Some(group[0].1)))?;
+    }
+    for group in groups() {
+        let (bytes, i) = group[0];
+        validate_image(bytes, None, stop, edge).map_err(|e| Error(e.0, "/images", Some(i)))?;
+        let mime = if bytes.starts_with(&[255, 216]) {
+            "image/jpeg"
+        } else {
+            "image/png"
+        };
+        for &(_, index) in group {
+            check_cancel(stop)?;
+            if items[index].get("mimeType").is_some_and(|s| s != mime) {
+                return Err(Error::at("/images", index));
+            }
+        }
+    }
+    Ok(())
+}
+fn validate_image(bytes: &[u8], mime: Option<&str>, stop: &AtomicBool, edge: u32) -> Result<()> {
     let (w, h) = if let [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, a, b, c, d, e, f, g, h, ..] =
         bytes
     {
@@ -376,7 +599,19 @@ fn validate_image(bytes: &[u8], mime: Option<&str>) -> Result<()> {
             return Err(Error::ROOT);
         }
         let mut data = bytes.strip_prefix(&[255, 216]).ok_or(Error::ROOT)?;
+        let mut markers = 0;
         loop {
+            check_cancel(stop)?;
+            markers += 1;
+            if markers > 4096 {
+                return Err(Error::LIMIT);
+            }
+            while data.starts_with(&[255, 255]) {
+                if data.len() % 4096 == 0 {
+                    check_cancel(stop)?;
+                }
+                data = &data[1..];
+            }
             let [255, tag, a, b, ..] = data else {
                 return Err(Error::ROOT);
             };
@@ -385,10 +620,19 @@ fn validate_image(bytes: &[u8], mime: Option<&str>) -> Result<()> {
                 return Err(Error::ROOT);
             }
             let next = data.get(len + 2..).ok_or(Error::ROOT)?;
+            if matches!(tag, 195 | 197..=207 | 220 | 222 | 223) {
+                return Err(Error(4, "", None));
+            }
             if matches!(tag, 192..=194) {
-                let [_, _, _, _, _, h1, h2, w1, w2, ..] = data else {
+                let [precision, h1, h2, w1, w2, count, components @ ..] = &data[4..len + 2] else {
                     return Err(Error::ROOT);
                 };
+                if *count == 0 || components.len() != 3 * usize::from(*count) {
+                    return Err(Error::ROOT);
+                }
+                if *precision != 8 || !matches!(*count, 1 | 3) {
+                    return Err(Error(4, "", None));
+                }
                 break (
                     u32::from(u16::from_be_bytes([*w1, *w2])),
                     u32::from(u16::from_be_bytes([*h1, *h2])),
@@ -397,7 +641,10 @@ fn validate_image(bytes: &[u8], mime: Option<&str>) -> Result<()> {
             data = next;
         }
     };
-    if (1..=8192).contains(&w) && (1..=8192).contains(&h) {
+    if w == 0 || h == 0 {
+        return Err(Error::ROOT);
+    }
+    if w <= edge && h <= edge {
         Ok(())
     } else {
         Err(Error::LIMIT)
@@ -405,9 +652,11 @@ fn validate_image(bytes: &[u8], mime: Option<&str>) -> Result<()> {
 }
 
 fn cameras(root: &Value) -> Result<()> {
+    // Match the precision used by the managed projection matrices before comparing planes.
     let scalar = |v: &Value| {
         v.as_f64()
             .filter(|x| x.abs() <= f64::from(f32::MAX))
+            .map(|x| x as f32)
             .ok_or(Error::ROOT)
     };
     for camera in array(root, "cameras")? {
@@ -418,7 +667,7 @@ fn cameras(root: &Value) -> Result<()> {
                 let fov = scalar(&p["yfov"])?;
                 if near <= 0.0
                     || fov <= 0.0
-                    || fov >= std::f64::consts::PI
+                    || fov >= std::f32::consts::PI
                     || (p.get("zfar").is_some() && scalar(&p["zfar"])? <= near)
                     || (p.get("aspectRatio").is_some() && scalar(&p["aspectRatio"])? <= 0.0)
                 {

@@ -52,9 +52,6 @@ impl Value {
     pub const fn is_object(&self) -> bool {
         matches!(self, Self::Object(_))
     }
-    pub const fn is_null(&self) -> bool {
-        matches!(self, Self::Null)
-    }
     pub const fn as_bool(&self) -> Option<bool> {
         if let Self::Boolean(v) = self {
             Some(*v)

@@ -35,6 +35,95 @@ internal static class DecodeScheduler
     private static readonly List<WeakReference<TextureSource>> s_failed = [];
     private static int s_inFlight;
     private static int s_peakInFlight;
+    private static bool s_batch;
+    private static long s_incoming;
+
+    private static readonly LinkedList<Loaders.GltfImageOrigin> s_recoveries = new();
+    private static Loaders.GltfImageOrigin? s_recovery;
+    private static bool s_ordinaryTurn;
+
+    internal static void QueueRecovery(Loaders.GltfImageOrigin origin)
+    {
+        lock (s_lock) s_recoveries.AddLast(origin.Ticket);
+        StartQueued();
+    }
+
+    internal static bool RemoveRecovery(Loaders.GltfImageOrigin origin)
+    {
+        lock (s_lock)
+        {
+            if (origin.Ticket.List is null) return false;
+            s_recoveries.Remove(origin.Ticket);
+            return true;
+        }
+    }
+
+    internal static void FinishRecovery(Loaders.GltfImageOrigin origin)
+    {
+        lock (s_lock)
+        {
+            if (ReferenceEquals(s_recovery, origin)) s_recovery = null;
+            s_ordinaryTurn = true;
+        }
+
+        StartQueued();
+    }
+
+    internal static void PublishImported(TextureSource source)
+    {
+        source.LastClaimRender = TextureBudget.RenderCounter;
+        TrackDecoded(source);
+        source.Imported?.NotifyWaiters(redraw: false);
+    }
+
+    // Imports can be published and released repeatedly without a render sweep.
+    private static void TrackDecoded(TextureSource source)
+    {
+        s_decoded.RemoveAll(static weak => !weak.TryGetTarget(out TextureSource? value) || !value.HasPixels);
+        if (!ContainsSource(source))
+        {
+            s_decoded.Add(new WeakReference<TextureSource>(source));
+        }
+    }
+
+    internal static int BeginBatch(long bytes, Loaders.GltfImageOrigin? recovery, Loaders.GltfImageStorage storage)
+    {
+        lock (s_lock)
+        {
+            if (storage.Faulted) return 7;
+            if (!ReferenceEquals(recovery, s_recovery) || s_inFlight != 0 || bytes > PendingBytesCap - DecodedImageHandle.LiveBytes - RadiancePixels.LiveBytes)
+                return 5;
+            s_inFlight = 1;
+            s_peakInFlight = Math.Max(1, s_peakInFlight);
+            s_batch = true;
+            s_incoming = bytes;
+            return 0;
+        }
+    }
+
+    internal static bool Adopt(DecodedImageHandle image, nint pointer, long charge, Loaders.GltfImageStorage storage)
+    {
+        lock (s_lock)
+        {
+            if (!s_batch || s_incoming < image.ByteCount) return false;
+            image.Adopt(pointer, charge, storage);
+            s_incoming -= image.ByteCount;
+            return true;
+        }
+    }
+
+    internal static void EndBatch()
+    {
+        lock (s_lock)
+        {
+            s_batch = false;
+            s_incoming = 0;
+            s_inFlight = 0;
+        }
+
+        StartQueued();
+    }
+
     private static int s_pumpRequested;
 
     static DecodeScheduler() => DecodedImageHandle.Released = static () => StartQueued();
@@ -44,6 +133,9 @@ internal static class DecodeScheduler
 
     /// <summary>Longest decoded edge (4096 desktop, 2048 mobile); larger images are downscaled by the decoder.</summary>
     internal static uint MaxDecodeEdge { get; set; } = WebGPURenderer.IsMobilePlatform ? 2048u : 4096u;
+
+    /// <summary>UI-thread decoded registrations, including stale weak entries (tests).</summary>
+    internal static int TrackedSources => s_decoded.Count;
 
     /// <summary>Decodes running now (tests).</summary>
     internal static int InFlight
@@ -79,7 +171,7 @@ internal static class DecodeScheduler
         {
             lock (s_lock)
             {
-                return s_queue.Count == 0 && s_inFlight == 0 && s_completions.IsEmpty;
+                return s_queue.Count == 0 && s_inFlight == 0 && s_completions.IsEmpty && s_recovery is null && s_recoveries.Count == 0;
             }
         }
     }
@@ -218,9 +310,17 @@ internal static class DecodeScheduler
     /// A renderer drew a loader texture without usable pixels (UI thread): records it for the texture-ready event and
     /// starts a (re-)fetch unless one is running or the last one failed.
     /// </summary>
-    internal static void Request(TextureSource source, WebGPURenderer? renderer)
+    internal static void Request(TextureSource source, WebGPURenderer? renderer,
+        LinkedListNode<WeakReference<WebGPURenderer>>? waiter = null)
     {
+        if (source.Imported is { } originImage)
+        {
+            originImage.Request(waiter ?? renderer?.Tracker.ImageWaiter);
+            return;
+        }
+
         AddWaiter(source, renderer);
+
         if (source.LoadState is TextureLoadState.Loading or TextureLoadState.Reloading or TextureLoadState.Failed ||
             source.Origin is not { } origin)
         {
@@ -233,6 +333,14 @@ internal static class DecodeScheduler
     /// <summary>A renderer staged the decoded image of <paramref name="source"/> (D9 pending-renderer set).</summary>
     internal static void Claim(TextureSource source, ResourceTracker tracker)
     {
+        // Imported views can independently defer in the same renderer.
+        if (source.Imported is not null)
+        {
+            source.ImportedClaims++;
+            source.LastClaimRender = TextureBudget.RenderCounter;
+            return;
+        }
+
         List<ResourceTracker> pending = source.PendingRenderers ??= [];
         if (!pending.Contains(tracker))
         {
@@ -256,6 +364,13 @@ internal static class DecodeScheduler
     /// </summary>
     internal static void Unclaim(TextureSource source, ResourceTracker tracker)
     {
+        if (source.Imported is not null)
+        {
+            if (source.ImportedClaims > 0 && --source.ImportedClaims == 0)
+                FreeDecoded(source, unload: !source.UploadedOnce);
+            return;
+        }
+
         if (source.PendingRenderers is not { } pending || !pending.Remove(tracker))
         {
             return;
@@ -273,6 +388,7 @@ internal static class DecodeScheduler
     /// </summary>
     internal static void FreeDecoded(TextureSource source, bool unload)
     {
+        if (source.ImportedClaims != 0) return;
         DecodedImageHandle? handle = source.DecodedImage;
         source.DecodedImage = null;
         EnvironmentPixels? pixels = source.EnvironmentPixels;
@@ -293,7 +409,7 @@ internal static class DecodeScheduler
         for (int i = s_decoded.Count - 1; i >= 0; i--)
         {
             if (s_decoded[i].TryGetTarget(out TextureSource? source) && source.HasPixels &&
-                source.PendingRenderers is not { Count: > 0 })
+                !source.HasClaims)
             {
                 FreeDecoded(source, unload: true);
                 freed++;
@@ -335,7 +451,7 @@ internal static class DecodeScheduler
         }
 
         s_failed.Clear();
-        return count;
+        return count + Loaders.GltfImageOrigin.RetryFailed();
     }
 
     /// <summary>Runs on a worker: fetches the encoded bytes and decodes them, then hands the job to the UI thread.</summary>
@@ -591,11 +707,7 @@ internal static class DecodeScheduler
         source.LoadError = null;
         source.DecodeThread = job.DecodeThread;
         source.LoadState = TextureLoadState.Ready;
-        s_decoded.RemoveAll(static weak => !weak.TryGetTarget(out TextureSource? value) || !value.HasPixels);
-        if (!ContainsSource(source))
-        {
-            s_decoded.Add(new WeakReference<TextureSource>(source));
-        }
+        TrackDecoded(source);
 
         if (job.Texture is { } texture)
         {
@@ -672,7 +784,7 @@ internal static class DecodeScheduler
             {
                 s_decoded.RemoveAt(i);
             }
-            else if (TextureBudget.RenderCounter - source.LastClaimRender >= TextureBudget.IdleRenders)
+            else if (source.ImportedClaims == 0 && TextureBudget.RenderCounter - source.LastClaimRender >= TextureBudget.IdleRenders)
             {
                 FreeDecoded(source, unload: true);
                 s_decoded.RemoveAt(i);
@@ -744,7 +856,7 @@ internal static class DecodeScheduler
         foreach (WeakReference<TextureSource> weak in s_decoded)
         {
             if (weak.TryGetTarget(out TextureSource? source) && source.HasPixels &&
-                source.PendingRenderers is not { Count: > 0 } && (oldest is null || source.LastClaimRender < oldest.LastClaimRender))
+                !source.HasClaims && (oldest is null || source.LastClaimRender < oldest.LastClaimRender))
             {
                 oldest = source;
             }
@@ -767,11 +879,23 @@ internal static class DecodeScheduler
             DecodeJob job;
             lock (s_lock)
             {
-                if (s_queue.Count == 0 || s_inFlight >= MaxInFlight || !GateOpen())
+                if (s_batch || s_recovery is not null) return;
+                if (s_inFlight == 0 && s_recoveries.First is { } next &&
+                    (!s_ordinaryTurn || s_queue.Count == 0 || !GateOpen()))
+                {
+                    s_recoveries.RemoveFirst();
+                    s_recovery = next.Value;
+                    s_recovery.Signal();
+                    return;
+                }
+
+                if (s_queue.Count == 0 || s_inFlight >= MaxInFlight || !GateOpen() ||
+                    !s_ordinaryTurn && s_recoveries.Count != 0)
                 {
                     return;
                 }
 
+                s_ordinaryTurn = false;
                 job = s_queue.Dequeue();
                 s_inFlight++;
                 s_peakInFlight = Math.Max(s_peakInFlight, s_inFlight);

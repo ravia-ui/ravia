@@ -17,6 +17,8 @@ internal sealed class TextureSlot(ResourceTracker owner, uint id, Texture textur
 {
     internal long AvailableFrame = -1;
     internal TextureSource? DeferredClaim;
+    internal readonly LinkedListNode<WeakReference<WebGPURenderer>>? ImportedWaiter =
+        owner.NewImageWaiter();
     private readonly WeakReference<Texture> _texture = new(texture);
 
     /// <inheritdoc/>
@@ -128,8 +130,18 @@ internal sealed unsafe partial class ResourceTracker
     internal WebGPURenderer? Renderer
     {
         get => _renderer is not null && _renderer.TryGetTarget(out WebGPURenderer? r) ? r : null;
-        init => _renderer = value is null ? null : new WeakReference<WebGPURenderer>(value);
+        init
+        {
+            _renderer = value is null ? null : new WeakReference<WebGPURenderer>(value);
+            ImageWaiter = NewImageWaiter();
+        }
     }
+
+    // Cold registration for requests without a texture slot. Imported textures
+    // own an independent node per slot for simultaneous sources in one renderer.
+    internal LinkedListNode<WeakReference<WebGPURenderer>>? ImageWaiter { get; private init; }
+    internal LinkedListNode<WeakReference<WebGPURenderer>>? NewImageWaiter() =>
+        _renderer is null ? null : new(_renderer);
 
     /// <summary>Whether the owning renderer was collected without <c>Dispose</c> (its native textures are gone).</summary>
     internal bool IsOrphaned => _renderer is not null && !_renderer.TryGetTarget(out WebGPURenderer? alive) && alive is null;
@@ -235,9 +247,13 @@ internal sealed unsafe partial class ResourceTracker
         }
 
         TextureSource source = texture.Source;
-        TextureImage? image = source.Data;
+        // A replacement may have nothing to stage. Retire the old imported view
+        // before any early return, without affecting deferred siblings.
+        if (slot.DeferredClaim is { Imported: not null } previous && previous != source)
+            ReleaseClaim(slot);
+        TextureImage? image = source.Imported?.RestoreMetadata() ?? source.Data;
         Array? data = image?.Data;
-        bool fromLoader = data is null && source.Origin is not null;
+        bool fromLoader = data is null && (source.Origin is not null || source.Imported is not null);
         if (slot.Resident && (image is null || (data is null && !fromLoader)))
         {
             InvalidatePixels(slot, writer);
@@ -247,7 +263,7 @@ internal sealed unsafe partial class ResourceTracker
         {
             if (fromLoader)
             {
-                DecodeScheduler.Request(source, Renderer);
+                DecodeScheduler.Request(source, Renderer, slot.ImportedWaiter);
             }
 
             return slot.Id;
@@ -312,7 +328,7 @@ internal sealed unsafe partial class ResourceTracker
             {
                 if (slot.Resident && slot.SourceId != source.Id) InvalidatePixels(slot, writer);
                 // Freed after the other renderers uploaded it, over budget, purged or a pixel property changed: re-fetch.
-                DecodeScheduler.Request(source, Renderer);
+                DecodeScheduler.Request(source, Renderer, slot.ImportedWaiter);
                 return slot.Id;
             }
         }
@@ -351,7 +367,7 @@ internal sealed unsafe partial class ResourceTracker
                 return slot.Id;
             }
 
-            DecodeScheduler.Claim(source, this);
+            if (source.Imported is null || slot.DeferredClaim != source) DecodeScheduler.Claim(source, this);
         }
         else
         {
@@ -521,7 +537,7 @@ internal sealed unsafe partial class ResourceTracker
             ref StagedTexture s = ref _staged[i];
             TextureSlot slot = s.Slot;
             if (slot.DeferredClaim is not null && slot.DeferredClaim != s.Claimed) ReleaseClaim(slot);
-            slot.DeferredClaim = deferred ? s.Claimed : null;
+            slot.DeferredClaim = deferred && !s.Dropped ? s.Claimed : null;
             if (s.Dropped)
             {
                 // Rejected or evicted by ReconcileRejected: native holds nothing for this record, so the claim ends
@@ -650,9 +666,15 @@ internal sealed unsafe partial class ResourceTracker
             if (s.Full)
             {
                 RestoreBytes(s.Slot, s.PreviousBytes, s.PreviousCounted);
-                if (s.Claimed is { } claimed) DecodeScheduler.Unclaim(claimed, this);
                 if (s.Slot.DeferredClaim is not null && s.Slot.DeferredClaim != s.Claimed) ReleaseClaim(s.Slot);
-                s.Slot.DeferredClaim = null;
+                // No native consumption occurred. An imported view keeps its
+                // one claim across any number of abandoned or deferred restages.
+                if (s.Claimed is { Imported: not null } imported) s.Slot.DeferredClaim = imported;
+                else
+                {
+                    if (s.Claimed is { } claimed) DecodeScheduler.Unclaim(claimed, this);
+                    s.Slot.DeferredClaim = null;
+                }
             }
 
             s = default;
@@ -720,6 +742,7 @@ internal sealed unsafe partial class ResourceTracker
     /// <summary>The renderer was disposed: its native textures are gone, so every counted byte is returned.</summary>
     private void DisposeTextures()
     {
+        Loaders.GltfImageOrigin.Detach(ImageWaiter);
         PurgeDynamic();
         PurgeGenerated();
         AbandonTextures();
@@ -727,9 +750,10 @@ internal sealed unsafe partial class ResourceTracker
         {
             if (_textures[i] is { } slot)
             {
+                Loaders.GltfImageOrigin.Detach(slot.ImportedWaiter);
                 ReleaseClaim(slot);
                 TextureBudget.Uncount(slot);
-                if (slot.Target is { } texture)
+                if (slot.Target is { } texture && texture.Source.Imported is null)
                 {
                     DecodeScheduler.Unclaim(texture.Source, this);
                 }
@@ -766,6 +790,7 @@ internal sealed unsafe partial class ResourceTracker
     /// <summary>Drops <paramref name="slot"/> from the id table (released through the queue or evicted in-frame).</summary>
     private void ForgetTextureSlot(TextureSlot slot)
     {
+        Loaders.GltfImageOrigin.Detach(slot.ImportedWaiter);
         if (slot.Id < (uint)_textures.Length && ReferenceEquals(_textures[slot.Id], slot))
         {
             _textures[slot.Id] = null;

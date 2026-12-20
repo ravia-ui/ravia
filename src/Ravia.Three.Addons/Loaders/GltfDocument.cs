@@ -27,8 +27,8 @@ public sealed class GltfLoadException : Exception
 }
 
 internal sealed record AssetDiagnostic(string Pointer, int Resource);
-internal sealed record SectionInfo(string Kind, int Length);
-internal sealed record ModelHeader(int Version, int Scenes, int Nodes, string[] Extensions, SectionInfo[] Sections);
+internal sealed record SectionInfo(string Kind, int Length, int Index);
+internal sealed record ModelHeader(int Version, int Scenes, int Nodes, string[] Extensions, string[] Required, SectionInfo[] Sections);
 [JsonSerializable(typeof(ModelHeader))]
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(AssetDiagnostic))]
@@ -37,7 +37,7 @@ internal partial class AssetJson : JsonSerializerContext;
 /// <summary>Validated immutable glTF 2.0 data. Dispose to release the retained document reservation.</summary>
 public sealed class GltfDocument : IDisposable
 {
-    private readonly AssetBuffer[] _sections;
+    private readonly AssetBuffer[] _sections = [];
     private long _reserved;
     private readonly GltfDocument _root;
     private int _owners = 1;
@@ -50,6 +50,8 @@ public sealed class GltfDocument : IDisposable
         SceneCount = root.SceneCount;
         NodeCount = root.NodeCount;
         Warnings = root.Warnings;
+        RequiredExtensions = root.RequiredExtensions;
+        Layout = root.Layout;
         Interlocked.Increment(ref root._owners);
     }
 
@@ -60,22 +62,31 @@ public sealed class GltfDocument : IDisposable
         _root = this;
         worker.Seal();
         int count = worker.Call(6);
-        if (count is < 2 or > 259) throw new AssetFailure(3, string.Empty);
-        _sections = new AssetBuffer[count];
+        if (count is < 2 or > 260) throw new AssetFailure(3, string.Empty);
         try
         {
-            Copy(0, worker.Call(7));
+            int directory = worker.Call(7);
+            if (directory is <= 0 or > 65536) throw GltfMetadata.Invalid();
+            Reserve(512L + 16L * count + 32L * directory);
+            _sections = new AssetBuffer[count];
+            Copy(0, directory);
             var header = JsonSerializer.Deserialize(_sections[0].GetSpan(), AssetJson.Default.ModelHeader)
                 ?? throw new AssetFailure(3, string.Empty);
             Validate(header, count);
             for (int i = 1; i < count; i++) Copy(i, header.Sections[i - 1].Length);
 
-            ValidateTable(_sections[1].GetSpan());
+            Layout = new GltfLayout(this, header);
+            RequiredExtensions = Array.AsReadOnly(header.Required);
             SceneCount = header.Scenes;
             NodeCount = header.Nodes;
             var warnings = new List<string>();
             foreach (string extension in header.Extensions)
             {
+                if (Array.IndexOf(header.Required, extension) >= 0 || extension is
+                    "EXT_meshopt_compression" or "KHR_mesh_quantization" or "KHR_lights_punctual" or
+                    "KHR_texture_transform" or "KHR_materials_emissive_strength" or "KHR_materials_clearcoat" or
+                    "KHR_materials_sheen" or "KHR_materials_specular" or "KHR_materials_ior" or
+                    "KHR_materials_unlit" or "KHR_materials_transmission" or "KHR_materials_volume") continue;
                 Reserve(160L + extension.Length * 2L);
                 warnings.Add($"Optional extension preserved without interpretation: {extension}");
             }
@@ -156,22 +167,31 @@ public sealed class GltfDocument : IDisposable
 
     internal static void Validate(ModelHeader header, int count)
     {
-        if (header.Version != 1 || header.Scenes < 0 || header.Nodes is < 0 or > 16384 ||
-            header.Sections is null || header.Extensions is null || header.Sections.Length != count - 1)
-            throw new AssetFailure(3, string.Empty);
+        if (header.Version != 2) throw new AssetFailure(4, string.Empty);
+        if (count is < 2 or > 260 || header.Scenes < 0 || header.Nodes is < 0 or > 16384 ||
+            header.Sections is null || header.Extensions is null || header.Required is null || header.Sections.Length != count - 1)
+            throw GltfMetadata.Invalid();
 
-        bool images = false;
+        int buffer = -1, image = -1;
         for (int i = 0; i < header.Sections.Length; i++)
         {
-            var section = header.Sections[i];
-            if (section is null || section.Length <= 0 ||
-                (i == 0 ? section.Kind != "table-v1" : section.Kind != "image" && (images || section.Kind != "buffer")))
-                throw new AssetFailure(3, string.Empty);
-            images |= section.Kind == "image";
+            var s = header.Sections[i];
+            if (s is null || s.Length <= 0 || s.Index < 0) throw GltfMetadata.Invalid();
+            if (i == 0)
+            {
+                if (s.Kind != "table-v1" || s.Index != 0) throw GltfMetadata.Invalid();
+            }
+            else if (s.Kind == "buffer" && image == -1 && s.Index > buffer) buffer = s.Index;
+            else if (s.Kind == "image" && s.Index > image) image = s.Index;
+            else if (s.Kind != "decoded" || s.Index != 0 || i != header.Sections.Length - 1)
+                throw GltfMetadata.Invalid();
         }
     }
 
-    private void Reserve(long amount)
+    internal GltfLayout Layout { get; }
+    internal ReadOnlyMemory<byte> Section(int slot) => _sections[slot].Memory;
+
+    internal void Reserve(long amount)
     {
         if (!AssetWorker.Retained.TryReserve(amount)) throw new AssetFailure(5, string.Empty);
         if (!F3Admission.Assets.TryReserve(amount))
@@ -187,8 +207,8 @@ public sealed class GltfDocument : IDisposable
     public int SceneCount { get; }
     /// <summary>Number of declared nodes.</summary>
     public int NodeCount { get; }
-    /// <summary>Step one rejects all required extensions during validation.</summary>
-    public IReadOnlyList<string> RequiredExtensions => Array.Empty<string>();
+    /// <summary>Supported required extensions, in source order.</summary>
+    public IReadOnlyList<string> RequiredExtensions { get; }
     /// <summary>Optional extension diagnostics.</summary>
     public IReadOnlyList<string> Warnings { get; }
 

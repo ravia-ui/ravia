@@ -494,10 +494,14 @@ internal sealed unsafe partial class ResourceTracker
     /// </summary>
     internal void EnqueueRelease(uint kind, RendererSlot slot)
     {
+        bool wake;
         lock (_releaseLock)
         {
+            wake = !_disposed && slot.LiveIndex >= 0 && _pendingReleaseCount == 0;
             EnqueueReleaseLocked(kind, slot);
         }
+
+        if (wake) Renderer?.WakeFromAnyThread();
     }
 
     /// <summary>
@@ -642,6 +646,9 @@ internal sealed unsafe partial class ResourceTracker
     {
         lock (_releaseLock)
         {
+            int needed = _liveCount + _pendingReleaseCount + _sentReleaseCount + 1;
+            EnsureCapacity(ref _pendingReleases, needed);
+            EnsureCapacity(ref _sentReleases, needed);
             EnsureCapacity(ref _live, _liveCount + 1);
             slot.LiveIndex = _liveCount;
             _live[_liveCount++] = slot;

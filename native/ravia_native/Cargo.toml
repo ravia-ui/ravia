@@ -19,7 +19,7 @@ software-renderer = []
 # Opt-in mobile software renderer (kept off by default pending size/battery trials).
 mobile-software-renderer = []
 # Links the opt-in `ravia_three` 3D renderer (`Ravia.Three`); never enabled by default.
-three = ["dep:ravia_three"]
+three = ["dep:ravia_three", "dep:miniz_oxide"]
 
 [dependencies]
 bytemuck = { version = "1.21", features = ["derive"] }
@@ -29,6 +29,7 @@ gif = "0.14"
 image-webp = "0.2"
 jpeg-encoder = "0.7"
 memmap2 = "0.9"
+miniz_oxide = { version = "=0.8.9", optional = true, default-features = false }
 png = "0.18"
 pollster = "0.4"
 ravia_three = { path = "../ravia_three", optional = true }
