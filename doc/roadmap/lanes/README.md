@@ -6,7 +6,7 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 
 ## 1. Before Launching Any Parallel Wave
 
-1. **Ensure `main` is clean and committed** (including `0.1.0-alpha.3` and `.worktrees/` in `.gitignore`), and ensure GitHub HTTPS credential helper is active (`gh auth setup-git`).
+1. **Ensure `main` is clean and committed** (verify the recorded predecessor and that `.worktrees/` is ignored), and ensure GitHub HTTPS credential helper is active (`gh auth setup-git`).
 2. **Pre-Wave Sync Check (5–15 min on `main` only when needed):**
    - If a wave needs a new `ElementNode` / `Style` C-ABI field or a brand-new `src/Ravia.<Package>/Ravia.<Package>.csproj` project entry in `RaviaUi.slnx`, land that empty header/project stub on `main` *before* branching worktrees so parallel branches never conflict on `RaviaUi.slnx` or C-ABI struct layouts.
 3. **Pick 2–3 Lanes (`Lanes A–E`) for Concurrent Execution:**
@@ -46,10 +46,62 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 | **Wave 8C** | ⬜ [M15 validation](../milestones/m15.md) | — | — | — | D8a hosts and devices | E8a benchmarks and snippets |
 | **Serial migration** | ⬜ [M15b.3](../milestones/m15.md) | — | B8c compiler and repository-wide Render change | — | — | — |
 | **Serial close-out** | ⬜ [M15f.2](../milestones/m15.md) | — | — | — | — | E8b Learn, packaging and gates |
+| **Pre-Wave 9** | ⬜ [M16.0 serial](../milestones/m16.md) | — | — | — | — | — |
+| **Wave 9A** | ⬜ [M16](../milestones/m16.md) | A9a Typed style runtime | B9a Stylesheet parser | C9a Control inventory | — | — |
+| **Wave 9B** | ⬜ [M16](../milestones/m16.md) | A9b Context and invalidation | B9b Generated providers | — | D9a Live appearance switching | — |
+| **Wave 9C** | ⬜ [M16](../milestones/m16.md) | — | B9c Variants and scopes | C9b Control adoption | — | E9a Effective style inspector |
+| **Wave 9D** | ⬜ [M16](../milestones/m16.md) | A9c Style performance | B9d Web cascade | C9c Composite parts | — | — |
+| **Wave 9E** | ⬜ [M16](../milestones/m16.md) | — | B9e Tooling and reload | — | D9b Platform appearance | E9b Token adoption and Learn |
+| **Serial close-out** | ⬜ [M16](../milestones/m16.md) | — | — | — | — | E9c Package and certify styles |
+| **Pre-Wave 10** | ⬜ [M17.0 serial](../milestones/m17.md) | — | — | — | — | — |
+| **Wave 10A** | ⬜ [M17](../milestones/m17.md) | A10a Geometry kernel | — | C10a Manipulation lifecycle | — | E10a Bounded edit history |
+| **Wave 10B** | ⬜ [M17](../milestones/m17.md) | A10b Geometry picking | — | C10b Viewport transforms | D10a Input adapters | — |
+| **Wave 10C** | ⬜ [M17](../milestones/m17.md) | — | B10a Web input parity | C10c Selection and snapping | — | E10b Input replay fixtures |
+| **Wave 10D** | ⬜ [M17](../milestones/m17.md) | A10c Spatial benchmarks | — | C10d Scrubbable NumericField | — | E10c Playground integration |
+| **Serial close-out** | ⬜ [M17](../milestones/m17.md) | — | — | — | — | E10d Consumer verification |
+| **Pre-Wave 11** | ⬜ [M18.0 serial](../milestones/m18.md) | — | — | — | — | — |
+| **Wave 11A** | ⬜ [M18](../milestones/m18.md) | A11a Drawing document | B11a Inspector generator | C11a Visualization coordinates | — | — |
+| **Wave 11B** | ⬜ [M18](../milestones/m18.md) | A11b Drawing surface and tools | B11b Typed property editors | C11b Charts and plots | — | — |
+| **Wave 11C** | ⬜ [M18](../milestones/m18.md) | A11c Bézier editor | — | C11c Selection overlays | D11a Mobile editing | — |
+| **Wave 11D** | ⬜ [M18](../milestones/m18.md) | A11d Geometry capacity and profiling | B11d Web and package parity | C11d Dense series | — | — |
+| **Wave 11E** | ⬜ [M18](../milestones/m18.md) | — | — | — | D11b Device validation | E11a Studio integration |
+| **Serial close-out** | ⬜ [M18](../milestones/m18.md) | — | — | — | — | E11b Package and certify Studio |
+| **Pre-Wave 12** | ⬜ [M19.0 serial](../milestones/m19.md) | — | — | — | — | — |
+| **Wave 12A** | ⬜ [M19](../milestones/m19.md) | — | — | C12a Docking model | D12a Window integration | E12a Command infrastructure |
+| **Wave 12B** | ⬜ [M19](../milestones/m19.md) | — | B12a Browser workspace parity | C12b Dock interactions | — | E12b Profiler and replay |
+| **Wave 12C** | ⬜ [M19](../milestones/m19.md) | — | — | C12c Workspace controls | D12b Restore workspace | E12c Editable component templates |
+| **Serial close-out** | ⬜ [M19](../milestones/m19.md) | — | — | — | — | E12d Workspace validation |
 
 ### Wave 8 ownership
 
+For Waves 8–12 use the [detailed design index and decision legend](../design/README.md). Each lane queue links its assigned sections. Copy the full prompt, including the reading assignment. Use the relevant worked cases in the slice tests and record any provisional decisions at integration.
+
 [M15](../milestones/m15.md) starts after `v0.1.0-alpha.5`. The [implementation contract](../m15-component-authoring.plan.md) and M15 assignments extend the older path matrix only for named files. Sync lands shared state, event plumbing and sample registration before branching. Each lane owns its own tests, lane page and `samples/Ravia.Samples.M15/Lane<X>/` only alongside the paths in its M15 entry. Use separate worktrees from the same verified base. Run at most three lanes simultaneously. Integrate 8A and 8B in A/B/C order and 8C in D/E order. No sibling dependency before merge. B8c and E8b run alone in that order. Apply §§3–4 throughout.
+
+### Waves 9–12 ownership
+
+- The coordinator completes each serial M<N>.0 after the previous milestone passes close-out. Own solution registration, package wiring, sample shell, shared contracts and frozen fixtures. The blank lane cells in those rows keep peers from launching early. Use the current merged base, never the original alpha tag for subsequent waves.
+- Each lane uses its existing **Wave Queue & Checklist** and **Copy-Paste Agent Prompts**. For M16–M19 only the matching design row, lane-specific tests, lane page and sample route extend historical ownership. Prefix tests with Lane<X>M<N> in the relevant project. No peer can edit shared project or package files while parallel work is active. When a project file is explicitly assigned for isolated resources, reserve it for that lane alone.
+- Use isolated worktrees from the same verified base. Run up to three active lanes. D has exclusive simulator/device access. Collect timing baselines in isolation. Use targeted tests and fixtures while siblings are active. Follow §§3–4 and integrate left to right with the named post-merge proof before advancing. The final E row in each milestone is serial and owns the shared verification report.
+- Follow the [M15 compatibility gate](../milestones/m15.md#m16-compatibility-gate). [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md). F, G and H stay independent. A has no scheduled Wave 12 edits.
+
+**Coordinator prompt** (one pre-wave at a time)
+
+```text
+Read AGENTS.md, doc/roadmap/progress.md and the first unverified milestone in the active sequence.
+Verify its predecessor closed, read the matching tracked design and review, and take only the serial .0 checklist.
+Run planning and readiness review. Freeze callable interfaces and fixtures, project registration, ownership and isolated sample routes.
+Record the verified integration commit and proof results before launching the first wave. Follow the operator merge gate.
+```
+
+### M15–M19 verification coverage
+
+The serial integrator owns shared build files. During each milestone's sync, record the exact sample, package IDs, consumer projects and applicable Web scenario names in §5 of its milestone. Assign unfinished checks to the closing slice. A passing command counts only if it ran the intended workload.
+
+- Register new projects in the solution and the applicable build and test lists. Include the milestone sample in `AOT_PROJECTS` in the [Makefile](../../../Makefile). Make its `--smoke-check` exercise the new behavior and fail on incorrect output. At close, capture the published executable's result from `make aot-check`. A successful shell startup alone is insufficient.
+- For new packages extend the explicit package list and payload checks in [pack-nuget.sh](../../../tools/pack-nuget.sh). Verify each independent consumer with a clean package cache and the candidate artifacts, without project references or friend access. Inspect resolved dependencies for unwanted optional siblings. Publish AOT consumers for supported native targets.
+- Register applicable parity cases in the [Web suite](../../../tools/verify-web-parity.sh) and check the named results for both backends. Record unsupported cases and the fallback tested. Missing or skipped cases remain outstanding. Include changed public APIs in Learn metadata and compile the snippets.
+- Before close, demonstrate that removing a required registration or breaking a smoke assertion fails the relevant check. Record the results alongside the regular merge gates. `make ci` covers formatting, lint and coverage. It does not run AOT, packaging, Web parity or Learn.
 
 ### Separate-Machine & Independent Tracks (Outside Single-Mac `Lanes A–E`)
 

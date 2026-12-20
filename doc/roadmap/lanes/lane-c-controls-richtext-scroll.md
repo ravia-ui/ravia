@@ -4,6 +4,7 @@
 |---|---|
 | **Status** | ⬜ M15 queued · ✅ Complete through `M14` (`C1`–`C7a`) — all slices shipped on `main` |
 | **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · C8a → C8b |
+| **After M15** | ⬜ [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Controls/`, `src/Ravia.Fx/` *(M13 Wave 6B and M14 Wave 7B)*, `src/Ravia.Navigation/`, `src/Ravia.RichText/`, `src/Ravia.A2Ui/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/`, `src/Ravia/Components/ErrorBoundary.cs`, `tests/Ravia.Tests/LaneC*.cs`, `tests/Ravia.Web.Tests/LaneC*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneC*Snippets.cs`, `samples/Ravia.Samples.M14/C/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web*/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -50,9 +51,93 @@
 [Rendering design](../m15-component-authoring.plan.md) · [milestone steps](../milestones/m15.md) · [integration rules](README.md#wave-8-ownership). Only the following M15 exceptions extend historical ownership. Use src/Ravia/Arena/FrameBuilder.Interaction.cs in 8A and src/Ravia.Controls/Inputs/{Slider,NumericField}.cs in 8B. Own `LaneCM15*Tests.cs` in the relevant test projects, `samples/Ravia.Samples.M15/LaneC/` and this tracker. Shared shell and signatures stay with the serial integrator.
 
 - [ ] **Wave 8A (`C8a` — `M15c.1`)** Interaction state and button dispatch. Start after M15.0 has merged and passed verification.
+  - Design · [Component authoring — Interaction and emission](../design/m15/component-authoring.md#interaction-and-emission) · [Razor and fragments — Four identities](../design/m15/razor-and-fragments.md#four-identities)
   - Implement GetInteraction, Button, presets and duplicate detection. Show a default button and keyed actions under a row. Use the sync fixture until integration. T3, T4, T7.
+  - [M16 compatibility](../milestones/m15.md#m16-compatibility-gate) · Keep visual defaults separate from structure and local edge masks.
 - [ ] **Wave 8B (`C8b` — `M15c.2`)** Slider and NumericField pilots. Start after all of Wave 8A has merged and passed verification.
+  - Design · [Component authoring — Interaction and emission](../design/m15/component-authoring.md#interaction-and-emission)
   - Port Slider and NumericField where semantics match. Show keyboard, focus, cancellation, IME and value commit behavior. No new control features. T4, T7.
+  - [M16 compatibility](../milestones/m15.md#m16-compatibility-gate) · Verify transparent and zero resets plus focus and touch bounds on the pilots.
+
+### [M16 Global styling and runtime appearance](../milestones/m16.md)
+
+[Design](../m16-global-styling.plan.md) · [review](../m16-global-styling.review.md) · [Wave 9 rules](README.md#waves-912-ownership). Use only the listed M16 paths plus this tracker, LaneCM16* tests and the LaneC sample route.
+
+- [ ] **Wave 9A (`C9a` — `M16f.1`)** Control inventory. Start after M16.0 has merged and passed verification.
+  - Design · [Stylesheet language — One application, three complete system files](../design/m16/stylesheet-language.md#one-application-three-complete-system-files) · [Style resolution — A property-level oracle](../design/m16/style-resolution.md#a-property-level-oracle)
+  - Catalogue structural minima, visual defaults, style entry points and public parts. Capture alpha.5-equivalent Button, Text, Slider, NumericField, DataGrid and TreeView baselines before adoption. Verify T2, T5.
+  - Scope: `src/Ravia.Controls/`.
+- [ ] **Wave 9C (`C9b` — `M16f.2`)** Control adoption. Start after all of Wave 9B has merged and passed verification.
+  - Design · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm)
+  - Resolve control roots through the public builder. Audit text, border, padding, accessibility and focus when local values clear defaults. Use base providers only until B9c lands. Verify T2, T5.
+  - Scope: `src/Ravia.Controls/`.
+- [ ] **Wave 9D (`C9c` — `M16e.2`)** Composite parts. Start after all of Wave 9C has merged and passed verification.
+  - Design · [Stylesheet language — Build and rejection tests](../design/m16/stylesheet-language.md#build-and-rejection-tests) · [Style resolution — Parts and opt-out](../design/m16/style-resolution.md#parts-and-opt-out)
+  - Publish Slider track, fill and thumb plus input, grid and tree parts. Exercise custom Knob and packaged controls, scoped defaults, opt-out and local resets without styling private children. Verify T3, T5.
+  - Scope: `src/Ravia.Controls/`.
+
+### [M17 Geometry and editing foundations](../milestones/m17.md)
+
+[Design](../m17-geometry-editing.plan.md) · [review](../m17-geometry-editing.review.md) · [Wave 10 rules](README.md#waves-912-ownership). Use only the listed M17 paths plus this tracker, LaneCM17* tests and the LaneC sample route.
+
+- [ ] **Wave 10A (`C10a` — `M17c`)** Manipulation lifecycle. Start after M17.0 has merged and passed verification.
+  - Design · [Viewport and interaction — Capture state machine](../design/m17/viewport-and-interaction.md#capture-state-machine) · [Snapping selection history — Selection and transaction boundary](../design/m17/snapping-selection-history.md#selection-and-transaction-boundary)
+  - Replay a style-driven mapping change during capture. Cancel once and ignore the stale release.
+  - Normalize contacts upstream. Add DragTracker over existing capture events, plus pointer tracking and cancel. Exercise keyboard, threshold, late release, second pointer and capture loss without activating a parent scroll. Verify T3, T7.
+  - Scope: `src/Ravia/Interaction/, src/Ravia/Components/InteractionTypes.cs`.
+- [ ] **Wave 10B (`C10b` — `M17b`)** Viewport transforms. Start after all of Wave 10A has merged and passed verification.
+  - Design · [Geometry and bezier — Public geometry](../design/m17/geometry-and-bezier.md#public-geometry) · [Viewport and interaction — Coordinate contract](../design/m17/viewport-and-interaction.md#coordinate-contract)
+  - Extend existing controller and math with inverse conversion, fit, zoom to selection, bounded and unbounded pan. Verify constant-size handles, cursor pivot and stable layout count. Verify T2, T3.
+  - Scope: `src/Ravia.Controls/Viewers/`.
+- [ ] **Wave 10C (`C10c` — `M17e`)** Selection and snapping. Start after all of Wave 10B has merged and passed verification.
+  - Design · [Geometry and bezier — Picking pipeline](../design/m17/geometry-and-bezier.md#picking-pipeline) · [Viewport and interaction — Application manipulation](../design/m17/viewport-and-interaction.md#application-manipulation) · [Snapping selection history — Snap resolver](../design/m17/snapping-selection-history.md#snap-resolver)
+  - Implement stable selection, resize, rotation, drag sessions, axis guides, target priorities and hysteresis. Test custom timeline targets, zoom variation, modifiers and exclusions. Verify T4, T5.
+  - Scope: `src/Ravia.Editing/Selection/, src/Ravia.Editing/Manipulation/, src/Ravia.Editing/Snapping/`.
+- [ ] **Wave 10D (`C10d` — `M17g`)** Scrubbable NumericField. Start after all of Wave 10C has merged and passed verification.
+  - Design · [Viewport and interaction — Application manipulation](../design/m17/viewport-and-interaction.md#application-manipulation) · [Snapping selection history — History and a scrub fixture](../design/m17/snapping-selection-history.md#history-and-a-scrub-fixture)
+  - Switch styles while scrubbing. Preserve paint-only gestures and roll back mapping changes without a commit.
+  - Add opt-in drag editing, units per logical point, modifiers, keyboard and IME behavior with preview and commit callbacks. Maintain existing default behavior and spin-button semantics. Verify T6, T7.
+  - Scope: `src/Ravia.Controls/Inputs/`.
+
+### [M18 Drawing, visualization and property inspection](../milestones/m18.md)
+
+[Design](../m18-drawing-visualization.plan.md) · [review](../m18-drawing-visualization.review.md) · [Wave 11 rules](README.md#waves-912-ownership). Use only the listed M18 paths plus this tracker, LaneCM18* tests and the LaneC sample route.
+
+- [ ] **Wave 11A (`C11a` — `M18d.1`)** Visualization coordinates. Start after M18.0 has merged and passed verification.
+  - Design · [Visualization — Coordinates and interaction](../design/m18/visualization.md#coordinates-and-interaction)
+  - Implement axis transforms, tick generation, viewport clipping and reusable stream buffers. Test inverse mapping, degenerate domains, gaps, negative values and expired samples. Verify T3, T4.
+  - Scope: `src/Ravia.Visualization/Scales/, src/Ravia.Visualization/Data/`.
+- [ ] **Wave 11B (`C11b` — `M18d.2`)** Charts and plots. Start after all of Wave 11A has merged and passed verification.
+  - Design · [Visualization — Registration under memoization](../design/m18/visualization.md#registration-under-memoization) · [Chart behaviors](../design/m18/visualization.md#chart-reference-and-series-behavior)
+  - Combine DataView, axes, grid, tooltip, crosshair, legend, annotations and selection. Ship line, area, bar, scatter and interval series with simple chart wrappers. Verify T3, T4.
+  - Scope: `src/Ravia.Visualization/Series/, src/Ravia.Visualization/Views/`.
+- [ ] **Wave 11C (`C11c` — `M18c`)** Selection overlays. Start after all of Wave 11B has merged and passed verification.
+  - Design · [Drawing — Render and hit-test order](../design/m18/drawing.md#render-and-hit-test-order) · [Drawing editor](../design/m18/drawing.md#drawing-editor-reference)
+  - Supply resize, rotation, pivot, marquee, lasso, group transforms, guides, rulers and measurements for public selection bounds. Verify a foreign photo object with no document dependency. Verify T2, T6.
+  - Scope: `src/Ravia.Drawing/Overlays/`.
+- [ ] **Wave 11D (`C11d` — `M18d.3`)** Dense series. Start after all of Wave 11C has merged and passed verification.
+  - Design · [Visualization — Dense data and third-party series](../design/m18/visualization.md#dense-data-and-third-party-series) · [Chart behaviors](../design/m18/visualization.md#chart-reference-and-series-behavior)
+  - Test a second series after another canvas exhausts label bytes or gradient entries.
+  - Add waveform, histogram, heatmap and linked axes. Preserve extrema and discontinuities in million-sample streams and compare 100,000-point results against a reference. Verify T3, T4.
+  - Scope: `src/Ravia.Visualization/Series/, src/Ravia.Visualization/Data/`.
+
+### [M19 Professional workspaces and developer tools](../milestones/m19.md)
+
+[Design](../m19-professional-workspaces.plan.md) · [review](../m19-professional-workspaces.review.md) · [Wave 12 rules](README.md#waves-912-ownership). Use only the listed M19 paths plus this tracker, LaneCM19* tests and the LaneC sample route.
+
+- [ ] **Wave 12A (`C12a` — `M19a.1`)** Docking model. Start after M19.0 has merged and passed verification.
+  - Design · [Docking — Layout and drop transaction](../design/m19/docking.md#layout-and-drop-transaction)
+  - Use preallocated split and tab trees for preview, commit and rollback. Test exhaustion and zero allocation on drop. Validate IDs, finite ratios and minimum sizes. Test that rejected drops preserve the original tree. Verify T1, T2.
+  - Scope: `src/Ravia.Docking/Model/`.
+- [ ] **Wave 12B (`C12b` — `M19a.4`)** Dock interactions. Start after all of Wave 12A has merged and passed verification.
+  - Design · [Docking — Layout and drop transaction](../design/m19/docking.md#layout-and-drop-transaction) · [Commands and diagnostics — One command across several controls](../design/m19/commands-and-diagnostics.md#one-command-across-several-controls) · [Docking workspace](../design/m19/docking.md#docking-reference)
+  - Keep inline-only content local and enforce identical detach availability for keyboard and pointer.
+  - Compose DockSpace and DockPanel with drag previews, tab ordering, constrained splits, maximize, keyboard moves and focus return. Use the merged session adapter and cancel rollback. Verify T1, T2.
+  - Scope: `src/Ravia.Docking/Views/`.
+- [ ] **Wave 12C (`C12c` — `M19b.2`)** Workspace controls. Start after all of Wave 12B has merged and passed verification.
+  - Design · [Docking — Moving a panel to another host](../design/m19/docking.md#moving-a-panel-to-another-host) · [Commands and diagnostics — One command across several controls](../design/m19/commands-and-diagnostics.md#one-command-across-several-controls) · [Timeline reference — Reference view](../design/m19/timeline-reference.md#reference-view)
+  - Reuse existing menus, tabs and shortcuts. Add missing command palette, compact toolbar, status, breadcrumb and property panel patterns. Verify style switching, roles and keyboard access. Verify T4, T7.
+  - Scope: `src/Ravia.Controls/Commands/, src/Ravia.Controls/Workspace/`.
 
 ---
 
@@ -182,6 +267,8 @@ Limit product changes to src/Ravia.Controls/, src/Ravia.Fx/ and src/Ravia.RichTe
 
 ```text
 Take Lane C, C8a (M15c.1) only. Confirm M15.0 has merged and passed verification before starting.
+Read doc/roadmap/design/m15/component-authoring.md#interaction-and-emission and doc/roadmap/design/m15/razor-and-fragments.md#four-identities. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+M15 compatibility check: Keep visual defaults separate from structure and local edge masks.
 Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
 Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
 Implement GetInteraction, Button, presets and duplicate detection. Show a default button and keyed actions under a row. Use the sync fixture until integration. T3, T4, T7.
@@ -193,9 +280,183 @@ Record evidence, review verdict and outstanding checks in this lane.
 
 ```text
 Take Lane C, C8b (M15c.2) only. Confirm all of Wave 8A has merged and passed verification before starting.
+Read doc/roadmap/design/m15/component-authoring.md#interaction-and-emission. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+M15 compatibility check: Verify transparent and zero resets plus focus and touch bounds on the pilots.
 Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
 Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
 Port Slider and NumericField where semantics match. Show keyboard, focus, cancellation, IME and value commit behavior. No new control features. T4, T7.
 Verify the LaneC showcase in samples/Ravia.Samples.M15. Keep the existing Render signature. Use filtered make test-lane checks and leave full gates to serial integration.
 Record evidence, review verdict and outstanding checks in this lane.
+```
+
+### Wave 9A prompt (`C9a` — Control inventory)
+
+```text
+Take Lane C, C9a (M16f.1) only after M16.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/stylesheet-language.md#one-application-three-complete-system-files and doc/roadmap/design/m16/style-resolution.md#a-property-level-oracle. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Controls/ plus assigned tests, showcase and tracker.
+Catalogue structural minima, visual defaults, style entry points and public parts. Capture alpha.5-equivalent Button, Text, Slider, NumericField, DataGrid and TreeView baselines before adoption.
+Verify T2, T5 and samples/Ravia.Samples.M16/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 9C prompt (`C9b` — Control adoption)
+
+```text
+Take Lane C, C9b (M16f.2) only after all of Wave 9B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/style-resolution.md#merge-algorithm. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Controls/ plus assigned tests, showcase and tracker.
+Resolve control roots through the public builder. Audit text, border, padding, accessibility and focus when local values clear defaults. Use base providers only until B9c lands.
+Verify T2, T5 and samples/Ravia.Samples.M16/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 9D prompt (`C9c` — Composite parts)
+
+```text
+Take Lane C, C9c (M16e.2) only after all of Wave 9C is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/stylesheet-language.md#build-and-rejection-tests and doc/roadmap/design/m16/style-resolution.md#parts-and-opt-out. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Controls/ plus assigned tests, showcase and tracker.
+Publish Slider track, fill and thumb plus input, grid and tree parts. Exercise custom Knob and packaged controls, scoped defaults, opt-out and local resets without styling private children.
+Verify T3, T5 and samples/Ravia.Samples.M16/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10A prompt (`C10a` — Manipulation lifecycle)
+
+```text
+Take Lane C, C10a (M17c) only after M17.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/viewport-and-interaction.md#capture-state-machine and doc/roadmap/design/m17/snapping-selection-history.md#selection-and-transaction-boundary. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Replay a style-driven mapping change during capture. Cancel once and ignore the stale release.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia/Interaction/, src/Ravia/Components/InteractionTypes.cs plus assigned tests, showcase and tracker.
+Normalize contacts upstream. Add DragTracker over existing capture events, plus pointer tracking and cancel. Exercise keyboard, threshold, late release, second pointer and capture loss without activating a parent scroll.
+Verify T3, T7 and samples/Ravia.Samples.M17/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10B prompt (`C10b` — Viewport transforms)
+
+```text
+Take Lane C, C10b (M17b) only after all of Wave 10A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/geometry-and-bezier.md#public-geometry and doc/roadmap/design/m17/viewport-and-interaction.md#coordinate-contract. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Controls/Viewers/ plus assigned tests, showcase and tracker.
+Extend existing controller and math with inverse conversion, fit, zoom to selection, bounded and unbounded pan. Verify constant-size handles, cursor pivot and stable layout count.
+Verify T2, T3 and samples/Ravia.Samples.M17/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10C prompt (`C10c` — Selection and snapping)
+
+```text
+Take Lane C, C10c (M17e) only after all of Wave 10B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/geometry-and-bezier.md#picking-pipeline and doc/roadmap/design/m17/viewport-and-interaction.md#application-manipulation and doc/roadmap/design/m17/snapping-selection-history.md#snap-resolver. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Editing/Selection/, src/Ravia.Editing/Manipulation/, src/Ravia.Editing/Snapping/ plus assigned tests, showcase and tracker.
+Implement stable selection, resize, rotation, drag sessions, axis guides, target priorities and hysteresis. Test custom timeline targets, zoom variation, modifiers and exclusions.
+Verify T4, T5 and samples/Ravia.Samples.M17/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10D prompt (`C10d` — Scrubbable NumericField)
+
+```text
+Take Lane C, C10d (M17g) only after all of Wave 10C is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/viewport-and-interaction.md#application-manipulation and doc/roadmap/design/m17/snapping-selection-history.md#history-and-a-scrub-fixture. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Switch styles while scrubbing. Preserve paint-only gestures and roll back mapping changes without a commit.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Controls/Inputs/ plus assigned tests, showcase and tracker.
+Add opt-in drag editing, units per logical point, modifiers, keyboard and IME behavior with preview and commit callbacks. Maintain existing default behavior and spin-button semantics.
+Verify T6, T7 and samples/Ravia.Samples.M17/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11A prompt (`C11a` — Visualization coordinates)
+
+```text
+Take Lane C, C11a (M18d.1) only after M18.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/visualization.md#coordinates-and-interaction. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Visualization/Scales/, src/Ravia.Visualization/Data/ plus assigned tests, showcase and tracker.
+Implement axis transforms, tick generation, viewport clipping and reusable stream buffers. Test inverse mapping, degenerate domains, gaps, negative values and expired samples.
+Verify T3, T4 and samples/Ravia.Samples.M18/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11B prompt (`C11b` — Charts and plots)
+
+```text
+Take Lane C, C11b (M18d.2) only after all of Wave 11A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/visualization.md#registration-under-memoization and doc/roadmap/design/m18/visualization.md#chart-reference-and-series-behavior. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Visualization/Series/, src/Ravia.Visualization/Views/ plus assigned tests, showcase and tracker.
+Combine DataView, axes, grid, tooltip, crosshair, legend, annotations and selection. Ship line, area, bar, scatter and interval series with simple chart wrappers.
+Verify T3, T4 and samples/Ravia.Samples.M18/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11C prompt (`C11c` — Selection overlays)
+
+```text
+Take Lane C, C11c (M18c) only after all of Wave 11B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/drawing.md#render-and-hit-test-order and doc/roadmap/design/m18/drawing.md#drawing-editor-reference. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Drawing/Overlays/ plus assigned tests, showcase and tracker.
+Supply resize, rotation, pivot, marquee, lasso, group transforms, guides, rulers and measurements for public selection bounds. Verify a foreign photo object with no document dependency.
+Verify T2, T6 and samples/Ravia.Samples.M18/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11D prompt (`C11d` — Dense series)
+
+```text
+Take Lane C, C11d (M18d.3) only after all of Wave 11C is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/visualization.md#dense-data-and-third-party-series and doc/roadmap/design/m18/visualization.md#chart-reference-and-series-behavior. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Test a second series after another canvas exhausts label bytes or gradient entries.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Visualization/Series/, src/Ravia.Visualization/Data/ plus assigned tests, showcase and tracker.
+Add waveform, histogram, heatmap and linked axes. Preserve extrema and discontinuities in million-sample streams and compare 100,000-point results against a reference.
+Verify T3, T4 and samples/Ravia.Samples.M18/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 12A prompt (`C12a` — Docking model)
+
+```text
+Take Lane C, C12a (M19a.1) only after M19.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m19/docking.md#layout-and-drop-transaction. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m19.md, doc/roadmap/m19-professional-workspaces.plan.md, its review, and the M19 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Docking/Model/ plus assigned tests, showcase and tracker.
+Use preallocated split and tab trees for preview, commit and rollback. Test exhaustion and zero allocation on drop. Validate IDs, finite ratios and minimum sizes. Test that rejected drops preserve the original tree.
+Verify T1, T2 and samples/Ravia.Samples.M19/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 12B prompt (`C12b` — Dock interactions)
+
+```text
+Take Lane C, C12b (M19a.4) only after all of Wave 12A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m19/docking.md#layout-and-drop-transaction and doc/roadmap/design/m19/commands-and-diagnostics.md#one-command-across-several-controls and doc/roadmap/design/m19/docking.md#docking-reference. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Keep inline-only content local and enforce identical detach availability for keyboard and pointer.
+Read AGENTS.md, doc/roadmap/milestones/m19.md, doc/roadmap/m19-professional-workspaces.plan.md, its review, and the M19 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Docking/Views/ plus assigned tests, showcase and tracker.
+Compose DockSpace and DockPanel with drag previews, tab ordering, constrained splits, maximize, keyboard moves and focus return. Use the merged session adapter and cancel rollback.
+Verify T1, T2 and samples/Ravia.Samples.M19/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 12C prompt (`C12c` — Workspace controls)
+
+```text
+Take Lane C, C12c (M19b.2) only after all of Wave 12B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m19/docking.md#moving-a-panel-to-another-host and doc/roadmap/design/m19/commands-and-diagnostics.md#one-command-across-several-controls and doc/roadmap/design/m19/timeline-reference.md#reference-view. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m19.md, doc/roadmap/m19-professional-workspaces.plan.md, its review, and the M19 queue in doc/roadmap/lanes/lane-c-controls-richtext-scroll.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Controls/Commands/, src/Ravia.Controls/Workspace/ plus assigned tests, showcase and tracker.
+Reuse existing menus, tabs and shortcuts. Add missing command palette, compact toolbar, status, breadcrumb and property panel patterns. Verify style switching, roles and keyboard access.
+Verify T4, T7 and samples/Ravia.Samples.M19/LaneC/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
 ```

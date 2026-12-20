@@ -4,6 +4,7 @@
 |---|---|
 | **Status** | ⬜ M15 queued · ✅ Complete through `M14` (`E1`–`E7b`, closes `M12`, `M13` & `M14`) — all macOS/iOS/Android/Web/headless slices shipped on `main` (Windows & Linux packaging moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
 | **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · E8a → serial E8b |
+| **After M15** | ⬜ [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/`, Web Playwright E2E harness *(for `M12` Wave `5D`)*, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, `samples/Ravia.Samples.M14/E/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Web*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -53,9 +54,84 @@
 [Rendering design](../m15-component-authoring.plan.md) · [milestone steps](../milestones/m15.md) · [integration rules](README.md#wave-8-ownership). Only the following M15 exceptions extend historical ownership. Use src/Ravia.Testing/, src/Ravia.Diagnostics/, doc/benchmarks/m15.md and M15 Learn snippets in 8C. Templates, Learn navigation and package verification in serial E8b. Own `LaneEM15*Tests.cs` in the relevant test projects, `samples/Ravia.Samples.M15/LaneE/` and this tracker. Shared shell and signatures stay with the serial integrator.
 
 - [ ] **Wave 8C (`E8a` — `M15f.1`)** Diagnostics, examples and benchmarks. Start after all of Wave 8B has merged and passed verification.
+  - Design · [Component authoring — Acceptance](../design/m15/component-authoring.md#acceptance) · [Razor and fragments — Migration and acceptance](../design/m15/razor-and-fragments.md#migration-and-acceptance)
   - Show inspection of repeated control targets. Benchmark allocation, timing and idle against alpha.5 on an isolated machine. Prepare compile-checked examples. T7, T8.
 - [ ] **Serial after B8c (`E8b` — `M15f.2`)** Learn, packages and final verification. Start after B8c has merged and passed verification.
+  - Design · [Component authoring — Acceptance](../design/m15/component-authoring.md#acceptance) · [Razor and fragments — Migration and acceptance](../design/m15/razor-and-fragments.md#migration-and-acceptance)
   - Validate matching packed runtime/compiler in a clean consumer. Finalize API migration notes, templates and Learn. Record post-migration results including device and Web parity. Close only with verified gates. T1–T8.
+  - [M16 compatibility](../milestones/m15.md#m16-compatibility-gate) · Record all five M16 compatibility proofs including the packaged custom control.
+
+### [M16 Global styling and runtime appearance](../milestones/m16.md)
+
+[Design](../m16-global-styling.plan.md) · [review](../m16-global-styling.review.md) · [Wave 9 rules](README.md#waves-912-ownership). Use only the listed M16 paths plus this tracker, LaneEM16* tests and the LaneE sample route.
+
+- [ ] **Wave 9C (`E9a` — `M16i`)** Effective style inspector. Start after all of Wave 9B has merged and passed verification.
+  - Design · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm) · [Runtime appearance — Invalidation protocol](../design/m16/runtime-appearance.md#invalidation-protocol)
+  - Show the winning declaration, discarded layers, scope and source location using lazy debug metadata. Confirm disabled diagnostics add no per-frame work. Verify T2, T7.
+  - Scope: `src/Ravia.Diagnostics/Styling/, src/Ravia.Diagnostics/Protocol/`.
+- [ ] **Wave 9E (`E9b` — `M16h`)** Token adoption and Learn. Start after all of Wave 9D has merged and passed verification.
+  - Design · [Stylesheet language — One application, three complete system files](../design/m16/stylesheet-language.md#one-application-three-complete-system-files) · [Style resolution — A property-level oracle](../design/m16/style-resolution.md#a-property-level-oracle) · [Runtime appearance — Public interaction](../design/m16/runtime-appearance.md#public-interaction)
+  - Exercise generated radius, spacing and font-size tokens from the B9b schema. Ship three example systems, authoring guide and a standalone template. Test absent styles preserve existing applications. Verify T1, T8.
+  - Scope: `learn/, src/Ravia.Cli/`.
+- [ ] **Serial close-out (`E9c` — `M16j`)** Package and certify styles. Start after all of Wave 9E has merged and passed verification.
+  - Design · [Stylesheet language — Build and rejection tests](../design/m16/stylesheet-language.md#build-and-rejection-tests) · [Style resolution — Acceptance](../design/m16/style-resolution.md#acceptance) · [Runtime appearance — Acceptance](../design/m16/runtime-appearance.md#acceptance)
+  - Pack compiler, runtime and control fixtures together. Build a clean app with an independently compiled control, verify all systems and document measured switch costs and fallback screenshots. Verify T1–T8.
+  - Scope: `tools/pack-nuget.sh, learn/`.
+
+### [M17 Geometry and editing foundations](../milestones/m17.md)
+
+[Design](../m17-geometry-editing.plan.md) · [review](../m17-geometry-editing.review.md) · [Wave 10 rules](README.md#waves-912-ownership). Use only the listed M17 paths plus this tracker, LaneEM17* tests and the LaneE sample route.
+
+- [ ] **Wave 10A (`E10a` — `M17f`)** Bounded edit history. Start after M17.0 has merged and passed verification.
+  - Design · [Snapping selection history — History and a scrub fixture](../design/m17/snapping-selection-history.md#history-and-a-scrub-fixture)
+  - Implement typed records, capacity limits, coalescing, saved cursor, branch invalidation and transaction rollback. Verify 120 updates commit one step, cancel none and eviction remains safe. Verify T4, T7.
+  - Scope: `src/Ravia.Editing/History/`.
+- [ ] **Wave 10C (`E10b` — `M17f.2`)** Input replay fixtures. Start after all of Wave 10B has merged and passed verification.
+  - Design · [Viewport and interaction — Capture state machine](../design/m17/viewport-and-interaction.md#capture-state-machine) · [Snapping selection history — Snap resolver](../design/m17/snapping-selection-history.md#snap-resolver)
+  - Build deterministic pointer and modifier sequences over the 10B fixture. Verify undo grouping, focus and cancellation through IRaviaDriver. Add snapping coverage after merge. Verify T3, T4.
+  - Scope: `src/Ravia.Testing/Driver/, tests/Ravia.Tests/`.
+- [ ] **Wave 10D (`E10c` — `M17g.2`)** Playground integration. Start after all of Wave 10C has merged and passed verification.
+  - Design · [Geometry and bezier — Acceptance](../design/m17/geometry-and-bezier.md#acceptance) · [Viewport and interaction — Acceptance](../design/m17/viewport-and-interaction.md#acceptance) · [Snapping selection history — History and a scrub fixture](../design/m17/snapping-selection-history.md#history-and-a-scrub-fixture)
+  - Combine the merged curve, history, viewport and selection APIs. Document app-defined targets and keyboard equivalents. Use the existing input until the numeric pilot merges. Verify T2, T5.
+  - Scope: `learn/, samples/Ravia.Samples.M17/LaneE/`.
+- [ ] **Serial close-out (`E10d` — `M17h`)** Consumer verification. Start after all of Wave 10D has merged and passed verification.
+  - Design · [Geometry and bezier — Acceptance](../design/m17/geometry-and-bezier.md#acceptance) · [Viewport and interaction — Acceptance](../design/m17/viewport-and-interaction.md#acceptance) · [Snapping selection history — Acceptance](../design/m17/snapping-selection-history.md#acceptance)
+  - Add the numeric Learn snippet and connect numeric editing to the reference transaction, rerun browser and device traces with snapping, verify dependency isolation and publish measured budgets in the report. Verify T1–T8.
+  - Scope: `tools/pack-nuget.sh, learn/`.
+
+### [M18 Drawing, visualization and property inspection](../milestones/m18.md)
+
+[Design](../m18-drawing-visualization.plan.md) · [review](../m18-drawing-visualization.review.md) · [Wave 11 rules](README.md#waves-912-ownership). Use only the listed M18 paths plus this tracker, LaneEM18* tests and the LaneE sample route.
+
+- [ ] **Wave 11E (`E11a` — `M18f`)** Studio integration. Start after all of Wave 11D has merged and passed verification.
+  - Design · [Drawing — Interchange and acceptance](../design/m18/drawing.md#interchange-and-acceptance) · [Visualization — Acceptance](../design/m18/visualization.md#acceptance) · [Property inspector — Third-party editor and transaction](../design/m18/property-inspector.md#third-party-editor-and-transaction) · [Drawing editor](../design/m18/drawing.md#drawing-editor-reference) · [Inspector](../design/m18/property-inspector.md#inspector-reference) · [Chart behaviors](../design/m18/visualization.md#chart-reference-and-series-behavior)
+  - Connect selected objects to Inspector, edit history and live phase graphs. Use profiler data through a sample adapter. Compile examples for each isolated package without new Diagnostics dependencies. Verify T4, T5, T8.
+  - Scope: `samples/Ravia.Samples.M18/LaneE/, learn/`.
+- [ ] **Serial close-out (`E11b` — `M18h`)** Package and certify Studio. Start after all of Wave 11E has merged and passed verification.
+  - Design · [Drawing — Interchange and acceptance](../design/m18/drawing.md#interchange-and-acceptance) · [Visualization — Acceptance](../design/m18/visualization.md#acceptance) · [Property inspector — Acceptance](../design/m18/property-inspector.md#acceptance)
+  - Inspect runtime dependency closure and compile opt-in and third-party consumers. Test draw → edit → inspect → undo → export together and capture GPU, software and Web differences. Verify T1–T8.
+  - Scope: `tools/pack-nuget.sh, learn/`.
+
+### [M19 Professional workspaces and developer tools](../milestones/m19.md)
+
+[Design](../m19-professional-workspaces.plan.md) · [review](../m19-professional-workspaces.review.md) · [Wave 12 rules](README.md#waves-912-ownership). Use only the listed M19 paths plus this tracker, LaneEM19* tests and the LaneE sample route.
+
+- [ ] **Wave 12A (`E12a` — `M19b.1`)** Command infrastructure. Start after M19.0 has merged and passed verification.
+  - Design · [Commands and diagnostics — One command across several controls](../design/m19/commands-and-diagnostics.md#one-command-across-several-controls) · [Timeline reference — File and responsibility map](../design/m19/timeline-reference.md#file-and-responsibility-map)
+  - Build typed command descriptors, availability and shortcut arbitration using current input routes. Test disabled commands, IME, focused text, modal priority and duplicates. Verify T4, T7.
+  - Scope: `src/Ravia.Controls/Commands/`.
+- [ ] **Wave 12B (`E12b` — `M19c`)** Profiler and replay. Start after all of Wave 12A has merged and passed verification.
+  - Design · [Commands and diagnostics — Diagnostics data flow](../design/m19/commands-and-diagnostics.md#diagnostics-data-flow) · [Timeline reference — Render and interaction walkthrough](../design/m19/timeline-reference.md#render-and-interaction-walkthrough)
+  - Add a test-host clock and modifier adapter with capability preflight. Capture bounded traces and expose optional visualizer integration in the sample. Show a frame selection linked to component causes, capture and layout. Replay an edited drag with snapshots. Verify T5, T7.
+  - Scope: `src/Ravia.Diagnostics/, src/Ravia.Testing/`.
+- [ ] **Wave 12C (`E12c` — `M19d`)** Editable component templates. Start after all of Wave 12B has merged and passed verification.
+  - Design · [Timeline reference — What the developer receives](../design/m19/timeline-reference.md#what-the-developer-receives)
+  - Implement ravia add component timeline with dry run, dependency reporting, conflict detection and compile tests. Replay move, trim, snap, cancel and undo on a 1,000-clip project. Verify T6, T7.
+  - Scope: `src/Ravia.Cli/Commands/, src/Ravia.Cli/Templates/, src/Ravia.Cli/Ravia.Cli.csproj`.
+- [ ] **Serial close-out (`E12d` — `M19e`)** Workspace validation. Start after all of Wave 12C has merged and passed verification.
+  - Design · [Docking — Persistence and acceptance](../design/m19/docking.md#persistence-and-acceptance) · [Commands and diagnostics — Acceptance](../design/m19/commands-and-diagnostics.md#acceptance) · [Timeline reference — Installation and acceptance](../design/m19/timeline-reference.md#installation-and-acceptance) · [Docking workspace](../design/m19/docking.md#docking-reference)
+  - Integrate Studio, template, dockable profiler and inspector. Run integrated browser docking and restore tests after D12b, then repeat device checks. Verify export of a sanitized failure trace, package boundaries and fresh-app install. Verify T1–T8.
+  - Scope: `tools/pack-nuget.sh, learn/`.
 
 ---
 
@@ -207,6 +283,7 @@ Limit product changes to src/Ravia.Testing/, src/Ravia.Diagnostics/, src/Ravia.C
 
 ```text
 Take Lane E, E8a (M15f.1) only. Confirm all of Wave 8B has merged and passed verification before starting.
+Read doc/roadmap/design/m15/component-authoring.md#acceptance and doc/roadmap/design/m15/razor-and-fragments.md#migration-and-acceptance. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
 Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
 Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
 Show inspection of repeated control targets. Benchmark allocation, timing and idle against alpha.5 on an isolated machine. Prepare compile-checked examples. T7, T8.
@@ -218,9 +295,167 @@ Record evidence, review verdict and outstanding checks in this lane.
 
 ```text
 Take Lane E, E8b (M15f.2) only. Confirm B8c has merged and passed verification before starting.
+Read doc/roadmap/design/m15/component-authoring.md#acceptance and doc/roadmap/design/m15/razor-and-fragments.md#migration-and-acceptance. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+M15 compatibility check: Record all five M16 compatibility proofs including the packaged custom control.
 Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
 Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
 Validate matching packed runtime/compiler in a clean consumer. Finalize API migration notes, templates and Learn. Record post-migration results including device and Web parity. Close only with verified gates. T1–T8.
 Verify the LaneE showcase in samples/Ravia.Samples.M15. Run the serial integration gates in milestones/m15.md.
 Record evidence, review verdict and outstanding checks in this lane.
+```
+
+### Wave 9C prompt (`E9a` — Effective style inspector)
+
+```text
+Take Lane E, E9a (M16i) only after all of Wave 9B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/style-resolution.md#merge-algorithm and doc/roadmap/design/m16/runtime-appearance.md#invalidation-protocol. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Diagnostics/Styling/, src/Ravia.Diagnostics/Protocol/ plus assigned tests, showcase and tracker.
+Show the winning declaration, discarded layers, scope and source location using lazy debug metadata. Confirm disabled diagnostics add no per-frame work.
+Verify T2, T7 and samples/Ravia.Samples.M16/LaneE/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 9E prompt (`E9b` — Token adoption and Learn)
+
+```text
+Take Lane E, E9b (M16h) only after all of Wave 9D is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/stylesheet-language.md#one-application-three-complete-system-files and doc/roadmap/design/m16/style-resolution.md#a-property-level-oracle and doc/roadmap/design/m16/runtime-appearance.md#public-interaction. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within learn/, src/Ravia.Cli/ plus assigned tests, showcase and tracker.
+Exercise generated radius, spacing and font-size tokens from the B9b schema. Ship three example systems, authoring guide and a standalone template. Test absent styles preserve existing applications.
+Verify T1, T8 and samples/Ravia.Samples.M16/LaneE/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Serial close-out prompt (`E9c` — Package and certify styles)
+
+```text
+Take Lane E, E9c (M16j) only after all of Wave 9E is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/stylesheet-language.md#build-and-rejection-tests and doc/roadmap/design/m16/style-resolution.md#acceptance and doc/roadmap/design/m16/runtime-appearance.md#acceptance. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within tools/pack-nuget.sh, learn/ plus assigned tests, showcase and tracker.
+Pack compiler, runtime and control fixtures together. Build a clean app with an independently compiled control, verify all systems and document measured switch costs and fallback screenshots.
+Verify T1–T8 and samples/Ravia.Samples.M16/LaneE/. Run the serial integration gates and record package and benchmark results.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10A prompt (`E10a` — Bounded edit history)
+
+```text
+Take Lane E, E10a (M17f) only after M17.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/snapping-selection-history.md#history-and-a-scrub-fixture. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Editing/History/ plus assigned tests, showcase and tracker.
+Implement typed records, capacity limits, coalescing, saved cursor, branch invalidation and transaction rollback. Verify 120 updates commit one step, cancel none and eviction remains safe.
+Verify T4, T7 and samples/Ravia.Samples.M17/LaneE/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10C prompt (`E10b` — Input replay fixtures)
+
+```text
+Take Lane E, E10b (M17f.2) only after all of Wave 10B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/viewport-and-interaction.md#capture-state-machine and doc/roadmap/design/m17/snapping-selection-history.md#snap-resolver. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Testing/Driver/, tests/Ravia.Tests/ plus assigned tests, showcase and tracker.
+Build deterministic pointer and modifier sequences over the 10B fixture. Verify undo grouping, focus and cancellation through IRaviaDriver. Add snapping coverage after merge.
+Verify T3, T4 and samples/Ravia.Samples.M17/LaneE/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10D prompt (`E10c` — Playground integration)
+
+```text
+Take Lane E, E10c (M17g.2) only after all of Wave 10C is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/geometry-and-bezier.md#acceptance and doc/roadmap/design/m17/viewport-and-interaction.md#acceptance and doc/roadmap/design/m17/snapping-selection-history.md#history-and-a-scrub-fixture. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within learn/, samples/Ravia.Samples.M17/LaneE/ plus assigned tests, showcase and tracker.
+Combine the merged curve, history, viewport and selection APIs. Document app-defined targets and keyboard equivalents. Use the existing input until the numeric pilot merges.
+Verify T2, T5 and samples/Ravia.Samples.M17/LaneE/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Serial close-out prompt (`E10d` — Consumer verification)
+
+```text
+Take Lane E, E10d (M17h) only after all of Wave 10D is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/geometry-and-bezier.md#acceptance and doc/roadmap/design/m17/viewport-and-interaction.md#acceptance and doc/roadmap/design/m17/snapping-selection-history.md#acceptance. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within tools/pack-nuget.sh, learn/ plus assigned tests, showcase and tracker.
+Add the numeric Learn snippet and connect numeric editing to the reference transaction, rerun browser and device traces with snapping, verify dependency isolation and publish measured budgets in the report.
+Verify T1–T8 and samples/Ravia.Samples.M17/LaneE/. Run the serial integration gates and record package and benchmark results.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11E prompt (`E11a` — Studio integration)
+
+```text
+Take Lane E, E11a (M18f) only after all of Wave 11D is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/drawing.md#interchange-and-acceptance and doc/roadmap/design/m18/visualization.md#acceptance and doc/roadmap/design/m18/property-inspector.md#third-party-editor-and-transaction and doc/roadmap/design/m18/drawing.md#drawing-editor-reference and doc/roadmap/design/m18/property-inspector.md#inspector-reference and doc/roadmap/design/m18/visualization.md#chart-reference-and-series-behavior. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within samples/Ravia.Samples.M18/LaneE/, learn/ plus assigned tests, showcase and tracker.
+Connect selected objects to Inspector, edit history and live phase graphs. Use profiler data through a sample adapter. Compile examples for each isolated package without new Diagnostics dependencies.
+Verify T4, T5, T8 and samples/Ravia.Samples.M18/LaneE/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Serial close-out prompt (`E11b` — Package and certify Studio)
+
+```text
+Take Lane E, E11b (M18h) only after all of Wave 11E is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/drawing.md#interchange-and-acceptance and doc/roadmap/design/m18/visualization.md#acceptance and doc/roadmap/design/m18/property-inspector.md#acceptance. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within tools/pack-nuget.sh, learn/ plus assigned tests, showcase and tracker.
+Inspect runtime dependency closure and compile opt-in and third-party consumers. Test draw → edit → inspect → undo → export together and capture GPU, software and Web differences.
+Verify T1–T8 and samples/Ravia.Samples.M18/LaneE/. Run the serial integration gates and record package and benchmark results.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 12A prompt (`E12a` — Command infrastructure)
+
+```text
+Take Lane E, E12a (M19b.1) only after M19.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m19/commands-and-diagnostics.md#one-command-across-several-controls and doc/roadmap/design/m19/timeline-reference.md#file-and-responsibility-map. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m19.md, doc/roadmap/m19-professional-workspaces.plan.md, its review, and the M19 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Controls/Commands/ plus assigned tests, showcase and tracker.
+Build typed command descriptors, availability and shortcut arbitration using current input routes. Test disabled commands, IME, focused text, modal priority and duplicates.
+Verify T4, T7 and samples/Ravia.Samples.M19/LaneE/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 12B prompt (`E12b` — Profiler and replay)
+
+```text
+Take Lane E, E12b (M19c) only after all of Wave 12A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m19/commands-and-diagnostics.md#diagnostics-data-flow and doc/roadmap/design/m19/timeline-reference.md#render-and-interaction-walkthrough. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m19.md, doc/roadmap/m19-professional-workspaces.plan.md, its review, and the M19 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Diagnostics/, src/Ravia.Testing/ plus assigned tests, showcase and tracker.
+Add a test-host clock and modifier adapter with capability preflight. Capture bounded traces and expose optional visualizer integration in the sample. Show a frame selection linked to component causes, capture and layout. Replay an edited drag with snapshots.
+Verify T5, T7 and samples/Ravia.Samples.M19/LaneE/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 12C prompt (`E12c` — Editable component templates)
+
+```text
+Take Lane E, E12c (M19d) only after all of Wave 12B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m19/timeline-reference.md#what-the-developer-receives. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m19.md, doc/roadmap/m19-professional-workspaces.plan.md, its review, and the M19 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Cli/Commands/, src/Ravia.Cli/Templates/, src/Ravia.Cli/Ravia.Cli.csproj plus assigned tests, showcase and tracker.
+Implement ravia add component timeline with dry run, dependency reporting, conflict detection and compile tests. Replay move, trim, snap, cancel and undo on a 1,000-clip project.
+Verify T6, T7 and samples/Ravia.Samples.M19/LaneE/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Serial close-out prompt (`E12d` — Workspace validation)
+
+```text
+Take Lane E, E12d (M19e) only after all of Wave 12C is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m19/docking.md#persistence-and-acceptance and doc/roadmap/design/m19/commands-and-diagnostics.md#acceptance and doc/roadmap/design/m19/timeline-reference.md#installation-and-acceptance and doc/roadmap/design/m19/docking.md#docking-reference. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m19.md, doc/roadmap/m19-professional-workspaces.plan.md, its review, and the M19 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
+Follow the lane planning, readiness and fresh review rules. Work within tools/pack-nuget.sh, learn/ plus assigned tests, showcase and tracker.
+Integrate Studio, template, dockable profiler and inspector. Run integrated browser docking and restore tests after D12b, then repeat device checks. Verify export of a sanitized failure trace, package boundaries and fresh-app install.
+Verify T1–T8 and samples/Ravia.Samples.M19/LaneE/. Run the serial integration gates and record package and benchmark results.
+Record test results, review verdict and remaining integration checks in this lane.
 ```

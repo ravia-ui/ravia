@@ -1,10 +1,17 @@
 # Ravia UI — Known Issues & Decisions for Later Milestones
 
-Cross-milestone issues, architectural watch-items, and deferred work for `M5`–`M7` and public release. Read this when planning those milestones, not every session. Day-to-day blockers live in [`progress.md`](progress.md) §5.
+Cross-milestone issues, architectural watch-items, and deferred work across the roadmap and public release. Read this when planning those milestones, not every session. Day-to-day blockers live in [`progress.md`](progress.md) §5.
+
+## Conditional styling after M16
+
+[M16 design](m16-global-styling.plan.md) separates conditions from continuous values. Both items below remain unscheduled. Keep them out of the accepted stylesheet grammar until a dedicated implementation passes parity and performance review.
+
+- [ ] **Container queries** (A layout, B compiler/Web, C controls). Reassess before M19 docking. A 200 px panel in a 1200 px window must select the small layout while a wide sibling retains its row. Define named and nearest explicit inline-size containment, nested dependency invalidation, bounded settlement, threshold tests and a deterministic cycle fallback. No global viewport substitution.
+- [ ] **Scroll and view timelines** (A animation, B compiler/Web, C scroll). Define range endpoints and clamping, local scroll ownership, reduced motion and initial paint-only interpolation. Verify nested scrolling, programmatic changes, cancellation, no layout loop and no frames after motion settles. No new idle clock.
 
 ## Planning Horizon & `pt_app` Reference Point
 
-Detailed implementation plans (`doc/plans/`), per-milestone progress trackers (`doc/roadmap/milestones/`), and 5-swimlane multi-agent trackers (`doc/roadmap/lanes/`) cover **`M0`–`M8`** ([`flutter-parity-parallel-roadmap.md`](flutter-parity-parallel-roadmap.md)). **`M9`** (Windows & Linux desktop hosts) is hardware-gated until dedicated Windows and Linux test machines are available.
+Detailed implementation plans (`doc/plans/`), per-milestone progress trackers (`doc/roadmap/milestones/`), and 5-swimlane multi-agent trackers (`doc/roadmap/lanes/`) include scheduled work through **`M19`** ([`flutter-parity-parallel-roadmap.md`](flutter-parity-parallel-roadmap.md)). **`M9`** (Windows & Linux desktop hosts) is hardware-gated until dedicated Windows and Linux test machines are available.
 
 - **Flutter UI shell (rewrite target):** `~/work/perfecttimeline/code/rust/pt-app/pt_app`
 - **Rust domain engine (kept in Rust):** `~/work/perfecttimeline/code/rust/pt-app/pt-engine`

@@ -16,10 +16,10 @@ Rules:
 
 | | |
 |---|---|
-| **Updated** | 2026-12-19 · M14 complete, M15 scheduled after alpha.5 |
+| **Updated** | 2026-12-20 · M14 complete. M15 scheduled after alpha.5, M16–M19 queued. [Detailed designs and slice assignments](design/README.md). |
 | **Branch** | `main` |
-| **Last commit** | `e6a30bf` at planning time, tagged `v0.1.0-alpha.5`. Verify live HEAD and release publication separately. |
-| **Uncommitted** | M15 roadmap and design documentation at handoff. Check live git status before starting. |
+| **Planning baseline** | `939c081` (M15 roadmap), after `v0.1.0-alpha.5` (`e6a30bf`). Verify live HEAD and release publication separately. |
+| **Handoff** | M15–M19 documentation only. Verify live git status and record the actual M15.0 base before branching. |
 | **Current milestone** | ⬜ [M15 component-aware rendering](milestones/m15.md) follows [M14](milestones/m14.md). M6c.2b, F (M10) and G/H (M9) continue independently. |
 | **Next step** | Serial M15.0 on the alpha.5 baseline. Read the [design](m15-component-authoring.plan.md), [critique](m15-component-authoring.review.md) and [Wave 8 schedule](lanes/README.md#wave-8-ownership) before branching. |
 | **Tests** | **`M14` `E7b` close-out verified on `main`:** `make fmt-check` (`0` diffs), `make lint` (`0` warnings across Rust default/`--no-default-features`/`--features three`/`ravia_m6b_fixture` & C# `TreatWarningsAsErrors=true`), Rust `cargo llvm-cov` **`>= 90%`** (`ravia_native` `224/224` @ `90.85%`, `ravia_three` `104/104`, `ravia_m6b_fixture` `6/6` @ `97.60%`), C# **`90.04%`** merged line coverage (`262,133/291,122`, min `90%`: `Ravia.Compiler.Tests` `342/342`, `Ravia.LanguageServer.Tests` `66/66`, `Ravia.Web.Tests` `178/178`, `Ravia.Tests` `1,318/1,320` under Coverlet + `10/10` PASS standalone for the 2 Coverlet-transient tests & `ZeroGcAllocationGateTests` `8/8` at `0 B` GC; note: 1 untouched Lane F test in `Ravia.Three.Tests` `1,428/1,429` failed — out of scope); `make test-ide` PASS (Rider Gradle + VS Code `10/10`); `make aot-check` PASS **`13/13`** (`M14` Metal GPU `52.83/52.72 MiB` `p95=3.665 ms` + live `--renderer=software --tab=shared`: `BuiltInCpu`, `WgpuInitialized=False`, `HasMetalLayer=False`, `0` idle frames, `0 B` GC, `mean=8.983 ms`/`p95=9.290 ms` Retina, `76.64 MiB`); `make check-software-optout` PASS (`lib_delta=159,040 B`, `bin_delta=115,712 B`, `0` `software::` symbols, exact exit `1` + `UnsupportedMode`); `make check-rust-mobile` (`9/9`) + `make build-mobile` PASS; `make docs` PASS (`2,003` Starlight pages, `0` warnings); `make pack` **`PACK_NUGET_AUDIT_PASS` (`38/38`)**; `make verify-nuget` **`VERIFY_NUGET_FEED_PASS`** (incl. pure-NuGet `ravia preview --renderer software` + packaged `SingleApp.app` CPU `--smoke-check`). |
@@ -29,7 +29,7 @@ Rules:
 
 | Milestone | Status |
 |---|---|
-| Design documentation (`doc/01`–`doc/05`, `doc/roadmap/`) | ✅ Done (unified roadmap v1.11 2026-12-06; detailed trackers through `M6` grounded against `pt_app`, `Spotgide-Blazor` & `gastro-support`; `M7` outlined) |
+| Design documentation (`doc/01`–`doc/05`, `doc/roadmap/`) | [Roadmap v1.21](roadmap.md) · planning through M19. Implementation status is tracked per milestone below. |
 | **M0** Walking skeleton | ✅ Done (`b6674ec`; [plan](../plans/m0-walking-skeleton.plan.md)) |
 | **M1** Roslyn `.razor` compiler & reactive core | ✅ Done (`febfc1d`; [M1a](../plans/m1a-razor-compiler.plan.md), [M1b](../plans/m1b-reactive-core.plan.md)) |
 | **M2** Core controls, macOS bridge, bare mobile hosts & `.ravia` LSP | ✅ Done (`3c159f5`, `f63de74`, `5c178e4`, `3799010`, `202abdc`; [M2a](../plans/m2a-core-controls.plan.md), [M2a2](../plans/m2a2-images-and-ime.plan.md), [M2b](../plans/m2b.plan.md), [M2c](../plans/m2c.plan.md), [LSP/Rider](../plans/ravia-lsp-rider.plan.md)) |
@@ -46,6 +46,10 @@ Rules:
 | **M13** Advanced GPU Visual Effects, Liquid Glass, Procedural Shaders (`Ravia.Fx`), 2.5D SDF Lighting & System Materials (`Lanes A–E`) | ✅ Complete — [details](milestones/m13.md) · [waves](lanes/README.md#14-live-parallel-wave-roadmap-lanes-ae) (**Pre-Wave-6 Sync** `7941f0e` ✅, **Wave 6A** `A6a` ∥ `B7a` ∥ `D6a` `b136d45` ✅, & **Wave 6B** `A6b` ∥ `C6a` ∥ `E6a` `6295d39` ✅ — all 7 slices shipped on `main`; `0` `ElementNode` ABI growth, `0 B` GC, `0.0%` idle CPU) |
 | **M14** [Software rendering fallback](milestones/m14.md) | ✅ Complete — **`M14.0` (`45272dd`), Wave 7A (`76f4716`), Wave 7B (`a465da8`), and serial `E7b` close-out (`e674db6`) shipped on `main`** ([`SW3` report](../benchmarks/m14-sw3-report.md)). Headless and macOS complete; Windows/Linux in separate `M9` track. |
 | **M15** [Component-aware rendering and RaviaComponent](milestones/m15.md) | ⬜ Scheduled · M15.0 → 8A → 8B → 8C → B8c → E8b |
+| **M16** [Global styling and runtime appearance](milestones/m16.md) | ⬜ Queued after M15 · [Wave 9 design](m16-global-styling.plan.md) · Design System Playground |
+| **M17** [Geometry and editing foundations](milestones/m17.md) | ⬜ Queued after M16 · [Wave 10 design](m17-geometry-editing.plan.md) · Geometry Playground |
+| **M18** [Drawing, visualization and property inspection](milestones/m18.md) | ⬜ Queued after M17 · [Wave 11 design](m18-drawing-visualization.plan.md) · Ravia Studio |
+| **M19** [Professional workspaces and developer tools](milestones/m19.md) | ⬜ Queued after M18 · [Wave 12 design](m19-professional-workspaces.plan.md) · Studio Workspace |
 
 Milestone scope and "done when": [`doc/roadmap/roadmap.md`](roadmap.md).
 
@@ -107,6 +111,10 @@ Standard commands from the repository root (`make help` lists every target):
 
 ## 7. Session log
 
+### 2026-12-20 — Extended the roadmap through M19
+
+- Added [M15 compatibility proofs](milestones/m15.md#m16-compatibility-gate), four design and review pairs, and [Waves 9–12](lanes/README.md#waves-912-ownership). Keep M15.0 first. No product implementation or release work completed.
+
 ### 2026-12-19 — Scheduled M15 after the alpha.5 tag
 
 - Added the [design](m15-component-authoring.plan.md), [review](m15-component-authoring.review.md), [steps](milestones/m15.md) and A–E assignments. Documentation only. All implementation checks remain open.
@@ -137,20 +145,11 @@ Standard commands from the repository root (`make help` lists every target):
   - **`E7a` (CPU capture, parity & `SW3` benchmarks):** Shipped single-buffer `CpuCaptureHarness`, `CpuGpuParityComparer` + `LayoutParityComparer`, `TestFrameRenderer` `Auto` fallback & `ActiveCapabilities` downgrade, `RaviaSoftwareTestSession` + `RaviaTestTraits`, `M14BenchmarkHarness` + `M14BenchmarkReportFormatter` (`SW3` 3×3 matrix), and `LaneEShowcasePage`.
 - **Post-Merge Integration, Showcase Polish & Full Gates on `main` (`76f4716`):** Updated `PreWave7M14SyncTests` for live `A7a` backend, added `Wave7AM14IntegrationTests` (live `tiny-skia` → `MacOsCpuBitmapPresenter` `0 B` GC, live CPU↔Metal GPU parity on `M14SharedFormScene` with `0.0 px` layout drift, and `M14BenchmarkHarness` `960x620@1x` `0 B` GC & `0` idle frames), added `gap-y-2 pr-3` / `ItemSize="44"` on `M14SharedFormScene`, verified `make ci` (`90.05%` C# merged coverage, `3,298/3,298` tests, Rust `91.51%`/`90.44%`/`97.60%`), `make check-rust-mobile`, `13/13` NativeAOT (`M14` `47.05 MiB` idle, `p95=3.793 ms`, `0 B` GC), `make build-mobile` (Release iOS + Android), `Ravia.Learn.Snippets` (`0` warnings), and `make docs` (`1,990` pages, `0` warnings); removed `.worktrees/lane-{a,d,e}` & branches (`Lane F` untouched).
 
-### 2026-12-18 — Shipped `M13` GPU Visual FX, Liquid Glass, `Ravia.Fx` & 2.5D SDF Lighting (`Pre-Wave-6` `7941f0e`, Wave 6A `b136d45`, Wave 6B `6295d39`) — Closes `M13`
-
-- **`Pre-Wave-6 Sync` (`7941f0e`) & Wave 6A (`A6a` ∥ `B7a` ∥ `D6a`, `b136d45`):** Locked `0`-ABI-growth `NodeEffectExt` (`32 B`) / `ElementNode` (`256 B`) FX side-tables, `RenderCapabilities` M14 fallback contract, `WindowMaterial`/`EnableEdr`, and `<GpuViewport>` compute types; shipped physical 3D Snell Liquid Glass + Fluted Glass + 13 procedural WGSL shaders + scoped 2.5D SDF `<LightScene>` + compute + Apple Metal `Rgba16Float` EDR (`A6a`), visual-FX Tailwind tokens + `<SystemMaterial>` lowering + `Ravia.Web` CSS fallbacks (`B7a`), and macOS `NSGlassEffectView`/`NSVisualEffectView` vibrancy + EDR + OS Low Power Mode (`D6a`), plus interactive visual polish on `M3a` (3D Snell optics, smooth viscous compute swirl coasting to `0.0%` idle CPU) and `M7d.Web.Browser` (`sample-clip.mp4` + `tap.wav`).
-- **Wave 6B (`A6b` ∥ `C6a` ∥ `E6a`, `6295d39`):** Executed across 3 isolated worktrees (each passing `plan-critique-loop`, cross-lane `/implementation-readiness-check` **GO**, dual-lens `fresh-context-review-loop` `clear`, and `spec-auditor: met`) with Coordinator serial-merge wiring:
-  - **`A6b` (`Ravia.WebGpu`):** Full WebGPU parity for Liquid/Fluted Glass, Mesh Gradients, Dither/Grain, Inner Shadows, Shimmer/Beam/RingGlow, 13 procedural shaders, 2.5D SDF `<LightScene>`, and compute viewports, plus 7th `visual-fx-glass-light` parity scenario (`Tier 1` + live Chromium `Tier 2`, which caught and fixed a strict Tint vs. Naga trailing `discard;` portability bug in `fx_core.wgsl`).
-  - **`C6a` (`Ravia.Fx` + `M4b`):** Pure-C# zero-GC opt-in `Ravia.Fx` (`76 B` blittable `FxSpec`, `NeonHeatCooling`, `<FxFill>`, `<FxLayer>`, `<GlassCard>`, `<Shimmer>`, `<LightScene>`/`<SceneLight>`/`<SceneOccluder>`), HTML DOM tick suppression (`RaviaWebHost.SetHtmlFallback(true)`), and `/fx-gallery` (with side-by-side Liquid Glass with & without `InnerShadow`) + `/light-lab` in `samples/Ravia.Samples.M4b/`.
-  - **`E6a` (CLI, Testing, Diagnostics, IDE & `38`-pkg NuGet):** `ravia add fx` (`effects` alias), `RaviaTestHost` deterministic multi-frame golden strip composer + M14 capability-disabled verification, live FX/blur/light/compute counters (`GpuViewportManager.ExchangeFrameComputeDispatches()`) in `Ravia.Diagnostics` Perf Pill + VS Code & Rider profilers, `37 → 38` NuGet suite adding `Ravia.Fx` + new `Ravia.WebGpu` static assets (`SingleApp` `0 B` bloat + isolated `FxApp` `ravia add fx` NativeAOT check), and Learn *Visual Effects, Liquid Glass & `Ravia.Fx`* guide.
-- **Full M13 Close-Out Verification on `main`:** `make ci` (`90.02%` C# merged line coverage, Rust `92.44%`/`91.47%`/`97.60%`, `ravia_native` `189/189`), `make test-ide` (Rider + VS Code `8/8`), `make aot-check` **`12/12`** PASS (`M0` `35.84/38.64 MiB`, `M4b` `61.83/64.47 MiB`, `0 B` GC), `make build-mobile` PASS, `make docs` (`1,928` pages, `0` warnings), `make verify-web` **`VERIFY_WEB_PASS`**, `SCENARIO=visual-fx-glass-light make verify-web-parity` **`WEB_PARITY_PASS`** (`landmarks=9, maxDrift=1.3px, htmlGC=0B, gpuGC=0B, colors=201`), `make pack` **`38/38`**, and `make verify-nuget` **`VERIFY_NUGET_FEED_PASS`**; removed `.worktrees/lane-{a,c,e}` & branches and ignored `.pnpm-store/`.
-
 ## 8. Prompt for the next session
 
 ```text
 Read AGENTS.md, doc/roadmap/progress.md, doc/roadmap/milestones/m15.md, doc/roadmap/m15-component-authoring.plan.md and its review, then doc/roadmap/lanes/README.md.
 Check live git state and ancestry of v0.1.0-alpha.5. Start only M15.0 serial pre-wave sync.
-Resolve slot and Canvas safety proofs, baseline measurements, shared owner plumbing and sample registration following the planning and readiness workflow.
+Include all five M16 compatibility probes without implementing global styles. Resolve slot and Canvas safety proofs, baseline measurements, shared owner plumbing and sample registration following the planning and readiness workflow.
 Keep the existing Render signature until B8c. Publish the verified integration base in the tracker before starting parallel lanes.
 ```

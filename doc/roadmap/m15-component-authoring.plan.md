@@ -1,5 +1,7 @@
 # M15 — Component-aware rendering and RaviaComponent
 
+**Detailed designs** · [Authoring a component with FrameBuilder](design/m15/component-authoring.md) · [Razor lowering, nested ownership and fragment dispatch](design/m15/razor-and-fragments.md)
+
 **Design baseline** · [Wave 8 execution and owners](milestones/m15.md) · [Independent critique](m15-component-authoring.review.md) · baseline `v0.1.0-alpha.5` (`e6a30bf`). This describes the target API. Implementation and measurements are pending.
 
 ## Decisions (locked)
@@ -84,11 +86,25 @@ Card can surround this fragment with its own buttons. Activating Save must call 
 - **Review disposition (guarded drawing).** BeginCanvas snapshots the arena's UTF-8, command, point and gradient cursors. Give each scoped open an exclusive builder-side token with generation and sequence. Reject nested opens, competing writes (including interpolated handler construction), or owner changes before mutation. Verify every mutating path, including fluent aliases. Release in finally even on throw. On NoneIndex skip commit and still balance EndCanvas exactly once to drain skipped depth. Test a following sibling. A copied or stale handle must never commit a second time or draw into a later scope. Track a mutation revision both in the builder and in the handle. Advance both on each guarded operation. Reject a divergent copy before it can draw or commit. A token alone cannot protect an exposed copy of the cursor. In the sync prototype keep the cursor private and expose guarded drawing methods on the scope, forwarding to one live cursor. If copy safety cannot be proven, retain explicit Begin/Commit/End and record a reviewed plan delta before adding public sugar.
 - Port Slider and NumericField incrementally. Retain measurement keys, test IDs, IME, focus, touch targets, accessibility, disabled/read-only behavior, change versus commit semantics and existing specialized handlers where needed. Verify behavioral equivalence and record remaining explicit IDs.
 
+- **Public drawing capacity (T5, T7).** M15.0 must compile a consumer outside the core assembly using the proposed scope contract. A8b proves it against the implementation. Expose a read-only remaining budget for commands, points, gradient entries and UTF-8 bytes after earlier siblings and pending writes, plus a visible truncation result. Use value types and existing cursor limits. Keep pointers and mutable cursors private. A failed open reports failure independently of a successful empty drawing. Test exact fit and one unit short per resource. A rejected batch must leave room for a smaller fallback. If any resource cannot be checked, resolve the contract before freezing it for M18.
+
 ### 5. Compiler and adapters · B8a, B8b, D8a, serial cutover
 
 - Preserve generated low-level identity parameters during Wave 8. B checks ordinary and generic child emission, fragment thunks, source mappings, bindings, scoped styles, Hot Reload and event exhaustion. Keep static style methods, cached static delegates and generated DispatchEvent switches. No new Razor grammar.
 - Wrap scratch-builder fallback renders in RaviaWebHost and WebTreeBuilder.Components. Keep separate RenderWeb and web fragment contracts intact. Test native fragment translation and nested fallback ranges. D verifies Camera.Web ReconcileFragment already establishes the captured owner. At cutover call rec.View.Render(ref fb) there without adding friend access. D checks and multi-window, mobile, headless and offscreen entry points. Never assume every Render method is a component.
 - One integrator after parallel merges changes IRaviaComponent and RaviaComponent to `void Render(scoped ref FrameBuilder b)` (public abstract on the class), owned calls and all matching handwritten overrides, compiler emission, templates, fixtures, benchmarks, samples and snippets atomically. Generated method bodies can begin with `var selfId = b.OwnerId;` where referenced. Preserve explicit fragment thunk parameters. Search for direct calls, custom implementations, emitted strings and stale API snapshots before and after. Keep separate scene, viewport and web contracts. Rebuild all consumers and document mandatory recompilation and Debug restart across the signature change. No compatibility shim or binary compatibility claim.
+
+### M16 compatibility requirements · M15.0 through E8b
+
+[Global styling](m16-global-styling.plan.md) starts after M15. Preserve the following seams within the existing work. No stylesheet parser, runtime style provider, extra node fields or inactive rendering work in M15.
+
+| Owner | Compatibility contract | Evidence before release |
+|---|---|---|
+| M15.0 and B8a | Keep mounted instance ID, element key, dispatch slot and stable component **type** distinct. Preserve qualified type and assembly identity in generated metadata. A future target must also work for built-in Button and untyped-looking helpers. | Compile two same-named controls from different assemblies. Re-mount one and verify type identity is unchanged while the old instance stops receiving events. |
+| A8a and B8b | Author identity and placement are independent. Changing a fragment owner must not reset the receiving visual or cascading context. Preserve error recovery and Web scratch behavior. | Parent content rendered under a child's distinct cascading marker reads the child marker and dispatches to the parent. Verify sibling restoration after an exception. |
+| A8a and B8c | Preserve an extension point for a future style version and scope fingerprint in subtree cache validity, including descendant reads. No new epoch until M16. | Exercise existing theme, breakpoint and cascading changes across cache hits and misses. Record where a provider change would invalidate a cached child. |
+| C8a and C8b | Keep structural constraints, visual defaults and per-field Class/Style patches distinct. Do not flatten explicit zero or transparent values into unspecified fields. Keep one shared primitive path for style injection. | Verify p-4 plus px-5, border-0 and transparent reset via existing masks, retaining focus and touch bounds. Compare raw, helper and generated controls. |
+| A8b and E8b | Leave public drawing metadata and custom controls usable from external assemblies. No privileged internal access required by future packages. | Build a standalone control against the packed runtime. Record tests and limitations in the M15 handoff. |
 
 ## File tree and reuse map
 
@@ -132,8 +148,10 @@ Additional integration files under the serial owner: **A** samples/Ravia.Samples
 
 ## Consistency pass
 
-The review findings are incorporated in §§2–5 and T4–T6. The chosen design keeps the low-level renderer, native layout, defaults and Razor output semantics. M15.0 must demonstrate the provisional slot and scope choices in compiling fixtures before parallel rollout. A failed proof requires a plan delta and updated lane contracts. The umbrella design does not certify per-slice readiness.
+The review findings are incorporated in §§2–5 and T4–T6. The chosen design keeps the low-level renderer, native layout, defaults and Razor output semantics. M15.0 must demonstrate the provisional slot and scope choices in compiling fixtures before parallel rollout. The M16 compatibility probes extend T1–T4 and T8. A failed proof requires a plan delta and updated lane contracts. The umbrella design does not certify per-slice readiness.
 
 ## Phased steps and success criteria
+
+E8a records the diagnostics, driver identity and allocation baselines in 8C. After B8c migrates Render, E8b repeats the external control and sample checks against the packed runtime.
 
 Follow [M15 steps and merge barriers](milestones/m15.md). Each product slice runs implementation-readiness-check, implement-review-fix and its targeted tests. Reserve full gates for serial integration. Keep non-test sources ≤1,000 lines. Complete fresh-context-review-loop to clear, make ci (format, lint, ≥90% lines), make aot-check, make docs and Web parity checks. Record exact outcomes and outstanding hardware checks before marking completion. Run make clean-temp after heavy gates.

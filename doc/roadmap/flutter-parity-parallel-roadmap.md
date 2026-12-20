@@ -1,8 +1,8 @@
-# Ravia UI — Flutter-Parity & Multi-Agent Parallel Roadmap Proposal (`M6d`–`M15`)
+# Ravia UI — Flutter-Parity & Multi-Agent Parallel Roadmap Proposal (`M6d`–`M19`)
 
 | | |
 |---|---|
-| **Status** | 2026-12-19 · [Roadmap v1.19](roadmap.md) · M14 complete → v0.1.0-alpha.5 → [M15](milestones/m15.md). M9 and M10 remain separate. |
+| **Status** | 2026-12-20 · [Roadmap v1.21](roadmap.md) · [Detailed designs](design/README.md) · M14 complete. Waves 8–12 cover M15–M19 after alpha.5. M9 and M10 remain separate. |
 | **Goal** | Reach **Flutter-equivalent production app-development capabilities across all platforms** using Ravia's `.ravia` Razor ergonomics, C# 15 NativeAOT, `~35–48 MiB` RAM footprint, `0 B` steady-state GC, and `0.0%` idle CPU |
 | **Execution Constraint** | Designed for **concurrent multi-agent sessions on a single Apple Silicon Mac** (macOS + iOS + Android + Web fully buildable & browser-testable locally through `M14`; Windows & Linux desktop hosts isolated on a separate `M9` track for dedicated Windows/Linux machines) |
 | **Lane Trackers & Prompts** | [`lanes/README.md`](lanes/README.md) · [`Lane A`](lanes/lane-a-engine-typography-graphics.md) · [`Lane B`](lanes/lane-b-compiler-l10n-web.md) · [`Lane C`](lanes/lane-c-controls-richtext-scroll.md) · [`Lane D`](lanes/lane-d-hosts-bridges-plugins.md) · [`Lane E`](lanes/lane-e-cli-packaging-devtools.md) · Separate-machine: [`Lane G` (Windows)](lanes/lane-g-windows-host.md) · [`Lane H` (Linux)](lanes/lane-h-linux-host.md) |
@@ -20,7 +20,7 @@
 
 ---
 
-## 2. Milestone Roadmap (`M6d` → `M15` + Separate `M9` / `M10` Tracks)
+## 2. Milestone Roadmap (`M6d` → `M19` + Separate `M9` / `M10` Tracks)
 
 ```mermaid
 flowchart LR
@@ -31,6 +31,10 @@ flowchart LR
     M12 --> M13["M13: GPU Visual FX, Liquid Glass, Ravia.Fx, 2.5D SDF Lighting and System Materials"]
     M13 --> M14["M14: Software rendering fallback (tiny-skia, macOS and headless)"]
     M14 --> Alpha5["v0.1.0-alpha.5"] --> M15["M15: Component-aware rendering and RaviaComponent"]
+    M15 --> M16["M16: Global styling and runtime appearance"]
+    M16 --> M17["M17: Geometry and editing foundations"]
+    M17 --> M18["M18: Drawing, visualization and property inspection"]
+    M18 --> M19["M19: Professional workspaces and developer tools"]
     M14 -.-> M9["Separate Track — M9: Windows (Win32/D3D12) and Linux (Wayland/Vulkan) on Dedicated Machines"]
 ```
 
@@ -171,6 +175,38 @@ During M13, define each effect’s behavior when unavailable. After M13, land sh
 
 Start from the tagged alpha.5 baseline. Follow the [rendering contract](m15-component-authoring.plan.md) and [Wave 8 ownership rules](lanes/README.md#wave-8-ownership). Keep the existing signature throughout 8A–8C. The serial integrator owns the breaking migration and final consumer rebuild. No changes to the alpha.5 release.
 
+### M16 — Global styling and runtime appearance · L
+
+⬜ [Steps and ownership](milestones/m16.md) · [design](m16-global-styling.plan.md) · [critique](m16-global-styling.review.md) · Wave 9 · **Design System Playground**
+
+M16.0 → A9a ∥ B9a ∥ C9a → A9b ∥ B9b ∥ D9a → B9c ∥ C9b ∥ E9a → A9c ∥ B9d ∥ C9c → B9e ∥ D9b ∥ E9b → E9c.
+
+**Done when** — Switch Default, Glass and Compact without remounting. Light, dark and system preference remain independent. A local px-5 changes only horizontal padding, including on a packaged control.
+
+### M17 — Geometry and editing foundations · L
+
+⬜ [Steps and ownership](milestones/m17.md) · [design](m17-geometry-editing.plan.md) · [critique](m17-geometry-editing.review.md) · Wave 10 · **Geometry Playground**
+
+M17.0 → A10a ∥ C10a ∥ E10a → A10b ∥ C10b ∥ D10a → B10a ∥ C10c ∥ E10b → A10c ∥ C10d ∥ E10c → E10d.
+
+**Done when** — Edit a cubic path in a zoomed viewport, snap it, cancel or commit one undo entry and scrub a numeric field by mouse, touch and keyboard with zero warmed allocations.
+
+### M18 — Drawing, visualization and property inspection · XL
+
+⬜ [Steps and ownership](milestones/m18.md) · [design](m18-drawing-visualization.plan.md) · [critique](m18-drawing-visualization.review.md) · Wave 11 · **Ravia Studio**
+
+M18.0 → A11a ∥ B11a ∥ C11a → A11b ∥ B11b ∥ C11b → A11c ∥ C11c ∥ D11a → A11d ∥ B11d ∥ C11d → D11b ∥ E11a → E11b.
+
+**Done when** — An app edits and undoes a snapped vector path, inspects typed properties and explores a streaming plot. Each optional package also builds in isolation against public APIs.
+
+### M19 — Professional workspaces and developer tools · L
+
+⬜ [Steps and ownership](milestones/m19.md) · [design](m19-professional-workspaces.plan.md) · [critique](m19-professional-workspaces.review.md) · Wave 12 · **Studio Workspace**
+
+M19.0 → C12a ∥ D12a ∥ E12a → B12a ∥ C12b ∥ E12b → C12c ∥ D12b ∥ E12c → E12d.
+
+**Done when** — Rearrange and restore a keyboard-accessible workspace, recover a floating panel after its window closes, inspect and replay an interaction, then build an editable Timeline template without a framework timeline dependency.
+
 ## 3. Single-Mac Multi-Agent Execution Protocol (5 Swimlanes)
 
 To run **2–3 autonomous agents simultaneously across `Lanes A–E` on one Mac** without corrupting build outputs, triggering merge conflicts, or tripping memory-sensitive NativeAOT gates *(note: opt-in **Lane F** / `M10` `Ravia.Three` is completely independent and driven by a separate model—treat Lane F as a non-blocker and exclude it when planning parallel `Lanes A–E` waves)*:
@@ -188,6 +224,8 @@ To run **2–3 autonomous agents simultaneously across `Lanes A–E` on one Mac*
 *(Shared core ABI files `src/Ravia/Arena/ElementNode.cs`, `src/Ravia/Primitives/Style.cs`, and `RaviaUi.slnx` are updated **only** during short pre-wave sync commits on `main` or by Lane A when explicitly designated.)*
 
 For M14, each active lane also owns its matching `samples/Ravia.Samples.M14/{A,C,D,E}/` subdirectory. The coordinator registers routes and owns shared fixtures, project files and packaging changes.
+
+For M16–M19 follow the [Wave 9–12 ownership matrix](lanes/README.md#waves-912-ownership). The matching slice paths in each design extend the historical matrix only while executing that slice. Pre-wave rows are coordinator work on the integrated branch.
 
 ### B. Mandatory Multi-Model Planning & Code Review Ritual (Every Slice)
 
@@ -230,6 +268,31 @@ Every slice across Lanes A–E must follow Ravia's two-stage **cross-model verif
 | **Wave 8C** | [M15 validation](milestones/m15.md) | — | — | — | D8a hosts and devices | E8a benchmarks and snippets |
 | **Serial migration** | [M15b.3](milestones/m15.md) | — | B8c compiler and repository-wide Render change | — | — | — |
 | **Serial close-out** | [M15f.2](milestones/m15.md) | — | — | — | — | E8b Learn, packaging and gates |
+| **Pre-Wave 9** | ⬜ [M16.0 serial](milestones/m16.md) | — | — | — | — | — |
+| **Wave 9A** | ⬜ [M16](milestones/m16.md) | A9a Typed style runtime | B9a Stylesheet parser | C9a Control inventory | — | — |
+| **Wave 9B** | ⬜ [M16](milestones/m16.md) | A9b Context and invalidation | B9b Generated providers | — | D9a Live appearance switching | — |
+| **Wave 9C** | ⬜ [M16](milestones/m16.md) | — | B9c Variants and scopes | C9b Control adoption | — | E9a Effective style inspector |
+| **Wave 9D** | ⬜ [M16](milestones/m16.md) | A9c Style performance | B9d Web cascade | C9c Composite parts | — | — |
+| **Wave 9E** | ⬜ [M16](milestones/m16.md) | — | B9e Tooling and reload | — | D9b Platform appearance | E9b Token adoption and Learn |
+| **Serial close-out** | ⬜ [M16](milestones/m16.md) | — | — | — | — | E9c Package and certify styles |
+| **Pre-Wave 10** | ⬜ [M17.0 serial](milestones/m17.md) | — | — | — | — | — |
+| **Wave 10A** | ⬜ [M17](milestones/m17.md) | A10a Geometry kernel | — | C10a Manipulation lifecycle | — | E10a Bounded edit history |
+| **Wave 10B** | ⬜ [M17](milestones/m17.md) | A10b Geometry picking | — | C10b Viewport transforms | D10a Input adapters | — |
+| **Wave 10C** | ⬜ [M17](milestones/m17.md) | — | B10a Web input parity | C10c Selection and snapping | — | E10b Input replay fixtures |
+| **Wave 10D** | ⬜ [M17](milestones/m17.md) | A10c Spatial benchmarks | — | C10d Scrubbable NumericField | — | E10c Playground integration |
+| **Serial close-out** | ⬜ [M17](milestones/m17.md) | — | — | — | — | E10d Consumer verification |
+| **Pre-Wave 11** | ⬜ [M18.0 serial](milestones/m18.md) | — | — | — | — | — |
+| **Wave 11A** | ⬜ [M18](milestones/m18.md) | A11a Drawing document | B11a Inspector generator | C11a Visualization coordinates | — | — |
+| **Wave 11B** | ⬜ [M18](milestones/m18.md) | A11b Drawing surface and tools | B11b Typed property editors | C11b Charts and plots | — | — |
+| **Wave 11C** | ⬜ [M18](milestones/m18.md) | A11c Bézier editor | — | C11c Selection overlays | D11a Mobile editing | — |
+| **Wave 11D** | ⬜ [M18](milestones/m18.md) | A11d Geometry capacity and profiling | B11d Web and package parity | C11d Dense series | — | — |
+| **Wave 11E** | ⬜ [M18](milestones/m18.md) | — | — | — | D11b Device validation | E11a Studio integration |
+| **Serial close-out** | ⬜ [M18](milestones/m18.md) | — | — | — | — | E11b Package and certify Studio |
+| **Pre-Wave 12** | ⬜ [M19.0 serial](milestones/m19.md) | — | — | — | — | — |
+| **Wave 12A** | ⬜ [M19](milestones/m19.md) | — | — | C12a Docking model | D12a Window integration | E12a Command infrastructure |
+| **Wave 12B** | ⬜ [M19](milestones/m19.md) | — | B12a Browser workspace parity | C12b Dock interactions | — | E12b Profiler and replay |
+| **Wave 12C** | ⬜ [M19](milestones/m19.md) | — | — | C12c Workspace controls | D12b Restore workspace | E12c Editable component templates |
+| **Serial close-out** | ⬜ [M19](milestones/m19.md) | — | — | — | — | E12d Workspace validation |
 | **Separate Tracks** | `M9a` & `M9b` *(Dedicated Machines)* | — *(moved to [Lane G](lanes/lane-g-windows-host.md) `G1`–`G5` for Windows and [Lane H](lanes/lane-h-linux-host.md) `H1`–`H4` for Linux; single-Mac `Lanes A–E` are complete through `M14`)* | — | — | — | — |
 
 ---
@@ -243,4 +306,4 @@ To keep concurrent single-Mac development friction-free:
    - `make worktree-add LANE=c BRANCH=lane/c-w1` → creates `.worktrees/lane-c` on branch `lane/c-w1` from `main`.
    - `make worktree-list` / `make worktree-remove LANE=c` → lists or removes `.worktrees/lane-c`.
    - `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneCW1` → runs fast single-project tests (`-nr:false` so parallel worktrees do not leave idle `PPID=1` MSBuild worker nodes) without deleting `tests/*/TestResults` or rebuilding mobile/Rust targets across the whole solution.
-3. **`doc/roadmap/roadmap.md` (`v1.19`), `milestones/m11.md`, `milestones/m12.md`, `milestones/m13.md`, `milestones/m14.md`, `milestones/m15.md` & `known-issues-later.md`:** Synced with this `M6d`–`M15` + Separate `M9`/`M10` Tracks sequence and [`lanes/README.md`](lanes/README.md).
+3. **`doc/roadmap/roadmap.md` (`v1.21`), `milestones/m11.md`, `milestones/m12.md`, `milestones/m13.md`, `milestones/m14.md`, `milestones/m15.md` through `milestones/m19.md` & `known-issues-later.md`:** Synced with this `M6d`–`M19` + Separate `M9`/`M10` Tracks sequence and [`lanes/README.md`](lanes/README.md).

@@ -4,6 +4,7 @@
 |---|---|
 | **Status** | ⬜ M15 queued · ✅ Complete through `M13`/`M14` (`B1`–`B7a`; `M14` needed no compiler changes) — all slices shipped on `main` (Visual Studio extension moved to [Lane G](lane-g-windows-host.md) `G5`) |
 | **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · B8a → B8b → serial B8c |
+| **After M15** | ⬜ [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia/Localization/`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.{js,css}`, `src/Ravia.Web/buildTransitive/Ravia.Web.props`, `samples/Ravia.Samples.M7d.Web/Showcases/WebCssSpaLinksShowcase.ravia` (+ `.ravia.cs`), `tests/Ravia.Compiler.Tests/`, `tests/Ravia.LanguageServer.Tests/`, `tests/Ravia.Web.Tests/LaneB*.cs`, `tests/Ravia.Tests/LaneB*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneB*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.WebGpu/` *(owned by Lane A in `M12`)*, `src/Ravia.Web/Bridges/` & `ravia-bridges.js` *(owned by Lane D in `M12`)*, `src/Ravia.Controls/`, `src/Ravia.RichText/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -43,11 +44,78 @@
 [Rendering design](../m15-component-authoring.plan.md) · [milestone steps](../milestones/m15.md) · [integration rules](README.md#wave-8-ownership). Only the following M15 exceptions extend historical ownership. Use src/Ravia.Compiler/Emission/ in 8A and src/Ravia.Web/ in 8B. B8c alone owns the audited repository-wide signature migration. Own `LaneBM15*Tests.cs` in the relevant test projects, `samples/Ravia.Samples.M15/LaneB/` and this tracker. Shared shell and signatures stay with the serial integrator.
 
 - [ ] **Wave 8A (`B8a` — `M15b.1`)** Compiler event slots and key parity. Start after M15.0 has merged and passed verification.
+  - Design · [Razor and fragments — Lowering model](../design/m15/razor-and-fragments.md#lowering-model)
   - Protect the simple event route in all compiler slot allocators. Prove generic markup, keyed loops, scope and Hot Reload parity with an explicit fixture. T2, T3.
+  - [M16 compatibility](../milestones/m15.md#m16-compatibility-gate) · Preserve type metadata across assemblies and verify remount identity.
 - [ ] **Wave 8B (`B8b` — `M15b.2`)** Web rendering adapters. Start after all of Wave 8A has merged and passed verification.
+  - Design · [Razor and fragments — Walk a forwarded template](../design/m15/razor-and-fragments.md#walk-a-forwarded-template)
   - Exercise scratch-builder fallback under generated Web parents, including translated repeated fragments. Preserve RenderWeb. T2, T5, T6.
+  - [M16 compatibility](../milestones/m15.md#m16-compatibility-gate) · Repeat the placement-marker and owner test in Web fallback.
 - [ ] **Serial after 8C (`B8c` — `M15b.3`)** Repository-wide Render migration. Start after all of Wave 8C has merged and passed verification.
+  - Design · [Component authoring — Author contract](../design/m15/component-authoring.md#author-contract) · [Razor and fragments — Migration and acceptance](../design/m15/razor-and-fragments.md#migration-and-acceptance)
   - Freeze peers. Refresh the inventory, migrate the interface, base, generated code and consumers together. Rebuild clean and run T1–T8. Hand off a compiling commit to E8b.
+  - [M16 compatibility](../milestones/m15.md#m16-compatibility-gate) · Check the cache and identity seams survive the signature migration.
+
+### [M16 Global styling and runtime appearance](../milestones/m16.md)
+
+[Design](../m16-global-styling.plan.md) · [review](../m16-global-styling.review.md) · [Wave 9 rules](README.md#waves-912-ownership). Use only the listed M16 paths plus this tracker, LaneBM16* tests and the LaneB sample route.
+
+- [ ] **Wave 9A (`B9a` — `M16b`)** Stylesheet parser. Start after M16.0 has merged and passed verification.
+  - Design · [Stylesheet language — Grammar and property inventory](../design/m16/stylesheet-language.md#grammar-and-property-inventory) · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm)
+  - Collect AdditionalFiles incrementally. Parse target names, classes, @apply, direct properties and tokens with source spans. Reject cycles, unknowns, invalid units and conflicting aliases deterministically. Verify T1, T3.
+  - Scope: `src/Ravia.Compiler/Styling/, src/Ravia.Compiler/buildTransitive/`.
+- [ ] **Wave 9B (`B9b` — `M16c`)** Generated providers. Start after all of Wave 9A has merged and passed verification.
+  - Design · [Stylesheet language — Build and rejection tests](../design/m16/stylesheet-language.md#build-and-rejection-tests) · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm)
+  - Bind direct Razor class references across providers. Test a missing class and removal of stale effects after switching.
+  - Compile named styles, base component rules, tokens and library manifests to typed tables. Include controls emitted inside prebuilt libraries. Verify a collision diagnostic and two independently built consumers. Verify T1, T3.
+  - Scope: `src/Ravia.Compiler/`.
+- [ ] **Wave 9C (`B9c` — `M16e.1`)** Variants and scopes. Start after all of Wave 9B has merged and passed verification.
+  - Design · [Stylesheet language — Grammar and property inventory](../design/m16/stylesheet-language.md#grammar-and-property-inventory) · [Style resolution — Parts and opt-out](../design/m16/style-resolution.md#parts-and-opt-out)
+  - Lower variants, StyleScope, Unstyled and declared parts through the sync contract. Generate typed selectors for handwritten controls. Show nested scope restoration and a variant spelling error. Verify T2, T3.
+  - Scope: `src/Ravia.Compiler/`.
+- [ ] **Wave 9D (`B9d` — `M16g.1`)** Web cascade. Start after all of Wave 9C has merged and passed verification.
+  - Design · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm) · [Runtime appearance — Invalidation protocol](../design/m16/runtime-appearance.md#invalidation-protocol)
+  - Generate reachable rules for all registered systems and library targets. Switch root attributes atomically. Compare computed style and bounds with the managed fixture including active state and RTL. Verify T1, T6.
+  - Scope: `src/Ravia.Compiler/WebCss/, src/Ravia.Web/Rendering/`.
+- [ ] **Wave 9E (`B9e` — `M16g.2`)** Tooling and reload. Start after all of Wave 9D has merged and passed verification.
+  - Design · [Stylesheet language — Build and rejection tests](../design/m16/stylesheet-language.md#build-and-rejection-tests) · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm) · [Runtime appearance — Invalidation protocol](../design/m16/runtime-appearance.md#invalidation-protocol)
+  - Complete property, token, class, variant and part completions, diagnostics, definition navigation and rename. Test valid and failed reload, rebuild-only manifest changes and stale generated files. Verify T3, T8.
+  - Scope: `src/Ravia.LanguageServer/, src/Ravia.Compiler/`.
+
+### [M17 Geometry and editing foundations](../milestones/m17.md)
+
+[Design](../m17-geometry-editing.plan.md) · [review](../m17-geometry-editing.review.md) · [Wave 10 rules](README.md#waves-912-ownership). Use only the listed M17 paths plus this tracker, LaneBM17* tests and the LaneB sample route.
+
+- [ ] **Wave 10C (`B10a` — `M17b.2`)** Web input parity. Start after all of Wave 10B has merged and passed verification.
+  - Design · [Viewport and interaction — Capture state machine](../design/m17/viewport-and-interaction.md#capture-state-machine)
+  - Compare browser and WebGPU viewport, wheel, capture, device-scale, focus and cancellation behavior against 10B traces. Defer snapping integration until merged. Verify T2, T3.
+  - Scope: `src/Ravia.Web/, tests/Ravia.Web.Tests/`.
+
+### [M18 Drawing, visualization and property inspection](../milestones/m18.md)
+
+[Design](../m18-drawing-visualization.plan.md) · [review](../m18-drawing-visualization.review.md) · [Wave 11 rules](README.md#waves-912-ownership). Use only the listed M18 paths plus this tracker, LaneBM18* tests and the LaneB sample route.
+
+- [ ] **Wave 11A (`B11a` — `M18e.1`)** Inspector generator. Start after M18.0 has merged and passed verification.
+  - Design · [Property inspector — Generated access and validation](../design/m18/property-inspector.md#generated-access-and-validation)
+  - Emit typed descriptors, static getters/setters and editor selection for marked partial models. Verify source diagnostics, generated code and trimming against the frozen runtime contract. Verify T5, T7.
+  - Scope: `src/Ravia.Inspector.Generators/`.
+- [ ] **Wave 11B (`B11b` — `M18e.2`)** Typed property editors. Start after all of Wave 11A has merged and passed verification.
+  - Design · [Property inspector — Third-party editor and transaction](../design/m18/property-inspector.md#third-party-editor-and-transaction) · [Inspector](../design/m18/property-inspector.md#inspector-reference)
+  - Bind generated editors, groups, custom factories and validation through Controls. Test read-only properties, nested edits, collection virtualization and one optional typed undo transaction. Verify T5, T6.
+  - Scope: `src/Ravia.Inspector/`.
+- [ ] **Wave 11D (`B11d` — `M18g`)** Web and package parity. Start after all of Wave 11C has merged and passed verification.
+  - Design · [Drawing — Interchange and acceptance](../design/m18/drawing.md#interchange-and-acceptance) · [Visualization — Dense data and third-party series](../design/m18/visualization.md#dense-data-and-third-party-series) · [Property inspector — Third-party editor and transaction](../design/m18/property-inspector.md#third-party-editor-and-transaction)
+  - Exercise existing public Canvas translation, generated inspector and accessibility fallbacks in browser and WebGPU, including style changes. Repair only general rendering discrepancies. Verify T5, T6.
+  - Scope: `tests/Ravia.Web.Tests/, src/Ravia.Web/Rendering/`.
+
+### [M19 Professional workspaces and developer tools](../milestones/m19.md)
+
+[Design](../m19-professional-workspaces.plan.md) · [review](../m19-professional-workspaces.review.md) · [Wave 12 rules](README.md#waves-912-ownership). Use only the listed M19 paths plus this tracker, LaneBM19* tests and the LaneB sample route.
+
+- [ ] **Wave 12B (`B12a` — `M19a.3`)** Browser workspace parity. Start after all of Wave 12A has merged and passed verification.
+  - Design · [Docking — Compose a workspace](../design/m19/docking.md#compose-a-workspace) · [Commands and diagnostics — Routing](../design/m19/commands-and-diagnostics.md#routing)
+  - Exercise 12A split model with a fixed keyboard and pointer fixture. Validate model round-trip and fallback only, accessibility and HTML/WebGPU behavior without relying on concurrent docking UI. Verify T1, T3.
+  - Scope: `tests/Ravia.Web.Tests/, src/Ravia.Web/Rendering/`.
 
 ---
 
@@ -178,6 +246,8 @@ Mandatory Multi-Model Workflow (Wave 6A — Slice B7a / M13b: `.ravia` Visual-FX
 
 ```text
 Take Lane B, B8a (M15b.1) only. Confirm M15.0 has merged and passed verification before starting.
+Read doc/roadmap/design/m15/razor-and-fragments.md#lowering-model. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+M15 compatibility check: Preserve type metadata across assemblies and verify remount identity.
 Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
 Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
 Protect the simple event route in all compiler slot allocators. Prove generic markup, keyed loops, scope and Hot Reload parity with an explicit fixture. T2, T3.
@@ -189,6 +259,8 @@ Record evidence, review verdict and outstanding checks in this lane.
 
 ```text
 Take Lane B, B8b (M15b.2) only. Confirm all of Wave 8A has merged and passed verification before starting.
+Read doc/roadmap/design/m15/razor-and-fragments.md#walk-a-forwarded-template. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+M15 compatibility check: Repeat the placement-marker and owner test in Web fallback.
 Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
 Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
 Exercise scratch-builder fallback under generated Web parents, including translated repeated fragments. Preserve RenderWeb. T2, T5, T6.
@@ -200,9 +272,132 @@ Record evidence, review verdict and outstanding checks in this lane.
 
 ```text
 Take Lane B, B8c (M15b.3) only. Confirm all of Wave 8C has merged and passed verification before starting.
+Read doc/roadmap/design/m15/component-authoring.md#author-contract and doc/roadmap/design/m15/razor-and-fragments.md#migration-and-acceptance. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+M15 compatibility check: Check the cache and identity seams survive the signature migration.
 Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
 Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
 Freeze peers. Refresh the inventory, migrate the interface, base, generated code and consumers together. Rebuild clean and run T1–T8. Hand off a compiling commit to E8b.
 Verify the LaneB showcase in samples/Ravia.Samples.M15. Run the serial integration gates in milestones/m15.md.
 Record evidence, review verdict and outstanding checks in this lane.
+```
+
+### Wave 9A prompt (`B9a` — Stylesheet parser)
+
+```text
+Take Lane B, B9a (M16b) only after M16.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/stylesheet-language.md#grammar-and-property-inventory and doc/roadmap/design/m16/style-resolution.md#merge-algorithm. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Compiler/Styling/, src/Ravia.Compiler/buildTransitive/ plus assigned tests, showcase and tracker.
+Collect AdditionalFiles incrementally. Parse target names, classes, @apply, direct properties and tokens with source spans. Reject cycles, unknowns, invalid units and conflicting aliases deterministically.
+Verify T1, T3 and samples/Ravia.Samples.M16/LaneB/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 9B prompt (`B9b` — Generated providers)
+
+```text
+Take Lane B, B9b (M16c) only after all of Wave 9A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/stylesheet-language.md#build-and-rejection-tests and doc/roadmap/design/m16/style-resolution.md#merge-algorithm. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Bind direct Razor class references across providers. Test a missing class and removal of stale effects after switching.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Compiler/ plus assigned tests, showcase and tracker.
+Compile named styles, base component rules, tokens and library manifests to typed tables. Include controls emitted inside prebuilt libraries. Verify a collision diagnostic and two independently built consumers.
+Verify T1, T3 and samples/Ravia.Samples.M16/LaneB/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 9C prompt (`B9c` — Variants and scopes)
+
+```text
+Take Lane B, B9c (M16e.1) only after all of Wave 9B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/stylesheet-language.md#grammar-and-property-inventory and doc/roadmap/design/m16/style-resolution.md#parts-and-opt-out. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Compiler/ plus assigned tests, showcase and tracker.
+Lower variants, StyleScope, Unstyled and declared parts through the sync contract. Generate typed selectors for handwritten controls. Show nested scope restoration and a variant spelling error.
+Verify T2, T3 and samples/Ravia.Samples.M16/LaneB/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 9D prompt (`B9d` — Web cascade)
+
+```text
+Take Lane B, B9d (M16g.1) only after all of Wave 9C is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/style-resolution.md#merge-algorithm and doc/roadmap/design/m16/runtime-appearance.md#invalidation-protocol. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Compiler/WebCss/, src/Ravia.Web/Rendering/ plus assigned tests, showcase and tracker.
+Generate reachable rules for all registered systems and library targets. Switch root attributes atomically. Compare computed style and bounds with the managed fixture including active state and RTL.
+Verify T1, T6 and samples/Ravia.Samples.M16/LaneB/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 9E prompt (`B9e` — Tooling and reload)
+
+```text
+Take Lane B, B9e (M16g.2) only after all of Wave 9D is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/stylesheet-language.md#build-and-rejection-tests and doc/roadmap/design/m16/style-resolution.md#merge-algorithm and doc/roadmap/design/m16/runtime-appearance.md#invalidation-protocol. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.LanguageServer/, src/Ravia.Compiler/ plus assigned tests, showcase and tracker.
+Complete property, token, class, variant and part completions, diagnostics, definition navigation and rename. Test valid and failed reload, rebuild-only manifest changes and stale generated files.
+Verify T3, T8 and samples/Ravia.Samples.M16/LaneB/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10C prompt (`B10a` — Web input parity)
+
+```text
+Take Lane B, B10a (M17b.2) only after all of Wave 10B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/viewport-and-interaction.md#capture-state-machine. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Web/, tests/Ravia.Web.Tests/ plus assigned tests, showcase and tracker.
+Compare browser and WebGPU viewport, wheel, capture, device-scale, focus and cancellation behavior against 10B traces. Defer snapping integration until merged.
+Verify T2, T3 and samples/Ravia.Samples.M17/LaneB/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11A prompt (`B11a` — Inspector generator)
+
+```text
+Take Lane B, B11a (M18e.1) only after M18.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/property-inspector.md#generated-access-and-validation. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Inspector.Generators/ plus assigned tests, showcase and tracker.
+Emit typed descriptors, static getters/setters and editor selection for marked partial models. Verify source diagnostics, generated code and trimming against the frozen runtime contract.
+Verify T5, T7 and samples/Ravia.Samples.M18/LaneB/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11B prompt (`B11b` — Typed property editors)
+
+```text
+Take Lane B, B11b (M18e.2) only after all of Wave 11A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/property-inspector.md#third-party-editor-and-transaction and doc/roadmap/design/m18/property-inspector.md#inspector-reference. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Inspector/ plus assigned tests, showcase and tracker.
+Bind generated editors, groups, custom factories and validation through Controls. Test read-only properties, nested edits, collection virtualization and one optional typed undo transaction.
+Verify T5, T6 and samples/Ravia.Samples.M18/LaneB/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11D prompt (`B11d` — Web and package parity)
+
+```text
+Take Lane B, B11d (M18g) only after all of Wave 11C is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/drawing.md#interchange-and-acceptance and doc/roadmap/design/m18/visualization.md#dense-data-and-third-party-series and doc/roadmap/design/m18/property-inspector.md#third-party-editor-and-transaction. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane planning, readiness and fresh review rules. Work within tests/Ravia.Web.Tests/, src/Ravia.Web/Rendering/ plus assigned tests, showcase and tracker.
+Exercise existing public Canvas translation, generated inspector and accessibility fallbacks in browser and WebGPU, including style changes. Repair only general rendering discrepancies.
+Verify T5, T6 and samples/Ravia.Samples.M18/LaneB/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 12B prompt (`B12a` — Browser workspace parity)
+
+```text
+Take Lane B, B12a (M19a.3) only after all of Wave 12A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m19/docking.md#compose-a-workspace and doc/roadmap/design/m19/commands-and-diagnostics.md#routing. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m19.md, doc/roadmap/m19-professional-workspaces.plan.md, its review, and the M19 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
+Follow the lane planning, readiness and fresh review rules. Work within tests/Ravia.Web.Tests/, src/Ravia.Web/Rendering/ plus assigned tests, showcase and tracker.
+Exercise 12A split model with a fixed keyboard and pointer fixture. Validate model round-trip and fallback only, accessibility and HTML/WebGPU behavior without relying on concurrent docking UI.
+Verify T1, T3 and samples/Ravia.Samples.M19/LaneB/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
 ```

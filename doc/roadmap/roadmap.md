@@ -2,15 +2,15 @@
 
 | | |
 |---|---|
-| **Status** | v1.19 (2026-12-19) — M14 complete. [M15 component authoring](milestones/m15.md) follows v0.1.0-alpha.5 with Wave 8 on A–E. [Changelog](#changelog). |
-| **Date** | 2026-12-19 |
+| **Status** | v1.21 (2026-12-20) — M14 complete. M15 follows v0.1.0-alpha.5. M16–M19 scheduled on [Waves 9–12](lanes/README.md#waves-912-ownership). [Changelog](#changelog). |
+| **Date** | 2026-12-20 |
 | **Based on** | [Vision](../01-vision-and-motivation.md), [Architecture & Rendering](../02-architecture-and-rendering.md), [Cross-Platform & Mobile](../03-cross-platform-and-mobile.md), [Engine Checklist](../05-roadmap-and-engine-checklist.md), Flutter+Rust benchmark `~/work/perfecttimeline/code/rust/pt-app/pt_app` + `pt-engine`, Blazor+MAUI+Web benchmark `~/work/Spotgide/code/frontend/Spotgide-Blazor`, and Flutter+.NET 11 benchmark `~/work/gastro-support/code` |
 
-This roadmap turns Ravia UI's vision—**Flutter-level cross-platform compatibility, Blazor-style `.ravia` control ergonomics, ~35–45 MB NativeAOT footprint, `0 B` steady-state GC, and semantic-HTML Phase-2 Web**—into an ordered series of milestones (`M0`–`M15`). Milestones are sized relatively (**S** ≈ small, **M** ≈ medium, **L** ≈ large) rather than with fixed dates.
+This roadmap turns Ravia UI's vision—**Flutter-level cross-platform compatibility, Blazor-style `.ravia` control ergonomics, ~35–45 MB NativeAOT footprint, `0 B` steady-state GC, and semantic-HTML Phase-2 Web**—into an ordered series of milestones (`M0`–`M19`). Milestones are sized relatively (**S** ≈ small, **M** ≈ medium, **L** ≈ large) rather than with fixed dates.
 
 Live status, session hand-over, per-milestone slice checklists, and parallel multi-agent swimlane trackers live in [`progress.md`](progress.md), [`milestones/`](milestones/), [`flutter-parity-parallel-roadmap.md`](flutter-parity-parallel-roadmap.md), and [`lanes/`](lanes/README.md).
 
-> **Planning horizon note:** Detailed plans and milestone progress trackers exist for **`M0`–`M6`** (`doc/plans/` + `milestones/m3.md`–`m6.md`), and multi-agent wave trackers + copy-pasteable prompts for **`M6d`–`M8`, `M11`, `M12`, `M13`, `M14` & `M15` (`Lanes A–E`)** live under [`lanes/`](lanes/README.md), [`milestones/m11.md`](milestones/m11.md), [`milestones/m12.md`](milestones/m12.md), [`milestones/m13.md`](milestones/m13.md), [`milestones/m14.md`](milestones/m14.md) and [`milestones/m15.md`](milestones/m15.md). Two tracks run **separately** outside the active single-Mac `Lanes A–E` wave schedule:
+> **Planning horizon.** [M15 authoring](milestones/m15.md) → [M16 styling](milestones/m16.md) → [M17 editing](milestones/m17.md) → [M18 Studio](milestones/m18.md) → [M19 workspaces](milestones/m19.md). The [lane queues and prompts](lanes/README.md) cover A–E. Keep the pt_app rewrite moving independently. Two additional tracks run separately.
 > - **Separate Hardware-Gated Tracks — `M9a` Windows ([`Lane G`](lanes/lane-g-windows-host.md)) & `M9b` Linux ([`Lane H`](lanes/lane-h-linux-host.md)):** Moved down the roadmap after `M14` into separate dedicated-machine lanes so Windows and Linux work can each be checked out and executed independently on their own machines.
 > - **Separate Independent Model Track — `M10` (`Ravia.Three` 3D, Lane F):** Tracked in [`milestones/m10.md`](milestones/m10.md) and [`lanes/lane-f-3d-three.md`](lanes/lane-f-3d-three.md); treat it as a non-blocker and exclude it when planning parallel waves across `Lanes A–E`.
 
@@ -50,6 +50,10 @@ flowchart LR
     M7 -.-> M10
     M13 --> M14["M14: Software rendering fallback (tiny-skia, macOS and headless)"]
     M14 --> Alpha5["v0.1.0-alpha.5"] --> M15["M15: Component-aware rendering and RaviaComponent"]
+    M15 --> M16["M16: Global styling and runtime appearance"]
+    M16 --> M17["M17: Geometry and editing foundations"]
+    M17 --> M18["M18: Drawing, visualization and property inspection"]
+    M18 --> M19["M19: Professional workspaces and developer tools"]
     M14 -.-> M9["Separate Track — M9: Windows and Linux Hosts (Dedicated Machines)"]
 ```
 
@@ -68,7 +72,11 @@ flowchart LR
 | **M12** Production Web (`Ravia.Web` + `Ravia.WebGpu` Parity, CLI, Packaging & Live Browser E2E, `Lanes A–E`) | `Ravia.WebGpu` real glyph/emoji atlas, images, 2D `<Canvas>`, & full input/IME; `Ravia.Compiler` compile-time tree-shaken `ravia-generated.css` & `Ravia.Web` full DOM/Top-Layer/responsive/virtualization/SPA `<Link>` parity; `Ravia.Controls` v1+v2 + `Ravia.RichText` + `Ravia.A2Ui` + `BrowserHistoryBridge` sync; full `Ravia.Bridge` + opt-in Web `<Video>`/`MapLibre`/`Audio`/`Camera` adapters; `dotnet new ravia --web`, `ravia add web\|webgpu`, `ravia package web`, live Chromium/Playwright E2E (`make verify-web`), and `Ravia.Web*` NuGet packaging (`31 → 37`) | L | `0 B` steady-state GC on DOM & WebGPU, zero-Node compile-time CSS, `0 B` trim for unused Web media/map adapters, live Metal-backed Chromium WebGPU E2E |
 | **M13** GPU Visual Effects, Liquid Glass, Procedural Shaders (`Ravia.Fx`), 2.5D SDF Lighting & System Materials (`Lanes A–E`) | Core Liquid & Fluted Glass SDF backdrop refraction + Fresnel bevel rims, 2D Coons/bilinear Mesh Gradients, anti-banding Dither/Grain, Inner Shadows & Shimmer/Border-Beam (`0` `ElementNode` ABI growth); desktop `<SystemMaterial>` behind-window vibrancy (`NSGlassEffectView`/`NSVisualEffectView` + `M9` Mica/Wayland seam); `<GpuViewport>` WGSL Compute & opt-in Apple Metal `Rgba16Float` EDR; opt-in `Ravia.Fx` procedural shaders (*Liquid Metal*, *Aurora*, *Neon Glow*, *Electric*, *Metaballs*, …) + scoped 2.5D SDF sphere-traced `<LightScene>`; `ravia add fx`, deterministic `(time, seed)` frame-strip goldens, and `Ravia.Web` CSS + `Ravia.WebGpu` WGSL parity | L | `0` `ElementNode`/`NodeEffectExt` ABI growth, `0 B` overhead when `Ravia.Fx` unused, `0.0%` idle CPU & mobile Low-Power throttling |
 | **M14** [Software rendering fallback](milestones/m14.md) | Desktop renderer selection, `tiny-skia` 2D rendering, macOS bitmap presentation and GPU-free screenshots | L | Startup without a working graphics API, legible controls, bounded buffers and unchanged GPU budgets |
-| **M15** [Component authoring](milestones/m15.md) | Owner-aware builder, simplified events, Canvas, compiler and consumer migration | L | Zero-GC custom controls, correct nested ownership and one Render contract |
+| **M15** [Component authoring](milestones/m15.md) · [Guides](design/README.md#m15) | Owner-aware builder, simplified events, Canvas, compiler and consumer migration | L | Zero-GC custom controls, correct nested ownership and one Render contract |
+| **M16** [Global styling and runtime appearance](milestones/m16.md) · [Guides](design/README.md#m16) | Design System Playground | L | Switch Default, Glass and Compact without remounting. Light, dark and system preference remain independent. A local px-5 changes only horizontal padding, including on a packaged control. |
+| **M17** [Geometry and editing foundations](milestones/m17.md) · [Guides](design/README.md#m17) | Geometry Playground | L | Edit a cubic path in a zoomed viewport, snap it, cancel or commit one undo entry and scrub a numeric field by mouse, touch and keyboard with zero warmed allocations. |
+| **M18** [Drawing, visualization and property inspection](milestones/m18.md) · [Guides](design/README.md#m18) | Ravia Studio | XL | An app edits and undoes a snapped vector path, inspects typed properties and explores a streaming plot. Each optional package also builds in isolation against public APIs. |
+| **M19** [Professional workspaces and developer tools](milestones/m19.md) · [Guides](design/README.md#m19) | Studio Workspace | L | Rearrange and restore a keyboard-accessible workspace, recover a floating panel after its window closes, inspect and replay an interaction, then build an editable Timeline template without a framework timeline dependency. |
 | **M9** *(Separate Track — Dedicated Windows & Linux Machines)* Windows & Linux desktop hosts | Win32 `HWND` + `D3D12` (TSF IME, DirectWrite fallback, UIA, MediaFoundation, `WebView2`, Windows 11 Mica/Acrylic `<SystemMaterial>` & DXGI `Rgba16Float` HDR, `.msix`/Velopack, VS extension) and Linux Wayland/X11 + `Vulkan` (IBus/Fcitx, Fontconfig, AT-SPI, VA-API, Wayland `ext-background-effect-v1` blur, XDG Portals, `AppImage`/Flatpak) + `android-x64`/`osx-x64` RIDs | L | Cross-OS `INativeWindowBackend` parity & `< 45 MiB` idle NativeAOT on GPU, bounded CPU buffers on dedicated Windows/Linux hardware |
 | **M10** *(Separate Track — Independent Lane F)* `Ravia.Three` — three.js-compatible 3D | three.js-identical imperative API (`Scene`, `PerspectiveCamera`, `Mesh`, `MeshStandardMaterial`, `WebGPURenderer`, `GLTFLoader`, `OrbitControls`, `Raycaster`, `AnimationMixer`) + R3F/`drei`-style `.ravia` layer (`<ThreeCanvas>`, `<Mesh>`, `OnFrame`, `<Html>`), native Rust `wgpu` renderer on the shared device via `<GpuViewport>` (PBR, shadows, IBL, skinning, instancing, post-FX), Phase-2 real-three.js web adapter | L | `0 B` GC with three.js-style mutation, `0 B` size for non-3D apps, visual parity with three.js r186 goldens |
 
@@ -307,7 +315,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 ### M9 — Windows & Linux Desktop Hosts *(Separate Hardware-Gated Track — Dedicated Machines)* · L
 
-> **Separate Track:** Moved down the roadmap and decoupled from the active macOS `Lanes A–E` schedule (`M11` → `M12` → `M13` → `M14`). Clone the repository directly onto dedicated Windows and Linux machines to implement, profile, and package `M9a` and `M9b` natively without blocking Web (`M12`), GPU Visual FX (`M13`), or `pt_app` (`M6c.2b`).
+> **Separate Track:** Moved down the roadmap and decoupled from the active macOS `Lanes A–E` schedule (through `M19`). Clone the repository directly onto dedicated Windows and Linux machines to implement, profile, and package `M9a` and `M9b` natively without blocking Web (`M12`), GPU Visual FX (`M13`), or `pt_app` (`M6c.2b`).
 
 **Goal:** Complete full 6-target native desktop/mobile/web parity once dedicated Windows and Linux test machines are available.
 
@@ -446,6 +454,8 @@ Include the [M14 compatibility contract](milestones/m14.md#compatibility-contrac
 
 **Goal** — Make handwritten controls as straightforward to use as generated components. Preserve Razor syntax, identity, accessibility and allocation guarantees. [Design](m15-component-authoring.plan.md) · [slices and gates](milestones/m15.md) · [lane assignments](lanes/README.md).
 
+Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) throughout Wave 8. Keep styling implementation in M16.
+
 1. **M15.0** — After `v0.1.0-alpha.5`, establish ownership, key resolution, event reservation and the sample shell serially.
 2. **8A** — A8a mounted and fragment ownership ∥ B8a compiler parity ∥ C8a interaction queries and events.
 3. **8B** — A8b Canvas ∥ B8b Web parity ∥ C8b Slider and NumericField pilots.
@@ -458,10 +468,73 @@ Include the [M14 compatibility contract](milestones/m14.md#compatibility-contrac
 
 ---
 
+### M16 — Global styling and runtime appearance · L
+
+⬜ [Steps and ownership](milestones/m16.md) · [design](m16-global-styling.plan.md) · [critique](m16-global-styling.review.md) · Wave 9 · **Design System Playground**
+
+- **M16.0** — Freeze the style property schema, identity manifest, provider interface, invalidation flags and generated test data. Inventory existing Variant parameters and Web layers. Provide fake providers, sample controls Panel and Toolbar and a two-assembly fixture and a fake host invalidator before fan-out. Compile the token fixture and confirm Chip, ColorPicker and Tabs keep their existing Variant parameters.
+- **Wave 9A** — A9a Typed style runtime ∥ B9a Stylesheet parser ∥ C9a Control inventory.
+- **Wave 9B** — A9b Context and invalidation ∥ B9b Generated providers ∥ D9a Live appearance switching.
+- **Wave 9C** — B9c Variants and scopes ∥ C9b Control adoption ∥ E9a Effective style inspector.
+- **Wave 9D** — A9c Style performance ∥ B9d Web cascade ∥ C9c Composite parts.
+- **Wave 9E** — B9e Tooling and reload ∥ D9b Platform appearance ∥ E9b Token adoption and Learn.
+- **Serial close-out** — E9c Package and certify styles.
+
+**Done when** — Switch Default, Glass and Compact without remounting. Light, dark and system preference remain independent. A local px-5 changes only horizontal padding, including on a packaged control.
+
+---
+
+### M17 — Geometry and editing foundations · L
+
+⬜ [Steps and ownership](milestones/m17.md) · [design](m17-geometry-editing.plan.md) · [critique](m17-geometry-editing.review.md) · Wave 10 · **Geometry Playground**
+
+- **M17.0** — Register Geometry and Editing projects, freeze coordinate spaces, input phases, numeric tolerances, history capacities and fixtures. Agree on an adapter for controls so Ravia.Controls gains no mandatory Editing dependency.
+- **Wave 10A** — A10a Geometry kernel ∥ C10a Manipulation lifecycle ∥ E10a Bounded edit history.
+- **Wave 10B** — A10b Geometry picking ∥ C10b Viewport transforms ∥ D10a Input adapters.
+- **Wave 10C** — B10a Web input parity ∥ C10c Selection and snapping ∥ E10b Input replay fixtures.
+- **Wave 10D** — A10c Spatial benchmarks ∥ C10d Scrubbable NumericField ∥ E10c Playground integration.
+- **Serial close-out** — E10d Consumer verification.
+
+**Done when** — Edit a cubic path in a zoomed viewport, snap it, cancel or commit one undo entry and scrub a numeric field by mouse, touch and keyboard with zero warmed allocations.
+
+---
+
+### M18 — Drawing, visualization and property inspection · XL
+
+⬜ [Steps and ownership](milestones/m18.md) · [design](m18-drawing-visualization.plan.md) · [critique](m18-drawing-visualization.review.md) · Wave 11 · **Ravia Studio**
+
+- **M18.0** — Register four projects, sample and independent consumer fixtures. Freeze document revision, series, editor descriptor, callback, styling-part and overlay contracts. Agree on Canvas capacities and SVG subset. Provide hand-authored descriptor stubs for generator tests. Compile two external series and verify cached-child membership before locking the composition API.
+- **Wave 11A** — A11a Drawing document ∥ B11a Inspector generator ∥ C11a Visualization coordinates.
+- **Wave 11B** — A11b Drawing surface and tools ∥ B11b Typed property editors ∥ C11b Charts and plots.
+- **Wave 11C** — A11c Bézier editor ∥ C11c Selection overlays ∥ D11a Mobile editing.
+- **Wave 11D** — A11d Geometry capacity and profiling ∥ B11d Web and package parity ∥ C11d Dense series.
+- **Wave 11E** — D11b Device validation ∥ E11a Studio integration.
+- **Serial close-out** — E11b Package and certify Studio.
+
+**Done when** — An app edits and undoes a snapped vector path, inspects typed properties and explores a streaming plot. Each optional package also builds in isolation against public APIs.
+
+---
+
+### M19 — Professional workspaces and developer tools · L
+
+⬜ [Steps and ownership](milestones/m19.md) · [design](m19-professional-workspaces.plan.md) · [critique](m19-professional-workspaces.review.md) · Wave 12 · **Studio Workspace**
+
+- **M19.0** — Register Docking and the Studio workspace sample. Freeze panel IDs, session ownership, schema limits, command contracts, host adapter fakes and replay fixtures. Inventory existing controls, tools, shortcuts and CLI destinations.
+- **Wave 12A** — C12a Docking model ∥ D12a Window integration ∥ E12a Command infrastructure.
+- **Wave 12B** — B12a Browser workspace parity ∥ C12b Dock interactions ∥ E12b Profiler and replay.
+- **Wave 12C** — C12c Workspace controls ∥ D12b Restore workspace ∥ E12c Editable component templates.
+- **Serial close-out** — E12d Workspace validation.
+
+**Done when** — Rearrange and restore a keyboard-accessible workspace, recover a floating panel after its window closes, inspect and replay an interaction, then build an editable Timeline template without a framework timeline dependency.
+
+---
+
 ## Changelog
 
 | Version | Date | Summary |
 |---|---|---|
+| v1.21 | 2026-12-20 | Added [14 detailed designs](design/README.md) with [visual references](design/README.md#visual-references), [API and budget checks](design/README.md#freezing-apis-and-performance-budgets) and direct reading assignments for all 64 M15–M19 slices. |
+| v1.20 | 2026-12-20 | Added M15 styling compatibility and [M16–M19](lanes/README.md#waves-912-ownership) designs, milestones, review reports and parallel queues. [Container queries and scroll timelines](known-issues-later.md#conditional-styling-after-m16) remain deferred. |
 | v1.19 | 2026-12-19 | Scheduled [M15](milestones/m15.md) after alpha.5 across existing A–E lanes with a serial API migration. |
 | v1.18 | 2026-12-15 | Scheduled [M14](milestones/m14.md) software rendering across A, C, D and E. M13 defines visual substitutes and M9 verifies Windows and Linux fallback paths. |
 | v1.17 | 2026-12-15 | Added **`M13` (`Advanced GPU Visual Effects, Liquid Glass, Procedural Shaders [Ravia.Fx], 2.5D SDF Lighting & System Materials`, [`milestones/m13.md`](milestones/m13.md))** right after `M12` Production Web and **before** the separate `M9` Windows & Linux hardware track, parallelized across `Lanes A–E` **Waves `6A`–`6B`** (`Pre-Wave-6 Sync` `0` ABI growth `NodeEffectExt.FxDescriptorIndex` + `Ravia.Fx.csproj` stub; Wave `6A`: `A6a` native WGSL Liquid/Fluted Glass refraction, Mesh Gradients, Dither/Grain, Inner Shadows, Shimmer, procedural FX, 2.5D SDF light pass, `<GpuViewport>` Compute & Apple EDR ∥ `B7a` Tailwind visual-FX tokens, `<SystemMaterial>` lowering & `Ravia.Web` CSS fallbacks ∥ `D6a` macOS `NSGlassEffectView`/`NSVisualEffectView` vibrancy, EDR host & Low-Power throttling; Wave `6B`: `A6b` `Ravia.WebGpu` FX/light/compute parity ∥ `C6a` opt-in `Ravia.Fx` components & `<LightScene>` gallery ∥ `E6a` `ravia add fx`, frame-strip goldens, diagnostics telemetry & NuGet/Learn close-out), and wired `M9a`/`M9b` to inherit `WindowMaterial` for Windows 11 Mica/Acrylic & Wayland blur. |

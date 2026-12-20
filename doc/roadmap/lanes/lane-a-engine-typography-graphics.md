@@ -4,6 +4,7 @@
 |---|---|
 | **Status** | ⬜ M15 queued · ✅ Complete through `M14` (`A1`–`A7b`) — all macOS/iOS/Android/Web/headless slices shipped on `main` (Windows & Linux moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
 | **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · A8a → A8b |
+| **After M15** | ⬜ [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) |
 | **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Viewports/` *(for `M13` `A6a` Compute)*, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B` & `M13` Wave `6B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, **`samples/Ravia.Samples.M7d.Web/Showcases/WebGpuAtlasShowcase.ravia` (+ `.ravia.cs`)** *(isolated Wave `5A` showcase per Option `0A`; do not edit `Program.cs`, `WebShowcaseApp.ravia`, `BrowserShowcaseApp.ravia`, or `.csproj`)*, `samples/Ravia.Samples.M14/A/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web/`, `src/Ravia.Controls/`, `src/Ravia.Fx/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -54,9 +55,70 @@
 [Rendering design](../m15-component-authoring.plan.md) · [milestone steps](../milestones/m15.md) · [integration rules](README.md#wave-8-ownership). Only the following M15 exceptions extend historical ownership. Use src/Ravia/Components/{ComponentHost.Memoization,RenderFragment}.cs in 8A, then src/Ravia/Arena/FrameBuilder.CanvasScope.cs, FrameBuilderState*.cs and related handler guards in 8B. Own `LaneAM15*Tests.cs` in the relevant test projects, `samples/Ravia.Samples.M15/LaneA/` and this tracker. Shared shell and signatures stay with the serial integrator.
 
 - [ ] **Wave 8A (`A8a` — `M15a`)** Component and fragment ownership. Start after M15.0 has merged and passed verification.
+  - Design · [Component authoring — Author contract](../design/m15/component-authoring.md#author-contract) · [Razor and fragments — Walk a forwarded template](../design/m15/razor-and-fragments.md#walk-a-forwarded-template)
   - Enter owners for mounted renders and both fragment thunks. Prove restoration through cache, throw and repeated items. Show parent-owned actions inside a child. T1, T2, T7.
+  - [M16 compatibility](../milestones/m15.md#m16-compatibility-gate) · Test insertion-site cascading markers, callback ownership and cache invalidation independently.
 - [ ] **Wave 8B (`A8b` — `M15d`)** Scoped Canvas drawing. Start after all of Wave 8A has merged and passed verification.
+  - Design · [Component authoring — A third-party drawing control](../design/m15/component-authoring.md#a-third-party-drawing-control)
+  - Verify remaining commands, points, gradients and UTF-8 bytes from an external consumer, including an exact fit and a rejected batch followed by fallback.
   - Implement exclusive Canvas drawing and balanced disposal. Show two independently measured canvases with drag and keyboard input. Test copies, failed opens and CPU/GPU equivalence. T5, T7.
+  - [M16 compatibility](../milestones/m15.md#m16-compatibility-gate) · Prove external drawing controls can use public metadata with no internal access.
+
+### [M16 Global styling and runtime appearance](../milestones/m16.md)
+
+[Design](../m16-global-styling.plan.md) · [review](../m16-global-styling.review.md) · [Wave 9 rules](README.md#waves-912-ownership). Use only the listed M16 paths plus this tracker, LaneAM16* tests and the LaneA sample route.
+
+- [ ] **Wave 9A (`A9a` — `M16a.1`)** Typed style runtime. Start after M16.0 has merged and passed verification.
+  - Design · [Stylesheet language — Grammar and property inventory](../design/m16/stylesheet-language.md#grammar-and-property-inventory) · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm)
+  - Implement the immutable provider lookup, typed property masks, explicit clears and no-provider fast path against frozen fixtures. Compare the resolved fields for p-4 plus px-5 and border-0. Verify T1, T2.
+  - Scope: `src/Ravia/Styling/, src/Ravia/Primitives/StyleOverride*.cs`.
+- [ ] **Wave 9B (`A9b` — `M16a.2`)** Context and invalidation. Start after all of Wave 9A has merged and passed verification.
+  - Design · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm) · [Runtime appearance — Invalidation protocol](../design/m16/runtime-appearance.md#invalidation-protocol)
+  - Wire lookup to the builder, scope checkpoints, primitive emission and component cache. Prove an authored fragment inherits the visual scope at its insertion point. Count cache hits, remeasures and paints. Verify T2, T4.
+  - Scope: `src/Ravia/Arena/, src/Ravia/Components/`.
+- [ ] **Wave 9D (`A9c` — `M16a.3`)** Style performance. Start after all of Wave 9C has merged and passed verification.
+  - Design · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm) · [Runtime appearance — Invalidation protocol](../design/m16/runtime-appearance.md#invalidation-protocol)
+  - Profile 1,000 styled controls and repeated switches. Compare unstyled app, palette-only redraw, layout-changing system and effects fallbacks against the baseline. Verify T4, T7.
+  - Scope: `src/Ravia/Styling/, src/Ravia.WebGpu/`.
+
+### [M17 Geometry and editing foundations](../milestones/m17.md)
+
+[Design](../m17-geometry-editing.plan.md) · [review](../m17-geometry-editing.review.md) · [Wave 10 rules](README.md#waves-912-ownership). Use only the listed M17 paths plus this tracker, LaneAM17* tests and the LaneA sample route.
+
+- [ ] **Wave 10A (`A10a` — `M17a`)** Geometry kernel. Start after M17.0 has merged and passed verification.
+  - Design · [Geometry and bezier — Public geometry](../design/m17/geometry-and-bezier.md#public-geometry)
+  - Implement value types, bounds, subdivision, closest points, length, intersections and containment. Compare endpoints, degenerate paths, self-crossings and randomized split equivalence. Verify T1, T2.
+  - Scope: `src/Ravia.Geometry/`.
+- [ ] **Wave 10B (`A10b` — `M17d`)** Geometry picking. Start after all of Wave 10A has merged and passed verification.
+  - Design · [Geometry and bezier — Picking pipeline](../design/m17/geometry-and-bezier.md#picking-pipeline) · [Snapping selection history — Snap resolver](../design/m17/snapping-selection-history.md#snap-resolver)
+  - Reject by bounds then run precise fill, stroke and anchor tests. Compare visible results with a brute-force oracle. Profile before adding an index. Verify T1, T2.
+  - Scope: `src/Ravia.Geometry/Queries/`.
+- [ ] **Wave 10D (`A10c` — `M17d.2`)** Spatial benchmarks. Start after all of Wave 10C has merged and passed verification.
+  - Design · [Geometry and bezier — Picking pipeline](../design/m17/geometry-and-bezier.md#picking-pipeline)
+  - Profile 1,000 shapes and 10,000 segments at several zooms. Compare allocations, query latency and approximation error to baseline. Keep linear scan unless measurements justify indexing. Verify T1, T7.
+  - Scope: `src/Ravia.Geometry/Queries/, doc/benchmarks/m17-geometry.md`.
+
+### [M18 Drawing, visualization and property inspection](../milestones/m18.md)
+
+[Design](../m18-drawing-visualization.plan.md) · [review](../m18-drawing-visualization.review.md) · [Wave 11 rules](README.md#waves-912-ownership). Use only the listed M18 paths plus this tracker, LaneAM18* tests and the LaneA sample route.
+
+- [ ] **Wave 11A (`A11a` — `M18a.1`)** Drawing document. Start after M18.0 has merged and passed verification.
+  - Design · [Drawing — Application boundary](../design/m18/drawing.md#application-boundary)
+  - Store stable shape and anchor IDs, ordered layers, local transforms, revisions and bounded edits. Verify group movement, hidden and locked filtering and undo without retaining frame data. Verify T1, T2.
+  - Scope: `src/Ravia.Drawing/Document/`.
+- [ ] **Wave 11B (`A11b` — `M18a.2`)** Drawing surface and tools. Start after all of Wave 11A has merged and passed verification.
+  - Design · [Drawing — Tool protocol](../design/m18/drawing.md#tool-protocol) · [Drawing editor](../design/m18/drawing.md#drawing-editor-reference)
+  - Preflight public Canvas budgets and verify the incomplete result when even the fallback cannot fit.
+  - Build visible geometry into reusable Canvas paths. Route pointer and keyboard gestures to select, pan, pen, pencil, shape, text and custom tools. Verify tool cancellation and culling. Verify T1, T2.
+  - Scope: `src/Ravia.Drawing/Surface/, src/Ravia.Drawing/Tools/`.
+- [ ] **Wave 11C (`A11c` — `M18b`)** Bézier editor. Start after all of Wave 11B has merged and passed verification.
+  - Design · [Drawing — Path editor](../design/m18/drawing.md#path-editor)
+  - Add handle modes, exact insertion, break symmetry, deletion and path closing. Round-trip the defined SVG path subset. Use a tool-local overlay via the frozen interface. Verify T1, T2.
+  - Scope: `src/Ravia.Drawing/Tools/, src/Ravia.Drawing/Paths/`.
+- [ ] **Wave 11D (`A11d` — `M18a.3`)** Geometry capacity and profiling. Start after all of Wave 11C has merged and passed verification.
+  - Design · [Drawing — Render and hit-test order](../design/m18/drawing.md#render-and-hit-test-order) · [Visualization — Dense data and third-party series](../design/m18/visualization.md#dense-data-and-third-party-series)
+  - Validate clipped and cached submission with 1,000 shapes and 10,000 segments. Report overflow and fallback quality. Verify steady-state path rebuilding at several zooms. Verify T1, T7.
+  - Scope: `src/Ravia.Drawing/Surface/, doc/benchmarks/m18-drawing.md`.
 
 ---
 
@@ -209,6 +271,8 @@ Limit product changes to native/ravia_native/ and src/Ravia.Gpu/. Include a runn
 
 ```text
 Take Lane A, A8a (M15a) only. Confirm M15.0 has merged and passed verification before starting.
+Read doc/roadmap/design/m15/component-authoring.md#author-contract and doc/roadmap/design/m15/razor-and-fragments.md#walk-a-forwarded-template. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+M15 compatibility check: Test insertion-site cascading markers, callback ownership and cache invalidation independently.
 Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
 Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
 Enter owners for mounted renders and both fragment thunks. Prove restoration through cache, throw and repeated items. Show parent-owned actions inside a child. T1, T2, T7.
@@ -220,9 +284,133 @@ Record evidence, review verdict and outstanding checks in this lane.
 
 ```text
 Take Lane A, A8b (M15d) only. Confirm all of Wave 8A has merged and passed verification before starting.
+Read doc/roadmap/design/m15/component-authoring.md#a-third-party-drawing-control. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Verify remaining commands, points, gradients and UTF-8 bytes from an external consumer, including an exact fit and a rejected batch followed by fallback.
+M15 compatibility check: Prove external drawing controls can use public metadata with no internal access.
 Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
 Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
 Implement exclusive Canvas drawing and balanced disposal. Show two independently measured canvases with drag and keyboard input. Test copies, failed opens and CPU/GPU equivalence. T5, T7.
 Verify the LaneA showcase in samples/Ravia.Samples.M15. Keep the existing Render signature. Use filtered make test-lane checks and leave full gates to serial integration.
 Record evidence, review verdict and outstanding checks in this lane.
+```
+
+### Wave 9A prompt (`A9a` — Typed style runtime)
+
+```text
+Take Lane A, A9a (M16a.1) only after M16.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/stylesheet-language.md#grammar-and-property-inventory and doc/roadmap/design/m16/style-resolution.md#merge-algorithm. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia/Styling/, src/Ravia/Primitives/StyleOverride*.cs plus assigned tests, showcase and tracker.
+Implement the immutable provider lookup, typed property masks, explicit clears and no-provider fast path against frozen fixtures. Compare the resolved fields for p-4 plus px-5 and border-0.
+Verify T1, T2 and samples/Ravia.Samples.M16/LaneA/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 9B prompt (`A9b` — Context and invalidation)
+
+```text
+Take Lane A, A9b (M16a.2) only after all of Wave 9A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/style-resolution.md#merge-algorithm and doc/roadmap/design/m16/runtime-appearance.md#invalidation-protocol. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia/Arena/, src/Ravia/Components/ plus assigned tests, showcase and tracker.
+Wire lookup to the builder, scope checkpoints, primitive emission and component cache. Prove an authored fragment inherits the visual scope at its insertion point. Count cache hits, remeasures and paints.
+Verify T2, T4 and samples/Ravia.Samples.M16/LaneA/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 9D prompt (`A9c` — Style performance)
+
+```text
+Take Lane A, A9c (M16a.3) only after all of Wave 9C is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/style-resolution.md#merge-algorithm and doc/roadmap/design/m16/runtime-appearance.md#invalidation-protocol. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia/Styling/, src/Ravia.WebGpu/ plus assigned tests, showcase and tracker.
+Profile 1,000 styled controls and repeated switches. Compare unstyled app, palette-only redraw, layout-changing system and effects fallbacks against the baseline.
+Verify T4, T7 and samples/Ravia.Samples.M16/LaneA/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10A prompt (`A10a` — Geometry kernel)
+
+```text
+Take Lane A, A10a (M17a) only after M17.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/geometry-and-bezier.md#public-geometry. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Geometry/ plus assigned tests, showcase and tracker.
+Implement value types, bounds, subdivision, closest points, length, intersections and containment. Compare endpoints, degenerate paths, self-crossings and randomized split equivalence.
+Verify T1, T2 and samples/Ravia.Samples.M17/LaneA/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10B prompt (`A10b` — Geometry picking)
+
+```text
+Take Lane A, A10b (M17d) only after all of Wave 10A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/geometry-and-bezier.md#picking-pipeline and doc/roadmap/design/m17/snapping-selection-history.md#snap-resolver. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Geometry/Queries/ plus assigned tests, showcase and tracker.
+Reject by bounds then run precise fill, stroke and anchor tests. Compare visible results with a brute-force oracle. Profile before adding an index.
+Verify T1, T2 and samples/Ravia.Samples.M17/LaneA/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10D prompt (`A10c` — Spatial benchmarks)
+
+```text
+Take Lane A, A10c (M17d.2) only after all of Wave 10C is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/geometry-and-bezier.md#picking-pipeline. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Geometry/Queries/, doc/benchmarks/m17-geometry.md plus assigned tests, showcase and tracker.
+Profile 1,000 shapes and 10,000 segments at several zooms. Compare allocations, query latency and approximation error to baseline. Keep linear scan unless measurements justify indexing.
+Verify T1, T7 and samples/Ravia.Samples.M17/LaneA/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11A prompt (`A11a` — Drawing document)
+
+```text
+Take Lane A, A11a (M18a.1) only after M18.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/drawing.md#application-boundary. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Drawing/Document/ plus assigned tests, showcase and tracker.
+Store stable shape and anchor IDs, ordered layers, local transforms, revisions and bounded edits. Verify group movement, hidden and locked filtering and undo without retaining frame data.
+Verify T1, T2 and samples/Ravia.Samples.M18/LaneA/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11B prompt (`A11b` — Drawing surface and tools)
+
+```text
+Take Lane A, A11b (M18a.2) only after all of Wave 11A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/drawing.md#tool-protocol and doc/roadmap/design/m18/drawing.md#drawing-editor-reference. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Preflight public Canvas budgets and verify the incomplete result when even the fallback cannot fit.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Drawing/Surface/, src/Ravia.Drawing/Tools/ plus assigned tests, showcase and tracker.
+Build visible geometry into reusable Canvas paths. Route pointer and keyboard gestures to select, pan, pen, pencil, shape, text and custom tools. Verify tool cancellation and culling.
+Verify T1, T2 and samples/Ravia.Samples.M18/LaneA/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11C prompt (`A11c` — Bézier editor)
+
+```text
+Take Lane A, A11c (M18b) only after all of Wave 11B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/drawing.md#path-editor. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Drawing/Tools/, src/Ravia.Drawing/Paths/ plus assigned tests, showcase and tracker.
+Add handle modes, exact insertion, break symmetry, deletion and path closing. Round-trip the defined SVG path subset. Use a tool-local overlay via the frozen interface.
+Verify T1, T2 and samples/Ravia.Samples.M18/LaneA/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11D prompt (`A11d` — Geometry capacity and profiling)
+
+```text
+Take Lane A, A11d (M18a.3) only after all of Wave 11C is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/drawing.md#render-and-hit-test-order and doc/roadmap/design/m18/visualization.md#dense-data-and-third-party-series. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Drawing/Surface/, doc/benchmarks/m18-drawing.md plus assigned tests, showcase and tracker.
+Validate clipped and cached submission with 1,000 shapes and 10,000 segments. Report overflow and fallback quality. Verify steady-state path rebuilding at several zooms.
+Verify T1, T7 and samples/Ravia.Samples.M18/LaneA/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
 ```

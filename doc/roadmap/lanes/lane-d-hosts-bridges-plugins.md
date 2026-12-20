@@ -4,6 +4,7 @@
 |---|---|
 | **Status** | ⬜ M15 queued · ✅ Complete through `M14` (`D1`–`D7b`) — all macOS/iOS/Android/Web slices shipped on `main` (Windows & Linux hosts moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
 | **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · D8a |
+| **After M15** | ⬜ [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, **`src/Ravia.Web/Bridges/`**, **`src/Ravia.Web/wwwroot/ravia-bridges.js`**, **`samples/Ravia.Samples.M7d.Web/Showcases/WebBridgesShowcase.ravia{,.cs}`** *(Option 0A; Coordinator wires tabs & `M7d.Web.Browser` `.csproj` link at merge)*, Web media/map adapters *(for `M12` Waves `5A`/`5C`)*, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.Maps/`, `src/Ravia.MapLibre/`, `src/Ravia.{Audio,Billing,PushNotifications,WebView}*/`, `src/Ravia.Sqlite/`, `tools/Ravia.*NativeBuild.targets`, `tools/ensure-*.sh`, `tests/Ravia.Tests/LaneD*.cs`, `tests/Ravia.Web.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, `samples/Ravia.Samples.M14/D/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.WebGpu/`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.*`, `src/Ravia.Controls/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -90,7 +91,58 @@
 [Rendering design](../m15-component-authoring.plan.md) · [milestone steps](../milestones/m15.md) · [integration rules](README.md#wave-8-ownership). Only the following M15 exceptions extend historical ownership. Use src/Ravia.Camera.Web/WebCameraAdapterRegistry.cs and host test fixtures. Leave the final call signature to B8c. Own `LaneDM15*Tests.cs` in the relevant test projects, `samples/Ravia.Samples.M15/LaneD/` and this tracker. Shared shell and signatures stay with the serial integrator.
 
 - [ ] **Wave 8C (`D8a` — `M15e`)** Host and device validation. Start after all of Wave 8B has merged and passed verification.
+  - Design · [Component authoring — A third-party drawing control](../design/m15/component-authoring.md#a-third-party-drawing-control) · [Razor and fragments — Migration and acceptance](../design/m15/razor-and-fragments.md#migration-and-acceptance)
   - Check the existing camera reconciliation fragment owner, offscreen and multi-window isolation. Own device smoke on desktop, iOS and Android. Show an adapter nested in a fragment. Record unavailable checks. T6.
+
+### [M16 Global styling and runtime appearance](../milestones/m16.md)
+
+[Design](../m16-global-styling.plan.md) · [review](../m16-global-styling.review.md) · [Wave 9 rules](README.md#waves-912-ownership). Use only the listed M16 paths plus this tracker, LaneDM16* tests and the LaneD sample route.
+
+- [ ] **Wave 9B (`D9a` — `M16d.1`)** Live appearance switching. Start after all of Wave 9A has merged and passed verification.
+  - Design · [Runtime appearance — Window experiment](../design/m16/runtime-appearance.md#window-experiment)
+  - Test inherited defaults, equal-value overrides, reset, late window creation and disposal before queued updates.
+  - Register per-window appearance services. Batch changes on the UI thread, retain explicit color scheme and connect palette-only requests to cached redraw. Use mock providers until integration. Verify T4, T6.
+  - Scope: `src/Ravia/App/, src/Ravia.Host/`.
+- [ ] **Wave 9E (`D9b` — `M16d.2`)** Platform appearance. Start after all of Wave 9D has merged and passed verification.
+  - Design · [Runtime appearance — Window experiment](../design/m16/runtime-appearance.md#window-experiment)
+  - Check native input overlays, system changes, two windows, headless CPU, high contrast and reduced transparency. Exercise switching with focused input and an active pointer capture. Verify T4, T6.
+  - Scope: `src/Ravia.Host.iOS/, src/Ravia.Host.Android/, src/Ravia.Host/`.
+
+### [M17 Geometry and editing foundations](../milestones/m17.md)
+
+[Design](../m17-geometry-editing.plan.md) · [review](../m17-geometry-editing.review.md) · [Wave 10 rules](README.md#waves-912-ownership). Use only the listed M17 paths plus this tracker, LaneDM17* tests and the LaneD sample route.
+
+- [ ] **Wave 10B (`D10a` — `M17c.2`)** Input adapters. Start after all of Wave 10A has merged and passed verification.
+  - Design · [Viewport and interaction — Capture state machine](../design/m17/viewport-and-interaction.md#capture-state-machine)
+  - Exercise capture cancellation, touch versus scrolling, modifier routing and pen or mouse input using the merged tracker. Use the fixed viewport fixture until integration. Verify T3, T6.
+  - Scope: `src/Ravia.Host/, src/Ravia.Host.iOS/, src/Ravia.Host.Android/`.
+
+### [M18 Drawing, visualization and property inspection](../milestones/m18.md)
+
+[Design](../m18-drawing-visualization.plan.md) · [review](../m18-drawing-visualization.review.md) · [Wave 11 rules](README.md#waves-912-ownership). Use only the listed M18 paths plus this tracker, LaneDM18* tests and the LaneD sample route.
+
+- [ ] **Wave 11C (`D11a` — `M18c.2`)** Mobile editing. Start after all of Wave 11B has merged and passed verification.
+  - Design · [Drawing — Tool protocol](../design/m18/drawing.md#tool-protocol)
+  - Exercise pen, touch, pinch arbitration, IME, screen reader and accessible numeric alternatives using merged 11B APIs. Own devices and record follow-up cases for the new handles. Verify T2, T6.
+  - Scope: `tests/Ravia.Tests/, samples/Ravia.Samples.M18/LaneD/`.
+- [ ] **Wave 11E (`D11b` — `M18g.2`)** Device validation. Start after all of Wave 11D has merged and passed verification.
+  - Design · [Drawing — Path editor](../design/m18/drawing.md#path-editor) · [Visualization — Dense data and third-party series](../design/m18/visualization.md#dense-data-and-third-party-series) · [Property inspector — Acceptance](../design/m18/property-inspector.md#acceptance)
+  - Repeat 11C traces on merged handles, overlays and dense charts. Verify cancellation, undo and platform accessibility. Report outstanding physical-device coverage. Verify T2, T6.
+  - Scope: `tests/Ravia.Tests/, samples/Ravia.Samples.M18/LaneD/`.
+
+### [M19 Professional workspaces and developer tools](../milestones/m19.md)
+
+[Design](../m19-professional-workspaces.plan.md) · [review](../m19-professional-workspaces.review.md) · [Wave 12 rules](README.md#waves-912-ownership). Use only the listed M19 paths plus this tracker, LaneDM19* tests and the LaneD sample route.
+
+- [ ] **Wave 12A (`D12a` — `M19a.2`)** Window integration. Start after M19.0 has merged and passed verification.
+  - Design · [Docking — Moving a panel to another host](../design/m19/docking.md#moving-a-panel-to-another-host)
+  - Require a destination factory for detach. Test remount under the destination appearance and rollback on failure.
+  - Adapt IWindowManager to the frozen panel session interface. Simulate failed opening, secondary close and display loss. Show same-window fallback on platforms without floating windows. Verify T2, T3.
+  - Scope: `src/Ravia.Docking/Hosting/, src/Ravia.Host/`.
+- [ ] **Wave 12C (`D12b` — `M19a.5`)** Restore workspace. Start after all of Wave 12B has merged and passed verification.
+  - Design · [Docking — Persistence and acceptance](../design/m19/docking.md#persistence-and-acceptance) · [Commands and diagnostics — Replay experiment](../design/m19/commands-and-diagnostics.md#replay-experiment) · [Docking workspace](../design/m19/docking.md#docking-reference)
+  - Serialize versioned bounded layout data through an opt-in restoration adapter. Test invalid data, missing panels, stale display bounds, DPI changes and app restart. Verify T1, T3.
+  - Scope: `src/Ravia.Docking/Restoration/`.
 
 ---
 
@@ -266,9 +318,96 @@ Limit product changes to src/Ravia.Host*/ and, for service fallbacks, src/Ravia.
 
 ```text
 Take Lane D, D8a (M15e) only. Confirm all of Wave 8B has merged and passed verification before starting.
+Read doc/roadmap/design/m15/component-authoring.md#a-third-party-drawing-control and doc/roadmap/design/m15/razor-and-fragments.md#migration-and-acceptance. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
 Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md.
 Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
 Check the existing camera reconciliation fragment owner, offscreen and multi-window isolation. Own device smoke on desktop, iOS and Android. Show an adapter nested in a fragment. Record unavailable checks. T6.
 Verify the LaneD showcase in samples/Ravia.Samples.M15. Keep the existing Render signature. Use filtered make test-lane checks and leave full gates to serial integration.
 Record evidence, review verdict and outstanding checks in this lane.
+```
+
+### Wave 9B prompt (`D9a` — Live appearance switching)
+
+```text
+Take Lane D, D9a (M16d.1) only after all of Wave 9A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/runtime-appearance.md#window-experiment. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Test inherited defaults, equal-value overrides, reset, late window creation and disposal before queued updates.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia/App/, src/Ravia.Host/ plus assigned tests, showcase and tracker.
+Register per-window appearance services. Batch changes on the UI thread, retain explicit color scheme and connect palette-only requests to cached redraw. Use mock providers until integration.
+Verify T4, T6 and samples/Ravia.Samples.M16/LaneD/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 9E prompt (`D9b` — Platform appearance)
+
+```text
+Take Lane D, D9b (M16d.2) only after all of Wave 9D is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m16/runtime-appearance.md#window-experiment. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Host.iOS/, src/Ravia.Host.Android/, src/Ravia.Host/ plus assigned tests, showcase and tracker.
+Check native input overlays, system changes, two windows, headless CPU, high contrast and reduced transparency. Exercise switching with focused input and an active pointer capture.
+Verify T4, T6 and samples/Ravia.Samples.M16/LaneD/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 10B prompt (`D10a` — Input adapters)
+
+```text
+Take Lane D, D10a (M17c.2) only after all of Wave 10A is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m17/viewport-and-interaction.md#capture-state-machine. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m17.md, doc/roadmap/m17-geometry-editing.plan.md, its review, and the M17 queue in doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Host/, src/Ravia.Host.iOS/, src/Ravia.Host.Android/ plus assigned tests, showcase and tracker.
+Exercise capture cancellation, touch versus scrolling, modifier routing and pen or mouse input using the merged tracker. Use the fixed viewport fixture until integration.
+Verify T3, T6 and samples/Ravia.Samples.M17/LaneD/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11C prompt (`D11a` — Mobile editing)
+
+```text
+Take Lane D, D11a (M18c.2) only after all of Wave 11B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/drawing.md#tool-protocol. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md.
+Follow the lane planning, readiness and fresh review rules. Work within tests/Ravia.Tests/, samples/Ravia.Samples.M18/LaneD/ plus assigned tests, showcase and tracker.
+Exercise pen, touch, pinch arbitration, IME, screen reader and accessible numeric alternatives using merged 11B APIs. Own devices and record follow-up cases for the new handles.
+Verify T2, T6 and samples/Ravia.Samples.M18/LaneD/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 11E prompt (`D11b` — Device validation)
+
+```text
+Take Lane D, D11b (M18g.2) only after all of Wave 11D is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m18/drawing.md#path-editor and doc/roadmap/design/m18/visualization.md#dense-data-and-third-party-series and doc/roadmap/design/m18/property-inspector.md#acceptance. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m18.md, doc/roadmap/m18-drawing-visualization.plan.md, its review, and the M18 queue in doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md.
+Follow the lane planning, readiness and fresh review rules. Work within tests/Ravia.Tests/, samples/Ravia.Samples.M18/LaneD/ plus assigned tests, showcase and tracker.
+Repeat 11C traces on merged handles, overlays and dense charts. Verify cancellation, undo and platform accessibility. Report outstanding physical-device coverage.
+Verify T2, T6 and samples/Ravia.Samples.M18/LaneD/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 12A prompt (`D12a` — Window integration)
+
+```text
+Take Lane D, D12a (M19a.2) only after M19.0 is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m19/docking.md#moving-a-panel-to-another-host. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Require a destination factory for detach. Test remount under the destination appearance and rollback on failure.
+Read AGENTS.md, doc/roadmap/milestones/m19.md, doc/roadmap/m19-professional-workspaces.plan.md, its review, and the M19 queue in doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Docking/Hosting/, src/Ravia.Host/ plus assigned tests, showcase and tracker.
+Adapt IWindowManager to the frozen panel session interface. Simulate failed opening, secondary close and display loss. Show same-window fallback on platforms without floating windows.
+Verify T2, T3 and samples/Ravia.Samples.M19/LaneD/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
+```
+
+### Wave 12C prompt (`D12b` — Restore workspace)
+
+```text
+Take Lane D, D12b (M19a.5) only after all of Wave 12B is merged and verified. Confirm the recorded base.
+Read doc/roadmap/design/m19/docking.md#persistence-and-acceptance and doc/roadmap/design/m19/commands-and-diagnostics.md#replay-experiment and doc/roadmap/design/m19/docking.md#docking-reference. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
+Read AGENTS.md, doc/roadmap/milestones/m19.md, doc/roadmap/m19-professional-workspaces.plan.md, its review, and the M19 queue in doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md.
+Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Docking/Restoration/ plus assigned tests, showcase and tracker.
+Serialize versioned bounded layout data through an opt-in restoration adapter. Test invalid data, missing panels, stale display bounds, DPI changes and app restart.
+Verify T1, T3 and samples/Ravia.Samples.M19/LaneD/. Use filtered make test-lane checks. Leave shared files and full gates to serial integration.
+Record test results, review verdict and remaining integration checks in this lane.
 ```
