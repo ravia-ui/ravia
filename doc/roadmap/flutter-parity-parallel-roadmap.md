@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | 2026-12-20 · [Roadmap v1.21](roadmap.md) · [Detailed designs](design/README.md) · M14 complete. Waves 8–12 cover M15–M19 after alpha.5. M9 and M10 remain separate. |
+| **Status** | 2026-12-20 · [Roadmap v1.22](roadmap.md) · [Detailed designs](design/README.md) · M14 complete. Waves 8–12 cover M15–M19 after alpha.5. M9a/b and M10 run separately. |
 | **Goal** | Reach **Flutter-equivalent production app-development capabilities across all platforms** using Ravia's `.ravia` Razor ergonomics, C# 15 NativeAOT, `~35–48 MiB` RAM footprint, `0 B` steady-state GC, and `0.0%` idle CPU |
 | **Execution Constraint** | Designed for **concurrent multi-agent sessions on a single Apple Silicon Mac** (macOS + iOS + Android + Web fully buildable & browser-testable locally through `M14`; Windows & Linux desktop hosts isolated on a separate `M9` track for dedicated Windows/Linux machines) |
 | **Lane Trackers & Prompts** | [`lanes/README.md`](lanes/README.md) · [`Lane A`](lanes/lane-a-engine-typography-graphics.md) · [`Lane B`](lanes/lane-b-compiler-l10n-web.md) · [`Lane C`](lanes/lane-c-controls-richtext-scroll.md) · [`Lane D`](lanes/lane-d-hosts-bridges-plugins.md) · [`Lane E`](lanes/lane-e-cli-packaging-devtools.md) · Separate-machine: [`Lane G` (Windows)](lanes/lane-g-windows-host.md) · [`Lane H` (Linux)](lanes/lane-h-linux-host.md) |
@@ -15,12 +15,12 @@
 2. **Immediate Stabilization of Shipped Controls (`M6d`):** Before expanding platform targets, fix broken edge cases in already-shipped controls—specifically mobile multiline `<TextArea>` (`UITextView` / multiline `EditText`), mobile `<RichTextEditor>` soft-keyboard/IME attachment, `<TextInput>`/`<TextArea>` Undo/Redo + >2 KB clipboard paste + UAX #29 extended grapheme cursor movement, and Android local `INotifications` + macOS `IHaptics`.
 3. **Global Typography, `l10n`, `.ravia` Generics & Web Prioritized Early (`M7`):** Pull **lazy `0 B` dirty-RAM OS system-font fallback** (CJK/Arabic/Hebrew/Indic without bundling multi-MB fonts), **RTL/BiDi layout & text shaping**, **compile-time `.arb`/`.l10n.json` CLDR pluralization**, and **`@typeparam T` generic `.ravia` components** directly into `M7` alongside macOS multi-window polish and Phase-2 **`Ravia.Web` / `Ravia.WebGpu`**—100% testable on macOS, iOS Simulator/device, Android Emulator/device, and desktop browsers.
 4. **Reuse Battle-Tested Native/Rust/.NET SDKs Behind Thin `Ravia.*` Adapters (`M8`):** Never re-implement underlying OS/commercial stacks from scratch when official native SDKs or MIT/Apache-2.0 crates already exist (standalone `Microsoft.Maui.Essentials`, Apple `StoreKit 2` + Google `billing-ktx` v7, APNs + `firebase-messaging`, `LAContext` + Android API 28+ `BiometricPrompt`, OS `WKWebView` / `android.webkit.WebView` over `<NativeHost>`, `AVPlayer`/`ExoPlayer` or Rust audio, `thorvg`/`velato` Lottie, and NativeAOT `Sentry`).
-5. **Separate Hardware-Gated Track for Windows & Linux Desktop Hosts (`M9`):** Treat `Win32`+`D3D12` and `Wayland`/`X11`+`Vulkan` desktop hosts as a separate track to be checked out and developed directly on dedicated Windows and Linux machines. Keeping `M7`–`M12` strictly behind `INativeWindowBackend` and `Ravia.Bridge` guarantees all `.ravia` apps and `Ravia.Controls` light up on Windows and Linux without app-code changes.
+5. [M9](milestones/m9.md) uses [reserved integration windows](lanes/README.md#m9-integration-windows) for shared A/D/E work. G and H own only their respective platform implementations. Verify portability with common fixtures on all four RIDs.
 6. **Finish Production Web Locally on macOS (`M12`, Waves `5A`–`5D`):** Because macOS ships native Metal-backed WebGPU browsers, `wasm32-unknown-unknown`, and `.NET 11` Browser WASM tooling, complete full production Web parity (`Ravia.Web` Semantic HTML + `Ravia.WebGpu` canvas + `Ravia.Controls` + media/maps/bridges + `--web` templates + `ravia package web` + live Chromium/Playwright E2E + NuGet packaging) right here across `Lanes A–E` before moving to Windows/Linux hardware.
 
 ---
 
-## 2. Milestone Roadmap (`M6d` → `M19` + Separate `M9` / `M10` Tracks)
+## 2. Milestone Roadmap (`M6d` → `M19` + Separate `M9a` / `M9b` / `M10` Tracks)
 
 ```mermaid
 flowchart LR
@@ -31,11 +31,27 @@ flowchart LR
     M12 --> M13["M13: GPU Visual FX, Liquid Glass, Ravia.Fx, 2.5D SDF Lighting and System Materials"]
     M13 --> M14["M14: Software rendering fallback (tiny-skia, macOS and headless)"]
     M14 --> Alpha5["v0.1.0-alpha.5"] --> M15["M15: Component-aware rendering and RaviaComponent"]
-    M15 --> M16["M16: Global styling and runtime appearance"]
+    M15 --> Sync["M9.0: Serial sync after E8b"]
+    Sync --> Split["M9.1A ∥ M9.1D ∥ M9.1E"]
+    Split --> Base["M9.1: Verified common base"]
+    Base --> Review["Reassess M9c with D and E"]
+    Review --> Start["M16.0 → Wave 9A"]
+    Start --> Plugins["M9c.1 ∥ M9c.2"]
+    Plugins --> Styles["Waves 9B → 9C → 9D"]
+    Styles --> Registration["M9c.3: Registration and consumer proof"]
+    Registration --> M16["Wave 9E → E9c: M16 close"]
     M16 --> M17["M17: Geometry and editing foundations"]
     M17 --> M18["M18: Drawing, visualization and property inspection"]
     M18 --> M19["M19: Professional workspaces and developer tools"]
-    M14 -.-> M9["Separate Track — M9: Windows (Win32/D3D12) and Linux (Wayland/Vulkan) on Dedicated Machines"]
+    Base --> G["G-arm64: Windows host lead"]
+    Base --> H["H-arm64: Linux host lead"]
+    Base -. Windows x64 machine available .-> GX["G-x64: join Windows"]
+    Base -. Linux x64 machine available .-> HX["H-x64: join Linux"]
+    G --> Verify["M9d: Cross-machine verification"]
+    H --> Verify
+    GX --> Verify
+    HX --> Verify
+    Registration --> Verify
 ```
 
 ### `M6d` — Shipped Control, Mobile IME & Notification Stabilization · S–M
@@ -94,12 +110,12 @@ flowchart LR
 
 ---
 
-### `M9` — Hardware-Gated Windows & Linux Desktop Hosts · L
-*(Scheduled once dedicated Windows and Linux test machines are available.)*
+### `M9` — Platform isolation, native plugins and desktop hosts · L
+After verified E8b run M9.0, then M9.1A ∥ M9.1D ∥ M9.1E and serial M9.1 integration. Release [G-arm64 and H-arm64](lanes/README.md#desktop-machine-queues) to lead both ports. G-x64 and H-x64 join the same OS queues as their hardware arrives. M9d needs all four native results. On the Mac review [architecture risks](design/README.md#m9-risk-checks) and record the [M9c decision](milestones/m9.md#m9c-reassessment) before M16.0. By default reserve M9c.1 ∥ M9c.2 between 9A and 9B, then M9c.3 between 9D and 9E. M9d gathers joint verification. See the [slice checklist](milestones/m9.md) and [architecture guides](design/README.md#m9).
 
-- **`M9a` — Windows Desktop Host (`win-x64`, `win-arm64`) — [`Lane G`](lanes/lane-g-windows-host.md) (`G1`–`G5`, dedicated Windows machine):**
+- **`M9a` — Windows Desktop Host (`win-x64`, `win-arm64`) — [`Lane G`](lanes/lane-g-windows-host.md) (`G1`–`G5`, Windows ARM64 first, x64 later):**
   - Thin Win32 `HWND` `INativeWindowBackend` + `wgpu` `Direct3D 12` swapchain (multi-window, per-monitor `WM_DPICHANGED`, custom titlebar hit-testing, Explorer OLE file-drop, Windows 11 `DWMWA_SYSTEMBACKDROP_TYPE` Mica/Acrylic `<SystemMaterial>` & DXGI `Rgba16Float` HDR from `M13`), TSF/`IMM32` IME, DirectWrite `IDWriteFontFallback` lazy font fallback, Windows UI Automation (`UIA`) accessibility, Media Foundation DXGI zero-copy `<Video>`, `WebView2` `<WebView>` host, Windows Hello `IBiometrics`, Win32 `Ravia.Bridge` (COM dialogs, Credential Manager, Jump Lists/tray/menu), `ravia package` `.msix`/Velopack bundler, and Visual Studio 2022/2026 `.ravia` LSP + Live Inspector extension.
-- **`M9b` — Linux Desktop Host (`linux-x64`, `linux-arm64`) & Secondary x64 RIDs — [`Lane H`](lanes/lane-h-linux-host.md) (`H1`–`H4`, dedicated Linux machine):**
+- **`M9b` — Linux Desktop Host (`linux-x64`, `linux-arm64`) & Secondary x64 RIDs — [`Lane H`](lanes/lane-h-linux-host.md) (`H1`–`H4`, Linux ARM64 first, x64 later):**
   - Thin Wayland (`xdg-shell`) / X11 `INativeWindowBackend` + `wgpu` `Vulkan` swapchain (including Wayland `ext-background-effect-v1` / compositor blur for `M13` `<SystemMaterial>`), IBus/Fcitx IME, Fontconfig lazy system-font fallback, `AT-SPI` accessibility, `VA-API`/DMA-BUF `<Video>`, `WebKitGTK` `<WebView>`, XDG Desktop Portals `Ravia.Bridge` (DBus file chooser, Secret Service, notifications, `StatusNotifierItem` tray), `ravia package` `.desktop` + `AppImage`/Flatpak bundler, plus `Ravia.Native.android-x64` (x86_64 Android CI emulators) and `Ravia.Native.osx-x64` RIDs.
 
 For both M9 hosts, verify the [M14 startup policy](milestones/m14.md#startup-policy) in packaged builds: [`Lane G`](lanes/lane-g-windows-host.md) owns Windows (WARP, Win32 CPU bitmap presentation, diagnostics and `.msix`/Velopack packaging) and [`Lane H`](lanes/lane-h-linux-host.md) owns Linux (Lavapipe, Wayland/X11 CPU presentation, diagnostics and `AppImage`/Flatpak packaging).
@@ -179,7 +195,7 @@ Start from the tagged alpha.5 baseline. Follow the [rendering contract](m15-comp
 
 ⬜ [Steps and ownership](milestones/m16.md) · [design](m16-global-styling.plan.md) · [critique](m16-global-styling.review.md) · Wave 9 · **Design System Playground**
 
-M16.0 → A9a ∥ B9a ∥ C9a → A9b ∥ B9b ∥ D9a → B9c ∥ C9b ∥ E9a → A9c ∥ B9d ∥ C9c → B9e ∥ D9b ∥ E9b → E9c.
+M16.0 → A9a ∥ B9a ∥ C9a → M9c.1 ∥ M9c.2 → A9b ∥ B9b ∥ D9a → B9c ∥ C9b ∥ E9a → A9c ∥ B9d ∥ C9c → M9c.3 → B9e ∥ D9b ∥ E9b → E9c.
 
 **Done when** — Switch Default, Glass and Compact without remounting. Light, dark and system preference remain independent. A local px-5 changes only horizontal padding, including on a packaged control.
 
@@ -268,11 +284,17 @@ Every slice across Lanes A–E must follow Ravia's two-stage **cross-model verif
 | **Wave 8C** | [M15 validation](milestones/m15.md) | — | — | — | D8a hosts and devices | E8a benchmarks and snippets |
 | **Serial migration** | [M15b.3](milestones/m15.md) | — | B8c compiler and repository-wide Render change | — | — | — |
 | **Serial close-out** | [M15f.2](milestones/m15.md) | — | — | — | — | E8b Learn, packaging and gates |
+| **M9.0** | ⬜ [M9](milestones/m9.md) serial after E8b | — | — | — | — | — |
+| **M9.1 parallel** | ⬜ [M9](milestones/m9.md) from M9.0 | M9.1A native ABI | — | — | M9.1D host extraction | M9.1E selective builds |
+| **M9.1 integration** | ⬜ [M9](milestones/m9.md) serial proof, release G-arm64 and H-arm64 | — | — | — | — | — |
+| **M9c reassessment** | ⬜ [Coordinator decision before M16.0](milestones/m9.md#m9c-reassessment) | — | — | — | D manual consumer | E restore and capacity |
 | **Pre-Wave 9** | ⬜ [M16.0 serial](milestones/m16.md) | — | — | — | — | — |
 | **Wave 9A** | ⬜ [M16](milestones/m16.md) | A9a Typed style runtime | B9a Stylesheet parser | C9a Control inventory | — | — |
+| **M9c first window** | ⬜ [M9](milestones/m9.md) after verified 9A | — | — | — | M9c.2 external fixtures | M9c.1 resolver |
 | **Wave 9B** | ⬜ [M16](milestones/m16.md) | A9b Context and invalidation | B9b Generated providers | — | D9a Live appearance switching | — |
 | **Wave 9C** | ⬜ [M16](milestones/m16.md) | — | B9c Variants and scopes | C9b Control adoption | — | E9a Effective style inspector |
 | **Wave 9D** | ⬜ [M16](milestones/m16.md) | A9c Style performance | B9d Web cascade | C9c Composite parts | — | — |
+| **M9c integration** | ⬜ [M9](milestones/m9.md) after verified 9D and both plugin slices | — | — | — | Support E | M9c.3 registration and CLI |
 | **Wave 9E** | ⬜ [M16](milestones/m16.md) | — | B9e Tooling and reload | — | D9b Platform appearance | E9b Token adoption and Learn |
 | **Serial close-out** | ⬜ [M16](milestones/m16.md) | — | — | — | — | E9c Package and certify styles |
 | **Pre-Wave 10** | ⬜ [M17.0 serial](milestones/m17.md) | — | — | — | — | — |
@@ -306,4 +328,4 @@ To keep concurrent single-Mac development friction-free:
    - `make worktree-add LANE=c BRANCH=lane/c-w1` → creates `.worktrees/lane-c` on branch `lane/c-w1` from `main`.
    - `make worktree-list` / `make worktree-remove LANE=c` → lists or removes `.worktrees/lane-c`.
    - `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneCW1` → runs fast single-project tests (`-nr:false` so parallel worktrees do not leave idle `PPID=1` MSBuild worker nodes) without deleting `tests/*/TestResults` or rebuilding mobile/Rust targets across the whole solution.
-3. **`doc/roadmap/roadmap.md` (`v1.21`), `milestones/m11.md`, `milestones/m12.md`, `milestones/m13.md`, `milestones/m14.md`, `milestones/m15.md` through `milestones/m19.md` & `known-issues-later.md`:** Synced with this `M6d`–`M19` + Separate `M9`/`M10` Tracks sequence and [`lanes/README.md`](lanes/README.md).
+3. **`doc/roadmap/roadmap.md` (`v1.22`), `milestones/m9.md`, `milestones/m11.md`, `milestones/m12.md`, `milestones/m13.md`, `milestones/m14.md`, `milestones/m15.md` through `milestones/m19.md` & `known-issues-later.md`:** Synced with this `M6d`–`M19` + Separate `M9a`/`M9b`/`M10` Tracks sequence and [`lanes/README.md`](lanes/README.md).

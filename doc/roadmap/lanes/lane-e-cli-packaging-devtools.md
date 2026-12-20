@@ -4,7 +4,9 @@
 |---|---|
 | **Status** | ⬜ M15 queued · ✅ Complete through `M14` (`E1`–`E7b`, closes `M12`, `M13` & `M14`) — all macOS/iOS/Android/Web/headless slices shipped on `main` (Windows & Linux packaging moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
 | **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · E8a → serial E8b |
-| **After M15** | ⬜ [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md) |
+| **After M15** | ⬜ [M9.0 → verified M9.1](../milestones/m9.md#3-order-and-next-step) → [M9c decision](../milestones/m9.md#m9c-reassessment) → [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md) |
+| **[M9 window](README.md#m9-integration-windows)** | ⬜ After serial M9.0, M9.1E selective build and test paths, then M9c.1 and M9c.3 resolution and registration. Follow the [M9 checklist](../milestones/m9.md). Leave Windows/Linux implementation paths to G/H. |
+| **M9 design reading** | [Builds](../design/m9/builds.md) · [Plugins](../design/m9/plugins.md) · [Extensions](../design/m9/extensions.md) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/`, Web Playwright E2E harness *(for `M12` Wave `5D`)*, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, `samples/Ravia.Samples.M14/E/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Web*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -61,6 +63,38 @@
   - Validate matching packed runtime/compiler in a clean consumer. Finalize API migration notes, templates and Learn. Record post-migration results including device and Web parity. Close only with verified gates. T1–T8.
   - [M16 compatibility](../milestones/m15.md#m16-compatibility-gate) · Record all five M16 compatibility proofs including the packaged custom control.
 
+### [M9 queue and launch prompts](../milestones/m9.md#3-order-and-next-step)
+
+Use each item only at its [scheduled window](README.md#m9-integration-windows).
+
+- [ ] **M9.1E** after serial M9.0. Prove managed-only, prebuilt and source builds. Leave binding declarations to A and shared solution edits to the coordinator.
+
+```text
+Take Lane E, M9.1E only. Check the verified revision for serial M9.0 in doc/roadmap/milestones/m9.md §3.
+Read AGENTS.md, the M9 decision log, assigned guides in doc/roadmap/design/README.md and the lane playbook.
+Prove managed-only, prebuilt and source builds. Leave binding declarations to A and shared solution edits to the coordinator.
+Supply the clean restore graph, project boundary rationale, D5 prototype evidence and estimated D/E effort for each M9c window.
+Follow the slice planning, review and serial integration rules. Return proof and revision to the coordinator.
+```
+
+- [ ] **M9c.1** after integrated Wave 9A. Implement resolution and restore against the frozen D5 test feed. Verify D’s fixtures at integration before 9B.
+
+```text
+Take Lane E, M9c.1 only. Check the recorded M9c decision in §5 and the verified revision for integrated Wave 9A in doc/roadmap/milestones/m9.md §3.
+Read AGENTS.md, the M9 decision log, assigned guides in doc/roadmap/design/README.md and the lane playbook.
+Implement resolution and restore against the frozen D5 test feed. Verify D’s fixtures at integration before 9B.
+Follow the slice planning, review and serial integration rules. Return proof and revision to the coordinator.
+```
+
+- [ ] **M9c.3** after integrated Wave 9D including both earlier plugin slices. With D support verify generated registration, overrides and clean install and removal before 9E.
+
+```text
+Take Lane E, M9c.3 only. Check the recorded M9c decision in §5 and the verified revision for integrated Wave 9D including both earlier plugin slices in doc/roadmap/milestones/m9.md §3.
+Read AGENTS.md, the M9 decision log, assigned guides in doc/roadmap/design/README.md and the lane playbook.
+With D support verify generated registration, overrides and clean install and removal before 9E.
+Follow the slice planning, review and serial integration rules. Return proof and revision to the coordinator.
+```
+
 ### [M16 Global styling and runtime appearance](../milestones/m16.md)
 
 [Design](../m16-global-styling.plan.md) · [review](../m16-global-styling.review.md) · [Wave 9 rules](README.md#waves-912-ownership). Use only the listed M16 paths plus this tracker, LaneEM16* tests and the LaneE sample route.
@@ -69,7 +103,7 @@
   - Design · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm) · [Runtime appearance — Invalidation protocol](../design/m16/runtime-appearance.md#invalidation-protocol)
   - Show the winning declaration, discarded layers, scope and source location using lazy debug metadata. Confirm disabled diagnostics add no per-frame work. Verify T2, T7.
   - Scope: `src/Ravia.Diagnostics/Styling/, src/Ravia.Diagnostics/Protocol/`.
-- [ ] **Wave 9E (`E9b` — `M16h`)** Token adoption and Learn. Start after all of Wave 9D has merged and passed verification.
+- [ ] **Wave 9E (`E9b` — `M16h`)** Token adoption and Learn. Start after Wave 9D and the [verified M9c.3 handoff](../milestones/m9.md#3-order-and-next-step).
   - Design · [Stylesheet language — One application, three complete system files](../design/m16/stylesheet-language.md#one-application-three-complete-system-files) · [Style resolution — A property-level oracle](../design/m16/style-resolution.md#a-property-level-oracle) · [Runtime appearance — Public interaction](../design/m16/runtime-appearance.md#public-interaction)
   - Exercise generated radius, spacing and font-size tokens from the B9b schema. Ship three example systems, authoring guide and a standalone template. Test absent styles preserve existing applications. Verify T1, T8.
   - Scope: `learn/, src/Ravia.Cli/`.
@@ -296,7 +330,7 @@ Record evidence, review verdict and outstanding checks in this lane.
 ```text
 Take Lane E, E8b (M15f.2) only. Confirm B8c has merged and passed verification before starting.
 Read doc/roadmap/design/m15/component-authoring.md#acceptance and doc/roadmap/design/m15/razor-and-fragments.md#migration-and-acceptance. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
-M15 compatibility check: Record all five M16 compatibility proofs including the packaged custom control.
+M15 compatibility check: Record all five M16 compatibility proofs including the packaged custom control. Hand the verified E8b revision to the M9.0 coordinator before M16.0.
 Read AGENTS.md, doc/roadmap/m15-component-authoring.plan.md and its review, doc/roadmap/milestones/m15.md and the M15 checklist in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
 Follow the lane playbook for planning, readiness and fresh-context review. Stay within the assigned paths.
 Validate matching packed runtime/compiler in a clean consumer. Finalize API migration notes, templates and Learn. Record post-migration results including device and Web parity. Close only with verified gates. T1–T8.
@@ -319,7 +353,7 @@ Record test results, review verdict and remaining integration checks in this lan
 ### Wave 9E prompt (`E9b` — Token adoption and Learn)
 
 ```text
-Take Lane E, E9b (M16h) only after all of Wave 9D is merged and verified. Confirm the recorded base.
+Take Lane E, E9b (M16h) only after Wave 9D and M9c.3 are merged and verified. Confirm the post-plugin base in doc/roadmap/milestones/m9.md §3.
 Read doc/roadmap/design/m16/stylesheet-language.md#one-application-three-complete-system-files and doc/roadmap/design/m16/style-resolution.md#a-property-level-oracle and doc/roadmap/design/m16/runtime-appearance.md#public-interaction. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
 Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-e-cli-packaging-devtools.md.
 Follow the lane planning, readiness and fresh review rules. Work within learn/, src/Ravia.Cli/ plus assigned tests, showcase and tracker.

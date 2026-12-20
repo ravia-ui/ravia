@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | ⬜ M15 queued · ✅ Complete through `M13`/`M14` (`B1`–`B7a`; `M14` needed no compiler changes) — all slices shipped on `main` (Visual Studio extension moved to [Lane G](lane-g-windows-host.md) `G5`) |
 | **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · B8a → B8b → serial B8c |
-| **After M15** | ⬜ [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md) |
+| **After M15** | ⬜ [M9.0 → verified M9.1](../milestones/m9.md#3-order-and-next-step) → [M9c decision](../milestones/m9.md#m9c-reassessment) → [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia/Localization/`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.{js,css}`, `src/Ravia.Web/buildTransitive/Ravia.Web.props`, `samples/Ravia.Samples.M7d.Web/Showcases/WebCssSpaLinksShowcase.ravia` (+ `.ravia.cs`), `tests/Ravia.Compiler.Tests/`, `tests/Ravia.LanguageServer.Tests/`, `tests/Ravia.Web.Tests/LaneB*.cs`, `tests/Ravia.Tests/LaneB*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneB*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.WebGpu/` *(owned by Lane A in `M12`)*, `src/Ravia.Web/Bridges/` & `ravia-bridges.js` *(owned by Lane D in `M12`)*, `src/Ravia.Controls/`, `src/Ravia.RichText/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -64,7 +64,7 @@
   - Design · [Stylesheet language — Grammar and property inventory](../design/m16/stylesheet-language.md#grammar-and-property-inventory) · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm)
   - Collect AdditionalFiles incrementally. Parse target names, classes, @apply, direct properties and tokens with source spans. Reject cycles, unknowns, invalid units and conflicting aliases deterministically. Verify T1, T3.
   - Scope: `src/Ravia.Compiler/Styling/, src/Ravia.Compiler/buildTransitive/`.
-- [ ] **Wave 9B (`B9b` — `M16c`)** Generated providers. Start after all of Wave 9A has merged and passed verification.
+- [ ] **Wave 9B (`B9b` — `M16c`)** Generated providers. Start after Wave 9A and the [verified M9c.1 and M9c.2 handoff](../milestones/m9.md#3-order-and-next-step).
   - Design · [Stylesheet language — Build and rejection tests](../design/m16/stylesheet-language.md#build-and-rejection-tests) · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm)
   - Bind direct Razor class references across providers. Test a missing class and removal of stale effects after switching.
   - Compile named styles, base component rules, tokens and library manifests to typed tables. Include controls emitted inside prebuilt libraries. Verify a collision diagnostic and two independently built consumers. Verify T1, T3.
@@ -77,7 +77,7 @@
   - Design · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm) · [Runtime appearance — Invalidation protocol](../design/m16/runtime-appearance.md#invalidation-protocol)
   - Generate reachable rules for all registered systems and library targets. Switch root attributes atomically. Compare computed style and bounds with the managed fixture including active state and RTL. Verify T1, T6.
   - Scope: `src/Ravia.Compiler/WebCss/, src/Ravia.Web/Rendering/`.
-- [ ] **Wave 9E (`B9e` — `M16g.2`)** Tooling and reload. Start after all of Wave 9D has merged and passed verification.
+- [ ] **Wave 9E (`B9e` — `M16g.2`)** Tooling and reload. Start after Wave 9D and the [verified M9c.3 handoff](../milestones/m9.md#3-order-and-next-step).
   - Design · [Stylesheet language — Build and rejection tests](../design/m16/stylesheet-language.md#build-and-rejection-tests) · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm) · [Runtime appearance — Invalidation protocol](../design/m16/runtime-appearance.md#invalidation-protocol)
   - Complete property, token, class, variant and part completions, diagnostics, definition navigation and rename. Test valid and failed reload, rebuild-only manifest changes and stale generated files. Verify T3, T8.
   - Scope: `src/Ravia.LanguageServer/, src/Ravia.Compiler/`.
@@ -296,7 +296,7 @@ Record test results, review verdict and remaining integration checks in this lan
 ### Wave 9B prompt (`B9b` — Generated providers)
 
 ```text
-Take Lane B, B9b (M16c) only after all of Wave 9A is merged and verified. Confirm the recorded base.
+Take Lane B, B9b (M16c) only after Wave 9A and M9c.1 and M9c.2 are merged and verified. Confirm the post-plugin base in doc/roadmap/milestones/m9.md §3.
 Read doc/roadmap/design/m16/stylesheet-language.md#build-and-rejection-tests and doc/roadmap/design/m16/style-resolution.md#merge-algorithm. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
 Bind direct Razor class references across providers. Test a missing class and removal of stale effects after switching.
 Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
@@ -333,7 +333,7 @@ Record test results, review verdict and remaining integration checks in this lan
 ### Wave 9E prompt (`B9e` — Tooling and reload)
 
 ```text
-Take Lane B, B9e (M16g.2) only after all of Wave 9D is merged and verified. Confirm the recorded base.
+Take Lane B, B9e (M16g.2) only after Wave 9D and M9c.3 are merged and verified. Confirm the post-plugin base in doc/roadmap/milestones/m9.md §3.
 Read doc/roadmap/design/m16/stylesheet-language.md#build-and-rejection-tests and doc/roadmap/design/m16/style-resolution.md#merge-algorithm and doc/roadmap/design/m16/runtime-appearance.md#invalidation-protocol. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
 Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-b-compiler-l10n-web.md.
 Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.LanguageServer/, src/Ravia.Compiler/ plus assigned tests, showcase and tracker.

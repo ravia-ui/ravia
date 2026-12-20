@@ -15,6 +15,55 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 
 ---
 
+## M9 integration windows
+
+[M9 checklist and evidence](../milestones/m9.md) · [Architecture reading assignments](../design/README.md#m9). Keep the numbered M15–M19 waves and Lane F unchanged. These are additional bookings for existing lanes, within the same three-agent Mac limit. Wave 9 still means M16.
+
+| When | Mac work | Dedicated machines |
+|---|---|---|
+| During M15 | Read-only contract inventory when capacity permits. Protect D8a/E8a, B8c migration and E8b close. | Inventory both ARM64 machines. Keep x64 pending until each machine arrives. |
+| Immediately after verified M15f.2 / E8b | Coordinator runs M9.0 alone and records the sync revision. | Prepare conformance runners. |
+| After verified M9.0 | A/M9.1A ∥ D/M9.1D ∥ E/M9.1E. Integrate in A → D → E order and verify the combined base serially. | No G1 or H1 from a sibling branch. |
+| After recorded M9.1 | Coordinator and D/E [reassess M9c](../milestones/m9.md#m9c-reassessment), then M16.0 → Wave 9A. | Start G-arm64 and H-arm64. Each x64 queue can join as soon as its machine is available. |
+| After verified 9A | E/M9c.1 ∥ D/M9c.2. Merge in that order and verify both before 9B. | G and H continue independently. |
+| After both plugin slices | 9B → 9C → 9D. | G and H continue independently. |
+| After verified 9D | E/M9c.3 with D support → 9E → E9c → M17–M19. | Consume verified plugin tooling when available. |
+| After G5 and H4 on both architectures plus M9c.3 | Coordinator schedules M9d at a serial integration boundary. | Verify the same integrated revision on each RID. |
+
+Use the [M9 handoff record](../milestones/m9.md#3-order-and-next-step) to select the next base. The M9c windows remain in force unless the coordinator records an approved revision and updates all affected prompts. If a shared gate fails, repair it before launching its successors. Preserve the three-agent limit by running fewer siblings at once if needed. No Windows/Linux evidence is required for M9.1, M9c or M16–M19. F retains Three ownership.
+
+Only the coordinator edits the root solution, shared Cargo manifests, global MSBuild wiring, aggregate pack scripts and roadmap status during integration. A owns shared ABI and GPU code, D owns host and bridge contracts, E owns resolver, build modules, CNG and templates. G/H request shared changes from these owners with a failing contract case. ARM64 leads each OS and owns shared implementation until a specific task is delegated. Use separate branches per concurrent checkout.
+
+---
+
+### Desktop machine queues
+
+G and H are OS contracts. G1–G5 and H1–H4 remain feature steps. Use the machine-specific prompt below for each checkout. ARM64 machines are available now. During M15 and before M9.1, restrict them to preparation. Use x64 for the future 64-bit Intel/AMD machines.
+
+| Queue | Availability | Work after M9.1 |
+|---|---|---|
+| [G-arm64](lane-g-arm64-windows.md) | Available | Implement all [Windows steps](lane-g-windows-host.md), integrate shared changes and verify win-arm64. |
+| [H-arm64](lane-h-arm64-linux.md) | Available | Implement all [Linux steps](lane-h-linux-host.md), including Wayland and X11, and verify linux-arm64. |
+| [G-x64](lane-g-x64-windows.md) | Awaiting hardware | Join Windows at the latest verified shared revision, take delegated tasks and verify win-x64. |
+| [H-x64](lane-h-x64-linux.md) | Awaiting hardware | Join Linux at the latest verified shared revision, take delegated tasks and verify linux-x64. |
+
+If x64 joins before the first OS merge, start with its toolchain and ABI checks from M9.1. Otherwise replay landed steps before claiming coverage. Each OS lead records base, file ownership and results in its parent page. A late machine never requires a second host implementation.
+
+### Coordinator launch prompt
+
+```text
+Read AGENTS.md, doc/roadmap/milestones/m9.md §3 and the M9 guide assignments in doc/roadmap/design/README.md.
+Check the last verified main revision, gate evidence and current worktrees. Select only the next released step.
+After E8b run M9.0 alone. Freeze D1–D5, independent fixtures and write boundaries. Record the verified SHA.
+After all three M9.1 slices integrate serially, record the combined proof and release G-arm64 and H-arm64. Add each x64 queue when its hardware arrives.
+Before M16.0 review the four M9 risks in doc/roadmap/design/README.md with D/E. Record the M9c reassessment in M9 §5 even if unchanged. Keep the following defaults until any approved change is reflected in the schedule and prompts.
+After 9A schedule M9c.1 and M9c.2 together. Verify their joint result before 9B. After 9D schedule M9c.3 before 9E.
+Record pending device evidence per RID. Schedule M9d only when G5 and H4 have native evidence for all four RIDs and M9c.3 is verified.
+Follow the planning, review and serial merge rules below. Never infer permission to merge or push from a schedule.
+```
+
+---
+
 ## 1.4 Live Parallel Wave Roadmap (`Lanes A–E`)
 
 *(Track and execute waves in this order; independent `Lane F` is excluded.)*
@@ -46,11 +95,17 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 | **Wave 8C** | ⬜ [M15 validation](../milestones/m15.md) | — | — | — | D8a hosts and devices | E8a benchmarks and snippets |
 | **Serial migration** | ⬜ [M15b.3](../milestones/m15.md) | — | B8c compiler and repository-wide Render change | — | — | — |
 | **Serial close-out** | ⬜ [M15f.2](../milestones/m15.md) | — | — | — | — | E8b Learn, packaging and gates |
+| **M9.0** | ⬜ [M9](../milestones/m9.md) serial after E8b | — | — | — | — | — |
+| **M9.1 parallel** | ⬜ [M9](../milestones/m9.md) from M9.0 | M9.1A native ABI | — | — | M9.1D host extraction | M9.1E selective builds |
+| **M9.1 integration** | ⬜ [M9](../milestones/m9.md) serial proof, release G-arm64 and H-arm64 | — | — | — | — | — |
+| **M9c reassessment** | ⬜ [Coordinator decision before M16.0](../milestones/m9.md#m9c-reassessment) | — | — | — | D manual consumer | E restore and capacity |
 | **Pre-Wave 9** | ⬜ [M16.0 serial](../milestones/m16.md) | — | — | — | — | — |
 | **Wave 9A** | ⬜ [M16](../milestones/m16.md) | A9a Typed style runtime | B9a Stylesheet parser | C9a Control inventory | — | — |
+| **M9c first window** | ⬜ [M9](../milestones/m9.md) after verified 9A | — | — | — | M9c.2 external fixtures | M9c.1 resolver |
 | **Wave 9B** | ⬜ [M16](../milestones/m16.md) | A9b Context and invalidation | B9b Generated providers | — | D9a Live appearance switching | — |
 | **Wave 9C** | ⬜ [M16](../milestones/m16.md) | — | B9c Variants and scopes | C9b Control adoption | — | E9a Effective style inspector |
 | **Wave 9D** | ⬜ [M16](../milestones/m16.md) | A9c Style performance | B9d Web cascade | C9c Composite parts | — | — |
+| **M9c integration** | ⬜ [M9](../milestones/m9.md) after verified 9D and both plugin slices | — | — | — | Support E | M9c.3 registration and CLI |
 | **Wave 9E** | ⬜ [M16](../milestones/m16.md) | — | B9e Tooling and reload | — | D9b Platform appearance | E9b Token adoption and Learn |
 | **Serial close-out** | ⬜ [M16](../milestones/m16.md) | — | — | — | — | E9c Package and certify styles |
 | **Pre-Wave 10** | ⬜ [M17.0 serial](../milestones/m17.md) | — | — | — | — | — |
@@ -80,7 +135,7 @@ For Waves 8–12 use the [detailed design index and decision legend](../design/R
 
 ### Waves 9–12 ownership
 
-- The coordinator completes each serial M<N>.0 after the previous milestone passes close-out. Own solution registration, package wiring, sample shell, shared contracts and frozen fixtures. The blank lane cells in those rows keep peers from launching early. Use the current merged base, never the original alpha tag for subsequent waves.
+- The coordinator starts M16.0 after M9.1 integration and the M9c reassessment, then M17.0–M19.0 after the preceding numbered milestone closes. Own solution registration, package wiring, sample shell, shared contracts and frozen fixtures. The blank lane cells in those rows keep peers from launching early. Use the current merged base, never the original alpha tag for subsequent waves.
 - Each lane uses its existing **Wave Queue & Checklist** and **Copy-Paste Agent Prompts**. For M16–M19 only the matching design row, lane-specific tests, lane page and sample route extend historical ownership. Prefix tests with Lane<X>M<N> in the relevant project. No peer can edit shared project or package files while parallel work is active. When a project file is explicitly assigned for isolated resources, reserve it for that lane alone.
 - Use isolated worktrees from the same verified base. Run up to three active lanes. D has exclusive simulator/device access. Collect timing baselines in isolation. Use targeted tests and fixtures while siblings are active. Follow §§3–4 and integrate left to right with the named post-merge proof before advancing. The final E row in each milestone is serial and owns the shared verification report.
 - Follow the [M15 compatibility gate](../milestones/m15.md#m16-compatibility-gate). [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md). F, G and H stay independent. A has no scheduled Wave 12 edits.
@@ -126,9 +181,18 @@ make worktree-add LANE=b BRANCH=codex/b-m15-8a
 make worktree-add LANE=c BRANCH=codex/c-m15-8a
 # Remove each finished worktree before reusing its lane for a later wave.
 
-# On dedicated Windows or Linux machines, create the matching separate-track worktree:
-make worktree-add LANE=g BRANCH=lane/g-m9a   # Windows machine (M9a)
-make worktree-add LANE=h BRANCH=lane/h-m9b   # Linux machine (M9b)
+# After verified M9.0, use its recorded base for these three sibling worktrees.
+make worktree-add LANE=a BRANCH=codex/a-m9-1a
+make worktree-add LANE=d BRANCH=codex/d-m9-1d
+make worktree-add LANE=e BRANCH=codex/e-m9-1e
+
+# On each dedicated clone after M9.1 use only the matching line.
+# Select the verified main revision first, including landed OS work for late joiners.
+git worktree add -b codex/g-arm64-m9 .worktrees/lane-g-arm64 HEAD
+git worktree add -b codex/h-arm64-m9 .worktrees/lane-h-arm64 HEAD
+# Later, on native x64 hardware:
+git worktree add -b codex/g-x64-m9 .worktrees/lane-g-x64 HEAD
+git worktree add -b codex/h-x64-m9 .worktrees/lane-h-x64 HEAD
 ```
 
 Open a separate Antigravity session in each `.worktrees/lane-<x>` folder (or run `/teamwork` assigning one worker per lane) and paste the corresponding **Wave Prompt** from that lane's markdown file:

@@ -4,7 +4,9 @@
 |---|---|
 | **Status** | ⬜ M15 queued · ✅ Complete through `M14` (`A1`–`A7b`) — all macOS/iOS/Android/Web/headless slices shipped on `main` (Windows & Linux moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
 | **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · A8a → A8b |
-| **After M15** | ⬜ [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) |
+| **After M15** | ⬜ [M9.0 → verified M9.1](../milestones/m9.md#3-order-and-next-step) → [M9c decision](../milestones/m9.md#m9c-reassessment) → [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) |
+| **[M9 window](README.md#m9-integration-windows)** | ⬜ After serial M9.0, M9.1A shared surface ABI and native modules. Follow the [M9 checklist](../milestones/m9.md). Leave Windows/Linux implementation paths to G/H. |
+| **M9 design reading** | [Surfaces](../design/m9/surfaces.md) · [Builds](../design/m9/builds.md) |
 | **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Viewports/` *(for `M13` `A6a` Compute)*, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B` & `M13` Wave `6B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, **`samples/Ravia.Samples.M7d.Web/Showcases/WebGpuAtlasShowcase.ravia` (+ `.ravia.cs`)** *(isolated Wave `5A` showcase per Option `0A`; do not edit `Program.cs`, `WebShowcaseApp.ravia`, `BrowserShowcaseApp.ravia`, or `.csproj`)*, `samples/Ravia.Samples.M14/A/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web/`, `src/Ravia.Controls/`, `src/Ravia.Fx/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -64,6 +66,20 @@
   - Implement exclusive Canvas drawing and balanced disposal. Show two independently measured canvases with drag and keyboard input. Test copies, failed opens and CPU/GPU equivalence. T5, T7.
   - [M16 compatibility](../milestones/m15.md#m16-compatibility-gate) · Prove external drawing controls can use public metadata with no internal access.
 
+### [M9 queue and launch prompts](../milestones/m9.md#3-order-and-next-step)
+
+Use each item only at its [scheduled window](README.md#m9-integration-windows).
+
+- [ ] **M9.1A** after serial M9.0. Own managed ABI types, Rust platform dispatch and layout and lifetime tests. Leave native build targets to E.
+
+```text
+Take Lane A, M9.1A only. Check the verified revision for serial M9.0 in doc/roadmap/milestones/m9.md §3.
+Read AGENTS.md, the M9 decision log, assigned guides in doc/roadmap/design/README.md and the lane playbook.
+Own managed ABI types, Rust platform dispatch and layout and lifetime tests. Leave native build targets to E.
+Document which OS variation requires each new abstraction and supply the shared ABI and performance evidence.
+Follow the slice planning, review and serial integration rules. Return proof and revision to the coordinator.
+```
+
 ### [M16 Global styling and runtime appearance](../milestones/m16.md)
 
 [Design](../m16-global-styling.plan.md) · [review](../m16-global-styling.review.md) · [Wave 9 rules](README.md#waves-912-ownership). Use only the listed M16 paths plus this tracker, LaneAM16* tests and the LaneA sample route.
@@ -72,7 +88,7 @@
   - Design · [Stylesheet language — Grammar and property inventory](../design/m16/stylesheet-language.md#grammar-and-property-inventory) · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm)
   - Implement the immutable provider lookup, typed property masks, explicit clears and no-provider fast path against frozen fixtures. Compare the resolved fields for p-4 plus px-5 and border-0. Verify T1, T2.
   - Scope: `src/Ravia/Styling/, src/Ravia/Primitives/StyleOverride*.cs`.
-- [ ] **Wave 9B (`A9b` — `M16a.2`)** Context and invalidation. Start after all of Wave 9A has merged and passed verification.
+- [ ] **Wave 9B (`A9b` — `M16a.2`)** Context and invalidation. Start after Wave 9A and the [verified M9c.1 and M9c.2 handoff](../milestones/m9.md#3-order-and-next-step).
   - Design · [Style resolution — Merge algorithm](../design/m16/style-resolution.md#merge-algorithm) · [Runtime appearance — Invalidation protocol](../design/m16/runtime-appearance.md#invalidation-protocol)
   - Wire lookup to the builder, scope checkpoints, primitive emission and component cache. Prove an authored fragment inherits the visual scope at its insertion point. Count cache hits, remeasures and paints. Verify T2, T4.
   - Scope: `src/Ravia/Arena/, src/Ravia/Components/`.
@@ -309,7 +325,7 @@ Record test results, review verdict and remaining integration checks in this lan
 ### Wave 9B prompt (`A9b` — Context and invalidation)
 
 ```text
-Take Lane A, A9b (M16a.2) only after all of Wave 9A is merged and verified. Confirm the recorded base.
+Take Lane A, A9b (M16a.2) only after Wave 9A and M9c.1 and M9c.2 are merged and verified. Confirm the post-plugin base in doc/roadmap/milestones/m9.md §3.
 Read doc/roadmap/design/m16/style-resolution.md#merge-algorithm and doc/roadmap/design/m16/runtime-appearance.md#invalidation-protocol. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
 Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-a-engine-typography-graphics.md.
 Follow the lane planning, readiness and fresh review rules. Work within src/Ravia/Arena/, src/Ravia/Components/ plus assigned tests, showcase and tracker.

@@ -96,7 +96,7 @@ Card can surround this fragment with its own buttons. Activating Save must call 
 
 ### M16 compatibility requirements · M15.0 through E8b
 
-[Global styling](m16-global-styling.plan.md) starts after M15. Preserve the following seams within the existing work. No stylesheet parser, runtime style provider, extra node fields or inactive rendering work in M15.
+[Global styling](m16-global-styling.plan.md) starts after M15 and the [verified M9.1 platform base](milestones/m9.md#3-order-and-next-step) with the [M9c reassessment](milestones/m9.md#m9c-reassessment) recorded. Preserve the following seams within the existing work. No stylesheet parser, runtime style provider, extra node fields or inactive rendering work in M15.
 
 | Owner | Compatibility contract | Evidence before release |
 |---|---|---|

@@ -95,14 +95,14 @@ Exercise width, explicit resets and class composition on both a raw button and a
 
 | Decision | Choice | Status | Reason |
 |---|---|---|---|
-| Scope | Global styling and runtime appearance | Accepted | User-approved sequence after M15 |
+| Scope | Global styling and runtime appearance | Accepted | After M15, verified M9.1 and recorded M9c reassessment |
 | New packages | none | Provisional | Verify isolated dependency graph at sync |
 | API spellings and budgets | Examples and bounds above | Provisional | Compile fixtures and baseline before parallel work |
-| Execution | A9a ∥ B9a ∥ C9a → A9b ∥ B9b ∥ D9a → B9c ∥ C9b ∥ E9a → A9c ∥ B9d ∥ C9c → B9e ∥ D9b ∥ E9b → E9c | Provisional | Each parallel row works against the previous merged base |
+| Execution | A9a ∥ B9a ∥ C9a → M9c.1 ∥ M9c.2 → A9b ∥ B9b ∥ D9a → B9c ∥ C9b ∥ E9a → A9c ∥ B9d ∥ C9c → M9c.3 → B9e ∥ D9b ∥ E9b → E9c | Provisional | Use the verified base at each step, including both M9c windows |
 
 ## Phased steps and file ownership
 
-**M16.0** follows M15 serial migration and consumer tests. Freeze the style property schema, identity manifest, provider interface, invalidation flags and generated test data. Inventory existing Variant parameters and Web layers. Provide fake providers, sample controls Panel and Toolbar and a two-assembly fixture and a fake host invalidator before fan-out. Compile the token fixture and confirm Chip, ColorPicker and Tabs keep their existing Variant parameters.
+**M16.0** starts on the verified [M9.1 base](milestones/m9.md#3-order-and-next-step), after the M15 migration and consumer tests are rechecked and the [M9c reassessment](milestones/m9.md#m9c-reassessment) is recorded. Freeze the style property schema, identity manifest, provider interface, invalidation flags and generated test data. Inventory existing Variant parameters and Web layers. Provide fake providers, sample controls Panel and Toolbar and a two-assembly fixture and a fake host invalidator before fan-out. Compile the token fixture and confirm Chip, ColorPicker and Tabs keep their existing Variant parameters.
 
 **A** samples/Ravia.Samples.M16/{Program.cs,Lane*/}, tests/Ravia.Tests/Lane?M16*Tests.cs and corresponding Web/compiler fixtures, learn/snippets/Ravia.Learn.Snippets/M16Snippets.cs and doc/benchmarks/m16.md. **M** RaviaUi.slnx and relevant build, package and Learn indexes in serial integration. **D** none. Paths below narrow the work for each slice. Create cohesive partials and keep non-test files ≤1,000 lines.
 

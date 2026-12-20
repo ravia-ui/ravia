@@ -4,7 +4,9 @@
 |---|---|
 | **Status** | ⬜ M15 queued · ✅ Complete through `M14` (`D1`–`D7b`) — all macOS/iOS/Android/Web slices shipped on `main` (Windows & Linux hosts moved to [Lane G](lane-g-windows-host.md) / [Lane H](lane-h-linux-host.md)) |
 | **Next after alpha.5** | ⬜ [M15](../milestones/m15.md) · D8a |
-| **After M15** | ⬜ [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md) |
+| **After M15** | ⬜ [M9.0 → verified M9.1](../milestones/m9.md#3-order-and-next-step) → [M9c decision](../milestones/m9.md#m9c-reassessment) → [M16](../milestones/m16.md) → [M17](../milestones/m17.md) → [M18](../milestones/m18.md) → [M19](../milestones/m19.md) |
+| **[M9 window](README.md#m9-integration-windows)** | ⬜ After serial M9.0, M9.1D shared runtime and macOS extraction, then M9c.2 public plugin fixtures. Follow the [M9 checklist](../milestones/m9.md). Leave Windows/Linux implementation paths to G/H. |
+| **M9 design reading** | [Hosting](../design/m9/hosting.md) · [Extensions](../design/m9/extensions.md) · [Plugins](../design/m9/plugins.md) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, **`src/Ravia.Web/Bridges/`**, **`src/Ravia.Web/wwwroot/ravia-bridges.js`**, **`samples/Ravia.Samples.M7d.Web/Showcases/WebBridgesShowcase.ravia{,.cs}`** *(Option 0A; Coordinator wires tabs & `M7d.Web.Browser` `.csproj` link at merge)*, Web media/map adapters *(for `M12` Waves `5A`/`5C`)*, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.Maps/`, `src/Ravia.MapLibre/`, `src/Ravia.{Audio,Billing,PushNotifications,WebView}*/`, `src/Ravia.Sqlite/`, `tools/Ravia.*NativeBuild.targets`, `tools/ensure-*.sh`, `tests/Ravia.Tests/LaneD*.cs`, `tests/Ravia.Web.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, `samples/Ravia.Samples.M14/D/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.WebGpu/`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.*`, `src/Ravia.Controls/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -68,7 +70,7 @@
   - **Converged (`lane/d-w4c`):** Opt-in `src/Ravia.Sqlite/` + `src/Ravia.Sqlite.Generators/` (`SourceGear.sqlite3 3.55.0` native-assets-only + `buildTransitive/Ravia.Sqlite.targets` pruning Apple `e_sqlite3` to `0 B`; pure `[LibraryImport]` + `[assembly: DisableRuntimeMarshalling]`; inline tagged union `SqliteParam` + `ISqlRowReader<TSelf>`; commit-consistent `[UnmanagedCallersOnly]` hooks + `SqliteLiveQuery<T>` `Sync()` + latched `ReadOnlySpan<T>` `0 B` steady-state render GC; `RSQL001`–`RSQL006` + Roslyn-tokenized `.ravia` `@code` scanner), `IAppDirectories.GetSharedContainerPath` + `RegisterDefaultIfMissing<TService>` across `Ravia.Bridge`, macOS, iOS (`IosAppDirectories`), Android (`AndroidAppDirectories`), and `MauiEssentials`, `M8c2a` Tab 7 `SqliteLab` (`--tab=sqlite --smoke-check` `0 B` GC / `0` idle frames / `39.92 MiB`), `M2c.Shared` Tab 6 `MediaLabSqlite` (`M2c.iOS` `0 B` `e_sqlite3.a` & `M2c.Android` `.apk` `libe_sqlite3.so` `0x4000` 16 KB ELF), Learn guide & snippets. Plan: [`lane-d-w4c-sqlite-and-app-groups.plan.md`](../../plans/lane-d-w4c-sqlite-and-app-groups.plan.md). Review: 2 rounds dual-model (`neon-r2` + `carbon-r2` 0 critical/high) + `spec-auditor` (`spec_verdict: met`).
 - [x] **Wave 5A (`D5a` — `M12d.1`): Full `Ravia.Bridge` Browser Parity & Browser Persistence (`src/Ravia.Web/Bridges/`)**
   - Implement zero-`IJSRuntime` `[JSImport]` browser adapters for `IWebAuthenticator` (OIDC PKCE popup/redirect + `history.replaceState` URL scrubber), `IBiometrics` (WebAuthn `navigator.credentials`), `IFileDialog` (File System Access API + `<input type="file">` fallback), `IShare`, `IGeolocation`, `IPreferences` (`localStorage`), `ISecureStore` & `IRestorationState` (`sessionStorage`/IndexedDB), `IConnectivity`, `IWakelock`, `INotifications`, `IDeepLinkService`, and `IAppDirectories` (plus `Ravia.Sqlite` OPFS/WASM guidance).
-  - **Implemented (`lane/d-w5a`, Option 0A + Path D1):** Decomposed `IBrowserInteropBridge` into `IBrowserInteropBase` + 6 trim-isolated capability sub-interfaces + `[SupportedOSPlatform("browser")] BrowserBridgesModule` & `BrowserSliceJsInterops` (strictly `<= 3`-arg `Action` `[JSImport]` callbacks, `Span<double>` `MemoryView` geolocation/sensor pulls, monotonic `int operationId` + `CancelPendingOperation` abort, C# snapshot parsing); added `BrowserWebAuthenticator` (OIDC PKCE popup + `COOP` severance detection + `sessionStorage` pending redirect state + fail-closed Login CSRF + C# `BrowserOAuthUrlScrubber`), upgraded `BrowserWebAuthnBiometrics`, `BrowserSecureStore` (`SessionEncrypted` tab-keyed IDB 8-entry ring + IDB-blocked orphan wipe; opt-in `PersistentIndexedDb` race-safe `get`/`add` + `ConstraintError` re-read; fail-closed `Unavailable`; `:` key separator), synchronous `BrowserRestorationHostSource` (`sessionStorage` / `PersistAcrossDesktopLaunches` `localStorage` + `bfcache`-safe `pagehide`/`visibilitychange`), `BrowserAppDirectories` (virtual OPFS paths + `Ravia.Sqlite` OPFS/Worker roadmap), `BrowserFileDialog` + shared 64-handle LRU `BrowserFileHandleStore`, `BrowserGeolocation`, `BrowserWakelock`, `BrowserNotifications`, pre-scrubbed `BrowserDeepLinkService`, lazy `BrowserConnectivity` (`navigator.connection`), `BrowserShare` clipboard fallback, `BrowserPreferences` suite isolation + key guard, `BrowserAppInfo`, `BrowserDeviceInfo`, 9-value `BrowserPermissions` (+ iOS Safari motion+orientation permission), `BrowserHaptics`, `BrowserSensors` (C# Euler→quaternion `0 B` GC), granular `UseBrowser*()` (`RegisterOrUpdateDefault` + per-`RaviaBridgeServices` slice interop reuse + `SetBrowserAfterEventCallback` + `CA1416`-clean non-browser guard), `ravia-bridges.js` (823 LOC, `node --check` clean), `WebBridgesShowcase.ravia{,.cs}`, `LaneDW5aSnippets.cs`, and `Ravia.Web.Tests` (`41/41` pass, `0 B` steady-state GC, `0` idle listeners). Plan: [`lane-d-w5a-web-bridges-parity.plan.md`](../../plans/lane-d-w5a-web-bridges-parity.plan.md).
+  - **Implemented (`lane/d-w5a`, Option 0A + Path D1):** Decomposed `IBrowserInteropBridge` into `IBrowserInteropBase` + 6 trim-isolated capability sub-interfaces + `[SupportedOSPlatform("browser")] BrowserBridgesModule` & `BrowserSliceJsInterops` (strictly `<= 3`-arg `Action` `[JSImport]` callbacks, `Span<double>` `MemoryView` geolocation/sensor pulls, monotonic `int operationId` + `CancelPendingOperation` abort, C# snapshot parsing); added `BrowserWebAuthenticator` (OIDC PKCE popup + `COOP` severance detection + `sessionStorage` pending redirect state + fail-closed Login CSRF + C# `BrowserOAuthUrlScrubber`), upgraded `BrowserWebAuthnBiometrics`, `BrowserSecureStore` (`SessionEncrypted` tab-keyed IDB 8-entry ring + IDB-blocked orphan wipe; opt-in `PersistentIndexedDb` race-safe `get`/`add` + `ConstraintError` re-read; fail-closed `Unavailable`; `:` key separator), synchronous `BrowserRestorationHostSource` (`sessionStorage` / `PersistAcrossDesktopLaunches` `localStorage` + `bfcache`-safe `pagehide`/`visibilitychange`), `BrowserAppDirectories` (virtual OPFS paths + `Ravia.Sqlite` OPFS/Worker roadmap), `BrowserFileDialog` + shared 64-handle LRU `BrowserFileHandleStore`, `BrowserGeolocation`, `BrowserWakelock`, `BrowserNotifications`, pre-scrubbed `BrowserDeepLinkService`, lazy `BrowserConnectivity` (`navigator.connection`), `BrowserShare` clipboard fallback, `BrowserPreferences` suite isolation + key guard, `BrowserAppInfo`, `BrowserDeviceInfo`, 9-value `BrowserPermissions` (+ iOS Safari motion+orientation permission), `BrowserHaptics`, `BrowserSensors` (C# Euler→quaternion `0 B` GC), granular `UseBrowser*()` (`RegisterOrUpdateDefault` + per-`RaviaBridgeServices` slice interop reuse + `SetBrowserAfterEventCallback` + `CA1416`-clean non-browser guard), `ravia-bridges.js` (823 LOC, `node --check` clean), `WebBridgesShowcase.ravia{,.cs}`, `LaneDW5aSnippets.cs`, and `Ravia.Web.Tests` (`41/41` pass, `0 B` steady-state GC, `0` idle listeners). Plan: `lane-d-w5a-web-bridges-parity.plan.md` (absent from checkout).
 - [x] **Wave 5C (`D5b` — `M12d.2`): Opt-In Production Web Media & Map Adapters (`Video`, `MapLibre`, `Audio`, `Camera`)**
   - Ship trim-safe opt-in Web adapters (`UseWebVideo`, `UseWebMapLibre`, `UseWebAudio`, `UseWebCamera`): HTML5 `<video>` + HLS/PiP/`MediaSession`, `Ravia.MapLibre` (`maplibre-gl` JS bridge matching `M5c.3` camera/GeoJSON/clustering/popups/events), `Ravia.Audio` Web Audio `AudioContext` SFX pools + `MediaRecorder` mic, and `Ravia.Camera` `getUserMedia` + `BarcodeDetector` (`0 B` when unused).
   - **Converged (`lane/d-w5b`, Fork `W4-A` + Option `0A`):** Shipped 4 federated opt-in `.Web` packages (`src/Ravia.Video.Web/`, `src/Ravia.MapLibre.Web/`, `src/Ravia.Audio.Web/`, `src/Ravia.Camera.Web/`) with package-prefixed `buildTransitive/Ravia.*.Web.targets`, lazy ESM assets under `_content/Ravia.*.Web/`, `browser-wasm` native dylib skip in `Ravia.MapLibre.targets`, surgical owned seams in `Ravia.Video`/`Ravia.MapLibre`/`Ravia.Camera` (`0` edits to `src/Ravia.Web/`), unified `samples/Ravia.Samples.M7d.Web/Showcases/D5b/WebMediaAndMapsShowcase.ravia{,.cs}`, `LaneDW5bSnippets.cs`, and `tests/Ravia.Web.Tests/LaneDW5b*.cs`. Plan: [`lane-d-w5b-web-media-and-maplibre.plan.md`](../../plans/lane-d-w5b-web-media-and-maplibre.plan.md). Review: 2 rounds dual-model (`d-neon-r2: clear`, `d-carbon-r2: clear`) + `spec-auditor: met`. Verification: `14/14` `LaneDW5b` + `8/8` core regressions (`Ravia.Tests`), `6/6` JS ESM `node --check`, `0 B` steady-state GC, max `889` LOC non-test file (`<= 1,000` LOC), all 4 `.Web` Release builds + `M7d.Web.Browser` + `Ravia.Learn.Snippets` clean (`0` warnings/errors).
@@ -94,16 +96,39 @@
   - Design · [Component authoring — A third-party drawing control](../design/m15/component-authoring.md#a-third-party-drawing-control) · [Razor and fragments — Migration and acceptance](../design/m15/razor-and-fragments.md#migration-and-acceptance)
   - Check the existing camera reconciliation fragment owner, offscreen and multi-window isolation. Own device smoke on desktop, iOS and Android. Show an adapter nested in a fragment. Record unavailable checks. T6.
 
+### [M9 queue and launch prompts](../milestones/m9.md#3-order-and-next-step)
+
+Use each item only at its [scheduled window](README.md#m9-integration-windows).
+
+- [ ] **M9.1D** after serial M9.0. Extract the Mac host and prove existing startup, embedding and mobile behavior against the frozen interfaces.
+
+```text
+Take Lane D, M9.1D only. Check the verified revision for serial M9.0 in doc/roadmap/milestones/m9.md §3.
+Read AGENTS.md, the M9 decision log, assigned guides in doc/roadmap/design/README.md and the lane playbook.
+Extract the Mac host and prove existing startup, embedding and mobile behavior against the frozen interfaces.
+Supply a manual consumer trace, host conformance results and actual M16 dependencies for the M9c reassessment.
+Follow the slice planning, review and serial integration rules. Return proof and revision to the coordinator.
+```
+
+- [ ] **M9c.2** after integrated Wave 9A. Build external service and native control fixtures from D5 with manual registration. Hand them to E for the joint test before 9B. Support E after 9D.
+
+```text
+Take Lane D, M9c.2 only. Check the recorded M9c decision in §5 and the verified revision for integrated Wave 9A in doc/roadmap/milestones/m9.md §3.
+Read AGENTS.md, the M9 decision log, assigned guides in doc/roadmap/design/README.md and the lane playbook.
+Build external service and native control fixtures from D5 with manual registration. Hand them to E for the joint test before 9B. Support E after 9D.
+Follow the slice planning, review and serial integration rules. Return proof and revision to the coordinator.
+```
+
 ### [M16 Global styling and runtime appearance](../milestones/m16.md)
 
 [Design](../m16-global-styling.plan.md) · [review](../m16-global-styling.review.md) · [Wave 9 rules](README.md#waves-912-ownership). Use only the listed M16 paths plus this tracker, LaneDM16* tests and the LaneD sample route.
 
-- [ ] **Wave 9B (`D9a` — `M16d.1`)** Live appearance switching. Start after all of Wave 9A has merged and passed verification.
+- [ ] **Wave 9B (`D9a` — `M16d.1`)** Live appearance switching. Start after Wave 9A and the [verified M9c.1 and M9c.2 handoff](../milestones/m9.md#3-order-and-next-step).
   - Design · [Runtime appearance — Window experiment](../design/m16/runtime-appearance.md#window-experiment)
   - Test inherited defaults, equal-value overrides, reset, late window creation and disposal before queued updates.
   - Register per-window appearance services. Batch changes on the UI thread, retain explicit color scheme and connect palette-only requests to cached redraw. Use mock providers until integration. Verify T4, T6.
   - Scope: `src/Ravia/App/, src/Ravia.Host/`.
-- [ ] **Wave 9E (`D9b` — `M16d.2`)** Platform appearance. Start after all of Wave 9D has merged and passed verification.
+- [ ] **Wave 9E (`D9b` — `M16d.2`)** Platform appearance. Start after Wave 9D and the [verified M9c.3 handoff](../milestones/m9.md#3-order-and-next-step).
   - Design · [Runtime appearance — Window experiment](../design/m16/runtime-appearance.md#window-experiment)
   - Check native input overlays, system changes, two windows, headless CPU, high contrast and reduced transparency. Exercise switching with focused input and an active pointer capture. Verify T4, T6.
   - Scope: `src/Ravia.Host.iOS/, src/Ravia.Host.Android/, src/Ravia.Host/`.
@@ -329,7 +354,7 @@ Record evidence, review verdict and outstanding checks in this lane.
 ### Wave 9B prompt (`D9a` — Live appearance switching)
 
 ```text
-Take Lane D, D9a (M16d.1) only after all of Wave 9A is merged and verified. Confirm the recorded base.
+Take Lane D, D9a (M16d.1) only after Wave 9A and M9c.1 and M9c.2 are merged and verified. Confirm the post-plugin base in doc/roadmap/milestones/m9.md §3.
 Read doc/roadmap/design/m16/runtime-appearance.md#window-experiment. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
 Test inherited defaults, equal-value overrides, reset, late window creation and disposal before queued updates.
 Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md.
@@ -342,7 +367,7 @@ Record test results, review verdict and remaining integration checks in this lan
 ### Wave 9E prompt (`D9b` — Platform appearance)
 
 ```text
-Take Lane D, D9b (M16d.2) only after all of Wave 9D is merged and verified. Confirm the recorded base.
+Take Lane D, D9b (M16d.2) only after Wave 9D and M9c.3 are merged and verified. Confirm the post-plugin base in doc/roadmap/milestones/m9.md §3.
 Read doc/roadmap/design/m16/runtime-appearance.md#window-experiment. Cover the applicable worked cases in tests. Preserve locked behavior and verify proposed APIs against the sync decisions.
 Read AGENTS.md, doc/roadmap/milestones/m16.md, doc/roadmap/m16-global-styling.plan.md, its review, and the M16 queue in doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md.
 Follow the lane planning, readiness and fresh review rules. Work within src/Ravia.Host.iOS/, src/Ravia.Host.Android/, src/Ravia.Host/ plus assigned tests, showcase and tracker.
