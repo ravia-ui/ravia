@@ -862,7 +862,7 @@ internal readonly partial struct ComponentMetadataTable
             _keyedMethods[key] = desc;
         }
 
-        private ComponentDescriptor BuildWithM4(string ns, string name, List<FragmentSlotDescriptor> frags)
+        private ComponentDescriptor BuildWithM4(string assemblyName, string ns, string name, List<FragmentSlotDescriptor> frags)
         {
             var casc = new List<CascadingParameterDescriptor>(_cascading.Count);
             foreach (CascadingParameterDescriptor c in _cascading.Values) casc.Add(c);
@@ -909,7 +909,9 @@ internal readonly partial struct ComponentMetadataTable
                 BuildGenericParameters(),
                 BuildSelfMemberTypes(),
                 BuildAsyncZeroArgMethods(),
-                InheritsError);
+                InheritsError,
+                assemblyName,
+                IsExternAliasOnly);
         }
     }
 }

@@ -216,64 +216,7 @@ internal sealed partial class RazorCodeEmitter
         EmitAcceptsWheelIfNeeded(sb);
         EmitDiagnosticsMembersIfNeeded(sb);
 
-        if (_eventCases.Count > 0 || _dropEventCases.Count > 0)
-        {
-            sb.AppendLine();
-            AppendLineHidden(sb);
-            sb.AppendLine("    /// <inheritdoc />");
-            sb.AppendLine("    public override void DispatchEvent(int slotId, in global::Ravia.UiEvent e)");
-            sb.AppendLine("    {");
-            sb.AppendLine("        switch (slotId)");
-            sb.AppendLine("        {");
-            for (int i = 0; i < _eventCases.Count; i++)
-            {
-                EventDispatchCase c = _eventCases[i];
-                sb.Append("            case ").Append(c.SlotId.ToString(CultureInfo.InvariantCulture))
-                    .Append(" when e.Kind == global::Ravia.UiEventKind.").Append(c.EventKind).AppendLine(":");
-                if (!string.IsNullOrEmpty(c.BindAssignExpr))
-                {
-                    AppendLineDirective(sb, c.BindSpan);
-                    sb.Append("                ").Append(c.BindAssignExpr).AppendLine(" = GetInputText(in e);");
-                    sb.AppendLine("                StateHasChanged();");
-                    if (!string.IsNullOrEmpty(c.BindAfterExpr))
-                    {
-                        AppendLineDirective(sb, c.BindAfterSpan.Length > 0 ? c.BindAfterSpan : c.BindSpan);
-                        sb.Append("                ").Append(c.BindAfterExpr).AppendLine("();");
-                    }
-
-                    AppendLineHidden(sb);
-                }
-
-                if (c.IsKeyedLambda)
-                {
-                    sb.AppendLine("                _ = InvokeKeyedEvent(slotId, in e);");
-                }
-                else if (c.IsContextCommand)
-                {
-                    sb.AppendLine("                _ = InvokeContextCommand(slotId, in e);");
-                }
-                else if (!string.IsNullOrEmpty(c.HandlerName))
-                {
-                    string callArgs = EventHandlerSignatureTable.ResolveCallArgs(
-                        c.HandlerName,
-                        c.PassEvent,
-                        _doc.Namespace,
-                        _doc.ComponentName,
-                        _partialMethods,
-                        _localMethods,
-                        _doc.TypeParams.Length);
-                    AppendLineDirective(sb, c.Span);
-                    sb.Append("                ").Append(c.HandlerName).Append(callArgs).AppendLine(";");
-                    AppendLineHidden(sb);
-                }
-
-                sb.AppendLine("                break;");
-            }
-
-            EmitDropEventCases(sb);
-            sb.AppendLine("        }");
-            sb.AppendLine("    }");
-        }
+        EmitDispatchEventIfNeeded(sb);
 
         if (_bindMethods.Length > 0)
         {

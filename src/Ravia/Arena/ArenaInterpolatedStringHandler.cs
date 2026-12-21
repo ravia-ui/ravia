@@ -110,6 +110,17 @@ public unsafe ref struct ArenaInterpolatedStringHandler
     /// <summary>Raw UTF-8 slab pointer captured from <see cref="FrameBuilder"/>.</summary>
     internal readonly byte* Utf8BasePointer => _utf8Base;
 
+    /// <summary>
+    /// Returns <c>true</c> when this handler was constructed for the exact active
+    /// <see cref="FrameArena"/>, generation, UTF-8 slab pointer, and current write cursor of <paramref name="state"/>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly bool MatchesCursor(scoped in FrameBuilderState state) =>
+        ReferenceEquals(_arena, state.Arena) &&
+        _generation == state.Generation &&
+        _utf8Base == state.Utf8BasePointer &&
+        _startOffset == state.Utf8ByteCount;
+
     private readonly bool IsTargetValid =>
         !_overflowed &&
         _arena is not null &&

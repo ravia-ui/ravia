@@ -41,7 +41,7 @@ public sealed class ImageCompilerTests
         Assert.Contains("global::Ravia.UiEventKind.ImageLoad", generated, StringComparison.Ordinal);
         Assert.Contains("global::Ravia.UiEventKind.ImageError", generated, StringComparison.Ordinal);
         Assert.Contains("StyleFlags.ImageFitMask", generated, StringComparison.Ordinal);
-        string dispatchSection = generated.Split("DispatchEvent")[1].Split("private static global::Ravia.Style")[0];
+        string dispatchSection = generated.Split("public override void DispatchEvent(")[1].Split("private static global::Ravia.Style")[0];
         Assert.DoesNotContain("=>", dispatchSection, StringComparison.Ordinal);
     }
 

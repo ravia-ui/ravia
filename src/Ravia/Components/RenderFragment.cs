@@ -69,14 +69,30 @@ public readonly struct RenderFragment : IEquatable<RenderFragment>
     public uint ScopeKey => _scopeKey;
 
     /// <summary>
-    /// Renders this fragment's subtree into <paramref name="b"/> (0 B steady-state GC).
+    /// Renders this fragment's subtree into <paramref name="b"/> under its captured author
+    /// (<see cref="OwnerId"/>, effective scope) and restores the caller's render owner on return or exception (0 B steady-state GC).
     /// Pass a distinct <paramref name="itemKey"/> if invoking the same fragment multiple times within one render.
     /// </summary>
+    /// <remarks>
+    /// An empty fragment (<see cref="HasValue"/> is <c>false</c>) is a zero-cost no-op without validating
+    /// <paramref name="b"/>. A non-empty fragment requires an active <paramref name="b"/> outside any open
+    /// <see cref="CanvasScope"/> and a valid <see cref="OwnerId"/> (and, when <paramref name="b"/> is attached
+    /// to a <see cref="ComponentHost"/>, requires <see cref="OwnerId"/> to remain mounted on that host),
+    /// failing fast before invoking the thunk.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when <see cref="HasValue"/> is <c>true</c> and <paramref name="b"/> is default-initialized, stale,
+    /// or inside an active <see cref="CanvasScope"/>.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <see cref="HasValue"/> is <c>true</c> and <see cref="OwnerId"/> is invalid or no longer mounted on the attached <see cref="ComponentHost"/>.
+    /// </exception>
     public void Invoke(scoped ref FrameBuilder b, uint itemKey = 0u)
     {
         if (_owner is not null && _render is not null)
         {
             uint effectiveScope = itemKey == 0u ? _scopeKey : RaviaKeys.Combine(_scopeKey, itemKey);
+            using RenderOwnerScope scope = b.EnterFragmentOwnerScope(_ownerId, effectiveScope);
             _render(_owner, ref b, _ownerId, effectiveScope);
         }
     }
@@ -139,13 +155,30 @@ public readonly struct RenderFragment<TContext> : IEquatable<RenderFragment<TCon
 
     /// <summary>
     /// Renders this templated fragment's subtree into <paramref name="b"/> passing <paramref name="context"/>
-    /// by <c>in</c> reference (0 B steady-state GC).
+    /// by <c>in</c> reference under its captured author (<see cref="OwnerId"/>, effective scope) and restoring
+    /// the caller's render owner on return or exception (0 B steady-state GC).
+    /// Pass a distinct <paramref name="itemKey"/> if invoking the same fragment multiple times within one render.
     /// </summary>
+    /// <remarks>
+    /// An empty fragment (<see cref="HasValue"/> is <c>false</c>) is a zero-cost no-op without validating
+    /// <paramref name="b"/>. A non-empty fragment requires an active <paramref name="b"/> outside any open
+    /// <see cref="CanvasScope"/> and a valid <see cref="OwnerId"/> (and, when <paramref name="b"/> is attached
+    /// to a <see cref="ComponentHost"/>, requires <see cref="OwnerId"/> to remain mounted on that host),
+    /// failing fast before invoking the thunk.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when <see cref="HasValue"/> is <c>true</c> and <paramref name="b"/> is default-initialized, stale,
+    /// or inside an active <see cref="CanvasScope"/>.
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <see cref="HasValue"/> is <c>true</c> and <see cref="OwnerId"/> is invalid or no longer mounted on the attached <see cref="ComponentHost"/>.
+    /// </exception>
     public void Invoke(scoped ref FrameBuilder b, in TContext context, uint itemKey = 0u)
     {
         if (_owner is not null && _render is not null)
         {
             uint effectiveScope = itemKey == 0u ? _scopeKey : RaviaKeys.Combine(_scopeKey, itemKey);
+            using RenderOwnerScope scope = b.EnterFragmentOwnerScope(_ownerId, effectiveScope);
             _render(_owner, ref b, _ownerId, effectiveScope, in context);
         }
     }

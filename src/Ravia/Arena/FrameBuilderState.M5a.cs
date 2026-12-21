@@ -186,7 +186,7 @@ internal unsafe partial struct FrameBuilderState
             return -1;
         }
 
-        if (handler.Utf8BasePointer != _utf8Base || handler.StartOffset != _utf8ByteCount)
+        if (!handler.MatchesCursor(in this))
         {
             _richTextOverflowed = true;
             _truncated = true;

@@ -120,11 +120,10 @@ namespace Ravia.Samples.M15
 
             host.RenderRoot(ref b, rootId);
 
-            // Pre-A8a: ComponentHost.RenderRoot does not yet enter RenderOwned, so OwnerId reads None.
-            // A8a upgrades this assertion to `overview.LastObservedOwner == rootId`.
-            if (overview.LastObservedOwner != ComponentId.None)
+            // Post-A8a: ComponentHost.RenderRoot enters RenderOwned, so OwnerId matches rootId.
+            if (overview.LastObservedOwner != rootId)
             {
-                failureReason = $"Expected pre-A8a OwnerId == None, observed {overview.LastObservedOwner.Value}.";
+                failureReason = $"Expected post-A8a OwnerId == {rootId.Value}, observed {overview.LastObservedOwner.Value}.";
                 return false;
             }
 

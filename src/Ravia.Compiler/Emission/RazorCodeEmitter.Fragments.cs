@@ -30,7 +30,17 @@ internal sealed partial class RazorCodeEmitter
             _doc.Usings,
             passedAttrNames,
             out ComponentDescriptor desc,
-            out bool isAmbiguousGeneric);
+            out bool isAmbiguousGeneric,
+            out bool isCrossAssemblyAmbiguous);
+        if (isCrossAssemblyAmbiguous)
+        {
+            _diagnostics.Add(new RazorDiagnosticInfo(
+                "RAV003",
+                el.Span,
+                $"Ambiguous component reference '<{el.TagName}>': multiple referenced assemblies define a matching component with the same name and namespace."));
+            return;
+        }
+
         if (isAmbiguousGeneric)
         {
             _diagnostics.Add(new RazorDiagnosticInfo(

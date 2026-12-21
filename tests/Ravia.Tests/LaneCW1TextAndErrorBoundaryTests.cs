@@ -733,7 +733,7 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
     {
         using var standaloneArena = new FrameArena();
         var standaloneEb = new ErrorBoundary();
-        var standaloneId = new ComponentId(1u);
+        var standaloneId = new ComponentId(1, 1);
         standaloneEb.ChildContent = new RenderFragment(standaloneEb, standaloneId, static (object _, scoped ref FrameBuilder fb, ComponentId ownerId, uint _) =>
         {
             Style leaked = Style.Default with { Width = Dimension.Px(20f), Height = Dimension.Px(20f) };
@@ -750,6 +750,8 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
         builder.CloseBox();
 
         Assert.True(standaloneEb.HasError);
+        Assert.IsType<InvalidOperationException>(standaloneEb.CurrentException);
+        Assert.Equal("Standalone arena fault", standaloneEb.CurrentException!.Message);
         Assert.Equal(1u, standaloneArena.ActiveNodes[0].ChildCount);
         Assert.Equal(1u, standaloneArena.ActiveNodes[1].ChildCount);
     }

@@ -82,6 +82,26 @@ internal unsafe partial struct FrameBuilderState
         return previous;
     }
 
+    internal RenderOwner EnterFragmentOwner(ComponentId componentId, uint keyScope)
+    {
+        EnsureActive();
+        if (!componentId.IsValid)
+        {
+            throw new ArgumentException("ComponentId must be a valid mounted identifier.", nameof(componentId));
+        }
+
+        if (_componentHost is ComponentHost host && !host.IsMounted(componentId))
+        {
+            throw new ArgumentException(
+                "ComponentId does not refer to a currently mounted component on the attached ComponentHost.",
+                nameof(componentId));
+        }
+
+        RenderOwner previous = _owner;
+        _owner = new RenderOwner(componentId, keyScope);
+        return previous;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void RestoreOwner(RenderOwner previous) => _owner = previous;
 

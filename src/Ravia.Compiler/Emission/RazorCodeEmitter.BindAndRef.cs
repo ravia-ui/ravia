@@ -124,13 +124,10 @@ internal sealed partial class RazorCodeEmitter
             return 0;
         }
 
-        if (_eventSlotCounter >= ushort.MaxValue)
+        if (!TryAllocateEventSlot(span, out ushort eventSlotId))
         {
-            _diagnostics.Add(new RazorDiagnosticInfo("RAV003", span, "Component exceeded maximum of 65,535 event handler slots."));
             return 0;
         }
-
-        ushort eventSlotId = (ushort)(++_eventSlotCounter);
 
         // Merge any synthetic @bind assignment (plus @bind:after) with an explicit handler of the same EventKind into one switch case.
         BoundEvent? bindEvent = null;

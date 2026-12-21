@@ -1,3 +1,6 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Ravia.Compiler.Parsing;
 using Ravia.LanguageServer.Handlers;
 using Ravia.LanguageServer.Projection;
@@ -347,5 +350,120 @@ public sealed class LaneBW2LanguageServerTests
         Assert.Contains(dualItems.Items, i => i.Label == "NonGenericTitle");
         Assert.Contains(dualItems.Items, i => i.Label == "TItem" && i.Kind == LspCompletionItemKind.TypeParameter);
         Assert.Contains(dualItems.Items, i => i.Label == "GenericItems");
+    }
+
+    [Fact]
+    public async Task LspCompletion_ExcludesExternAliasOnlyComponentsAndFragmentSlots()
+    {
+        const string aliasOnlyCs = """
+            using Ravia;
+            namespace External.Aliased;
+
+            public sealed class SecretAliasCard : RaviaComponent
+            {
+                [Parameter]
+                public RenderFragment SecretAliasSlot { get; set; }
+
+                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+            }
+            """;
+
+        const string visibleCs = """
+            using Ravia;
+            namespace DemoAliasFilter;
+
+            public sealed class VisibleGlobalCard : RaviaComponent
+            {
+                [Parameter]
+                public RenderFragment VisibleGlobalSlot { get; set; }
+
+                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+            }
+            """;
+
+        string coreDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+        MetadataReference[] baseRefs =
+        [
+            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+            MetadataReference.CreateFromFile(Path.Combine(coreDir, "System.Runtime.dll")),
+            MetadataReference.CreateFromFile(typeof(Ravia.RaviaComponent).Assembly.Location),
+        ];
+
+        CSharpCompilation aliasComp = CSharpCompilation.Create(
+            assemblyName: "AliasOnlyLib",
+            syntaxTrees: [CSharpSyntaxTree.ParseText(aliasOnlyCs)],
+            references: baseRefs,
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+                .WithNullableContextOptions(NullableContextOptions.Enable));
+        using var ms = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult emit = aliasComp.Emit(ms);
+        Assert.True(emit.Success);
+
+        MetadataReference aliasOnlyRef = MetadataReference.CreateFromImage(
+            ms.ToArray(),
+            properties: new MetadataReferenceProperties(
+                MetadataImageKind.Assembly,
+                aliases: ImmutableArray.Create("SecretAlias")));
+
+        const string visibleProbeRavia = """
+            @namespace DemoAliasFilter
+            @using Ravia
+            @using External.Aliased
+
+            <Col><V
+            """;
+
+        const string secretProbeRavia = """
+            @namespace DemoAliasFilter
+            @using Ravia
+            @using External.Aliased
+
+            <Col><S
+            """;
+
+        var csFiles = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["/proj/Visible.cs"] = visibleCs,
+        };
+        var store = new DocumentStore();
+        string pageUri = PositionMapper.FilePathToUri("/proj/AliasPage.ravia");
+        OpenDocument visibleDoc = store.Upsert(pageUri, 1, visibleProbeRavia);
+        using var workspace = new DirectCompilationWorkspace(
+            extraReferences: [aliasOnlyRef],
+            inMemoryCsFiles: csFiles);
+
+        SemanticSnapshot? snap = await workspace.GetSemanticSnapshotAsync(visibleDoc, ct: CancellationToken.None);
+        Assert.NotNull(snap);
+        bool hasAliasOnlyInTable = false;
+        for (int i = 0; i < snap!.ComponentMetadata.Components.Length; i++)
+        {
+            ComponentDescriptor desc = snap.ComponentMetadata.Components[i];
+            if (desc.Name == "SecretAliasCard" && desc.IsExternAliasOnly)
+            {
+                hasAliasOnlyInTable = true;
+                break;
+            }
+        }
+
+        Assert.True(hasAliasOnlyInTable);
+
+        LspCompletionList visibleList = await CompletionHandler.HandleAsync(
+            visibleDoc,
+            visibleDoc.Positions.GetPosition(visibleProbeRavia.Length),
+            workspace,
+            CancellationToken.None);
+
+        Assert.Contains(visibleList.Items, i => i.Label == "VisibleGlobalCard");
+        Assert.Contains(visibleList.Items, i => i.Label == "VisibleGlobalSlot");
+
+        OpenDocument secretDoc = store.Upsert(pageUri, 2, secretProbeRavia);
+        LspCompletionList secretList = await CompletionHandler.HandleAsync(
+            secretDoc,
+            secretDoc.Positions.GetPosition(secretProbeRavia.Length),
+            workspace,
+            CancellationToken.None);
+
+        Assert.DoesNotContain(secretList.Items, i => i.Label == "SecretAliasCard");
+        Assert.DoesNotContain(secretList.Items, i => i.Label == "SecretAliasSlot");
     }
 }

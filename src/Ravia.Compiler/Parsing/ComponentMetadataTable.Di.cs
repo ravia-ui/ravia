@@ -422,9 +422,13 @@ internal readonly partial struct ComponentMetadataTable
                 string baseNs = cur.ContainingNamespace is { IsGlobalNamespace: false } bns
                     ? bns.ToDisplayString()
                     : string.Empty;
-                if (peerRaviaInjectOwners.Contains((baseNs, cur.Name, cur.Arity)) ||
-                    (knownRaviaPartials.Contains((baseNs, cur.Name, cur.Arity)) && DeclaresAnyInjectProperty(cur, symbols.InjectAttr)) ||
-                    (cur.TypeKind == TypeKind.Error &&
+                bool isBaseInCurrentAssembly = SymbolEqualityComparer.Default.Equals(cur.ContainingAssembly, compilation.Assembly);
+                bool isSelfInCurrentAssembly = SymbolEqualityComparer.Default.Equals(selfAssembly, compilation.Assembly);
+                if ((isBaseInCurrentAssembly &&
+                     (peerRaviaInjectOwners.Contains((baseNs, cur.Name, cur.Arity)) ||
+                      (knownRaviaPartials.Contains((baseNs, cur.Name, cur.Arity)) && DeclaresAnyInjectProperty(cur, symbols.InjectAttr)))) ||
+                    (isSelfInCurrentAssembly &&
+                     cur.TypeKind == TypeKind.Error &&
                      (peerRaviaInjectOwners.Contains((selfNs, cur.Name, cur.Arity)) ||
                       HasPeerInjectOwnerByName(peerRaviaInjectOwners, cur.Name))))
                 {

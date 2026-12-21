@@ -1,7 +1,39 @@
 @namespace Ravia.Samples.M15.LaneB
 @using Ravia
 
-<Col Class="p-4 gap-1.5 rounded-xl bg-surface">
-    <Text Class="text-sm font-bold text-primary">Lane B — Compiler Event Reservation, Key Parity &amp; Web</Text>
-    <Text Class="text-xs text-secondary">Reserved pre-wave slot for B8a (compiler slot/key parity), B8b (Web adapters), and B8c (Render cutover).</Text>
+<Col Class="p-4 gap-3 rounded-xl bg-surface border border-subtle">
+    <Col Class="gap-0.5">
+        <Text TestId="lane-b-title" Class="text-sm font-bold text-primary">Lane B — Compiler Event Reservation &amp; Key Parity (B8a)</Text>
+        <Text TestId="lane-b-status" Class="text-xs text-secondary">Markup=@MarkupClicks · Simple=@SimpleClicks · Selected=@SelectedItemId · GenericClicks=@GenericClicks</Text>
+    </Col>
+
+    <Row Class="items-center gap-2">
+        <Button TestId="lane-b-markup-btn"
+                OnClick="@HandleMarkupClick"
+                Class="px-3 py-1.5 rounded-lg bg-[#1D4ED8] text-white text-xs font-semibold">
+            Markup OnClick (@MarkupClicks)
+        </Button>
+        @SimpleSlotFragment
+    </Row>
+
+    <Row Class="items-center gap-2">
+        @foreach (LaneBShowcaseItem item in _items)
+        {
+            <Button @key="@item.Id"
+                    OnClick="() => SelectItem(item.Id)"
+                    Class="@(SelectedItemId == item.Id ? "px-3 py-1.5 rounded-lg bg-[#047857] text-white text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-primary text-xs")">
+                @item.Label
+            </Button>
+        }
+    </Row>
+
+    <LaneBTaggedList Items="@_items">
+        <ItemTemplate Context="item">
+            <Button @key="@item.Id"
+                    OnClick="() => SelectGenericItem(item.Id)"
+                    Class="px-2.5 py-1 rounded-md bg-surface-elevated border border-subtle text-primary text-xs">
+                Generic: @item.Label (#@item.Id)
+            </Button>
+        </ItemTemplate>
+    </LaneBTaggedList>
 </Col>

@@ -441,14 +441,7 @@ internal sealed partial class RazorCodeEmitter
         }
         else if (hasDropHandlers)
         {
-            if (_eventSlotCounter >= ushort.MaxValue)
-            {
-                _diagnostics.Add(new RazorDiagnosticInfo("RAV003", el.Span, "Component exceeded maximum of 65,535 event handler slots."));
-            }
-            else
-            {
-                eventSlotId = (ushort)(++_eventSlotCounter);
-            }
+            _ = TryAllocateEventSlot(el.Span, out eventSlotId);
         }
 
         if (eventSlotId != 0)

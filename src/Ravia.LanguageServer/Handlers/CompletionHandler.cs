@@ -336,6 +336,11 @@ internal static class CompletionHandler
             for (int i = 0; i < snapshot.ComponentMetadata.Components.Length; i++)
             {
                 Ravia.Compiler.Parsing.ComponentDescriptor comp = snapshot.ComponentMetadata.Components[i];
+                if (comp.IsExternAliasOnly)
+                {
+                    continue;
+                }
+
                 if (!seen.Contains(comp.Name) &&
                     (prefix.Length == 0 || comp.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
                 {

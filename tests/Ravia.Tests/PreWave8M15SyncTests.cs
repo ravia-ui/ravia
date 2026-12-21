@@ -721,7 +721,7 @@ public sealed class PreWave8M15SyncTests
             });
         Assert.Equal(0L, deepGc);
 
-        // 2. 1,000 fragment calls
+        // 2. 1,000 fragment calls (RenderFragment.Invoke enters owner scope directly since A8a)
         var fragOwner = new SimpleEventCounter();
         ComponentId fragOwnerId = new(5, 1);
         var frag = new RenderFragment(
@@ -729,7 +729,8 @@ public sealed class PreWave8M15SyncTests
             fragOwnerId,
             static (object unusedOwner, scoped ref FrameBuilder fb, ComponentId oid, uint scope) =>
             {
-                using var s = fb.EnterOwnerScope(oid, scope);
+                _ = oid;
+                _ = scope;
                 uint k = fb.RequireOwnerAndResolveKey(1u, out ComponentId active);
                 _ = fb.Box(Style.Default, active.Value, k);
             },

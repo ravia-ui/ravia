@@ -566,7 +566,7 @@ internal unsafe partial struct FrameBuilderState
             return ElementNode.NoneIndex;
         }
 
-        if (handler.Utf8BasePointer != _utf8Base || handler.StartOffset != _utf8ByteCount)
+        if (!handler.MatchesCursor(in this))
         {
             throw new InvalidOperationException("ArenaInterpolatedStringHandler does not match the active FrameBuilder cursor.");
         }

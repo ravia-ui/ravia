@@ -13,6 +13,8 @@ public sealed partial class ComponentHost
             throw new InvalidOperationException("Root ComponentId is not mounted on this ComponentHost.");
         }
 
+        builder._state.EnsureActive();
+
         _frameMemoHitCount = 0;
         _frameMemoMissCount = 0;
         _entries[slot].IsSyntheticAttachDirty = false;
@@ -83,7 +85,7 @@ public sealed partial class ComponentHost
                 builder.Arena.OsTextScale = _osTextScale;
             }
 
-            instance.Render(ref builder, rootId);
+            builder.RenderOwned(instance, rootId);
             _heroFlights.PruneUnvisitedForComponent(rootId, _currentFrame);
             if (builder.Arena is not null)
             {
@@ -173,6 +175,8 @@ public sealed partial class ComponentHost
         {
             throw new InvalidOperationException("Child instance does not match the component mounted at childId.");
         }
+
+        builder._state.EnsureActive();
 
         if (_errorBoundaryDepth > 0)
         {
@@ -279,7 +283,7 @@ public sealed partial class ComponentHost
             uint nodeStart = builder.NodeCount;
             uint utf8Start = builder.Utf8ByteCount;
 
-            child.Render(ref builder, childId);
+            builder.RenderOwned(child, childId);
             uint renderedNodeCount = builder.NodeCount - nodeStart;
             _entries[slot].CachedThemeEpoch = _themeEpoch;
             if (_isMemoProfilingEnabled && !suppressSynthetic)

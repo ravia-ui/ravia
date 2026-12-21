@@ -13,9 +13,11 @@ internal ref struct RenderOwnerScope
     private readonly RenderOwner _previous;
     private bool _active;
 
-    internal RenderOwnerScope(ref FrameBuilderState state, ComponentId componentId, uint keyScope)
+    internal RenderOwnerScope(ref FrameBuilderState state, ComponentId componentId, uint keyScope, bool validateMountedOnHost = false)
     {
-        _previous = state.EnterOwner(componentId, keyScope);
+        _previous = validateMountedOnHost
+            ? state.EnterFragmentOwner(componentId, keyScope)
+            : state.EnterOwner(componentId, keyScope);
         _state = ref state;
         _active = true;
     }
@@ -46,6 +48,14 @@ public unsafe ref partial struct FrameBuilder
     [UnscopedRef]
     internal RenderOwnerScope EnterOwnerScope(ComponentId componentId, uint keyScope = 0u) =>
         new(ref _state, componentId, keyScope);
+
+    /// <summary>
+    /// Enters a lexical fragment owner scope for (<paramref name="componentId"/>, <paramref name="keyScope"/>),
+    /// validating live mount membership when attached to a <see cref="ComponentHost"/>, and restores the previous owner on dispose (0 B GC).
+    /// </summary>
+    [UnscopedRef]
+    internal RenderOwnerScope EnterFragmentOwnerScope(ComponentId componentId, uint keyScope = 0u) =>
+        new(ref _state, componentId, keyScope, validateMountedOnHost: true);
 
     /// <summary>
     /// Enters (<paramref name="id"/>, scope <c>0</c>) on this builder, invokes <paramref name="component"/>'s

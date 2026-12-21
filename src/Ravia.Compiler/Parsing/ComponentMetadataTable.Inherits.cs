@@ -8,35 +8,174 @@ namespace Ravia.Compiler.Parsing;
 
 internal readonly partial struct ComponentMetadataTable
 {
+    private struct CollapsedArityMatch
+    {
+        public ComponentDescriptor Primary;
+        public List<ComponentDescriptor>? AllCandidates;
+        public bool IsCrossAssemblyAmbiguous;
+
+        public CollapsedArityMatch(ComponentDescriptor primary)
+        {
+            Primary = primary;
+            AllCandidates = null;
+            IsCrossAssemblyAmbiguous = false;
+        }
+    }
+
+    private static void ScanCompilationAssemblies(
+        Compilation compilation,
+        in KnownMetadataSymbols symbols,
+        HashSet<(string Namespace, string Name, int Arity)> knownRaviaPartials,
+        HashSet<(string Namespace, string Name, int Arity)> peerRaviaInjectOwners,
+        Dictionary<(string AssemblyName, string Namespace, string Name, int Arity), ComponentBuilder> builders,
+        CancellationToken cancellationToken)
+    {
+        HashSet<IAssemblySymbol> globalReferencedAssemblies = CollectGloballyVisibleReferencedAssemblies(compilation);
+        var scannedAssemblies = new HashSet<IAssemblySymbol>(SymbolEqualityComparer.Default)
+        {
+            compilation.Assembly,
+        };
+        ScanNamespace(
+            compilation.Assembly.GlobalNamespace,
+            compilation,
+            in symbols,
+            knownRaviaPartials,
+            peerRaviaInjectOwners,
+            builders,
+            isExternAliasOnly: false,
+            cancellationToken);
+        foreach (IAssemblySymbol refAsm in compilation.SourceModule.ReferencedAssemblySymbols)
+        {
+            if (!scannedAssemblies.Add(refAsm))
+            {
+                continue;
+            }
+
+            ScanNamespace(
+                refAsm.GlobalNamespace,
+                compilation,
+                in symbols,
+                knownRaviaPartials,
+                peerRaviaInjectOwners,
+                builders,
+                isExternAliasOnly: !globalReferencedAssemblies.Contains(refAsm),
+                cancellationToken);
+        }
+    }
+
+    private static HashSet<IAssemblySymbol> CollectGloballyVisibleReferencedAssemblies(Compilation compilation)
+    {
+        var globalAssemblies = new HashSet<IAssemblySymbol>(SymbolEqualityComparer.Default);
+        foreach (MetadataReference reference in compilation.References)
+        {
+            bool isGlobal = reference.Properties.Aliases.IsEmpty;
+            if (!isGlobal)
+            {
+                for (int i = 0; i < reference.Properties.Aliases.Length; i++)
+                {
+                    if (string.Equals(
+                            reference.Properties.Aliases[i],
+                            MetadataReferenceProperties.GlobalAlias,
+                            StringComparison.Ordinal))
+                    {
+                        isGlobal = true;
+                        break;
+                    }
+                }
+            }
+
+            if (isGlobal && compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol asm)
+            {
+                globalAssemblies.Add(asm);
+            }
+        }
+
+        return globalAssemblies;
+    }
+
     private bool TryFindBestOverload(
         string ns,
         string name,
         IReadOnlyCollection<string>? passedAttrs,
         out ComponentDescriptor descriptor,
-        out bool isAmbiguousGeneric)
+        out bool isAmbiguousGeneric,
+        out bool isCrossAssemblyAmbiguous)
     {
         isAmbiguousGeneric = false;
-        List<ComponentDescriptor>? matches = null;
+        isCrossAssemblyAmbiguous = false;
+        List<ComponentDescriptor>? rawMatches = null;
         for (int i = 0; i < Components.Length; i++)
         {
             ComponentDescriptor c = Components[i];
+            if (c.IsExternAliasOnly)
+            {
+                continue;
+            }
+
             if (string.Equals(c.Name, name, StringComparison.Ordinal) &&
                 string.Equals(c.Namespace, ns, StringComparison.Ordinal))
             {
-                matches ??= new List<ComponentDescriptor>(2);
-                matches.Add(c);
+                rawMatches ??= new List<ComponentDescriptor>(2);
+                rawMatches.Add(c);
             }
         }
 
-        if (matches is null || matches.Count == 0)
+        if (rawMatches is null || rawMatches.Count == 0)
         {
             descriptor = default;
             return false;
         }
 
+        string currentAsm = CurrentAssemblyName ?? string.Empty;
+        var matches = new List<CollapsedArityMatch>(rawMatches.Count);
+        for (int i = 0; i < rawMatches.Count; i++)
+        {
+            ComponentDescriptor candidate = rawMatches[i];
+            int existingIdx = -1;
+            for (int j = 0; j < matches.Count; j++)
+            {
+                if (matches[j].Primary.Arity == candidate.Arity)
+                {
+                    existingIdx = j;
+                    break;
+                }
+            }
+
+            if (existingIdx < 0)
+            {
+                matches.Add(new CollapsedArityMatch(candidate));
+                continue;
+            }
+
+            CollapsedArityMatch existing = matches[existingIdx];
+            bool existingIsCurrent = currentAsm.Length > 0 &&
+                string.Equals(existing.Primary.AssemblyName, currentAsm, StringComparison.Ordinal);
+            bool candidateIsCurrent = currentAsm.Length > 0 &&
+                string.Equals(candidate.AssemblyName, currentAsm, StringComparison.Ordinal);
+            if (candidateIsCurrent && !existingIsCurrent)
+            {
+                matches[existingIdx] = new CollapsedArityMatch(candidate);
+            }
+            else if (!existingIsCurrent &&
+                     !string.Equals(existing.Primary.AssemblyName, candidate.AssemblyName, StringComparison.Ordinal))
+            {
+                existing.AllCandidates ??= new List<ComponentDescriptor>(2) { existing.Primary };
+                existing.AllCandidates.Add(candidate);
+                existing.IsCrossAssemblyAmbiguous = true;
+                matches[existingIdx] = existing;
+            }
+        }
+
         if (matches.Count == 1)
         {
-            descriptor = matches[0];
+            if (matches[0].IsCrossAssemblyAmbiguous)
+            {
+                isCrossAssemblyAmbiguous = true;
+                descriptor = default;
+                return false;
+            }
+
+            descriptor = matches[0].Primary;
             return true;
         }
 
@@ -48,7 +187,7 @@ internal readonly partial struct ComponentMetadataTable
             int tieCount = 0;
             for (int i = 0; i < matches.Count; i++)
             {
-                int tpCount = CountMatchedTypeParams(matches[i], passedAttrs);
+                int tpCount = CountMatchedTypeParamsForBucket(matches[i], passedAttrs);
                 if (tpCount > bestTypeParamMatches)
                 {
                     bestTypeParamMatches = tpCount;
@@ -65,7 +204,14 @@ internal readonly partial struct ComponentMetadataTable
             {
                 if (tieCount == 1)
                 {
-                    descriptor = matches[bestIdx];
+                    if (matches[bestIdx].IsCrossAssemblyAmbiguous)
+                    {
+                        isCrossAssemblyAmbiguous = true;
+                        descriptor = default;
+                        return false;
+                    }
+
+                    descriptor = matches[bestIdx].Primary;
                     return true;
                 }
 
@@ -79,7 +225,7 @@ internal readonly partial struct ComponentMetadataTable
         int nonGenericIdx = -1;
         for (int i = 0; i < matches.Count; i++)
         {
-            if (matches[i].Arity == 0)
+            if (matches[i].Primary.Arity == 0)
             {
                 nonGenericIdx = i;
                 break;
@@ -90,13 +236,13 @@ internal readonly partial struct ComponentMetadataTable
         {
             if (passedAttrs is not null && passedAttrs.Count > 0)
             {
-                ComponentDescriptor nonGeneric = matches[nonGenericIdx];
+                CollapsedArityMatch nonGenericBucket = matches[nonGenericIdx];
                 int genericOnlyMatchIdx = -1;
                 int genericOnlyTie = 0;
                 for (int i = 0; i < matches.Count; i++)
                 {
                     if (i == nonGenericIdx) continue;
-                    if (HasGenericOnlyParameterMatch(matches[i], nonGeneric, passedAttrs))
+                    if (HasGenericOnlyParameterMatchForBucket(matches[i], nonGenericBucket, passedAttrs))
                     {
                         genericOnlyMatchIdx = i;
                         genericOnlyTie++;
@@ -105,7 +251,14 @@ internal readonly partial struct ComponentMetadataTable
 
                 if (genericOnlyTie == 1)
                 {
-                    descriptor = matches[genericOnlyMatchIdx];
+                    if (matches[genericOnlyMatchIdx].IsCrossAssemblyAmbiguous)
+                    {
+                        isCrossAssemblyAmbiguous = true;
+                        descriptor = default;
+                        return false;
+                    }
+
+                    descriptor = matches[genericOnlyMatchIdx].Primary;
                     return true;
                 }
 
@@ -117,7 +270,14 @@ internal readonly partial struct ComponentMetadataTable
                 }
             }
 
-            descriptor = matches[nonGenericIdx];
+            if (matches[nonGenericIdx].IsCrossAssemblyAmbiguous)
+            {
+                isCrossAssemblyAmbiguous = true;
+                descriptor = default;
+                return false;
+            }
+
+            descriptor = matches[nonGenericIdx].Primary;
             return true;
         }
 
@@ -125,6 +285,26 @@ internal readonly partial struct ComponentMetadataTable
         isAmbiguousGeneric = true;
         descriptor = default;
         return false;
+    }
+
+    private static int CountMatchedTypeParamsForBucket(in CollapsedArityMatch bucket, IReadOnlyCollection<string> passedAttrs)
+    {
+        if (!bucket.IsCrossAssemblyAmbiguous || bucket.AllCandidates is null)
+        {
+            return CountMatchedTypeParams(bucket.Primary, passedAttrs);
+        }
+
+        int max = 0;
+        for (int i = 0; i < bucket.AllCandidates.Count; i++)
+        {
+            int c = CountMatchedTypeParams(bucket.AllCandidates[i], passedAttrs);
+            if (c > max)
+            {
+                max = c;
+            }
+        }
+
+        return max;
     }
 
     private static int CountMatchedTypeParams(ComponentDescriptor desc, IReadOnlyCollection<string> passedAttrs)
@@ -141,9 +321,27 @@ internal readonly partial struct ComponentMetadataTable
         return count;
     }
 
-    private static bool HasGenericOnlyParameterMatch(
-        ComponentDescriptor genericDesc,
-        ComponentDescriptor nonGenericDesc,
+    private static bool BucketHasGenericParameter(in CollapsedArityMatch bucket, string propName)
+    {
+        if (!bucket.IsCrossAssemblyAmbiguous || bucket.AllCandidates is null)
+        {
+            return bucket.Primary.TryGetGenericParameter(propName, out _);
+        }
+
+        for (int i = 0; i < bucket.AllCandidates.Count; i++)
+        {
+            if (bucket.AllCandidates[i].TryGetGenericParameter(propName, out _))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasGenericOnlyParameterMatchForBucket(
+        in CollapsedArityMatch genericBucket,
+        in CollapsedArityMatch nonGenericBucket,
         IReadOnlyCollection<string> passedAttrs)
     {
         foreach (string attr in passedAttrs)
@@ -151,8 +349,8 @@ internal readonly partial struct ComponentMetadataTable
             string propName = attr.StartsWith("@bind-", StringComparison.Ordinal)
                 ? attr.Substring("@bind-".Length)
                 : attr;
-            if (genericDesc.TryGetGenericParameter(propName, out _) &&
-                !nonGenericDesc.TryGetGenericParameter(propName, out _))
+            if (BucketHasGenericParameter(in genericBucket, propName) &&
+                !BucketHasGenericParameter(in nonGenericBucket, propName))
             {
                 return true;
             }
@@ -251,9 +449,10 @@ internal readonly partial struct ComponentMetadataTable
             return;
         }
 
-        var visited = new HashSet<(string Namespace, string Name, int Arity)>
+        string currentAsm = compilation?.Assembly.Name ?? string.Empty;
+        var visited = new HashSet<(string AssemblyName, string Namespace, string Name, int Arity)>
         {
-            (doc.Namespace, doc.ComponentName, doc.TypeParams.Length),
+            (currentAsm, doc.Namespace, doc.ComponentName, doc.TypeParams.Length),
         };
         WalkInheritsChain(
             doc,
@@ -279,7 +478,7 @@ internal readonly partial struct ComponentMetadataTable
         HashSet<(string Namespace, string Name, int Arity)> knownRaviaPartials,
         HashSet<(string Namespace, string Name, int Arity)> peerRaviaInjectOwners,
         ComponentBuilder builder,
-        HashSet<(string Namespace, string Name, int Arity)> visited,
+        HashSet<(string AssemblyName, string Namespace, string Name, int Arity)> visited,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -299,13 +498,14 @@ internal readonly partial struct ComponentMetadataTable
 
         builder.HasCustomBaseClass = true;
         int arity = typeArgs.Count;
+        string currentAsm = compilation?.Assembly.Name ?? string.Empty;
 
         // 1. Check peer .ravia base document first (supports .ravia -> .ravia @inherits chains & cycle detection).
         if (TryResolvePeerDoc(baseSimpleOrQual, arity, currentDoc, peerDocMap, out RazorDocumentModel? peerBase) &&
             peerBase is not null)
         {
             var peerKey = (peerBase.Namespace, peerBase.ComponentName, peerBase.TypeParams.Length);
-            if (!visited.Add(peerKey))
+            if (!visited.Add((currentAsm, peerBase.Namespace, peerBase.ComponentName, peerBase.TypeParams.Length)))
             {
                 builder.InheritsError ??= $"circular '@inherits' inheritance chain involving '{peerBase.ComponentName}'";
                 return;
@@ -349,7 +549,7 @@ internal readonly partial struct ComponentMetadataTable
                     ? peerBase.ComponentName
                     : peerBase.Namespace + "." + peerBase.ComponentName;
                 if (arity > 0) peerMeta += "`" + arity;
-                INamedTypeSymbol? peerSym = compilation.GetTypeByMetadataName(peerMeta);
+                INamedTypeSymbol? peerSym = compilation.Assembly.GetTypeByMetadataName(peerMeta);
                 if (peerSym is not null)
                 {
                     WalkSymbolBaseHierarchy(peerSym, typeArgs, compilation, in symbols, knownRaviaPartials, peerRaviaInjectOwners, builder, ct);
@@ -377,10 +577,11 @@ internal readonly partial struct ComponentMetadataTable
             return;
         }
 
+        string baseAsm = baseSym.ContainingAssembly?.Name ?? string.Empty;
         string baseNs = baseSym.ContainingNamespace is { IsGlobalNamespace: false } bns
             ? bns.ToDisplayString()
             : string.Empty;
-        if (!visited.Add((baseNs, baseSym.Name, baseSym.Arity)))
+        if (!visited.Add((baseAsm, baseNs, baseSym.Name, baseSym.Arity)))
         {
             builder.InheritsError ??= $"circular '@inherits' inheritance chain involving '{baseSym.Name}'";
             return;
