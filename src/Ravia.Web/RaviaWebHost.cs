@@ -377,33 +377,30 @@ public sealed partial class RaviaWebHost : IDisposable
                 _componentHost.RootId,
                 ref scratchBuilder,
                 out ComponentHost.CustomRenderRootScope rootScope);
+            var webBuilder = new WebTreeBuilder(this, _componentHost, _currentTree, _fragments, scratchBuilder, viewport);
+            bool renderCompleted = false;
             try
             {
-                var webBuilder = new WebTreeBuilder(this, _componentHost, _currentTree, _fragments, scratchBuilder, viewport);
                 if (rootInstance is IRaviaWebRenderable webRenderable)
                 {
                     webRenderable.RenderWeb(ref webBuilder, _componentHost.RootId);
                 }
                 else if (!TryInvokeAdapter(rootInstance, ref webBuilder, _componentHost.RootId))
                 {
-                    MarkFrameReadRawViewportSize();
-                    uint start = scratchBuilder.NodeCount;
-                    rootInstance.Render(ref scratchBuilder, _componentHost.RootId);
-                    if (scratchBuilder.NodeCount > start)
-                    {
-                        WebFrameArenaTranslator.TranslateRange(_scratchArena, start, scratchBuilder.NodeCount, ref webBuilder);
-                    }
+                    webBuilder.RenderRootFallback(rootInstance, _componentHost.RootId);
                 }
+
+                renderCompleted = true;
             }
             finally
             {
                 _componentHost.EndCustomRenderRoot(ref rootScope);
+                webBuilder.CloseScratchRoot(unwindingException: !renderCompleted);
             }
         }
         finally
         {
             rootNavScope.Dispose();
-            scratchBuilder.CloseBox();
         }
 
         _componentHost.PruneUnvisitedChildren();

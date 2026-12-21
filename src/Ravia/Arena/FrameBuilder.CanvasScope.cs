@@ -24,6 +24,8 @@ public unsafe ref partial struct CanvasScope
     private readonly uint _nodeIndex;
     private readonly float _width;
     private readonly float _height;
+    private readonly InteractionState _stateSnapshot;
+    private readonly uint _stableKey;
     private readonly bool _isOpen;
     private readonly bool _closeContainerOnDispose;
     private bool _active;
@@ -38,6 +40,8 @@ public unsafe ref partial struct CanvasScope
         uint nodeIndex,
         float width,
         float height,
+        InteractionState stateSnapshot,
+        uint stableKey,
         bool isOpen,
         bool closeContainerOnDispose)
     {
@@ -50,6 +54,8 @@ public unsafe ref partial struct CanvasScope
         _nodeIndex = nodeIndex;
         _width = width;
         _height = height;
+        _stateSnapshot = stateSnapshot;
+        _stableKey = stableKey;
         _isOpen = isOpen;
         _closeContainerOnDispose = closeContainerOnDispose;
         _active = true;
@@ -63,6 +69,18 @@ public unsafe ref partial struct CanvasScope
 
     /// <summary>Emitted <see cref="ElementNode"/> index, or <see cref="ElementNode.NoneIndex"/> when the open failed due to truncation.</summary>
     public readonly uint NodeIndex => _isOpen ? _nodeIndex : ElementNode.NoneIndex;
+
+    /// <summary>
+    /// Live interaction snapshot captured when this canvas scope opened (<c>default</c> when
+    /// <see cref="InteractionMode.None"/>, interaction-suppressed, or failed open).
+    /// </summary>
+    public readonly InteractionState State => _isOpen ? _stateSnapshot : default;
+
+    /// <summary>
+    /// Resolved non-zero stable key emitted on this canvas node (incorporating any enclosing
+    /// <see cref="RenderFragment"/> key scope), or <c>0</c> when failed open or default-initialized.
+    /// </summary>
+    public readonly uint StableKey => _isOpen ? _stableKey : 0u;
 
     /// <summary>
     /// True when the canvas container opened successfully (distinguishing an empty successful canvas
@@ -86,120 +104,134 @@ public unsafe ref partial struct CanvasScope
             : default;
 
     /// <summary>Fills an axis-aligned rectangle (optionally rounded with uniform <paramref name="radius"/>).</summary>
-    public void FillRect(
-        float x,
-        float y,
-        float width,
-        float height,
-        ColorToken fill,
-        float radius = 0f,
-        CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
+    public void FillRect(float x, float y, float width, float height, ColorToken fill, float radius = 0f, CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
     {
         EnsureLiveAndAdvanceRevision();
-        if (!_isOpen)
-        {
-            return;
-        }
-
+        if (!_isOpen) return;
         _ctx.FillRect(x, y, width, height, fill, radius, blendMode);
     }
 
-    /// <summary>Draws UTF-8 text inside this canvas using the native BiDi / OS-fallback glyph atlas (0 B GC).</summary>
-    public void DrawText(
-        float x,
-        float y,
-        float maxWidth,
-        float fontSizePx,
-        ColorToken color,
-        scoped ReadOnlySpan<byte> text,
-        ushort fontFamilyId = 0,
-        ushort fontWeight = 400,
-        bool italic = false,
-        TextAlign align = TextAlign.Start,
-        bool rtl = false,
-        float lineHeightMultiplier = 1.25f,
-        float letterSpacingPx = 0f,
-        float opacity = 1f,
-        bool ignoreOsTextScale = false,
-        CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
+    /// <summary>Strokes an axis-aligned rectangle outline (optionally rounded with uniform <paramref name="radius"/>).</summary>
+    public void StrokeRect(float x, float y, float width, float height, ColorToken stroke, float strokeWidth, float radius = 0f, CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
     {
         EnsureLiveAndAdvanceRevision();
-        if (!_isOpen)
-        {
-            return;
-        }
-
-        _ctx.DrawText(
-            x,
-            y,
-            maxWidth,
-            fontSizePx,
-            color,
-            text,
-            fontFamilyId,
-            fontWeight,
-            italic,
-            align,
-            rtl,
-            lineHeightMultiplier,
-            letterSpacingPx,
-            opacity,
-            ignoreOsTextScale,
-            blendMode);
+        if (!_isOpen) return;
+        _ctx.StrokeRect(x, y, width, height, stroke, strokeWidth, radius, blendMode);
     }
 
-    /// <summary>Draws zero-GC interpolated UTF-8 text inside this canvas using the native BiDi / OS-fallback glyph atlas.</summary>
-    public void DrawText(
-        float x,
-        float y,
-        float maxWidth,
-        float fontSizePx,
-        ColorToken color,
-        [InterpolatedStringHandlerArgument("")] scoped CanvasUtf8InterpolatedStringHandler text,
-        ushort fontFamilyId = 0,
-        ushort fontWeight = 400,
-        bool italic = false,
-        TextAlign align = TextAlign.Start,
-        bool rtl = false,
-        float lineHeightMultiplier = 1.25f,
-        float letterSpacingPx = 0f,
-        float opacity = 1f,
-        bool ignoreOsTextScale = false,
-        CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
+    /// <summary>Draws a sharp rectangle with optional <paramref name="fill"/> and/or <paramref name="stroke"/>.</summary>
+    public void DrawRect(float x, float y, float width, float height, ColorToken fill = default, ColorToken stroke = default, float strokeWidth = 0f, CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
     {
-        if (!ReferenceEquals(text.Arena, _arena) ||
-            text.Generation != _generation ||
-            text.ExpectedScopeSeq != _scopeSeq ||
-            text.ExpectedScopeRevision != _revision ||
-            (_isOpen && (_arena is null || text.ExpectedHandlerSeq == 0u || _arena.ActiveCanvasTextHandlerSeq != text.ExpectedHandlerSeq)))
-        {
-            throw new InvalidOperationException(
-                "CanvasUtf8InterpolatedStringHandler is stale, superseded, or does not match the active CanvasScope.");
-        }
-
         EnsureLiveAndAdvanceRevision();
-        if (!_isOpen)
-        {
-            return;
-        }
+        if (!_isOpen) return;
+        _ctx.DrawRect(x, y, width, height, fill, stroke, strokeWidth, blendMode);
+    }
 
-        _ctx.DrawText(
-            x,
-            y,
-            maxWidth,
-            fontSizePx,
-            color,
-            text,
-            fontFamilyId,
-            fontWeight,
-            italic,
-            align,
-            rtl,
-            lineHeightMultiplier,
-            letterSpacingPx,
-            opacity,
-            ignoreOsTextScale,
-            blendMode);
+    /// <summary>Draws a rounded rectangle with uniform <paramref name="radius"/> and optional fill and/or stroke.</summary>
+    public void DrawRoundedRect(float x, float y, float width, float height, float radius, ColorToken fill = default, ColorToken stroke = default, float strokeWidth = 0f, CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.DrawRoundedRect(x, y, width, height, radius, fill, stroke, strokeWidth, blendMode);
+    }
+
+    /// <summary>Draws an asymmetric rounded rectangle with optional fill and/or stroke in a single GPU command.</summary>
+    public void DrawRoundedRect(float x, float y, float width, float height, Corners radii, ColorToken fill = default, ColorToken stroke = default, float strokeWidth = 0f, CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.DrawRoundedRect(x, y, width, height, radii, fill, stroke, strokeWidth, blendMode);
+    }
+
+    /// <summary>Draws an axis-aligned oval/ellipse inscribed in (<paramref name="x"/>, <paramref name="y"/>, <paramref name="width"/>, <paramref name="height"/>).</summary>
+    public void DrawOval(float x, float y, float width, float height, ColorToken fill = default, ColorToken stroke = default, float strokeWidth = 0f, CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.DrawOval(x, y, width, height, fill, stroke, strokeWidth, blendMode);
+    }
+
+    /// <summary>Draws a circle centered at (<paramref name="cx"/>, <paramref name="cy"/>) with optional fill and border stroke.</summary>
+    public void DrawCircle(float cx, float cy, float radius, ColorToken fill = default, ColorToken stroke = default, float strokeWidth = 0f, CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.DrawCircle(cx, cy, radius, fill, stroke, strokeWidth, blendMode);
+    }
+
+    /// <summary>Draws a solid line segment from (<paramref name="x0"/>, <paramref name="y0"/>) to (<paramref name="x1"/>, <paramref name="y1"/>).</summary>
+    public void DrawLine(float x0, float y0, float x1, float y1, float strokeWidth, ColorToken color, bool roundCaps = true)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.DrawLine(x0, y0, x1, y1, strokeWidth, color, roundCaps);
+    }
+
+    /// <summary>Draws a dashed line segment with optional contrast halo (<paramref name="haloColor"/>).</summary>
+    public void DrawDashedLine(float x0, float y0, float x1, float y1, float strokeWidth, float dashLength, float gapLength, float phase, ColorToken color, bool roundCaps = false, ColorToken haloColor = default, float haloWidth = 0f)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.DrawDashedLine(x0, y0, x1, y1, strokeWidth, dashLength, gapLength, phase, color, roundCaps, haloColor, haloWidth);
+    }
+
+    /// <summary>Draws a dashed rounded-rectangle outline with optional contrast halo (<paramref name="haloColor"/>).</summary>
+    public void DrawDashedRect(float x, float y, float width, float height, float radius, float strokeWidth, float dashLength, float gapLength, float phase, ColorToken color, ColorToken haloColor = default)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.DrawDashedRect(x, y, width, height, radius, strokeWidth, dashLength, gapLength, phase, color, haloColor);
+    }
+
+    /// <summary>Draws a stroked polyline atomically with round or butt caps/joins (optionally closed or dashed).</summary>
+    public void DrawPolyline(scoped ReadOnlySpan<CanvasPoint> points, float strokeWidth, ColorToken color, bool roundCapsAndJoins = true, bool closed = false, float dashLength = 0f, float gapLength = 0f, float phase = 0f)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.DrawPolyline(points, strokeWidth, color, roundCapsAndJoins, closed, dashLength, gapLength, phase);
+    }
+
+    /// <summary>
+    /// Blits a normalized sub-rectangle (<paramref name="srcX"/>, <paramref name="srcY"/>, <paramref name="srcWidth"/>, <paramref name="srcHeight"/>)
+    /// of a resident <see cref="ImageHandle"/> into destination bounds with optional corner rounding and opacity.
+    /// </summary>
+    public void DrawImageRect(ImageHandle handle, float dstX, float dstY, float dstWidth, float dstHeight, float srcX = 0f, float srcY = 0f, float srcWidth = 1f, float srcHeight = 1f, float cornerRadius = 0f, float opacity = 1f, CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.DrawImageRect(handle, dstX, dstY, dstWidth, dstHeight, srcX, srcY, srcWidth, srcHeight, cornerRadius, opacity, blendMode);
+    }
+
+    /// <summary>Pushes a local axis-aligned clip rectangle onto the canvas clip stack.</summary>
+    public void PushClipRect(float x, float y, float width, float height)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.PushClipRect(x, y, width, height);
+    }
+
+    /// <summary>Pushes a local rounded clip rectangle with uniform <paramref name="radius"/> onto the canvas clip stack.</summary>
+    public void PushClipRoundedRect(float x, float y, float width, float height, float radius)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.PushClipRoundedRect(x, y, width, height, radius);
+    }
+
+    /// <summary>Pushes a local asymmetric rounded clip rectangle onto the canvas clip stack.</summary>
+    public void PushClipRoundedRect(float x, float y, float width, float height, Corners radii)
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.PushClipRoundedRect(x, y, width, height, radii);
+    }
+
+    /// <summary>Pops the innermost clip rectangle or rounded clip from the canvas clip stack.</summary>
+    public void PopClip()
+    {
+        EnsureLiveAndAdvanceRevision();
+        if (!_isOpen) return;
+        _ctx.PopClip();
     }
 
     /// <summary>
@@ -281,36 +313,16 @@ public unsafe ref partial struct FrameBuilder
     /// <returns>Stack-only <see cref="CanvasScope"/> that must be disposed in a <c>finally</c> block.</returns>
     [UnscopedRef]
     public CanvasScope Canvas(
-        in Style style,
+        scoped in Style style,
         InteractionMode mode = InteractionMode.None,
         uint key = 1u)
     {
         _state.EnsureActive();
         uint effectiveKey = _state.RequireOwnerAndResolveKey(key, out ComponentId owner);
-
-        InteractionFlags flags;
-        ushort slotId;
-        switch (mode)
-        {
-            case InteractionMode.None:
-                flags = InteractionFlags.None;
-                slotId = ElementNode.NoEventSlot;
-                break;
-            case InteractionMode.Click:
-                flags = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable;
-                slotId = ElementNode.SimpleEventSlot;
-                break;
-            case InteractionMode.Drag:
-                flags = InteractionFlags.PointerCapture |
-                        InteractionFlags.PointerMove |
-                        InteractionFlags.Focusable |
-                        InteractionFlags.KeyInput |
-                        InteractionFlags.Hoverable;
-                slotId = ElementNode.SimpleEventSlot;
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unsupported InteractionMode value.");
-        }
+        InteractionFlags flags = InteractionPresets.FromMode(mode);
+        ushort slotId = mode == InteractionMode.None
+            ? ElementNode.NoEventSlot
+            : ElementNode.SimpleEventSlot;
 
         if (!_state.HasFreeNodeExtSlot)
         {
@@ -326,6 +338,8 @@ public unsafe ref partial struct FrameBuilder
                 ElementNode.NoneIndex,
                 0f,
                 0f,
+                default,
+                0u,
                 isOpen: false,
                 closeContainerOnDispose: false);
         }
@@ -341,6 +355,14 @@ public unsafe ref partial struct FrameBuilder
             slotId);
 
         bool isOpen = nodeIndex != ElementNode.NoneIndex;
+        InteractionState interactionState = !isOpen || mode == InteractionMode.None || _state.IsInteractionSuppressed
+            ? default
+            : new InteractionState(
+                isHovered: _state.IsHovered(owner.Value, effectiveKey),
+                isPressed: _state.IsPressed(owner.Value, effectiveKey),
+                isFocused: _state.IsFocused(owner.Value, effectiveKey),
+                showFocusRing: _state.ShouldShowFocusRing(owner.Value, effectiveKey));
+
         _state.AcquireCanvasScopeToken(out uint scopeSeq, out uint revision);
         return new CanvasScope(
             ref _state,
@@ -352,6 +374,8 @@ public unsafe ref partial struct FrameBuilder
             nodeIndex,
             isOpen ? settledWidth : 0f,
             isOpen ? settledHeight : 0f,
+            interactionState,
+            isOpen ? effectiveKey : 0u,
             isOpen,
             closeContainerOnDispose: true);
     }

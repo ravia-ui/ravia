@@ -1,6 +1,5 @@
 using Ravia.Bridge;
 using Ravia.Navigation;
-using Ravia.Samples.M7d.Web;
 using Ravia.Samples.M7d.Web.Showcases;
 using Ravia.Web.Bridges;
 using Xunit;
@@ -65,7 +64,7 @@ public sealed class LaneBW6aWebCssAndAssetTests
     {
         RaviaWebCssRegistry.RegisterProvider(
             "Ravia.Samples.M7d.Web",
-            static () => RaviaWebGeneratedCss.Stylesheet);
+            static () => Ravia.Samples.M7d.Web.RaviaWebGeneratedCss.Stylesheet);
     }
 
     // Must-Fail Matrix Row #4 (Runtime half) + Row #7 (Runtime XSS & Hot Reload)

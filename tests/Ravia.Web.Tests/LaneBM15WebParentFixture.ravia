@@ -1,0 +1,66 @@
+@namespace Ravia.Web.Tests
+@using Ravia
+
+<Col Class="flex flex-col gap-2">
+    <Button TestId="parent-web-btn" OnClick="@HandleParentWebClick" Class="px-2 py-1">Parent Web (@ParentWebClicks)</Button>
+
+    <LaneBM15WebSlotHost @ref="WebSlotHost">
+        <Button TestId="parent-web-frag-btn" OnClick="@HandleWebFragmentClick" Class="px-2 py-1">WebFrag (@WebFragmentClicks)</Button>
+    </LaneBM15WebSlotHost>
+
+    @if (ShowTier3WalkCard)
+    {
+        <LaneBM15NativePlacementCard @ref="WalkCard" ZoneId="@(101u)">
+            <Button TestId="walk-frag-btn" OnClick="@HandleForwardedFragClick" Class="px-2 py-1">Frag (@ForwardedFragClicks)</Button>
+            <LaneBM15InnerActionChild @ref="InnerChild" />
+            <Button TestId="walk-frag-after-btn" OnClick="@HandleForwardedFragAfterClick" Class="px-2 py-1">Frag After (@ForwardedFragAfterClicks)</Button>
+        </LaneBM15NativePlacementCard>
+        <Button TestId="parent-after-walk-btn" OnClick="@HandleParentAfterWalkClick" Class="px-2 py-1">Parent After (@ParentAfterWalkClicks)</Button>
+    }
+
+    @if (ShowRepeatedList)
+    {
+        <LaneBM15NativeItemList @ref="RepeatedList" Items="@Items">
+            <ItemTemplate Context="item">
+                <Row @key="@item.Id" Class="flex flex-row gap-2">
+                    <Button @key="@item.Id" OnClick="() => HandleRepeatedItemClick(item.Id)" Class="px-2 py-1">Item @item.Id</Button>
+                    <LaneBM15StatefulEditor @key="@item.Id" ItemId="@item.Id" />
+                </Row>
+            </ItemTemplate>
+        </LaneBM15NativeItemList>
+    }
+
+    @if (ShowPlacementProbes)
+    {
+        <LaneBM15NativePlacementCard @ref="SiteACard" ZoneId="@(10u)">
+            @MarkerProbeFragment
+            <LaneBM15PlacementReader @ref="SiteAReader" />
+            <Button TestId="site-a-markup-btn" OnClick="@HandleSiteAMarkupClick" Class="px-2 py-1">SiteA (@SiteAMarkupClicks)</Button>
+        </LaneBM15NativePlacementCard>
+        <LaneBM15NativePlacementCard @ref="SiteBCard" ZoneId="@(20u)">
+            @MarkerProbeFragment
+            <LaneBM15PlacementReader @ref="SiteBReader" />
+            <Button TestId="site-b-markup-btn" OnClick="@HandleSiteBMarkupClick" Class="px-2 py-1">SiteB (@SiteBMarkupClicks)</Button>
+        </LaneBM15NativePlacementCard>
+        <LaneBM15WebPlacementCard @ref="WebSiteCCard" ZoneId="@(30u)" NativeSlot="@WebFallbackProbeFragment" />
+        <LaneBM15WebPlacementCard @ref="WebSiteDCard" ZoneId="@(40u)" NativeSlot="@WebFallbackProbeFragment" />
+    }
+
+    @if (ShowErrorBoundary)
+    {
+        <ErrorBoundary @ref="Boundary">
+            <ChildContent>
+                <LaneBM15FaultingCanvasChild ShouldThrow="@FaultChildShouldThrow" LeaveCanvasOpen="@FaultChildLeaveCanvasOpen" />
+            </ChildContent>
+            <ErrorContent Context="ex">
+                <Text TestId="eb-fallback-text">Caught: @ex.Message</Text>
+            </ErrorContent>
+        </ErrorBoundary>
+        <LaneBM15InnerActionChild @ref="PostBoundarySibling" />
+    }
+
+    @if (ShowCanvasControl)
+    {
+        <LaneBM15ScopedCanvasHost @ref="CanvasHost" />
+    }
+</Col>

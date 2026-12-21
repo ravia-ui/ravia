@@ -549,7 +549,7 @@ public sealed partial class InteractionController
             _ = host.DispatchEvent(
                 new ComponentId(prevCapturedComp),
                 prevCapturedSlot,
-                new UiEvent(UiEventKind.PointerUp, stableKey: prevCapturedKey));
+                new UiEvent(UiEventKind.PointerUp, stableKey: prevCapturedKey, isRepeat: true));
         }
 
         if (prevHoveredComp != 0 && prevHoveredSlot != 0)

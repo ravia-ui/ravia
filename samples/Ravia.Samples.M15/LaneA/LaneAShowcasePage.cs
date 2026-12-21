@@ -1,11 +1,11 @@
 namespace Ravia.Samples.M15.LaneA;
 
 /// <summary>
-/// Interactive Wave 8A (<c>A8a</c>) showcase owned by Lane A using strictly public <c>M15.0</c> APIs:
-/// parent-owned <see cref="ElementNode.SimpleEventSlot"/> actions inside a child card, reorderable
-/// <see cref="RenderFragment{TContext}"/> items with a mounted inner stateful editor, and
-/// <see cref="ErrorBoundary"/> fault/recovery with live <see cref="FrameBuilder.OwnerId"/> / <c>scopeKey</c> tracing
-/// (0 B steady-state GC).
+/// Interactive Wave 8A + Wave 8B (<c>A8a</c> + <c>A8b</c>) showcase owned by Lane A using strictly
+/// public <c>M15</c> APIs in a compact 2-column layout fitting <c>960 × 620</c>: parent-owned
+/// <see cref="ElementNode.SimpleEventSlot"/> actions, reorderable <see cref="RenderFragment{TContext}"/>
+/// items, <see cref="ErrorBoundary"/> fault/recovery, and <see cref="LaneACanvasMarkerControl"/>
+/// dual-canvas interaction (0 B steady-state GC).
 /// </summary>
 public sealed class LaneAShowcasePage : RaviaComponent
 {
@@ -84,6 +84,9 @@ public sealed class LaneAShowcasePage : RaviaComponent
     /// <summary>Mounted <see cref="ComponentId"/> of item <c>101</c>'s inner stateful editor.</summary>
     public ComponentId LastItem101EditorId { get; private set; }
 
+    /// <summary>Mounted <see cref="ComponentId"/> of the Wave 8B dual-canvas control.</summary>
+    public ComponentId LastCanvasControlId { get; private set; }
+
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {
@@ -91,56 +94,101 @@ public sealed class LaneAShowcasePage : RaviaComponent
         Style rootStyle = Style.Default with
         {
             Direction = FlexDirection.Column,
-            Padding = Edges.All(16f),
-            GapRow = 10f,
+            Width = Dimension.Percent(100f),
+            Padding = Edges.All(12f),
+            GapRow = 8f,
             BorderRadius = Corners.All(12f),
             Background = ColorToken.FromTheme(ThemeColorId.Surface),
         };
         _ = b.OpenCol(in rootStyle, b.OwnerId.Value, 100u);
         try
         {
-            _ = b.Text(HeadingStyle(), "Lane A (A8a) — Mounted Ownership, Fragments & Memoization"u8);
+            _ = b.Text(HeadingStyle(), "Lane A (A8a + A8b) — Ownership, Fragments & Scoped Interactive Canvas"u8);
 
-            if (!b.TryGetChild(selfId, 1u, 1u, out ShowcaseCard? card, out ComponentId cardId))
+            Style columnsStyle = Style.Default with
             {
-                card = new ShowcaseCard();
-                cardId = b.MountChild(selfId, 1u, 1u, card);
-            }
-
-            card.ChildContent = new RenderFragment(this, selfId, CardBodyThunk, CardScopeKey);
-            b.RenderChild(card, cardId, paramsChanged: false, forceRender: true);
-            LastCardOwnerAfterFragment = card.LastOwnerAfterFragment;
-
-            Style rowStyle = Style.Default with { Direction = FlexDirection.Row, GapColumn = 8f, AlignItems = AlignItems.Center };
-            _ = b.OpenRow(in rowStyle, b.OwnerId.Value, 101u);
+                Direction = FlexDirection.Row,
+                Width = Dimension.Percent(100f),
+                GapColumn = 12f,
+                AlignItems = AlignItems.FlexStart,
+            };
+            _ = b.OpenRow(in columnsStyle, b.OwnerId.Value, 102u);
             try
             {
-                EmitButton(ref b, b.OwnerId, SwapOrderButtonKey, "Swap Order (101 <-> 102)"u8, ColorToken.FromRgba(29, 78, 216, 255));
-                EmitButton(ref b, b.OwnerId, ToggleFaultButtonKey, _simulateFault ? "Fault Armed (Recover Below)"u8 : "Trigger Fragment Fault"u8, ColorToken.FromRgba(185, 28, 28, 255));
+                Style leftColStyle = Style.Default with
+                {
+                    Direction = FlexDirection.Column,
+                    FlexGrow = 1f,
+                    FlexBasis = Dimension.Px(0f),
+                    GapRow = 6f,
+                };
+                _ = b.OpenCol(in leftColStyle, b.OwnerId.Value, 103u);
+                try
+                {
+                    if (!b.TryGetChild(selfId, 1u, 1u, out ShowcaseCard? card, out ComponentId cardId))
+                    {
+                        card = new ShowcaseCard();
+                        cardId = b.MountChild(selfId, 1u, 1u, card);
+                    }
+
+                    card.ChildContent = new RenderFragment(this, selfId, CardBodyThunk, CardScopeKey);
+                    b.RenderChild(card, cardId, paramsChanged: false, forceRender: true);
+                    LastCardOwnerAfterFragment = card.LastOwnerAfterFragment;
+
+                    Style rowStyle = Style.Default with { Direction = FlexDirection.Row, GapColumn = 8f, AlignItems = AlignItems.Center };
+                    _ = b.OpenRow(in rowStyle, b.OwnerId.Value, 101u);
+                    try
+                    {
+                        EmitButton(ref b, b.OwnerId, SwapOrderButtonKey, "Swap Order (101 <-> 102)"u8, ColorToken.FromRgba(29, 78, 216, 255));
+                        EmitButton(ref b, b.OwnerId, ToggleFaultButtonKey, _simulateFault ? "Fault Armed (Recover Below)"u8 : "Trigger Fragment Fault"u8, ColorToken.FromRgba(185, 28, 28, 255));
+                    }
+                    finally { b.CloseRow(); }
+
+                    if (!b.TryGetChild(selfId, 2u, 1u, out ShowcaseItemList? list, out ComponentId listId))
+                    {
+                        list = new ShowcaseItemList();
+                        listId = b.MountChild(selfId, 2u, 1u, list);
+                    }
+
+                    list.Items = _items;
+                    list.ItemTemplate = new RenderFragment<ShowcaseItem>(this, selfId, ItemTemplateThunk, ItemListScopeKey);
+                    b.RenderChild(list, listId, paramsChanged: false, forceRender: true);
+
+                    if (!b.TryGetChild(selfId, 3u, 1u, out ErrorBoundary? boundary, out ComponentId boundaryId))
+                    {
+                        boundary = new ErrorBoundary();
+                        boundaryId = b.MountChild(selfId, 3u, 1u, boundary);
+                    }
+
+                    bool boundaryParamsChanged = boundary.RecoverKey != _recoverVersion;
+                    boundary.RecoverKey = _recoverVersion;
+                    boundary.ChildContent = new RenderFragment(this, selfId, FaultBodyThunk, BoundaryContentScopeKey);
+                    boundary.ErrorContent = new RenderFragment<Exception>(this, selfId, FaultFallbackThunk, BoundaryErrorScopeKey);
+                    b.RenderChild(boundary, boundaryId, paramsChanged: boundaryParamsChanged, forceRender: true);
+                }
+                finally { b.CloseCol(); }
+
+                Style rightColStyle = Style.Default with
+                {
+                    Direction = FlexDirection.Column,
+                    Width = Dimension.Px(376f),
+                    FlexShrink = 0f,
+                };
+                _ = b.OpenCol(in rightColStyle, b.OwnerId.Value, 104u);
+                try
+                {
+                    if (!b.TryGetChild(selfId, 4u, 1u, out LaneACanvasMarkerControl? canvasControl, out ComponentId canvasControlId))
+                    {
+                        canvasControl = new LaneACanvasMarkerControl();
+                        canvasControlId = b.MountChild(selfId, 4u, 1u, canvasControl);
+                    }
+
+                    LastCanvasControlId = canvasControlId;
+                    b.RenderChild(canvasControl, canvasControlId, paramsChanged: false, forceRender: true);
+                }
+                finally { b.CloseCol(); }
             }
             finally { b.CloseRow(); }
-
-            if (!b.TryGetChild(selfId, 2u, 1u, out ShowcaseItemList? list, out ComponentId listId))
-            {
-                list = new ShowcaseItemList();
-                listId = b.MountChild(selfId, 2u, 1u, list);
-            }
-
-            list.Items = _items;
-            list.ItemTemplate = new RenderFragment<ShowcaseItem>(this, selfId, ItemTemplateThunk, ItemListScopeKey);
-            b.RenderChild(list, listId, paramsChanged: false, forceRender: true);
-
-            if (!b.TryGetChild(selfId, 3u, 1u, out ErrorBoundary? boundary, out ComponentId boundaryId))
-            {
-                boundary = new ErrorBoundary();
-                boundaryId = b.MountChild(selfId, 3u, 1u, boundary);
-            }
-
-            bool boundaryParamsChanged = boundary.RecoverKey != _recoverVersion;
-            boundary.RecoverKey = _recoverVersion;
-            boundary.ChildContent = new RenderFragment(this, selfId, FaultBodyThunk, BoundaryContentScopeKey);
-            boundary.ErrorContent = new RenderFragment<Exception>(this, selfId, FaultFallbackThunk, BoundaryErrorScopeKey);
-            b.RenderChild(boundary, boundaryId, paramsChanged: boundaryParamsChanged, forceRender: true);
 
             _ = b.Text(SubtleStyle(), $"Trace: Page={LastPageOwner.Value} -> CardFrag=({LastCardFragmentOwner.Value}, scope={LastCardFragmentScope}) -> CardRestored={LastCardOwnerAfterFragment.Value} | Item101=({LastItem101Owner.Value}, scope={LastItem101Scope})");
         }
@@ -227,8 +275,8 @@ public sealed class LaneAShowcasePage : RaviaComponent
     {
         Style btnStyle = FrameBuilder.ButtonDefaultStyle with
         {
-            Padding = new Edges(6f, 12f, 6f, 12f),
-            MinHeight = Dimension.Px(32f),
+            Padding = new Edges(4f, 10f, 4f, 10f),
+            MinHeight = Dimension.Px(28f),
             BorderRadius = Corners.All(6f),
             Background = bg,
             Flags = StyleFlags.RoleButton,
@@ -246,8 +294,8 @@ public sealed class LaneAShowcasePage : RaviaComponent
     {
         Direction = FlexDirection.Row,
         AlignItems = AlignItems.Center,
-        GapColumn = 10f,
-        Padding = Edges.All(8f),
+        GapColumn = 8f,
+        Padding = Edges.All(6f),
         BorderWidth = 1f,
         BorderColor = ColorToken.FromTheme(border),
         BorderRadius = Corners.All(8f),
@@ -275,7 +323,7 @@ public sealed class LaneAShowcasePage : RaviaComponent
 
         public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
         {
-            Style cardStyle = Style.Default with { Direction = FlexDirection.Column, Padding = Edges.All(10f), GapRow = 8f, BorderWidth = 1f, BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle), BorderRadius = Corners.All(10f) };
+            Style cardStyle = Style.Default with { Direction = FlexDirection.Column, Padding = Edges.All(8f), GapRow = 6f, BorderWidth = 1f, BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle), BorderRadius = Corners.All(10f) };
             _ = b.OpenCol(in cardStyle, b.OwnerId.Value, 10u);
             try
             {

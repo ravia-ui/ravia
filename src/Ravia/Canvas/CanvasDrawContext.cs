@@ -442,22 +442,15 @@ public unsafe ref partial struct CanvasDrawContext
         uint available = _pointCount < FrameArena.MaxCanvasPoints
             ? (uint)FrameArena.MaxCanvasPoints - _pointCount
             : 0u;
-        if (available < 2)
+        if (available < 2 || (uint)points.Length > available)
         {
             _truncated = true;
             return;
         }
 
-        int copyCount = points.Length;
-        if ((uint)copyCount > available)
-        {
-            copyCount = (int)available;
-            _truncated = true;
-        }
-
         uint ptStart = _pointCount;
         uint emittedPts = 0;
-        for (int i = 0; i < copyCount; i++)
+        for (int i = 0; i < points.Length; i++)
         {
             CanvasPoint pt = points[i];
             if (float.IsFinite(pt.X) && float.IsFinite(pt.Y))

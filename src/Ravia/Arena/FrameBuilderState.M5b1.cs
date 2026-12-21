@@ -33,7 +33,7 @@ internal unsafe partial struct FrameBuilderState
     }
 
     internal CanvasDrawContext BeginCanvasCore(
-        in Style style,
+        scoped in Style style,
         out uint nodeIndex,
         out float settledWidth,
         out float settledHeight,
@@ -57,7 +57,7 @@ internal unsafe partial struct FrameBuilderState
     /// live layout parity), and returns a <see cref="CanvasDrawContext"/> ready for zero-GC drawing.
     /// </summary>
     internal CanvasDrawContext BeginCanvas(
-        in Style style,
+        scoped in Style style,
         out uint nodeIndex,
         out float settledWidth,
         out float settledHeight,

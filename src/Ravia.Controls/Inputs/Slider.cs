@@ -105,17 +105,18 @@ public sealed class Slider : RaviaComponent
         float fraction = max > min ? (float)Math.Clamp((clamped - min) / (max - min), 0.0, 1.0) : 0f;
 
         float hitH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
-        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, TrackKey);
-        bool hovered = !Disabled && b.IsHovered(selfId.Value, TrackKey);
+        InteractionState interaction = Disabled ? default : b.GetInteraction(TrackKey);
+        bool focused = interaction.ShowFocusRing;
+        bool hovered = interaction.IsHovered;
 
-        Style outerStyle = global::Ravia.Style.Default with
-        {
-            Direction = FlexDirection.Row,
-            AlignItems = AlignItems.Center,
-            GapColumn = 10f,
-            MinWidth = Dimension.Px(80f),
-        };
+        Style outerStyle = BuildOuterStructuralDefaults();
         Style.ApplyTo(ref outerStyle);
+
+        if (Disabled || b.IsInteractionSuppressed)
+        {
+            _dragging = false;
+            _dragChanged = false;
+        }
 
         if (Disabled)
         {
@@ -137,20 +138,14 @@ public sealed class Slider : RaviaComponent
             Padding = new Edges(0f, ThumbHalfPt, 0f, ThumbHalfPt),
         };
 
-        InteractionFlags flags = Disabled
-            ? InteractionFlags.None
-            : InteractionFlags.PointerCapture |
-              InteractionFlags.PointerMove |
-              InteractionFlags.Focusable |
-              InteractionFlags.KeyInput |
-              InteractionFlags.Hoverable;
+        InteractionFlags flags = Disabled ? InteractionPresets.None : InteractionPresets.Drag;
 
         uint hitIdx = b.OpenBox(
             in hitStyle,
             selfId.Value,
             TrackKey,
             flags,
-            Disabled ? ElementNode.NoEventSlot : TrackSlotId);
+            Disabled ? ElementNode.NoEventSlot : ElementNode.SimpleEventSlot);
         b.RegisterLayoutSettleWaiter(selfId, hitIdx, _settledWidth, _settledHeight, TrackKey);
         b.SetAccessibilityRole(hitIdx, selfId.Value, TrackKey, AccessibilityRole.Slider);
         b.SetAccessibilityState(hitIdx, selfId.Value, TrackKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
@@ -243,14 +238,37 @@ public sealed class Slider : RaviaComponent
     /// <inheritdoc />
     public override void DispatchEvent(int slotId, in UiEvent e)
     {
-        if (Disabled || slotId != TrackSlotId)
+        if (slotId == ElementNode.SimpleEventSlot)
         {
-            if (Disabled)
-            {
-                _dragging = false;
-                _dragChanged = false;
-            }
+            base.DispatchEvent(slotId, in e);
+            return;
+        }
 
+        if (Disabled)
+        {
+            _dragging = false;
+            _dragChanged = false;
+            return;
+        }
+
+        if (slotId == TrackSlotId)
+        {
+            OnEvent(in e);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnEvent(in UiEvent e)
+    {
+        if (Disabled)
+        {
+            _dragging = false;
+            _dragChanged = false;
+            return;
+        }
+
+        if (e.StableKey != TrackKey && e.StableKey != 0u)
+        {
             return;
         }
 
@@ -275,7 +293,11 @@ public sealed class Slider : RaviaComponent
             case UiEventKind.PointerUp:
                 if (_dragging)
                 {
-                    UpdateFromPointerX(e.PointerX);
+                    if (!e.IsRepeat)
+                    {
+                        UpdateFromPointerX(e.PointerX);
+                    }
+
                     bool shouldCommit = _dragChanged;
                     double committedValue = _dragLastValue;
                     _dragging = false;
@@ -304,6 +326,15 @@ public sealed class Slider : RaviaComponent
                 break;
         }
     }
+
+    private static Style BuildOuterStructuralDefaults() =>
+        global::Ravia.Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            AlignItems = AlignItems.Center,
+            GapColumn = 10f,
+            MinWidth = Dimension.Px(80f),
+        };
 
     private void UpdateFromPointerX(float pointerX)
     {

@@ -1,9 +1,9 @@
 @namespace Ravia.Samples.M15.LaneB
 @using Ravia
 
-<Col Class="p-4 gap-3 rounded-xl bg-surface border border-subtle">
+<Col Class="p-4 gap-2.5 rounded-xl bg-surface border border-subtle">
     <Col Class="gap-0.5">
-        <Text TestId="lane-b-title" Class="text-sm font-bold text-primary">Lane B — Compiler Event Reservation &amp; Key Parity (B8a)</Text>
+        <Text TestId="lane-b-title" Class="text-sm font-bold text-primary">Lane B — Compiler Slots, Key Parity &amp; Web Adapters (B8a / B8b)</Text>
         <Text TestId="lane-b-status" Class="text-xs text-secondary">Markup=@MarkupClicks · Simple=@SimpleClicks · Selected=@SelectedItemId · GenericClicks=@GenericClicks</Text>
     </Col>
 
@@ -27,7 +27,7 @@
         }
     </Row>
 
-    <LaneBTaggedList Items="@_items">
+    <LaneBTaggedList Items="@_items" KeySelector="@s_itemKeySelector">
         <ItemTemplate Context="item">
             <Button @key="@item.Id"
                     OnClick="() => SelectGenericItem(item.Id)"
@@ -36,4 +36,19 @@
             </Button>
         </ItemTemplate>
     </LaneBTaggedList>
+
+    <Row Class="items-stretch gap-3">
+        <LaneBPlacementCard ZoneId="@(10u)" Title="Placement A">
+            <Row Class="items-center gap-2">
+                <Text Class="text-xs text-secondary">Forwarded slot:</Text>
+                <LaneBPlacementReadout />
+            </Row>
+        </LaneBPlacementCard>
+        <LaneBPlacementCard ZoneId="@(20u)" Title="Placement B">
+            <Row Class="items-center gap-2">
+                <Text Class="text-xs text-secondary">Forwarded slot:</Text>
+                <LaneBPlacementReadout />
+            </Row>
+        </LaneBPlacementCard>
+    </Row>
 </Col>

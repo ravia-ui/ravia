@@ -1,0 +1,42 @@
+@namespace Ravia.Tests.Components.LaneCM15
+@using Ravia
+@using Ravia.Controls
+
+<Col Class="w-full gap-y-2">
+    <Slider Value="@SliderValue"
+            Min="0"
+            Max="100"
+            Step="5"
+            AriaLabel="Generated slider base"
+            TestId="probe-gen-slider-base"
+            Class="p-4 border bg-surface" />
+    <Slider Value="@SliderValue"
+            Min="0"
+            Max="100"
+            Step="5"
+            AriaLabel="Generated slider reset"
+            TestId="probe-gen-slider-reset"
+            Class="p-4 border bg-surface px-5 border-0 bg-transparent" />
+    <Slider Value="@SliderValue"
+            Min="0"
+            Max="100"
+            Step="5"
+            AriaLabel="Generated slider direct"
+            TestId="probe-gen-slider-direct"
+            Class="p-4 px-5 border-0 bg-transparent" />
+    <NumericField Value="@NumericValue"
+                  Min="0"
+                  Max="100"
+                  Step="1"
+                  AriaLabel="Generated numeric reset"
+                  TestId="probe-gen-numeric-reset"
+                  Class="p-4 px-5 border-0 bg-transparent" />
+</Col>
+
+@code {
+    [Parameter]
+    public double SliderValue { get; set; } = 50.0;
+
+    [Parameter]
+    public double NumericValue { get; set; } = 25.0;
+}

@@ -101,23 +101,17 @@ public sealed class NumericField : RaviaComponent
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
         double clamped = ClampAndRound(Value);
         bool effectiveReadOnly = Disabled || ReadOnly;
+        if (effectiveReadOnly || b.IsInteractionSuppressed)
+        {
+            _userEditing = false;
+        }
 
         Span<byte> formattedBuf = stackalloc byte[64];
         int formattedLen = FormatNumberUtf8(clamped, Decimals, formattedBuf);
         ReadOnlySpan<byte> formattedSpan = formattedBuf[..formattedLen];
 
-        Style rootStyle = global::Ravia.Style.Default with
-        {
-            MinHeight = Dimension.Px(minH),
-            Direction = FlexDirection.Row,
-            AlignItems = AlignItems.Center,
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            BorderRadius = Corners.All(8f),
-            Overflow = OverflowMode.Clip,
-            OverflowY = OverflowAxis.Clip,
-        };
+        Style rootStyle = BuildRootStructuralDefaults(minH);
+        ApplyRootVisualDefaults(ref rootStyle);
         Style.ApplyTo(ref rootStyle);
 
         if (Disabled)
@@ -140,7 +134,7 @@ public sealed class NumericField : RaviaComponent
 
         if (ShowSteppers)
         {
-            RenderStepperButton(ref b, selfId, DecBtnKey, DecSlotId, RaviaIcon.Minus, "Decrease value", canDec, minH);
+            RenderStepperButton(ref b, selfId, DecBtnKey, RaviaIcon.Minus, "Decrease value", canDec, minH);
         }
 
         if (!string.IsNullOrEmpty(Prefix))
@@ -181,13 +175,14 @@ public sealed class NumericField : RaviaComponent
             componentId: selfId.Value,
             stableKey: InputKey,
             interaction: Disabled
-                ? InteractionFlags.None
+                ? InteractionPresets.None
                 : InteractionFlags.Clickable |
                   InteractionFlags.Hoverable |
                   InteractionFlags.Focusable |
                   InteractionFlags.KeyInput |
                   InteractionFlags.PointerCapture,
-            eventSlotId: Disabled ? ElementNode.NoEventSlot : InputSlotId);
+            eventSlotId: Disabled ? ElementNode.NoEventSlot : InputSlotId,
+            applyDefaultFocusRing: !Disabled && !b.IsInteractionSuppressed);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(inputIdx, selfId.Value, InputKey, AriaLabel);
@@ -210,7 +205,7 @@ public sealed class NumericField : RaviaComponent
 
         if (ShowSteppers)
         {
-            RenderStepperButton(ref b, selfId, IncBtnKey, IncSlotId, RaviaIcon.Plus, "Increase value", canInc, minH);
+            RenderStepperButton(ref b, selfId, IncBtnKey, RaviaIcon.Plus, "Increase value", canInc, minH);
         }
 
         b.CloseBox();
@@ -219,6 +214,12 @@ public sealed class NumericField : RaviaComponent
     /// <inheritdoc />
     public override void DispatchEvent(int slotId, in UiEvent e)
     {
+        if (slotId == ElementNode.SimpleEventSlot)
+        {
+            base.DispatchEvent(slotId, in e);
+            return;
+        }
+
         if (Disabled || ReadOnly)
         {
             return;
@@ -265,6 +266,24 @@ public sealed class NumericField : RaviaComponent
             case UiEventKind.Change:
                 CommitFromInputBuffer();
                 break;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnEvent(in UiEvent e)
+    {
+        if (Disabled || ReadOnly || e.Kind != UiEventKind.Click)
+        {
+            return;
+        }
+
+        if (e.StableKey == DecBtnKey)
+        {
+            StepBy(-1.0, (e.ModifierFlags & KeyModifiers.Shift) != 0);
+        }
+        else if (e.StableKey == IncBtnKey)
+        {
+            StepBy(+1.0, (e.ModifierFlags & KeyModifiers.Shift) != 0);
         }
     }
 
@@ -359,19 +378,37 @@ public sealed class NumericField : RaviaComponent
         return Math.Clamp(clamped, min, max);
     }
 
+    private static Style BuildRootStructuralDefaults(float minH) =>
+        global::Ravia.Style.Default with
+        {
+            MinHeight = Dimension.Px(minH),
+            Direction = FlexDirection.Row,
+            AlignItems = AlignItems.Center,
+            Overflow = OverflowMode.Clip,
+            OverflowY = OverflowAxis.Clip,
+        };
+
+    private static void ApplyRootVisualDefaults(ref Style rootStyle)
+    {
+        rootStyle.Background = ColorToken.FromTheme(ThemeColorId.Surface);
+        rootStyle.BorderWidth = 1f;
+        rootStyle.BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle);
+        rootStyle.BorderRadius = Corners.All(8f);
+    }
+
     private void RenderStepperButton(
         scoped ref FrameBuilder b,
         ComponentId selfId,
         uint key,
-        ushort slotId,
         RaviaIcon icon,
         string ariaLabel,
         bool enabled,
         float height)
     {
         float btnW = ControlMetrics.ResolveMinWidth(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
-        bool hovered = enabled && b.IsHovered(selfId.Value, key);
-        bool focused = enabled && b.ShouldShowFocusRing(selfId.Value, key);
+        InteractionState interaction = enabled ? b.GetInteraction(key) : default;
+        bool hovered = interaction.IsHovered;
+        bool focused = interaction.ShowFocusRing;
 
         Style btnStyle = global::Ravia.Style.Default with
         {
@@ -387,10 +424,15 @@ public sealed class NumericField : RaviaComponent
         };
 
         InteractionFlags flags = enabled
-            ? InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple
-            : InteractionFlags.None;
+            ? InteractionPresets.Button | InteractionFlags.Ripple
+            : InteractionPresets.None;
 
-        uint btnIdx = b.OpenBox(in btnStyle, selfId.Value, key, flags, enabled ? slotId : ElementNode.NoEventSlot);
+        uint btnIdx = b.OpenBox(
+            in btnStyle,
+            selfId.Value,
+            key,
+            flags,
+            enabled ? ElementNode.SimpleEventSlot : ElementNode.NoEventSlot);
         b.SetAccessibilityLabel(btnIdx, selfId.Value, key, ariaLabel);
         b.SetAccessibilityState(btnIdx, selfId.Value, key, enabled ? AccessibilityStates.None : AccessibilityStates.Disabled);
 

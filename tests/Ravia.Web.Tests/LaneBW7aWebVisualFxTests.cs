@@ -1,5 +1,4 @@
 using Ravia.Bridge;
-using Ravia.Samples.M7d.Web;
 using Ravia.Samples.M7d.Web.Showcases;
 using Xunit;
 
@@ -173,7 +172,7 @@ public sealed class LaneBW7aWebVisualFxTests
     {
         RaviaWebCssRegistry.RegisterProvider(
             "Ravia.Samples.M7d.Web",
-            static () => RaviaWebGeneratedCss.Stylesheet);
+            static () => Ravia.Samples.M7d.Web.RaviaWebGeneratedCss.Stylesheet);
     }
 
     private static int CountOccurrences(string text, string needle)

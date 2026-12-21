@@ -113,6 +113,8 @@ public ref partial struct WebTreeBuilder
             return;
         }
 
+        ValidateFragmentOwnerMounted(fragment.OwnerId);
+
         WebUtf8Slice prevCurrent = _currentChildClassHint;
         WebUtf8Slice prevNext = _nextChildClassHint;
         _currentChildClassHint = WebUtf8Slice.Empty;
@@ -152,6 +154,8 @@ public ref partial struct WebTreeBuilder
             return;
         }
 
+        ValidateFragmentOwnerMounted(fragment.OwnerId);
+
         WebUtf8Slice prevCurrent = _currentChildClassHint;
         WebUtf8Slice prevNext = _nextChildClassHint;
         _currentChildClassHint = WebUtf8Slice.Empty;
@@ -180,6 +184,55 @@ public ref partial struct WebTreeBuilder
         {
             _currentChildClassHint = prevCurrent;
             _nextChildClassHint = prevNext;
+        }
+    }
+
+    private void ValidateFragmentOwnerMounted(ComponentId ownerId)
+    {
+        if (!ownerId.IsValid)
+        {
+            throw new ArgumentException("ComponentId must be a valid mounted identifier.", nameof(ownerId));
+        }
+
+        if (!_componentHost.IsMounted(ownerId))
+        {
+            throw new ArgumentException(
+                "ComponentId does not refer to a currently mounted component on the attached ComponentHost.",
+                nameof(ownerId));
+        }
+    }
+
+    internal void RenderRootFallback(RaviaComponent rootInstance, ComponentId rootId)
+    {
+        _webHost.MarkFrameReadRawViewportSize();
+        uint nodeStart = _scratchFrameBuilder.NodeCount;
+        _scratchFrameBuilder.RenderOwned(rootInstance, rootId);
+        if (_scratchFrameBuilder.Arena is { } arena && _scratchFrameBuilder.NodeCount > nodeStart)
+        {
+            WebFrameArenaTranslator.TranslateRange(arena, nodeStart, _scratchFrameBuilder.NodeCount, ref this);
+        }
+    }
+
+    internal void CloseScratchRoot(bool unwindingException)
+    {
+        if (unwindingException)
+        {
+            if (_scratchFrameBuilder.Arena is { ActiveCanvasScopeSeq: 0u } && _scratchFrameBuilder.Depth > 0)
+            {
+                _scratchFrameBuilder.CloseBox();
+            }
+
+            return;
+        }
+
+        if (_scratchFrameBuilder.Depth > 0)
+        {
+            _scratchFrameBuilder.CloseBox();
+        }
+        else if (_scratchFrameBuilder.Arena is { ActiveCanvasScopeSeq: not 0u })
+        {
+            throw new InvalidOperationException(
+                "A CanvasScope is still active at the end of the Web scratch frame; dispose the CanvasScope before returning.");
         }
     }
 
@@ -215,7 +268,7 @@ public ref partial struct WebTreeBuilder
             {
                 _webHost.MarkFrameReadRawViewportSize();
                 uint nodeStart = _scratchFrameBuilder.NodeCount;
-                child.Render(ref _scratchFrameBuilder, childId);
+                _scratchFrameBuilder.RenderOwned(child, childId);
                 if (_scratchFrameBuilder.Arena is { } arena && _scratchFrameBuilder.NodeCount > nodeStart)
                 {
                     WebFrameArenaTranslator.TranslateRange(arena, nodeStart, _scratchFrameBuilder.NodeCount, ref this);
