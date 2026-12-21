@@ -487,7 +487,7 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 
 **Done when** — A handwritten and a generated RaviaComponent share one Render(ref FrameBuilder) contract. A single interactive target needs no explicit owner, key or slot. Nested, repeated and cached content routes input correctly across supported renderers with 0 B steady-state GC.
 
-*Status: 🟡 **In progress** — `M15.0` pre-wave sync shipped on `main` (`ff28e74`); **Wave 8A** (`A8a ∥ B8a ∥ C8a`) ready to branch. E8b hands the verified baseline to M9.0. M6c.2b and M10 remain independent. Additional complex controls are deferred.*
+*Status: 🟡 **In progress** — `M15.0` (`ff28e74`) & **Wave 8A** (`566789d`) shipped on `main`; **Wave 8B** (`A8b ∥ B8b ∥ C8b`) ready to branch. E8b hands the verified baseline to M9.0. M6c.2b and M10 remain independent. Additional complex controls are deferred.*
 
 ---
 
