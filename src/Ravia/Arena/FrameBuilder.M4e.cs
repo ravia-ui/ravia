@@ -55,6 +55,7 @@ public ref partial struct FrameBuilder
     /// <summary>Creates a child DI scope for mounting a <see cref="RaviaScopedAttribute"/> component.</summary>
     public RaviaServiceScopeHandle BeginComponentScope(ComponentId parentId)
     {
+        _state.EnsureActive();
         if (_state.ComponentHost is null)
         {
             throw new InvalidOperationException("Cannot create a component DI scope without an attached IComponentHost.");
@@ -66,6 +67,7 @@ public ref partial struct FrameBuilder
     /// <summary>Pushes <paramref name="scope"/>'s <see cref="IServiceProvider"/> as the active service scope during child construction.</summary>
     public void PushActiveScope(in RaviaServiceScopeHandle scope)
     {
+        _state.EnsureActive();
         if (_state.ComponentHost is not null && scope.Services is { } scoped)
         {
             _state.ComponentHost.PushActiveServiceScope(scoped);
@@ -83,6 +85,7 @@ public ref partial struct FrameBuilder
         RaviaComponent instance,
         RaviaServiceScopeHandle scope)
     {
+        _state.EnsureActive();
         if (_state.ComponentHost is null)
         {
             throw new InvalidOperationException("Cannot mount a scoped child component without an attached IComponentHost.");

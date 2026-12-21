@@ -43,7 +43,11 @@ internal unsafe partial struct FrameBuilderState
 
     internal readonly bool IsInteractionSuppressed => _suppressInteractionDepth > 0;
 
-    internal void PushSuppressInteraction() => _suppressInteractionDepth++;
+    internal void PushSuppressInteraction()
+    {
+        EnsureActive();
+        _suppressInteractionDepth++;
+    }
 
     internal void PopSuppressInteraction()
     {
@@ -743,11 +747,17 @@ internal unsafe partial struct FrameBuilderState
         CloseContainer();
     }
 
-    internal readonly void SetSpringValue(ComponentId ownerId, uint key, float value, in SpringConfig config) =>
+    internal readonly void SetSpringValue(ComponentId ownerId, uint key, float value, in SpringConfig config)
+    {
+        EnsureActive();
         _componentHost?.Animations.SetSpringValue(ownerId, key, value, in config);
+    }
 
-    internal readonly void SetSpringVelocity(ComponentId ownerId, uint key, float velocity) =>
+    internal readonly void SetSpringVelocity(ComponentId ownerId, uint key, float velocity)
+    {
+        EnsureActive();
         _componentHost?.Animations.SetSpringVelocity(ownerId, key, velocity);
+    }
 
     internal readonly void KickSpring(
         ComponentId ownerId,
@@ -755,16 +765,22 @@ internal unsafe partial struct FrameBuilderState
         float fromValue,
         float target,
         float initialVelocity,
-        in SpringConfig config) =>
+        in SpringConfig config)
+    {
+        EnsureActive();
         _componentHost?.Animations.KickSpring(ownerId, key, fromValue, target, initialVelocity, in config);
+    }
 
     internal readonly void RegisterLayoutSettleWaiter(
         ComponentId ownerId,
         uint nodeIndex,
         float expectedWidth,
         float expectedHeight,
-        uint stableKey) =>
+        uint stableKey)
+    {
+        EnsureActive();
         _componentHost?.RegisterLayoutSettleWaiter(ownerId, nodeIndex, expectedWidth, expectedHeight, stableKey);
+    }
 
     internal readonly void SetAccessibilityRole(
         uint nodeIndex,
@@ -772,6 +788,7 @@ internal unsafe partial struct FrameBuilderState
         uint stableKey,
         AccessibilityRole role)
     {
+        EnsureActive();
         if (_componentHost is null || nodeIndex == ElementNode.NoneIndex)
         {
             return;
@@ -791,6 +808,7 @@ internal unsafe partial struct FrameBuilderState
         uint stableKey,
         ReadOnlySpan<byte> utf8Value)
     {
+        EnsureActive();
         if (_componentHost is null || nodeIndex == ElementNode.NoneIndex)
         {
             return;
@@ -810,6 +828,7 @@ internal unsafe partial struct FrameBuilderState
         uint stableKey,
         string? testId)
     {
+        EnsureActive();
         if (_componentHost is null || nodeIndex == ElementNode.NoneIndex)
         {
             return;

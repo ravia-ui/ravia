@@ -12,6 +12,7 @@ public unsafe ref partial struct CanvasDrawContext
     private readonly byte* _utf8Base;
     private readonly FrameArena? _arena;
     private readonly uint _generation;
+    private readonly uint _ownedByScopeSeq;
     private readonly uint _cmdStart;
     private uint _cmdCount;
     private uint _pointCount;
@@ -33,7 +34,8 @@ public unsafe ref partial struct CanvasDrawContext
         uint currentCommandCount,
         uint currentPointCount,
         uint currentGradientCount,
-        uint currentUtf8ByteCount)
+        uint currentUtf8ByteCount,
+        uint ownedByScopeSeq = 0u)
     {
         _commands = commands;
         _points = points;
@@ -41,6 +43,7 @@ public unsafe ref partial struct CanvasDrawContext
         _utf8Base = utf8Base;
         _arena = arena;
         _generation = generation;
+        _ownedByScopeSeq = ownedByScopeSeq;
         _cmdStart = currentCommandCount;
         _cmdCount = currentCommandCount;
         _pointCount = currentPointCount;
@@ -53,13 +56,70 @@ public unsafe ref partial struct CanvasDrawContext
         _truncated = false;
     }
 
+    internal readonly CanvasDrawContext WithScopeOwner(uint scopeSeq) =>
+        new(
+            _commands,
+            _points,
+            _gradients,
+            _utf8Base,
+            _arena,
+            _generation,
+            _cmdCount,
+            _pointCount,
+            _gradientCount,
+            _utf8ByteCount,
+            scopeSeq);
+
     internal readonly bool IsActive => _commands != null;
+
+    /// <summary>
+    /// True when this drawing context was opened on a live <see cref="ElementKind.Canvas"/> node
+    /// (distinguishing an empty successful canvas from a failed open at node or depth capacity).
+    /// </summary>
+    public readonly bool IsOpen => IsActive;
 
     /// <summary>Number of commands emitted into the owning <c>&lt;Canvas&gt;</c> node.</summary>
     public readonly uint EmittedCommandCount => _cmdCount - _cmdStart;
 
     /// <summary>True when one or more draw commands, path points, gradients, or UTF-8 text exceeded <see cref="FrameArena"/> capacity.</summary>
     public readonly bool Truncated => _truncated;
+
+    /// <summary>
+    /// Remaining live <see cref="FrameArena"/> drawing capacity for this context (returns <c>default</c>
+    /// all-zero budget when <see cref="IsOpen"/> is <c>false</c> or the owning builder is stale).
+    /// </summary>
+    /// <remarks>
+    /// <see cref="CanvasBudget.RemainingCommands"/> already deducts reserved auto-balance pop slots
+    /// for currently pushed clips and transforms. Ordinary draws consume <c>1</c> command slot;
+    /// <see cref="PushClipRect"/>, <see cref="PushClipRoundedRect(float, float, float, float, float)"/>, and <see cref="PushTransform"/>
+    /// require <c>2</c> command slots plus depth below <c>16</c>.
+    /// </remarks>
+    public readonly CanvasBudget RemainingBudget
+    {
+        get
+        {
+            if (_commands == null ||
+                (_arena is not null && (!_arena.IsBuilderActive(_generation) || IsBlockedByGuardedCanvasScope)))
+            {
+                return default;
+            }
+
+            ulong reservedCommands = (ulong)_cmdCount + (uint)_clipDepth + (uint)_transformDepth;
+            uint remCommands = reservedCommands < (ulong)FrameArena.MaxCanvasCommands
+                ? (uint)((ulong)FrameArena.MaxCanvasCommands - reservedCommands)
+                : 0u;
+            uint remPoints = _points != null && _pointCount < (uint)FrameArena.MaxCanvasPoints
+                ? (uint)((ulong)FrameArena.MaxCanvasPoints - _pointCount)
+                : 0u;
+            uint remGradients = _gradients != null && _gradientCount < (uint)FrameArena.MaxGradients
+                ? (uint)((ulong)FrameArena.MaxGradients - _gradientCount)
+                : 0u;
+            uint remUtf8 = _utf8Base != null && _utf8ByteCount < (uint)FrameArena.Utf8CapacityBytes
+                ? (uint)((ulong)FrameArena.Utf8CapacityBytes - _utf8ByteCount)
+                : 0u;
+            return new CanvasBudget(remCommands, remPoints, remGradients, remUtf8);
+        }
+    }
 
     internal readonly uint FinalCommandCount => _cmdCount;
     internal readonly uint FinalPointCount => _pointCount;
@@ -72,7 +132,22 @@ public unsafe ref partial struct CanvasDrawContext
     internal readonly uint CurrentUtf8ByteCount => _utf8ByteCount;
     internal readonly bool CanAcceptText =>
         _utf8Base != null &&
-        (_arena is null || _arena.IsBuilderActive(_generation));
+        (_arena is null || (_arena.IsBuilderActive(_generation) && !IsBlockedByGuardedCanvasScope));
+
+    private readonly bool IsBlockedByGuardedCanvasScope =>
+        _arena is not null &&
+        (_ownedByScopeSeq == 0u
+            ? _arena.ActiveCanvasScopeSeq != 0u
+            : _arena.ActiveCanvasScopeSeq != _ownedByScopeSeq);
+
+    private readonly void EnsureNotBlockedByCanvasScope()
+    {
+        if (_ownedByScopeSeq == 0u && _arena is not null && _arena.ActiveCanvasScopeSeq != 0u)
+        {
+            throw new InvalidOperationException(
+                "Cannot draw through a raw CanvasDrawContext while an active CanvasScope is open; dispose the CanvasScope first.");
+        }
+    }
 
     /// <summary>Fills an axis-aligned rectangle (optionally rounded with uniform <paramref name="radius"/>).</summary>
     public void FillRect(float x, float y, float width, float height, ColorToken fill, float radius = 0f, CanvasBlendMode blendMode = CanvasBlendMode.SrcOver) =>
@@ -482,6 +557,7 @@ public unsafe ref partial struct CanvasDrawContext
     /// <summary>Pushes a local axis-aligned clip rectangle onto the canvas clip stack.</summary>
     public void PushClipRect(float x, float y, float width, float height)
     {
+        EnsureNotBlockedByCanvasScope();
         if (_commands == null || !AreFinite(x, y, width, height) || _clipDepth >= FrameArena.MaxCanvasClipDepth)
         {
             _truncated = true;
@@ -515,6 +591,7 @@ public unsafe ref partial struct CanvasDrawContext
     /// <summary>Pushes a local asymmetric rounded clip rectangle onto the canvas clip stack.</summary>
     public void PushClipRoundedRect(float x, float y, float width, float height, Corners radii)
     {
+        EnsureNotBlockedByCanvasScope();
         if (_commands == null || !AreFinite(x, y, width, height) || _clipDepth >= FrameArena.MaxCanvasClipDepth)
         {
             _truncated = true;
@@ -547,6 +624,7 @@ public unsafe ref partial struct CanvasDrawContext
     /// <summary>Pops the innermost clip rectangle or rounded clip from the canvas clip stack.</summary>
     public void PopClip()
     {
+        EnsureNotBlockedByCanvasScope();
         if (_overflowClipDepth > 0)
         {
             _overflowClipDepth--;
@@ -582,9 +660,12 @@ public unsafe ref partial struct CanvasDrawContext
         }
     }
 
-    private readonly bool HasCommandSlotForDraw() =>
-        _commands != null &&
-        (ulong)_cmdCount + (uint)_clipDepth + (uint)_transformDepth + 1 <= FrameArena.MaxCanvasCommands;
+    private readonly bool HasCommandSlotForDraw()
+    {
+        EnsureNotBlockedByCanvasScope();
+        return _commands != null &&
+            (ulong)_cmdCount + (uint)_clipDepth + (uint)_transformDepth + 1 <= FrameArena.MaxCanvasCommands;
+    }
 
     private void Emit(in CanvasCommand cmd)
     {

@@ -121,6 +121,15 @@ public struct ElementNode
     /// <summary>Sentinel event slot denoting no bound event handlers.</summary>
     public const ushort NoEventSlot = 0;
 
+    /// <summary>Highest component-local event slot available for <c>Ravia.Compiler</c> generated switch cases (<c>1..65534</c>).</summary>
+    public const ushort MaxGeneratedEventSlot = ushort.MaxValue - 1;
+
+    /// <summary>
+    /// Reserved component-local event slot (<c>65535</c>) routing simple authoring helpers directly
+    /// to <see cref="RaviaComponent.OnEvent(in UiEvent)"/> via <see cref="RaviaComponent.DispatchEvent(int, in UiEvent)"/>.
+    /// </summary>
+    public const ushort SimpleEventSlot = ushort.MaxValue;
+
     /// <summary>Element kind (container or text).</summary>
     public ElementKind Kind;
 

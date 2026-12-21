@@ -241,6 +241,8 @@ public readonly struct ArenaOverlayCheckpoint
     internal readonly uint LightSceneCount;
     internal readonly uint LightSourceCount;
     internal readonly uint LightOccluderCount;
+    internal readonly uint ActiveCanvasScopeSeq;
+    internal readonly uint ActiveCanvasScopeRevision;
 
     internal ArenaOverlayCheckpoint(
         uint nodeCount,
@@ -269,7 +271,9 @@ public readonly struct ArenaOverlayCheckpoint
         uint innerShadowCount = 0,
         uint lightSceneCount = 0,
         uint lightSourceCount = 0,
-        uint lightOccluderCount = 0)
+        uint lightOccluderCount = 0,
+        uint activeCanvasScopeSeq = 0,
+        uint activeCanvasScopeRevision = 0)
     {
         NodeCount = nodeCount;
         Utf8ByteCount = utf8ByteCount;
@@ -298,5 +302,7 @@ public readonly struct ArenaOverlayCheckpoint
         LightSceneCount = lightSceneCount;
         LightSourceCount = lightSourceCount;
         LightOccluderCount = lightOccluderCount;
+        ActiveCanvasScopeSeq = activeCanvasScopeSeq;
+        ActiveCanvasScopeRevision = activeCanvasScopeRevision;
     }
 }

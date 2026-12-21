@@ -65,6 +65,7 @@ public unsafe ref struct ArenaInterpolatedStringHandler
         }
 
         ref FrameBuilderState state = ref builder.State;
+        state.EnsureNotInCanvasScope();
         _arena = state.Arena;
         _generation = state.Generation;
         _utf8Base = state.Utf8BasePointer;
@@ -83,6 +84,7 @@ public unsafe ref struct ArenaInterpolatedStringHandler
     {
         _ = literalLength;
         _ = formattedCount;
+        state.EnsureNotInCanvasScope();
         _arena = state.Arena;
         _generation = state.Generation;
         _utf8Base = state.Utf8BasePointer;
@@ -102,7 +104,7 @@ public unsafe ref struct ArenaInterpolatedStringHandler
     /// <summary>Committed UTF-8 byte length (<c>0</c> if overflowed).</summary>
     public readonly uint Length => _overflowed ? 0u : (_writeOffset - _startOffset);
 
-    /// <summary>Returns <c>true</c> if any append exceeded the 1,015,808-byte UTF-8 slab and was rolled back.</summary>
+    /// <summary>Returns <c>true</c> if any append exceeded the <see cref="FrameArena.Utf8CapacityBytes"/> slab or was invalidated and rolled back.</summary>
     public readonly bool Overflowed => _overflowed;
 
     /// <summary>Raw UTF-8 slab pointer captured from <see cref="FrameBuilder"/>.</summary>
@@ -112,29 +114,14 @@ public unsafe ref struct ArenaInterpolatedStringHandler
         !_overflowed &&
         _arena is not null &&
         _arena.IsBuilderActive(_generation) &&
+        _arena.ActiveCanvasScopeSeq == 0u &&
         _arena.Utf8ByteCount == _startOffset;
 
     /// <summary>Appends a UTF-16 string literal encoded as UTF-8 into the arena slab.</summary>
-    public bool AppendLiteral(string value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return !_overflowed;
-        }
-
-        return AppendUtf16Span(value.AsSpan());
-    }
+    public bool AppendLiteral(string value) => AppendUtf16Span(value.AsSpan());
 
     /// <summary>Appends a nullable UTF-16 string encoded as UTF-8 into the arena slab.</summary>
-    public bool AppendFormatted(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return !_overflowed;
-        }
-
-        return AppendUtf16Span(value.AsSpan());
-    }
+    public bool AppendFormatted(string? value) => AppendUtf16Span(value.AsSpan());
 
     /// <summary>Appends a UTF-16 character span encoded as UTF-8 into the arena slab.</summary>
     public bool AppendFormatted(ReadOnlySpan<char> value) => AppendUtf16Span(value);

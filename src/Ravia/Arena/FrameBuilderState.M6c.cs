@@ -48,6 +48,7 @@ internal unsafe partial struct FrameBuilderState
         float progress,
         bool transitionActive)
     {
+        EnsureActive();
         var ctx = new HeroRouteContext(transitionGeneration, routeLayerKey, isOutgoing, progress, transitionActive);
         if (_heroRouteDepth >= MaxHeroRouteDepth)
         {

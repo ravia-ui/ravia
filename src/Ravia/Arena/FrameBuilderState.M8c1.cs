@@ -9,6 +9,7 @@ internal unsafe partial struct FrameBuilderState
         AccessibilityStates states,
         byte headingLevel = 0)
     {
+        EnsureActive();
         if (_componentHost is null || nodeIndex == ElementNode.NoneIndex)
         {
             return;
@@ -29,6 +30,7 @@ internal unsafe partial struct FrameBuilderState
         uint stableKey,
         in AccessibilityTableCellInfo tableInfo)
     {
+        EnsureActive();
         if (_componentHost is null || nodeIndex == ElementNode.NoneIndex)
         {
             return;
@@ -48,6 +50,7 @@ internal unsafe partial struct FrameBuilderState
         uint stableKey,
         FocusScopeMode mode)
     {
+        EnsureActive();
         if (_componentHost is null || nodeIndex == ElementNode.NoneIndex || mode == FocusScopeMode.None)
         {
             return;

@@ -32,6 +32,11 @@ public sealed unsafe partial class FrameArena
     private uint _canvasPointCount;
     private uint _previousCanvasCommandCount;
     private uint _previousCanvasPointCount;
+    private uint _canvasScopeNextSeq;
+    private uint _activeCanvasScopeSeq;
+    private uint _activeCanvasScopeRevision;
+    private uint _canvasTextHandlerNextSeq;
+    private uint _activeCanvasTextHandlerSeq;
 
     /// <summary>Number of populated <see cref="CanvasCommand"/> entries in the active frame.</summary>
     public uint CanvasCommandCount => _canvasCommandCount;
@@ -80,4 +85,55 @@ public sealed unsafe partial class FrameArena
         _canvasCommandCount = canvasCommandCount;
         _canvasPointCount = canvasPointCount;
     }
+
+    internal uint ActiveCanvasScopeSeq => _activeCanvasScopeSeq;
+    internal uint ActiveCanvasScopeRevision => _activeCanvasScopeRevision;
+    internal uint ActiveCanvasTextHandlerSeq => _activeCanvasTextHandlerSeq;
+
+    internal uint NextCanvasScopeSeq()
+    {
+        uint nextSeq = unchecked(_canvasScopeNextSeq + 1u);
+        if (nextSeq == 0u)
+        {
+            nextSeq = 1u;
+        }
+
+        _canvasScopeNextSeq = nextSeq;
+        return nextSeq;
+    }
+
+    internal uint AcquireCanvasTextHandlerSeq()
+    {
+        uint nextSeq = unchecked(_canvasTextHandlerNextSeq + 1u);
+        if (nextSeq == 0u)
+        {
+            nextSeq = 1u;
+        }
+
+        _canvasTextHandlerNextSeq = nextSeq;
+        _activeCanvasTextHandlerSeq = nextSeq;
+        return nextSeq;
+    }
+
+    internal void SyncCanvasScopeToken(uint scopeSeq, uint revision)
+    {
+        _activeCanvasScopeSeq = scopeSeq;
+        _activeCanvasScopeRevision = revision;
+        _activeCanvasTextHandlerSeq = 0u;
+    }
+
+    internal void ResetCanvasScopeTokens()
+    {
+        _canvasScopeNextSeq = 0u;
+        _activeCanvasScopeSeq = 0u;
+        _activeCanvasScopeRevision = 0u;
+        _canvasTextHandlerNextSeq = 0u;
+        _activeCanvasTextHandlerSeq = 0u;
+    }
+
+    internal bool IsCanvasScopeCurrent(uint generation, uint scopeSeq, uint revision) =>
+        IsBuilderActive(generation) &&
+        scopeSeq != 0u &&
+        _activeCanvasScopeSeq == scopeSeq &&
+        _activeCanvasScopeRevision == revision;
 }

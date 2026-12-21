@@ -536,3 +536,98 @@ public struct CanvasCommand : IEquatable<CanvasCommand>
     /// <summary>Value inequality.</summary>
     public static bool operator !=(in CanvasCommand left, in CanvasCommand right) => !left.Equals(right);
 }
+
+/// <summary>
+/// Input routing preset for <see cref="FrameBuilder.Canvas(in Style, InteractionMode, uint)"/> scopes.
+/// </summary>
+public enum InteractionMode : byte
+{
+    /// <summary>Passive canvas with no pointer/keyboard hit flags or event slot.</summary>
+    None = 0,
+
+    /// <summary>Clickable, hoverable, and focusable canvas routed to <see cref="RaviaComponent.OnEvent(in UiEvent)"/>.</summary>
+    Click = 1,
+
+    /// <summary>
+    /// Pointer-capturing, pointer-move, hoverable, focusable, and key-input canvas (matching
+    /// <c>Slider</c> track interaction flags) routed to <see cref="RaviaComponent.OnEvent(in UiEvent)"/>.
+    /// </summary>
+    Drag = 2,
+}
+
+/// <summary>
+/// Read-only snapshot of remaining <see cref="FrameArena"/> 2D drawing capacity across commands,
+/// polyline/path points, gradients, and UTF-8 bytes (0 B GC, value type).
+/// </summary>
+/// <remarks>
+/// Command budget units match <see cref="CanvasDrawContext"/>: ordinary draw operations consume
+/// <c>1</c> command slot; <c>PushClipRect</c>, <c>PushClipRoundedRect</c>, and <c>PushTransform</c>
+/// require <c>2</c> command slots (the push plus a reserved auto-balance pop slot) and also respect
+/// <see cref="FrameArena.MaxCanvasClipDepth"/> and <see cref="FrameArena.MaxCanvasTransformDepth"/> (<c>16</c>).
+/// </remarks>
+public readonly struct CanvasBudget : IEquatable<CanvasBudget>
+{
+    /// <summary>Remaining drawable <see cref="CanvasCommand"/> slots (already deducting reserved auto-balance pop slots for active clips and transforms).</summary>
+    public uint RemainingCommands { get; }
+
+    /// <summary>Remaining <see cref="CanvasPoint"/> entries available in the active half-arena.</summary>
+    public uint RemainingPoints { get; }
+
+    /// <summary>Remaining <see cref="GradientSpec"/> entries available in the active half-arena.</summary>
+    public uint RemainingGradients { get; }
+
+    /// <summary>Remaining UTF-8 bytes available in the active half-arena text slab.</summary>
+    public uint RemainingUtf8Bytes { get; }
+
+    /// <summary>Creates a <see cref="CanvasBudget"/> snapshot.</summary>
+    public CanvasBudget(
+        uint remainingCommands,
+        uint remainingPoints,
+        uint remainingGradients,
+        uint remainingUtf8Bytes)
+    {
+        RemainingCommands = remainingCommands;
+        RemainingPoints = remainingPoints;
+        RemainingGradients = remainingGradients;
+        RemainingUtf8Bytes = remainingUtf8Bytes;
+    }
+
+    /// <summary>
+    /// Returns <c>true</c> when every requested resource count fits within the remaining budget
+    /// without truncating the active frame (0 B GC).
+    /// </summary>
+    /// <param name="commands">Required command slots (1 per draw; 2 per clip or transform push).</param>
+    /// <param name="points">Required <see cref="CanvasPoint"/> vertex/verb entries.</param>
+    /// <param name="gradients">Required <see cref="GradientSpec"/> side-table entries.</param>
+    /// <param name="utf8Bytes">Required UTF-8 text bytes.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool CanFit(
+        uint commands = 0u,
+        uint points = 0u,
+        uint gradients = 0u,
+        uint utf8Bytes = 0u) =>
+        commands <= RemainingCommands &&
+        points <= RemainingPoints &&
+        gradients <= RemainingGradients &&
+        utf8Bytes <= RemainingUtf8Bytes;
+
+    /// <inheritdoc />
+    public bool Equals(CanvasBudget other) =>
+        RemainingCommands == other.RemainingCommands &&
+        RemainingPoints == other.RemainingPoints &&
+        RemainingGradients == other.RemainingGradients &&
+        RemainingUtf8Bytes == other.RemainingUtf8Bytes;
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is CanvasBudget other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() =>
+        HashCode.Combine(RemainingCommands, RemainingPoints, RemainingGradients, RemainingUtf8Bytes);
+
+    /// <summary>Value equality.</summary>
+    public static bool operator ==(CanvasBudget left, CanvasBudget right) => left.Equals(right);
+
+    /// <summary>Value inequality.</summary>
+    public static bool operator !=(CanvasBudget left, CanvasBudget right) => !left.Equals(right);
+}

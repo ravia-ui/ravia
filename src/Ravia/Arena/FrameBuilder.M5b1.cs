@@ -8,6 +8,12 @@ public unsafe ref partial struct FrameBuilder
     /// <summary>Number of 2D <see cref="CanvasPoint"/> polyline vertices emitted so far in this frame.</summary>
     public readonly uint CanvasPointCount => _state.CanvasPointCount;
 
+    /// <summary>
+    /// Remaining live <see cref="FrameArena"/> 2D drawing capacity across commands, points, gradients,
+    /// and UTF-8 bytes after earlier siblings (returns <c>default</c> all-zero budget when inactive or stale).
+    /// </summary>
+    public readonly CanvasBudget RemainingCanvasBudget => _state.RemainingCanvasBudget;
+
     /// <summary>Attaches a desktop <see cref="CursorStyle"/> to <paramref name="nodeIndex"/> without triggering relayout (0 B GC).</summary>
     public bool TryAttachCursorStyle(uint nodeIndex, CursorStyle cursor) =>
         _state.TryAttachCursorStyle(nodeIndex, cursor);
@@ -60,6 +66,7 @@ public unsafe ref partial struct FrameBuilder
         DragTrigger dragTrigger = DragTrigger.PointerMove,
         int payloadChannelId = 0)
     {
+        _state.EnsureActive();
         if (nodeIndex == ElementNode.NoneIndex ||
             componentId == 0 ||
             stableKey == 0 ||

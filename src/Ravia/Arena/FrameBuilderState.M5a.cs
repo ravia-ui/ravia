@@ -4,9 +4,11 @@ internal unsafe partial struct FrameBuilderState
 {
     internal readonly uint NodeExtCount => _nodeExtCount;
     internal readonly uint RichTextSpanCount => _richTextSpanCount;
+    internal readonly bool HasFreeNodeExtSlot => _nodeExtCount < FrameArena.MaxNodeExts;
 
     internal bool AddSelectionHighlight(uint targetNodeIndex, int startByte, int endByte, ColorToken color)
     {
+        EnsureActive();
         if (startByte < 0 || endByte <= startByte || targetNodeIndex >= _nodeCount)
         {
             return false;
@@ -22,6 +24,7 @@ internal unsafe partial struct FrameBuilderState
     /// </summary>
     internal bool TryAttachNodeExt(uint nodeIndex, in NodeExt ext)
     {
+        EnsureActive();
         if (nodeIndex >= _nodeCount)
         {
             return false;
@@ -287,6 +290,7 @@ internal unsafe partial struct FrameBuilderState
     /// <summary>Marks <paramref name="nodeIndex"/> and its subtree as excluded from <c>&lt;SelectionArea&gt;</c> selection (0 B GC).</summary>
     internal void RecordSelectionOptOut(uint nodeIndex, uint componentId)
     {
+        EnsureActive();
         if (nodeIndex != ElementNode.NoneIndex && _componentHost?.SelectionAreas is { } table)
         {
             table.RecordOptOutScope(componentId, nodeIndex, _componentHost.CurrentFrame);

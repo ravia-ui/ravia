@@ -47,6 +47,7 @@ internal unsafe partial struct FrameBuilderState
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal readonly void RecordDiagnosticsBaseKey(ComponentId ownerId, uint stableKey, uint baseKey)
     {
+        EnsureActive();
         if (_componentHost is { IsDiagnosticsAttached: true })
         {
             _componentHost.RecordDiagnosticsBaseKey(ownerId, stableKey, baseKey);

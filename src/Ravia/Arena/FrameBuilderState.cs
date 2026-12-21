@@ -87,6 +87,9 @@ internal unsafe partial struct FrameBuilderState
     private uint _richTextUtf8Start;
     private uint _richTextSpanStart;
     private uint _pendingRichTextSpanCount;
+    private RenderOwner _owner;
+    private uint _activeCanvasScopeSeq;
+    private uint _activeCanvasScopeRevision;
 
     internal FrameBuilderState(
         FrameArena arena,
@@ -156,6 +159,9 @@ internal unsafe partial struct FrameBuilderState
         _rootNodeIndex = ElementNode.NoneIndex;
         _truncated = false;
         _hasOverlays = false;
+        _owner = default;
+        _activeCanvasScopeSeq = 0u;
+        _activeCanvasScopeRevision = 0u;
     }
 
     internal readonly uint NodeCount => _nodeCount;
@@ -376,6 +382,7 @@ internal unsafe partial struct FrameBuilderState
         ushort eventSlotId = ElementNode.NoEventSlot,
         RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
+        EnsureActive();
         Style rowStyle = style;
         ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref rowStyle);
         if (!rowStyle.IsGrid && rowStyle.Direction != FlexDirection.RowReverse)
@@ -394,6 +401,7 @@ internal unsafe partial struct FrameBuilderState
         ushort eventSlotId = ElementNode.NoEventSlot,
         RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
+        EnsureActive();
         Style colStyle = style;
         ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref colStyle);
         if (!colStyle.IsGrid && colStyle.Direction != FlexDirection.ColumnReverse)
@@ -422,6 +430,7 @@ internal unsafe partial struct FrameBuilderState
         bool applyDefaultFocusRing = true,
         RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
+        EnsureActive();
         Style buttonStyle = style;
         ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref buttonStyle);
         buttonStyle.Flags |= StyleFlags.RoleButton;
@@ -585,12 +594,8 @@ internal unsafe partial struct FrameBuilderState
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal readonly void EnsureActive()
     {
-        if (_arena is null)
-        {
-            throw new InvalidOperationException("FrameBuilder was not initialized by FrameArena.BeginFrame.");
-        }
-
-        _arena.ValidateBuilder(_generation);
+        EnsureArenaActive();
+        EnsureNotInCanvasScope();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -16,6 +16,9 @@ public unsafe ref struct CanvasUtf8InterpolatedStringHandler
     private readonly uint _generation;
     private readonly uint _capacity;
     private readonly uint _startOffset;
+    private readonly uint _expectedScopeSeq;
+    private readonly uint _expectedScopeRevision;
+    private uint _expectedHandlerSeq;
     private uint _writeOffset;
     private bool _overflowed;
 
@@ -33,8 +36,39 @@ public unsafe ref struct CanvasUtf8InterpolatedStringHandler
         _utf8Base = ctx.Utf8BasePointer;
         _capacity = FrameArena.Utf8CapacityBytes;
         _startOffset = ctx.CurrentUtf8ByteCount;
+        _expectedScopeSeq = 0u;
+        _expectedScopeRevision = 0u;
+        _expectedHandlerSeq = 0u;
         _writeOffset = _startOffset;
         _overflowed = !ctx.CanAcceptText || _startOffset > _capacity;
+        shouldAppend = !_overflowed;
+    }
+
+    /// <summary>
+    /// Initializes the handler from an exclusively guarded <see cref="CanvasScope"/> without
+    /// capturing a <c>ref</c> field, validating the scope's generation, sequence, and revision token
+    /// before writing any UTF-8 byte.
+    /// </summary>
+    public CanvasUtf8InterpolatedStringHandler(
+        int literalLength,
+        int formattedCount,
+        scoped in CanvasScope scope,
+        out bool shouldAppend)
+    {
+        _ = literalLength;
+        _ = formattedCount;
+        scope.ValidateActiveForInterpolatedText(
+            out _arena,
+            out _utf8Base,
+            out _generation,
+            out _startOffset,
+            out _expectedScopeSeq,
+            out _expectedScopeRevision,
+            out _expectedHandlerSeq,
+            out bool canAcceptText);
+        _capacity = FrameArena.Utf8CapacityBytes;
+        _writeOffset = _startOffset;
+        _overflowed = !canAcceptText || _startOffset > _capacity;
         shouldAppend = !_overflowed;
     }
 
@@ -51,33 +85,44 @@ public unsafe ref struct CanvasUtf8InterpolatedStringHandler
     public readonly bool Overflowed => _overflowed;
 
     internal readonly byte* Utf8BasePointer => _utf8Base;
+    internal readonly FrameArena? Arena => _arena;
+    internal readonly uint Generation => _generation;
+    internal readonly uint ExpectedScopeSeq => _expectedScopeSeq;
+    internal readonly uint ExpectedScopeRevision => _expectedScopeRevision;
+    internal readonly uint ExpectedHandlerSeq => _expectedHandlerSeq;
 
     private readonly bool IsTargetValid =>
         !_overflowed &&
         _utf8Base != null &&
-        (_arena is null || _arena.IsBuilderActive(_generation));
+        (_arena is null || _arena.IsBuilderActive(_generation)) &&
+        (_expectedScopeSeq == 0u
+            ? (_arena is null || _arena.ActiveCanvasScopeSeq == 0u)
+            : (_arena is not null &&
+               _arena.IsCanvasScopeCurrent(_generation, _expectedScopeSeq, _expectedScopeRevision) &&
+               _arena.ActiveCanvasTextHandlerSeq == _expectedHandlerSeq));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryBeginWrite()
+    {
+        if (!IsTargetValid)
+        {
+            Rollback();
+            return false;
+        }
+
+        if (_expectedScopeSeq != 0u)
+        {
+            _expectedHandlerSeq = _arena!.AcquireCanvasTextHandlerSeq();
+        }
+
+        return true;
+    }
 
     /// <summary>Appends a UTF-16 string literal encoded as UTF-8 into the arena slab.</summary>
-    public bool AppendLiteral(string value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return !_overflowed;
-        }
-
-        return AppendUtf16Span(value.AsSpan());
-    }
+    public bool AppendLiteral(string value) => AppendUtf16Span(value.AsSpan());
 
     /// <summary>Appends a nullable UTF-16 string encoded as UTF-8 into the arena slab.</summary>
-    public bool AppendFormatted(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return !_overflowed;
-        }
-
-        return AppendUtf16Span(value.AsSpan());
-    }
+    public bool AppendFormatted(string? value) => AppendUtf16Span(value.AsSpan());
 
     /// <summary>Appends a UTF-16 character span encoded as UTF-8 into the arena slab.</summary>
     public bool AppendFormatted(ReadOnlySpan<char> value) => AppendUtf16Span(value);
@@ -86,15 +131,27 @@ public unsafe ref struct CanvasUtf8InterpolatedStringHandler
     public bool AppendFormatted(bool value) => AppendFormatted(value ? "True"u8 : "False"u8);
 
     /// <summary>Appends a nullable boolean value directly as UTF-8 (writing nothing when <c>null</c>).</summary>
-    public bool AppendFormatted(bool? value) =>
-        !value.HasValue ? IsTargetValid : AppendFormatted(value.Value);
+    public bool AppendFormatted(bool? value)
+    {
+        if (!value.HasValue)
+        {
+            if (!IsTargetValid)
+            {
+                Rollback();
+                return false;
+            }
+
+            return true;
+        }
+
+        return AppendFormatted(value.Value);
+    }
 
     /// <summary>Appends pre-encoded UTF-8 bytes directly into the arena slab.</summary>
     public bool AppendFormatted(ReadOnlySpan<byte> value)
     {
-        if (!IsTargetValid)
+        if (!TryBeginWrite())
         {
-            Rollback();
             return false;
         }
 
@@ -125,9 +182,8 @@ public unsafe ref struct CanvasUtf8InterpolatedStringHandler
     public bool AppendFormatted<T>(T value, ReadOnlySpan<char> format = default)
         where T : IUtf8SpanFormattable
     {
-        if (!IsTargetValid)
+        if (!TryBeginWrite())
         {
-            Rollback();
             return false;
         }
 
@@ -145,14 +201,26 @@ public unsafe ref struct CanvasUtf8InterpolatedStringHandler
 
     /// <summary>Formats a nullable <see cref="IUtf8SpanFormattable"/> value directly to UTF-8 with 0 B GC.</summary>
     public bool AppendFormatted<T>(T? value, ReadOnlySpan<char> format = default)
-        where T : struct, IUtf8SpanFormattable =>
-        !value.HasValue ? IsTargetValid : AppendFormatted(value.Value, format);
+        where T : struct, IUtf8SpanFormattable
+    {
+        if (!value.HasValue)
+        {
+            if (!IsTargetValid)
+            {
+                Rollback();
+                return false;
+            }
+
+            return true;
+        }
+
+        return AppendFormatted(value.Value, format);
+    }
 
     private bool AppendUtf16Span(ReadOnlySpan<char> source)
     {
-        if (!IsTargetValid)
+        if (!TryBeginWrite())
         {
-            Rollback();
             return false;
         }
 
@@ -192,6 +260,7 @@ public unsafe ref partial struct CanvasDrawContext
     /// <summary>Pushes a canvas-local 2D affine transform onto the transform stack (origin-conjugated around canvas top-left).</summary>
     public void PushTransform(in CanvasTransform transform)
     {
+        EnsureNotBlockedByCanvasScope();
         if (_commands == null || _transformDepth >= FrameArena.MaxCanvasTransformDepth)
         {
             _truncated = true;
@@ -222,6 +291,7 @@ public unsafe ref partial struct CanvasDrawContext
     /// <summary>Pops the innermost canvas-local 2D affine transform pushed via <see cref="PushTransform(in CanvasTransform)"/>.</summary>
     public void PopTransform()
     {
+        EnsureNotBlockedByCanvasScope();
         if (_overflowTransformDepth > 0)
         {
             _overflowTransformDepth--;
@@ -583,7 +653,7 @@ public unsafe ref partial struct CanvasDrawContext
         float maxWidth,
         float fontSizePx,
         ColorToken color,
-        ReadOnlySpan<byte> text,
+        scoped ReadOnlySpan<byte> text,
         ushort fontFamilyId = 0,
         ushort fontWeight = 400,
         bool italic = false,
@@ -595,6 +665,7 @@ public unsafe ref partial struct CanvasDrawContext
         bool ignoreOsTextScale = false,
         CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
     {
+        EnsureNotBlockedByCanvasScope();
         if (text.IsEmpty || !AreFinite(x, y, maxWidth, fontSizePx) || fontSizePx <= 0f || !color.IsVisible)
         {
             return;
@@ -656,6 +727,7 @@ public unsafe ref partial struct CanvasDrawContext
         bool ignoreOsTextScale = false,
         CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
     {
+        EnsureNotBlockedByCanvasScope();
         if (text.Overflowed)
         {
             _truncated = true;
@@ -667,7 +739,11 @@ public unsafe ref partial struct CanvasDrawContext
             return;
         }
 
-        if (text.Utf8BasePointer != _utf8Base || text.StartOffset != _utf8ByteCount)
+        if (!ReferenceEquals(text.Arena, _arena) ||
+            text.Generation != _generation ||
+            text.ExpectedScopeSeq != _ownedByScopeSeq ||
+            text.Utf8BasePointer != _utf8Base ||
+            text.StartOffset != _utf8ByteCount)
         {
             _truncated = true;
             return;

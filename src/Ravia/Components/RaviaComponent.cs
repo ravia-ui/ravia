@@ -646,8 +646,10 @@ public abstract partial class RaviaComponent : IRaviaComponent, IRaviaObserver
     /// <inheritdoc />
     public virtual void DispatchEvent(int slotId, in UiEvent e)
     {
-        _ = slotId;
-        _ = e;
+        if (slotId == ElementNode.SimpleEventSlot)
+        {
+            OnEvent(in e);
+        }
     }
 
     /// <inheritdoc />

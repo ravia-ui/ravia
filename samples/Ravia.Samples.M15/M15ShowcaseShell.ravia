@@ -1,0 +1,74 @@
+@namespace Ravia.Samples.M15
+@using Ravia
+@using Ravia.Samples.M15.LaneA
+@using Ravia.Samples.M15.LaneB
+@using Ravia.Samples.M15.LaneC
+@using Ravia.Samples.M15.LaneD
+@using Ravia.Samples.M15.LaneE
+@using Ravia.Samples.M15.Shared
+
+<Col Class="w-full h-full p-4 gap-3 bg-app">
+    <Row Class="w-full items-center justify-between gap-2">
+        <Col Class="gap-0.5">
+            <Text TestId="m15-shell-title" Class="text-lg font-bold text-primary">Ravia M15 — Component-Aware Rendering</Text>
+            <Text TestId="m15-shell-subtitle" Class="text-xs text-secondary">Tab=@ActiveTabLabel · Wave 8 Pre-Wave Sync</Text>
+        </Col>
+        <Row Class="items-center gap-2">
+            <Button TestId="m15-tab-shared"
+                    OnClick="@SelectSharedTab"
+                    Class="@(_activeTab == 0 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                Overview
+            </Button>
+            <Button TestId="m15-tab-a"
+                    OnClick="@SelectLaneATab"
+                    Class="@(_activeTab == 1 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                Lane A
+            </Button>
+            <Button TestId="m15-tab-b"
+                    OnClick="@SelectLaneBTab"
+                    Class="@(_activeTab == 2 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                Lane B
+            </Button>
+            <Button TestId="m15-tab-c"
+                    OnClick="@SelectLaneCTab"
+                    Class="@(_activeTab == 3 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                Lane C
+            </Button>
+            <Button TestId="m15-tab-d"
+                    OnClick="@SelectLaneDTab"
+                    Class="@(_activeTab == 4 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                Lane D
+            </Button>
+            <Button TestId="m15-tab-e"
+                    OnClick="@SelectLaneETab"
+                    Class="@(_activeTab == 5 ? "px-3 h-9 bg-[#1D4ED8] text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-3 h-9 bg-surface border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                Lane E
+            </Button>
+        </Row>
+    </Row>
+
+    @if (_activeTab == 0)
+    {
+        <M15SharedOverviewScene />
+    }
+    else if (_activeTab == 1)
+    {
+        <LaneAShowcasePage />
+    }
+    else if (_activeTab == 2)
+    {
+        <LaneBShowcasePage />
+    }
+    else if (_activeTab == 3)
+    {
+        <LaneCShowcasePage />
+    }
+    else if (_activeTab == 4)
+    {
+        <LaneDShowcasePage />
+    }
+    else
+    {
+        <LaneEShowcasePage />
+    }
+</Col>

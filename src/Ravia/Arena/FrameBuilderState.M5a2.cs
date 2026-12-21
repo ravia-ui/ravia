@@ -11,6 +11,7 @@ internal unsafe partial struct FrameBuilderState
     /// </summary>
     internal bool TryAttachCustomAspectRatio(uint nodeIndex, float? aspectRatio)
     {
+        EnsureActive();
         if (nodeIndex >= _nodeCount)
         {
             return false;
@@ -29,6 +30,7 @@ internal unsafe partial struct FrameBuilderState
     /// </summary>
     internal bool TryAttachImageCrop(uint nodeIndex, in ImageCrop crop)
     {
+        EnsureActive();
         if (nodeIndex >= _nodeCount)
         {
             return false;
@@ -73,6 +75,7 @@ internal unsafe partial struct FrameBuilderState
     /// </summary>
     internal bool TryAttachGradient(uint nodeIndex, in GradientSpec gradient)
     {
+        EnsureActive();
         if (nodeIndex >= _nodeCount)
         {
             return false;
@@ -116,6 +119,7 @@ internal unsafe partial struct FrameBuilderState
     /// </summary>
     internal bool TryAttachCursorStyle(uint nodeIndex, CursorStyle cursor)
     {
+        EnsureActive();
         if (nodeIndex >= _nodeCount)
         {
             return false;
@@ -143,6 +147,7 @@ internal unsafe partial struct FrameBuilderState
         CursorStyle cursor = CursorStyle.Auto,
         bool hasCursor = false)
     {
+        EnsureActive();
         if (nodeIndex >= _nodeCount)
         {
             return;

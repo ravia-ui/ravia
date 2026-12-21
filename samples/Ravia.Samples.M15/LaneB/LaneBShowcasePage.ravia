@@ -1,0 +1,7 @@
+@namespace Ravia.Samples.M15.LaneB
+@using Ravia
+
+<Col Class="p-4 gap-1.5 rounded-xl bg-surface">
+    <Text Class="text-sm font-bold text-primary">Lane B — Compiler Event Reservation, Key Parity &amp; Web</Text>
+    <Text Class="text-xs text-secondary">Reserved pre-wave slot for B8a (compiler slot/key parity), B8b (Web adapters), and B8c (Render cutover).</Text>
+</Col>

@@ -70,7 +70,9 @@ public sealed partial class ComponentHost
         arena.InnerShadowCount,
         arena.LightSceneCount,
         arena.LightSourceCount,
-        arena.LightOccluderCount);
+        arena.LightOccluderCount,
+        arena.ActiveCanvasScopeSeq,
+        arena.ActiveCanvasScopeRevision);
 
     /// <summary>Enters a nested <see cref="ErrorBoundary"/> try-scope, recording child mounts/visits and side-table sequence watermarks (0 B steady-state GC).</summary>
     internal ErrorBoundaryTryScope BeginErrorBoundaryTry(uint minNodeIndex)

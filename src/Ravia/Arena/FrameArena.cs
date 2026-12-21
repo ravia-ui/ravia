@@ -476,6 +476,7 @@ public sealed unsafe partial class FrameArena : IDisposable
         _gradientCount = 0;
         _canvasCommandCount = 0;
         _canvasPointCount = 0;
+        ResetCanvasScopeTokens();
         _nodeEffectCount = 0;
         _extraShadowCount = 0;
         _fxDescriptorCount = 0;
@@ -792,7 +793,9 @@ public sealed unsafe partial class FrameArena : IDisposable
             origInnerShadows,
             origLightScenes,
             origLightSources,
-            origLightOccluders);
+            origLightOccluders,
+            _activeCanvasScopeSeq,
+            _activeCanvasScopeRevision);
 
         overlayBuilder = FrameBuilder.CreateForDiagnosticsOverlay(this, _generation, attachContainerIdx, attachLastChildIdx);
         return true;
@@ -839,6 +842,7 @@ public sealed unsafe partial class FrameArena : IDisposable
         _gradientCount = checkpoint.GradientCount;
         _canvasCommandCount = checkpoint.CanvasCommandCount;
         _canvasPointCount = checkpoint.CanvasPointCount;
+        SyncCanvasScopeToken(checkpoint.ActiveCanvasScopeSeq, checkpoint.ActiveCanvasScopeRevision);
         _nodeEffectCount = checkpoint.NodeEffectCount;
         _extraShadowCount = checkpoint.ExtraShadowCount;
         _fxDescriptorCount = checkpoint.FxDescriptorCount;
@@ -861,6 +865,7 @@ public sealed unsafe partial class FrameArena : IDisposable
         _disposed = true;
         _generation = 0;
         _previousGeneration = 0;
+        ResetCanvasScopeTokens();
         if (_basePtr != null)
         {
             NativeMemory.AlignedFree(_basePtr);

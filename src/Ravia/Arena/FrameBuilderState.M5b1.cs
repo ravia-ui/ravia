@@ -7,6 +7,50 @@ internal unsafe partial struct FrameBuilderState
     internal readonly float ViewportWidth => _arena?.LogicalWidth ?? 0f;
     internal readonly float ViewportHeight => _arena?.LogicalHeight ?? 0f;
 
+    internal readonly CanvasBudget RemainingCanvasBudget
+    {
+        get
+        {
+            if (_arena is null || !_arena.IsBuilderActive(_generation))
+            {
+                return default;
+            }
+
+            uint remCommands = _canvasCommandCount < FrameArena.MaxCanvasCommands
+                ? (uint)((ulong)FrameArena.MaxCanvasCommands - _canvasCommandCount)
+                : 0u;
+            uint remPoints = _canvasPointCount < FrameArena.MaxCanvasPoints
+                ? (uint)((ulong)FrameArena.MaxCanvasPoints - _canvasPointCount)
+                : 0u;
+            uint remGradients = _gradientCount < FrameArena.MaxGradients
+                ? (uint)((ulong)FrameArena.MaxGradients - _gradientCount)
+                : 0u;
+            uint remUtf8 = _utf8ByteCount < FrameArena.Utf8CapacityBytes
+                ? (uint)((ulong)FrameArena.Utf8CapacityBytes - _utf8ByteCount)
+                : 0u;
+            return new CanvasBudget(remCommands, remPoints, remGradients, remUtf8);
+        }
+    }
+
+    internal CanvasDrawContext BeginCanvasCore(
+        in Style style,
+        out uint nodeIndex,
+        out float settledWidth,
+        out float settledHeight,
+        uint componentId,
+        uint stableKey,
+        InteractionFlags interaction,
+        ushort eventSlotId) =>
+        BeginCanvas(
+            in style,
+            out nodeIndex,
+            out settledWidth,
+            out settledHeight,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId);
+
     /// <summary>
     /// Opens an <see cref="ElementKind.Canvas"/> container node, resolves settled layout dimensions
     /// (registering a layout-settle waiter for <c>RaviaOffscreenRenderer</c> and initial
@@ -85,6 +129,12 @@ internal unsafe partial struct FrameBuilderState
     /// </summary>
     internal void CommitCanvasCommands(uint canvasNodeIndex, scoped CanvasDrawContext ctx)
     {
+        EnsureActive();
+        CommitCanvasCommandsCore(canvasNodeIndex, ctx);
+    }
+
+    internal void CommitCanvasCommandsCore(uint canvasNodeIndex, scoped CanvasDrawContext ctx)
+    {
         if (!ctx.IsActive)
         {
             if (ctx.Truncated)
@@ -101,6 +151,18 @@ internal unsafe partial struct FrameBuilderState
             _truncated = true;
         }
 
+        uint emitted = ctx.EmittedCommandCount;
+        if (emitted > 0 && canvasNodeIndex < _nodeCount)
+        {
+            NodeExt ext = GetOrDefaultNodeExt(canvasNodeIndex);
+            ext.CanvasCmdStart = ctx.CommandStart;
+            ext.CanvasCmdCount = emitted;
+            if (!TryAttachNodeExt(canvasNodeIndex, in ext))
+            {
+                return;
+            }
+        }
+
         _canvasCommandCount = ctx.FinalCommandCount;
         _canvasPointCount = ctx.FinalPointCount;
         _gradientCount = ctx.FinalGradientCount;
@@ -108,18 +170,9 @@ internal unsafe partial struct FrameBuilderState
         _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex, _hasOverlays);
         _arena.SyncM5a2Counts(_imageCropCount, _gradientCount);
         _arena.SyncM5b1Counts(_canvasCommandCount, _canvasPointCount);
-
-        uint emitted = ctx.EmittedCommandCount;
-        if (emitted == 0 || canvasNodeIndex >= _nodeCount)
-        {
-            return;
-        }
-
-        NodeExt ext = GetOrDefaultNodeExt(canvasNodeIndex);
-        ext.CanvasCmdStart = ctx.CommandStart;
-        ext.CanvasCmdCount = emitted;
-        _ = TryAttachNodeExt(canvasNodeIndex, in ext);
     }
 
     internal void EndCanvas() => CloseContainer();
+
+    internal void EndCanvasCore() => CloseContainer();
 }
