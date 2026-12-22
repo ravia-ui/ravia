@@ -69,7 +69,7 @@ Use `<VideoSurface>` when building a completely custom video player component wi
 ## Single-Pass YUV, HDR10 & Zero-Copy Import
 
 - **Apple (macOS & iOS arm64):** `AVPlayer` + `AVPlayerItemVideoOutput` decodes hardware `CVPixelBuffer` frames imported zero-copy through `CVMetalTextureCache` (`wgpu_hal::metal::Device::texture_from_raw`). Color matrix (`BT.601`/`BT.709`/`BT.2020`), range (`Limited`/`Full`), and transfer function (`SDR`, `PQ` HDR10, `HLG`) are auto-detected from CoreVideo attachments, with ACES filmic tone-mapping for HDR content.
-- **Android:** Clear video streams direct-buffer `YUV_420_888` planes with `0 B` managed GC per frame; `DrmProtected="true"` binds `MediaPlayer` directly to a hardware-protected `SurfaceView` (`SetSecure(true)`).
+- **Android:** Clear video streams direct-buffer `YUV_420_888` planes with `0 B` managed GC per frame. When a phone's decoder uses a vendor format (such as Qualcomm's compressed NV12), Ravia converts the frames on the GPU first; `DrmProtected="true"` binds `MediaPlayer` directly to a hardware-protected `SurfaceView` (`SetSecure(true)`).
 - **120 Hz Zero-Relayout Playback:** Video frame updates use a dedicated `CachedVideoRedraw` fast path—skipping `.ravia` `Render()` and Taffy relayout completely until UI state changes.
 
 ## `<NativeHost>` Underlay Escape Hatch

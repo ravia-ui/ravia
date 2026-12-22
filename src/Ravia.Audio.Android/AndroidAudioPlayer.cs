@@ -302,6 +302,9 @@ internal sealed class AndroidAudioPlayer :
             return;
         }
 
+        // Scheduled before the handler runs: a handler that pauses or disposes the player then cancels this tick, and one that
+        // pauses and resumes does not end up with two.
+        _ = _handler.PostDelayed(this, _ticks.IntervalMilliseconds);
         try
         {
             PositionChanged?.Invoke(PositionSeconds);
@@ -312,7 +315,6 @@ internal sealed class AndroidAudioPlayer :
         }
 
         _owner.MainThread.RequestFrame();
-        _ = _handler.PostDelayed(this, _ticks.IntervalMilliseconds);
     }
 
     protected override void Dispose(bool disposing)

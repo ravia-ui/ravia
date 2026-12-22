@@ -55,7 +55,7 @@ public abstract partial class AndroidRaviaActivity
 
     private void HandleAndroidBackInvoked()
     {
-        if (_controller is null)
+        if (_controller is null || IsDestroyed)
         {
             return;
         }

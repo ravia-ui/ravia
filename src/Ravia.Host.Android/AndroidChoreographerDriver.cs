@@ -24,7 +24,8 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object
     private void ReplaceCallback()
     {
         Pause();
-        _callback.Dispose();
+        // The old callback is not disposed: Choreographer may already have extracted it into the current frame, and calling it
+        // without its .NET peer recurses until the stack overflows. It ignores calls once it is replaced.
         _callback = new FrameCallback(this);
     }
 
@@ -228,7 +229,7 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object
             _controller.IsolationChanged -= OnIsolationChanged;
             _controller.SuspendRecovery();
             _controller.AttachmentChanged = null;
-            _callback.Dispose();
+            // _callback is not disposed, for the reason given in ReplaceCallback; DoFrame ignores it from here on.
             _armRecovery.Dispose();
             _gestureTimerRunnable.Dispose();
             _mainHandler?.Dispose();

@@ -173,7 +173,8 @@ public sealed unsafe partial class AndroidExternalTextureSurface : IDisposable
         _imageReader?.Dispose();
         _imageReader = null;
 
-        _listener.Dispose();
+        // The listener is not disposed: a frame notification may still be queued, and calling a listener without its .NET peer
+        // recurses until the stack overflows. It ignores calls once this surface is disposed.
         _handler.Dispose();
         _handlerThread.QuitSafely();
         _handlerThread.Dispose();

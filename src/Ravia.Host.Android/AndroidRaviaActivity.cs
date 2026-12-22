@@ -459,7 +459,8 @@ public abstract partial class AndroidRaviaActivity : Activity
         }
 
         SyncAndroidBackInvokedRegistration(false);
-        (_backInvokedCallback as IDisposable)?.Dispose();
+        // Not disposed: Android does not cancel back events that are already queued, and calling the callback without its .NET
+        // peer recurses until the stack overflows. The handlers ignore calls once the activity is destroyed.
         _backInvokedCallback = null;
         // D4 5-stage teardown: unmount scene while plugins/GPU are live, then dispose plugins/bridge/ExternalTextureHost, then GPU surface.
         _scene?.UnmountScene();

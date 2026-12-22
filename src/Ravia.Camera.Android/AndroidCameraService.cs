@@ -248,7 +248,8 @@ internal sealed partial class AndroidCameraSession : ICameraSession, IAndroidLif
         _lifecycleSub = null;
         _textureSurface?.Dispose();
         _underlay?.Dispose();
-        _nativeCallback.Dispose();
+        // _nativeCallback is not disposed: the camera thread may still report to it, and calling it without its .NET peer
+        // recurses until the stack overflows. It ignores calls once this session is disposed.
     }
 
     internal void NotifyBarcode(string rawValue, uint formatMask, long timestampUnixMs)

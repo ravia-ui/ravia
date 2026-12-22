@@ -12,13 +12,15 @@ namespace Ravia.Host.Android;
 /// <summary>
 /// Android media player implementing <see cref="IVideoPlayer"/> with:
 /// <list type="bullet">
-/// <item><description>Clear video via <see cref="MediaPlayer"/> + <see cref="ImageReader"/> (<c>YUV_420_888</c>) submitting direct-buffer semi-planar NV12 planes with 0 B managed GC per frame.</description></item>
+/// <item><description>Clear video via <see cref="MediaPlayer"/> + <see cref="ImageReader"/> (<c>YUV_420_888</c>) submitting direct-buffer semi-planar NV12 planes with 0 B managed GC per frame. Decoder frames that the CPU cannot read are converted by <see cref="AndroidVideoFrameConverter"/> first.</description></item>
 /// <item><description>DRM-protected video (<c>DrmProtected="true"</c>) via a secure <see cref="SurfaceView"/> (<c>SetSecure(true)</c>) sibling underlay behind the transparent Vulkan swapchain.</description></item>
 /// </list>
 /// </summary>
 [ExcludeFromCodeCoverage]
 public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
 {
+    private const int ConversionFailedCode = -2;
+
     private readonly Context _context;
     private readonly bool _drmProtected;
     private IVideoInvalidationHost? _invalidationHost;
@@ -37,6 +39,8 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
     private volatile bool _hasPendingImage;
     private byte* _uvStagingBuffer;
     private nuint _uvStagingCapacity;
+    private AndroidVideoFrameConverter? _converter;
+    private bool _conversionFailed;
     private bool _disposed;
 
     /// <summary>Creates an <see cref="AndroidMediaVideoPlayer"/> bound to <paramref name="context"/>.</summary>
@@ -56,7 +60,7 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
     public bool WantsTick => !_disposed && _playing && State is VideoPlaybackState.Playing or VideoPlaybackState.Loading;
 
     /// <inheritdoc />
-    public bool HasNewFrame => !_drmProtected && _hasPendingImage;
+    public bool HasNewFrame => !_drmProtected && !_conversionFailed && _hasPendingImage;
 
     /// <inheritdoc />
     public VideoPlaybackState State { get; private set; }
@@ -147,7 +151,7 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
     /// <inheritdoc />
     public bool SubmitLatestFrame(IVideoSurfaceBackend backend, VideoHandle handle)
     {
-        if (_disposed || _drmProtected || _imageReader is null || !handle.IsValid)
+        if (_disposed || _drmProtected || _conversionFailed || _imageReader is null || !handle.IsValid)
         {
             return false;
         }
@@ -165,12 +169,6 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
         ByteBuffer? vBuf = null;
         try
         {
-            planes = image.GetPlanes();
-            if (planes is null || planes.Length < 3 || planes[0] is null || planes[1] is null || planes[2] is null)
-            {
-                return false;
-            }
-
             int width = image.Width;
             int height = image.Height;
             if (width <= 0 || height <= 0)
@@ -180,6 +178,18 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
 
             VideoWidth = (uint)width;
             VideoHeight = (uint)height;
+
+            // GetPlanes() aborts the process on a frame without CPU-readable planes, so such frames must not reach it.
+            if (TrySubmitUnreadableFrame(backend, handle, image, width, height, out bool submitted))
+            {
+                return submitted;
+            }
+
+            planes = image.GetPlanes();
+            if (planes is null || planes.Length < 3 || planes[0] is null || planes[1] is null || planes[2] is null)
+            {
+                return false;
+            }
 
             yBuf = planes[0].Buffer;
             uBuf = planes[1].Buffer;
@@ -289,6 +299,94 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
         }
     }
 
+    /// <summary>
+    /// Handles a frame that the CPU cannot read by converting it on the GPU. Returns <c>false</c> when the frame is readable
+    /// and still has to be submitted.
+    /// </summary>
+    private bool TrySubmitUnreadableFrame(
+        IVideoSurfaceBackend backend,
+        VideoHandle handle,
+        Image image,
+        int width,
+        int height,
+        out bool submitted)
+    {
+        submitted = false;
+        bool inspected = AndroidHardwareFrame.TryOpen(image, out AndroidHardwareFrame frame);
+        try
+        {
+            VideoFramePath path = AndroidVideoFrameRules.PathOf(inspected, frame.Format, frame.Usage);
+            if (path == VideoFramePath.Planes)
+            {
+                return false;
+            }
+
+            // Android may drop an OpenGL context at any time. Retry with a new one now, because a paused player gets no
+            // other frame.
+            PackedNv12Layout layout = default;
+            if (path == VideoFramePath.Unusable ||
+                !AndroidHardwareFrame.WaitForDecoder(image) ||
+                (!TryConvert(in frame, width, height, out layout) && !TryConvert(in frame, width, height, out layout)))
+            {
+                StopAfterFailedConversion(frame.Format);
+                return true;
+            }
+
+            var meta = new VideoFrameMeta(
+                (uint)width,
+                (uint)height,
+                VideoPixelFormat.Nv12,
+                VideoColorSpace.Bt709,
+                VideoColorRange.Limited,
+                VideoTransferFunction.Sdr);
+            submitted = backend.TrySubmitVideoYuvPlanes(
+                handle,
+                in meta,
+                new ReadOnlySpan<byte>(_uvStagingBuffer, layout.LumaBytes),
+                new ReadOnlySpan<byte>(_uvStagingBuffer + layout.LumaBytes, layout.ChromaBytes),
+                (uint)layout.Stride,
+                (uint)layout.Stride);
+            return true;
+        }
+        finally
+        {
+            frame.Close();
+        }
+    }
+
+    /// <summary>Converts a frame into the staging buffer. A failure drops the converter, so the next call starts afresh.</summary>
+    private bool TryConvert(in AndroidHardwareFrame frame, int width, int height, out PackedNv12Layout layout)
+    {
+        layout = default;
+        _converter ??= AndroidVideoFrameConverter.TryCreate();
+        if (_converter is not null && _converter.TryLayout(width, height, out layout))
+        {
+            EnsureUvStagingCapacity((nuint)(layout.LumaBytes + layout.ChromaBytes));
+            if (_converter.TryConvert(frame.Buffer, width, height, in layout, _uvStagingBuffer))
+            {
+                return true;
+            }
+        }
+
+        _converter?.Dispose();
+        _converter = null;
+        return false;
+    }
+
+    /// <summary>Stops playback with an error that lasts until another source is loaded.</summary>
+    private void StopAfterFailedConversion(uint format)
+    {
+        _conversionFailed = true;
+        if (_mediaPlayer is { IsPlaying: true })
+        {
+            _mediaPlayer.Pause();
+        }
+
+        State = VideoPlaybackState.Error;
+        LastErrorCode = ConversionFailedCode;
+        _ = global::Android.Util.Log.Warn("Ravia", $"Video frames in format 0x{format:x} can be neither read nor converted on this device.");
+    }
+
     /// <inheritdoc />
     public void NotifySurfacePurged()
     {
@@ -320,7 +418,8 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
 
         _disposed = true;
         ReleasePlayer();
-        _imageListener?.Dispose();
+        // Not disposed: a frame notification may still be queued. Without this peer the runtime would answer it with a proxy
+        // that calls back into Java without end. The listener ignores calls once the player is disposed.
         _imageListener = null;
         _drmUnderlay?.Dispose();
         _drmUnderlay = null;
@@ -470,7 +569,8 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
 
     private void ApplyPlaybackRate()
     {
-        if (_mediaPlayer is null || !_prepared || MathF.Abs(_playbackRate - _appliedPlaybackRate) <= 0.001f)
+        // Setting PlaybackParams starts a paused MediaPlayer, so a player stopped by a failed conversion must not get here.
+        if (_mediaPlayer is null || !_prepared || _conversionFailed || MathF.Abs(_playbackRate - _appliedPlaybackRate) <= 0.001f)
         {
             return;
         }
@@ -493,7 +593,7 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
 
     private void OnCompletion(object? sender, EventArgs e)
     {
-        if (_disposed)
+        if (_disposed || _conversionFailed)
         {
             return;
         }
@@ -519,7 +619,7 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
 
     private void ApplyPlaybackState()
     {
-        if (_mediaPlayer is null || !_prepared)
+        if (_mediaPlayer is null || !_prepared || _conversionFailed)
         {
             return;
         }
@@ -615,6 +715,10 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
             _imageReader.Dispose();
             _imageReader = null;
         }
+
+        _converter?.Dispose();
+        _converter = null;
+        _conversionFailed = false;
     }
 
     private sealed class ImageListener(AndroidMediaVideoPlayer owner)

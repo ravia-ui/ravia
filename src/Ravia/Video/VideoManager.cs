@@ -235,7 +235,7 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
         }
 
         bool submittedAny = false;
-        bool consumedAnySeek = false;
+        bool mustReport = false;
         Span<VideoSlotTable.VideoSlot> slots = slotTable.SlotsSpan;
         for (int i = 0; i < slots.Length; i++)
         {
@@ -251,7 +251,7 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
             {
                 SeekSuppressed(slot.Player, seekSec);
                 slot.DirtyFrame = !slot.DrmProtected;
-                consumedAnySeek = true;
+                mustReport = true;
             }
 
             if (slot.DrmProtected || !slot.NativeHandle.IsValid)
@@ -268,10 +268,13 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
                     slot.SubmittedThisCycle = true;
                     submittedAny = true;
                 }
+
+                // A player that fails here wants no more ticks, so nothing else would report it.
+                mustReport |= slot.Player.State == VideoPlaybackState.Error && slot.LastReportedState != VideoPlaybackState.Error;
             }
         }
 
-        if (consumedAnySeek)
+        if (mustReport)
         {
             slotTable.DispatchSlotEvents(host);
         }

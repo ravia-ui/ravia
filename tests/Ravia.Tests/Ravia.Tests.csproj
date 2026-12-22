@@ -31,6 +31,11 @@
     </Content>
   </ItemGroup>
 
+  <!-- Rules without Android types; the Android host itself cannot be referenced from net11.0. -->
+  <ItemGroup>
+    <Compile Include="../../src/Ravia.Host.Android/AndroidVideoFrameRules.cs" Link="Linked/AndroidVideoFrameRules.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />

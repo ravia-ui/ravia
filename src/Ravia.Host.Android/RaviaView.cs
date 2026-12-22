@@ -141,6 +141,15 @@ public sealed class RaviaView : FrameLayout
         }
     }
 
+    /// <summary>
+    /// Stands in for a disposed view. Android keeps calling a view that is still in its parent, and .NET for Android then creates
+    /// a new .NET object with this constructor. Without it, that call recurses until the stack overflows.
+    /// </summary>
+#pragma warning disable CS8618, IDE0051 // Only the runtime calls it. Members that Android calls check _disposedFlag before using a field.
+    private RaviaView(IntPtr handle, JniHandleOwnership transfer)
+        : base(handle, transfer) => _disposedFlag = 1;
+#pragma warning restore CS8618, IDE0051
+
     /// <summary>Creates a brownfield Android <see cref="RaviaView"/> hosting <typeparamref name="TRoot"/>.</summary>
     public static RaviaView Create<TRoot>(
         Context context,
@@ -166,13 +175,16 @@ public sealed class RaviaView : FrameLayout
     }
 
     /// <summary>Active <see cref="IRaviaBridge"/> bound to this embedded view.</summary>
-    public IRaviaBridge Bridge => _runtime.Bridge;
+    public IRaviaBridge Bridge => LiveRuntime.Bridge;
 
     /// <summary>Underlying demand-driven <see cref="FrameLoopController"/>.</summary>
-    public FrameLoopController Controller => _runtime.Controller;
+    public FrameLoopController Controller => LiveRuntime.Controller;
 
     /// <summary>Current embedded lifecycle state.</summary>
-    public RaviaEmbeddedState State => _runtime.State;
+    public RaviaEmbeddedState State => _runtime?.State ?? RaviaEmbeddedState.Disposed;
+
+    // Null only in the stand-in for a disposed view, which an app gets when it fetches the view from its parent again.
+    private RaviaEmbeddedRuntime LiveRuntime => _runtime ?? throw new ObjectDisposedException(nameof(RaviaView));
 
     /// <summary>Explicitly pauses GPU rendering and Choreographer callbacks at 0.0% idle CPU.</summary>
     public void Pause()
@@ -191,7 +203,7 @@ public sealed class RaviaView : FrameLayout
     /// <inheritdoc />
     public override bool DispatchKeyEvent(global::Android.Views.KeyEvent? e)
     {
-        if (AndroidVulkanSurfaceView.FilterKey(Controller, e)) return true;
+        if (Volatile.Read(ref _disposedFlag) == 0 && AndroidVulkanSurfaceView.FilterKey(Controller, e)) return true;
         return base.DispatchKeyEvent(e);
     }
 
@@ -229,23 +241,46 @@ public sealed class RaviaView : FrameLayout
         }
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Releases the GPU resources and leaves an empty view. Dispose it on the UI thread, for example from
+    /// <c>Activity.OnDestroy</c>. It stays in its parent, so remove it first if the parent stays on screen.
+    /// </summary>
     protected override void Dispose(bool disposing)
     {
         if (Interlocked.Exchange(ref _disposedFlag, 1) == 0 && disposing)
         {
-            UnregisterActivityLifecycleCallbacks();
-            _overlayCoordinator.Dispose();
-            _choreographer.Dispose();
-            OnSurfaceDestroyed();
-            _runtime.Dispose();
-            _nativeHostBackend.Dispose();
-            _surfaceView.Dispose();
-            _underlayContainer?.Dispose();
-            _activityCallbacks?.Dispose();
+            try
+            {
+                // The parent is left alone: it may be looping over its children, or be a list that counts them. The views in here
+                // must go, because they lose their .NET objects below. One by one: in a detach listener, removing them all at once
+                // would detach each of them a second time.
+                for (int i = ChildCount - 1; i >= 0; i--)
+                {
+                    RemoveViewAt(i);
+                }
+            }
+            finally
+            {
+                // Runs even if the removal fails, because a second Dispose would skip it.
+                ReleaseResources();
+            }
         }
 
         base.Dispose(disposing);
+    }
+
+    private void ReleaseResources()
+    {
+        UnregisterActivityLifecycleCallbacks();
+        _overlayCoordinator.Dispose();
+        _choreographer.Dispose();
+        OnSurfaceDestroyed();
+        _runtime.Dispose();
+        _nativeHostBackend.Dispose();
+        _surfaceView.Dispose();
+        _underlayContainer?.Dispose();
+        // _activityCallbacks is not disposed: Android calls a copy of the callback list, so it may still be called when another
+        // callback disposes this view. Without its .NET peer that call recurses until the stack overflows.
     }
 
     private void OnSurfaceCreated(nint nativeWindow, uint physicalWidth, uint physicalHeight, float dpiScale)
@@ -341,12 +376,14 @@ public sealed class RaviaView : FrameLayout
 
     private void OnHostActivityStarted()
     {
+        if (Volatile.Read(ref _disposedFlag) != 0) return;
         _activityStopped = false;
         SyncLifecyclePause();
     }
 
     private void OnHostActivityStopped()
     {
+        if (Volatile.Read(ref _disposedFlag) != 0) return;
         _activityStopped = true;
         _touchRecognizer.Reset();
         SyncLifecyclePause();
