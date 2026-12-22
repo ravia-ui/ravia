@@ -40,6 +40,8 @@ public sealed class GltfDocument : IDisposable
     private readonly AssetBuffer[] _sections = [];
     private long _reserved;
     private readonly GltfDocument _root;
+    private readonly Lock _gate = new();
+    private bool[]? _released;
     private int _owners = 1;
     private int _disposed;
 
@@ -86,7 +88,8 @@ public sealed class GltfDocument : IDisposable
                     "EXT_meshopt_compression" or "KHR_mesh_quantization" or "KHR_lights_punctual" or
                     "KHR_texture_transform" or "KHR_materials_emissive_strength" or "KHR_materials_clearcoat" or
                     "KHR_materials_sheen" or "KHR_materials_specular" or "KHR_materials_ior" or
-                    "KHR_materials_unlit" or "KHR_materials_transmission" or "KHR_materials_volume") continue;
+                    "KHR_materials_unlit" or "KHR_materials_transmission" or "KHR_materials_volume" or
+                    "KHR_texture_basisu") continue;
                 Reserve(160L + extension.Length * 2L);
                 warnings.Add($"Optional extension preserved without interpretation: {extension}");
             }
@@ -189,7 +192,33 @@ public sealed class GltfDocument : IDisposable
     }
 
     internal GltfLayout Layout { get; }
+    internal int SectionCount => _sections.Length;
     internal ReadOnlyMemory<byte> Section(int slot) => _sections[slot].Memory;
+
+    /// <summary>
+    /// Frees one buffer or image section that no reader needs any more (plan F3a-3 K12: converted accessors
+    /// and KHR_texture_basisu bytes with a re-open recipe), returning its reservation. A later read of the slot fails closed (disposed). Slots 0
+    /// and 1 (directory, table) are never freed; a second call is a no-op.
+    /// </summary>
+    internal void ReleaseSection(int slot)
+    {
+        GltfDocument root = _root;
+        long amount;
+        lock (root._gate)
+        {
+            if (slot < 2 || (uint)slot >= (uint)_sections.Length || Volatile.Read(ref root._reserved) == 0) return;
+            root._released ??= new bool[_sections.Length];
+            if (root._released[slot]) return;
+            root._released[slot] = true;
+            amount = _sections[slot].Length + 128L;
+            Interlocked.Add(ref root._reserved, -amount);
+            // Under the gate: the last Dispose (also under it) then never frees this section a second time.
+            ((IDisposable)_sections[slot]).Dispose();
+        }
+
+        AssetWorker.Retained.Release(amount);
+        F3Admission.Assets.Release(amount);
+    }
 
     internal void Reserve(long amount)
     {
@@ -216,9 +245,19 @@ public sealed class GltfDocument : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0 || Interlocked.Decrement(ref _root._owners) != 0) return;
-        long amount = Interlocked.Exchange(ref _root._reserved, 0);
-        if (amount == 0) return;
-        foreach (IDisposable? section in _sections) section?.Dispose();
+        long amount;
+        GltfDocument root = _root;
+        lock (root._gate)
+        {
+            amount = Interlocked.Exchange(ref root._reserved, 0);
+            if (amount == 0) return;
+            for (int i = 0; i < _sections.Length; i++)
+            {
+                if (root._released is { } released && released[i]) continue;
+                ((IDisposable?)_sections[i])?.Dispose();
+            }
+        }
+
         AssetWorker.Retained.Release(amount);
         F3Admission.Assets.Release(amount);
     }

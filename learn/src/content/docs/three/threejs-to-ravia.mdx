@@ -103,6 +103,8 @@ The renderer draws into its own colour and depth targets. With 4× MSAA on a hig
 
 When the targets don't fit, the renderer lowers quality step by step instead of failing: first 4× MSAA becomes 1×, then the pixel ratio drops by a quarter at a time, down to half the requested ratio. If even that doesn't fit, it draws at that lowest setting anyway and reports it. Renderers that already hold their share keep it; the budget is first come, first served. To keep resizing cheap, target sizes are rounded up to 64-pixel steps, and targets shrink only after the view has stayed smaller for 30 frames.
 
+On Apple GPUs the 4× MSAA colour and depth targets use no main memory, as long as `AutoClear` stays `true` and a frame draws at most 250,000 triangles. Past either limit, the renderer switches to ordinary targets for the rest of its life. The budget counts the full size either way.
+
 `Info.Render` shows the result:
 
 [!code-csharp[LaneF1bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1bSnippets.cs#ReadBudget)]

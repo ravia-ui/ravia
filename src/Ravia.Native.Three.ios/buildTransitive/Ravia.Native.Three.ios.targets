@@ -14,6 +14,9 @@
       <Kind>Static</Kind>
       <ForceLoad>true</ForceLoad>
       <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>
+      <!-- The three flavour links the C++ Basis Universal transcoder (F3a-3 3b). The .NET iOS NativeAOT link already
+           pulls libc++ for its own runtime; this keeps the dependency explicit. -->
+      <LinkerFlags>-lc++</LinkerFlags>
     </NativeReference>
   </ItemGroup>
 

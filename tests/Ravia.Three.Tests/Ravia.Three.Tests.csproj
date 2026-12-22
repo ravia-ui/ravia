@@ -25,6 +25,7 @@
   <ItemGroup>
     <None Include="Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Goldens/**/*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../samples/Ravia.Samples.M10.Shared/Assets/SciFiHelmet-astc.glb" Link="SciFiHelmet-astc.glb" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Goldens/three-r186/textures/uv_grid.png" LogicalName="textures/uv_grid.png" />
   </ItemGroup>
 

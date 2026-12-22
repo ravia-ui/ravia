@@ -12,6 +12,7 @@ public sealed partial class GLTFLoader : Loader
     private readonly GltfTransport _transport;
     private readonly Dictionary<ModelAddress, Request> _inFlight = [];
     private readonly Lock _gate = new();
+    private KTX2Loader? _ktx2;
 
     /// <summary>Uses the generated ModelAssets.Open delegate and the supplied owner scheduler.</summary>
     public GLTFLoader(ModelAssetOpen assets, LoadingManager manager, HttpClient? http = null)
@@ -20,6 +21,29 @@ public sealed partial class GLTFLoader : Loader
         ArgumentNullException.ThrowIfNull(manager);
         _manager = manager;
         _transport = new GltfTransport(assets, http);
+    }
+
+    /// <summary>
+    /// Reads <c>KHR_texture_basisu</c> images with <paramref name="loader"/> (three.js <c>setKTX2Loader</c>). Basis
+    /// Universal payloads (ETC1S, UASTC) are transcoded for the device; precompressed KTX2 payloads are also accepted,
+    /// with a warning. An image that cannot be read here, or every such image without a KTX2 loader, falls back to the
+    /// texture's ordinary <c>source</c> (warned), or the load fails with <c>UnsupportedFormat</c> when there is none or
+    /// the model requires the extension.
+    /// </summary>
+    /// <returns>This loader.</returns>
+    public GLTFLoader SetKTX2Loader(KTX2Loader? loader)
+    {
+        _ktx2 = loader;
+        return this;
+    }
+
+    /// <summary>Forwards <paramref name="renderer"/> to the KTX2 loader's <see cref="KTX2Loader.DetectSupport"/>, if one is set.</summary>
+    /// <returns>This loader.</returns>
+    public GLTFLoader DetectSupport(WebGPURenderer renderer)
+    {
+        ArgumentNullException.ThrowIfNull(renderer);
+        _ktx2?.DetectSupport(renderer);
+        return this;
     }
 
     /// <summary>Returns a disposable validated document, without creating scene or GPU objects.</summary>

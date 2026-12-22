@@ -151,6 +151,141 @@ public sealed class ImportedCloneInteractionTests
         }
     }
 
+    private readonly List<(Object3D Root, Object3D Mesh, float Distance, int Face, GltfSourceIds? Source, int Triangle)> _hits = new(64);
+    private int _moves, _overs, _outs;
+
+    // Several separately owned clones share one geometry and one acceleration entry. Every
+    // pointer position must report the same roots, meshes, faces and source triangles with
+    // and without the native tree, and steady dispatch over both paths must allocate nothing.
+    [Fact]
+    public void SharedGeometryClonesMatchExactAndAcceleratedWithoutAllocating()
+    {
+        using var loop = new DocumentTests.Loop();
+        long retained = AssetWorker.Retained.Used;
+        var asset = SceneTests.LoadBytes(loop, "strip.gltf", Strip(false));
+        using var r = new PointerRig();
+        r.Scene.Remove(r.Cube);
+        var clones = new GltfScene[6];
+        (float X, float Y, float Z, float Sx)[] poses =
+            [(-.7f, -.7f, 0, .5f), (.7f, -.7f, 0, -.5f), (-.7f, .7f, 0, -.5f), (.7f, .7f, 0, .5f), (-.7f, -.7f, -1, .5f), (0, 0, -.5f, -.75f)];
+        var handlers = default(PointerHandlers) with
+        {
+            PointerMove = new(this, static (o, e) =>
+            {
+                var self = (ImportedCloneInteractionTests)o;
+                self._moves++;
+                if (self._hits.Count == self._hits.Capacity) return;
+                var mesh = (GltfMesh)e.Object;
+                // Expanded nonindexed corners: the first vertex index is the triangle's first element.
+                int triangle = mesh.TryGetSourceFace(e.Face.A, out var face) ? face.Triangle : -1;
+                self._hits.Add((e.EventObject, e.Object, e.Distance, e.Face.A / 3, mesh.SourceIds, triangle));
+            }),
+            PointerOver = new(this, static (o, _) => ((ImportedCloneInteractionTests)o)._overs++),
+            PointerOut = new(this, static (o, _) => ((ImportedCloneInteractionTests)o)._outs++)
+        };
+        try
+        {
+            for (int i = 0; i < clones.Length; i++)
+            {
+                var clone = clones[i] = asset.Scene.Clone();
+                clone.Position.Set(poses[i].X, poses[i].Y, poses[i].Z);
+                clone.Scale.Set(poses[i].Sx, MathF.Abs(poses[i].Sx), 1);
+                r.Scene.Add(clone);
+                r.Add(clone, handlers);
+            }
+
+            var geometry = Winner(clones[0], deep: false).Geometry;
+            Assert.Null(geometry.Index);
+            for (int i = 1; i < clones.Length; i++) Assert.Same(geometry, Winner(clones[i], deep: false).Geometry);
+            asset.Dispose();
+            r.Scene.UpdateMatrixWorld();
+            var picker = r.State.Picking;
+
+            var exact = Sweep();
+            Assert.Equal(0, picker.AcceleratedQueries);
+            Assert.Contains(exact, h => h.Root == clones[4]);
+            Assert.Contains(exact, h => h.Root == clones[5]);
+            Assert.All(exact.Where(h => h.Triangle != -2), h => Assert.Equal(new GltfSourceIds(0, 0, 0), h.Source));
+            Assert.All(exact.Where(h => h.Triangle != -2), h => Assert.InRange(h.Triangle, 0, 255));
+            int roots = exact.Where(h => h.Triangle != -2).Select(h => h.Root).Distinct().Count();
+            Assert.Equal(clones.Length, roots);
+            Measure();
+
+            r.State.PreparePicking();
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                picker.PublishReady();
+                _hits.Clear();
+                Assert.False(r.Send(ViewAction.Move, 30).Aborted);
+                return picker.AcceleratedQueries > 0;
+            }, TimeSpan.FromSeconds(10)));
+            int before = picker.AcceleratedQueries;
+            var accelerated = Sweep();
+            Assert.True(picker.AcceleratedQueries > before);
+            Assert.Equal(exact, accelerated);
+            Measure();
+            Assert.True(r.Send(ViewAction.Exit).Claim == false);
+            Assert.Equal(_overs, _outs);
+        }
+        finally
+        {
+            foreach (var clone in clones) clone?.Dispose();
+            asset.Dispose();
+        }
+
+        Assert.Equal(retained, AssetWorker.Retained.Used);
+        _hits.Clear();
+        Assert.False(r.Send(ViewAction.Move, 30).Aborted);
+        Assert.Empty(_hits);
+
+        List<(Object3D Root, Object3D Mesh, float Distance, int Face, GltfSourceIds? Source, int Triangle)> Sweep()
+        {
+            var all = new List<(Object3D Root, Object3D Mesh, float Distance, int Face, GltfSourceIds? Source, int Triangle)>();
+            for (int y = 5; y < 100; y += 10)
+            {
+                for (int x = 5; x < 100; x += 10)
+                {
+                    _hits.Clear();
+                    ViewInput e = new() { Action = ViewAction.Move, Width = 100, Height = 100, X = x, Y = y };
+                    r.Dispatcher.Dispatch(ref e);
+                    Assert.False(e.Aborted);
+                    all.AddRange(_hits);
+                    all.Add((r.Scene, r.Scene, x, y, null, -2));
+                }
+            }
+
+            return all;
+        }
+
+        void Measure()
+        {
+            for (int i = 0; i < 1024; i++) Move(i);
+            _hits.Clear();
+            _hits.Capacity = _hits.Count;
+            _moves = 0;
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++) Move(i);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            Assert.Equal(0, bytes);
+            Assert.True(_moves > 0);
+            _hits.Capacity = 64;
+        }
+
+        void Move(int i)
+        {
+            ViewInput e = new() { Action = ViewAction.Move, Width = 100, Height = 100, X = 5 + i % 90, Y = 5 + i * 7 % 90 };
+            r.Dispatcher.Dispatch(ref e);
+        }
+    }
+
+    private static GltfMesh Winner(GltfScene scene, bool deep)
+    {
+        if (deep) return Winner(scene);
+        Assert.Equal(1, scene.Children.Count);
+        Assert.Equal(1, scene.Children[0].Children.Count);
+        return Assert.IsType<GltfMesh>(scene.Children[0].Children[0]);
+    }
+
     private sealed class Page(GltfScene root) : RaviaComponent
     {
         internal readonly ThreeCanvas Canvas = new();

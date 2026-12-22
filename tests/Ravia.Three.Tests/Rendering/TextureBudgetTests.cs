@@ -84,6 +84,121 @@ public sealed class TextureBudgetTests : IDisposable
         AssertBytesMirror(rig.Renderer);
     }
 
+    /// <summary>
+    /// A disposed idle texture makes room once its release applied, a frame later, and its slot id is recycled once: two
+    /// later textures never share an id.
+    /// </summary>
+    [Fact]
+    public void DisposedIdleTexture_MakesRoomOnceReleased_AndItsSlotIsRecycledOnce()
+    {
+        using var rig = new ThreeTestRig(32, 32);
+        long free = TextureBudget.UsedBytes;
+        WebGPURenderer.MaxTextureBytes = free + (2 * Bytes);
+        Texture old = Solid(255, 0, 0);
+        var material = new MeshBasicMaterial { Map = old };
+        var second = new MeshBasicMaterial { Map = Solid(0, 255, 0) };
+        (Scene scene, Camera camera) = TwoPlanes(material, second);
+        rig.RenderWarm(scene, camera);
+        material.Map = null;
+        material.NeedsUpdate = true;
+        for (int i = 0; i <= TextureBudget.IdleRenders; i++) rig.Frame();
+
+        old.Dispose();
+        Texture third = Solid(0, 0, 255), fourth = Solid(255, 255, 0);
+        material.Map = third;
+        material.NeedsUpdate = true;
+        int redraws = 0;
+        rig.Renderer.RedrawRequested += _ => redraws++;
+        rig.Frame();
+        AssertBytesMirror(rig.Renderer);
+        Assert.True(redraws > 0);
+        rig.Frame();
+        Assert.False(rig.Renderer.Info.Memory.TexturesOverBudget);
+        AssertBytesMirror(rig.Renderer);
+
+        WebGPURenderer.MaxTextureBytes = free + (8 * Bytes);
+        material.Map = fourth;
+        second.Map = Solid(0, 255, 255);
+        rig.Frame();
+        rig.Frame();
+        Assert.Equal(4, rig.Renderer.Info.Memory.Textures);
+        byte[] left = rig.Harness.Pixel(8, 16), right = rig.Harness.Pixel(24, 16);
+        Assert.True(left[0] > 200 && left[1] > 200 && left[2] < 50, $"left {string.Join(',', left)}");
+        Assert.True(right[0] < 50 && right[1] > 200 && right[2] > 200, $"right {string.Join(',', right)}");
+        AssertBytesMirror(rig.Renderer);
+    }
+
+    /// <summary>
+    /// A texture disposed while a frame is being prepared (in a canvas callback) is released by the next submit. When the
+    /// same frame needs its room, its bytes stay counted until then, and its slot id is recycled once.
+    /// </summary>
+    [Fact]
+    public void TextureDisposedDuringTheFrame_KeepsItsBytesUntilItsReleaseApplies()
+    {
+        using var rig = new ThreeTestRig(32, 32);
+        long free = TextureBudget.UsedBytes;
+        Texture old = Solid(255, 0, 0);
+        bool dispose = false;
+        var canvas = new CanvasTexture(4, 4, (ref CanvasDrawContext c) =>
+        {
+            c.FillRect(0, 0, 4, 4, ColorToken.FromRgba(255, 0, 0));
+            if (dispose) old.Dispose();
+        });
+        var left = new MeshBasicMaterial { Map = canvas };
+        var right = new MeshBasicMaterial { Map = old };
+        (Scene scene, Camera camera) = TwoPlanes(left, right);
+        rig.RenderWarm(scene, camera);
+        long small = TextureBudget.UsedBytes - free - Bytes;
+        right.Map = null;
+        right.NeedsUpdate = true;
+        for (int i = 0; i <= TextureBudget.IdleRenders; i++) rig.Frame();
+
+        WebGPURenderer.MaxTextureBytes = free + small + Bytes + TextureBudget.WorkBytes; // (the canvas keeps scratch memory)
+        dispose = true;
+        canvas.NeedsUpdate = true;
+        right.Map = Solid(0, 0, 255);
+        right.NeedsUpdate = true;
+        rig.Frame();
+        Assert.True(old.IsDisposed);
+        Assert.Equal((ulong)(small + Bytes), (ulong)rig.Renderer.Info.Memory.TextureBytes);
+        Assert.Equal(small + Bytes, TextureBudget.UsedBytes - free);
+        AssertBytesMirror(rig.Renderer);
+
+        rig.Frame();
+        rig.Frame();
+        Assert.False(rig.Renderer.Info.Memory.TexturesOverBudget);
+        Assert.Equal(2, rig.Renderer.Info.Memory.Textures);
+        AssertBytesMirror(rig.Renderer);
+
+        WebGPURenderer.MaxTextureBytes = free + (8 * Bytes) + TextureBudget.WorkBytes;
+        dispose = false;
+        left.Map = Solid(255, 255, 0);
+        right.Map = Solid(0, 255, 255);
+        rig.Frame();
+        rig.Frame();
+        Assert.Equal(4, rig.Renderer.Info.Memory.Textures);
+        AssertBytesMirror(rig.Renderer);
+        canvas.Dispose();
+    }
+
+    /// <summary>The bytes of a texture queued for release stop counting as leaving when a texture that stays takes them over.</summary>
+    [Fact]
+    public void MovingTheBytesOfALeavingTexture_KeepsThemWithTheOneThatStays()
+    {
+        using var rig = new ThreeTestRig(32, 32);
+        Texture leaving = Solid(255, 0, 0);
+        (Scene scene, Camera camera) = TwoPlanes(new MeshBasicMaterial { Map = leaving }, new MeshBasicMaterial());
+        rig.RenderWarm(scene, camera);
+        long used = TextureBudget.UsedBytes, evicting = TextureBudget.EvictingBytes;
+        TextureSlot from = rig.Renderer.Tracker.GetTextureSlot(leaving), to = rig.Renderer.Tracker.GetTextureSlot(Solid(0, 0, 255));
+        TextureBudget.MarkEvicting(from);
+        Assert.Equal(evicting + Bytes, TextureBudget.EvictingBytes);
+        TextureBudget.Move(from, to);
+        Assert.Equal((used, evicting), (TextureBudget.UsedBytes, TextureBudget.EvictingBytes));
+        Assert.False(from.Evicting || to.Evicting || from.BytesCounted);
+        Assert.Equal((true, Bytes), (to.BytesCounted, to.Bytes));
+    }
+
     [Fact]
     public void CrossRendererEviction_InvalidatesTheOwner_AndKeepsBytesCountedUntilItsReleaseApplies()
     {

@@ -471,3 +471,66 @@ and scurest (2017) use CC BY 4.0. The Fox entries in the test fixture
 `expected.json` contain measurements and animation samples extracted using
 three.js r186 from that model, with the same attribution and CC BY 4.0 license.
 Neither the framework nor the sample application ships the model.
+
+## SciFi Helmet sample model
+
+`samples/Ravia.Samples.M10.Shared/Assets/SciFiHelmet-astc.glb` (9,240,988 bytes, SHA-256 `004342d7411b712a1c9a651c3be78619a6eb4bdd99646618ad69ef28f623baeb`) is derived from [SciFi Helmet](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/SciFiHelmet) in Khronos glTF-Sample-Assets, commit `6927e3f720516e33929f0361d564a2c075f4b3d2`. The model is dedicated to the public domain under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/legalcode). Its four textures were reduced to 1024² and re-encoded as ASTC 4×4 KTX2; the geometry is unchanged. The source hashes and the generator are in `SciFiHelmet-astc.md` next to it. The tests and the M10 sample apps use it. No NuGet package contains it.
+
+## Basis Universal transcoder and Zstandard decoder
+
+The Three native library (`ravia_three`, feature `basisu`, on by default) links the unmodified Basis Universal transcoder of [BinomialLLC/basis_universal](https://github.com/BinomialLLC/basis_universal) tag `v2_50` (commit `9bebe16726b3a61c8c213eeee3b7cffb462ef34e`) under the Apache License 2.0, and the decode-only Zstandard amalgamation (`zstd/zstddeclib.c`) bundled with it under the BSD-3-Clause licence (Zstandard is dual BSD/GPL-2.0; the BSD licence is taken). The files are vendored in `native/ravia_three/third_party/basisu/` with their sizes and SHA-256 in `MANIFEST.md`; the Apache License 2.0 text is in `LICENSES/Apache-2.0.txt` there. The own wrapper (`ravia_basisu.cpp`, `ravia_zstd.c`, `ravia_basisu_alloc.h`) only sets configuration macros and routes the allocator. The tests (only; no sample, app or package embeds it) also use `helmet-etc1s.ktx2` (63,162 bytes), an ETC1S encoding made with the encoder of the same commit from the CC0-1.0 SciFiHelmet normal map; `MANIFEST.md` records its source and encoding.
+
+The Basis Universal NOTICE file, reproduced as Apache-2.0 §4(d) requires:
+
+```text
+NOTICE
+
+Basis Universal™ Supercompressed GPU Texture Compression Library
+
+Copyright © 2016–2026 Binomial LLC. 
+All rights reserved except as granted under the [Apache 2.0 license](https://github.com/BinomialLLC/basis_universal/blob/master/LICENSE).
+"Basis Universal" is a trademark of Binomial LLC.
+
+The documents in the Basis Universal wiki, and the Basis Universal library, example, and tool source code, fall under the Apache 2.0 license, unless otherwise explicitly indicated. 
+
+Redistributions or derivative works must include a readable copy of the attribution notices from this NOTICE file (see Apache License 2.0 §4(d)).
+
+If you modify the Basis Universal source code, specifications, or wiki documents and redistribute the files, you must cause any modified files to carry prominent notices stating that you changed the files (see Apache 2.0 §4(b)).
+
+**This software, documentation and specifications are provided "as is", without warranty of any kind (see Apache 2.0 §§7–8).**
+```
+
+The Zstandard licence:
+
+```text
+BSD License
+
+For Zstandard software
+
+Copyright (c) 2016-present, Facebook, Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook nor the names of its contributors may be used to
+   endorse or promote products derived from this software without specific
+   prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```

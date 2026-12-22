@@ -16,6 +16,9 @@ use crate::abi::{
 use crate::mipmaps::MipGenerator;
 use crate::resources::MAX_SLOTS;
 
+#[path = "textures_compressed.rs"]
+mod compressed;
+
 /// Largest anisotropy accepted (r186 `Renderer.getMaxAnisotropy()`).
 pub const MAX_ANISOTROPY: u32 = 16;
 
@@ -262,6 +265,9 @@ pub struct TextureSlot {
     pub view: wgpu::TextureView,
     /// Unique id of `texture` (bind groups compare it to detect a re-created texture).
     pub id: u64,
+    /// Slots with the same non-zero value share `texture` (see `share_chain`); one of them holds
+    /// its `bytes`, the others 0.
+    pub share: u64,
     /// Width of level 0 in texels.
     pub width: u32,
     /// Height of level 0 in texels.
@@ -335,6 +341,7 @@ impl TextureSlot {
             texture,
             view,
             id,
+            share: 0,
             width: rec.width,
             height: rec.height,
             format: rec.format,
@@ -381,7 +388,7 @@ pub struct Textures {
 }
 
 impl Textures {
-    /// Resident textures.
+    /// Resident GPU textures (slots sharing one count once).
     pub const fn count(&self) -> u32 {
         self.count
     }
@@ -450,6 +457,14 @@ impl Textures {
         let Some(old) = entry.take() else {
             return false;
         };
+        if old.share != 0 {
+            // The texture lives on in the slots that share it: one of them takes over its bytes.
+            let mut others = self.slots.iter_mut().flatten();
+            if let Some(other) = others.find(|s| s.share == old.share) {
+                other.bytes += old.bytes;
+                return true;
+            }
+        }
         self.count -= 1;
         self.bytes -= old.bytes;
         true
@@ -465,6 +480,9 @@ impl Textures {
         rec: &RaviaThreeTexture,
         data: Option<&[u8]>,
     ) -> Applied {
+        if crate::loaders::levels::is_chain(rec.format) {
+            return self.apply_chain(device, queue, rec, data);
+        }
         let rejected = |s: &mut Self| Applied {
             ok: false,
             gpu_changed: rec.slot < MAX_SLOTS && s.take(rec.slot),
@@ -517,7 +535,10 @@ impl Textures {
             self.slots.resize_with(index + 1, || None);
         }
         let reuse = self.slots[index].as_ref().is_some_and(|s| {
+            // An explicit chain has no render usage for generated mipmaps, may keep an sRGB view and
+            // may be drawn by other slots (see `share_chain`).
             !s.cube
+                && !crate::loaders::levels::is_chain(s.format)
                 && s.width == rec.width
                 && s.height == rec.height
                 && s.texture.format() == format
@@ -833,6 +854,7 @@ impl Textures {
                 mip_views: std::sync::OnceLock::new(),
                 cube: true,
                 id,
+                share: 0,
                 width: rec.width,
                 height: rec.height,
                 format: rec.format,

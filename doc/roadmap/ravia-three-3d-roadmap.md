@@ -285,7 +285,7 @@ Sizes follow [`roadmap.md`](roadmap.md) (**S** / **M** / **L**). Every slice fol
 - `asset://{PackageId}/...` sources, `HttpClient` sources with cancellation, `LoadingManager` progress, `Gltf.Scene.Clone()` with shared GPU resources, `Dispose` ref-counting.
 - **`<RaviaModel>` MSBuild item** (like `<RaviaFont>`): optional build-time optimization (meshopt, KTX2 texture compression, mip generation) so mobile bundles ship GPU-ready assets.
 - Declarative: `<Gltf Src="asset://..." />` and `UseGltf(...)` (≈ drei `useGLTF`) with `<Suspense>`-style fallback content.
-- **Done when:** Khronos `DamagedHelmet`, `FlightHelmet`, `Sponza`, and `Fox` load and render correctly on iOS and Android within the memory budget (§7), loading never blocks the UI thread, and unmounting frees VRAM (verified through `Info.Memory` and viewport stats).
+- **Done when:** Khronos `SciFiHelmet`, `FlightHelmet`, `Sponza`, and `Fox` load and render correctly on iOS and Android within the memory budget (§7), loading never blocks the UI thread, and unmounting frees VRAM (verified through `Info.Memory` and viewport stats).
 
 ### `M10d` — Interaction: raycasting, controls, pointer events & UI overlays · M
 
@@ -342,7 +342,7 @@ Sizes follow [`roadmap.md`](roadmap.md) (**S** / **M** / **L**). Every slice fol
 | Apps without `Ravia.Three` | **`0 B`** managed and native size change (T2 package variant) |
 | Native binary delta with `three` | ≤ **3 MB** arm64 (measured in `M10a`; above that, reopen T2) |
 | Resident memory, spinning-cube sample | ≤ **55 MiB** (Ravia baseline ~35–45 MiB + depth/MSAA/HDR targets) |
-| Resident memory, `DamagedHelmet` + HDR environment | ≤ **110 MiB** on iOS/Android (KTX2/ASTC textures) |
+| Resident memory, `SciFiHelmet` + HDR environment | ≤ **110 MiB** on iOS/Android (KTX2/ASTC textures) |
 | Managed GC per steady-state frame | **`0 B`** (render, `OnFrame`, pointer move, raycast with `target`, mixer playback) |
 | Idle CPU (`FrameLoop.Demand`, nothing animating) | **`0.0%`** |
 | Cold start | Unchanged (`< 100 ms`). The renderer starts lazily on first `<ThreeCanvas>` mount |

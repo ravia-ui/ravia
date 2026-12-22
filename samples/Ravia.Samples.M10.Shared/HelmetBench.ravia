@@ -1,0 +1,15 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three.Components
+
+@* Route 33 (plan m10c §8 / F3a-3 §11): the scripted SciFiHelmet + HDR memory run, opt-in via RAVIA_M10_BENCH=helmet. *@
+<Col Class="flex-1 w-full" AriaLabel="SciFiHelmet memory run">
+    <Text Class="text-secondary text-xs px-3 py-1" TestId="bench-status">@_status</Text>
+    @if (_mounted)
+    {
+        <ThreeCanvas OnCreated="Created" FrameLoop="@Loop" Camera="@(new() { Position = (0, 0, 3.2f), Fov = 45 })"
+                     Background="@Sky" Environment="@_studio" TestId="bench-canvas" Class="flex-1 w-full">
+            <Group OnFrame="Orbit" />
+        </ThreeCanvas>
+    }
+</Col>

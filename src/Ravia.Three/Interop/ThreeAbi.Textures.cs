@@ -26,6 +26,18 @@ internal static partial class ThreeAbi
     /// <summary>Texture format: red, IEEE half.</summary>
     internal const uint TexR16F = 6;
 
+    /// <summary>Texture format: precompressed ASTC 4×4 chain (16 B per block; plan F3a-3 K5).</summary>
+    internal const uint TexAstc4x4 = 7;
+
+    /// <summary>Texture format: precompressed BC7 chain (16 B per 4×4 block).</summary>
+    internal const uint TexBc7 = 8;
+
+    /// <summary>Texture format: precompressed ETC2 RGBA8 chain (16 B per 4×4 block).</summary>
+    internal const uint TexEtc2Rgba8 = 9;
+
+    /// <summary>Texture format: explicit RGBA8 level chain (no generation).</summary>
+    internal const uint TexRgba8Chain = 10;
+
     /// <summary>Texture colour space: <c>NoColorSpace</c> / <c>LinearSRGBColorSpace</c> (unorm format).</summary>
     internal const uint TexColorSpaceLinear = 0;
 
@@ -40,6 +52,9 @@ internal static partial class ThreeAbi
 
     /// <summary>Texture flag: <c>texture.premultiplyAlpha</c> (applied to RGBA8 only).</summary>
     internal const uint TexfPremultiplyAlpha = 1u << 2;
+
+    /// <summary>Texture flag: share the resident chain of slot <c>Data</c> (formats 7–10, <c>ByteLen</c> 0).</summary>
+    internal const uint TexfShare = 1u << 3;
 
     /// <summary>Largest anisotropy the native sampler accepts (r186 <c>getMaxAnisotropy</c> answer).</summary>
     internal const int MaxAnisotropy = 16;

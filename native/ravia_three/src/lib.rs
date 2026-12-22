@@ -15,6 +15,8 @@ pub mod abi;
 mod background;
 pub mod budget;
 pub mod bvh;
+#[cfg(test)]
+mod device_memory;
 mod dfg_lut;
 pub mod dynamic;
 mod environment;
@@ -37,6 +39,7 @@ mod shadow_gpu;
 mod shadow_pass;
 mod submit;
 mod targets;
+mod targets_memoryless;
 mod textures;
 
 pub use abi::{FrameInput, SubmitError};
@@ -45,8 +48,18 @@ pub use pipelines::PipelineKey;
 pub use renderer::{FrameCapacities, RenderFrame, RenderTargets, Renderer, RendererError};
 pub use resources::{wireframe_count, wireframe_indices};
 
+/// Optional compressed-texture features requested when the adapter has them (plan F3a-3 K10).
+#[must_use]
+pub const fn compressed_features() -> wgpu::Features {
+    wgpu::Features::TEXTURE_COMPRESSION_BC
+        .union(wgpu::Features::TEXTURE_COMPRESSION_ASTC)
+        .union(wgpu::Features::TEXTURE_COMPRESSION_ETC2)
+}
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_compressed;
 #[cfg(test)]
 mod tests_depth;
 #[cfg(test)]
@@ -55,6 +68,8 @@ mod tests_environment;
 mod tests_lit;
 #[cfg(test)]
 mod tests_maps;
+#[cfg(test)]
+mod tests_memoryless;
 #[cfg(test)]
 mod tests_render;
 #[cfg(test)]

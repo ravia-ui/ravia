@@ -180,6 +180,33 @@ internal sealed unsafe class ThreeRenderer : IDisposable
     /// <summary>Writes the native state snapshot into <paramref name="info"/>. Returns the native status.</summary>
     internal unsafe ThreeNativeStatus QueryInfo(RaviaThreeInfo* info) => Call((ulong)info, &QueryInfoCore);
 
+    /// <summary>
+    /// Writes the precompressed sampling mask and its resync epoch (plan F3a-3 K7/K9); a native engine without the
+    /// export fails closed with <see cref="ThreeNativeStatus.Unsupported"/>. Allocation-free.
+    /// </summary>
+    internal unsafe ThreeNativeStatus AssetCaps(out uint mask, out uint epoch)
+    {
+        uint* values = stackalloc uint[2];
+        values[0] = 0;
+        values[1] = 0;
+        ThreeNativeStatus status;
+        try
+        {
+            status = Call((ulong)values, &AssetCapsCore);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            status = ThreeNativeStatus.Unsupported;
+        }
+
+        mask = values[0];
+        epoch = values[1];
+        return status;
+    }
+
+    private static unsafe ThreeNativeStatus AssetCapsCore(nint handle, ulong values) =>
+        ThreeNative.AssetCaps((ulong)handle, (uint*)values, (uint*)values + 1);
+
     private static ThreeNativeStatus SetMaxTargetBytesCore(nint handle, ulong bytes) =>
         ThreeNative.SetMaxTargetBytes(handle, bytes);
 

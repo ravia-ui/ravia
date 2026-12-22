@@ -68,6 +68,20 @@ fn protocol_and_stale_generation() {
     step(other, 8, 0, &[], &mut []).unwrap();
     assert_eq!(step(other, 11, 0, src, &mut []), Err(Error::CANCEL));
     step(other, 9, 0, &[], &mut []).unwrap();
+    // KTX2 diagnostics name the failing field (shares the single global worker, so it runs here).
+    let ktx2 = create(0, 1 << 20).unwrap();
+    let mut bad = super::tests_ktx2::Ktx2::new(157, 8, 8, 1, 0).bytes();
+    bad[16..20].copy_from_slice(&2_u32.to_le_bytes());
+    let all = super::tests_ktx2::ALL as usize;
+    assert_eq!(
+        step(ktx2, 10, all, &bad, &mut []),
+        Err(Error(3, "/typeSize", None))
+    );
+    let n = step(ktx2, 12, 0, &[], &mut []).unwrap();
+    let mut text = vec![0; n];
+    step(ktx2, 12, 0, &[], &mut text).unwrap();
+    assert!(std::str::from_utf8(&text).unwrap().contains("/typeSize"));
+    step(ktx2, 9, 0, &[], &mut []).unwrap();
 }
 
 #[test]
@@ -176,11 +190,26 @@ fn images_and_textures() {
     assert!(parse(root, &[jpg]).is_ok());
     assert!(parse(root, &[b"nope"]).is_err());
 
+    // KHR_texture_basisu (plan F3a-3): the ordinary source is optional, KTX2 bytes skip PNG/JPEG validation.
+    let ktx2 = super::tests_ktx2::Ktx2::new(43, 4, 4, 1, 7).bytes();
     let mut optional = json!({"asset":{"version":"2.0"},"extensionsUsed":["KHR_texture_basisu"],
+        "extensionsRequired":["KHR_texture_basisu"],
         "images":[{"uri":"img"}],"textures":[{"extensions":{"KHR_texture_basisu":{"source":0}}}]});
+    assert!(parse(optional.to_string().as_bytes(), &[&ktx2]).is_ok());
+    assert!(parse(optional.to_string().as_bytes(), &[png]).is_ok());
+    optional["images"][0]["mimeType"] = json!("image/png");
+    assert!(parse(optional.to_string().as_bytes(), &[&ktx2]).is_err());
+    optional["images"][0]["mimeType"] = json!("image/ktx2");
     assert!(parse(optional.to_string().as_bytes(), &[png]).is_err());
     optional["textures"][0]["source"] = json!(0);
-    assert!(parse(optional.to_string().as_bytes(), &[png]).is_ok());
+    assert!(parse(optional.to_string().as_bytes(), &[&ktx2]).is_ok());
+    optional["textures"][0]["extensions"]["KHR_texture_basisu"]["source"] = json!(1);
+    assert!(parse(optional.to_string().as_bytes(), &[&ktx2]).is_err());
+    optional["textures"][0]["extensions"]["KHR_texture_basisu"] = json!({});
+    assert!(parse(optional.to_string().as_bytes(), &[&ktx2]).is_err());
+    let other = json!({"asset":{"version":"2.0"},"images":[{"uri":"img"}],
+        "textures":[{"extensions":{"EXT_texture_webp":{"source":0}}}]});
+    assert!(parse(other.to_string().as_bytes(), &[png]).is_err());
 }
 
 #[test]
@@ -203,9 +232,9 @@ fn material_blocks_require_objects() {
 #[test]
 fn camera_constraints_survive_float_conversion() {
     for camera in [
-        json!({"type":"perspective","perspective":{"znear":1,"zfar":1.00000001,"yfov":1}}),
+        json!({"type":"perspective","perspective":{"znear":1,"zfar":1.000_000_01,"yfov":1}}),
         json!({"type":"perspective","perspective":{"znear":1e-50,"yfov":1}}),
-        json!({"type":"orthographic","orthographic":{"znear":1,"zfar":1.00000001,"xmag":1,"ymag":1}}),
+        json!({"type":"orthographic","orthographic":{"znear":1,"zfar":1.000_000_01,"xmag":1,"ymag":1}}),
         json!({"type":"orthographic","orthographic":{"znear":0,"zfar":1,"xmag":1e-50,"ymag":1}}),
     ] {
         let root = json!({"asset":{"version":"2.0"},"cameras":[camera]});

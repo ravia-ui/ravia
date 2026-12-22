@@ -433,6 +433,7 @@ public sealed partial class ThreeView : RaviaComponent, IViewTarget, IViewLifeti
         if (_boundRenderer is not null && ReferenceEquals(_boundRenderer.View, this))
         {
             _boundRenderer.SuspendVideo();
+            _boundRenderer.CancelReopenWake();
             _boundRenderer.View = null;
         }
 

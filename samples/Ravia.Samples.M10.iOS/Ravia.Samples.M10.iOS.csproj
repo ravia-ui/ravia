@@ -9,7 +9,14 @@
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
     <!-- The page's Kind = Three viewport needs the three-flavour engine linked into the app. -->
     <RaviaNativeFlavor>three</RaviaNativeFlavor>
+    <!-- The memory probe reads TASK_VM_INFO with a stack buffer (MemoryProbe.cs). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <!-- Routes 32 and 33 read this CC0 model from the app bundle (Assets/SciFiHelmet-astc.md). -->
+  <ItemGroup>
+    <BundleResource Include="../Ravia.Samples.M10.Shared/Assets/SciFiHelmet-astc.glb" LogicalName="SciFiHelmet-astc.glb" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- The host builds and links the native engine, so it alone receives the flavour (plan E5/E6). -->

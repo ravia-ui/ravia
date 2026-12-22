@@ -113,6 +113,82 @@ internal sealed class GltfTransport(ModelAssetOpen assets, HttpClient? http)
         }
     }
 
+    /// <summary>
+    /// Reads exactly <paramref name="length"/> bytes at <paramref name="start"/> of <paramref name="address"/> into
+    /// the start of <paramref name="buffer"/> (plan F3a-3 K12 re-open: only the image's range, never the whole file
+    /// per image). HTTP asks for the range and skips to it when the server ignores the request. With
+    /// <paramref name="whole"/> the file must be exactly <paramref name="length"/> bytes long. A short or longer file
+    /// throws <see cref="AssetFailure"/> status 3 (changed); a range larger than the buffer status 5.
+    /// </summary>
+    internal async Task ReadRangeAsync(
+        ModelAddress address, AssetBuffer buffer, long start, int length, bool whole, CancellationToken token)
+    {
+        if (start < 0 || length <= 0 || (whole && start != 0)) throw new AssetFailure(3, string.Empty);
+        if (length > buffer.Length) throw new AssetFailure(5, string.Empty);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            if (address.Remote is not { } uri)
+            {
+                using var input = assets(address.Package, address.Path) ?? throw new GltfLoadException("MissingAsset", address.Location);
+                if (input.CanSeek)
+                {
+                    if (whole ? input.Length != length : input.Length < start + length) throw new AssetFailure(3, string.Empty);
+                    input.Seek(start, SeekOrigin.Begin);
+                    await ReadExactAsync(input, buffer, 0, length, whole, timeout.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    await ReadExactAsync(input, buffer, start, length, whole, timeout.Token).ConfigureAwait(false);
+                }
+
+                return;
+            }
+
+            if (http is null) throw new GltfLoadException("HttpDisabled", address.Location);
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            if (!whole) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(start, start + length - 1);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+            if (response.RequestMessage?.RequestUri != uri || !response.IsSuccessStatusCode)
+                throw new GltfLoadException("HttpFailure", address.Location);
+            // 206 must carry exactly the requested range; 200 (range ignored) streams the file from its start.
+            bool partial = response.StatusCode == System.Net.HttpStatusCode.PartialContent;
+            if (partial && (response.Content.Headers.ContentRange is not { } range ||
+                    range.From != start || range.To != start + length - 1))
+                throw new AssetFailure(3, string.Empty);
+            long skip = partial ? 0 : start;
+
+            using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            await ReadExactAsync(stream, buffer, skip, length, whole || partial, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new GltfLoadException("Timeout", address.Location);
+        }
+    }
+
+    /// <summary>Skips <paramref name="skip"/> bytes, then reads exactly <paramref name="length"/>; with <paramref name="end"/> the stream must end there.</summary>
+    private static async Task ReadExactAsync(Stream stream, AssetBuffer buffer, long skip, int length, bool end, CancellationToken token)
+    {
+        while (skip > 0)
+        {
+            int bytes = await stream.ReadAsync(buffer.Memory[..(int)Math.Min(65536, Math.Min(skip, buffer.Length))], token).ConfigureAwait(false);
+            if (bytes == 0) throw new AssetFailure(3, string.Empty);
+            skip -= bytes;
+        }
+
+        int read = 0;
+        while (read < length)
+        {
+            int bytes = await stream.ReadAsync(buffer.Memory.Slice(read, Math.Min(65536, length - read)), token).ConfigureAwait(false);
+            if (bytes == 0) throw new AssetFailure(3, string.Empty);
+            read += bytes;
+        }
+
+        if (end && await stream.ReadAsync(new byte[1], token).ConfigureAwait(false) != 0) throw new AssetFailure(3, string.Empty);
+    }
+
     private static async Task<int> ReadStreamAsync(Stream stream, AssetBuffer buffer, Action<int> received, CancellationToken token)
     {
         int length = 0;
@@ -134,15 +210,20 @@ internal sealed class GltfTransport(ModelAssetOpen assets, HttpClient? http)
         if (comma < 0 || comma - start > 64) throw InvalidData();
         string header = descriptor[start..comma];
         bool image = descriptor.StartsWith("image\n", StringComparison.Ordinal);
-        if (image ? header is not ("data:image/png;base64" or "data:image/jpeg;base64")
+        if (image ? header is not ("data:image/png;base64" or "data:image/jpeg;base64" or "data:image/ktx2;base64")
             : header is not ("data:application/octet-stream;base64" or "data:application/gltf-buffer;base64"))
             throw InvalidData();
         if (!Convert.TryFromBase64Chars(descriptor.AsSpan(comma + 1), buffer.GetSpan(), out int length)) throw InvalidData();
         if (image)
         {
             var bytes = buffer.GetSpan()[..length];
-            if (header == "data:image/png;base64" ? bytes is not [137, 80, 78, 71, ..] : bytes is not [255, 216, ..])
-                throw InvalidData();
+            bool valid = header switch
+            {
+                "data:image/png;base64" => bytes is [137, 80, 78, 71, ..],
+                "data:image/jpeg;base64" => bytes is [255, 216, ..],
+                _ => GltfKtx2Images.IsKtx2(bytes),
+            };
+            if (!valid) throw InvalidData();
         }
 
         return length;

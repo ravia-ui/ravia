@@ -12,7 +12,7 @@ using Ravia.Three.Interop;
 namespace Ravia.Three;
 
 /// <summary>The upload state of one <see cref="Texture"/> in one renderer (plan F2b D10: per texture per renderer).</summary>
-internal sealed class TextureSlot(ResourceTracker owner, uint id, Texture texture)
+internal sealed partial class TextureSlot(ResourceTracker owner, uint id, Texture texture)
     : RendererSlot(owner, id)
 {
     internal long AvailableFrame = -1;
@@ -72,9 +72,6 @@ internal sealed class TextureSlot(ResourceTracker owner, uint id, Texture textur
 
     /// <summary>Index in the budget's slot table (<c>-1</c> when not counted).</summary>
     internal int BudgetIndex { get; set; } = -1;
-
-    /// <summary>The <see cref="TextureBudget.RenderCounter"/> of the last render that drew a material using it.</summary>
-    internal long LastUsed { get; set; }
 
     /// <summary>Whether the last upload attempt was skipped by the budget (retried when bytes are freed).</summary>
     internal bool OverBudget { get; set; }
@@ -246,6 +243,12 @@ internal sealed unsafe partial class ResourceTracker
             return slot.Id;
         }
 
+        if (texture.Source.Compressed is { } chain)
+        {
+            PrepareCompressed(slot, texture, chain, writer);
+            return slot.Id;
+        }
+
         TextureSource source = texture.Source;
         // A replacement may have nothing to stage. Retire the old imported view
         // before any early return, without affecting deferred siblings.
@@ -333,6 +336,7 @@ internal sealed unsafe partial class ResourceTracker
             }
         }
 
+        HandOver(slot); // It may leave a compressed texture that others share.
         long previousBytes = slot.Bytes;
         bool previousCounted = slot.BytesCounted;
         if (!TextureBudget.TryReserve(this, slot, bytes, writer))
@@ -385,6 +389,7 @@ internal sealed unsafe partial class ResourceTracker
     // uploads on a failed submit and must never recycle this still-live slot.
     private void InvalidatePixels(TextureSlot slot, DrawListWriter writer)
     {
+        LeaveShare(slot);
         writer.AddRelease(ThreeAbi.ReleaseTexture, slot.Id);
         EnsureCapacity(ref _sentReleases, _sentReleaseCount + 1);
         _sentReleases[_sentReleaseCount++] = new QueuedRelease(ThreeAbi.ReleaseTexture, slot.Id, slot, KeepSlot: true);
@@ -395,18 +400,22 @@ internal sealed unsafe partial class ResourceTracker
     /// <summary>
     /// Releases <paramref name="victim"/> for the budget (plan D10 LRU / Warning). Inside a frame of this tracker
     /// (<paramref name="requester"/> is this tracker) the release joins this very submit and its bytes return at once;
-    /// otherwise it is queued for this tracker's next submit (bytes counted until then) and its renderer redrawn.
+    /// otherwise it is queued for this tracker's next submit (bytes counted until then) and its renderer redrawn. That is
+    /// also the way when it, or a view that shares it, was disposed: that release is queued already.
     /// </summary>
     internal void EvictTexture(TextureSlot victim, ResourceTracker? requester, DrawListWriter? writer)
     {
-        victim.Unlink();
-        if (ReferenceEquals(requester, this) && writer is not null)
+        if (!ReferenceEquals(requester, this)) writer = null;
+        lock (_releaseLock)
         {
-            lock (_releaseLock)
-            {
-                RemoveLive(victim);
-            }
+            if (victim.LiveIndex < 0 || PendingSharer(victim) is not null) writer = null;
+            if (writer is not null) RemoveLive(victim);
+        }
 
+        EvictSharers(victim, requester, writer);
+        victim.Unlink();
+        if (writer is not null)
+        {
             ForgetTextureSlot(victim);
             writer.AddRelease(ThreeAbi.ReleaseTexture, victim.Id);
             EnsureCapacity(ref _sentReleases, _sentReleaseCount + 1);
@@ -565,7 +574,14 @@ internal sealed unsafe partial class ResourceTracker
                     slot.Pixels = s.Pixels;
                     slot.SourceId = s.Source.Id;
                     slot.SourceVersion = s.Source.Version;
-                    slot.Generation = s.Source.DecodeGeneration;
+                    slot.Generation = s.Source.Compressed is null ? s.Source.DecodeGeneration : s.Generation;
+                    slot.ForgetShare(); // It holds its own upload now.
+                    CommittedCompressed(s.Source, s.Generation);
+                }
+                else if (s.SharedWith is { } from) CommitShared(slot, from, in s);
+                else if (s.Source.Compressed is not null)
+                {
+                    slot.Pixels = s.Pixels; // A colour-space change re-views the resident chain (plan K14).
                 }
 
                 if (s.Claimed is { } claimed)
@@ -583,9 +599,9 @@ internal sealed unsafe partial class ResourceTracker
     /// <summary>
     /// Native rejected <paramref name="rejected"/> texture records of this submit without saying which (the ABI has no
     /// per-record status nor the device limit; changing it would reopen ABI v3). C# validates every record as native
-    /// does, so only two kinds of record can be rejected: a full record with an edge above
-    /// <see cref="GuaranteedTextureDimension"/> (over the device's <c>max_texture_dimension_2d</c>) and a state-only
-    /// record (a resident-slot mismatch). Those are the suspects; native drops the slot of each rejected one.
+    /// does, so only these can be rejected: a full record with an edge above <see cref="GuaranteedTextureDimension"/>, a
+    /// state-only record (a resident-slot mismatch) and a share record (its source slot was rejected). Those are the
+    /// suspects; native drops the slot of each rejected one, and a slot can be evicted with the one it shares.
     /// <list type="bullet">
     /// <item>Every suspect rejected: each is exactly non-resident (bytes returned at once, C# bytes == native bytes).</item>
     /// <item>Otherwise: every suspect is evicted (the next submit's <c>RELEASE_TEXTURE</c> drops whichever copy native
@@ -640,13 +656,14 @@ internal sealed unsafe partial class ResourceTracker
             TextureSlot slot = s.Slot;
             if (exact)
             {
+                LeaveShare(slot);
                 TextureBudget.Uncount(slot);
                 slot.Bytes = 0;
                 slot.Resident = false;
                 slot.Version = -1;
                 slot.Pixels = default;
             }
-            else
+            else if (slot.LiveIndex >= 0) // (else evicted with the slot it shares)
             {
                 slot.Resident = false;
                 EvictTexture(slot, requester: null, writer: null);
@@ -706,8 +723,8 @@ internal sealed unsafe partial class ResourceTracker
     {
         ReleaseClaim(slot);
         TextureBudget.Uncount(slot);
-        slot.Bytes = 0;
-        slot.Resident = false;
+        slot.ForgetShare();
+        (slot.Bytes, slot.Shares, slot.Resident) = (0, false, false);
     }
 
     private void ReleaseClaim(TextureSlot slot)
@@ -795,19 +812,6 @@ internal sealed unsafe partial class ResourceTracker
         {
             _textures[slot.Id] = null;
             LiveTextureSlots--;
-        }
-    }
-
-    private static void RestoreBytes(TextureSlot slot, long bytes, bool counted)
-    {
-        if (counted)
-        {
-            TextureBudget.Count(slot, bytes);
-        }
-        else
-        {
-            TextureBudget.Uncount(slot);
-            slot.Bytes = 0;
         }
     }
 
@@ -977,5 +981,11 @@ internal sealed unsafe partial class ResourceTracker
     {
         /// <summary>Whether <see cref="ReconcileRejected"/> found native dropped (or will drop) this record's slot.</summary>
         internal bool Dropped { get; init; }
+
+        /// <summary>The slot whose GPU texture this record shares (<see cref="TryShare"/>).</summary>
+        internal TextureSlot? SharedWith { get; init; }
+
+        /// <summary>The compressed chain generation whose bytes this full record pinned.</summary>
+        internal int Generation { get; init; }
     }
 }

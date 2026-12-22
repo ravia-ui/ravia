@@ -12,6 +12,7 @@
 
 use crate::budget::{BudgetPool, Reservation};
 use crate::renderer::used_size;
+use crate::targets_memoryless::Backing;
 
 /// Bucket granularity of target sizes in physical pixels.
 pub const BUCKET: u32 = 64;
@@ -61,7 +62,11 @@ pub struct SceneTargets {
     pub resolve_view: wgpu::TextureView,
     /// Depth view with `samples` samples.
     pub depth_view: wgpu::TextureView,
-    /// [`target_bytes`] of this set.
+    /// Whether the multisampled attachments have no backing store: a pass may only clear and
+    /// discard them.
+    pub memoryless: bool,
+    /// [`target_bytes`] of this set. Memoryless attachments are charged in full, so the quality
+    /// ladder behaves the same on every platform.
     pub bytes: u64,
     /// Generation of this set (output bind groups key on it).
     pub generation: u64,
@@ -69,31 +74,39 @@ pub struct SceneTargets {
     reservation: Option<Reservation>,
 }
 
-fn texture(
+/// An attachment view of `samples` samples; memoryless when `backing` allows and the GPU can.
+/// The flag reports whether the texture is memoryless.
+fn attachment(
     device: &wgpu::Device,
     label: &str,
-    width: u32,
-    height: u32,
-    samples: u32,
+    (width, height, samples): (u32, u32, u32),
     format: wgpu::TextureFormat,
     usage: wgpu::TextureUsages,
-) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: samples,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage,
-            view_formats: &[],
-        })
-        .create_view(&wgpu::TextureViewDescriptor::default())
+    backing: Backing,
+) -> (wgpu::TextureView, bool) {
+    let desc = wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: samples,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+    };
+    let transient = (backing == Backing::Transient && samples > 1)
+        .then(|| crate::targets_memoryless::attachment(device, &desc))
+        .flatten();
+    let memoryless = transient.is_some();
+    let texture = transient.unwrap_or_else(|| device.create_texture(&desc));
+    (
+        texture.create_view(&wgpu::TextureViewDescriptor::default()),
+        memoryless,
+    )
 }
 
 impl SceneTargets {
@@ -101,39 +114,44 @@ impl SceneTargets {
     ///
     /// Returns `None` when allocation failed.
     #[must_use]
-    pub fn allocate(device: &wgpu::Device, width: u32, height: u32, samples: u32) -> Option<Self> {
+    pub fn allocate(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+        samples: u32,
+        backing: Backing,
+    ) -> Option<Self> {
         device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         device.push_error_scope(wgpu::ErrorFilter::Validation);
         let attach = wgpu::TextureUsages::RENDER_ATTACHMENT;
-        let msaa_view = (samples > 1).then(|| {
-            texture(
+        let size = (width, height, samples);
+        let msaa = (samples > 1).then(|| {
+            attachment(
                 device,
                 "ravia_three_msaa",
-                width,
-                height,
-                samples,
+                size,
                 HDR_FORMAT,
                 attach,
+                backing,
             )
         });
-        let resolve_view = texture(
+        let (resolve_view, _) = attachment(
             device,
             "ravia_three_hdr",
-            width,
-            height,
-            1,
+            (width, height, 1),
             HDR_FORMAT,
             attach | wgpu::TextureUsages::TEXTURE_BINDING,
+            Backing::Ordinary,
         );
-        let depth_view = texture(
+        let (depth_view, depth_memoryless) = attachment(
             device,
             "ravia_three_depth",
-            width,
-            height,
-            samples,
+            size,
             DEPTH_FORMAT,
             attach,
+            backing,
         );
+        let memoryless = depth_memoryless || msaa.as_ref().is_some_and(|(_, m)| *m);
         let validation = crate::pipelines::pop_error_scope(device);
         let oom = crate::pipelines::pop_error_scope(device);
         if validation || oom {
@@ -143,9 +161,10 @@ impl SceneTargets {
             width,
             height,
             samples,
-            msaa_view,
+            msaa_view: msaa.map(|(view, _)| view),
             resolve_view,
             depth_view,
+            memoryless,
             bytes: target_bytes(width, height, samples),
             generation: 0,
             reservation: None,
@@ -234,6 +253,8 @@ pub struct Targets {
     /// Test hook: allocations with more samples than this fail as if the device refused them.
     #[cfg(test)]
     pub fail_samples_above: Option<u32>,
+    /// Backing the multisampled attachments may use (sticky once ordinary).
+    backing: Backing,
     /// Incremented whenever the target set is replaced.
     generation: u64,
     allocations: u64,
@@ -263,6 +284,7 @@ impl Targets {
             failed_allocations: 0,
             #[cfg(test)]
             fail_samples_above: None,
+            backing: Backing::Transient,
             generation: 0,
             allocations: 0,
         }
@@ -302,6 +324,25 @@ impl Targets {
     #[must_use]
     pub const fn allocations(&self) -> u64 {
         self.allocations
+    }
+
+    /// Forces the backing (tests).
+    #[cfg(test)]
+    pub const fn set_backing(&mut self, backing: Backing) {
+        self.backing = backing;
+    }
+
+    /// Tells the cache what the next pass needs, before [`Self::ensure_with_shadows`]: a frame that
+    /// keeps its attachments (`autoClear = false`) or draws very many triangles moves this renderer
+    /// to ordinary textures for good, replacing a memoryless set once. Later light frames do not move
+    /// it back.
+    pub fn prepare(&mut self, auto_clear: bool, triangles: u64) {
+        self.backing = self.backing.after(auto_clear, triangles);
+        if self.backing == Backing::Ordinary && self.current.as_ref().is_some_and(|t| t.memoryless)
+        {
+            // A forgotten key re-runs the ladder, which drops the old set before allocating.
+            self.key = None;
+        }
     }
 
     /// Returns targets covering this frame's used size, (re)allocating through the ladder when the
@@ -432,7 +473,7 @@ impl Targets {
         let set = if refused {
             None
         } else {
-            SceneTargets::allocate(device, bw, bh, samples)
+            SceneTargets::allocate(device, bw, bh, samples, self.backing)
         };
         if set.is_none() {
             self.failed_allocations += 1;
@@ -506,7 +547,7 @@ impl Targets {
         let (w, h) = request.used(floor, max);
         let (bw, bh) = (bucket(w).min(max), bucket(h).min(max));
         let reservation = self.pool.reserve_forced(target_bytes(bw, bh, 1));
-        if let Some(set) = SceneTargets::allocate(device, bw, bh, 1) {
+        if let Some(set) = SceneTargets::allocate(device, bw, bh, 1, self.backing) {
             self.install(set, reservation, floor, true);
             self.over_budget = true;
         } else {

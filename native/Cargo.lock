@@ -974,7 +974,9 @@ name = "ravia_three"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "cc",
  "meshopt",
+ "metal",
  "pollster",
  "serde",
  "serde_json",

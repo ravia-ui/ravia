@@ -15,4 +15,11 @@ internal static partial class ThreeNative
     [LibraryImport(LibraryName, EntryPoint = "ravia_three_asset_step")]
     internal static partial int AssetStep(uint version, uint operation, ulong handle, uint index,
         ulong pointer, ulong length, out ulong result);
+
+    /// <summary>Asset KTX2 operation (plan F3a-3 K4): index is the capability mask, the result the packed format.</summary>
+    internal const uint Ktx2 = 10;
+
+    /// <summary>Writes a renderer's precompressed sampling mask and the resync epoch it belongs to (plan F3a-3 K7).</summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_asset_caps")]
+    internal static unsafe partial ThreeNativeStatus AssetCaps(ulong renderer, uint* mask, uint* epoch);
 }

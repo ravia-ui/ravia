@@ -1,8 +1,14 @@
 //! Cold-path, generation-checked glTF document workers. No renderer or host references.
 mod accessors;
 mod animation;
+#[cfg(feature = "basisu")]
+pub mod basis;
+#[cfg(feature = "basisu")]
+mod basis_arena;
 mod document;
 mod glb;
+pub mod ktx2;
+pub mod levels;
 mod materials;
 mod meshopt;
 mod scene;
@@ -10,6 +16,10 @@ mod sections;
 mod strings;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, feature = "basisu"))]
+mod tests_basis;
+#[cfg(test)]
+mod tests_ktx2;
 mod validate;
 
 mod tree;
@@ -204,7 +214,25 @@ impl Job {
         stop: &AtomicBool,
     ) -> Result<usize> {
         match op {
-            11 if self.root.is_none() && !self.finished => self.ingest(input, stop)?,
+            11 if self.root.is_none() && !self.finished && self.sections.is_empty() => {
+                self.ingest(input, stop)?;
+            }
+            // KTX2 on an empty reserved job (plan F3a-3 K4): index is the capability mask, the
+            // result the packed format, and the repacked chain becomes the only section.
+            10 if self.root.is_none() && !self.finished && self.sections.is_empty() => {
+                if input.len() > self.grant {
+                    return Err(Error::LIMIT);
+                }
+                let mask = u32::try_from(i).map_err(|_| Error::INVALID)?;
+                charge(&mut self.remaining, size_of::<Vec<u8>>())?;
+                self.sections
+                    .try_reserve_exact(1)
+                    .map_err(|_| Error::LIMIT)?;
+                let (info, chain) = ktx2::parse(input, mask, &mut self.remaining, stop)?;
+                self.sections.push(chain);
+                self.finished = true;
+                return usize::try_from(info.packed()).map_err(|_| Error::LIMIT);
+            }
             2 if self.root.is_some() => return Ok(self.dependencies.len()),
             3 if self.root.is_some() => {
                 return send(

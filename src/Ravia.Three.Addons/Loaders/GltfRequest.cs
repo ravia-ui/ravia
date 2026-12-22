@@ -48,7 +48,13 @@ public sealed partial class GLTFLoader
             try
             {
                 construction.Token.ThrowIfCancellationRequested();
-                resources = new GltfResourceSet(document);
+                resources = new GltfResourceSet(document)
+                {
+                    Ktx2Mask = owner._ktx2?.Mask,
+                    Ktx2Loader = owner._ktx2,
+                    Source = key,
+                    Transport = owner._transport,
+                };
                 var builder = new GltfSceneBuilder(resources, _manager, construction.Token);
                 _images = resources.Images;
                 foreach (var waiter in batch)
@@ -62,6 +68,10 @@ public sealed partial class GLTFLoader
                         else asset.Dispose();
                     }
                 }
+
+                // Construction is over: geometry, animation and re-openable KTX2 bytes leave CPU memory (plan F3a-3
+                // K12, §11). A document subscriber of this batch keeps every section.
+                if (!Array.Exists(batch, static waiter => waiter.Scene is null)) resources.Images?.ReleaseSections();
             }
             catch (OperationCanceledException) when (_stop.IsCancellationRequested)
             {
@@ -75,6 +85,11 @@ public sealed partial class GLTFLoader
             catch (AssetFailure error)
             {
                 _sceneFailure = Failure(error, key.Location);
+            }
+            catch (GltfLoadException error)
+            {
+                // A stable construction code (KHR_texture_basisu UnsupportedFormat) keeps its category and pointer.
+                _sceneFailure = new GltfLoadException(error.Code, key.Location, error.Pointer, error.ResourceIndex);
             }
             catch (Exception error)
             {

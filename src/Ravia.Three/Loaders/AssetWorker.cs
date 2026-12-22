@@ -42,6 +42,15 @@ internal sealed unsafe class AssetBuffer : MemoryManager<byte>
 internal sealed class AssetFailure(int status, string diagnostic) : Exception(diagnostic)
 {
     internal int Status { get; } = status;
+
+    /// <summary>A Limit only because other work holds the memory now: the same request can succeed later.</summary>
+    internal bool Transient { get; private init; }
+
+    /// <summary>
+    /// An admission refusal (status 5) of <paramref name="bytes"/> from a partition of <paramref name="limit"/> bytes:
+    /// transient unless the request is larger than the whole partition.
+    /// </summary>
+    internal static AssetFailure Refused(long bytes, long limit) => new(5, string.Empty) { Transient = bytes <= limit };
 }
 
 /// <summary>Owns the sole native job until cancellation registrations and synchronous calls drain.</summary>
@@ -53,10 +62,10 @@ internal sealed class AssetWorker : IDisposable
 
     internal static void ReserveTransient(long bytes)
     {
-        if (!Transient.TryReserve(bytes)) throw new AssetFailure(5, string.Empty);
+        if (!Transient.TryReserve(bytes)) throw AssetFailure.Refused(bytes, Transient.Limit);
         if (F3Admission.Assets.TryReserve(bytes)) return;
         Transient.Release(bytes);
-        throw new AssetFailure(5, string.Empty);
+        throw AssetFailure.Refused(bytes, F3Admission.Assets.Limit);
     }
 
     internal static void ReleaseTransient(long bytes)
@@ -97,12 +106,16 @@ internal sealed class AssetWorker : IDisposable
 
     private void Cancel() => ThreeNative.AssetStep(1, 8, _handle, 0, 0, 0, out _);
 
-    internal unsafe int Call(uint operation, int index = 0, Span<byte> bytes = default)
+    internal int Call(uint operation, int index = 0, Span<byte> bytes = default) =>
+        Call(operation, checked((uint)index), bytes);
+
+    /// <summary>Runs <paramref name="operation"/> with a raw 32-bit index (op 10's capability mask uses bit 31).</summary>
+    internal unsafe int Call(uint operation, uint index, Span<byte> bytes)
     {
         _token.ThrowIfCancellationRequested();
         fixed (byte* pointer = bytes)
         {
-            int status = ThreeNative.AssetStep(1, operation, _handle, checked((uint)index),
+            int status = ThreeNative.AssetStep(1, operation, _handle, index,
                 (ulong)pointer, (ulong)bytes.Length, out ulong value);
             if (status == 0) return checked((int)value);
             _token.ThrowIfCancellationRequested();

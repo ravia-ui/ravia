@@ -81,6 +81,9 @@ public class TextureSource
     internal bool HasClaims => ImportedClaims != 0 || PendingRenderers is { Count: > 0 };
     internal Loaders.GltfImageOrigin? Imported { get; set; }
 
+    /// <summary>The precompressed level chain of a <see cref="CompressedTexture"/> (plan m10c F3a-3).</summary>
+    internal CompressedChain? Compressed { get; set; }
+
     /// <summary>
     /// The decoded image (plan D9: an owned native <c>RaviaDecodedImage*</c> wrapped in a <see cref="SafeHandle"/>,
     /// shared by every texture and renderer using this source). The texture loader stores its handle here; it is

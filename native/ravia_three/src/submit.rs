@@ -302,6 +302,7 @@ impl Renderer {
             pixel_ratio: desc.pixel_ratio,
             width: desc.width,
             height: desc.height,
+            triangles: info.triangles,
         });
 
         info.calls = self.calls;

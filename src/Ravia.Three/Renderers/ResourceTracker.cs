@@ -247,6 +247,13 @@ internal sealed unsafe partial class ResourceTracker
             _sentReleaseCount = _pendingReleaseCount;
             _pendingReleaseCount = 0;
         }
+
+        // Only now: views that leave together never take the bytes over from each other. Also for a replayed release: a
+        // view may be back in its group.
+        for (int i = 0; i < _sentReleaseCount; i++)
+        {
+            if (_sentReleases[i].Texture is { } texture) LeaveShare(texture);
+        }
     }
 
     /// <summary>Returns this tracker's slot of <paramref name="geometry"/>, allocating one on first use (setup-time).</summary>
@@ -420,6 +427,7 @@ internal sealed unsafe partial class ResourceTracker
         _pendingMaterialCount = 0;
         CommitMaps();
         CommitTextures((info.Flags & ThreeAbi.InfoUploadsDeferred) != 0, info.TexturesRejected);
+        ResumeReopens();
         for (int i = 0; i < _pendingSlotReleaseCount; i++)
         {
             _pendingSlotReleases[i]!.ReleasePending = false;

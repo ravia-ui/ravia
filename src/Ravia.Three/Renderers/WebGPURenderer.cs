@@ -412,6 +412,7 @@ public partial class WebGPURenderer : IDisposable
         _lastCamera = null;
         _preload.Clear();
         _filtered.Clear();
+        DisposeReopenWake();
         _tracker.Dispose();
         _native?.Dispose();
         _writer.Dispose();
@@ -491,6 +492,7 @@ public partial class WebGPURenderer : IDisposable
 
         ApplyState(in info);
         DeviceReady = (info.Flags & 0x10000) != 0;
+        RefreshAssetCaps(info.ResyncEpoch);
         if (!_tracker.Resync(info.ResyncEpoch)) return false;
         _tracker.PurgeDynamic();
         _tracker.PurgeGenerated();
@@ -501,6 +503,7 @@ public partial class WebGPURenderer : IDisposable
     /// <summary>Drops the native GPU state (device lost, tests): the next frames re-upload everything.</summary>
     internal void ResetGpuState()
     {
+        CancelReopenWake();
         if (_native is not null && !_disposed)
         {
             if (_native.ResetGpuState() == ThreeNativeStatus.Ok) RefreshRenderInfo();
@@ -642,6 +645,7 @@ public partial class WebGPURenderer : IDisposable
         {
             // Pinned DataTexture arrays and borrowed decoded images are read during the submit only (plan D9).
             _writer.ReleasePins();
+            _writer.TrimStaging();
         }
 
         Info.Render.Errors += _tracker.FrameErrors;

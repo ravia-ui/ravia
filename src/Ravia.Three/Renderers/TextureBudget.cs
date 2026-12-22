@@ -103,6 +103,8 @@ internal static partial class TextureBudget
                 return false;
             }
 
+            // The texture making room is about to be replaced: it is not evicted with a group it leaves.
+            if (ReferenceEquals(slot.ShareOwner, victim)) slot.LeaveEvictedShare();
             victim.Owner.EvictTexture(victim, requester, writer);
         }
 
@@ -152,6 +154,21 @@ internal static partial class TextureBudget
             FreedEpoch++;
             NotifyWaiting();
         }
+    }
+
+    /// <summary>Moves the count of <paramref name="from"/> to <paramref name="to"/>, which shares its GPU texture and counts nothing.</summary>
+    internal static void Move(TextureSlot from, TextureSlot to)
+    {
+        if (!from.BytesCounted) return;
+        if (from.Evicting)
+        {
+            from.Evicting = false;
+            s_evicting -= from.Bytes;
+        }
+
+        s_slots[from.BudgetIndex] = to;
+        (to.BudgetIndex, to.Bytes, to.BytesCounted) = (from.BudgetIndex, from.Bytes, true);
+        (from.BudgetIndex, from.Bytes, from.BytesCounted) = (-1, 0, false);
     }
 
     /// <summary>Marks <paramref name="slot"/> queued for release in its own renderer (bytes stay counted until applied).</summary>

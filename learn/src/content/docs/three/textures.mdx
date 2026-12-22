@@ -164,7 +164,7 @@ Cached textures live until you clear them, so the cache holds one entry per dist
 
 ## GPU memory
 
-Every renderer in the process shares one texture budget: **256 MiB**, or **96 MiB** on iOS and Android. A texture's cost is its pixels times its bytes per texel, mip levels included. A texture drawn by two canvases, and every clone of a texture, is uploaded and counted once per renderer.
+Every renderer in the process shares one texture budget: **256 MiB**, or **96 MiB** on iOS and Android. A texture's cost is its pixels times its bytes per texel, mip levels included. A [precompressed KTX2 texture](/three/ktx2-textures/) costs the bytes of its stored level chain. A texture drawn by two canvases, and every clone of a texture, is uploaded and counted once per renderer.
 
 [!code-csharp[LaneF2bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bSnippets.cs#Budget)]
 

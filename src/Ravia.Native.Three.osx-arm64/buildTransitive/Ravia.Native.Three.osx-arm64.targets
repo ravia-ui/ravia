@@ -32,6 +32,8 @@
     <LinkerArg Include="-Wl,-framework,Foundation" />
     <LinkerArg Include="-lobjc" />
     <LinkerArg Include="-liconv" />
+    <!-- The Basis Universal transcoder (F3a-3 3b) is C++: the static archive needs libc++. -->
+    <LinkerArg Include="-lc++" />
   </ItemGroup>
 
   <!--

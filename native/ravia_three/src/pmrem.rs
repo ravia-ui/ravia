@@ -76,6 +76,7 @@ pub fn target(device: &wgpu::Device, job: &Record, id: u64) -> TextureSlot {
         generated: true,
         mip_views: std::sync::OnceLock::new(),
         id,
+        share: 0,
         width,
         height,
         format: TEX_RGBA16F,
@@ -89,6 +90,7 @@ pub fn target(device: &wgpu::Device, job: &Record, id: u64) -> TextureSlot {
 
 struct Filter<'a> {
     device: &'a wgpu::Device,
+    queue: &'a wgpu::Queue,
     sampler: wgpu::Sampler,
     encoder: wgpu::CommandEncoder,
     size: u32,
@@ -157,6 +159,28 @@ impl Filter<'_> {
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
     }
+
+    /// Submits the recorded passes and waits for them. Metal keeps separate tiler memory for every
+    /// pass of a command buffer until it completes (about 2.5 MiB each on Apple GPUs), so a bake in
+    /// one submission briefly costs over 45 MiB. One level at a time reuses that memory.
+    ///
+    /// This blocks the frame thread: about 40 ms for a whole bake against 21 ms in one submission,
+    /// measured on an M-series Mac only and not on a phone.
+    ///
+    /// A rejected submission lands in the error scope around [`filter`], so the bake reports failure.
+    /// The wait has no failure to return: wgpu 24 panics when a poll fails (the FFI layer catches it),
+    /// and `MaintainResult` only says whether the queue is empty.
+    fn flush(&mut self) {
+        let next = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let submission = self
+            .queue
+            .submit([std::mem::replace(&mut self.encoder, next).finish()]);
+        let _ = self
+            .device
+            .poll(wgpu::Maintain::WaitForSubmissionIndex(submission));
+    }
 }
 
 pub fn filter(
@@ -184,6 +208,7 @@ pub fn filter(
     };
     let mut filter = Filter {
         device,
+        queue,
         sampler: device.create_sampler(&SamplerKey::DEFAULT.descriptor()),
         encoder: device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default()),
         size: job.a,
@@ -214,6 +239,7 @@ pub fn filter(
         filter.draw(&pipeline, output, &scratch, 0, p);
         filter.draw(&pipeline, &scratch, output, 0, p);
     }
+    filter.flush();
     let last = top + 2;
     for i in 1..=last {
         let r = i as f32 / last as f32;
@@ -222,9 +248,8 @@ pub fn filter(
         let roughness = (r * r - q * q).sqrt() * 1.25 * r;
         filter.draw(&pipeline, output, &scratch, i, [mip + 1., roughness, 0.]);
         filter.draw(&pipeline, &scratch, output, i, [mip, 0., 0.]);
+        filter.flush();
     }
-    let submission = queue.submit([filter.encoder.finish()]);
-    let _ = device.poll(wgpu::Maintain::WaitForSubmissionIndex(submission));
     true
 }
 

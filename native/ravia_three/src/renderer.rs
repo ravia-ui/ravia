@@ -107,6 +107,8 @@ pub struct FrameState {
     pub width: f32,
     /// Logical height (`renderer.setSize`); `<= 0` → the output size.
     pub height: f32,
+    /// Triangles of the recorded draws.
+    pub triangles: u32,
 }
 
 /// One recorded draw: an item, the side of this pass and its uniform slot.
@@ -559,6 +561,8 @@ impl Renderer {
             host_width: frame.width_px,
             host_height: frame.height_px,
         };
+        let auto_clear = state.flags & FRAME_AUTO_CLEAR != 0;
+        targets.prepare(auto_clear, u64::from(state.triangles));
         let Some(EnsuredTargets {
             targets: scene_targets,
             used_width: used_w,
@@ -599,8 +603,13 @@ impl Renderer {
             *pending_errors += 1;
         }
 
-        let auto_clear = state.flags & FRAME_AUTO_CLEAR != 0;
-        let (load, depth_load, store) = if auto_clear {
+        debug_assert!(
+            auto_clear || !scene_targets.memoryless,
+            "a memoryless attachment can only be cleared and discarded"
+        );
+        // `Targets::prepare` already replaced a memoryless set for such a frame. Should one get here
+        // anyway, a release build clears it: a lost background, not an invalid Metal pass.
+        let (load, depth_load, store) = if auto_clear || scene_targets.memoryless {
             let c = state.clear;
             (
                 wgpu::LoadOp::Clear(wgpu::Color {

@@ -15,5 +15,10 @@ public sealed class AppDelegate : IosRaviaAppDelegate
     protected override ulong MaxViewportBytes => 64UL * 1024 * 1024;
 
     /// <inheritdoc />
-    protected override IRaviaScene CreateScene() => new ComponentScene<M10Routes>(new M10Routes());
+    protected override IRaviaScene CreateScene()
+    {
+        HelmetBench.Probe = MemoryProbe.Read;
+        HelmetBench.Gpu = Metal.MTLDevice.SystemDefault?.Name ?? "unknown";
+        return new ComponentScene<M10Routes>(new M10Routes());
+    }
 }

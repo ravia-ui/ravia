@@ -64,6 +64,7 @@ public partial class WebGPURenderer
         Info.Memory.TextureBytes = 0;
         Info.Memory.TextureWorkBytes = _tracker.WorkBytes;
         PurgedWithoutRedraw = !redraw;
+        CancelReopenWake(suspend: !redraw);
         if (redraw)
         {
             RequestRedraw();

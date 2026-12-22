@@ -2,6 +2,8 @@
 @using Ravia
 
 <Col Class="w-full h-full bg-app pt-safe pl-safe pr-safe pb-safe" AriaLabel="M10 sample routes">
+    @if (_route is not (HelmetBenchRoute or PlainRoute))
+    {
     <Row Class="gap-2 px-4 pt-3 items-center flex-wrap">
         <Button OnClick="ShowSeams"
                 TestId="route-seams"
@@ -42,6 +44,9 @@
             <Button OnClick="ShowLoaderInspect"
                     TestId="route-loader-inspect"
                     Class="@(_route == LoaderInspectRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Inspect glTF</Button>
+            <Button OnClick="ShowLoaderKtx2"
+                    TestId="route-loader-ktx2"
+                    Class="@(_route == LoaderKtx2Route ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">KTX2</Button>
             <Button OnClick="ShowPicking"
                     TestId="route-picking"
                     Class="@(_route == PickingRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Picking</Button>
@@ -49,6 +54,7 @@
                     Class="@(_route == CubesRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Interactive cubes</Button>
         }
     </Row>
+    }
     <Col Class="flex-1 min-h-0 w-full">
         @if (_route == WireframesRoute)
         {
@@ -89,6 +95,20 @@
         else if (_route == LoaderInspectRoute)
         {
             <LoaderInspect />
+        }
+        else if (_route == LoaderKtx2Route)
+        {
+            <LoaderKtx2 />
+        }
+        else if (_route == HelmetBenchRoute)
+        {
+            <HelmetBench />
+        }
+        else if (_route == PlainRoute)
+        {
+            <Col Class="flex-1 w-full items-center justify-center">
+                <Text Class="text-secondary text-sm" TestId="plain-2d">Plain 2D page (memory baseline without a 3D view)</Text>
+            </Col>
         }
         else if (_route == CubesRoute)
         {
@@ -134,6 +154,28 @@
     /// <summary>Inspect the packaged glTF document.</summary>
     public void ShowLoaderInspect() => Show(LoaderInspectRoute);
 
+    private const int LoaderKtx2Route = 32;
+
+    /// <summary>Shows the precompressed KTX2 textures (plan m10c F3a-3).</summary>
+    public void ShowLoaderKtx2() => Show(LoaderKtx2Route);
+
+    // Route 33: the scripted SciFiHelmet + HDR memory run (plan m10c §8), opt-in via RAVIA_M10_BENCH=helmet. It has no
+    // button and hides the route bar (full-height canvas).
+    private const int HelmetBenchRoute = 33;
+
+    /// <summary>Shows the SciFiHelmet memory run (tests).</summary>
+    public void ShowHelmetBench() => Show(HelmetBenchRoute);
+
+    // RAVIA_M10_BENCH=plain: one line of text and no 3D view, so a memory run can measure what the app costs without 3D.
+    private const int PlainRoute = 330;
+
+    private static int StartRoute() => Environment.GetEnvironmentVariable("RAVIA_M10_BENCH") switch
+    {
+        "helmet" => HelmetBenchRoute,
+        "plain" => PlainRoute,
+        _ => SeamsRoute,
+    };
+
     /// <summary>Optional platform factory for the local video sample, supplied by the Android host.</summary>
     public IVideoPlayerFactory? VideoFactory { get; init; }
 
@@ -153,7 +195,7 @@
     /// <summary>Shows the camera ray demonstration.</summary>
     public void ShowPicking() => Show(PickingRoute);
 
-    private int _route;
+    private int _route = StartRoute();
 
     /// <summary>True while the projected-wireframes route is shown.</summary>
     public bool ShowsWireframes => _route == WireframesRoute;

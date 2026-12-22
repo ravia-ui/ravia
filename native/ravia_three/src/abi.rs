@@ -181,6 +181,17 @@ pub const TEX_RGBA32F: u32 = 4;
 pub const TEX_R32F: u32 = 5;
 /// [`RaviaThreeTexture::format`]: red, IEEE half (`RedFormat` + `HalfFloatType`).
 pub const TEX_R16F: u32 = 6;
+/// [`RaviaThreeTexture::format`]: precompressed ASTC 4×4 chain (plan F3a-3 K5), 16 B per block.
+pub const TEX_ASTC4X4: u32 = 7;
+/// [`RaviaThreeTexture::format`]: precompressed BC7 chain, 16 B per 4×4 block.
+pub const TEX_BC7: u32 = 8;
+/// [`RaviaThreeTexture::format`]: precompressed ETC2 RGBA8 (EAC alpha) chain, 16 B per 4×4 block.
+pub const TEX_ETC2_RGBA8: u32 = 9;
+/// [`RaviaThreeTexture::format`]: explicit RGBA8 level chain (no generation), 4 B per texel.
+///
+/// For IDs 7–10 `byte_len` is level 0 only or the exact full chain, largest level first, and
+/// `TEXF_*` flags other than [`TEXF_SHARE`] are rejected.
+pub const TEX_RGBA8_CHAIN: u32 = 10;
 
 /// [`RaviaThreeTexture::color_space`]: `NoColorSpace` / `LinearSRGBColorSpace` (unorm format).
 pub const TEX_COLOR_SPACE_LINEAR: u32 = 0;
@@ -194,6 +205,11 @@ pub const TEXF_GENERATE_MIPMAPS: u32 = 1 << 1;
 /// [`RaviaThreeTexture::flags`]: `texture.premultiplyAlpha` (RGBA8 only, as r186 premultiplies
 /// images but not buffer data).
 pub const TEXF_PREMULTIPLY_ALPHA: u32 = 1 << 2;
+/// [`RaviaThreeTexture::flags`]: share the resident chain of another slot (formats 7–10 only).
+///
+/// `data` is that slot's id and `byte_len` is 0. Both slots then use one GPU texture, each with
+/// its own colour view and sampler; its bytes count once, for as long as one of them holds it.
+pub const TEXF_SHARE: u32 = 1 << 3;
 
 /// three.js `RepeatWrapping`.
 pub const WRAP_REPEAT: u32 = 1000;
@@ -400,9 +416,9 @@ pub struct RaviaThreeTexture {
     pub min_filter: u32,
     /// `texture.anisotropy` (clamped to 1–16).
     pub anisotropy: u32,
-    /// Pixel pointer, or 0 for a state-only record.
+    /// Pixel pointer, 0 for a state-only record, or the source slot with [`TEXF_SHARE`].
     pub data: u64,
-    /// Byte length of `data`: `width × height × bpp(format)`, or 0 for a state-only record.
+    /// Byte length of `data`: `width × height × bpp(format)`, or 0 for a state-only or shared record.
     pub byte_len: u64,
 }
 

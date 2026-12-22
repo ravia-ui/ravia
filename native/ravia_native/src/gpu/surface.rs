@@ -311,7 +311,8 @@ impl RaviaSurface {
                 let optional_features = adapter.features()
                     & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
                         | wgpu::Features::TEXTURE_COMPRESSION_BC
-                        | wgpu::Features::TEXTURE_COMPRESSION_ASTC);
+                        | wgpu::Features::TEXTURE_COMPRESSION_ASTC
+                        | wgpu::Features::TEXTURE_COMPRESSION_ETC2);
                 #[cfg(target_os = "android")]
                 let (device, queue) = super::viewport_vulkan::open_android_vulkan_device(
                     adapter,

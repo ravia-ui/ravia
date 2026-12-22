@@ -112,6 +112,7 @@ export default defineConfig({
             { label: 'Your first scene', slug: 'three/first-scene' },
             { label: 'Lights and materials', slug: 'three/lights-and-materials' },
             { label: 'Textures', slug: 'three/textures' },
+            { label: 'KTX2 and Basis Universal', slug: 'three/ktx2-textures' },
             { label: 'Shadows', slug: 'three/shadows' },
             { label: 'Environments and reflections', slug: 'three/environments' },
             { label: 'Canvas and video textures', slug: 'three/dynamic-textures' },

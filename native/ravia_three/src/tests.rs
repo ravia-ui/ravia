@@ -25,7 +25,11 @@ pub fn device_with(max_buffer_size: Option<u64>) -> (wgpu::Device, wgpu::Queue) 
         force_fallback_adapter: false,
     }))
     .expect("GPU adapter (ravia_three tests require a GPU, like ravia_native's headless tests)");
-    let mut descriptor = wgpu::DeviceDescriptor::default();
+    let mut descriptor = wgpu::DeviceDescriptor {
+        // The compressed formats the hosts request when available (plan F3a-3 K10).
+        required_features: adapter.features() & crate::compressed_features(),
+        ..wgpu::DeviceDescriptor::default()
+    };
     if let Some(max) = max_buffer_size {
         descriptor.required_limits = wgpu::Limits {
             max_buffer_size: max,

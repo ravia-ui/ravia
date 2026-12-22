@@ -6,8 +6,8 @@ namespace Ravia.Three;
 /// <summary>
 /// Reused unmanaged buffers for one <c>ravia_three_renderer_submit</c> flush (plan F1b B3): draw items, material
 /// records, uploads, releases, lights (plan m10b §6.3), texture and material-maps records (F2b §6.2–§6.3) and the
-/// upload staging bytes. Each buffer grows geometrically and never shrinks, so steady-state frames allocate nothing;
-/// everything is freed in <see cref="Dispose"/>.
+/// upload staging bytes. The record buffers grow geometrically and never shrink, so steady-state frames allocate nothing; a
+/// large staging block left by a one-off geometry upload is freed after its submit (<see cref="TrimStaging"/>). Everything is freed in <see cref="Dispose"/>.
 /// </summary>
 /// <remarks>
 /// Texture pixels are never staged here (plan F2b R13): a <see cref="DataTexture"/> array is pinned for the submit
@@ -31,6 +31,10 @@ internal sealed unsafe partial class DrawListWriter : IDisposable
     private byte* _staging;
     private nuint _stagingCapacity;
     private nuint _stagingLength;
+    private bool _stagingStreams;
+
+    /// <summary>Staging kept for good; a larger block is kept only while consecutive frames fill it.</summary>
+    internal const int StagingKeepBytes = 256 * 1024;
 
     /// <summary>Number of draw items written this frame.</summary>
     public int ItemCount => _items.Count;
@@ -178,6 +182,26 @@ internal sealed unsafe partial class DrawListWriter : IDisposable
         return offset;
     }
 
+    /// <summary>
+    /// After a submit: frees a staging block above <see cref="StagingKeepBytes"/> unless this and the previous frame both
+    /// staged that much (streamed geometry keeps its block, so it does not reallocate every frame). Without this, a
+    /// model's first upload leaves a power-of-two copy of its geometry behind.
+    /// </summary>
+    public void TrimStaging()
+    {
+        bool large = _stagingLength > StagingKeepBytes;
+        if (_stagingCapacity > StagingKeepBytes && !(large && _stagingStreams)) FreeStaging();
+        _stagingStreams = large;
+    }
+
+    private void FreeStaging()
+    {
+        NativeMemory.Free(_staging);
+        _staging = null;
+        _stagingCapacity = 0;
+        _stagingLength = 0;
+    }
+
     /// <summary>Returns the address of a staging offset returned by <see cref="Stage"/>.</summary>
     public byte* StagingPointer(nuint offset) => _staging + offset;
 
@@ -217,10 +241,7 @@ internal sealed unsafe partial class DrawListWriter : IDisposable
         _materialMaps.Free();
         DisposeEnvironment();
         ReleasePins();
-        NativeMemory.Free(_staging);
-        _staging = null;
-        _stagingCapacity = 0;
-        _stagingLength = 0;
+        FreeStaging();
     }
 
     /// <summary>A growable unmanaged array of blittable records.</summary>

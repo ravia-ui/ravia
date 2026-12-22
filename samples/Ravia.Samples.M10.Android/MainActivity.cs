@@ -26,5 +26,10 @@ public sealed class MainActivity : AndroidRaviaActivity
     protected override ulong MaxViewportBytes => 64UL * 1024 * 1024;
 
     /// <inheritdoc />
-    protected override IRaviaScene CreateScene() => new ComponentScene<M10Routes>(new M10Routes { VideoFactory = AndroidRaviaVideo.CreateDefaultFactory(this) });
+    protected override IRaviaScene CreateScene()
+    {
+        SciFiHelmet.Locate = () => HelmetFile.Unpack(ApplicationContext!);
+        HelmetRun.Prepare(this);
+        return new ComponentScene<M10Routes>(new M10Routes { VideoFactory = AndroidRaviaVideo.CreateDefaultFactory(this) });
+    }
 }

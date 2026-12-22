@@ -17,6 +17,18 @@ internal sealed class GltfResourceSet
     internal GltfAnimation[] Animations = [];
     internal GltfTextures? Images;
 
+    /// <summary>The KTX2 capability mask for KHR_texture_basisu images; <see langword="null"/> without a KTX2 loader.</summary>
+    internal uint? Ktx2Mask;
+
+    /// <summary>The KTX2 loader whose manager delivers re-opens and retargets of KHR_texture_basisu images.</summary>
+    internal KTX2Loader? Ktx2Loader;
+
+    /// <summary>Where the model was read from, and the transport that read it (KHR_texture_basisu re-open recipes).</summary>
+    internal ModelAddress? Source;
+
+    /// <inheritdoc cref="Source"/>
+    internal GltfTransport? Transport;
+
     internal GltfResourceSet(GltfDocument document)
     {
         Document = document.Share();
@@ -62,10 +74,10 @@ internal sealed class GltfResourceSet
 
     internal static void Acquire(long amount)
     {
-        if (!AssetWorker.Retained.TryReserve(amount)) throw new AssetFailure(5, string.Empty);
+        if (!AssetWorker.Retained.TryReserve(amount)) throw AssetFailure.Refused(amount, AssetWorker.Retained.Limit);
         if (F3Admission.Assets.TryReserve(amount)) return;
         AssetWorker.Retained.Release(amount);
-        throw new AssetFailure(5, string.Empty);
+        throw AssetFailure.Refused(amount, F3Admission.Assets.Limit);
     }
 
     internal static void Return(long amount)

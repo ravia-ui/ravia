@@ -17,7 +17,7 @@ use ravia_three::loaders::{acquire, create};
 /// Executes one versioned document operation. Copy operations accept null/0 size queries.
 ///
 /// # Safety
-/// Caller provides a writable aligned result and disjoint, live, readable (4/11)
+/// Caller provides a writable aligned result and disjoint, live, readable (4/10/11)
 /// or writable (3/7/12) storage for exactly len bytes until return. No input retention.
 /// Image ABI v2 only: op 14 inspects immutable input and returns u16 width,
 /// u16 height, u32 scratch bytes. Op 15 handle must address an aligned,
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn ravia_three_asset_step(
         let mut input = &[][..];
         let mut output = &mut [][..];
         match op {
-            4 | 11 if !p.is_null() && n != 0 => {
+            4 | 10 | 11 if !p.is_null() && n != 0 => {
                 // SAFETY: non-null bounded input remains readable by caller contract.
                 input = unsafe { std::slice::from_raw_parts(p, n) };
             }
@@ -136,6 +136,14 @@ mod tests {
             assert_eq!(&dest, b"buffer\na");
             assert_eq!(call(1, 9, h, 0, 0, 0, &raw mut result), 0);
             assert_eq!(call(1, 2, h, 0, 0, 0, &raw mut result), 2);
+            // Op 10 borrows its KTX2 input like op 11 (shares the single worker, so it runs here).
+            assert_eq!(call(1, 1, 0, 0, 0, 1 << 20, &raw mut result), 0);
+            let k = result;
+            assert_eq!(call(1, 10, k, 15, 0, 0, &raw mut result), 1);
+            let mut ktx2 = [0_u8; 96];
+            let input = ktx2.as_mut_ptr() as u64;
+            assert_eq!(call(1, 10, k, 15, input, 96, &raw mut result), 3);
+            assert_eq!(call(1, 9, k, 0, 0, 0, &raw mut result), 0);
         }
     }
 }

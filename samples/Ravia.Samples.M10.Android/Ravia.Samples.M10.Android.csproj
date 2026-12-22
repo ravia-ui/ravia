@@ -11,6 +11,11 @@
     <RaviaNativeFlavor>three</RaviaNativeFlavor>
   </PropertyGroup>
 
+  <!-- Routes 32 and 33 unpack this CC0 model from the APK on first use (Assets/SciFiHelmet-astc.md, HelmetFile.cs). -->
+  <ItemGroup>
+    <AndroidAsset Include="../Ravia.Samples.M10.Shared/Assets/SciFiHelmet-astc.glb" Link="SciFiHelmet-astc.glb" LogicalName="SciFiHelmet-astc.glb" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The host builds and packages the native engine, so it alone receives the flavour (plan E5/E6). -->
     <ProjectReference Include="../../src/Ravia.Host.Android/Ravia.Host.Android.csproj" AdditionalProperties="RaviaNativeFlavor=three" />

@@ -1,0 +1,51 @@
+---
+title: KTX2 and Basis Universal textures
+description: Load ASTC, BC7, ETC2 and Basis Universal textures that stay compressed on the GPU, alone or from a glTF model.
+---
+
+A KTX2 file with a precompressed format uploads as is: its mip chain stays compressed in GPU memory, so a 2,048 px ASTC 4×4 texture costs about a quarter of the RGBA8 bytes. Ravia reads **ASTC 4×4, BC7, ETC2 RGBA8 and RGBA8** files without supercompression, and **Basis Universal** files (ETC1S, and UASTC with or without Zstd), which it transcodes for the device. In the M10 sample, open *KTX2* to see one strip per format and a UASTC Basis strip.
+
+## Load a texture
+
+Create the loader with the same package resolver and loading manager as the [glTF loader](/three/gltf-loading/), and call `DetectSupport` with the renderer that draws the texture.
+
+[!code-csharp[LaneFW3a3Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3a3Snippets.cs#LoadKtx2)]
+
+`DetectSupport` is safe before the GPU device is ready. The file is validated at once and the format decision moves to the first frame. A texture whose format the device cannot sample keeps sampling a 1 × 1 default, and `FallbackReason` reports `UnsupportedFormat`. Ravia does not decode precompressed formats in software. Ship BC7 files for desktop GPUs without ASTC (Intel Macs, most Windows and Linux GPUs), and ASTC or ETC2 for phones.
+
+| Format | Typical GPUs |
+| --- | --- |
+| ASTC 4×4 | Apple silicon, iPhone, most Android |
+| BC7 | Desktop GPUs, Apple silicon |
+| ETC2 RGBA8 | Android, iPhone |
+| RGBA8 | Every device (uncompressed) |
+
+## Basis Universal files
+
+A Basis file is transcoded on a background worker to the first format the device samples, in the order ASTC 4×4, BC7, ETC2 RGBA8. If none applies, or the image size is not a multiple of 4, it becomes RGBA8. Before the device is ready, the file is transcoded to RGBA8 so it can draw at once. When the first frame finds the device, the texture is transcoded once more for that device, and the RGBA8 copy keeps drawing until the new chain arrives. `CompressedFormat` reports the current format, and `IsUpgrading` is `true` until the device's chain has arrived (or the second transcode failed, which keeps RGBA8).
+
+[!code-csharp[LaneFW3a3Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3a3Snippets.cs#LoadBasis)]
+
+The transcoder's memory is capped per file. Ravia works out a size limit from the file's validated header before it starts, and a file that would need more is rejected with `Limit`, never by stopping the app. Basis files must be 2D with one face and either one level or a full chain. UASTC HDR, XUASTC, arrays, cube maps and premultiplied alpha fail with `Unsupported`.
+
+## Colour space and levels
+
+The file's transfer function sets the default `ColorSpace`: sRGB variants load as `ColorSpace.SRGB`, others as linear. Changing `ColorSpace` later, or using one image as both a colour and a data map, shares one GPU texture with two views and does not re-upload it (an RGBA8 file without levels is the exception: it uploads again). `LevelCount` is 1 or the full chain the file stores. An RGBA8 file without levels gets a generated chain. `FlipY`, `GenerateMipmaps` and `PremultiplyAlpha` do not apply: export the file with top-left orientation (`KTXorientation` `rd`), straight alpha and the levels you need.
+
+## Memory and recovery
+
+The level chain stays in CPU memory only until a renderer uploads it. After `PurgeTextures`, a lost device or an app that returns from the background, the renderer reads the source again. If that read fails, or the source's bytes changed in the meantime, the texture fails closed with `FallbackReason` `ReopenFailed` and keeps sampling the default. A Basis texture is read again in the format it has at that moment, and is transcoded again when the device changes to one that cannot sample that format. If two renderers whose devices have no block format in common draw the same Basis texture, it settles on RGBA8 for both. When memory is short at that moment, the read or the second transcode is tried again later by itself. A KTX2 image of a glTF model is read again from the model's own data in the same way, so its CPU bytes also go once it is uploaded.
+
+## Use KTX2 images in glTF
+
+Pass the KTX2 loader to `SetKTX2Loader` to read `KHR_texture_basisu` images.
+
+[!code-csharp[LaneFW3a3Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3a3Snippets.cs#GltfKtx2)]
+
+The extension is defined for Basis Universal payloads, and those load as standard. Ravia also accepts precompressed KTX2 payloads in it and adds a "non-standard KTX2 payload" warning to `asset.Warnings`. A glTF Basis texture loaded before the device is ready draws as RGBA8 and is transcoded once more for the device at its first frame, like a `KTX2Loader` texture. For a payload Ravia cannot read, or when no KTX2 loader is set, the texture uses its ordinary `source` image with a warning. The same applies to a precompressed format the device cannot sample, once the device is ready: a model loaded before that keeps the KTX2 texture, which then samples the default. The load fails with `UnsupportedFormat` when there is no ordinary source or when the model lists `KHR_texture_basisu` in `extensionsRequired`.
+
+A KTX2 image in a model read from `asset://` or http(s) keeps no CPU copy once uploaded. When the renderer needs it again, the loader reads the image's own bytes back from the model: its range of a `.glb` file, or its sidecar `.ktx2` file. Those bytes must match the first read, or the texture samples the default. An image in a `data:` URI, or one sharing the file with a PNG or JPEG texture, stays in CPU memory with the model until the model is disposed.
+
+## Errors
+
+`Ktx2LoadException.Code` is stable: `Malformed` (with the failing field in `Pointer`, for example `/levelIndex`), `Unsupported` (supercompression other than Basis, UASTC HDR and XUASTC, cube maps, arrays, 3D textures, block formats whose size is not a multiple of 4, premultiplied alpha, other orientations), `Limit`, `MissingAsset`, `HttpDisabled`, `HttpFailure` (also when the connection fails or breaks), `LoadFailed` (reading the asset failed), `Timeout`, `InvalidSource` and `NativeFailure`.

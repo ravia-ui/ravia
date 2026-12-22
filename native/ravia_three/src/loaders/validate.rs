@@ -38,6 +38,7 @@ pub(super) fn header(root: &Value, mut scratch: usize) -> Result<()> {
                 | "KHR_materials_unlit"
                 | "KHR_materials_transmission"
                 | "KHR_materials_volume"
+                | "KHR_texture_basisu"
         ) {
             return Err(Error(4, "/extensionsRequired", Some(i)));
         }
@@ -285,11 +286,18 @@ fn validate_payload(
         })?);
     }
     for (i, tex) in array(root, "textures")?.iter().enumerate() {
-        // No extension-defined image source is supported by this loader yet.
-        if tex.get("source").is_none() && tex.get("extensions").is_some() {
+        // KHR_texture_basisu is the only extension-defined image source; its ordinary `source` is optional.
+        let images = array(root, "images")?.len();
+        let basisu = tex["extensions"].get("KHR_texture_basisu");
+        if let Some(ext) = basisu {
+            if ext.get("source").is_none() {
+                return Err(Error::at("/textures", i));
+            }
+            reference(ext, "source", images).map_err(|_| Error::at("/textures", i))?;
+        } else if tex.get("source").is_none() && tex.get("extensions").is_some() {
             return Err(Error::at("/textures", i));
         }
-        reference(tex, "source", array(root, "images")?.len())?;
+        reference(tex, "source", images)?;
         reference(tex, "sampler", array(root, "samplers")?.len())?;
     }
     let quant = array(root, "extensionsUsed")?
@@ -568,11 +576,16 @@ fn images(
     }
     for group in groups() {
         let (bytes, i) = group[0];
-        validate_image(bytes, None, stop, edge).map_err(|e| Error(e.0, "/images", Some(i)))?;
-        let mime = if bytes.starts_with(&[255, 216]) {
-            "image/jpeg"
+        // KTX2 images are validated by op 10 when the KTX2 loader reads them (plan F3a-3 K4).
+        let mime = if bytes.starts_with(&super::ktx2::IDENTIFIER) {
+            "image/ktx2"
         } else {
-            "image/png"
+            validate_image(bytes, None, stop, edge).map_err(|e| Error(e.0, "/images", Some(i)))?;
+            if bytes.starts_with(&[255, 216]) {
+                "image/jpeg"
+            } else {
+                "image/png"
+            }
         };
         for &(_, index) in group {
             check_cancel(stop)?;

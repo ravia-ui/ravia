@@ -19,7 +19,7 @@ For a single instance, attach `asset.Scene` directly and retain the asset until 
 
 The canvas keeps its active camera. Inspect `asset.Cameras` before selecting a model camera. The default root is `asset.Scene`, and `asset.Scenes` lists all roots. Each triangle primitive produces a `GltfMesh`. Use `SourceIds` to identify its original node, mesh and primitive. Pass the first element offset of a rendered triangle to `TryGetSourceFace` to recover source indices, including strip winding.
 
-Inspect `asset.Warnings` for import diagnostics. The loader handles meshopt compression and quantized attributes. Skin, morph and animation data are available for inspection. Animation playback, Draco decoding and KTX2 textures are outside this loader profile. Transmission and volume data do not guarantee a matching rendered effect.
+Inspect `asset.Warnings` for import diagnostics. The loader handles meshopt compression and quantized attributes. Skin, morph and animation data are available for inspection. Animation playback and Draco decoding are outside this loader profile. For KTX2 textures (`KHR_texture_basisu`), see [Precompressed KTX2 textures](/three/ktx2-textures/). Transmission and volume data do not guarantee a matching rendered effect.
 
 ## Prepare texture images
 
@@ -29,6 +29,9 @@ Use PNG or 8-bit Huffman JPEG. Grayscale and common YCbCr baseline and progressi
 | --- | ---: | ---: |
 | Maximum edge | 2,048 px | 4,096 px |
 | Distinct encoded image ranges per document | 8 MiB | 32 MiB |
+| One model, buffer or image file | under 8 MiB | under 32 MiB |
+
+Split a larger GLB into a `.gltf` with several `.bin` files, each under the limit.
 
 A smaller configured decode edge takes precedence. Large images can also exceed the working memory budget. The loader rejects them without resizing. Reduce the source dimensions when you receive a `Limit` error.
 

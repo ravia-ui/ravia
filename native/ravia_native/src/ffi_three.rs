@@ -16,6 +16,7 @@ use crate::gpu::three_producer::ThreeRendererShared;
 use crate::image_decode::RaviaDecodedImage;
 
 mod assets;
+mod caps;
 mod dynamic;
 mod picking;
 #[cfg(test)]
