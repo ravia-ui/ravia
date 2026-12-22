@@ -5,7 +5,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 SCENARIO="${SCENARIO:-}"
-VALID_SCENARIOS="layout-flex-grid typography-icons-media clip-effects-theme scroll-virtualize nav-input-overlays controls-rich visual-fx-glass-light"
+VALID_SCENARIOS="layout-flex-grid typography-icons-media clip-effects-theme scroll-virtualize nav-input-overlays controls-rich visual-fx-glass-light m15-authoring-canvas"
 
 if [[ -n "$SCENARIO" ]]; then
     valid=0

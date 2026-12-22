@@ -146,7 +146,8 @@ public sealed class LaneACanvasMarkerControl : RaviaComponent
                     _accentPath.LineTo(cx + 6f, 22f);
                     _accentPath.LineTo(cx - 6f, 22f);
                     _accentPath.Close();
-                    c.FillPath(_accentPath, ColorToken.FromTheme(ThemeColorId.Accent));
+                    // Explicit RGBA on the rasterized vector chevron preserves the O(1) GPU ThemeSwap cached-redraw path.
+                    c.FillPath(_accentPath, ColorToken.FromRgba(59, 130, 246, 255));
 
                     ColorToken knob = c.State.IsPressed || _dragging
                         ? ColorToken.FromTheme(ThemeColorId.Accent)

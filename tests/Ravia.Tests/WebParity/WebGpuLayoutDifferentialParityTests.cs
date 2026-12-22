@@ -87,6 +87,14 @@ public sealed class WebGpuLayoutDifferentialParityTests
         AssertTreeMatchesTaffy("visual-fx-glass-light", viewportWidth, ParityDifferentialTrees.BuildVisualFxGlassLightTree);
     }
 
+    [Theory]
+    [MemberData(nameof(BreakpointWidths))]
+    [Trait("Scenario", "m15-authoring-canvas")]
+    public void Tier1_M15AuthoringCanvas_MatchesTaffyWithinTolerance(float viewportWidth)
+    {
+        AssertTreeMatchesTaffy("m15-authoring-canvas", viewportWidth, ParityDifferentialTrees.BuildM15AuthoringCanvasTree);
+    }
+
     [Fact]
     [Trait("Scenario", "layout-flex-grid")]
     public void Tier1_DifferentialAssert_DetectsInjectedDriftAndSiblingOverlap()

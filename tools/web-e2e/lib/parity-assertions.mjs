@@ -321,6 +321,32 @@ export async function compareLandmarks(
 }
 
 /**
+ * Throws if a `compareLandmarks()` result reports any geometry drift or flow-sibling overlaps.
+ */
+export function assertLandmarkComparison(cmp, runTag) {
+    if (cmp.diffs.length > 0) {
+        const formatted = cmp.diffs
+            .slice(0, 8)
+            .map(
+                (d) =>
+                    `  ${d.label}: html=(${d.html.x},${d.html.y},${d.html.width}x${d.html.height}) vs gpu=(${d.webGpu.x},${d.webGpu.y},${d.webGpu.width}x${d.webGpu.height}) [dx=${d.dx},dy=${d.dy},dw=${d.dw},dh=${d.dh}]`,
+            )
+            .join('\n');
+        throw new Error(`Landmark geometry drift in '${runTag}':\n${formatted}`);
+    }
+    if (cmp.overlaps.length > 0) {
+        const formatted = cmp.overlaps
+            .slice(0, 8)
+            .map(
+                (o) =>
+                    `  [${o.host}] parent=${o.parent}: '${o.first}' overlaps '${o.second}' by ${o.overlapX}x${o.overlapY}px`,
+            )
+            .join('\n');
+        throw new Error(`Flow-sibling overlap detected in '${runTag}':\n${formatted}`);
+    }
+}
+
+/**
  * Decodes a PNG Buffer (8-bit RGB/RGBA, non-interlaced) using Node built-in zlib
  * and computes average luminance and non-blank unique color count.
  */

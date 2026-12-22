@@ -397,7 +397,7 @@ public sealed class LaneEW4bCliAddAndRoutesTests
 
         Assert.Equal(repoXmlAfter, File.ReadAllText(repoCsproj));
 
-        // 2. Pure NuGet project with no <RaviaVersion> uses DefaultFallbackVersion (0.1.0-alpha.5).
+        // 2. Pure NuGet project with no <RaviaVersion> uses DefaultFallbackVersion (0.1.0-alpha.6).
         string nugetDir = Path.Combine(temp.Path, "NuGetApp");
         Directory.CreateDirectory(nugetDir);
         string nugetCsproj = Path.Combine(nugetDir, "NuGetApp.csproj");
@@ -418,7 +418,7 @@ public sealed class LaneEW4bCliAddAndRoutesTests
         }
 
         string nugetXml = File.ReadAllText(nugetCsproj);
-        Assert.Contains("<PackageReference Include=\"Ravia.Sqlite\" Version=\"0.1.0-alpha.5\" />", nugetXml, StringComparison.Ordinal);
+        Assert.Contains("<PackageReference Include=\"Ravia.Sqlite\" Version=\"0.1.0-alpha.6\" />", nugetXml, StringComparison.Ordinal);
         Assert.DoesNotContain("RaviaRepoRoot", nugetXml, StringComparison.Ordinal);
     }
 

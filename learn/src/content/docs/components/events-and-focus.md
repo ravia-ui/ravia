@@ -43,6 +43,10 @@ Anonymous lambdas such as `OnClick="() => _count++"` are intentionally disallowe
 - **`Enter` / `Space`:** Activates a focused `<Button>` (`OnClick`); `Enter` inside `<TextInput>` dispatches `OnSubmit`.
 - **`Escape`:** Cancels active IME preedit first → closes an open `<Popover>` → blurs focus → or closes the window if unhandled.
 
+## Simple Handwritten Dispatch (`OnEvent` & `SimpleEventSlot`)
+
+Handwritten `RaviaComponent` controls that emit targets via `b.Button(...)`, `b.Canvas(..., InteractionMode.Click)` / `InteractionMode.Drag`, or `ElementNode.SimpleEventSlot` (`65535`) receive events directly in `protected override void OnEvent(in UiEvent e)` without declaring explicit slot constants. `Ravia.Compiler` reserves slot `65535` by capping generated event slots at `ElementNode.MaxGeneratedEventSlot` (`65534`, emitting `RAV003` on overflow) and automatically forwards `SimpleEventSlot` to `base.DispatchEvent` so `.ravia` and handwritten helpers compose cleanly on the same component. See [Custom Controls & 1-Arg `Render` Migration](/components/custom-controls-and-migration/).
+
 ## Next Steps
 
 - [Button](/components/controls/button/)

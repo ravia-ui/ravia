@@ -24,7 +24,7 @@ public sealed record ParityScenarioDefinition(
     Func<RaviaComponent> Factory);
 
 /// <summary>
-/// Canonical registry of all 7 <c>M12p</c>/<c>M13</c> capability scenario groups shared by headless
+/// Canonical registry of all 8 <c>M12p</c>/<c>M13</c>/<c>M15</c> capability scenario groups shared by headless
 /// smoke tests (<c>Ravia.Web.Tests</c>) and live Chromium parity verification (<c>make verify-web-parity</c>).
 /// </summary>
 public static class ParityScenarioCatalog
@@ -38,9 +38,10 @@ public static class ParityScenarioCatalog
         new("nav-input-overlays", "Buttons, TextInput/TextArea IME, Overlays & SPA Links", 600f, 620f, static () => new ParityNavInputOverlaysScenario()),
         new("controls-rich", "Ravia.Controls, DataGrid, RichTextEditor & A2UiSurface", 600f, 820f, static () => new ParityControlsRichScenario()),
         new("visual-fx-glass-light", "Visual FX, Liquid/Fluted Glass, LightScene & Compute", 600f, 520f, static () => new ParityVisualFxGlassLightScenario()),
+        new("m15-authoring-canvas", "M15 1-Arg Render, Fragments & Scoped Canvas", 600f, 560f, static () => new ParityM15AuthoringCanvasScenario()),
     ];
 
-    /// <summary>All 7 canonical parity scenario definitions in deterministic execution order.</summary>
+    /// <summary>All 8 canonical parity scenario definitions in deterministic execution order.</summary>
     public static IReadOnlyList<ParityScenarioDefinition> All => s_scenarios;
 
     /// <summary>Attempts to resolve a scenario definition by its canonical slug (case-insensitive).</summary>

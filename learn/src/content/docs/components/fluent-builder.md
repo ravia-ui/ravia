@@ -25,6 +25,7 @@ Just like `.ravia` / `.razor`, `FluentFrameBuilder.Text(in style, $"Count: {coun
 
 ## Next Steps
 
+- [Custom Controls & 1-Arg `Render` Migration (`OwnerId`, `OnEvent`, `CanvasScope`)](/components/custom-controls-and-migration/)
 - [Spring animations (`UseSpring`)](/styling/animations/)
 - [Zero-GC authoring guide](/fundamentals/zero-gc-guide/)
 - [`FluentFrameBuilder`](/api/ravia/fluentframebuilder/) API Reference

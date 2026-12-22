@@ -41,7 +41,8 @@ Under `DEBUG || RAVIA_DIAGNOSTICS`, `Ravia.Compiler` emits two reflection-free o
 
 Press **`F12`** on desktop (or **`Shift+F12`** to toggle subtree memoization cache-hit outlines, or call `driver.SetOverlayOptionsAsync(...)` remotely) to activate the single-pass `OverlayPortal`:
 
-- **Box-Model bands & source callout:** Draws Margin (coral), Border (amber), Padding (green), and Content (blue) bands plus a `<Tag> W×H · file.ravia:line` badge formatted directly into `FrameArena` via `ArenaInterpolatedStringHandler` (**`0 B` steady-state GC**).
+- **Box-Model bands & source callout:** Draws Margin (coral), Border (amber), Padding (green), and Content (blue) bands plus a `<Tag> W×H · file.ravia:line` badge (including `<Canvas>` badges for `ElementKind.Canvas`) formatted directly into `FrameArena` via `ArenaInterpolatedStringHandler` (**`0 B` steady-state GC**).
+- **Cross-boundary owner & duplicate-target inspection:** `diagnostics.inspectElement` reports `Element.EventSlotId` alongside cross-boundary `OwnerComponentId`, `OwnerStableKey`, and `OwnerEventSlotId` (matching topmost/`NodeIndex` resolution in `RaviaTestHost`), and `diagnostics.getDuplicateTarget` (`remoteDriver.GetDuplicateTargetAsync()`) surfaces colliding `(ComponentId, StableKey)` targets on live apps.
 - **Tap-to-Pick (`HitTester.HitTestAnyVisibleNode`):** Highlights any visible container, text, icon, or control under the pointer (`0 B` GC) and locks selection on click.
 - **Arena checkpoint isolation:** `FrameLoopController` snapshots and restores `FrameArena` immediately after `RenderFrame`, ensuring ping-pong subtree memoization, `GetTreeAsync()`, VoiceOver/TalkBack, and `VisualLinter` observe a 100% untouched scene tree.
 

@@ -16,6 +16,8 @@ Ravia UI ships a complete interactive studio and productivity foundation with **
 - `PushClipRect` and `PushClipRoundedRect` (up to 4-deep nested rounded clips, supporting rotated `<Canvas>` subtrees)
 - Optional `.ravia` HUD overlay children directly inside `<Canvas>`
 
+For handwritten C# controls, prefer the guarded [`FrameBuilder.Canvas`](/components/custom-controls-and-migration/#5-scoped-2d-vector-drawing-canvasscope--canvasbudget) (`CanvasScope` + `CanvasBudget`) helper over raw `BeginCanvas`/`CommitCanvasCommands`/`EndCanvas`.
+
 ```csharp
 using Ravia;
 

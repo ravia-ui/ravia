@@ -484,4 +484,99 @@ internal static class ParityDifferentialTrees
 
         b.CloseCol();
     }
+
+    /// <summary>Group 8 (<c>m15-authoring-canvas</c>): dual steppers row, fragment swap header, 2-row reorderable fragment list, and passive + clickable explicit-px Canvas pair.</summary>
+    public static void BuildM15AuthoringCanvasTree(ref FrameBuilder b)
+    {
+        Style root = Style.Default with
+        {
+            Direction = FlexDirection.Column,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Percent(100f),
+            Padding = Edges.All(12f),
+            GapRow = 10f,
+        };
+        b.OpenCol(in root, 1u, 800u);
+
+        Style stepperRow = Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Px(48f),
+            GapColumn = 10f,
+            AlignItems = AlignItems.Center,
+        };
+        b.OpenRow(in stepperRow, 1u, 801u);
+        Style stepperCard = Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            FlexGrow = 1f,
+            Height = Dimension.Px(44f),
+            AlignItems = AlignItems.Center,
+            JustifyContent = JustifyContent.SpaceBetween,
+            Padding = new Edges(6f, 10f, 6f, 10f),
+            BorderWidth = 1f,
+        };
+        b.OpenRow(in stepperCard, 1u, 802u);
+        b.Box(Style.Default with { Width = Dimension.Px(28f), Height = Dimension.Px(28f) }, 1u, 803u);
+        b.CloseRow();
+        b.OpenRow(in stepperCard, 1u, 804u);
+        b.Box(Style.Default with { Width = Dimension.Px(28f), Height = Dimension.Px(28f) }, 1u, 805u);
+        b.CloseRow();
+        b.CloseRow();
+
+        Style fragHeader = Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Px(44f),
+            GapColumn = 10f,
+            AlignItems = AlignItems.Center,
+        };
+        b.OpenRow(in fragHeader, 1u, 810u);
+        b.Box(Style.Default with { Width = Dimension.Px(96f), Height = Dimension.Px(34f) }, 1u, 811u);
+        b.Box(Style.Default with { Width = Dimension.Px(110f), Height = Dimension.Px(18f) }, 1u, 812u);
+        b.CloseRow();
+
+        Style fragList = Style.Default with
+        {
+            Direction = FlexDirection.Column,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Px(104f),
+            GapRow = 8f,
+        };
+        b.OpenCol(in fragList, 1u, 820u);
+        Style fragRow = Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Px(48f),
+            AlignItems = AlignItems.Center,
+            JustifyContent = JustifyContent.SpaceBetween,
+            Padding = new Edges(6f, 10f, 6f, 10f),
+            BorderWidth = 1f,
+        };
+        b.OpenRow(in fragRow, 1u, 821u);
+        b.Box(Style.Default with { Width = Dimension.Px(88f), Height = Dimension.Px(32f) }, 1u, 822u);
+        b.CloseRow();
+        b.OpenRow(in fragRow, 1u, 823u);
+        b.Box(Style.Default with { Width = Dimension.Px(88f), Height = Dimension.Px(32f) }, 1u, 824u);
+        b.CloseRow();
+        b.CloseCol();
+
+        Style canvasRow = Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Px(84f),
+            GapColumn = 12f,
+            AlignItems = AlignItems.Center,
+        };
+        b.OpenRow(in canvasRow, 1u, 830u);
+        b.Box(Style.Default with { Width = Dimension.Px(260f), Height = Dimension.Px(76f), BorderWidth = 1f }, 1u, 831u);
+        b.Box(Style.Default with { Width = Dimension.Px(260f), Height = Dimension.Px(76f), BorderWidth = 1f }, 1u, 832u);
+        b.CloseRow();
+
+        b.CloseCol();
+    }
 }

@@ -37,6 +37,7 @@ When a native engine (e.g., `maplibre-native-c`, `AVFoundation`, `Camera2`/`Medi
 
 ## Related Guides
 
+- [Custom Controls & 1-Arg `Render` Migration (`CanvasScope` & `CanvasBudget`)](/components/custom-controls-and-migration/)
 - [`<GpuViewport>` & Custom WGSL](/components/controls/gpu-viewport/)
 - [`<Canvas>`, Gestures & Shortcuts](/components/controls/canvas-gestures-shortcuts/)
 - [`<Video>` & `<NativeHost>`](/components/controls/video-and-native-host/)

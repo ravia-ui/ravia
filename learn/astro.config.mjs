@@ -57,6 +57,7 @@ export default defineConfig({
             { label: 'Generics, Directives & Logical RTL', slug: 'guides/generics-directives-and-rtl-tokens' },
             { label: 'Events, focus & keyboard', slug: 'components/events-and-focus' },
             { label: 'ErrorBoundary & Text Editing (Undo/UAX #29)', slug: 'components/error-boundary-and-text-editing' },
+            { label: 'Custom Controls & 1-Arg Render Migration', slug: 'components/custom-controls-and-migration' },
             { label: 'Fluent FrameBuilder API', slug: 'components/fluent-builder' },
             {
               label: 'Built-in Controls',

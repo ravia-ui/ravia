@@ -1,4 +1,4 @@
-import { inspectPngBuffer } from '../lib/parity-assertions.mjs';
+import { assertLandmarkComparison, compareLandmarks, inspectPngBuffer } from '../lib/parity-assertions.mjs';
 
 /**
  * Clicks the center of a landmark inside #ravia-webgpu-canvas using settled WebGPU LayoutBox coordinates.
@@ -64,7 +64,7 @@ async function settleInteraction(page) {
 }
 
 /**
- * Canonical 7-group M12p/M13 parity scenario descriptors.
+ * Canonical 8-group M12p/M13/M15 parity scenario descriptors.
  */
 export const PARITY_SCENARIOS = [
     {
@@ -360,6 +360,93 @@ export const PARITY_SCENARIOS = [
             if (st.htmlState !== expectedState || st.webGpuState !== expectedState) {
                 throw new Error(
                     `visual-fx-glass-light toggle mismatch: html='${st.htmlState}', webGpu='${st.webGpuState}' (expected '${expectedState}').`,
+                );
+            }
+        },
+    },
+    {
+        slug: 'm15-authoring-canvas',
+        viewports: [{ width: 600, height: 560 }],
+        tolerancePx: 3.5,
+        relaxedHeightLabels: ['p:root', 'p:stepper-row', 'p:frag-header', 'p:frag-list', 'p:canvas-row'],
+        relaxedTextLabels: ['p:stepper-a-up', 'p:stepper-b-up', 'p:frag-swap', 'p:frag-row-101', 'p:frag-row-102'],
+        async interact(page) {
+            // 1. Click Stepper B '+' (shared local key 2u must increment only Stepper B).
+            await page.locator('#ravia-html-root [aria-label="p:stepper-b-up"]').click();
+            await clickWebGpuLandmark(page, 'p:stepper-b-up');
+            await settleInteraction(page);
+
+            // 2. Capture pre-swap row vertical positions on both hosts, then swap fragment rows ([101, 102] -> [102, 101]).
+            const getRowPositions = async () =>
+                page.evaluate(() => {
+                    const html101 = document
+                        .querySelector('#ravia-html-root [aria-label="p:frag-row-101"]')
+                        ?.getBoundingClientRect();
+                    const html102 = document
+                        .querySelector('#ravia-html-root [aria-label="p:frag-row-102"]')
+                        ?.getBoundingClientRect();
+                    const boxes = window.__raviaParity.getWebGpuSnapshot().boxes || [];
+                    const gpu101 = boxes.find((b) => b.label === 'p:frag-row-101');
+                    const gpu102 = boxes.find((b) => b.label === 'p:frag-row-102');
+                    return {
+                        html101Y: html101 ? html101.top : null,
+                        html102Y: html102 ? html102.top : null,
+                        gpu101Y: gpu101 ? gpu101.y : null,
+                        gpu102Y: gpu102 ? gpu102.y : null,
+                    };
+                });
+
+            const beforeSwap = await getRowPositions();
+            if (
+                beforeSwap.html101Y === null ||
+                beforeSwap.html102Y === null ||
+                beforeSwap.gpu101Y === null ||
+                beforeSwap.gpu102Y === null ||
+                !(beforeSwap.html101Y < beforeSwap.html102Y) ||
+                !(beforeSwap.gpu101Y < beforeSwap.gpu102Y)
+            ) {
+                throw new Error(`m15-authoring-canvas expected row 101 above row 102 before swap: ${JSON.stringify(beforeSwap)}`);
+            }
+
+            await page.locator('#ravia-html-root [aria-label="p:frag-swap"]').click();
+            await clickWebGpuLandmark(page, 'p:frag-swap');
+            await settleInteraction(page);
+
+            const afterSwap = await getRowPositions();
+            if (
+                afterSwap.html101Y === null ||
+                afterSwap.html102Y === null ||
+                afterSwap.gpu101Y === null ||
+                afterSwap.gpu102Y === null ||
+                !(afterSwap.html102Y < afterSwap.html101Y) ||
+                !(afterSwap.gpu102Y < afterSwap.gpu101Y)
+            ) {
+                throw new Error(`m15-authoring-canvas expected row 102 above row 101 after swap: ${JSON.stringify(afterSwap)}`);
+            }
+
+            // Re-verify HTML <-> WebGPU landmark geometry & overlap parity after fragment reorder.
+            const postSwapCmp = await compareLandmarks(page, {
+                defaultTolerancePx: 3.5,
+                relaxedHeightLabels: ['p:root', 'p:stepper-row', 'p:frag-header', 'p:frag-list', 'p:canvas-row'],
+                relaxedTextLabels: ['p:stepper-a-up', 'p:stepper-b-up', 'p:frag-swap', 'p:frag-row-101', 'p:frag-row-102'],
+            });
+            assertLandmarkComparison(postSwapCmp, 'm15-authoring-canvas:post-swap');
+
+            // 3. Click item 101's parent-owned button after reorder.
+            await page.locator('#ravia-html-root [aria-label="p:frag-row-101"]').click();
+            await clickWebGpuLandmark(page, 'p:frag-row-101');
+            await settleInteraction(page);
+
+            // 4. Click the interactive CanvasScope surface.
+            await page.locator('#ravia-html-root [aria-label="p:m15-canvas-click"]').click();
+            await clickWebGpuLandmark(page, 'p:m15-canvas-click');
+            await settleInteraction(page);
+
+            const st = await page.evaluate(() => window.__raviaParity.getHostState());
+            const expectedState = 'stepperA=0;stepperB=1;order=102,101;i101=1;i102=0;canvas=1';
+            if (st.htmlState !== expectedState || st.webGpuState !== expectedState) {
+                throw new Error(
+                    `m15-authoring-canvas interaction mismatch: html='${st.htmlState}', webGpu='${st.webGpuState}' (expected '${expectedState}').`,
                 );
             }
         },

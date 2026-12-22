@@ -513,6 +513,12 @@ cp "${STAGE_DIR}/NuGet.Config" "${LIB_DIR}/NuGet.Config"
 dotnet test "${LIB_DIR}/SampleDesignSystem.slnx" -nr:false -p:NuGetAudit=false
 dotnet pack "${LIB_DIR}/SampleDesignSystem/SampleDesignSystem.csproj" -c Release -nr:false -p:NuGetAudit=false -o "${STAGE_DIR}/lib-pkg"
 
+M15_EXT_ARGS=(--stage-dir "${STAGE_DIR}" --version "${VERSION}")
+if [ "${SKIP_GPU_PREVIEW}" -eq 1 ]; then
+  M15_EXT_ARGS+=(--skip-gpu-preview)
+fi
+bash "${SCRIPT_DIR}/verify-nuget-m15-external.sh" "${M15_EXT_ARGS[@]}"
+
 echo "=== 6. Validating 'dotnet new raviaplugin' in pure NuGet mode (Must-Fail #4b) ==="
 PLUGIN_DIR="${STAGE_DIR}/SamplePlugin"
 dotnet new raviaplugin -n SamplePlugin --package-id Acme.SamplePlugin --ravia-version "${VERSION}" -o "${PLUGIN_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"

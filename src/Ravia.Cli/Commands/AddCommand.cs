@@ -57,7 +57,7 @@ internal static partial class AddCommand
 
     private const string RepoNuGetCondition = "'$(RaviaRepoRoot)' == ''";
     private const string RepoLocalCondition = "'$(RaviaRepoRoot)' != ''";
-    private const string DefaultFallbackVersion = "0.1.0-alpha.5";
+    private const string DefaultFallbackVersion = "0.1.0-alpha.6";
 
     [GeneratedRegex(@"public\s+static\s+void\s+Configure\s*\(\s*(?:global::)?(?:Ravia\.)?RaviaAppBuilder\s+(?<param>[A-Za-z_][A-Za-z0-9_]*)\s*\)", RegexOptions.CultureInvariant)]
     private static partial Regex ConfigureMethodRegex();

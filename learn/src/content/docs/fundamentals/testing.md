@@ -23,7 +23,7 @@ Write portable user flows against `IRaviaDriver` (`FindByKeyAsync`, `FindByTextA
 - **Pure-C# PNG codec:** Encodes straight-`Rgba8Unorm` goldens and decodes 1/2/4/8/16-bit PNGs (Grayscale, RGB, Indexed `PLTE`+`tRNS`, Grayscale+Alpha, RGBA, all 5 filters) so external Figma or macOS reference mockups compare cleanly via `CompareAgainstMockupAsync(..., new MockupDiffOptions { IgnoreRegions = [...] })`.
 - **Actionable failure artifacts:** Set `RAVIA_UPDATE_GOLDENS=1` (or `GoldenDiffOptions.UpdateMode = true`) to create/refresh baselines. On mismatch, `Ravia.Testing` writes `.actual.png`, `.diff.png` (grayscale + yellow→orange→magenta heat ramp), `.side-by-side.png`, and NativeAOT source-generated `.layout.json` (with `<TextInput IsPassword="true">` values automatically masked as `•`).
 
-## Automated 5-Rule Visual & Layout Linter
+## Automated Visual & Layout Linter
 
 Call `host.AssertNoVisualIssues()` (or `host.RunVisualLint(options)`) to deterministically catch:
 
@@ -32,6 +32,11 @@ Call `host.AssertNoVisualIssues()` (or `host.RunVisualLint(options)`) to determi
 3. **`InteractiveOverlap`** — unintended hit-rect overlap between non-ancestor visible interactive peers in the same overlay layer.
 4. **`TouchTargetSize`** — interactive elements smaller than `44×44 pt` under `InputModality.Touch`.
 5. **`WcagContrast`** — text failing WCAG 2.1 AA contrast (`4.5:1` normal, `3.0:1` large) against its alpha-composited ancestor background (exempting placeholders and dimmed/disabled controls by default per WCAG 2.1 SC 1.4.3).
+6. **`DuplicateTarget` (opt-in)** — flags every unordered pair of visible interactive or measured `<Canvas>` nodes sharing the same `(ComponentId, StableKey)` (with `"DUPKEY"` redline boxes), or call `host.AssertNoDuplicateTargets()` / `host.TryFindDuplicateTarget(out diag)` directly.
+
+## Identity-Scoped Lookup (`UiTarget.ByIdentity`)
+
+When sibling component instances share the same component-local key (for example, two `Stepper` controls both using `Up = 2u`), inspect and target a specific mounted instance unambiguously with `host.FindAllByStableKey(key)`, `host.FindByIdentity(componentId, stableKey)`, and `UiTarget.ByIdentity(componentId, stableKey)`. Every `UiTreeNode` and `UiElementRef` also exposes its additive `EventSlotId`. See [Custom Controls & 1-Arg `Render` Migration](/components/custom-controls-and-migration/#6-testing--diagnostics-inspection-by-identity).
 
 ## Built-In `0 B` GC & `0%` Idle CPU Assertions
 

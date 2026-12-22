@@ -445,7 +445,7 @@ public unsafe ref struct ArenaInterpolatedStringHandler
         return true;
     }
 
-    private static bool TryFormatInt64Ascii(long value, Span<byte> destination, out int bytesWritten)
+    internal static bool TryFormatInt64Ascii(long value, Span<byte> destination, out int bytesWritten)
     {
         if (value < 0)
         {
@@ -470,7 +470,7 @@ public unsafe ref struct ArenaInterpolatedStringHandler
         return TryFormatUInt64Ascii((ulong)value, destination, out bytesWritten);
     }
 
-    private static bool TryFormatUInt64Ascii(ulong value, Span<byte> destination, out int bytesWritten)
+    internal static bool TryFormatUInt64Ascii(ulong value, Span<byte> destination, out int bytesWritten)
     {
         Span<byte> tmp = stackalloc byte[20];
         int pos = tmp.Length;

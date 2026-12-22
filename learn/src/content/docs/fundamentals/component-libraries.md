@@ -8,9 +8,9 @@ Ravia UI supports portable, pure-`net11.0` component libraries that compile `.ra
 ## Scaffolding a Component Library (`dotnet new ravialib`)
 
 ```bash
-dotnet new install Ravia.Templates::0.1.0-alpha.5
+dotnet new install Ravia.Templates::0.1.0-alpha.6
 # Or install from a local pack output:
-# dotnet new install artifacts/nuget/Ravia.Templates.0.1.0-alpha.5.nupkg
+# dotnet new install artifacts/nuget/Ravia.Templates.0.1.0-alpha.6.nupkg
 
 # Standalone library solution with MyDesignSystem + MyDesignSystem.Tests
 dotnet new ravialib -n MyDesignSystem --package-id Acme.MyDesignSystem

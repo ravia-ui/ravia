@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createParityPage, launchWebGpuBrowser } from './lib/browser-launcher.mjs';
 import { startDevHostServer } from './lib/devhost-server.mjs';
 import {
+    assertLandmarkComparison,
     assertZeroSteadyStateGc,
     compareLandmarks,
     drainAndAssertIdleRaf,
@@ -134,26 +135,7 @@ async function main() {
                         diffs: cmp.diffs,
                         overlaps: cmp.overlaps,
                     };
-                    if (cmp.diffs.length > 0) {
-                        const formatted = cmp.diffs
-                            .slice(0, 8)
-                            .map(
-                                (d) =>
-                                    `  ${d.label}: html=(${d.html.x},${d.html.y},${d.html.width}x${d.html.height}) vs gpu=(${d.webGpu.x},${d.webGpu.y},${d.webGpu.width}x${d.webGpu.height}) [dx=${d.dx},dy=${d.dy},dw=${d.dw},dh=${d.dh}]`,
-                            )
-                            .join('\n');
-                        throw new Error(`Landmark geometry drift in '${runTag}':\n${formatted}`);
-                    }
-                    if (cmp.overlaps.length > 0) {
-                        const formatted = cmp.overlaps
-                            .slice(0, 8)
-                            .map(
-                                (o) =>
-                                    `  [${o.host}] parent=${o.parent}: '${o.first}' overlaps '${o.second}' by ${o.overlapX}x${o.overlapY}px`,
-                            )
-                            .join('\n');
-                        throw new Error(`Flow-sibling overlap detected in '${runTag}':\n${formatted}`);
-                    }
+                    assertLandmarkComparison(cmp, runTag);
 
                     // Scripted scenario interactions on both HTML and WebGPU.
                     if (spec.interact) {

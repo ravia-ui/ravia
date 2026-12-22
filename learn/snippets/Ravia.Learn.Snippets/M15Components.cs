@@ -535,4 +535,29 @@ public static class M15Components
         _ = duplicate;
     }
     #endregion
+
+    #region M15OwnerIdAndRenderChild
+    public sealed class ChildHostExample : RaviaComponent
+    {
+        private const uint ChildTypeId = 10u;
+
+        public override void Render(scoped ref FrameBuilder b)
+        {
+            // Read the active generational ComponentId directly from FrameBuilder.OwnerId.
+            ComponentId selfId = b.OwnerId;
+
+            if (!b.TryGetChild(selfId, ChildTypeId, stableKey: 1u, out Counter? child, out ComponentId childId))
+            {
+                child = new Counter();
+                childId = b.MountChild(selfId, ChildTypeId, stableKey: 1u, child);
+            }
+
+            // ALWAYS render children through b.RenderChild(...) so ComponentHost switches
+            // FrameBuilder.OwnerId to childId and restores selfId in finally.
+            // NEVER call child.Render(ref b) directly: that leaves OwnerId pointing at selfId
+            // and routes the child's events back to the parent instead of the child.
+            b.RenderChild(child, childId, paramsChanged: false);
+        }
+    }
+    #endregion
 }

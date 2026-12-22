@@ -7,6 +7,12 @@ Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every f
 
 ## Shipped Milestones
 
+### Release `0.1.0-alpha.6` — Milestone M15 (Component-Aware Rendering, 1-Arg `RaviaComponent.Render` & Guarded `CanvasScope`)
+- **Single 1-Arg `Render(scoped ref FrameBuilder b)` Contract:** Handwritten C# controls and `.ravia`-generated components now share one `Render(scoped ref FrameBuilder b)` contract with stack-only builder-local ownership (`FrameBuilder.OwnerId`), automatic lexical owner/scope restoration across `ComponentHost.RenderRoot`/`RenderChild`, `RenderFragment`/`RenderFragment<TContext>`, `ErrorBoundary` rollback, `RaviaWebHost`/`RaviaWebGpuHost`, and `WebCameraAdapterRegistry`. See [Custom Controls & 1-Arg `Render` Migration](/components/custom-controls-and-migration/).
+- **Zero-GC Authoring Helpers & Simple Dispatch:** Added `InteractionState`, `FrameBuilder.GetInteraction(uint key = 1)`, `InteractionPresets`, zero-GC `FrameBuilder.Button(ReadOnlySpan<byte> / ArenaInterpolatedStringHandler, uint key = 1)`, `RaviaComponent.OnEvent(in UiEvent)` routed via reserved `ElementNode.SimpleEventSlot` (`65535`; compiler slots capped at `65534` with `RAV003`), and `DuplicateTargetDiagnostics.TryFind` (`0 B` GC).
+- **Exclusively Guarded `CanvasScope` & Public `CanvasBudget`:** Added stack-only `FrameBuilder.Canvas(in Style, InteractionMode, uint key = 1)` with full 1:1 vector/clip/transform/gradient/path/text forwarding, builder-side copy/reentrancy/cross-arena exclusivity guards, public `CanvasBudget` (`RemainingCommands`/`Points`/`Gradients`/`Utf8Bytes`, `CanFit`), `CanvasDrawContext.IsOpen`, and incremental `Slider` & `NumericField` pilot adoption.
+- **Identity-Scoped Testing, Diagnostics & Web Parity:** Added `UiTarget.ByIdentity`, `EventSlotId`, `FindByIdentity`/`FindAllByStableKey`/`AssertNoDuplicateTargets`, opt-in `VisualLintRule.DuplicateTarget`, cross-boundary `OwnerComponentId`/`OwnerStableKey`/`OwnerEventSlotId` & `diagnostics.getDuplicateTarget` RPC, Group 8 `m15-authoring-canvas` HTML ↔ WebGPU parity, and verified clean-feed `0.1.0-alpha.6` external control consumers (`0 B` steady-state GC, `0` Rust/ABI changes).
+
 ### Release `0.1.0-alpha.5` — Milestones M12, M13 & M14 (Production Web, Liquid Glass / `Ravia.Fx`, Software Rendering Fallback & 38-Package Suite)
 - Publishes the complete **38-package** NuGet suite (`Ravia.*`, `Ravia.Web*`, `Ravia.Fx`, and multi-RID native runtime packages) covering `M12`, `M13`, and `M14` below.
 
