@@ -49,3 +49,7 @@ metal = "0.31"
 
 [target.'cfg(target_os = "android")'.dependencies]
 ash = "0.38"
+
+[dev-dependencies]
+# Tests the rules of the patched copy in ../third_party/gpu-alloc.
+gpu-alloc = "0.6.2"

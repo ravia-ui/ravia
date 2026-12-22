@@ -263,6 +263,7 @@ fn filter(ctx: &Inputs<'_>, index: usize) -> Filter {
         label: Some("shadow filter"),
         source: wgpu::ShaderSource::Wgsl(code.into()),
     });
+    let _compiling = crate::Compiling;
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("shadow filter"),
         layout: Some(&pipeline_layout),

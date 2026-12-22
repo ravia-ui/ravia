@@ -1,0 +1,2 @@
+# Keep upstream formatting, so a diff against gpu-alloc 0.6.2 shows only our changes.
+disable_all_formatting = true

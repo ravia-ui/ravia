@@ -17,6 +17,7 @@ pub fn fullscreen(
         label: Some("Three environment"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
+    let _compiling = crate::Compiling;
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Three environment"),
         layout: None,

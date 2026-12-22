@@ -1,5 +1,6 @@
 [workspace]
 members = ["ravia_native", "ravia_three"]
+exclude = ["third_party"]
 resolver = "2"
 
 [workspace.package]
@@ -27,3 +28,7 @@ lto = "thin"
 codegen-units = 1
 panic = "unwind"
 opt-level = 3
+
+# Vulkan memory blocks that start at 1 MiB instead of 8 MiB; see third_party/gpu-alloc/RAVIA.md.
+[patch.crates-io]
+gpu-alloc = { path = "third_party/gpu-alloc" }

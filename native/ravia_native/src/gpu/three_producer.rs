@@ -212,6 +212,7 @@ fn pipelines(
 ) -> [wgpu::RenderPipeline; 2] {
     let shader = device.create_shader_module(wgpu::include_wgsl!("three_producer/video.wgsl"));
     FORMATS.map(|format| {
+        let _compiling = crate::native_heap::Compiling;
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("three dynamic conversion"),
             layout,

@@ -581,6 +581,7 @@ impl Pipelines {
             write_mask: wgpu::ColorWrites::ALL,
         })];
         let (cull_mode, front_face) = key.primitive();
+        let _compiling = crate::Compiling;
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ravia_three_mesh_pipeline"),
             layout: Some(layout),
@@ -673,6 +674,7 @@ impl Pipelines {
         }
         if !self.output_cache.contains_key(&format) {
             device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let _compiling = crate::Compiling;
             let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("ravia_three_output_pipeline"),
                 layout: Some(&self.output_pipeline_layout),

@@ -409,6 +409,7 @@ impl RaviaSurface {
                 }
             },
         );
+        crate::native_heap::release_after_compile();
         (result, outcome)
     }
 
@@ -490,6 +491,9 @@ impl RaviaSurface {
             self.capture_target = None;
         }
         self.renderer.trim_image_cache(ctx, aggressive);
+        if aggressive {
+            crate::native_heap::release_free_pages();
+        }
     }
 
     /// Detaches a context, freeing its cached GPU images and glyph atlas texture and reporting
@@ -558,6 +562,7 @@ impl RaviaSurface {
             .renderer
             .render_to_view(&view, self.config.width, self.config.height);
         output.present();
+        crate::native_heap::release_after_compile();
         Ok(stats)
     }
 

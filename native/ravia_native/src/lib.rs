@@ -51,6 +51,7 @@ pub mod image_encode;
 pub mod layout;
 mod layout_cache;
 pub mod layout_direction;
+mod native_heap;
 pub mod overlay;
 pub mod paint_common;
 #[cfg(any(
@@ -98,6 +99,8 @@ mod tests_software;
 ))]
 mod tests_software_w7b;
 
+#[cfg(test)]
+mod tests_gpu_alloc;
 #[cfg(test)]
 mod tests_m13;
 #[cfg(test)]

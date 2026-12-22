@@ -363,6 +363,7 @@ pub(super) fn create_render_pipelines(
     });
 
     let make = |label: &'static str, entry: &'static str, blend: wgpu::BlendState| {
+        let _compiling = crate::native_heap::Compiling;
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&pipeline_layout),
@@ -480,6 +481,7 @@ pub(super) fn create_video_render_pipeline(
         push_constant_ranges: &[],
     });
 
+    let _compiling = crate::native_heap::Compiling;
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("ravia_video_yuv_pipeline"),
         layout: Some(&pipeline_layout),
@@ -541,6 +543,7 @@ pub(super) fn create_hole_punch_render_pipeline(
         },
     };
 
+    let _compiling = crate::native_heap::Compiling;
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("ravia_hole_punch_pipeline"),
         layout: Some(&pipeline_layout),

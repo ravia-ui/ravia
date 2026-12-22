@@ -48,6 +48,24 @@ pub use pipelines::PipelineKey;
 pub use renderer::{FrameCapacities, RenderFrame, RenderTargets, Renderer, RendererError};
 pub use resources::{wireframe_count, wireframe_indices};
 
+/// Set when a pipeline was compiled since the last [`take_pipeline_compiled`].
+static PIPELINE_COMPILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Declared before creating a pipeline, and sets the flag on drop: after the compile, not while it runs.
+#[must_use]
+pub(crate) struct Compiling;
+
+impl Drop for Compiling {
+    fn drop(&mut self) {
+        PIPELINE_COMPILED.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// Reports, once, that a pipeline was compiled. The host then releases the shader compiler's freed memory.
+pub fn take_pipeline_compiled() -> bool {
+    PIPELINE_COMPILED.swap(false, std::sync::atomic::Ordering::Acquire)
+}
+
 /// Optional compressed-texture features requested when the adapter has them (plan F3a-3 K10).
 #[must_use]
 pub const fn compressed_features() -> wgpu::Features {

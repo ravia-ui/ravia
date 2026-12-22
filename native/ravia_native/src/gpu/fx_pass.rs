@@ -199,6 +199,7 @@ fn create_fx_pipeline(
         label: Some(shader_label),
         source: wgpu::ShaderSource::Wgsl(wgsl.into()),
     });
+    let _compiling = crate::native_heap::Compiling;
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(pipe_label),
         layout: Some(layout),

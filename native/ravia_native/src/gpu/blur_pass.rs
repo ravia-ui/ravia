@@ -143,6 +143,7 @@ impl BlurPipelineSet {
 
         let make_pipe =
             |label: &'static str, entry: &'static str, blend: Option<wgpu::BlendState>| {
+                let _compiling = crate::native_heap::Compiling;
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&pipeline_layout),

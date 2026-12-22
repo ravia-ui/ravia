@@ -114,6 +114,7 @@ impl MipGenerator {
             ..
         } = self;
         pipelines.entry(format).or_insert_with(|| {
+            let _compiling = crate::Compiling;
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("ravia_three_mip_pipeline"),
                 layout: Some(pipeline_layout),

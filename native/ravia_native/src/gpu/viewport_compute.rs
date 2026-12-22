@@ -202,6 +202,7 @@ impl ViewportComputeResources {
             push_constant_ranges: &[],
         });
 
+        let _compiling = crate::native_heap::Compiling;
         let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("ravia_vp_compute_pipeline"),
             layout: Some(&pipeline_layout),

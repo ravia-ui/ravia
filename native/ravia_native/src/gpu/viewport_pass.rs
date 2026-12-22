@@ -226,6 +226,7 @@ impl ViewportPassResources {
             &[]
         };
 
+        let _compiling = crate::native_heap::Compiling;
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ravia_vp_custom_pipeline"),
             layout: Some(&pipeline_layout),
