@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | v1.22 (2026-12-20) — M14 complete. M15 follows v0.1.0-alpha.5. M9.0, M9.1 and the M9c reassessment precede M16. M16–M19 scheduled on [Waves 9–12](lanes/README.md#waves-912-ownership). [Changelog](#changelog). |
-| **Date** | 2026-12-20 |
+| **Status** | v1.22 (2026-12-22) — M0–M5, M6a–M6d, M7–M8, M11–M15 complete (`E8b` `64e0c79`). M9.0, M9.1 and the M9c reassessment precede M16. M16–M19 scheduled on [Waves 9–12](lanes/README.md#waves-912-ownership). [Changelog](#changelog). |
+| **Date** | 2026-12-22 |
 | **Based on** | [Vision](../01-vision-and-motivation.md), [Architecture & Rendering](../02-architecture-and-rendering.md), [Cross-Platform & Mobile](../03-cross-platform-and-mobile.md), [Engine Checklist](../05-roadmap-and-engine-checklist.md), Flutter+Rust benchmark `~/work/perfecttimeline/code/rust/pt-app/pt_app` + `pt-engine`, Blazor+MAUI+Web benchmark `~/work/Spotgide/code/frontend/Spotgide-Blazor`, and Flutter+.NET 11 benchmark `~/work/gastro-support/code` |
 
 This roadmap turns Ravia UI's vision—**Flutter-level cross-platform compatibility, Blazor-style `.ravia` control ergonomics, ~35–45 MB NativeAOT footprint, `0 B` steady-state GC, and semantic-HTML Phase-2 Web**—into an ordered series of milestones (`M0`–`M19`). Milestones are sized relatively (**S** ≈ small, **M** ≈ medium, **L** ≈ large) rather than with fixed dates.
@@ -487,7 +487,7 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 
 **Done when** — A handwritten and a generated RaviaComponent share one Render(ref FrameBuilder) contract. A single interactive target needs no explicit owner, key or slot. Nested, repeated and cached content routes input correctly across supported renderers with 0 B steady-state GC.
 
-*Status: 🟡 **In progress** — `M15.0` (`ff28e74`), **Wave 8A** (`566789d`), **Wave 8B** (`53423a6`), **Wave 8C** (`1a21497`), & **serial `B8c`** (`d0262a7`, atomic 1-arg `Render` migration) shipped on `main`; serial **`E8b`** (Learn, templates, packaging & final validation) next. E8b hands the verified baseline to M9.0. M6c.2b and M10 remain independent. Additional complex controls are deferred.*
+*Status: ✅ **Complete** — `M15.0` (`ff28e74`), **Wave 8A** (`566789d`), **Wave 8B** (`53423a6`), **Wave 8C** (`1a21497`), **serial `B8c`** (`d0262a7`), & **serial `E8b`** (`64e0c79`) complete. All five M16 compatibility proofs and the verified `0.1.0-alpha.6` 38-package baseline are handed off to [`M9.0`](milestones/m9.md#3-order-and-next-step). M6c.2b and M10 remain independent. Additional complex controls are deferred.*
 
 ---
 
