@@ -1,8 +1,8 @@
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/ravia-lockup-horizontal-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="./assets/brand/ravia-lockup-horizontal-light.svg" />
-    <img alt="Ravia UI" src="assets/brand/ravia-lockup-horizontal-light.svg" height="64" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ravia-ui/ravia/main/assets/brand/ravia-lockup-horizontal-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/ravia-ui/ravia/main/assets/brand/ravia-lockup-horizontal-light.svg" />
+    <img alt="Ravia UI" src="https://raw.githubusercontent.com/ravia-ui/ravia/main/assets/brand/ravia-lockup-horizontal-light.svg" height="64" />
   </picture>
 </p>
 
@@ -143,6 +143,11 @@ RaviaUi/
 - **.NET 11 SDK** (`11.0.100`+, pinned in [`global.json`](https://github.com/ravia-ui/ravia/blob/main/global.json))
 - **Rust stable toolchain** (`cargo`, `rustfmt`, `clippy`) + [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov) (for the `≥ 90%` Rust coverage gate)
 - **macOS (Apple Silicon)** with Xcode Command Line Tools to run the native desktop samples
+- **C and C++17 compiler** to build the optional 3D engine (`Ravia.Three`, `make build-three`) from source. It compiles the Basis Universal texture transcoder, the Zstd decoder and `meshoptimizer`:
+  - macOS: Xcode Command Line Tools; iOS: full Xcode
+  - Android: the Android NDK
+  - Windows: Visual Studio Build Tools with the "Desktop development with C++" workload
+  - Linux: GCC or Clang with C++ support (for example `build-essential` on Debian and Ubuntu)
 
 ### Common Commands
 
