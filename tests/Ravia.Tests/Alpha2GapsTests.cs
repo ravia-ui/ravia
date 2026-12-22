@@ -549,7 +549,7 @@ public static class AltThemeTokens
 
 public sealed class SyntheticSwatchComponent : RaviaComponent
 {
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
         Style s = Style.Default with
         {
@@ -680,8 +680,9 @@ public sealed class SyntheticPreviewProvider : IRaviaPreviewProvider
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style svStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -725,8 +726,9 @@ public sealed class SyntheticPreviewProvider : IRaviaPreviewProvider
         public ViewportInfo ObservedViewport { get; private set; }
         public int RenderCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             _ = b.TryReadCascadingValue(null, out ViewportInfo vp);
             ObservedViewport = vp;
@@ -757,8 +759,9 @@ public sealed class SyntheticPreviewProvider : IRaviaPreviewProvider
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Row,
@@ -853,7 +856,7 @@ public sealed class SyntheticPreviewProvider : IRaviaPreviewProvider
 
     private sealed class SimpleBoxComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style s = Style.Default with
             {

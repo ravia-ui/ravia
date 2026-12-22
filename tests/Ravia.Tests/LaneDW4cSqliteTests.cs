@@ -1023,8 +1023,9 @@ public sealed class LaneDW4cSqliteTests
             _query.Refresh();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             int count = _query is not null ? _query.Sync() : 0;
             ReadOnlySpan<LaneDW4cScalarRow> rows = _query is not null ? _query.Rows : ReadOnlySpan<LaneDW4cScalarRow>.Empty;
 

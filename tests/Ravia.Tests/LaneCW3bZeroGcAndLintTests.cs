@@ -407,8 +407,9 @@ public sealed partial class LaneCW3bZeroGcAndLintTests
 
         public int DismissCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

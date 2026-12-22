@@ -19,8 +19,9 @@ public sealed class LaneBW6aWebCssAndAssetTests
 
         public void Refresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, "fallback"u8, selfId.Value, 1u);
         }
 
@@ -53,8 +54,8 @@ public sealed class LaneBW6aWebCssAndAssetTests
 
     private sealed class DummyPage : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Text(Style.Default, "page"u8, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Text(Style.Default, "page"u8, b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId) =>
             b.Text(selfId.Value, 1u, "text-sm"u8, "page"u8);

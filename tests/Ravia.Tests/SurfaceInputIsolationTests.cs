@@ -256,8 +256,9 @@ public sealed class SurfaceInputIsolationTests
         internal int Inputs;
         internal int Changes;
         internal int Blurs;
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var style = Style.Default with { Width = Dimension.Px(100), Height = Dimension.Px(40) };
             b.OpenCol(in style, selfId.Value, 1);
             b.TextInput(in style, componentId: selfId.Value, stableKey: 10, eventSlotId: 1);
@@ -339,8 +340,9 @@ public sealed class SurfaceInputIsolationTests
             Syncs++;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var box = Style.Default with { Width = Dimension.Px(80), Height = Dimension.Px(60) };
             var child = Style.Default with { Width = Dimension.Px(40), Height = Dimension.Px(20) };
             b.OpenCol(in box, selfId.Value, 1);
@@ -642,8 +644,9 @@ public sealed class SurfaceInputIsolationTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var box = Style.Default with { Width = Dimension.Px(80), Height = Dimension.Px(60) };
             b.OpenCol(in box, selfId.Value, 1);
             if (_show)

@@ -46,7 +46,7 @@ public sealed class LaneBW2GenericsAndDirectivesTests
 
             public sealed class SealedBase : RaviaComponent
             {
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public static class StaticBase { }
@@ -344,7 +344,7 @@ public sealed class LaneBW2GenericsAndDirectivesTests
                 [Ravia.RaviaPreview]
                 public sealed class CsGenericPreview<T> : Ravia.RaviaComponent
                 {
-                    public override void Render(scoped ref Ravia.FrameBuilder b, Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref Ravia.FrameBuilder b) { }
                 }
             }
             """;
@@ -879,14 +879,14 @@ public sealed class LaneBW2GenericsAndDirectivesTests
             {
                 public sealed class SameName<T> : RaviaComponent
                 {
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                    public override void Render(scoped ref FrameBuilder b) { }
                 }
 
                 public sealed class OptDiGeneric<T> : RaviaComponent
                 {
                     public T? InjectedDefault { get; }
                     public OptDiGeneric(T? opt = default(T)) => InjectedDefault = opt;
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                    public override void Render(scoped ref FrameBuilder b) { }
                 }
             }
             """;

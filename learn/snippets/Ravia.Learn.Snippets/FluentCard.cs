@@ -4,7 +4,7 @@ public sealed class FluentCard : RaviaComponent
 {
     private bool _expanded;
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
         #region SpringAndFluent
         float width = UseSpring(ref b, key: 1u, target: _expanded ? 320f : 180f, SpringConfig.Snappy, out _);
@@ -35,7 +35,7 @@ public sealed class FluentCard : RaviaComponent
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
 
-        FluentFrameBuilder ui = b.Fluent(selfId);
+        FluentFrameBuilder ui = b.Fluent(b.OwnerId);
         using (ui.ScopeCol(in cardStyle, stableKey: 10u))
         {
             ui.Text(in textStyle, "Fluent FrameBuilder"u8, stableKey: 11u);

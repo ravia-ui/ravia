@@ -6,8 +6,9 @@ public sealed class FrameBuilderFluentTests
 {
     private sealed class LeafChild : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Fluent(selfId)
                 .Text(Style.Default, "Leaf"u8, stableKey: 1u);
         }
@@ -23,8 +24,9 @@ public sealed class FrameBuilderFluentTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var f = b.Fluent(selfId);
             using (f.ScopeColumn(Style.Default, stableKey: 1u))
             {

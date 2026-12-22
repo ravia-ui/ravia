@@ -168,8 +168,9 @@ public sealed partial class ThreeView : RaviaComponent, IViewTarget, IViewLifeti
     protected override void OnMemoryPressure(MemoryPressureLevel level) => TextureLifecycle.OnMemoryPressure(Renderer, level);
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         BindRenderer();
         global::Ravia.Style style = global::Ravia.Style.Default with
         {

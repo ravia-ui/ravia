@@ -57,8 +57,9 @@ public sealed class AnimatedImage : RaviaComponent
     public Action? OnError { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style imgStyle = global::Ravia.Style.Default;
         Style.ApplyTo(ref imgStyle);
 

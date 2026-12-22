@@ -28,8 +28,9 @@ public sealed class ThreePluginTests
 
     public sealed class EmptyRoot : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default;
             b.Box(in s, selfId.Value, 1u);
         }

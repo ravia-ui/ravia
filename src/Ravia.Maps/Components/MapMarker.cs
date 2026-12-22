@@ -81,8 +81,9 @@ public sealed class MapMarker : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (!_hasViewport || (!ChildContent.HasValue && !Template.HasValue))
         {
             return;

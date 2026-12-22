@@ -140,8 +140,9 @@ public sealed partial class A2UiSurface : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (Session is not null && Session.PendingMessageCount != 0)
         {
             Session.FlushPending(suppressNotifyHandle: _handle);

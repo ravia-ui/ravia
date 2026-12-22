@@ -43,7 +43,7 @@ public abstract class FogElement<TFog> : RaviaComponent, FogLinks.ILink
     public Color? Color { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
     }
 

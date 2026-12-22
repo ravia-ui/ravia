@@ -42,8 +42,9 @@ public sealed class LaneCW6aFxControlsAndLightSceneTests
         public float? TimeSeconds { get; set; }
         public int ClickCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(800f), Height = Dimension.Px(600f) };
             _ = b.OpenBox(in rootStyle, selfId.Value, 1u);
 
@@ -449,8 +450,9 @@ public sealed class LaneCW6aFxControlsAndLightSceneTests
         public bool ShowConditionalLight { get; set; } = true;
         public bool EmitEmptyOuter { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out LightScene? outer, out ComponentId outerId))
             {
                 outer = new LightScene();
@@ -679,8 +681,9 @@ public sealed class LaneCW6aFxControlsAndLightSceneTests
 
         public void Refresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.Text(Style.Default, "unused"u8, selfId.Value, 1u);
         }
 

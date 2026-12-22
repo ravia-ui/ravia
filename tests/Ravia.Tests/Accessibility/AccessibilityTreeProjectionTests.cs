@@ -14,8 +14,9 @@ public sealed class AccessibilityTreeProjectionTests
         public bool ShowModal { get; set; }
         public bool ShowScrollItems { get; set; } = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             uint rootIdx = b.OpenCol(Style.Default with
             {
                 Width = Dimension.Px(600f),
@@ -161,8 +162,9 @@ public sealed class AccessibilityTreeProjectionTests
     {
         public string LabelText { get; set; } = "Memoized Badge";
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             uint idx = b.Image(
                 Style.Default with { Width = Dimension.Px(24f), Height = Dimension.Px(24f) },
                 ImageSource.None,
@@ -178,8 +180,9 @@ public sealed class AccessibilityTreeProjectionTests
         public bool IncludeChild { get; set; } = true;
         public int HeaderTicks { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(200f) }, selfId.Value, 1);
             b.Text(Style.Default, $"Tick {HeaderTicks}", selfId.Value, 2);
             if (IncludeChild)
@@ -391,8 +394,9 @@ public sealed class AccessibilityTreeProjectionTests
         public bool ShowNestedTooltip { get; set; }
         public string PasswordValue { get; set; } = "A\U0001F680B";
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f), GapRow = 8f }, selfId.Value, 1);
 
             // Keyed button (key 5) and unkeyed button at node index 5 check no metadata collision.
@@ -564,8 +568,9 @@ public sealed class AccessibilityTreeProjectionTests
 
     private sealed class NonModalOverlayA11yComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f), GapRow = 8f }, selfId.Value, 1);
 
             b.OpenButton(

@@ -50,7 +50,7 @@ public sealed class M4d1DiagnosticsEmissionTests
                 [Parameter] public string? Label { get; set; }
                 [Parameter] public StyleOverride Style { get; set; }
                 [Parameter] public RenderFragment ChildContent { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
 

@@ -480,8 +480,9 @@ public sealed class LaneEW6aFxGoldenStripAndM14Tests
 
     private sealed class AnimatedAuroraAndGlassScene : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -530,8 +531,9 @@ public sealed class LaneEW6aFxGoldenStripAndM14Tests
     {
         public int ClickCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -676,8 +678,9 @@ public sealed class LaneEW6aFxGoldenStripAndM14Tests
             _ = host.Pump();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             EasingCurve curve = EasingCurve.EaseOut;
             float intensity = b.UseTween(selfId, key: 1u, _targetIntensity, _durationSeconds, in curve, out bool isAnimating);
             _ = isAnimating;
@@ -707,8 +710,9 @@ public sealed class LaneEW6aFxGoldenStripAndM14Tests
     {
         public int RenderCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style style = Style.Default with
             {
@@ -737,8 +741,9 @@ public sealed class LaneEW6aFxGoldenStripAndM14Tests
 
         public int ChildRenderCount => _child?.RenderCount ?? 0;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -814,8 +819,9 @@ public sealed class LaneEW6aFxGoldenStripAndM14Tests
 
     private sealed class LiquidGlassOnlyScene : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -851,8 +857,9 @@ public sealed class LaneEW6aFxGoldenStripAndM14Tests
 
     private sealed class LightFallbackOverDarkBackgroundFixture : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -898,8 +905,9 @@ public sealed class LaneEW6aFxGoldenStripAndM14Tests
 
     private sealed class OccludedButtonFixture : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

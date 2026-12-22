@@ -154,8 +154,9 @@ public sealed class DateTimePicker : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (_cachedToday == default)
         {
             _cachedToday = DateOnly.FromDateTime(DateTime.Today);

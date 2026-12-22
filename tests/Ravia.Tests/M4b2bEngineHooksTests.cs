@@ -72,8 +72,9 @@ public sealed class M4b2bEngineHooksTests
         protected override void OnInitialized() => RegisterHorizontalPanHandler(this);
         public override void OnUnmount() { UnregisterHorizontalPanHandler(this); base.OnUnmount(); }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             SelfComponentId = selfId;
 
             Style root = Style.Default with
@@ -186,7 +187,7 @@ public sealed class M4b2bEngineHooksTests
             base.OnUnmount();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style root = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f) };
             _ = b.Box(in root);
@@ -201,8 +202,9 @@ public sealed class M4b2bEngineHooksTests
 
         public List<KeyCode> ReceivedKeys { get; } = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f), Direction = FlexDirection.Column };
             _ = b.OpenBox(in root);
 
@@ -236,8 +238,9 @@ public sealed class M4b2bEngineHooksTests
         public string SyncValue { get; set; } = "42";
         public bool ApplySync { get; set; } = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Px(180f), Height = Dimension.Px(36f) };
             byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(SyncValue);
             _ = b.TextInputUtf8Sync(in s, utf8, ApplySync, "Enter"u8, false, false, selfId.Value, InputKey, eventSlotId: InputSlot);
@@ -246,8 +249,9 @@ public sealed class M4b2bEngineHooksTests
 
     private sealed class SemanticA11yProbe : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(400f), Direction = FlexDirection.Column };
             _ = b.OpenBox(in root);
 

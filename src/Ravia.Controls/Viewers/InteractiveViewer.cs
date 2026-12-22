@@ -178,8 +178,9 @@ public sealed partial class InteractiveViewer : RaviaComponent
     internal void RequestRender() => StateHasChanged();
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (TryGetSettledLayoutBox(out LayoutBox vp, ViewportKey) && vp.Width > 0.5f && vp.Height > 0.5f)
         {
             _vpW = vp.Width;

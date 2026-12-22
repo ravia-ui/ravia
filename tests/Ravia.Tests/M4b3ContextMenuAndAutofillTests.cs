@@ -46,8 +46,9 @@ public sealed class M4b3ContextMenuAndAutofillTests
 
         public override bool AcceptsContextMenu(int slotId) => slotId is 1 or 3 or 4 or 6;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -202,8 +203,9 @@ public sealed class M4b3ContextMenuAndAutofillTests
             self.DeclExitCount++;
         };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out OverlayHost? host, out ComponentId hid))
             {
                 host = new OverlayHost();
@@ -255,7 +257,7 @@ public sealed class M4b3ContextMenuAndAutofillTests
 
     private sealed class EmptyModal : RaviaModalComponent<int>
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style s = Style.Default with { Width = Dimension.Px(160f), Height = Dimension.Px(80f) };
             _ = b.Box(in s);
@@ -273,8 +275,9 @@ public sealed class M4b3ContextMenuAndAutofillTests
         public string SyncValue { get; set; } = "1234";
         public AutofillContentType DynamicAutofill { get; set; } = AutofillContentType.OneTimeCode;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

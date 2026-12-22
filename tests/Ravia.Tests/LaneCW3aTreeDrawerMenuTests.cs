@@ -707,8 +707,9 @@ public sealed class LaneCW3aTreeDrawerMenuTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -759,8 +760,9 @@ public sealed class LaneCW3aTreeDrawerMenuTests
             _ = b.Text(in s, $"{text}");
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out AdaptiveScaffold? sc, out ComponentId scId))
             {
                 sc = new AdaptiveScaffold();
@@ -789,7 +791,7 @@ public sealed class LaneCW3aTreeDrawerMenuTests
             return AllowLeave;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style s = Style.Default;
             _ = b.OpenBox(in s);
@@ -815,8 +817,9 @@ public sealed class LaneCW3aTreeDrawerMenuTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -889,8 +892,9 @@ public sealed class LaneCW3aTreeDrawerMenuTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -927,8 +931,9 @@ public sealed class LaneCW3aTreeDrawerMenuTests
         private static readonly string[] s_cities = ["Warsaw", "Krakow", "Gdansk"];
         public Autocomplete<string>? AcRef;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out Autocomplete<string>? ac, out ComponentId acId))
             {
                 ac = new Autocomplete<string>();
@@ -949,8 +954,9 @@ public sealed class LaneCW3aTreeDrawerMenuTests
     {
         public TreeView<TestTreeNode>? TreeRef;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out TreeView<TestTreeNode>? tree, out ComponentId treeId))
             {
                 tree = new TreeView<TestTreeNode>();
@@ -1021,8 +1027,9 @@ public sealed class LaneCW3aTreeDrawerMenuTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1157,8 +1164,9 @@ public sealed class LaneCW3aTreeDrawerMenuTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out Directionality? dir, out ComponentId dirId))
             {
                 dir = new Directionality();
@@ -1232,8 +1240,9 @@ public sealed class LaneCW3aTreeDrawerMenuTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out Directionality? dir, out ComponentId dirId))
             {
                 dir = new Directionality();
@@ -1331,8 +1340,9 @@ public sealed class LaneCW3aTreeDrawerMenuTests
         public int BackgroundClicks { get; set; }
         public Menu? MenuRef { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

@@ -42,8 +42,9 @@ public sealed class M4b2aOverlaysAndSheetTests
     private sealed class TestResultModal : RaviaModalComponent<string>
     {
         public const uint OkKey = 0x544D_4F4Bu;
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Px(120f), Height = Dimension.Px(44f), Flags = StyleFlags.RoleButton };
             _ = b.Box(in s, selfId.Value, OkKey, InteractionFlags.Clickable | InteractionFlags.Focusable, 1);
         }
@@ -151,8 +152,9 @@ public sealed class M4b2aOverlaysAndSheetTests
             Overlays = overlays;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!MountOverlayHost)
             {
                 Style empty = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
@@ -330,7 +332,7 @@ public sealed class M4b2aOverlaysAndSheetTests
 
     private sealed class DummyPage : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style s = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             _ = b.Box(in s);

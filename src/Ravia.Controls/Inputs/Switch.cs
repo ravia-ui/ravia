@@ -81,8 +81,9 @@ public sealed class Switch : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float trackH = Math.Clamp(float.IsFinite(TrackHeight) ? TrackHeight : 24f, 18f, 64f);
         float trackW = Math.Clamp(float.IsFinite(TrackWidth) ? TrackWidth : 44f, trackH, 120f);
         float thumbSize = MathF.Max(12f, trackH - 4f);

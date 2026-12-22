@@ -30,8 +30,9 @@ public sealed class LaneBW3WebHostTests
             return false;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenRow(Style.Default, selfId.Value, 10u);
             b.Text(Style.Default, $"Badge:{AccentLabel ?? "none"}", selfId.Value, 11u);
             ChildContent.Invoke(ref b);
@@ -68,8 +69,9 @@ public sealed class LaneBW3WebHostTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, $"Count={Counter}", selfId.Value, 1u);
         }
 
@@ -333,8 +335,8 @@ public sealed class LaneBW3WebHostTests
         public bool Active { get; set; }
         public int? OptionalCount { get; set; } = 7;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Text(Style.Default, "stub"u8, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Text(Style.Default, "stub"u8, b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
         {
@@ -380,8 +382,9 @@ public sealed class LaneBW3WebHostTests
         [Parameter]
         public string Label { get; set; } = string.Empty;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, $"First:{Label}", selfId.Value, 1u);
             b.Text(Style.Default, $"Second:{Label}", selfId.Value, 2u);
         }
@@ -389,8 +392,8 @@ public sealed class LaneBW3WebHostTests
 
     private sealed class MultiFallbackHostComponent : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Box(Style.Default, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Box(Style.Default, b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
         {
@@ -440,8 +443,9 @@ public sealed class LaneBW3WebHostTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             SpringConfig cfg = SpringConfig.Default;
             CurrentValue = b.UseSpring(selfId, 1u, Target, in cfg);
             b.OpenCol(Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(60f) }, selfId.Value, 1u);
@@ -510,8 +514,8 @@ public sealed class LaneBW3WebHostTests
         public ushort SlotId { get; set; } = 1;
         public int Counter { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Box(Style.Default, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Box(Style.Default, b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
         {
@@ -602,8 +606,8 @@ public sealed class LaneBW3WebHostTests
 
     private sealed class AnchoredChildComponent : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Box(Style.Default, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Box(Style.Default, b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
         {
@@ -617,8 +621,8 @@ public sealed class LaneBW3WebHostTests
 
     private sealed class DualAnchoredParent : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Box(Style.Default, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Box(Style.Default, b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
         {
@@ -671,8 +675,8 @@ public sealed class LaneBW3WebHostTests
             b.RenderChild(marker, markerId, false, forceRender: true);
         };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Box(Style.Default, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Box(Style.Default, b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
         {

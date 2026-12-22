@@ -65,8 +65,9 @@ public sealed class ValidationMessage : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         FormContext? ctx = Context ?? _cascadedContext;
         SyncObservation();
         if (ctx is null || string.IsNullOrEmpty(Field))

@@ -202,8 +202,9 @@ public sealed class LaneDW4bNativeViewAdapterTests
             LastOccludedValue = occluded;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Ravia.Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -269,8 +270,9 @@ public sealed class LaneDW4bNativeViewAdapterTests
         InMemoryNativeViewAdapter<TestNativeProps> first,
         InMemoryNativeViewAdapter<TestNativeProps> second) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Ravia.Style.Default with
             {
                 Direction = FlexDirection.Column,

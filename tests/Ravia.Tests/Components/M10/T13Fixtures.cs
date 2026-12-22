@@ -33,8 +33,9 @@ public sealed class T13FakeCanvas : RaviaComponent
     [Parameter]
     public RenderFragment ChildContent { get; set; }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style s = Style.Default with { Width = Dimension.Px(64f), Height = Dimension.Px(64f) };
         b.Box(in s, selfId.Value, 1u);
         FakeObject3D? root = Root;
@@ -70,7 +71,7 @@ public sealed class T13FakeMesh : RaviaComponent, IDisposable
         return false;
     }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) => RenderCount++;
+    public override void Render(scoped ref FrameBuilder b) => RenderCount++;
 
     public override void OnUnmount()
     {

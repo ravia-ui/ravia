@@ -14,8 +14,8 @@ public sealed class LaneCW5aNavigationHistorySyncTests
 {
     private sealed class StubRoutePage : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Text(Style.Default, "route"u8, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Text(Style.Default, "route"u8, b.OwnerId.Value, 1u);
     }
 
     private sealed class ConfigurableGuard(bool isDirty = false) : ICanDeactivate

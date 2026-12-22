@@ -589,8 +589,9 @@ public sealed class LaneDW6aSystemMaterialEdrLowPowerTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with
             {
                 Width = Dimension.Percent(1f),
@@ -613,8 +614,9 @@ public sealed class LaneDW6aSystemMaterialEdrLowPowerTests
         public WindowMaterial Material { get; set; } = WindowMaterial.Sidebar;
         public ColorToken RegionBackground { get; set; } = ColorToken.Transparent;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(1f),
@@ -660,8 +662,9 @@ public sealed class LaneDW6aSystemMaterialEdrLowPowerTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(1f),
@@ -695,8 +698,9 @@ public sealed class LaneDW6aSystemMaterialEdrLowPowerTests
         [Parameter]
         public WindowMaterial Material { get; set; } = WindowMaterial.Sidebar;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style matStyle = Style.Default with
             {
                 Width = Dimension.Px(220f),
@@ -717,8 +721,9 @@ public sealed class LaneDW6aSystemMaterialEdrLowPowerTests
     {
         public bool ObservedLowPowerMode { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             ObservedLowPowerMode = b.Arena is { AccessibilityPreferences.LowPowerMode: true };
             Style s = Style.Default with
             {

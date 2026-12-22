@@ -115,8 +115,9 @@ public sealed class LaneBM15CompilerSlotsAndParityTests
                 [Parameter]
                 public RenderFragment<CtxPayload> Controls { get; set; }
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                public override void Render(scoped ref FrameBuilder b)
                 {
+                    ComponentId selfId = b.OwnerId;
                     _ = b.OpenCol(Style.Default);
                     if (Controls.HasValue)
                     {
@@ -699,8 +700,9 @@ public sealed class LaneBM15CompilerSlotsAndParityTests
                 [Parameter]
                 public RenderFragment AcmeSlot { get; set; }
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                public override void Render(scoped ref FrameBuilder b)
                 {
+                    ComponentId selfId = b.OwnerId;
                     _ = b.OpenButton(FrameBuilder.ButtonDefaultStyle, selfId.Value, 1u, InteractionFlags.Clickable, eventSlotId: 1);
                     _ = b.Text(Style.Default, "Acme"u8);
                     b.CloseButton();
@@ -723,7 +725,7 @@ public sealed class LaneBM15CompilerSlotsAndParityTests
                 [Parameter]
                 public T? Value { get; set; }
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public sealed class LocalOnly
@@ -741,7 +743,7 @@ public sealed class LaneBM15CompilerSlotsAndParityTests
                 [Parameter]
                 public RenderFragment ContosoSlot { get; set; }
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public sealed class GenericBadge<T> : RaviaComponent
@@ -749,7 +751,7 @@ public sealed class LaneBM15CompilerSlotsAndParityTests
                 [Parameter]
                 public T? Value { get; set; }
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
 
@@ -845,7 +847,7 @@ public sealed class LaneBM15CompilerSlotsAndParityTests
 
             internal sealed class Badge : RaviaComponent
             {
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
         MetadataReference contosoInternalRef = MetadataReference.CreateFromImage(
@@ -870,13 +872,13 @@ public sealed class LaneBM15CompilerSlotsAndParityTests
 
             public sealed class Widget : RaviaComponent
             {
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public sealed class Widget<T> : RaviaComponent
             {
                 [Parameter] public T? Foo { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
         const string contosoWidgetsCs = """
@@ -886,7 +888,7 @@ public sealed class LaneBM15CompilerSlotsAndParityTests
             public sealed class Widget<TItem> : RaviaComponent
             {
                 [Parameter] public TItem? Bar { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
         MetadataReference acmeWidgetsRef = MetadataReference.CreateFromImage(CompileCSharpAssembly("Acme.Widgets", acmeWidgetsCs));
@@ -925,13 +927,13 @@ public sealed class LaneBM15CompilerSlotsAndParityTests
             public sealed class Widget : RaviaComponent
             {
                 [Parameter] public string? TItem { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public sealed class Widget<TItem> : RaviaComponent
             {
                 [Parameter] public TItem? Value { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
         MetadataReference acmeCompatWidgetRef = MetadataReference.CreateFromImage(
@@ -974,14 +976,14 @@ public sealed class LaneBM15CompilerSlotsAndParityTests
             {
                 public sealed class Badge : RaviaComponent
                 {
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                    public override void Render(scoped ref FrameBuilder b) { }
                 }
             }
             namespace Other.Ui
             {
                 public sealed class Badge : RaviaComponent
                 {
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                    public override void Render(scoped ref FrameBuilder b) { }
                 }
             }
             """;

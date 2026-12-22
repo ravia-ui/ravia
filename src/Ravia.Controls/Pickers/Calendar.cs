@@ -166,8 +166,9 @@ public sealed partial class Calendar : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (!_initialized)
         {
             _cachedDefaultToday = DateOnly.FromDateTime(DateTime.Today);

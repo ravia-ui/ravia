@@ -22,8 +22,9 @@ public sealed class LaneBM15WebSlotHost : RaviaComponent, IRaviaWebRenderable
 
     public int NativeRenderCount { get; private set; }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         NativeRenderCount++;
         _ = b.OpenBox(Style.Default, selfId.Value, 1u);
         ChildContent.Invoke(ref b);
@@ -48,9 +49,8 @@ public sealed class LaneBM15InnerActionChild : RaviaComponent
 
     public int Clicks { get; private set; }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         ObservedOwnerId = b.OwnerId;
         _ = b.Button($"Inner ({Clicks})", key: ActionButtonKey);
     }
@@ -83,9 +83,8 @@ public sealed class LaneBM15PlacementReader : RaviaComponent
         return false;
     }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         LastRenderedZoneId = Marker.ZoneId;
         _ = b.Text(Style.Default, $"ReaderZone={Marker.ZoneId}");
     }
@@ -110,9 +109,8 @@ public sealed class LaneBM15NativePlacementCard : RaviaComponent
 
     public ComponentId OwnerAfterFragment { get; private set; }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         OwnerBeforeFragment = b.OwnerId;
         _ = b.OpenCol(Style.Default);
         try
@@ -165,9 +163,8 @@ public sealed class LaneBM15WebPlacementCard : RaviaComponent, IRaviaWebRenderab
 
     public int CardWebClicks { get; private set; }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         var marker = new LaneBM15PlacementMarker(ZoneId);
         using (b.PushCascadingValue(b.OwnerId, callSiteId: 1u, stableKey: 1u, in marker))
         {
@@ -222,9 +219,8 @@ public sealed class LaneBM15StatefulEditor : RaviaComponent
         MountedInstances.Add(this);
     }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         RenderCount++;
         ObservedOwnerId = b.OwnerId;
         _ = b.Button($"Edit {ItemId}:{EditCount}", key: EditButtonKey);
@@ -250,9 +246,8 @@ public sealed class LaneBM15NativeItemList : RaviaComponent
 
     public ComponentId ObservedOwnerId { get; private set; }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         ObservedOwnerId = b.OwnerId;
         _ = b.OpenCol(Style.Default);
         try
@@ -282,9 +277,8 @@ public sealed class LaneBM15FaultingCanvasChild : RaviaComponent
     [Parameter]
     public bool LeaveCanvasOpen { get; set; }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         _ = b.Text(Style.Default, "ShouldBeRolledBack"u8);
         if (ShouldThrow && LeaveCanvasOpen)
         {
@@ -334,9 +328,8 @@ public sealed class LaneBM15ScopedCanvasHost : RaviaComponent
 
     public void TriggerRender() => StateHasChanged();
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         _ = b.OpenCol(Style.Default);
         try
         {

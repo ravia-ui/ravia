@@ -11,8 +11,9 @@ public sealed class LaneAW1FontFallbackTests
 {
     private sealed class AsciiOnlyComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -40,8 +41,9 @@ public sealed class LaneAW1FontFallbackTests
         public ushort Weight { get; set; } = 400;
         public bool IncludeUnmappedPua { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,

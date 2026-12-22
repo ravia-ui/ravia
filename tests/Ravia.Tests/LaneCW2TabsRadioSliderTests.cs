@@ -59,8 +59,9 @@ public sealed class LaneCW2TabsRadioSliderTests
 
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             using (b.PushDirection(Direction))
             {
                 Style root = Style.Default with
@@ -428,8 +429,9 @@ public sealed class LaneCW2TabsRadioSliderTests
         public RadioGroup<BillingTier>? GroupRef { get; private set; }
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             using (b.PushDirection(Direction))
             {
                 Style col = Style.Default with { Width = Dimension.Percent(100f), Direction = FlexDirection.Column };
@@ -600,8 +602,9 @@ public sealed class LaneCW2TabsRadioSliderTests
 
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             using (b.PushDirection(Direction))
             {
                 Style root = Style.Default with
@@ -774,8 +777,9 @@ public sealed class LaneCW2TabsRadioSliderTests
 
         public string? SelectedId { get; set; } = "p-0";
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out Tabs? tabs, out ComponentId id))
             {
                 tabs = new Tabs();

@@ -97,18 +97,16 @@ internal static class LaneDW3cSnippets
             _nav.Dispose();
         }
 
-        public override void Render(scoped ref FrameBuilder builder, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder builder)
         {
             _ = builder;
-            _ = selfId;
         }
 
         private sealed class EmptyView : RaviaComponent
         {
-            public override void Render(scoped ref FrameBuilder builder, ComponentId selfId)
+            public override void Render(scoped ref FrameBuilder builder)
             {
                 _ = builder;
-                _ = selfId;
             }
         }
     }

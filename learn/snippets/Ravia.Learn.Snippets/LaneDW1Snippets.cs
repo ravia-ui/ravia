@@ -13,8 +13,9 @@ public sealed class MobileNotesAndNotificationExample : RaviaComponent
     private string _status = "Ready";
     private RichTextEditor? _editor;
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style root = Style.Default with
         {
             Direction = FlexDirection.Column,

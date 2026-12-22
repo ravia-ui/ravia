@@ -27,7 +27,7 @@ public sealed class LaneDW5bVideoAndCameraTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId id) { }
+        public override void Render(scoped ref FrameBuilder b) { }
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId id)
         {
@@ -81,7 +81,7 @@ public sealed class LaneDW5bVideoAndCameraTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId id) { }
+        public override void Render(scoped ref FrameBuilder b) { }
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId id)
         {

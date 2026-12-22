@@ -212,10 +212,9 @@ public partial class LifecycleLab
 
     private sealed class PlaceholderRoute : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder builder, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder builder)
         {
             _ = builder;
-            _ = selfId;
         }
     }
 }
@@ -228,8 +227,9 @@ public sealed class FaultableLifecycleProbe : RaviaComponent
     public bool ShouldFault { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder builder, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder builder)
     {
+        ComponentId selfId = builder.OwnerId;
         if (ShouldFault)
         {
             throw new InvalidOperationException("Simulated LifecycleLab ErrorBoundary fault");

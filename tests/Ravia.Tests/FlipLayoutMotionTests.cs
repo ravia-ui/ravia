@@ -27,8 +27,9 @@ public sealed class FlipLayoutMotionTests
 
         public void TriggerRerender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -131,8 +132,9 @@ public sealed class FlipLayoutMotionTests
         public int RenderCount { get; private set; }
         public const uint CardKey = 0x4D43_4B31u;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style s = Style.Default with
             {
@@ -154,8 +156,9 @@ public sealed class FlipLayoutMotionTests
 
         public void TriggerRerender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -498,8 +501,9 @@ public sealed class FlipLayoutMotionTests
 
         public void TriggerRerender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

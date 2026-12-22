@@ -42,8 +42,9 @@ internal static class M6a1AppBuilderSelfCheck
 
         public override void OnUnmount() => events.Add("root:unmount");
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = new() { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             _ = b.OpenCol(in rootStyle, selfId.Value);
             if (TextureViewport is not null)

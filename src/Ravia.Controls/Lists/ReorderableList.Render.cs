@@ -7,8 +7,9 @@ public sealed partial class ReorderableList<TItem>
     private const float GripGapPt = 4f;
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         int count = Count;
 
         Style outer = global::Ravia.Style.Default with

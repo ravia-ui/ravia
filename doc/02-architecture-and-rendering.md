@@ -63,8 +63,10 @@ Blazor Hybrid is only heavy because its render pass boxes attributes into `objec
 
 ### Generated C# Output (Zero Heap Allocations)
 ```csharp
-public void Render(ref FrameBuilder b, ComponentId selfId)
+public override void Render(scoped ref FrameBuilder b)
 {
+    ComponentId selfId = b.OwnerId;
+
     // 1. Utility classes resolved at compile time into a bit-packed readonly Style struct
     b.OpenRow(in CompiledStyles.Row_01);
 
@@ -72,7 +74,7 @@ public void Render(ref FrameBuilder b, ComponentId selfId)
     //    Zero `System.String` allocations on the GC heap.
     b.Text(in CompiledStyles.Text_01, $"Count: {_count}");
 
-    // 3. Static lambda + ComponentId handle -> function pointer, zero Action/Delegate closures!
+    // 3. Static dispatch slot + ComponentId handle -> zero Action/Delegate closures!
     b.Button(
         in CompiledStyles.Btn_01,
         "+1"u8,

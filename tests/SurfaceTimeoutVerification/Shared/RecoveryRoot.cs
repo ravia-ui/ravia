@@ -33,8 +33,9 @@ internal sealed class RecoveryRoot : RaviaComponent, IDisposable
 #endif
     }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         _state.Root.Begin();
 #if TIMEOUT_OBSERVER
         _state.Binding = Gpu.TimeoutObserver.Active;

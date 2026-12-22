@@ -116,8 +116,9 @@ public sealed partial class AdaptiveScaffold : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         WindowSizeClass sizeClass = _viewport.SizeClass;
         InputModality modality = _viewport.InputModality;
         SafeAreaInsets safe = _viewport.SafeArea;

@@ -20,9 +20,8 @@ public sealed class M15NonFriendExternalConsumerTests
     {
         public bool Executed { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.OpenCol(Style.Default);
             try
             {
@@ -252,7 +251,7 @@ public sealed class M15NonFriendExternalConsumerTests
         InvalidOperationException? caught = null;
         try
         {
-            probe.Render(ref b, new ComponentId(1u));
+            probe.Render(ref b);
         }
         catch (InvalidOperationException ex)
         {

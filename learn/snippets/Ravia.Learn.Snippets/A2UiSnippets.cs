@@ -19,7 +19,7 @@ public sealed class FlightStatusCard : RaviaComponent
     [A2UiProp("gate")]
     public string Gate { get; set; } = "TBD";
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
         Style card = Style.Default with
         {

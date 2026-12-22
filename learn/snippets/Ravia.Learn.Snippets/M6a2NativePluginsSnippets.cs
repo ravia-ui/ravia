@@ -23,8 +23,9 @@ public static class M6a2NativePluginsSnippets
     {
         public string LastBarcode { get; private set; } = string.Empty;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId id)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId id = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             _ = b.OpenCol(in root, id.Value);
             if (!b.TryGetChild(id, 1u, 0u, out CameraView? camera, out ComponentId camId))
@@ -72,8 +73,9 @@ public static class M6a2NativePluginsSnippets
 
         public int SubmitCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId id)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId id = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             _ = b.OpenCol(in root, id.Value);
             if (!b.TryGetChild(id, 1u, 0u, out RichTextEditor? editor, out ComponentId editorId))

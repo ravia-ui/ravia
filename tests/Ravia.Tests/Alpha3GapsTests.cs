@@ -689,8 +689,9 @@ public sealed class Alpha3GapsTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Array.Fill(RenderedItemNodeIndices, ElementNode.NoneIndex);
 
             Style scrollStyle = Style.Default with
@@ -757,8 +758,9 @@ public sealed class Alpha3GapsTests
             }
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style scrollStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -813,8 +815,9 @@ public sealed class Alpha3GapsTests
 
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -857,8 +860,9 @@ public sealed class Alpha3GapsTests
         public bool HideUnderDisplayNone { get; set; }
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -937,8 +941,9 @@ public sealed class Alpha3GapsTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -1198,8 +1203,9 @@ public sealed class Alpha3GapsTests
     {
         public ScrollbarVisibility Visibility { get; set; } = ScrollbarVisibility.Always;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style scrollStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1348,8 +1354,9 @@ public sealed class Alpha3GapsTests
         public bool QueryNaturalSize(in ImageSource source, out uint width, out uint height) =>
             TryGetImageNaturalSize(in source, out width, out height);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style imgStyle = Style.Default with
             {
                 Width = Dimension.Px(320f),

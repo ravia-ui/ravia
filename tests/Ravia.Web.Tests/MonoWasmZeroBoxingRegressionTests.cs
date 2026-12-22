@@ -334,7 +334,7 @@ public sealed class MonoWasmZeroBoxingRegressionTests
 
     private sealed class NumericWebRenderable : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style s = Style.Default with
             {
@@ -368,7 +368,7 @@ public sealed class MonoWasmZeroBoxingRegressionTests
 
     private sealed class FloatStyleChild : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style s = Style.Default with
             {

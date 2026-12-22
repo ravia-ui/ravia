@@ -83,8 +83,9 @@ public sealed class PreWave2AbiSyncTests
         public bool LastObservedIsRtl;
         public TextDirection LastObservedScoped;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             LastObservedIsRtl = b.IsRtl;
             LastObservedScoped = b.ScopedDirection;
@@ -98,8 +99,9 @@ public sealed class PreWave2AbiSyncTests
         public TextDirection ChildWrapDirection = TextDirection.Inherit;
         public LeafMemoChild? MountedChild;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(100f) }, selfId.Value, 1u);
             using (b.PushDirection(ChildWrapDirection))
             {
@@ -121,8 +123,9 @@ public sealed class PreWave2AbiSyncTests
     {
         public bool ShouldThrow = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             using (b.PushDirection(TextDirection.Rtl))
             {
                 uint tmp = b.Box(Style.Default with { Width = Dimension.Px(50f), Height = Dimension.Px(20f) }, selfId.Value, 1u);
@@ -144,8 +147,9 @@ public sealed class PreWave2AbiSyncTests
         public bool ObservedIsRtlAfterBoundary;
         public TextDirection ObservedScopedAfterBoundary;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(200f) }, selfId.Value, 1u);
 
             // 1. <Hero> with layout-only StyleOverride (Mask == None, LayoutPatch.HasAny == true).
@@ -212,8 +216,9 @@ public sealed class PreWave2AbiSyncTests
         private static readonly StyleOverride BaseBorder = StyleOverride.Empty.WithBorderWidth(1f);
         private static readonly StyleOverride BottomAccent = StyleOverride.Empty.WithBorderBottom(3f);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(200f) }, selfId.Value, 1u);
 
             // 1. Memoized child copy.
@@ -256,8 +261,9 @@ public sealed class PreWave2AbiSyncTests
     {
         public uint TextNodeIndex;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.BeginSelectionArea(Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(100f) }, selfId.Value, 1u);
             using (b.PushDirection(TextDirection.Rtl))
             {
@@ -282,8 +288,9 @@ public sealed class PreWave2AbiSyncTests
     {
         public TextDirection ScopeDir = TextDirection.Rtl;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(80f) }, selfId.Value, 1u);
             if (!b.TryGetChild(selfId, 20u, 1u, out Directionality? dirComp, out ComponentId dirId))
             {

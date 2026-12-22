@@ -173,8 +173,9 @@ public sealed class LaneCW3bDataGridV2EditingTests
             return false;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             _ = b.OpenCol(in root, selfId.Value, 1u);
             Style portal = Style.Default with { Inset = new Edges(40f, float.NaN, float.NaN, 40f), Direction = FlexDirection.Column, GapRow = 8f };

@@ -81,8 +81,9 @@ public sealed class M4b2bZeroGcTests
             Form.SetValidator(static ctx => ctx.SetError("Email", "Required"));
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out Form? form, out ComponentId formId))
             {
                 form = new Form();

@@ -70,8 +70,9 @@ public sealed class M4b2aAdaptiveShellsTests
         public int SelectedTab { get; set; }
         public bool HasDetail { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out AdaptiveScaffold? scaffold, out ComponentId scaffoldId))
             {
                 scaffold = new AdaptiveScaffold();
@@ -192,8 +193,9 @@ public sealed class M4b2aAdaptiveShellsTests
         public bool ShowMenu { get; set; }
         public bool ShowSheet { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out OverlayHost? host, out ComponentId hostId))
             {
                 host = new OverlayHost();

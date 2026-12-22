@@ -16,8 +16,9 @@ public sealed class A2UiBasicCatalogRenderTests
 
         private void OnUiMsg(A2UiClientMessage msg) => UiMessages.Add(msg);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out A2UiSurface? surface, out ComponentId childId))
             {
                 surface = new A2UiSurface();

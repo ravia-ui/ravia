@@ -71,8 +71,9 @@ public sealed class RadioGroup<TValue> : RaviaComponent
     internal int RegisteredCount => _coordinator.Count;
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         bool isRtl = b.IsRtl;
         _coordinator.SyncGroupState(Value, Disabled);
 

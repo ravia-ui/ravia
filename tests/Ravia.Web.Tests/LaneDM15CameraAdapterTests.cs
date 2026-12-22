@@ -46,9 +46,8 @@ public sealed class LaneDM15CameraAdapterTests
 
         public uint ScopeAfterChildContent { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.Box(Style.Default, b.OwnerId.Value, 1u);
         }
 
@@ -195,9 +194,8 @@ public sealed class LaneDM15CameraAdapterTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.Box(Style.Default, b.OwnerId.Value, 1u);
         }
 
@@ -306,9 +304,8 @@ public sealed class LaneDM15CameraAdapterTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.Box(Style.Default, b.OwnerId.Value, 1u);
         }
 
@@ -414,9 +411,8 @@ public sealed class LaneDM15CameraAdapterTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.Box(Style.Default, b.OwnerId.Value, 1u);
         }
 

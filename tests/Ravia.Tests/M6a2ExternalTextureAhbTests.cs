@@ -124,8 +124,9 @@ public sealed class M6a2ExternalTextureAhbTests
 
     private sealed class DualViewportRoot(IGpuViewport primary, IGpuViewport? sibling = null) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style row = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             Style vp = Style.Default with { Width = Dimension.Px(64f), Height = Dimension.Px(64f) };
             _ = b.OpenRow(in row, selfId.Value);

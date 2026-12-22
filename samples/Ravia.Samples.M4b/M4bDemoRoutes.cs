@@ -85,8 +85,9 @@ public sealed class DemoFeedPage : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style root = Style.Default with
         {
             FlexGrow = 1f,
@@ -159,8 +160,9 @@ public sealed class DemoDetailPage : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style root = Style.Default with
         {
             FlexGrow = 1f,

@@ -131,8 +131,9 @@ public sealed class MapView : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         MapController controller = ResolveActiveController();
         SyncControllerObservation();
 

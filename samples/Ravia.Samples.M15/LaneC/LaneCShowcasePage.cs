@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Ravia.Controls;
 
 namespace Ravia.Samples.M15.LaneC;
@@ -134,10 +133,9 @@ public sealed class LaneCShowcasePage : RaviaComponent
     public DuplicateTargetDiagnostic LastDuplicateDiagnostic { get; private set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        bool isOwned = b.OwnerId.IsValid;
-        uint ownerValue = isOwned ? b.OwnerId.Value : selfId.Value;
+        ComponentId selfId = b.OwnerId;
 
         Style cardStyle = Style.Default with
         {
@@ -169,15 +167,13 @@ public sealed class LaneCShowcasePage : RaviaComponent
             Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
         };
 
-        _ = b.OpenCol(in cardStyle, ownerValue, 100u);
+        _ = b.OpenCol(in cardStyle, selfId.Value, 100u);
         try
         {
             _ = b.Text(in titleStyle, "Lane C — Wave 8A Buttons & Wave 8B Slider / NumericField Pilots"u8);
             _ = b.Text(
                 in subtitleStyle,
-                isOwned
-                    ? "Owner scope active: live GetInteraction, Button overloads, and ported Slider/NumericField pilots."u8
-                    : "Pre-A8a standalone mode (OwnerId=None): public InteractionPresets, SimpleEventSlot, OnEvent & TryFindDuplicateTarget."u8);
+                "Owner scope active: live GetInteraction, Button overloads, and ported Slider/NumericField pilots."u8);
 
             // Compact 2-column layout fitting 960 x 620 — both columns emit BEFORE TryFindDuplicateTarget.
             _ = b.OpenRow(in columnsStyle);
@@ -187,7 +183,7 @@ public sealed class LaneCShowcasePage : RaviaComponent
                 _ = b.OpenCol(in columnCardStyle);
                 try
                 {
-                    RenderWave8ASection(ref b, isOwned, ownerValue, in titleStyle, in subtitleStyle, in sectionStyle, in rowStyle);
+                    RenderWave8ASection(ref b, selfId.Value, in titleStyle, in subtitleStyle, in sectionStyle, in rowStyle);
                 }
                 finally { b.CloseCol(); }
 
@@ -195,7 +191,7 @@ public sealed class LaneCShowcasePage : RaviaComponent
                 _ = b.OpenCol(in columnCardStyle);
                 try
                 {
-                    RenderWave8BPilotsSection(ref b, selfId, isOwned, ownerValue, in subtitleStyle, in sectionStyle, in rowStyle);
+                    RenderWave8BPilotsSection(ref b, selfId, in subtitleStyle, in sectionStyle, in rowStyle);
                 }
                 finally { b.CloseCol(); }
             }
@@ -225,7 +221,6 @@ public sealed class LaneCShowcasePage : RaviaComponent
 
     private void RenderWave8ASection(
         scoped ref FrameBuilder b,
-        bool isOwned,
         uint ownerValue,
         in Style titleStyle,
         in Style subtitleStyle,
@@ -237,30 +232,20 @@ public sealed class LaneCShowcasePage : RaviaComponent
         _ = b.OpenRow(in rowStyle);
         try
         {
-            if (isOwned) { _ = b.Button($"Count: {_counter}"); }
-            else { RenderFallbackButton(ref b, ownerValue, CounterKey, $"Count: {_counter}"); }
+            _ = b.Button($"Count: {_counter}");
         }
         finally { b.CloseRow(); }
 
         // 2. Keyed Down / Up Stepper row with live InteractionState indicators.
         _ = b.Text(in sectionStyle, "2. Keyed Stepper (Down=2, Up=3) + Interaction"u8);
-        InteractionState downState = QueryState(in b, isOwned, ownerValue, StepDownKey);
-        InteractionState upState = QueryState(in b, isOwned, ownerValue, StepUpKey);
+        InteractionState downState = b.GetInteraction(StepDownKey);
+        InteractionState upState = b.GetInteraction(StepUpKey);
         _ = b.OpenRow(in rowStyle);
         try
         {
-            if (isOwned)
-            {
-                _ = b.Button("Decrease"u8, key: StepDownKey);
-                _ = b.Text(in titleStyle, $"Val: {_stepperValue}");
-                _ = b.Button($"Increase ({_stepperValue})", key: StepUpKey);
-            }
-            else
-            {
-                RenderFallbackButton(ref b, ownerValue, StepDownKey, "Decrease"u8);
-                _ = b.Text(in titleStyle, $"Val: {_stepperValue}");
-                RenderFallbackButton(ref b, ownerValue, StepUpKey, $"Increase ({_stepperValue})");
-            }
+            _ = b.Button("Decrease"u8, key: StepDownKey);
+            _ = b.Text(in titleStyle, $"Val: {_stepperValue}");
+            _ = b.Button($"Increase ({_stepperValue})", key: StepUpKey);
         }
         finally { b.CloseRow(); }
 
@@ -274,8 +259,7 @@ public sealed class LaneCShowcasePage : RaviaComponent
         try
         {
             ReadOnlySpan<byte> toggleLabel = _sampleDisabled ? "Enable Sample"u8 : "Disable Sample"u8;
-            if (isOwned) { _ = b.Button(toggleLabel, key: ToggleDisabledKey); }
-            else { RenderFallbackButton(ref b, ownerValue, ToggleDisabledKey, toggleLabel); }
+            _ = b.Button(toggleLabel, key: ToggleDisabledKey);
 
             if (_sampleDisabled)
             {
@@ -294,8 +278,10 @@ public sealed class LaneCShowcasePage : RaviaComponent
                 try { _ = b.Text(in disabledText, $"Disabled ({_disabledSampleClicks})"); }
                 finally { b.CloseBox(); }
             }
-            else if (isOwned) { _ = b.Button($"Enabled ({_disabledSampleClicks})", key: DisabledSampleKey); }
-            else { RenderFallbackButton(ref b, ownerValue, DisabledSampleKey, $"Enabled ({_disabledSampleClicks})"); }
+            else
+            {
+                _ = b.Button($"Enabled ({_disabledSampleClicks})", key: DisabledSampleKey);
+            }
         }
         finally { b.CloseRow(); }
 
@@ -305,16 +291,8 @@ public sealed class LaneCShowcasePage : RaviaComponent
         try
         {
             ReadOnlySpan<byte> dupToggleLabel = _injectDuplicateDemo ? "Clear Duplicate"u8 : "Inject Duplicate Key"u8;
-            if (isOwned)
-            {
-                _ = b.Button(dupToggleLabel, key: ToggleDuplicateDemoKey);
-                if (_injectDuplicateDemo) { _ = b.Button("Colliding Key"u8, key: ToggleDuplicateDemoKey); }
-            }
-            else
-            {
-                RenderFallbackButton(ref b, ownerValue, ToggleDuplicateDemoKey, dupToggleLabel);
-                if (_injectDuplicateDemo) { RenderFallbackButton(ref b, ownerValue, ToggleDuplicateDemoKey, "Colliding Key"u8); }
-            }
+            _ = b.Button(dupToggleLabel, key: ToggleDuplicateDemoKey);
+            if (_injectDuplicateDemo) { _ = b.Button("Colliding Key"u8, key: ToggleDuplicateDemoKey); }
         }
         finally { b.CloseRow(); }
     }
@@ -322,8 +300,6 @@ public sealed class LaneCShowcasePage : RaviaComponent
     private void RenderWave8BPilotsSection(
         scoped ref FrameBuilder b,
         ComponentId selfId,
-        bool isOwned,
-        uint ownerValue,
         in Style subtitleStyle,
         in Style sectionStyle,
         in Style rowStyle)
@@ -336,18 +312,9 @@ public sealed class LaneCShowcasePage : RaviaComponent
             ReadOnlySpan<byte> readOnlyLabel = _numericReadOnly ? "ReadOnly: On"u8 : "ReadOnly: Off"u8;
             ReadOnlySpan<byte> resetLabel = _usePilotStyleReset ? "Reset: On"u8 : "Reset: Off"u8;
 
-            if (isOwned)
-            {
-                _ = b.Button(disabledLabel, key: TogglePilotsDisabledKey);
-                _ = b.Button(readOnlyLabel, key: ToggleNumericReadOnlyKey);
-                _ = b.Button(resetLabel, key: TogglePilotStyleResetKey);
-            }
-            else
-            {
-                RenderFallbackButton(ref b, ownerValue, TogglePilotsDisabledKey, disabledLabel);
-                RenderFallbackButton(ref b, ownerValue, ToggleNumericReadOnlyKey, readOnlyLabel);
-                RenderFallbackButton(ref b, ownerValue, TogglePilotStyleResetKey, resetLabel);
-            }
+            _ = b.Button(disabledLabel, key: TogglePilotsDisabledKey);
+            _ = b.Button(readOnlyLabel, key: ToggleNumericReadOnlyKey);
+            _ = b.Button(resetLabel, key: TogglePilotStyleResetKey);
         }
         finally { b.CloseRow(); }
 
@@ -496,65 +463,6 @@ public sealed class LaneCShowcasePage : RaviaComponent
         self._numericChangeCount++;
         self.StateHasChanged();
     }
-
-    private static InteractionState QueryState(scoped in FrameBuilder b, bool isOwned, uint ownerValue, uint key)
-    {
-        if (isOwned) { return b.GetInteraction(key); }
-        if (b.IsInteractionSuppressed) { return default; }
-        return new InteractionState(
-            b.IsHovered(ownerValue, key),
-            b.IsPressed(ownerValue, key),
-            b.IsFocused(ownerValue, key),
-            b.ShouldShowFocusRing(ownerValue, key));
-    }
-
-    private static void RenderFallbackButton(ref FrameBuilder b, uint ownerValue, uint key, scoped ReadOnlySpan<byte> label)
-    {
-        bool suppressed = b.IsInteractionSuppressed;
-        Style style = BuildFallbackStyle(in b, ownerValue, key, suppressed);
-        Style textStyle = FallbackLabelStyle;
-        _ = b.OpenButton(in style, ownerValue, key, InteractionPresets.Button, ElementNode.SimpleEventSlot, applyDefaultFocusRing: !suppressed);
-        try { _ = b.Text(in textStyle, label, 0u, 0u, InteractionFlags.None, ElementNode.NoEventSlot); }
-        finally { b.CloseButton(); }
-    }
-
-    private static void RenderFallbackButton(
-        ref FrameBuilder b,
-        uint ownerValue,
-        uint key,
-        [InterpolatedStringHandlerArgument(nameof(b))] scoped ArenaInterpolatedStringHandler label)
-    {
-        bool suppressed = b.IsInteractionSuppressed;
-        Style style = BuildFallbackStyle(in b, ownerValue, key, suppressed);
-        Style textStyle = FallbackLabelStyle;
-        _ = b.OpenButton(in style, ownerValue, key, InteractionPresets.Button, ElementNode.SimpleEventSlot, applyDefaultFocusRing: !suppressed);
-        try { _ = b.Text(in textStyle, label, 0u, 0u, InteractionFlags.None, ElementNode.NoEventSlot); }
-        finally { b.CloseButton(); }
-    }
-
-    private static Style BuildFallbackStyle(scoped in FrameBuilder b, uint ownerValue, uint key, bool suppressed)
-    {
-        bool pressed = !suppressed && b.IsPressed(ownerValue, key);
-        bool hovered = !suppressed && b.IsHovered(ownerValue, key);
-        ThemeColorId bg = pressed ? ThemeColorId.SurfaceElevated : hovered ? ThemeColorId.SurfaceHover : ThemeColorId.Surface;
-        return FrameBuilder.ButtonDefaultStyle with
-        {
-            MinHeight = Dimension.Px(36f),
-            FlexShrink = 0f,
-            Padding = new Edges(8f, 14f, 8f, 14f),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            BorderRadius = Corners.All(8f),
-            Background = ColorToken.FromTheme(bg),
-        };
-    }
-
-    private static Style FallbackLabelStyle => Style.Default with
-    {
-        FontSize = 13f,
-        FontWeight = 600,
-        TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
-    };
 
     private static ReadOnlySpan<byte> Flag(bool value) => value ? "1"u8 : "0"u8;
 }

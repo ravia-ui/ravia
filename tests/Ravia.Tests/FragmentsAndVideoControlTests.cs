@@ -705,7 +705,7 @@ public sealed class FragmentsAndVideoControlTests
 
         protected override void OnParametersSet() => ParametersSetCount++;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             RenderCount++;
             Style s = Style.Default;
@@ -735,8 +735,9 @@ public sealed class FragmentsAndVideoControlTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild<FragmentChildComponent>(selfId, 1u, 0u, out FragmentChildComponent? child, out ComponentId childId))
             {
                 child = new FragmentChildComponent();
@@ -781,8 +782,9 @@ public sealed class FragmentsAndVideoControlTests
 
         [Parameter] public RenderFragment<UiCommand> Body { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var cmd = new UiCommand(selfId, ToggleSlot);
             Body.Invoke(ref b, in cmd);
         }
@@ -805,8 +807,9 @@ public sealed class FragmentsAndVideoControlTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             MountedChildren.Clear();
             ButtonKeys.Clear();
             if (!ShowItems)
@@ -869,8 +872,9 @@ public sealed class FragmentsAndVideoControlTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootRow = Style.Default with
             {
                 Direction = FlexDirection.Row,
@@ -970,8 +974,9 @@ public sealed class FragmentsAndVideoControlTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild<Ravia.Video.Video>(selfId, 1u, 0u, out Ravia.Video.Video? video, out ComponentId videoId))
             {
                 video = new Ravia.Video.Video();
@@ -1048,8 +1053,9 @@ public sealed class FragmentsAndVideoControlTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             uint callSiteId = UseAlternateBranch ? 2u : 1u;
             if (!b.TryGetChild<Ravia.Video.Video>(selfId, callSiteId, 0u, out Ravia.Video.Video? video, out ComponentId videoId))
             {

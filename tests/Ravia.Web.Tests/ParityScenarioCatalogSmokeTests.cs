@@ -253,10 +253,9 @@ public sealed class ParityScenarioCatalogSmokeTests
 
     private sealed class DummyRouteView : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
             _ = b;
-            _ = self;
         }
     }
 
@@ -264,8 +263,9 @@ public sealed class ParityScenarioCatalogSmokeTests
     {
         public bool ObservedHtmlFallback { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId self = b.OwnerId;
             ObservedHtmlFallback = b.IsHtmlFallback;
             _ = b.Box(Style.Default, self.Value, 1u);
         }

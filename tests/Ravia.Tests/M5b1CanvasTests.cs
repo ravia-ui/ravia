@@ -23,8 +23,9 @@ public sealed class M5b1CanvasTests
         public ImageHandle SpriteHandle { get; set; }
         public int OverlayClicks { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -109,8 +110,9 @@ public sealed class M5b1CanvasTests
         public int SiblingCounter;
         public VectorStudioCanvasComponent? ChildInstance { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(240f), Direction = FlexDirection.Column };
             _ = b.OpenCol(in root, selfId.Value, 1u);
 

@@ -30,8 +30,9 @@ public sealed class LaneAW5bCanvasAndLifecycleTests
 
         public bool UseThemeTokens { get; set; } = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(480f), Height = Dimension.Px(360f), GapRow = 12f }, selfId.Value, 1u);
 
             // 1. Rich <Canvas> with solid bg-surface + Multiply/Screen/Plus blends + gradients + Bezier + SVG + DrawText.
@@ -181,8 +182,9 @@ public sealed class LaneAW5bCanvasAndLifecycleTests
         public ImageHandle ResidentImage { get; set; }
         public int ExtraCanvasCount { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(500f), Height = Dimension.Px(400f), GapRow = 6f }, selfId.Value, 1u);
 
             // Unkeyed (componentId=0, stableKey=0) sibling #1 with interleaved ImageRect inside Transform + RoundedClip!
@@ -307,8 +309,9 @@ public sealed class LaneAW5bCanvasAndLifecycleTests
             LifecycleChanges++;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(480f), Height = Dimension.Px(320f), GapRow = 8f }, selfId.Value, 1u);
             b.Text(Style.Default with { FontSize = 16f, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) }, "Lifecycle 🚀 日本語"u8, selfId.Value, 2u);
             b.Image(Style.Default with { Width = Dimension.Px(64f), Height = Dimension.Px(64f) }, in _imgSrc, componentId: selfId.Value, stableKey: 3u);
@@ -491,8 +494,9 @@ public sealed class LaneAW5bCanvasAndLifecycleTests
     {
         public ImageHandle ResidentImage { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(300f), Height = Dimension.Px(200f) }, selfId.Value, 1u);
             Style cStyle = Style.Default with { Width = Dimension.Px(260f), Height = Dimension.Px(120f) };
             CanvasDrawContext c = b.BeginCanvas(in cStyle, out uint node, out _, out _, selfId.Value, 2u);
@@ -516,8 +520,9 @@ public sealed class LaneAW5bCanvasAndLifecycleTests
 
     private sealed class DirectPathLineAndTransformedCanvas : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(300f), Height = Dimension.Px(200f) }, selfId.Value, 1u);
 
             // 1. Direct-path round-cap Line under identity world -> true WGSL capsule (RadiiOrUv0..3 = thick*0.5, Param0 = 0).

@@ -84,8 +84,9 @@ public sealed class LaneEW3bNetworkInspectorTests
 
     private sealed class MinimalComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId self = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(40f) };
             _ = b.Box(in s, self.Value, 1u);
         }

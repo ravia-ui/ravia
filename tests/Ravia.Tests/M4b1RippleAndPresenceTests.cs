@@ -384,8 +384,9 @@ public sealed class M4b1RippleAndPresenceTests
         public int ClickCount { get; private set; }
         public bool ApplyAncestorTransform { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rowStyle = Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(100f) };
             if (ApplyAncestorTransform)
             {
@@ -463,8 +464,9 @@ public sealed class M4b1RippleAndPresenceTests
             }
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(200f) }, selfId.Value, 1u);
 
             if (!b.TryGetChild<AnimatedPresence>(selfId, 1u, 0u, out AnimatedPresence? presence, out ComponentId presId))
@@ -528,8 +530,9 @@ public sealed class M4b1RippleAndPresenceTests
 
             public void Dispose() => _parent.ChildDisposedCount++;
 
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+            public override void Render(scoped ref FrameBuilder b)
             {
+                ComponentId selfId = b.OwnerId;
                 _ = b.OpenButton(
                     Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(40f) },
                     selfId.Value,

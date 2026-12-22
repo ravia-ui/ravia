@@ -37,8 +37,9 @@ internal static class M6a2NativePluginsSelfCheck
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,

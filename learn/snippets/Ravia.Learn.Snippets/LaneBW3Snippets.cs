@@ -9,8 +9,9 @@ public static class LaneBW3Snippets
 {
     public sealed class MinimalWebApp : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default, selfId.Value, 1u);
             b.Text(Style.Default, "Hello Ravia Web"u8, selfId.Value, 2u);
             b.CloseCol();

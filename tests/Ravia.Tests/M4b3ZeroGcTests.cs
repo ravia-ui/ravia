@@ -43,8 +43,9 @@ public sealed class M4b3ZeroGcTests
 
         public override bool AcceptsContextMenu(int slotId) => slotId == 1;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -100,8 +101,9 @@ public sealed class M4b3ZeroGcTests
         private static readonly RenderFragmentDelegate s_body = static (owner, ref b, ownerId, _) =>
             ((ZeroGcM4b3ShellScene)owner).RenderShellNav(ref b, ownerId);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out AdaptiveScaffold? scaffold, out ComponentId sid))
             {
                 scaffold = new AdaptiveScaffold();

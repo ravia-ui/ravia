@@ -105,8 +105,9 @@ public sealed class M4b2bInputsAndFeedbackTests
         public ComponentId NumericId { get; private set; }
         public ComponentId SegmentId { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(420f),

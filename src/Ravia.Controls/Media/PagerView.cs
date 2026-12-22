@@ -181,8 +181,9 @@ public sealed class PagerView : RaviaComponent, IHorizontalPanHandler
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (TryGetSettledLayoutBox(out LayoutBox settled, ViewportKey) && settled.Width > 1f)
         {
             _settledWidth = settled.Width;

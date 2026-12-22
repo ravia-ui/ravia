@@ -111,8 +111,9 @@ public sealed class CustomScrollView : RaviaComponent
     internal SliverScrollContext CurrentScrollContext => _lastContext;
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style outerStyle = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,

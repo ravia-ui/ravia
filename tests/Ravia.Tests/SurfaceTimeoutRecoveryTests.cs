@@ -533,8 +533,8 @@ public sealed class SurfaceTimeoutRecoveryTests
 
     private sealed class EmbeddedRoot : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder builder, ComponentId selfId) =>
-            builder.Box(Style.Default, selfId.Value, 1);
+        public override void Render(scoped ref FrameBuilder builder) =>
+            builder.Box(Style.Default, builder.OwnerId.Value, 1);
     }
 
     private sealed class EmbeddedContext : IBridgeHostContext

@@ -79,8 +79,9 @@ public sealed class M6a1AppBuilderAndBridgeTests
 
         public override void OnUnmount() => lifecycleLog.Add("root:unmount");
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style style = new() { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             _ = b.OpenCol(in style, selfId.Value);
             _ = b.Text(Style.Default, "M6a1 DI Inspector"u8);
@@ -450,8 +451,9 @@ public sealed class M6a1AppBuilderAndBridgeTests
 
     private sealed class SimpleRoot : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = new() { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             _ = b.OpenCol(in s, selfId.Value);
             b.CloseCol();
@@ -755,8 +757,9 @@ public sealed class M6a1AppBuilderAndBridgeTests
 
     private sealed class EmptyRoot : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style style = Style.Default;
             _ = b.OpenCol(in style, selfId.Value);
             b.CloseCol();

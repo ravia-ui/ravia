@@ -117,8 +117,9 @@ public sealed class NavLink : RaviaComponent
         Link.SyncLinkCascades(ref b, ref _cascadedNavigator, ref _cascadedShell, ref _viewport);
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         ShellNavigationController? effectiveShell = Shell ?? _cascadedShell;
         INavigator? effectiveNav = Navigator ?? _cascadedNavigator ?? effectiveShell?.ActiveController;
 

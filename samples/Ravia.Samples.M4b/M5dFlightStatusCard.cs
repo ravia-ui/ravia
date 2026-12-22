@@ -43,8 +43,9 @@ public sealed partial class M5dFlightStatusCard : RaviaComponent
     public RaviaCallback<bool> AlertsEnabledChanged { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (!string.Equals(_cachedFlight, FlightCode, StringComparison.Ordinal))
         {
             _cachedFlight = FlightCode;

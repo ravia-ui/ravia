@@ -52,8 +52,9 @@ public sealed class M5c2MapLibreComponentTests
         public List<MapLibreTapEvent> Taps { get; } = [];
         public List<string> Errors { get; } = [];
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             MapLibreView view = GetOrMount(ref b, selfId, 1u, 1u, static () => new MapLibreView(), out ComponentId vId);
             view.Controller = Controller;
@@ -108,8 +109,9 @@ public sealed class M5c2MapLibreComponentTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style scrollStyle = Style.Default with
             {
                 Width = Dimension.Px(400f),

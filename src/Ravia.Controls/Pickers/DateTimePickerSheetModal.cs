@@ -75,8 +75,9 @@ internal sealed class DateTimePickerSheetModal : RaviaModalComponent<DateTimePic
         return changed;
     }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         EnsureDraft();
 
         Style root = global::Ravia.Style.Default with

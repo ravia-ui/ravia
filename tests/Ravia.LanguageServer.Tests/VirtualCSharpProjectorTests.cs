@@ -343,7 +343,7 @@ public sealed class VirtualCSharpProjectorTests
                 [Parameter] public StyleOverride Style { get; set; }
                 [Parameter] public RenderFragment<SampleVideoCtx> Controls { get; set; }
                 [Parameter] public System.Action<VideoPlaybackState>? OnStateChanged { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
 

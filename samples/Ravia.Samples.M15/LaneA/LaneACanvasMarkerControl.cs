@@ -64,9 +64,8 @@ public sealed class LaneACanvasMarkerControl : RaviaComponent
     public CanvasBudget LastTelemetryBudget { get; private set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         if (b.IsInteractionSuppressed)
         {
             _dragging = false;

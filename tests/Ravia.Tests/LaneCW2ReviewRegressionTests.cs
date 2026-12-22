@@ -191,8 +191,9 @@ public sealed class LaneCW2ReviewRegressionTests
 
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out TimeSelector? ts, out ComponentId tsId))
             {
                 ts = new TimeSelector();

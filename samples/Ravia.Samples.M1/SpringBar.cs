@@ -11,8 +11,9 @@ public sealed class SpringBar : RaviaComponent
     public float Progress { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float animatedPct = b.UseSpring(selfId, 1u, Progress, SpringConfig.Snappy, out bool animating);
         b.Fluent(selfId)
             .OpenBox(TrackStyle(), stableKey: 1u)

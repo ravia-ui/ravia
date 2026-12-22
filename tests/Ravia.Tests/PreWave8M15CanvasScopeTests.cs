@@ -29,9 +29,8 @@ public sealed class PreWave8M15CanvasScopeTests
         public CanvasBudget LastRemainingBudget { get; private set; }
         public int DrawCounter { get; set; } = 7;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.OpenCol(Style.Default);
             try
             {
@@ -73,9 +72,8 @@ public sealed class PreWave8M15CanvasScopeTests
         public float WidthB { get; private set; }
         public float HeightB { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.OpenRow(Style.Default);
             try
             {
@@ -114,9 +112,8 @@ public sealed class PreWave8M15CanvasScopeTests
 
     private sealed class ThrowingUnclosedCanvasChild : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style style = Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(50f) };
             // Deliberately omit finally/Dispose to prove ErrorBoundary value-copy rollback unlocks FrameBuilderState.
             var c = b.Canvas(in style, InteractionMode.None, key: 1u);
@@ -847,9 +844,8 @@ public sealed class PreWave8M15CanvasScopeTests
                 public bool DrewSuccessfully { get; private set; }
                 public uint CommandsRemainingAfterDraw { get; private set; }
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                public override void Render(scoped ref FrameBuilder b)
                 {
-                    _ = selfId;
                     _ = b.OpenCol(Style.Default);
                     try
                     {

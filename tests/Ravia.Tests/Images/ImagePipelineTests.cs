@@ -487,8 +487,9 @@ public sealed class ImagePipelineTests
         public void Refresh() => StateHasChanged();
         public void TriggerNonAggressiveTrim() => TrimImageCache(aggressive: false);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -546,8 +547,9 @@ public sealed class ImagePipelineTests
 
         public void InvokeTrim(bool aggressive) => TrimImageCache(aggressive);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Direction = FlexDirection.Row,

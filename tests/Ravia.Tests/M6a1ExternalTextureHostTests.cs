@@ -87,8 +87,9 @@ public sealed class M6a1ExternalTextureHostTests
     {
         public bool MountPrimary { get; set; } = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rowStyle = new() { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             Style vpStyle = new() { Width = Dimension.Px(64f), Height = Dimension.Px(64f) };
             _ = b.OpenRow(in rowStyle, selfId.Value);

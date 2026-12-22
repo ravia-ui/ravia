@@ -39,8 +39,9 @@ public sealed class SurfaceMobileRecoveryTests
     {
         internal int Clicks;
 
-        public override void Render(scoped ref FrameBuilder builder, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder builder)
         {
+            ComponentId selfId = builder.OwnerId;
             builder.OpenButton(FrameBuilder.ButtonDefaultStyle with { Width = Dimension.Px(60), Height = Dimension.Px(40) },
                 selfId.Value, 1, InteractionFlags.Clickable | InteractionFlags.Focusable, eventSlotId: 1);
             builder.CloseButton();

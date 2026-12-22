@@ -36,9 +36,8 @@ public sealed class LaneAM15NonFriendCanvasTests
         public CanvasBudget LastPostDrawBudget { get; private set; }
         public bool LastTruncated { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style root = Style.Default with { Direction = FlexDirection.Column, Padding = Edges.All(12f), GapRow = 8f };
             _ = b.OpenCol(in root, b.OwnerId.Value, 10u);
             try
@@ -242,9 +241,8 @@ public sealed class LaneAM15NonFriendCanvasTests
             _bigPath.Close(); // 9 packets
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Passed = false;
             FailureDetail = string.Empty;
             SiblingNodeIndex = ElementNode.NoneIndex;
@@ -953,9 +951,8 @@ public sealed class LaneAM15NonFriendCanvasTests
             return b.Canvas(in localStyle, InteractionMode.Click, key: key);
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.OpenCol(Style.Default);
             try
             {

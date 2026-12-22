@@ -102,8 +102,9 @@ internal sealed class GridV2Scene : RaviaComponent, IDataGridRowComparer, IDataG
 
     public float GetRowHeight(int dataRowIndex) => (dataRowIndex & 1) == 0 ? 32f : 64f;
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         using (b.PushDirection(Direction))
         {
             RenderGrid(ref b, selfId);

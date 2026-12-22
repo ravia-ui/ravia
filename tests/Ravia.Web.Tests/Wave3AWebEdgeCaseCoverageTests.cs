@@ -18,8 +18,9 @@ public sealed class Wave3AWebEdgeCaseCoverageTests
 
         public void TriggerRerender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default, selfId.Value, 1u);
             b.Text(Style.Default, "fallback"u8, selfId.Value, 2u);
             b.CloseCol();
@@ -93,8 +94,9 @@ public sealed class Wave3AWebEdgeCaseCoverageTests
 
     private sealed class RichFallbackComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style box = Style.Default with
             {
                 Width = Dimension.Px(300f),
@@ -235,8 +237,9 @@ public sealed class Wave3AWebEdgeCaseCoverageTests
     private sealed class ScopedLeafComponent : RaviaComponent
     {
         public string Label { get; set; } = "leaf";
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenBox(Style.Default with { Width = Dimension.Px(40f), Height = Dimension.Px(20f) }, selfId.Value, 1u);
             b.Text(Style.Default, $"{Label}", selfId.Value, 2u);
             b.CloseBox();
@@ -270,8 +273,9 @@ public sealed class Wave3AWebEdgeCaseCoverageTests
             w.Text(ownerId.Value, RaviaKeys.Combine(scopeKey, 4u), "text-xs"u8, $"Typed:{chars}/{bytes}/{123}/{1.5f:F1}/{true}");
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, "root"u8, selfId.Value, 1u);
         }
 
@@ -362,8 +366,9 @@ public sealed class Wave3AWebEdgeCaseCoverageTests
 
     private sealed class RichWebGpuLayoutComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -665,8 +670,9 @@ public sealed class Wave3AWebEdgeCaseCoverageTests
 
     private sealed class AllArenaKindsComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(300f), Height = Dimension.Px(300f) };
             b.OpenCol(in root, selfId.Value, 1u);
 
@@ -712,8 +718,9 @@ public sealed class Wave3AWebEdgeCaseCoverageTests
         public string Payload { get; set; } = new string('X', 2048);
         public void Bump() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, "c"u8, selfId.Value, 1u);
         }
 
@@ -787,8 +794,9 @@ public sealed class Wave3AWebEdgeCaseCoverageTests
     private sealed class InteractiveWebGpuOverlayComponent : RaviaComponent
     {
         public int Clicks { get; private set; }
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(200f), Height = Dimension.Px(200f) };
             b.OpenCol(in root, selfId.Value, 1u);
             Style btn = Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(40f), Background = ColorToken.FromRgba(60, 120, 255, 255) };
@@ -889,8 +897,9 @@ public sealed class Wave3AWebEdgeCaseCoverageTests
 
     private sealed class ManyItemsWebComponent : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, "m"u8, selfId.Value, 1u);
         }
 

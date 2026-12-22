@@ -19,8 +19,9 @@ public sealed class M4b2aEngineHooksTests
         public int RefreshCount { get; private set; }
         public int EndReachedCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(360f),
@@ -105,7 +106,7 @@ public sealed class M4b2aEngineHooksTests
         protected override void OnInitialized() => RegisterBackHandler(this);
         public override void OnUnmount() { UnregisterBackHandler(this); base.OnUnmount(); }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style s = Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(200f) };
             _ = b.Box(in s);
@@ -138,8 +139,9 @@ public sealed class M4b2aEngineHooksTests
         protected override void OnInitialized() => RegisterEdgePanHandler(this);
         public override void OnUnmount() { UnregisterEdgePanHandler(this); base.OnUnmount(); }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(600f) };
             _ = b.OpenBox(in root);
             Style btn = Style.Default with
@@ -275,8 +277,9 @@ public sealed class M4b2aEngineHooksTests
 
     private sealed class HorizontalScrollRefreshHost : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Px(360f), Height = Dimension.Px(200f) };
             _ = b.OpenScrollView(in s, ScrollDirection.Horizontal, true, selfId.Value, 0x4853_4352u, InteractionFlags.Scrollable, 1, 0, true, isRefreshing: true, 64f, false, 120f);
             Style c = Style.Default with { Width = Dimension.Px(900f), Height = Dimension.Percent(100f), FlexShrink = 0f };

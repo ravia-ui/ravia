@@ -36,7 +36,7 @@ public sealed class LaneEW5aCngAndTemplateTests
             namespace MyHyphen_App;
             public sealed class RootView : global::Ravia.RaviaComponent
             {
-                public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId self) { }
+                public override void Render(scoped ref global::Ravia.FrameBuilder b) { }
             }
             public static class App
             {
@@ -270,7 +270,7 @@ public sealed class LaneEW5aCngAndTemplateTests
             namespace my_app._2026;
             public sealed class RootView : global::Ravia.RaviaComponent
             {
-                public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId self) { }
+                public override void Render(scoped ref global::Ravia.FrameBuilder b) { }
             }
             public static class App
             {
@@ -460,8 +460,9 @@ public sealed class LaneEW5aCngAndTemplateTests
 
     private sealed class ZeroGcWebProbeView : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId self = b.OwnerId;
             Style style = Style.Default;
             _ = b.OpenCol(in style, self.Value, 1u);
             _ = b.Text(in style, "Hello Web Zero GC"u8, self.Value, 2u);

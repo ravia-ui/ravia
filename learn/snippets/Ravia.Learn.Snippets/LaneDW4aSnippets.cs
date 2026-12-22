@@ -53,8 +53,9 @@ public static class LaneDW4aSnippets
         private static readonly IReadOnlyList<string> s_origins = ["ravia-asset://weblab"];
         private readonly WebViewController _web = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out Ravia.WebView.WebView? child, out ComponentId childId))
             {
                 child = new Ravia.WebView.WebView();

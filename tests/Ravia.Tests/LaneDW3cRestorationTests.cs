@@ -17,10 +17,9 @@ public sealed class LaneDW3cRestorationTests
 
     private sealed class DummyRouteComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder builder, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder builder)
         {
             _ = builder;
-            _ = selfId;
         }
     }
 

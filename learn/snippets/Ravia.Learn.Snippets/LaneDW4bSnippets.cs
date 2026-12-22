@@ -69,8 +69,9 @@ public static class LaneDW4bSnippets
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out NativeView<PayButtonProps>? child, out ComponentId childId))
             {
                 child = new NativeView<PayButtonProps>();

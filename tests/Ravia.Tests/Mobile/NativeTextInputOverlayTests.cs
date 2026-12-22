@@ -259,8 +259,9 @@ public sealed class NativeTextInputOverlayTests
 
         public void ForceDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(600f) }, selfId.Value, 1u);
             b.OpenOverlay(
                 Style.Default with
@@ -336,8 +337,9 @@ public sealed class NativeTextInputOverlayTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(600f), Padding = Edges.All(8f), GapRow = 12f }, selfId.Value, 1u);
 
             b.TextInput(

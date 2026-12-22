@@ -17,8 +17,9 @@ public sealed class LaneAW7aSoftwareRendererTests
     private sealed class OpaqueBackdropWrapper<TChild> : RaviaComponent
         where TChild : RaviaComponent, new()
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style bg = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -42,8 +43,9 @@ public sealed class LaneAW7aSoftwareRendererTests
 
     private sealed class DegradedM13FxScene : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(320f),

@@ -126,8 +126,9 @@ public sealed class AccordionItem : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         AccordionCoordinator? coord = _scope.Coordinator;
         bool effectiveDisabled = Disabled || _scope.GroupDisabled;
         bool isExpanded = coord is not null ? coord.IsExpanded(Key) : _standaloneExpanded;

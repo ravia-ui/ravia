@@ -55,8 +55,9 @@ internal sealed class DateRangePickerSheetModal : RaviaModalComponent<DateRangeP
         return changed;
     }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style root = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),

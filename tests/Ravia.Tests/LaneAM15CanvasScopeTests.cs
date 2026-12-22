@@ -26,9 +26,8 @@ public sealed class LaneAM15CanvasScopeTests
         public uint ScopeNodeIndex { get; private set; } = ElementNode.NoneIndex;
         public bool ScopeIsOpen { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.OpenCol(Style.Default);
             try
             {
@@ -75,9 +74,8 @@ public sealed class LaneAM15CanvasScopeTests
         public float FixedWidth { get; private set; }
         public float FixedHeight { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style row = Style.Default with
             {
                 Direction = FlexDirection.Row,
@@ -136,8 +134,9 @@ public sealed class LaneAM15CanvasScopeTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Row,
@@ -195,9 +194,8 @@ public sealed class LaneAM15CanvasScopeTests
     {
         public RenderFragment Body { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
             try
             {
@@ -224,8 +222,9 @@ public sealed class LaneAM15CanvasScopeTests
 
         private static readonly RenderFragmentDelegate BodyThunk = RenderFragmentCanvas;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
             try
             {
@@ -300,9 +299,8 @@ public sealed class LaneAM15CanvasScopeTests
             _path.Close();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,

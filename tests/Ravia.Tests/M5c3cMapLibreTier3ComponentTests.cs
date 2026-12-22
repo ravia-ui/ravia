@@ -148,8 +148,9 @@ public sealed class M5c3cMapLibreTier3ComponentTests
 
         public void TriggerRefresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             MapLibreView map = GetOrMount(ref b, selfId, 1u, 1u, static () => new MapLibreView(), out ComponentId mapId);
             map.Controller = Controller;
             map.StyleUrl = MapLibreStylePresets.SpotgideStyleUrl;
@@ -226,8 +227,9 @@ public sealed class M5c3cMapLibreTier3ComponentTests
             _onOfflineError = new RaviaCallback<MapOfflineRegionErrorEvent>(this, static (_, _) => { });
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             MapLibreView map = GetOrMount(ref b, selfId, 1u, 1u, static () => new MapLibreView(), out ComponentId mapId);
             map.Controller = Controller;
             map.StyleUrl = MapLibreStylePresets.SpotgideStyleUrl;

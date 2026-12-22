@@ -95,8 +95,9 @@ public sealed class AllTypesWidget : RaviaComponent
 
     public override void DispatchEvent(int slotId, in UiEvent e) => _ = InvokeKeyedEvent(slotId, in e);
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style btnStyle = FrameBuilder.ButtonDefaultStyle with { MinHeight = Dimension.Px(34f), Padding = new Edges(6f, 10f, 6f, 10f) };
         uint idx = b.OpenButton(in btnStyle, selfId.Value, 1u, InteractionFlags.Clickable | InteractionFlags.Hoverable, eventSlotId: 1);
         b.SetTestId(idx, selfId.Value, 1u, "alltypes-btn");
@@ -115,8 +116,9 @@ public sealed class A2UiEdgeCasesAndCoverageTests
         public string SurfaceId { get; set; } = "s1";
         public A2UiSurfaceOptions? Options { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out A2UiSurface? surface, out ComponentId childId))
             {
                 surface = new A2UiSurface();

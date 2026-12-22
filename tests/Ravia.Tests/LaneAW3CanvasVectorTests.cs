@@ -15,8 +15,9 @@ public sealed class LaneAW3CanvasVectorTests
 
         public int FrameCounter { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style canvasStyle = Style.Default with
             {
                 Width = Dimension.Px(320f),
@@ -191,8 +192,9 @@ public sealed class LaneAW3CanvasVectorTests
 
         public int RenderCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style s = Style.Default with { Width = Dimension.Px(160f), Height = Dimension.Px(120f) };
             CanvasDrawContext ctx = b.BeginCanvas(in s, out uint nodeIdx, out float w, out float h, selfId.Value, 50u);
@@ -215,8 +217,9 @@ public sealed class LaneAW3CanvasVectorTests
         public bool ShiftSiblingOffsets { get; set; }
         public MemoizedCanvasChild? Child { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Px(220f),

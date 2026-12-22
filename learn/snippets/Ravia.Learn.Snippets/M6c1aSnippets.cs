@@ -56,8 +56,9 @@ public static class M6c1aSnippets
             return false;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style badge = Style.Default with
             {
                 Width = Dimension.Px(80f),

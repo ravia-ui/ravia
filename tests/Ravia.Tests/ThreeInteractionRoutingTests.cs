@@ -29,8 +29,9 @@ internal sealed class ViewPage : RaviaComponent, IViewTarget, IFrameRenderer
         return default;
     }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         var style = Style.Default with { Width = Dimension.Px(100), Height = Dimension.Px(100) };
         if (Rotate) b.AttachVisualEffect(ref style, VisualEffect.Identity with { RotationRadians = MathF.PI / 2, OriginX = .5f, OriginY = .5f });
         uint node = b.Box(in style, selfId.Value, 42, eventSlotId: 1);
@@ -139,8 +140,9 @@ public sealed class ThreeInteractionRoutingTests
         internal readonly ViewPage First = new() { Rotate = true }, Second = new();
         internal bool Suppress, Prefix, Remove, Modal;
         internal void Change() => StateHasChanged();
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var style = Style.Default with { Width = Dimension.Px(300), Height = Dimension.Px(100) };
             b.OpenRow(in style, selfId.Value, 1);
             if (Prefix) b.Box(Style.Default, selfId.Value, 77);
@@ -250,8 +252,9 @@ public sealed class ThreeInteractionRoutingTests
 
     private sealed class Nested : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var style = Style.Default with { Width = Dimension.Px(100), Height = Dimension.Px(80) };
             b.OpenScrollView(in style, ScrollDirection.Vertical, false, selfId.Value, 10);
             style.Height = Dimension.Px(60);

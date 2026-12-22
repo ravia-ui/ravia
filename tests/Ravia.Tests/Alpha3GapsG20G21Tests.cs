@@ -249,8 +249,9 @@ public sealed class Alpha3GapsG20G21Tests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out MapView? map, out ComponentId mapId))
             {
                 map = new MapView();
@@ -344,8 +345,9 @@ public sealed class Alpha3GapsG20G21Tests
             _onCommitted = new RaviaCallback<double>(this, s_onCommitted);
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out Slider? slider, out ComponentId sliderId))
             {
                 slider = new Slider();

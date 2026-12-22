@@ -14,8 +14,9 @@ public sealed class LaneBW7aWebVisualFxTests
 
         public void Refresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenSystemMaterial(Style.Default, Material, ColorToken.FromTheme(ThemeColorId.Surface), selfId.Value, 1u);
             b.Text(Style.Default, "cap-test"u8, selfId.Value, 2u);
             b.CloseSystemMaterial();
@@ -42,8 +43,9 @@ public sealed class LaneBW7aWebVisualFxTests
 
         public void Refresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style style = Style.Default with
             {
                 Background = ColorToken.FromTheme(ThemeColorId.Surface),
@@ -79,8 +81,9 @@ public sealed class LaneBW7aWebVisualFxTests
 
         public void Refresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, "unused"u8, selfId.Value, 1u);
         }
 
@@ -114,8 +117,9 @@ public sealed class LaneBW7aWebVisualFxTests
 
     private sealed class TransparentInnerShadowArenaComponent(FrameArena arena) : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, "unused"u8, selfId.Value, 1u);
         }
 
@@ -354,20 +358,28 @@ public sealed class LaneBW7aWebVisualFxTests
 
         // 1. Native Render(ref FrameBuilder) of compiled WebVisualFxShowcase -> 0 B GC.
         using var nativeArena = new FrameArena();
+        var nativeHost = new ComponentHost();
         var nativeShowcase = new WebVisualFxShowcase();
-        var nativeId = new ComponentId(1u);
+        ComponentId nativeId = nativeHost.MountRoot(nativeShowcase);
+        InteractionSnapshot emptySnap = default;
 
         for (int i = 0; i < 5; i++)
         {
-            FrameBuilder fb = nativeArena.BeginFrame(800f, 600f, 1f);
-            nativeShowcase.Render(ref fb, nativeId);
+            nativeHost.BeginRenderFrame();
+            nativeHost.MarkComponentDirty(nativeId);
+            FrameBuilder fb = nativeArena.BeginFrame(800f, 600f, 1f, in emptySnap, nativeHost);
+            nativeHost.RenderRoot(ref fb, nativeId);
+            nativeHost.PruneUnvisitedChildren();
         }
 
         long nativeBefore = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 20; i++)
         {
-            FrameBuilder fb = nativeArena.BeginFrame(800f, 600f, 1f);
-            nativeShowcase.Render(ref fb, nativeId);
+            nativeHost.BeginRenderFrame();
+            nativeHost.MarkComponentDirty(nativeId);
+            FrameBuilder fb = nativeArena.BeginFrame(800f, 600f, 1f, in emptySnap, nativeHost);
+            nativeHost.RenderRoot(ref fb, nativeId);
+            nativeHost.PruneUnvisitedChildren();
         }
 
         long nativeAfter = GC.GetAllocatedBytesForCurrentThread();

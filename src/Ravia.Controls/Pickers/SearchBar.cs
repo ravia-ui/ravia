@@ -107,8 +107,9 @@ public sealed class SearchBar : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
         bool focused = !Disabled && b.IsFocused(selfId.Value, InputKey);
         bool hasSlot = TryGetInputUtf8(InputKey, out ReadOnlySpan<byte> liveUtf8);

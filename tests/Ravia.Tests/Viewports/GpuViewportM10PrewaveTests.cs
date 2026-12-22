@@ -412,8 +412,9 @@ public sealed class GpuViewportM10PrewaveTests
 
     private sealed class SingleViewportRoot(IGpuViewport viewport) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             b.OpenGpuViewport(in s, viewport, selfId.Value, 1u);
             b.CloseGpuViewport();

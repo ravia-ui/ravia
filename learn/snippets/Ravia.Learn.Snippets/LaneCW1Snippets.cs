@@ -59,8 +59,9 @@ public static class LaneCW1Snippets
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, callSiteId: 1u, stableKey: 1u, out ErrorBoundary? boundary, out ComponentId boundaryId))
             {
                 boundary = new ErrorBoundary();

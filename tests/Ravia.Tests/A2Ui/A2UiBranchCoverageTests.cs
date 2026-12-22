@@ -63,8 +63,9 @@ public sealed class A2UiBranchCoverageTests
         public string SurfaceId { get; set; } = "s1";
         public A2UiSurfaceOptions? Options { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out A2UiSurface? surface, out ComponentId childId))
             {
                 surface = new A2UiSurface();

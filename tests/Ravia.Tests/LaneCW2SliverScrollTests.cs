@@ -82,8 +82,9 @@ public sealed class LaneCW2SliverScrollTests
 
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -334,8 +335,9 @@ public sealed class LaneCW2SliverScrollTests
 
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style scrollStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -596,8 +598,9 @@ public sealed class LaneCW2SliverScrollTests
         public RaviaScrollController Controller { get; } = new();
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (UseSliver)
             {
                 if (!b.TryGetChild(selfId, 1u, 0u, out CustomScrollView? csv, out ComponentId csvId))

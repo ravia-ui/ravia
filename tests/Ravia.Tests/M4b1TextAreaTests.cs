@@ -261,8 +261,9 @@ public sealed class M4b1TextAreaTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenScrollView(
                 Style.Default with { Width = Dimension.Px(360f), Height = Dimension.Px(260f) },
                 ScrollDirection.Vertical,

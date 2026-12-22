@@ -36,8 +36,9 @@ public sealed class PreWave8M15SyncTests
         public uint ObservedScope { get; private set; }
         public bool ShouldThrow { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             ObservedOwner = b.OwnerId;
             ObservedScope = b.OwnerKeyScope;
             if (ShouldThrow)
@@ -56,8 +57,9 @@ public sealed class PreWave8M15SyncTests
         public ComponentId OwnerBeforeChild { get; private set; }
         public ComponentId OwnerAfterChild { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default, selfId.Value, 1u);
             try
             {
@@ -84,8 +86,9 @@ public sealed class PreWave8M15SyncTests
         public int OnEventCalls { get; private set; }
         public uint LastStableKey { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             uint owner = b.OwnerId.IsValid ? b.OwnerId.Value : selfId.Value;
             _ = b.OpenButton(
                 FrameBuilder.ButtonDefaultStyle,
@@ -111,8 +114,9 @@ public sealed class PreWave8M15SyncTests
         public int MaxSlot65534Calls { get; private set; }
         public int SimpleOnEventCalls { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.Box(Style.Default, selfId.Value, 1u);
         }
 
@@ -145,8 +149,9 @@ public sealed class PreWave8M15SyncTests
         public RenderFragment ChildContent { get; set; }
         public ComponentId OwnerAfterFragment { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             PlacementMarker marker = new(MarkerScopeId);
             using var cascade = b.PushCascadingValue(selfId, 1u, 1u, in marker, name: null, isFixed: false);
             _ = b.OpenCol(Style.Default, selfId.Value, 1u);
@@ -170,8 +175,9 @@ public sealed class PreWave8M15SyncTests
         public ComponentId ObservedFragmentOwner { get; private set; }
         public int ParentEventClicks { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Child.ChildContent = new RenderFragment(
                 this,
                 selfId,
@@ -217,8 +223,9 @@ public sealed class PreWave8M15SyncTests
         public bool ReadCascade { get; set; }
         public int LastMarker { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             if (ReadBreakpoint)
             {
@@ -241,8 +248,9 @@ public sealed class PreWave8M15SyncTests
         public int CascadeValue { get; set; } = 1;
         public bool ForceChild { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var marker = new PlacementMarker(CascadeValue);
             using var scope = b.PushCascadingValue(selfId, 1u, 1u, in marker, name: null, isFixed: false);
             _ = b.OpenCol(Style.Default, selfId.Value, 1u);
@@ -273,8 +281,9 @@ public sealed class PreWave8M15SyncTests
             }
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (_next is not null)
             {
                 b.RenderOwned(_next, _nextId);

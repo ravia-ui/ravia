@@ -211,8 +211,9 @@ public sealed partial class Autocomplete<TItem> : RaviaComponent, IPopupSurfaceO
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
         bool hasInputText = TryGetInputUtf8(InputKey, out ReadOnlySpan<byte> liveUtf8) && !liveUtf8.IsEmpty;
         bool hasSelection = ResolveHasValue();

@@ -165,8 +165,9 @@ public sealed class CameraView : RaviaComponent
         new(new CameraRecordingResult(CameraCaptureStatus.NotRunning, null, default, CameraRecordingStopReason.None));
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId id)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId id = b.OwnerId;
         DrainPendingCallbacks();
         ReconcileSession();
 

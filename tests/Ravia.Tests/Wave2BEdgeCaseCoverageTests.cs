@@ -858,8 +858,9 @@ public sealed class Wave2BEdgeCaseCoverageTests
         public TimeSelector? SelectorRef { get; private set; }
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -887,8 +888,9 @@ public sealed class Wave2BEdgeCaseCoverageTests
 
     private sealed class DisplayNoneSliverHost : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style hidden = Style.Default with { Flags = StyleFlags.DisplayNone };
             _ = b.OpenBox(in hidden);
             if (!b.TryGetChild(selfId, 1u, 0u, out LaneCW2SliverScrollTests.SliverShowcaseHost? inner, out ComponentId innerId))
@@ -913,8 +915,9 @@ public sealed class Wave2BEdgeCaseCoverageTests
 
     private sealed class MinimalBoxComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenBox(Style.Default, selfId.Value, 1);
             b.CloseBox();
         }

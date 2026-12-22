@@ -141,20 +141,20 @@ public sealed class M4d2PreviewAndAttributeTests
             [RaviaPreview]
             public abstract class AbstractComp : RaviaComponent
             {
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             [RaviaPreview]
             public sealed class GenericComp<T> : RaviaComponent
             {
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             [RaviaPreview]
             public sealed class MissingDefaultCtorComp : RaviaComponent
             {
                 public MissingDefaultCtorComp(int id) { _ = id; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public sealed class BadMethods : RaviaComponent
@@ -177,7 +177,7 @@ public sealed class M4d2PreviewAndAttributeTests
                 [RaviaPreview("DupName")]
                 public static RaviaComponent SecondDup() => new BadMethods();
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
 
@@ -310,7 +310,7 @@ public sealed class M4d2PreviewAndAttributeTests
             [RaviaPreview("SameName")]
             public sealed class DupCSharpCard : RaviaComponent
             {
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
 

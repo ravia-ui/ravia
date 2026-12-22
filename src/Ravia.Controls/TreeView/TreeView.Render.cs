@@ -3,8 +3,9 @@ namespace Ravia.Controls;
 public sealed partial class TreeView<TItem>
 {
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         EnsureFlattened();
         _lastIsRtl = b.IsRtl;
 

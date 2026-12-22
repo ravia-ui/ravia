@@ -575,8 +575,9 @@ public sealed class LaneCW5aControlsAriaAndKeyboardTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out DataGrid? grid, out ComponentId gid))
             {
                 grid = new DataGrid
@@ -605,8 +606,9 @@ public sealed class LaneCW5aControlsAriaAndKeyboardTests
 
     private sealed class CalendarAriaScene : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out Calendar? cal, out ComponentId cid))
             {
                 cal = new Calendar
@@ -647,8 +649,9 @@ public sealed class LaneCW5aControlsAriaAndKeyboardTests
         public int SelectedIndex { get; set; }
         public bool CompactDrawerMode { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             ViewportInfo vp = ViewportInfo.Create(b.ViewportWidth, b.ViewportHeight, 1f, SafeAreaInsets.Zero);
             using (b.PushCascadingValue(selfId, 90u, 0u, in vp, name: null, isFixed: false))
             {
@@ -686,8 +689,9 @@ public sealed class LaneCW5aControlsAriaAndKeyboardTests
 
         public int ActiveIndex { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out Carousel? car, out ComponentId cid))
             {
                 car = new Carousel
@@ -715,8 +719,9 @@ public sealed class LaneCW5aControlsAriaAndKeyboardTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out SplitView? split, out ComponentId sid))
             {
                 split = new SplitView
@@ -758,8 +763,9 @@ public sealed class LaneCW5aControlsAriaAndKeyboardTests
         public int DetentIndex { get; set; }
         public bool IsVisible { get; set; } = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -793,8 +799,9 @@ public sealed class LaneCW5aControlsAriaAndKeyboardTests
         private static readonly RenderFragmentDelegate s_bg = static (_, ref b, _, _) =>
             b.Text(Style.Default, "Background"u8);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out OverlayHost? host, out ComponentId hid))
             {
                 host = new OverlayHost
@@ -828,8 +835,9 @@ public sealed class LaneCW5aControlsAriaAndKeyboardTests
             b.RenderChild(ac, aid, paramsChanged: false, forceRender: true);
         };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             ViewportInfo vp = ViewportInfo.Create(390f, 760f, 1f, SafeAreaInsets.Zero);
             using (b.PushCascadingValue(selfId, 90u, 0u, in vp, name: null, isFixed: false))
             {
@@ -920,8 +928,9 @@ public sealed class LaneCW5aControlsAriaAndKeyboardTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out OverlayHost? host, out ComponentId hid))
             {
                 host = new OverlayHost

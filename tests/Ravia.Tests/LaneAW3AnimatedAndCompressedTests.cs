@@ -16,8 +16,9 @@ public sealed class LaneAW3AnimatedAndCompressedTests
         public bool MountImage { get; set; } = true;
         public float ScrollOffsetY { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(160f),

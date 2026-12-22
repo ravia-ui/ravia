@@ -16,8 +16,9 @@ public sealed class LaneDW3cRaviaViewAndZeroGcTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder builder, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder builder)
         {
+            ComponentId selfId = builder.OwnerId;
             RenderCount++;
             _ = builder.Box(Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(40f) }, selfId.Value, 1u);
         }

@@ -13,8 +13,8 @@ public sealed class LaneCW5aPopStateEdgeCoverageTests
 {
     private sealed class StubPage : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Text(Style.Default, "page"u8, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Text(Style.Default, "page"u8, b.OwnerId.Value, 1u);
     }
 
     private sealed class ToggleGuard(bool dirty) : ICanDeactivate

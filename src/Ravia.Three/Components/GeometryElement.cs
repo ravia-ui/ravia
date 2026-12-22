@@ -31,7 +31,7 @@ public abstract class GeometryElement<TGeometry, TArgs> : RaviaComponent
     public TGeometry? Object { get; private set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
     }
 

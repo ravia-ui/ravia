@@ -43,8 +43,9 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         ConfirmDialogOptions opts = Options;
         float btnMinH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
 

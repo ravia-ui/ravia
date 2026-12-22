@@ -25,8 +25,9 @@ public sealed class LaneEW5bWebRegressionTests
 
     private sealed class BackdropAndPanelComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style container = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -61,8 +62,9 @@ public sealed class LaneEW5bWebRegressionTests
 
     private sealed class HiddenAbsoluteBackdropComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style container = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -139,7 +141,7 @@ public sealed class LaneEW5bWebRegressionTests
 
         private readonly MapController _controller = new(new GeoPoint(52.2297, 21.0122), zoom: 11.0);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+        public override void Render(scoped ref FrameBuilder b) { }
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
         {

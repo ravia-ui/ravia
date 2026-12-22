@@ -7,8 +7,9 @@ public static class LaneEW7aSnippets
 {
     public sealed class CpuFallbackDemoCard : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),

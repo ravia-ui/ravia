@@ -59,9 +59,8 @@ public sealed class Wave8AM15IntegrationTests
                 public InteractionState LastHeaderInteraction { get; private set; }
                 public bool DuplicateTargetFound { get; private set; }
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                public override void Render(scoped ref FrameBuilder b)
                 {
-                    _ = selfId;
                     OwnerBeforeFragments = b.OwnerId;
                     LastHeaderInteraction = b.GetInteraction(HeaderKey);
 

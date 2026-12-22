@@ -81,8 +81,9 @@ public sealed class LaneEShowcasePage : RaviaComponent
     public DuplicateTargetDiagnostic LastDuplicateDiagnostic { get; private set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style cardStyle = Style.Default with
         {
             Width = Dimension.Percent(100f),
@@ -447,8 +448,9 @@ public sealed class LaneEShowcasePage : RaviaComponent
 
         public RenderFragment<ShowcaseRowItem> ItemTemplate { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style listStyle = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -495,8 +497,9 @@ public sealed class LaneEShowcasePage : RaviaComponent
         public int Value => _value;
 
         /// <inheritdoc />
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rowStyle = Style.Default with
             {
                 Direction = FlexDirection.Row,

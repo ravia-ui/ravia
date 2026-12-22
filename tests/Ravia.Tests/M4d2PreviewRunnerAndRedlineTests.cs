@@ -13,8 +13,9 @@ public sealed class M4d2PreviewRunnerAndRedlineTests
         public bool WasDisposed { get; private set; }
         public bool ForceTinyTouchTarget { get; init; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Direction = FlexDirection.Column,

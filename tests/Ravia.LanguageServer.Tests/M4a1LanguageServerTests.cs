@@ -71,7 +71,7 @@ public sealed class M4a1LanguageServerTests
                     [Ravia.Parameter] public Ravia.StyleOverride Style { get; set; }
                     [Ravia.Parameter] public bool Checked { get; set; }
                     [Ravia.Parameter] public Ravia.RaviaCallback<bool> CheckedChanged { get; set; }
-                    public override void Render(scoped ref Ravia.FrameBuilder b, Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref Ravia.FrameBuilder b) { }
                 }
             }
             """;

@@ -32,8 +32,9 @@ public sealed class M15SharedOverviewScene : RaviaComponent
     public bool LastCanvasWasOpen { get; private set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         LastObservedOwner = b.OwnerId;
 
         Style cardStyle = Style.Default with

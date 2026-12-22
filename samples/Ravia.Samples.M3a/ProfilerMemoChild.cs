@@ -35,8 +35,9 @@ public sealed class ProfilerMemoChild : RaviaComponent
     public int RenderCount { get; private set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId self)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId self = b.OwnerId;
         RenderCount++;
         uint cid = self.Value;
         Style card = CardStyle();

@@ -1199,8 +1199,9 @@ public sealed class LaneAW4ImagePlaceholderTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(200f) };
             b.OpenCol(in root, selfId.Value, 1u);
 
@@ -1525,8 +1526,9 @@ public sealed class LaneAW4ImagePlaceholderTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1570,8 +1572,9 @@ public sealed class LaneAW4ImagePlaceholderTests
 
     private sealed class AspectAndDiagnosticsComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f) };
             b.OpenCol(in root, selfId.Value, 1u);
             ImageSource pending = ImageSource.FromUri("https://test.ravia/pending.png");
@@ -1781,8 +1784,9 @@ public sealed class LaneAW4ImagePlaceholderTests
         public string ThumbHash { get; set; } = LandscapeThumbHash;
         public int RenderCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style st = Style.Default with { Width = Dimension.Px(120f), Height = Dimension.Px(120f) };
             ImageSource src = Source;
@@ -1803,8 +1807,9 @@ public sealed class LaneAW4ImagePlaceholderTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(160f), Height = Dimension.Px(160f) };
             b.OpenCol(in root, selfId.Value, 1u);
 

@@ -42,8 +42,9 @@ public sealed class M6a1DemoRoot(IFileDialog fileDialog, IAppDirectories directo
     public IFileDialog Dialogs { get; } = fileDialog;
     public IAppDirectories Directories { get; } = directories;
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style colStyle = new() { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
         _ = b.OpenCol(in colStyle, selfId.Value);
         _ = b.Text(Style.Default, "RaviaAppBuilder Demo"u8);

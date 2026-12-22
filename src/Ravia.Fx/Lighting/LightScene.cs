@@ -148,8 +148,9 @@ public sealed class LightScene : RaviaComponent
     public RenderFragment ChildContent { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         FxComponentHelpers.ReadEnvironment(ref b, out AccessibilityPreferences prefs, out RenderCapabilities caps, out bool isHtmlFallback);
 
         bool hasCap = (caps & RenderCapabilities.SdfLighting) != 0;

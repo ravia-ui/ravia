@@ -42,9 +42,8 @@ public sealed class LaneBPlacementReadout : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         Style textStyle = Style.Default with
         {
             FontSize = 11f,
@@ -85,9 +84,8 @@ public sealed class LaneBPlacementCard : RaviaComponent
     public int CanvasClicks { get; private set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         Style cardStyle = Style.Default with
         {
             Direction = FlexDirection.Column,
@@ -202,9 +200,8 @@ public sealed class LaneBTaggedList<T> : RaviaComponent
     public RenderFragment<T> ItemTemplate { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         Style rowStyle = Style.Default with
         {
             Direction = FlexDirection.Row,

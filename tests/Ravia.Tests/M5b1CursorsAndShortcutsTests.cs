@@ -42,8 +42,9 @@ public sealed class M5b1CursorsAndShortcutsTests
             ModifierNotifyCount++;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f), Direction = FlexDirection.Column, Padding = new Edges(10f, 10f, 10f, 10f), GapRow = 8f };
             _ = b.BeginShortcutScope(in rootStyle, OuterShortcuts, active: true, selfId.Value, 1u);
 
@@ -366,8 +367,9 @@ public sealed class M5b1CursorsAndShortcutsTests
         protected override void OnInitialized() =>
             ChildShortcuts.Bind(ShortcutChord.Primary(KeyCode.Z), () => ChildHits++);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(40f) };
             _ = b.BeginShortcutScope(in s, ChildShortcuts, active: true, selfId.Value, 1u);
             b.EndShortcutScope();
@@ -386,8 +388,9 @@ public sealed class M5b1CursorsAndShortcutsTests
         protected override void OnInitialized() =>
             ParentShortcuts.Bind(ShortcutChord.Primary(KeyCode.Z), () => ParentHits++);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(200f), Direction = FlexDirection.Column };
             _ = b.BeginShortcutScope(in root, ParentShortcuts, active: true, selfId.Value, 1u);
 

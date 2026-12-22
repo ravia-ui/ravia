@@ -299,8 +299,9 @@ public sealed class ImportedCloneInteractionTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1, 0, out ThreeCanvas? canvas, out var id))
             {
                 canvas = Canvas;

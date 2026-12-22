@@ -32,7 +32,7 @@ The generated partial class always emits `: global::Ravia.RaviaComponent`, so yo
 
 ## Control Flow & Expressions
 
-Ravia `.ravia` / `.razor` markup supports standard C# control flow compiled straight into `Render(scoped ref FrameBuilder b, ComponentId selfId)`:
+Ravia `.ravia` / `.razor` markup supports standard C# control flow compiled straight into `Render(scoped ref FrameBuilder b)`:
 
 - **Conditionals:** `@if (...) { ... } else if (...) { ... } else { ... }`
 - **Loops:** `@for (...) { ... }` and `@foreach (var item in items) { ... }` (add `@key="item.Id"` so component/control state follows items across reorders)

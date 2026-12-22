@@ -1337,8 +1337,9 @@ public sealed class LaneEW1AssetsAndGoldenFontTests
     {
         private readonly ushort _explicitCustomId = explicitCustomId;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -1412,8 +1413,9 @@ public sealed class LaneEW1AssetsAndGoldenFontTests
     {
         private readonly float _boxWidthPt = boxWidthPt;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -1443,8 +1445,9 @@ public sealed class LaneEW1AssetsAndGoldenFontTests
         public int RenderCount { get; private set; }
         public uint LastTextNodeIndex { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style s = Style.Default with
             {
@@ -1469,8 +1472,9 @@ public sealed class LaneEW1AssetsAndGoldenFontTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             ParentRenderCount++;
             Style root = Style.Default with
             {
@@ -1514,8 +1518,9 @@ public sealed class LaneEW1AssetsAndGoldenFontTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,

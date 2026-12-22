@@ -17,8 +17,9 @@ public sealed class MotionCompilerTests
             {
                 [Parameter] public StyleOverride Style { get; set; }
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                public override void Render(scoped ref FrameBuilder b)
                 {
+                    ComponentId selfId = b.OwnerId;
                     Style s = global::Ravia.Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(50f) };
                     VisualEffect fx = VisualEffect.Identity;
                     bool hasFx = false;

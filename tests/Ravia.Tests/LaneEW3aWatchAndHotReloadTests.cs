@@ -677,8 +677,9 @@ public sealed class LaneEW3aWatchAndHotReloadTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder fb, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder fb)
         {
+            ComponentId selfId = fb.OwnerId;
             Style colStyle = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -723,8 +724,9 @@ public sealed class LaneEW3aWatchAndHotReloadTests
 
     private sealed class MultiInstanceHotReloadRoot : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder fb, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder fb)
         {
+            ComponentId selfId = fb.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -757,8 +759,9 @@ public sealed class LaneEW3aWatchAndHotReloadTests
     {
         public string CardTestId { get; set; } = "card";
 
-        public override void Render(scoped ref FrameBuilder fb, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder fb)
         {
+            ComponentId selfId = fb.OwnerId;
             Style cardStyle = Style.Default with
             {
                 Direction = FlexDirection.Column,

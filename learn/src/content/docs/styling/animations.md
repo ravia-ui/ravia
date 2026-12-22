@@ -59,7 +59,7 @@ For gesture velocity handoffs, custom curves, or programmatic loops, use `FrameB
 
 1. **Zero `taffy` relayouts:** `ravia_native`'s canonical layout cache skips `TaffyTree` completely whenever only `VisualEffect`, colors, shadows, or border radii change.
 2. **Lazy transition slots:** Resting elements with `transition-*` occupy **0** active animation slots; child slots allocate only when a target changes and free immediately on settle.
-3. **Keyspace isolation:** Imperative keys (`UseSpring(selfId, 1u)`) live in a separate scope from compiler-generated transitions and preset loops, so they never collide.
+3. **Keyspace isolation:** Imperative keys (`UseSpring(ref b, key: 1u, ...)`) live in a separate scope from compiler-generated transitions and preset loops, so they never collide.
 4. **Auto-prune & background pause:** Hiding an `animate-spin` node with `@if`, unmounting its owner, or entering `AppLifecycleState.Background` pauses/reclaims active motion immediately, returning the host to **0% idle CPU**.
 
 ## Single-Pass SDF Tap Ripple & `<AnimatedPresence>`

@@ -15,8 +15,8 @@ public sealed class Wave5BShowcaseAndCoverageTests
 {
     private sealed class StubNavPage : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Text(Style.Default, "stub"u8, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Text(Style.Default, "stub"u8, b.OwnerId.Value, 1u);
     }
 
     private sealed class StyleAndAriaMutationFixture : RaviaComponent
@@ -25,8 +25,9 @@ public sealed class Wave5BShowcaseAndCoverageTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = Phase == 0 ? FlexDirection.RowReverse : FlexDirection.ColumnReverse,
@@ -116,8 +117,8 @@ public sealed class Wave5BShowcaseAndCoverageTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Text(Style.Default, "aria-diff"u8, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Text(Style.Default, "aria-diff"u8, b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
         {
@@ -171,8 +172,9 @@ public sealed class Wave5BShowcaseAndCoverageTests
             return path;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style canvasStyle = Style.Default with
             {
                 Width = Dimension.Px(320f),

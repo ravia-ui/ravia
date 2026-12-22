@@ -38,8 +38,9 @@ public sealed class BridgeContractsAndInMemoryTests
         protected override void OnUnhandledAsyncException(Exception exception) =>
             UnhandledExceptions.Add(exception);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.Box(Style.Default, selfId.Value, 1);
         }
     }

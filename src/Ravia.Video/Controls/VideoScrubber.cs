@@ -28,8 +28,9 @@ public sealed class VideoScrubber : RaviaComponent
     public StyleOverride Style { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (_lastTrackNodeIndex != ElementNode.NoneIndex &&
             b.TryGetPreviousLayoutBox(_lastTrackNodeIndex, out LayoutBox prevBox) &&
             prevBox.Width > 1f)

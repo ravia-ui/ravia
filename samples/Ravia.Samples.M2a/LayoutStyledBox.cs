@@ -19,8 +19,9 @@ public sealed class LayoutStyledBox : RaviaComponent
     public RenderFragment ChildContent { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style boxStyle = global::Ravia.Style.Default;
         Style.ApplyTo(ref boxStyle);
         LayoutStyle.ApplyTo(ref boxStyle);

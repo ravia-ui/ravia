@@ -8,8 +8,9 @@ public sealed class VaultBridgeSnippetComponent : RaviaComponent
 {
     private string _status = "Locked";
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style root = Style.Default with { Direction = FlexDirection.Column, Padding = Edges.All(16f), GapRow = 8f };
         uint rootIdx = b.OpenCol(in root, selfId.Value, 1u);
         b.SetAccessibilityRole(rootIdx, selfId.Value, 1u, AccessibilityRole.Heading);
@@ -149,8 +150,9 @@ public sealed class SheetPredictiveBackSnippetHandler : IPredictiveBackHandler
 #region FocusScopeAndSemanticBoxSnippet
 public sealed class AccessibleToolbarSnippetComponent : RaviaComponent
 {
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style col = Style.Default with { Direction = FlexDirection.Column, GapRow = 8f };
         b.OpenCol(in col, selfId.Value, 1u);
 

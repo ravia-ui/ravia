@@ -42,8 +42,9 @@ public sealed class Mesh : Object3DElement
     protected override Object3D? Target => Object;
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (!ChildContent.HasValue)
         {
             return;

@@ -66,7 +66,7 @@ public sealed class DependencyInjectionTests
                 public IRepo Repo { get; } = repo;
                 public ILogger? Logger { get; } = logger;
                 public int Retries { get; } = retries;
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             [RaviaScoped]
@@ -76,7 +76,7 @@ public sealed class DependencyInjectionTests
                 public ScopedChild() => Db = null!;
                 [RaviaActivator]
                 public ScopedChild(IScopedDb db) => Db = db;
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public partial class DerivedInjectPage : ViewModelBase
@@ -136,13 +136,13 @@ public sealed class DependencyInjectionTests
             {
                 public AmbiguousComp(IA a) { }
                 public AmbiguousComp(IB b) { }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public sealed class BadParamComp : RaviaComponent
             {
                 public BadParamComp(params IA[] items) { }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public abstract class PrivateSetterBase : RaviaComponent
@@ -207,7 +207,7 @@ public sealed class DependencyInjectionTests
                 double ninfD = double.NegativeInfinity,
                 Mode mode = Mode.Fast) : RaviaComponent
             {
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public abstract class ExplicitInjectBase : RaviaComponent
@@ -223,7 +223,7 @@ public sealed class DependencyInjectionTests
                 public MultiActivatorChild(IClock c) { }
                 [RaviaActivator]
                 public MultiActivatorChild(IOpt o) { }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public partial class DerivedFromRaviaBase : BaseRaviaComp { }
@@ -338,7 +338,7 @@ public sealed class DependencyInjectionTests
                 {
                     public ExtWidget(IExtSvc svc) { _ = svc; }
                     internal ExtWidget(IExtSvc svc, int secret) { _ = svc; _ = secret; }
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                    public override void Render(scoped ref FrameBuilder b) { }
                 }
             }
             """;
@@ -364,7 +364,7 @@ public sealed class DependencyInjectionTests
                     public MyOptions? Opts => opts;
                     public MyOptions? Opts2 => opts2;
                     public MyOptions? WithDef => withDef;
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                    public override void Render(scoped ref FrameBuilder b) { }
                 }
 
                 // Peer .ravia base declaring [Inject] in code-behind with a private setter.

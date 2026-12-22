@@ -121,10 +121,9 @@ public partial class MediaLabLifecycle
 
     private sealed class EmptyRoute : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder builder, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder builder)
         {
             _ = builder;
-            _ = selfId;
         }
     }
 }

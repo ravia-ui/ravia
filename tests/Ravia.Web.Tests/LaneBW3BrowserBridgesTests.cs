@@ -21,8 +21,9 @@ public sealed class LaneBW3BrowserBridgesTests
             return ValueTask.FromResult(CanDeactivateNow);
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, "Guard"u8, selfId.Value, 1u);
         }
     }

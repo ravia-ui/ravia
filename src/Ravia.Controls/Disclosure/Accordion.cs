@@ -126,8 +126,9 @@ public sealed class Accordion : RaviaComponent, IShortcutHandler
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         string? activeKey = _coordinator.ActiveHeaderKey;
         if (!_hasScope ||
             _lastAllowMultiple != AllowMultiple ||

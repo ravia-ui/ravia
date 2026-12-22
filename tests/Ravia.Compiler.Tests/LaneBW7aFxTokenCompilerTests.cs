@@ -98,8 +98,13 @@ public sealed class LaneBW7aFxTokenCompilerTests
         var comp = (RaviaComponent)Activator.CreateInstance(asm.GetType("TestApp.FxAll")!)!;
 
         using var arena = new FrameArena();
-        FrameBuilder fb = arena.BeginFrame(800f, 600f, 1f);
-        comp.Render(ref fb, new ComponentId(1));
+        var host = new ComponentHost();
+        ComponentId compId = host.MountRoot(comp);
+        InteractionSnapshot emptySnap = default;
+        host.BeginRenderFrame();
+        FrameBuilder fb = arena.BeginFrame(800f, 600f, 1f, in emptySnap, host);
+        host.RenderRoot(ref fb, compId);
+        host.PruneUnvisitedChildren();
 
         // Node 0 = Col, Node 1 = Box #1 (all 7 families active)
         Assert.True(arena.TryGetNodeEffect(1u, out NodeEffectExt ext1));
@@ -165,8 +170,9 @@ public sealed class LaneBW7aFxTokenCompilerTests
             public sealed class GlassCardHost : RaviaComponent
             {
                 [Parameter] public StyleOverride Style { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                public override void Render(scoped ref FrameBuilder b)
                 {
+                    ComponentId selfId = b.OwnerId;
                     Style s = Ravia.Style.Default;
                     Style.ApplyTo(ref s);
                     uint n = b.Box(in s, selfId.Value, 1u);

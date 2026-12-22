@@ -199,8 +199,9 @@ public sealed class SubtreeMemoizationTests
         public MemoM2aChildComponent? ControlsChild { get; private set; }
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(480f), Height = Dimension.Px(320f), GapRow = 8f }, selfId.Value, 1u);
             if (ShowTopBanner)
             {
@@ -225,8 +226,9 @@ public sealed class SubtreeMemoizationTests
     {
         public int RenderCalls { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCalls++;
             b.OpenCol(Style.Default with { Width = Dimension.Percent(100f), FlexGrow = 1f, GapRow = 6f }, selfId.Value, 1u);
 
@@ -321,8 +323,9 @@ public sealed class SubtreeMemoizationTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f), GapRow = 8f }, selfId.Value, 1u);
 
             if (ShowBanner)
@@ -404,8 +407,9 @@ public sealed class SubtreeMemoizationTests
         public int RenderCalls { get; private set; }
         public NestedLeafComponent? Leaf { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCalls++;
             b.OpenCol(Style.Default with { Padding = Edges.All(4f) }, selfId.Value, 1u);
             b.Text(Style.Default, $"{_label}", selfId.Value, 2u);
@@ -430,8 +434,9 @@ public sealed class SubtreeMemoizationTests
     {
         public int RenderCalls { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCalls++;
             b.Text(Style.Default, "Nested-Leaf"u8, selfId.Value, 1u);
         }
@@ -441,8 +446,9 @@ public sealed class SubtreeMemoizationTests
     {
         public int RenderCalls { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCalls++;
             b.Text(Style.Default, "Multi-1"u8, selfId.Value, 1u);
             b.Text(Style.Default, "Multi-2"u8, selfId.Value, 2u);
@@ -453,11 +459,10 @@ public sealed class SubtreeMemoizationTests
     {
         public int RenderCalls { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             RenderCalls++;
             _ = b;
-            _ = selfId;
         }
     }
 }

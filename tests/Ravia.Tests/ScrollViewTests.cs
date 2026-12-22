@@ -342,8 +342,9 @@ public sealed class ScrollViewTests
         public bool ShowFirst { get; set; } = true;
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenRow(Style.Default with { Width = Dimension.Px(360f), Height = Dimension.Px(260f), GapColumn = 8f }, selfId.Value, 1u);
 
             if (ShowFirst)
@@ -531,8 +532,9 @@ public sealed class ScrollViewTests
 
     private sealed class VerticalScrollListComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(320f), Height = Dimension.Px(200f), Padding = Edges.All(10f) }, selfId.Value, 1u);
             b.OpenScrollView(
                 Style.Default with
@@ -569,8 +571,9 @@ public sealed class ScrollViewTests
 
     private sealed class HorizontalAndBothScrollComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(320f), Height = Dimension.Px(220f), GapRow = 8f }, selfId.Value, 1u);
 
             b.OpenScrollView(
@@ -601,8 +604,9 @@ public sealed class ScrollViewTests
 
     private sealed class NestedScrollComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenScrollView(
                 Style.Default with { Width = Dimension.Px(320f), Height = Dimension.Px(300f), Padding = Edges.All(8f), GapRow = 8f },
                 ScrollDirection.Vertical,

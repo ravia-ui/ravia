@@ -125,8 +125,9 @@ public sealed class ThreeCanvas : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         ThreeState state = _state ??= Create();
         if (!b.TryGetChild(selfId, ViewCallSite, 0u, out ThreeView? view, out ComponentId viewId))
         {

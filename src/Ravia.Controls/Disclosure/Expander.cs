@@ -96,8 +96,9 @@ public sealed class Expander : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 40f, ControlMetrics.MinTouchTargetPt);
         bool hovered = !Disabled && b.IsHovered(selfId.Value, HeaderKey);
         bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, HeaderKey);

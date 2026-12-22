@@ -284,8 +284,9 @@ public sealed partial class SplitView : RaviaComponent, IBackHandler, IEdgePanHa
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (b.ViewportWidth > 1f)
         {
             _lastViewportWidth = b.ViewportWidth;

@@ -111,8 +111,9 @@ public sealed class TabBar : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         SwipeLink?.AttachTabBar(this);
         _lastIsRtl = b.IsRtl;
 

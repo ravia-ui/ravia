@@ -85,8 +85,9 @@ public sealed class Chip : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 30f, ControlMetrics.MinTouchTargetPt);
         bool clickableBody = !Disabled && OnClick.HasValue;
         bool bodyHover = clickableBody && b.IsHovered(selfId.Value, BodyKey);

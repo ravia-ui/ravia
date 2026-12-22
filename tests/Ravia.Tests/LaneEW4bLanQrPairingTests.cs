@@ -15,8 +15,9 @@ public sealed class LaneEW4bLanQrPairingTests
 {
     private sealed class MinimalTestApp : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId self = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),

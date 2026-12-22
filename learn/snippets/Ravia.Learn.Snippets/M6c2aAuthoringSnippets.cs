@@ -21,8 +21,9 @@ public sealed class Tier1MetricCard : RaviaComponent
 
     public string Title { get; set; } = "Active Sessions";
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         InputModality modality = b.TryReadCascadingValue(null, out ViewportInfo viewport)
             ? viewport.InputModality
             : InputModality.Pointer;

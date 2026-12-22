@@ -18,8 +18,9 @@ public sealed class M4a1CompilerDxTests
                 [Parameter] public bool Checked { get; set; }
                 [Parameter] public RaviaCallback<bool> CheckedChanged { get; set; }
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                public override void Render(scoped ref FrameBuilder b)
                 {
+                    ComponentId selfId = b.OwnerId;
                     var def = global::Ravia.Style.Default;
                     b.Box(in def, selfId.Value, 1u);
                 }
@@ -28,7 +29,7 @@ public sealed class M4a1CompilerDxTests
             public sealed class NonBindableBox : RaviaComponent
             {
                 [Parameter] public string? Title { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
 
             public abstract class ThemeBaseComponent : RaviaComponent
@@ -569,7 +570,7 @@ public sealed class M4a1CompilerDxTests
                     [Ravia.Parameter] public Ravia.RaviaCallback<string?> LabelChanged { get; set; }
                     [Ravia.Parameter] public string OnBoardingText { get; set; } = string.Empty;
                     [Ravia.Parameter] public string OnError { get; set; } = string.Empty;
-                    public override void Render(scoped ref Ravia.FrameBuilder b, Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref Ravia.FrameBuilder b) { }
                 }
 
                 public partial class NullableHost

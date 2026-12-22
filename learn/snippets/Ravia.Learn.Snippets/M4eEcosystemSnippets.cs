@@ -34,7 +34,7 @@ public static class M4eEcosystemSnippets
     [RaviaScoped]
     public sealed class ScopedClockPanel(IClockService clock, ILocalization? l10n = null) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             string title = l10n?["clock.title"] ?? "Clock";
             _ = b.Text(Style.Default, $"{title}: {clock.FormatNow()}");

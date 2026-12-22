@@ -353,8 +353,9 @@ public sealed class M5c2ViewportExternalTests
                 mb.CloseBox();
             };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             MapLibreView view = GetOrMount(ref b, selfId, 1u, 1u, static () => new MapLibreView(), out ComponentId vId);
             view.Controller = ctrl;
             view.StyleUrl = MapLibreStylePresets.SpotgideStyleUrl;

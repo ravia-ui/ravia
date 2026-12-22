@@ -67,8 +67,9 @@ public sealed class SceneOccluder : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         LightSceneFrameToken? token = _token;
         if (token is null && b.TryReadCascadingValue(name: null, out LightSceneFrameToken? ambient))
         {

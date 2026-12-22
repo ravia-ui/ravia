@@ -24,8 +24,9 @@ public sealed class M5b1GesturesAndDndTests
         public int LongPressCount;
         public bool EagerPan = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style outerScroll = Style.Default with
             {
                 Width = Dimension.Px(400f),
@@ -135,8 +136,9 @@ public sealed class M5b1GesturesAndDndTests
         public DropEventArgs LastDropArgs;
         public bool FeedbackWasRendered;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f), Direction = FlexDirection.Row, GapColumn = 20f, Padding = new Edges(20f, 20f, 20f, 20f) };
             _ = b.OpenRow(in root, selfId.Value, 1u);
 
@@ -665,8 +667,9 @@ public sealed class M5b1GesturesAndDndTests
         public int DragLeaveCount;
         public uint RotatedNodeIndex = ElementNode.NoneIndex;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f), Direction = FlexDirection.Column };
             _ = b.OpenCol(in root, selfId.Value, 1u);
 
@@ -714,8 +717,9 @@ public sealed class M5b1GesturesAndDndTests
 
     private sealed class BothAxisScrollPage : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(200f) };
             _ = b.OpenScrollView(in s, ScrollDirection.Horizontal, showScrollbar: false, componentId: selfId.Value, stableKey: 10u);
             Style child = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(180f), FlexShrink = 0f };
@@ -986,8 +990,9 @@ public sealed class M5b1GesturesAndDndTests
         public int IntDropCount;
         public int LastIntPayload;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style row = Style.Default with { Width = Dimension.Px(380f), Height = Dimension.Px(220f), Direction = FlexDirection.Row, GapColumn = 20f };
             _ = b.OpenRow(in row, selfId.Value, 1u);
 
@@ -1033,8 +1038,9 @@ public sealed class M5b1GesturesAndDndTests
         public int HeaderCounter;
         public MemoizedGestureAndDropChild? Child { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f), Direction = FlexDirection.Column, Padding = new Edges(10f, 10f, 10f, 10f) };
             _ = b.OpenCol(in root, selfId.Value, 1u);
 

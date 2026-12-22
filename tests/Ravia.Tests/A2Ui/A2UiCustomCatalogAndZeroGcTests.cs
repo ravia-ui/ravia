@@ -31,8 +31,9 @@ public sealed class CustomMeterWidget : RaviaComponent
 
     public override void DispatchEvent(int slotId, in UiEvent e) => _ = InvokeKeyedEvent(slotId, in e);
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style btnStyle = FrameBuilder.ButtonDefaultStyle with { MinHeight = Dimension.Px(34f), Padding = new Edges(6f, 12f, 6f, 12f) };
         uint idx = b.OpenButton(in btnStyle, selfId.Value, 1u, InteractionFlags.Clickable | InteractionFlags.Hoverable, eventSlotId: 1);
         b.SetTestId(idx, selfId.Value, 1u, "custom-meter-btn");
@@ -61,7 +62,7 @@ public sealed class ZeroGcBadgeWidget : RaviaComponent
     [A2UiProp("tagsB")]
     public IReadOnlyList<string> TagsB { get; set; } = Array.Empty<string>();
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
         if (!string.Equals(_cachedTitle, Title, StringComparison.Ordinal))
         {
@@ -83,8 +84,9 @@ public sealed class A2UiCustomCatalogAndZeroGcTests
         public string SurfaceId { get; set; } = "s1";
         public bool ForceChildRender { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out A2UiSurface? surface, out ComponentId childId))
             {
                 surface = new A2UiSurface();

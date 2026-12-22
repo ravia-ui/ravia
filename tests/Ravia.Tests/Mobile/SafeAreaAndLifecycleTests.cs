@@ -159,8 +159,9 @@ public sealed class SafeAreaAndLifecycleTests
         protected override void OnLifecycleChanged(AppLifecycleState state) => LastLifecycleState = state;
         protected override void OnMemoryPressure(MemoryPressureLevel level) => LastMemoryPressure = level;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = UseSpring(ref b, 1u, _springActive ? 100f : 0f);
             b.OpenScrollView(Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) }, ScrollDirection.Vertical, true, selfId.Value, 1u);
 
@@ -181,8 +182,9 @@ public sealed class SafeAreaAndLifecycleTests
         public int RenderCount { get; private set; }
         public SafeAreaInsets LastSeenSafeArea { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             LastSeenSafeArea = b.SafeAreaInsets;
             b.OpenBox(Style.Default with

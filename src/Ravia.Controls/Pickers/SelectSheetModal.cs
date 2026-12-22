@@ -73,8 +73,9 @@ internal sealed class SelectSheetModal : RaviaModalComponent<SelectSheetResult>
         return changed;
     }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         EnsureFilteredBuffer();
 
         Style root = global::Ravia.Style.Default with

@@ -158,8 +158,9 @@ public sealed partial class ComboBox<TItem> : RaviaComponent, IPopupSurfaceOwner
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
         bool hasSelected = ResolveHasValue();
         bool showClear = Clearable && !Disabled && hasSelected;

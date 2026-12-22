@@ -15,8 +15,9 @@ public sealed class LaneBW6bTopLayerAndRichTextTests
         public int DialogCloses { get; private set; }
         public int SheetCloses { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, "toplayer"u8, selfId.Value, 1u);
         }
 
@@ -117,8 +118,9 @@ public sealed class LaneBW6bTopLayerAndRichTextTests
 
     private sealed class NativeRichTextComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default, selfId.Value, 1u);
             b.BeginRichText(Style.Default, default, selfId.Value, 2u, InteractionFlags.Clickable, eventSlotId: 5);
             b.AddRichTextSpan("Intro.\nLine 2 "u8);

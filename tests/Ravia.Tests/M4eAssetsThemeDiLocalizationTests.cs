@@ -456,7 +456,7 @@ public sealed class M4eAssetsThemeDiLocalizationTests
     private sealed class ScopedDescendant(ScopedCounterService svc) : RaviaComponent
     {
         public string DescendantTag { get; } = svc.ScopeTag;
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             _ = b.Text(Style.Default, "desc"u8);
         }
@@ -473,8 +473,9 @@ public sealed class M4eAssetsThemeDiLocalizationTests
             InjectedTag = RaviaServiceLookup.GetRequired<ScopedCounterService>(services, typeof(ScopedLeaf)).ScopeTag;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenBox(Style.Default);
             _ = b.Text(Style.Default, $"{ObservedTag}");
             if (!b.TryGetChild(selfId, 1u, 1u, out ScopedDescendant? d, out ComponentId dId))
@@ -492,7 +493,7 @@ public sealed class M4eAssetsThemeDiLocalizationTests
     private sealed class ThrowingScopedLeaf : RaviaComponent
     {
         public ThrowingScopedLeaf() => throw new InvalidOperationException("Simulated DI constructor failure.");
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+        public override void Render(scoped ref FrameBuilder b) { }
     }
 
     private sealed class ScopedParentHost : RaviaComponent
@@ -504,8 +505,9 @@ public sealed class M4eAssetsThemeDiLocalizationTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenBox(Style.Default);
 
             if (!b.TryGetChild(selfId, 1u, 1u, out ScopedLeaf? a, out ComponentId aId))
@@ -611,7 +613,7 @@ public sealed class M4eAssetsThemeDiLocalizationTests
             Observe(_loc);
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             string val = _loc["greeting"];
             _ = b.Text(Style.Default, $"{tag}:{val}");
@@ -622,7 +624,7 @@ public sealed class M4eAssetsThemeDiLocalizationTests
     {
         public int RenderCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             RenderCount++;
             _ = b.Text(Style.Default, "StaticContent"u8);
@@ -631,7 +633,7 @@ public sealed class M4eAssetsThemeDiLocalizationTests
 
     private sealed class CascadingLocalizedChild : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             ILocalization? loc = b.TryReadCascadingValue<ILocalization>(null, out ILocalization? c) ? c : null;
             string val = loc is not null ? loc["greeting"] : "none";
@@ -641,7 +643,7 @@ public sealed class M4eAssetsThemeDiLocalizationTests
 
     private sealed class BuilderLocalizedChild : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             string val = b.Localize("greeting");
             _ = b.Text(Style.Default, $"builder:{val}");
@@ -652,8 +654,9 @@ public sealed class M4eAssetsThemeDiLocalizationTests
     {
         public MemoizedStaticChild StaticChild { get; } = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenBox(Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) });
 
             if (!b.TryGetChild(selfId, 1u, 0u, out MemoizedStaticChild? stat, out ComponentId statId))
@@ -701,7 +704,7 @@ public sealed class M4eAssetsThemeDiLocalizationTests
             _injected = RaviaServiceLookup.GetRequired<ScopedCounterService>(services, typeof(ZeroGcScopedChild));
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             _ = _injected;
             _ = b.Text(Style.Default, "scoped"u8);
@@ -718,8 +721,9 @@ public sealed class M4eAssetsThemeDiLocalizationTests
             Observe(_loc);
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style boxStyle = Style.Default with
             {
                 Background = ColorToken.FromThemeSlotOpacity(24, 50),

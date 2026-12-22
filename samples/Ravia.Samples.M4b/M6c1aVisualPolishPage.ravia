@@ -153,8 +153,9 @@
     {
         private static readonly HeroKey CardKey = HeroKey.From("m6c1a-hero-card");
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 FlexGrow = 1f,
@@ -196,8 +197,9 @@
     {
         private static readonly HeroKey CardKey = HeroKey.From("m6c1a-hero-card");
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 FlexGrow = 1f,

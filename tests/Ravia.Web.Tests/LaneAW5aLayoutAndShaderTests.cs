@@ -32,8 +32,9 @@ public sealed class LaneAW5aLayoutAndShaderTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -178,8 +179,9 @@ public sealed class LaneAW5aLayoutAndShaderTests
     {
         private readonly ImageSource _svg = ImageSource.FromSvgMarkup("a5a:bordered-svg", SimpleSvg);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -238,8 +240,9 @@ public sealed class LaneAW5aLayoutAndShaderTests
     {
         public int ClickCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -323,8 +326,9 @@ public sealed class LaneAW5aLayoutAndShaderTests
 
     private sealed class BackdropDegradationComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -363,8 +367,9 @@ public sealed class LaneAW5aLayoutAndShaderTests
 
     private sealed class RtlEllipsisAndFadeComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,

@@ -184,8 +184,9 @@ public sealed partial class Menu : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         _lastIsRtl = b.IsRtl;
         bool useViewportPoint = AnchorX.HasValue && AnchorY.HasValue;
         bool emitAnchorBox = !useViewportPoint || Trigger.HasValue || ChildContent.HasValue;

@@ -79,8 +79,9 @@ public sealed class FocusScope : RaviaComponent
     public RenderFragment? ChildContent { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style style = new Style { Direction = FlexDirection.Column };
         StyleOverride styleOverride = Style;
         styleOverride.ApplyTo(ref style);
@@ -192,8 +193,9 @@ public sealed class SemanticBox : RaviaComponent
     public RenderFragment? ChildContent { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         bool disabled = (States & AccessibilityStates.Disabled) != 0;
         bool clickable = OnClick is not null && !disabled;
         InteractionFlags interaction = clickable

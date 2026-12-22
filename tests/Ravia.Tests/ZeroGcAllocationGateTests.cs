@@ -211,8 +211,9 @@ public sealed class ZeroGcAllocationGateTests
             return false;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(640f), Height = Dimension.Px(360f), Padding = Edges.All(8f), GapRow = 8f }, selfId.Value, 1u);
 
             b.OpenRow(Style.Default with { Width = Dimension.Percent(100f), GapColumn = 8f }, selfId.Value, 2u);
@@ -284,8 +285,9 @@ public sealed class ZeroGcAllocationGateTests
         private int _clicks;
         public CleanZeroGcChild? CleanChild { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             float springVal = UseSpring(ref b, 1u, (_clicks & 1) == 0 ? 20f : 100f, SpringConfig.Snappy, out bool animating);
             b.OpenCol(Style.Default with { Width = Dimension.Px(640f), Height = Dimension.Px(320f), GapRow = 8f }, selfId.Value, 1u);
 
@@ -329,8 +331,9 @@ public sealed class ZeroGcAllocationGateTests
     {
         public int RenderCalls { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCalls++;
             b.OpenRow(Style.Default with { Height = Dimension.Px(30f) }, selfId.Value, 1u);
             b.Text(Style.Default, "Memoized Zero-GC Child"u8, selfId.Value, 2u);
@@ -447,8 +450,9 @@ public sealed class ZeroGcAllocationGateTests
     {
         public int FrameCounter;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             uint colIdx = b.OpenCol(Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -739,8 +743,9 @@ public sealed class ZeroGcAllocationGateTests
     {
         public int PointerMoveCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             b.OpenGpuViewport(
                 in s,
@@ -764,8 +769,9 @@ public sealed class ZeroGcAllocationGateTests
 
     private sealed class MobileZeroGcRoot : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             ref readonly SafeAreaInsets safe = ref b.SafeAreaInsets;
             b.OpenCol(
                 Style.Default with

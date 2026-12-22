@@ -283,8 +283,9 @@ public sealed class LaneBW1LocalizationTests
     {
         public int RenderCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             _ = b.Text(Style.Default, "StaticSibling"u8, selfId.Value, 1u);
         }
@@ -310,8 +311,9 @@ public sealed class LaneBW1LocalizationTests
 
         protected override void OnInitialized() => Observe(_catalog);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default, selfId.Value, 1u);
             // 0-arg ToString() returns interned string literal (0 B GC) + direct IUtf8SpanFormattable into FrameArena.
             string titleLabel = _catalog.PageTitle.ToString();

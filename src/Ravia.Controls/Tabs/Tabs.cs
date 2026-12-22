@@ -104,8 +104,9 @@ public sealed class Tabs : RaviaComponent
     internal float? LiveSwipeProgress => _swipeLink.LiveProgress;
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         int activeIndex = ResolveSelectedIndex(Items);
 
         Style rootStyle = global::Ravia.Style.Default with

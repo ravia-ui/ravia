@@ -82,7 +82,7 @@ public class OrbitControls : RaviaComponent, ICameraController
     float ICameraController.Zoom(float delta) => _controls?.Zoom(delta) ?? 0;
 
     /// <inheritdoc/>
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+    public override void Render(scoped ref FrameBuilder b) { }
 
     private void Detach()
     {

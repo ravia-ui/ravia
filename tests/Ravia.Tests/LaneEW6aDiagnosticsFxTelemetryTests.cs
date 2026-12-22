@@ -303,8 +303,9 @@ public sealed class LaneEW6aDiagnosticsFxTelemetryTests
 
     private sealed class MixedFxTelemetryScene : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -397,8 +398,9 @@ public sealed class LaneEW6aDiagnosticsFxTelemetryTests
 
     private sealed class TwentyBlurNodesScene : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -425,8 +427,9 @@ public sealed class LaneEW6aDiagnosticsFxTelemetryTests
 
     private sealed class ForegroundAndBackdropBlurScene : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style box = Style.Default with
             {
                 Width = Dimension.Px(160f),

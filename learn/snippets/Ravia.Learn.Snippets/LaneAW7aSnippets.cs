@@ -12,8 +12,9 @@ public static class LaneAW7aSnippets
 {
     private sealed class SampleSoftwareCard : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(320f),

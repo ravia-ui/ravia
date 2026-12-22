@@ -114,8 +114,9 @@ public sealed class CapabilityView : RaviaComponent
         ControlAccessibilityStyle.UpdatePreferences(ref b, ref _a11y);
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         RenderCapabilities effectiveCaps = b.IsHtmlFallback ? RenderCapabilities.None : b.ActiveCapabilities;
         bool available = IsAvailable(effectiveCaps);
         bool highContrast = ControlAccessibilityStyle.IsHighContrast(in _a11y);

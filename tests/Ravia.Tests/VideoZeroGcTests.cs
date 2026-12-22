@@ -99,8 +99,9 @@ public sealed class VideoZeroGcTests
     {
         private readonly ZeroGcSurface _surface = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

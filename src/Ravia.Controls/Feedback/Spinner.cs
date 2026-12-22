@@ -37,8 +37,9 @@ public sealed class Spinner : RaviaComponent
     public StyleOverride Style { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float dim = float.IsFinite(Size) && Size > 0f ? Size : 24f;
         float stroke = float.IsFinite(StrokeWidth) && StrokeWidth > 0f ? StrokeWidth : 2.5f;
 

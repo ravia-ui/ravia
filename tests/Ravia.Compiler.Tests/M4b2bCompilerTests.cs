@@ -75,7 +75,7 @@ public sealed class M4b2bCompilerTests
                     [Ravia.Parameter] public SampleMode? OptionalMode { get; set; }
                     [Ravia.Parameter] public string? Label { get; set; }
 
-                    public override void Render(scoped ref Ravia.FrameBuilder b, Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref Ravia.FrameBuilder b) { }
                 }
             }
             """;
@@ -182,7 +182,7 @@ public sealed class M4b2bCompilerTests
                     [Ravia.Parameter] public int Size { get; set; }
                     [Ravia.Parameter] public PickerStyle StyleMode { get; set; }
 
-                    public override void Render(scoped ref Ravia.FrameBuilder b, Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref Ravia.FrameBuilder b) { }
                 }
             }
             """;

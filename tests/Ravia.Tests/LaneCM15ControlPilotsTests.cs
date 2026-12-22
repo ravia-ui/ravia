@@ -117,8 +117,9 @@ public sealed class LaneCM15ControlPilotsTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(440f),
@@ -331,12 +332,12 @@ public sealed class LaneCM15ControlPilotsTests
             using var rawArena = new FrameArena();
             var rawHost = new ComponentHost();
             var enabledSlider = new Slider { Value = 50.0, Disabled = false };
-            ComponentId enabledId = rawHost.MountRoot(enabledSlider);
+            _ = rawHost.MountRoot(enabledSlider);
             InteractionSnapshot empty = default;
 
             FrameBuilder fb = rawArena.BeginFrame(320f, 120f, 1f, in empty, rawHost);
             bool threwUnowned = false;
-            try { enabledSlider.Render(ref fb, enabledId); }
+            try { enabledSlider.Render(ref fb); }
             catch (InvalidOperationException) { threwUnowned = true; }
             Assert.True(threwUnowned);
 
@@ -344,7 +345,14 @@ public sealed class LaneCM15ControlPilotsTests
             var disabledSlider = new Slider { Value = 50.0, Disabled = true };
             ComponentId disabledId = disabledHost.MountRoot(disabledSlider);
             FrameBuilder fbDisabled = rawArena.BeginFrame(320f, 120f, 1f, in empty, disabledHost);
-            disabledSlider.Render(ref fbDisabled, disabledId);
+            disabledSlider.Render(ref fbDisabled);
+            int hitIdxDisUnowned = FindNodeIndex(rawArena, ComponentId.None.Value, SliderTrackKey);
+            ElementNode hitNodeDisUnowned = rawArena.ActiveNodes[hitIdxDisUnowned];
+            Assert.Equal(InteractionPresets.None, hitNodeDisUnowned.InteractionFlags);
+            Assert.Equal(ElementNode.NoEventSlot, hitNodeDisUnowned.EventSlotId);
+
+            FrameBuilder fbDisabledOwned = rawArena.BeginFrame(320f, 120f, 1f, in empty, disabledHost);
+            fbDisabledOwned.RenderOwned(disabledSlider, disabledId);
             int hitIdxDis = FindNodeIndex(rawArena, disabledId.Value, SliderTrackKey);
             ElementNode hitNodeDis = rawArena.ActiveNodes[hitIdxDis];
             Assert.Equal(InteractionPresets.None, hitNodeDis.InteractionFlags);
@@ -585,12 +593,12 @@ public sealed class LaneCM15ControlPilotsTests
             using var rawArena = new FrameArena();
             var rawHost = new ComponentHost();
             var enabledNf = new NumericField { Value = 10.0, Min = 0.0, Max = 100.0, ShowSteppers = true };
-            ComponentId enabledId = rawHost.MountRoot(enabledNf);
+            _ = rawHost.MountRoot(enabledNf);
             InteractionSnapshot empty = default;
 
             FrameBuilder fb = rawArena.BeginFrame(320f, 120f, 1f, in empty, rawHost);
             bool threwUnowned = false;
-            try { enabledNf.Render(ref fb, enabledId); }
+            try { enabledNf.Render(ref fb); }
             catch (InvalidOperationException) { threwUnowned = true; }
             Assert.True(threwUnowned);
 
@@ -598,7 +606,11 @@ public sealed class LaneCM15ControlPilotsTests
             var disabledNf = new NumericField { Value = 10.0, Min = 0.0, Max = 100.0, Disabled = true, ShowSteppers = true };
             ComponentId disabledId = disabledHost.MountRoot(disabledNf);
             FrameBuilder fbDis = rawArena.BeginFrame(320f, 120f, 1f, in empty, disabledHost);
-            disabledNf.Render(ref fbDis, disabledId);
+            disabledNf.Render(ref fbDis);
+            Assert.Equal(ElementNode.NoEventSlot, rawArena.ActiveNodes[FindNodeIndex(rawArena, ComponentId.None.Value, NumericDecBtnKey)].EventSlotId);
+
+            FrameBuilder fbDisOwned = rawArena.BeginFrame(320f, 120f, 1f, in empty, disabledHost);
+            fbDisOwned.RenderOwned(disabledNf, disabledId);
             Assert.Equal(ElementNode.NoEventSlot, rawArena.ActiveNodes[FindNodeIndex(rawArena, disabledId.Value, NumericDecBtnKey)].EventSlotId);
         }
 

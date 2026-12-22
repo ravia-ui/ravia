@@ -407,8 +407,9 @@ public sealed class LaneCW3aPickersAndChipsTests
         public IReadOnlyList<string> Tags { get; set; } = Array.Empty<string>();
         public TagInput? TagInputRef { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out OverlayHost? ov, out ComponentId ovId))
             {
                 ov = new OverlayHost();
@@ -529,8 +530,9 @@ public sealed class LaneCW3aPickersAndChipsTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -691,8 +693,9 @@ public sealed class LaneCW3aPickersAndChipsTests
         public IReadOnlyList<string> SelectedValues { get; set; } = Array.Empty<string>();
         public Select? SelectRef { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out OverlayHost? ov, out ComponentId ovId))
             {
                 ov = new OverlayHost();
@@ -763,8 +766,9 @@ public sealed class LaneCW3aPickersAndChipsTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -858,8 +862,9 @@ public sealed class LaneCW3aPickersAndChipsTests
         public IReadOnlyList<string> Tags { get; set; } = Array.Empty<string>();
         public ComboBox<ValueCity>? ComboBoxRef { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1119,8 +1124,9 @@ public sealed class LaneCW3aPickersAndChipsTests
         public int CbClearCount;
         public IReadOnlyList<string> Tags { get; set; } = ["seed"];
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1252,8 +1258,9 @@ public sealed class LaneCW3aPickersAndChipsTests
         public bool CbHasValue;
         public bool CbCleared;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out OverlayHost? oh, out ComponentId ohId))
             {
                 oh = new OverlayHost();
@@ -1356,8 +1363,9 @@ public sealed class LaneCW3aPickersAndChipsTests
 
         public IReadOnlyList<string> Tags { get; set; } = Array.Empty<string>();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1657,8 +1665,9 @@ public sealed class LaneCW3aPickersAndChipsTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

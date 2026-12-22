@@ -169,8 +169,9 @@ public sealed class OverlayPortalTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(320f), Height = Dimension.Px(220f), Padding = Edges.All(8f), GapRow = 8f }, selfId.Value, 1u);
 
             // Clipped ScrollView at top containing anchor button + Popover (+ nested Tooltip)

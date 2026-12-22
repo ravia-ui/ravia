@@ -14,9 +14,8 @@ public sealed class FxShowcaseCard : RaviaComponent
     public float LightNormalizedY { get; set; } = 0.35f;
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder ui, ComponentId id)
+    public override void Render(scoped ref FrameBuilder ui)
     {
-        _ = id;
         // Outer backdrop container: Mesh Gradient + vibrant centered color orbs positioned behind
         // the Liquid Glass bezel (kept outside LightScene auto-occluder collection).
         Style outerStyle = Style.Default with

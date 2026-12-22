@@ -472,8 +472,9 @@ public sealed class LaneDW2MultiWindowAndFileDropTests
 
     private sealed class TitlebarProbeComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(480f), Height = Dimension.Px(320f) }, selfId.Value, 1);
             b.OpenRow(Style.Default with { Width = Dimension.Px(480f), Height = Dimension.Px(28f), Padding = new Edges(0f, 12f, 0f, 12f), AlignItems = AlignItems.Center }, selfId.Value, 2);
             b.OpenButton(
@@ -490,8 +491,9 @@ public sealed class LaneDW2MultiWindowAndFileDropTests
 
     private sealed class SecondaryProbeComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(200f) }, selfId.Value, 1);
             b.Text(Style.Default with { FontSize = 14f }, "Secondary Probe"u8, selfId.Value, 2);
             b.CloseCol();

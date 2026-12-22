@@ -200,8 +200,10 @@ internal sealed partial class RazorCodeEmitter
         EmitInjectPropertiesIfNeeded(sb);
 
         sb.AppendLine("    /// <inheritdoc />");
-        sb.AppendLine("    public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId)");
+        sb.AppendLine("    public override void Render(scoped ref global::Ravia.FrameBuilder b)");
         sb.AppendLine("    {");
+        sb.AppendLine("        global::Ravia.ComponentId selfId = b.OwnerId;");
+
         EmitConditionalRefDecls(sb);
         sb.Append(_renderBody);
         EmitConditionalRefClearTail(sb);

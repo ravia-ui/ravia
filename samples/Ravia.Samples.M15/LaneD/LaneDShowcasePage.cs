@@ -86,8 +86,9 @@ public sealed class LaneDShowcasePage : RaviaComponent
     public ComponentId LastCardOwnerAfterFragment { get; private set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         LastPageOwner = b.OwnerId;
 
         Style rootStyle = Style.Default with
@@ -401,9 +402,8 @@ public sealed class LaneDShowcasePage : RaviaComponent
 
         public ComponentId LastOwnerAfterFragment { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style cardStyle = PanelStyle();
             _ = b.OpenCol(in cardStyle, b.OwnerId.Value, 10u);
             try
@@ -473,8 +473,9 @@ public sealed class LaneDShowcasePage : RaviaComponent
 
         public ComponentId LastReconcileOwner { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             // Mirrors WebCameraAdapterRegistry's RenderFragment reconciliation without friend APIs.
             var reconcileFragment = new RenderFragment(this, selfId, s_reconcileThunk);
             reconcileFragment.Invoke(ref b);
@@ -489,9 +490,8 @@ public sealed class LaneDShowcasePage : RaviaComponent
 
         public int LocalClicks { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             ObservedOwner = b.OwnerId;
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 10u);
             try

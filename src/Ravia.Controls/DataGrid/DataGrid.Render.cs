@@ -7,8 +7,9 @@ public sealed partial class DataGrid
     private const uint BodyCellSalt = 0x4447_4243u; // 'DGBC'
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         _inRender = true;
         ReleaseStaleDeferredDrainLatch();
         try

@@ -353,8 +353,9 @@ public sealed class M6c2aPackagingAndHotReloadTests
         public int RenderCount { get; private set; }
         public StatefulMobileChild Child { get; } = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             _ = b.OpenCol(Style.Default, selfId.Value, 1u);
             if (!b.TryGetChild(selfId, 10u, 1u, out StatefulMobileChild? child, out ComponentId childId))
@@ -375,8 +376,9 @@ public sealed class M6c2aPackagingAndHotReloadTests
 
         public void TouchDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             _ = b.Box(Style.Default, selfId.Value, 2u);
         }
@@ -388,8 +390,9 @@ public sealed class M6c2aPackagingAndHotReloadTests
         public MemoizedMiddle Middle { get; } = new();
         public HotReloadSibling UntouchedSibling { get; } = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             _ = b.OpenCol(Style.Default, selfId.Value, 100u);
             if (!b.TryGetChild(selfId, 101u, 1u, out MemoizedMiddle? mid, out ComponentId midId))
@@ -416,8 +419,9 @@ public sealed class M6c2aPackagingAndHotReloadTests
         public int RenderCount { get; private set; }
         public HotReloadLeaf Leaf { get; } = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             _ = b.OpenCol(Style.Default, selfId.Value, 200u);
             if (!b.TryGetChild(selfId, 201u, 1u, out HotReloadLeaf? leaf, out ComponentId leafId))
@@ -436,8 +440,9 @@ public sealed class M6c2aPackagingAndHotReloadTests
         public int RenderCount { get; private set; }
         public int SavedValue { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             _ = b.Box(Style.Default, selfId.Value, 300u);
         }
@@ -448,8 +453,9 @@ public sealed class M6c2aPackagingAndHotReloadTests
         public int RenderCount { get; private set; }
         public int SavedValue { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             _ = b.Box(Style.Default, selfId.Value, 400u);
         }

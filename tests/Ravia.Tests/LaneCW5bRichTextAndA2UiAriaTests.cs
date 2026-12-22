@@ -35,8 +35,9 @@ public sealed class LaneCW5bBadgeCounterWidget : RaviaComponent
 
     public override void DispatchEvent(int slotId, in UiEvent e) => _ = InvokeKeyedEvent(slotId, in e);
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style style = FrameBuilder.ButtonDefaultStyle with { MinHeight = Dimension.Px(36f), Padding = new Edges(6f, 12f, 6f, 12f) };
         uint idx = b.OpenButton(in style, selfId.Value, RootKey, InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable, ClickSlot);
         b.SetAccessibilityLabel(idx, selfId.Value, RootKey, Label);
@@ -66,8 +67,9 @@ public sealed class LaneCW5bRichTextAndA2UiAriaTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out RichTextEditor? editor, out ComponentId childId))
             {
                 editor = new RichTextEditor();
@@ -103,8 +105,9 @@ public sealed class LaneCW5bRichTextAndA2UiAriaTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             using DirectionScope dirScope = IsRtl ? b.PushDirection(TextDirection.Rtl) : default;
 
             if (!b.TryGetChild(selfId, 1u, 1u, out A2UiSurface? surface, out ComponentId childId))

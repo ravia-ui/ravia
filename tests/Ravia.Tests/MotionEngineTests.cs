@@ -70,8 +70,9 @@ public sealed class MotionEngineTests
             StateHasChanged();
         }
 
-        public override void Render(ref FrameBuilder b, ComponentId selfId)
+        public override void Render(ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             // Imperative spring + tween + loop + color transition using key = 1u (must NOT collide with compiler stableKey = 1u).
             float springVal = b.UseSpring(selfId, key: 1u, TargetY, SpringConfig.Snappy);
             float tweenVal = b.UseTween(selfId, key: 2u, Highlighted ? 1f : 0f, 0.25f, EasingCurve.EaseOut);
@@ -584,8 +585,9 @@ public sealed class MotionEngineTests
             StateHasChanged();
         }
 
-        public override void Render(ref FrameBuilder b, ComponentId selfId)
+        public override void Render(ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(100f) }, selfId.Value, 1u);
             if (ShowSpinner)
             {
@@ -616,8 +618,9 @@ public sealed class MotionEngineTests
             StateHasChanged();
         }
 
-        public override void Render(ref FrameBuilder b, ComponentId selfId)
+        public override void Render(ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCalls++;
             ColorToken bg = b.UseColorTransition(
                 selfId,
@@ -633,8 +636,9 @@ public sealed class MotionEngineTests
     {
         public MemoColorChildComponent? Child { get; private set; }
 
-        public override void Render(ref FrameBuilder b, ComponentId selfId)
+        public override void Render(ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(100f) }, selfId.Value, 1u);
             if (!b.TryGetChild<MemoColorChildComponent>(selfId, 1u, 1u, out MemoColorChildComponent? child, out ComponentId childId))
             {

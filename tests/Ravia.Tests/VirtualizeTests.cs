@@ -144,8 +144,9 @@ public sealed class VirtualizeTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenScrollView(
                 Style.Default with { Width = Dimension.Px(360f), Height = Dimension.Px(260f), GapRow = 4f },
                 ScrollDirection.Vertical,
@@ -184,8 +185,9 @@ public sealed class VirtualizeTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenScrollView(
                 Style.Default with { Width = Dimension.Px(360f), Height = Dimension.Px(220f), GapRow = 4f },
                 ScrollDirection.Vertical,
@@ -223,8 +225,9 @@ public sealed class VirtualizeTests
         public float RowHeight { get; set; } = 44f;
         public int LocalTag { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Box(Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Px(RowHeight) }, selfId.Value, 1u);
         }
     }

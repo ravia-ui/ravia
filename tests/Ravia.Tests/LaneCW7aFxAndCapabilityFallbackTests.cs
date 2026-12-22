@@ -106,8 +106,9 @@ public sealed class LaneCW7aFxAndCapabilityFallbackTests
 
         public void Refresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (OverrideCapabilities.HasValue)
             {
                 b.Arena?.SetRenderCapabilities(OverrideCapabilities.Value);
@@ -368,8 +369,9 @@ public sealed class LaneCW7aFxAndCapabilityFallbackTests
         public int RenderCount { get; private set; }
         public int UnmountCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style s = Style.Default with
             {
@@ -461,8 +463,9 @@ public sealed class LaneCW7aFxAndCapabilityFallbackTests
 
         public void Refresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (ActiveCapabilitiesOverride.HasValue)
             {
                 b.Arena?.SetRenderCapabilities(ActiveCapabilitiesOverride.Value);
@@ -873,8 +876,9 @@ public sealed class LaneCW7aFxAndCapabilityFallbackTests
             _ = b.Text(in t, "GlassCard Region"u8);
         };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -972,8 +976,9 @@ public sealed class LaneCW7aFxAndCapabilityFallbackTests
             b.CloseBox();
         };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

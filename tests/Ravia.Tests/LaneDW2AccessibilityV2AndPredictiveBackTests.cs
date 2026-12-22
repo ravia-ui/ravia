@@ -417,8 +417,9 @@ public sealed class LaneDW2AccessibilityV2AndPredictiveBackTests
         public int LinkClicks { get; private set; }
         public int DisabledClicks { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(600f), Height = Dimension.Px(460f), GapRow = 8f }, selfId.Value, 1);
 
             uint headingIdx = b.OpenBox(Style.Default with { Height = Dimension.Px(28f) }, selfId.Value, 10);
@@ -511,8 +512,9 @@ public sealed class LaneDW2AccessibilityV2AndPredictiveBackTests
 
         public void ForceDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(600f), Height = Dimension.Px(460f), Padding = Edges.All(10f), GapRow = 10f }, selfId.Value, 1);
 
             // 2D directional focus scope with wrapping.
@@ -632,8 +634,9 @@ public sealed class LaneDW2AccessibilityV2AndPredictiveBackTests
 
         public void Dispose() => UnregisterHandler();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(600f), Padding = Edges.All(10f), GapRow = 10f }, selfId.Value, 1);
             b.Text(Style.Default with { FontSize = 14f, Height = Dimension.Px(30f) }, _counter == 0 ? "Root 0"u8 : "Root 1"u8, selfId.Value, 2);
 
@@ -702,8 +705,9 @@ public sealed class LaneDW2AccessibilityV2AndPredictiveBackTests
                 _ = RaviaPredictiveBack.Register(this, new PassiveChildHandler());
             }
 
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+            public override void Render(scoped ref FrameBuilder b)
             {
+                ComponentId selfId = b.OwnerId;
                 b.OpenBox(Style.Default with { Height = Dimension.Px(20f) }, selfId.Value, 1);
                 b.CloseBox();
             }
@@ -779,8 +783,9 @@ public sealed class LaneDW2AccessibilityV2AndPredictiveBackTests
             ((RealComponentFocusAndHeadingProbe)owner).RenderTieBreakGrid(ref b, ownerId);
         };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(600f), Height = Dimension.Px(500f), Padding = Edges.All(10f), GapRow = 8f }, selfId.Value, 1);
 
             if (!b.TryGetChild(selfId, 10u, 0u, out FocusScope? scope, out ComponentId scopeId))
@@ -857,8 +862,9 @@ public sealed class LaneDW2AccessibilityV2AndPredictiveBackTests
             _reg = null;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(600f), Height = Dimension.Px(400f), Padding = Edges.All(8f), GapRow = 8f }, selfId.Value, 1);
 
             if (!b.TryGetChild(selfId, 2u, 0u, out FocusScope? scope, out ComponentId scopeId))

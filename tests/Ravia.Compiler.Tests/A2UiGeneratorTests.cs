@@ -95,7 +95,7 @@ public sealed class A2UiGeneratorTests
             [Parameter]
             public A2UiAction? OnTap { get; set; }
 
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+            public override void Render(scoped ref FrameBuilder b) { }
         }
         """;
 
@@ -133,7 +133,7 @@ public sealed class A2UiGeneratorTests
         [A2UiCatalog("")]
         public static partial class EmptyCat;
         [A2UiCatalogComponent("", "")]
-        public sealed class EmptyComp : RaviaComponent { public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { } }
+        public sealed class EmptyComp : RaviaComponent { public override void Render(scoped ref FrameBuilder b) { } }
         """);
         Assert.Contains(d2, static d => d.Id == "A2UI002");
 
@@ -147,7 +147,7 @@ public sealed class A2UiGeneratorTests
         {
             [Parameter, A2UiProp]
             public Guid RawGuid { get; set; }
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+            public override void Render(scoped ref FrameBuilder b) { }
         }
         """);
         Assert.Contains(d3, static d => d.Id == "A2UI003");
@@ -161,7 +161,7 @@ public sealed class A2UiGeneratorTests
         {
             [Parameter, A2UiProp(TwoWay = true)]
             public bool Checked { get; set; }
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+            public override void Render(scoped ref FrameBuilder b) { }
         }
         """);
         Assert.Contains(d4, static d => d.Id == "A2UI004");
@@ -171,9 +171,9 @@ public sealed class A2UiGeneratorTests
         using Ravia;
         using Ravia.A2Ui;
         [A2UiCatalogComponent("urn:x", "Dup")]
-        public sealed class DupA : RaviaComponent { public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { } }
+        public sealed class DupA : RaviaComponent { public override void Render(scoped ref FrameBuilder b) { } }
         [A2UiCatalogComponent("urn:x", "Dup")]
-        public sealed class DupB : RaviaComponent { public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { } }
+        public sealed class DupB : RaviaComponent { public override void Render(scoped ref FrameBuilder b) { } }
         """);
         Assert.Contains(d5, static d => d.Id == "A2UI005");
 
@@ -188,7 +188,7 @@ public sealed class A2UiGeneratorTests
             public string A { get; set; } = "";
             [Parameter, A2UiProp("title")]
             public string B { get; set; } = "";
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+            public override void Render(scoped ref FrameBuilder b) { }
         }
         """);
         Assert.Contains(d6, static d => d.Id == "A2UI006");
@@ -200,14 +200,14 @@ public sealed class A2UiGeneratorTests
         [A2UiCatalogComponent("urn:x", "GenericCard")]
         public sealed class GenericCard<T> : RaviaComponent
         {
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+            public override void Render(scoped ref FrameBuilder b) { }
         }
         public sealed class OuterGeneric<T>
         {
             [A2UiCatalogComponent("urn:x", "NestedGenericCard")]
             public sealed class InnerCard : RaviaComponent
             {
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
         }
         """);
@@ -226,7 +226,7 @@ public sealed class A2UiGeneratorTests
         public sealed class SimplePill : RaviaComponent
         {
             [Parameter] public string Text { get; set; } = "";
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+            public override void Render(scoped ref FrameBuilder b) { }
         }
         """);
 
@@ -268,7 +268,7 @@ public sealed class A2UiGeneratorTests
             [Parameter] public RaviaCallback<double> DChanged { get; set; }
             [Parameter, A2UiProp("nd")] public double? Nd { get; set; }
             [Parameter, A2UiProp("list")] public IReadOnlyList<string> List { get; set; } = System.Array.Empty<string>();
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+            public override void Render(scoped ref FrameBuilder b) { }
         }
         """;
 
@@ -302,7 +302,7 @@ public sealed class A2UiGeneratorTests
         {
             [Parameter, A2UiProp("mode")] public CaseEnum Mode { get; set; }
             [Parameter, A2UiProp("raw")] public A2UiDynamicValue Raw { get; set; }
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+            public override void Render(scoped ref FrameBuilder b) { }
         }
         """);
 

@@ -102,8 +102,9 @@ public sealed class VirtualizeGrid<TItem> : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (TryGetSettledLayoutBox(out LayoutBox settled, GridContainerKey) && settled.Width > 1f)
         {
             _settledWidth = settled.Width;

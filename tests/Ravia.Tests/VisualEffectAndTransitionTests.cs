@@ -22,8 +22,9 @@ public sealed class VisualEffectAndTransitionTests
         public int RenderCalls { get; private set; }
         public float Opacity { get; set; } = 0.5f;
 
-        public override void Render(ref FrameBuilder b, ComponentId selfId)
+        public override void Render(ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCalls++;
             Style s = Style.Default with
             {
@@ -48,8 +49,9 @@ public sealed class VisualEffectAndTransitionTests
             StateHasChanged();
         }
 
-        public override void Render(ref FrameBuilder b, ComponentId selfId)
+        public override void Render(ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(200f) }, selfId.Value, 1u);
 
             // Emit an extra VisualEffect on frame 2+ before the memoized child so the child's VisualEffectIndex MUST rebase!

@@ -15,8 +15,9 @@ public sealed class CheckoutWebViewSnippetComponent : RaviaComponent
     private WebViewComponent? _view;
     private string _status = "Waiting for the bank";
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style root = Style.Default with
         {
             Direction = FlexDirection.Column,
@@ -119,8 +120,9 @@ public sealed class CameraCaptureSnippetComponent : RaviaComponent
     private string? _deviceId;
     private string _status = "Ready";
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style root = Style.Default with
         {
             Direction = FlexDirection.Column,
@@ -235,7 +237,7 @@ public sealed class AudioPlayerSnippetComponent : RaviaComponent
     private NowPlayingBinder? _nowPlaying;
     private string _status = "Idle";
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
         Style textStyle = Style.Default with { FontSize = 14f };
         _ = b.Text(in textStyle, $"{_status}");
@@ -286,7 +288,7 @@ public sealed class MicMeterSnippetComponent : RaviaComponent, IAudioCaptureSink
     private AudioUiNotifier? _notifier;
     private string _status = "Microphone off";
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
         Style textStyle = Style.Default with { FontSize = 14f };
         _ = b.Text(in textStyle, $"{_status} · {_meter.RmsDecibels:0.0} dBFS");

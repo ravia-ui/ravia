@@ -659,8 +659,9 @@ public sealed class MobileScrollPhysicsAndTouchTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenScrollView(
                 Style.Default with { Width = Dimension.Px(360f), Height = Dimension.Px(300f), GapRow = 8f },
                 ScrollDirection.Vertical,
@@ -720,8 +721,9 @@ public sealed class MobileScrollPhysicsAndTouchTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Direction = FlexDirection.Column,

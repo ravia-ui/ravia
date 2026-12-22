@@ -64,8 +64,9 @@ public sealed class InfoBannerTests
 
         public ThemedBannerHost(RaviaComponentLibTheme theme) => _theme = theme;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RaviaComponentLibTheme theme = _theme;
             using CascadingValueScope<RaviaComponentLibTheme> scope = b.PushCascadingValue(
                 selfId,

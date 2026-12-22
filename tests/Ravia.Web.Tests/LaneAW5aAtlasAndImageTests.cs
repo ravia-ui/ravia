@@ -59,8 +59,9 @@ public sealed class LaneAW5aAtlasAndImageTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -117,8 +118,9 @@ public sealed class LaneAW5aAtlasAndImageTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -141,8 +143,9 @@ public sealed class LaneAW5aAtlasAndImageTests
     {
         public ushort CustomFamilyId { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -187,8 +190,9 @@ public sealed class LaneAW5aAtlasAndImageTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style root = Style.Default with
             {
@@ -277,8 +281,9 @@ public sealed class LaneAW5aAtlasAndImageTests
         private readonly ImageSource _imgB = ImageSource.FromBytes("a5a:standalone-b", MakePngHeader(600u, 600u));
         public int RenderCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style root = Style.Default with
             {
@@ -310,8 +315,9 @@ public sealed class LaneAW5aAtlasAndImageTests
     {
         private readonly ImageSource _svgSource = ImageSource.FromSvgMarkup("a5a:percent-svg", SimpleBadgeSvg);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,

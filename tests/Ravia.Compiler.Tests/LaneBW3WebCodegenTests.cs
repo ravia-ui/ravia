@@ -277,7 +277,7 @@ public sealed class LaneBW3WebCodegenTests
                     [global::Ravia.Parameter]
                     public global::Ravia.StyleOverride Style { get; set; }
 
-                    public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref global::Ravia.FrameBuilder b) { }
                 }
 
                 public sealed class DataPill<TItem> : global::Ravia.RaviaComponent
@@ -288,7 +288,7 @@ public sealed class LaneBW3WebCodegenTests
                     [global::Ravia.Parameter]
                     public global::Ravia.StyleOverride Style { get; set; }
 
-                    public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref global::Ravia.FrameBuilder b) { }
                 }
             }
             """;
@@ -469,7 +469,7 @@ public sealed class LaneBW3WebCodegenTests
                     [global::Ravia.Parameter] public global::Ravia.RenderFragment<string> RowTemplate { get; set; }
                     [global::Ravia.Parameter] public global::Ravia.StyleOverride Style { get; set; }
 
-                    public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref global::Ravia.FrameBuilder b) { }
                 }
 
                 public sealed class GenericCard<TItem> : global::Ravia.RaviaComponent
@@ -482,7 +482,7 @@ public sealed class LaneBW3WebCodegenTests
                     [global::Ravia.Parameter] public global::Ravia.RenderFragment<TItem> ItemTemplate { get; set; }
                     [global::Ravia.Parameter] public global::Ravia.StyleOverride Style { get; set; }
 
-                    public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref global::Ravia.FrameBuilder b) { }
                 }
             }
             """;

@@ -74,8 +74,9 @@ internal sealed class HeadlessHarness : IDisposable
 /// <summary>A root component holding one full-size <c>&lt;GpuViewport&gt;</c>.</summary>
 internal sealed class SingleViewportRoot(IGpuViewport viewport) : RaviaComponent
 {
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style vpStyle = Style.Default with
         {
             Width = Dimension.Percent(100f),

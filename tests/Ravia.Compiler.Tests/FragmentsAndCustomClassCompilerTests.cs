@@ -25,7 +25,7 @@ public sealed class FragmentsAndCustomClassCompilerTests
                 [Parameter] public RenderFragment Header { get; set; }
                 [Parameter] public RenderFragment ChildContent { get; set; }
                 [Parameter] public RenderFragment Footer { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                public override void Render(scoped ref FrameBuilder b)
                 {
                     Header.Invoke(ref b);
                     ChildContent.Invoke(ref b);
@@ -38,8 +38,9 @@ public sealed class FragmentsAndCustomClassCompilerTests
                 [Parameter] public StyleOverride Style { get; set; }
                 [Parameter] public RenderFragment<DemoCtx> Controls { get; set; }
                 [Parameter] public RenderFragment<DemoCtx> ChildContent { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                public override void Render(scoped ref FrameBuilder b)
                 {
+                    ComponentId selfId = b.OwnerId;
                     var ctx = new DemoCtx { Active = true, Toggle = new UiCommand(selfId, 1), Secondary = new UiCommand(selfId, 2) };
                     Controls.Invoke(ref b, in ctx);
                     ChildContent.Invoke(ref b, in ctx);
@@ -49,7 +50,7 @@ public sealed class FragmentsAndCustomClassCompilerTests
             public sealed class PlainComponent : RaviaComponent
             {
                 [Parameter] public string? Title { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
         }
         """;
@@ -341,8 +342,9 @@ public sealed class FragmentsAndCustomClassCompilerTests
                 {
                     [Parameter] public StyleOverride Style { get; set; }
                     [Parameter] public RenderFragment<ExtCtx> Controls { get; set; }
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                    public override void Render(scoped ref FrameBuilder b)
                     {
+                        ComponentId selfId = b.OwnerId;
                         var ctx = new ExtCtx { Action = new UiCommand(selfId, 1) };
                         Controls.Invoke(ref b, in ctx);
                     }

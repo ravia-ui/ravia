@@ -589,8 +589,9 @@ public sealed class GpuViewportPipelineTests
 
     private sealed class ViewportWithOverlayRoot(IGpuViewport viewport) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -639,8 +640,9 @@ public sealed class GpuViewportPipelineTests
     {
         public int RenderCalls { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCalls++;
             Style vpStyle = Style.Default with
             {
@@ -667,8 +669,9 @@ public sealed class GpuViewportPipelineTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -699,8 +702,9 @@ public sealed class GpuViewportPipelineTests
         public IGpuViewport? Viewport { get; set; }
         public int MoveCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style vpStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -729,8 +733,9 @@ public sealed class GpuViewportPipelineTests
     {
         public int PointerMoveCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Px(200f),

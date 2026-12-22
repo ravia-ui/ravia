@@ -2346,8 +2346,9 @@ public sealed class GpuViewportCoverageTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             b.OpenCol(in root, selfId.Value, 1u);
 
@@ -2395,8 +2396,9 @@ public sealed class GpuViewportCoverageTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             b.OpenCol(in root, selfId.Value, 1u);
 
@@ -2432,8 +2434,9 @@ public sealed class GpuViewportCoverageTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             b.OpenCol(in root, selfId.Value, 1u);
 
@@ -2461,8 +2464,9 @@ public sealed class GpuViewportCoverageTests
         public int ViewportClickCount { get; private set; }
         public int OverlayButtonClickCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style vpStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -2623,8 +2627,9 @@ public sealed class GpuViewportCoverageTests
 
     private sealed class SingleViewportTestRoot(IGpuViewport viewport) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             b.OpenGpuViewport(in s, viewport, selfId.Value, 1u);
             b.CloseGpuViewport();
@@ -2671,8 +2676,9 @@ public sealed class GpuViewportCoverageTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             b.OpenCol(in rootStyle, selfId.Value, 1u);
 
@@ -2728,8 +2734,9 @@ public sealed class GpuViewportCoverageTests
     {
         private readonly MinimalTrackedViewport _vp = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Px(4f), Height = Dimension.Px(4f) };
             b.OpenGpuViewport(in s, _vp, selfId.Value, 1u);
             b.CloseGpuViewport();
@@ -2771,8 +2778,9 @@ public sealed class GpuViewportCoverageTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             float pad = (_revision & 1) == 0 ? 0f : 1f;
             Style s = Style.Default with
             {
@@ -2915,8 +2923,9 @@ public sealed class GpuViewportCoverageTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             Style vpStyle = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             b.OpenCol(in rootStyle, selfId.Value, 1u);

@@ -1089,8 +1089,9 @@ public sealed class LaneEW7bM14CloseoutTests
 
                 public sealed class SwatchView : RaviaComponent
                 {
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                    public override void Render(scoped ref FrameBuilder b)
                     {
+                        ComponentId selfId = b.OwnerId;
                         Style s = Style.Default with
                         {
                             Width = Dimension.Percent(100f),
@@ -1250,8 +1251,9 @@ public sealed class LaneEW7bM14CloseoutTests
 
     private sealed class RootSceneWrapper(RaviaComponent child) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1293,8 +1295,9 @@ public sealed class LaneEW7bM14CloseoutTests
 
         public void MarkDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

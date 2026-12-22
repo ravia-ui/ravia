@@ -35,8 +35,9 @@ public sealed class M8bGraphicsShowcase : RaviaComponent
     public bool Paused { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         bool effectiveAnimPlay = _animPlaying && !Paused;
         bool effectiveLottiePlay = _lottiePlaying && !Paused;
 

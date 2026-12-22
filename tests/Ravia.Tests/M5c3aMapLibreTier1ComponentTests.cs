@@ -151,8 +151,9 @@ public sealed class M5c3aMapLibreTier1ComponentTests
                 mb.CloseButton();
             };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!MountMap)
             {
                 Style empty = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
@@ -227,8 +228,9 @@ public sealed class M5c3aMapLibreTier1ComponentTests
 
         public void TriggerRefresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style svStyle = Style.Default with
             {
                 Width = Dimension.Px(600f),

@@ -522,8 +522,9 @@ public sealed class M5c1MapsRenderingTests
             static (object _, scoped ref FrameBuilder fb, ComponentId _, uint _) =>
                 RenderPinBadge(ref fb);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var mapChildren = new RenderFragment(this, selfId, RenderMarkersDelegate);
             if (!b.TryGetChild(selfId, 1u, 1u, out MapView? mv, out ComponentId mvId))
             {
@@ -589,8 +590,9 @@ public sealed class M5c1MapsRenderingTests
 
         public void NotifyChange() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style scrollStyle = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -661,8 +663,9 @@ public sealed class M5c1MapsRenderingTests
             static (object _, scoped ref FrameBuilder fb, ComponentId _, uint _) =>
                 RenderRightEdgeBadge(ref fb);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var children = new RenderFragment(this, selfId, RenderMarkersDelegate);
             MapView mv = GetOrMount(ref b, selfId, 1u, 1u, static () => new MapView(), out ComponentId mvId);
             mv.Controller = Map;
@@ -772,8 +775,9 @@ public sealed class M5c1MapsRenderingTests
             static (object _, scoped ref FrameBuilder fb, ComponentId ownerId, uint _) =>
                 RenderImageThumbPin(ref fb, ownerId);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var markerFrag = new RenderFragment(this, selfId, RenderMarkerDelegate);
             MapView mv = GetOrMount(ref b, selfId, 1u, 1u, static () => new MapView(), out ComponentId mvId);
             mv.Controller = controller;
@@ -913,8 +917,9 @@ public sealed class M5c1MapsRenderingTests
             static (object owner, scoped ref FrameBuilder fb, ComponentId ownerId, uint _, in int index) =>
                 ((ThumbnailPinInteractionScene)owner).RenderPin(ref fb, ownerId, index);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var children = new RenderFragment(this, selfId, RenderMarkersDelegate);
             MapView mv = GetOrMount(ref b, selfId, 1u, 1u, static () => new MapView(), out ComponentId mvId);
             mv.Controller = Map;

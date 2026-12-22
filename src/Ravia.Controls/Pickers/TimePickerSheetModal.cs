@@ -64,8 +64,9 @@ internal sealed class TimePickerSheetModal : RaviaModalComponent<TimePickerSheet
         return changed;
     }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (!_draftInitialized)
         {
             _draftTime = TimeSelector.ClampTime(SelectedTime ?? new TimeOnly(9, 0), MinTime, MaxTime);

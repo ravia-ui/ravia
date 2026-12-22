@@ -78,8 +78,9 @@ public sealed class LaneCW7aControlsSoftwareParityTests
             _tabCb = new RaviaCallback<string?>(this, s_tabThunk);
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -312,8 +313,9 @@ public sealed class LaneCW7aControlsSoftwareParityTests
 
         public void Refresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 2u, 0u, out Directionality? dir, out ComponentId dirId))
             {
                 dir = new Directionality();
@@ -916,8 +918,9 @@ public sealed class LaneCW7aControlsSoftwareParityTests
 
         public void Refresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out Directionality? dir, out ComponentId dirId))
             {
                 dir = new Directionality();

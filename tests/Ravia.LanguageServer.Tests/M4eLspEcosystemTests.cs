@@ -41,7 +41,7 @@ public sealed class M4eLspEcosystemTests
                     /// <returns>Formatted badge identifier.</returns>
                     public static string FormatBadgeCode(int seed) => seed.ToString();
 
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                    public override void Render(scoped ref FrameBuilder b) { }
                 }
                 """;
 

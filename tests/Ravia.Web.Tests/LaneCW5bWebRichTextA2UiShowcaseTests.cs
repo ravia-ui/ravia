@@ -25,8 +25,9 @@ public sealed class LaneCW5bWebRichTextA2UiShowcaseTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out RichTextEditor? editor, out ComponentId childId))
             {
                 editor = new RichTextEditor
@@ -58,8 +59,9 @@ public sealed class LaneCW5bWebRichTextA2UiShowcaseTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out A2UiSurface? surface, out ComponentId childId))
             {
                 surface = new A2UiSurface

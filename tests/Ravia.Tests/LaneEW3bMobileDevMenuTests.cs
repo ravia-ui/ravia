@@ -23,8 +23,9 @@ public sealed class LaneEW3bMobileDevMenuTests
         public int PinchCount { get; private set; }
         public bool LastPinchCancelled { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId self = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

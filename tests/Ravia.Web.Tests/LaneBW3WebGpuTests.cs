@@ -13,8 +13,9 @@ public sealed class LaneBW3WebGpuTests
         public int Clicks { get; private set; }
         public bool ShowOverlay { get; set; } = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -195,8 +196,9 @@ public sealed class LaneBW3WebGpuTests
         public int BgClicks { get; private set; }
         public int OverlayChildClicks { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f) }, selfId.Value, 1u);
 
             // Hidden DisplayNone parent with a clickable child button inside (must NEVER be hit).
@@ -260,8 +262,9 @@ public sealed class LaneBW3WebGpuTests
     {
         public uint FlexGrowNodeIndex { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(600f), Height = Dimension.Px(800f) }, selfId.Value, 1u);
 
             // Row with a FlexGrow=1 auto-sized child (must retain grown width = 500px, not shrink to intrinsic).
@@ -361,8 +364,9 @@ public sealed class LaneBW3WebGpuTests
         public uint NestedOverlayNode { get; private set; }
         public uint SecondTopOverlayNode { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f) }, selfId.Value, 1u);
 
             // Hover-only element with EventSlotId == 0 (e.g. tooltip trigger / hover: utility).

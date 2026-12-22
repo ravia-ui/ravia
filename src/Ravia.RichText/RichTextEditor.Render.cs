@@ -99,8 +99,9 @@ public sealed partial class RichTextEditor
     };
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId id)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId id = b.OwnerId;
         if (_registeredMobileRegistry is null &&
             b.TryReadCascadingValue(null, out IMobileTextInputRegistry? imeRegistry) &&
             imeRegistry is not null)

@@ -53,7 +53,7 @@ public sealed class M4b3NavigationGuardsAndShellTests
             return ValueTask.FromResult(false);
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             RenderCount++;
             Style root = Style.Default with
@@ -103,7 +103,7 @@ public sealed class M4b3NavigationGuardsAndShellTests
             _nav = null;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style s = Style.Default with { Width = Dimension.Px(40f), Height = Dimension.Px(20f) };
             _ = b.Box(in s);
@@ -114,8 +114,9 @@ public sealed class M4b3NavigationGuardsAndShellTests
     {
         public DescendantGuardChild? Child { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             _ = b.OpenBox(in root);
             if (!b.TryGetChild(selfId, 1u, 0u, out DescendantGuardChild? child, out ComponentId cid))
@@ -153,8 +154,9 @@ public sealed class M4b3NavigationGuardsAndShellTests
 
         public bool HasDetail { get; set; } = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out SplitView? split, out ComponentId sid))
             {
                 split = new SplitView();
@@ -177,8 +179,9 @@ public sealed class M4b3NavigationGuardsAndShellTests
         public bool IsActive { get; set; } = true;
         public NavHost? HostInstance { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out NavHost? host, out ComponentId hid))
             {
                 host = new NavHost();
@@ -223,8 +226,9 @@ public sealed class M4b3NavigationGuardsAndShellTests
             self.StateHasChanged();
         };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out AdaptiveScaffold? scaffold, out ComponentId sid))
             {
                 scaffold = new AdaptiveScaffold();

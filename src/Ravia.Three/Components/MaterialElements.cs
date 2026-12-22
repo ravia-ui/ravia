@@ -71,7 +71,7 @@ public abstract partial class MaterialElement<TMaterial> : RaviaComponent
     public string? Name { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
     }
 

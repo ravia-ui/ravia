@@ -51,8 +51,9 @@ internal sealed class SnackbarPresenter : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (_entryCount == 0)
         {
             return;

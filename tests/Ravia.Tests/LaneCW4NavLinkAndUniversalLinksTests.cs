@@ -943,7 +943,7 @@ public sealed class LaneCW4NavLinkAndUniversalLinksTests
 
     private sealed class StubRoutePage(string title) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style box = Style.Default with { Padding = Edges.All(16f), Direction = FlexDirection.Column };
             _ = b.OpenBox(in box);
@@ -1013,8 +1013,9 @@ public sealed class LaneCW4NavLinkAndUniversalLinksTests
 
     private sealed class LinkActionScene(ShellNavigationController shell) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1106,8 +1107,9 @@ public sealed class LaneCW4NavLinkAndUniversalLinksTests
 
         public bool LastActiveContentFlag { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1187,8 +1189,9 @@ public sealed class LaneCW4NavLinkAndUniversalLinksTests
 
     private sealed class CompactTouchLinkScene(NavigationController nav) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1377,8 +1380,9 @@ public sealed class LaneCW4NavLinkAndUniversalLinksTests
             .WithBorderBottom(2f)
             .WithBorderColor(ColorToken.FromTheme(ThemeColorId.Accent));
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

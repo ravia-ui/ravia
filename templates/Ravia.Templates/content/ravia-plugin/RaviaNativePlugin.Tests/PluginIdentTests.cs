@@ -8,8 +8,9 @@ public sealed class PluginIdentTests
 {
     private sealed class ProbeComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId id)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId id = b.OwnerId;
             _ = Bridge.TryGetService<IPluginIdentService>(out IPluginIdentService? svc);
             b.Text(Style.Default, svc is not null && svc.IsSupported ? "ready"u8 : "unsupported"u8, id.Value, 1u);
         }

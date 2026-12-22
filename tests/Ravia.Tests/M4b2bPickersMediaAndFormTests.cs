@@ -83,8 +83,9 @@ public sealed class M4b2bPickersMediaAndFormTests
         public ComponentId SelectId { get; private set; }
         public ComponentId DatePickerId { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out OverlayHost? host, out ComponentId hostId))
             {
                 host = new OverlayHost();
@@ -163,8 +164,9 @@ public sealed class M4b2bPickersMediaAndFormTests
         public DayOfWeek FirstDay { get; set; } = DayOfWeek.Monday;
         public ComponentId CalendarId { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(340f), Height = Dimension.Px(420f), Padding = new Edges(8f, 8f, 8f, 8f) };
             _ = b.OpenBox(in root);
 
@@ -211,8 +213,9 @@ public sealed class M4b2bPickersMediaAndFormTests
         public List<int> RenderedSlideIndices { get; } = new();
         public ComponentId CarouselId { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderedSlideIndices.Clear();
             Style root = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(260f), Direction = FlexDirection.Column };
             _ = b.OpenBox(in root);
@@ -252,8 +255,9 @@ public sealed class M4b2bPickersMediaAndFormTests
         public int ValidCount { get; private set; }
         public int InvalidCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(360f), Height = Dimension.Px(200f), Direction = FlexDirection.Column };
             _ = b.OpenBox(in root);
 
@@ -803,8 +807,9 @@ public sealed class M4b2bPickersMediaAndFormTests
         public ComponentId SelectId { get; private set; }
         public ComponentId DatePickerId { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(390f), Height = Dimension.Px(400f), Direction = FlexDirection.Column, GapRow = 8f };
             _ = b.OpenBox(in root);
             IOverlayService svc = overlayService;

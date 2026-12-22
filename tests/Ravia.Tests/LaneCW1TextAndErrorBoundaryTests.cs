@@ -746,7 +746,7 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
         FrameBuilder builder = standaloneArena.BeginFrame(400f, 300f, 1f);
         Style rootBox = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f) };
         _ = builder.OpenBox(in rootBox, 99u, 1u);
-        standaloneEb.Render(ref builder, standaloneId);
+        builder.RenderOwned(standaloneEb, standaloneId);
         builder.CloseBox();
 
         Assert.True(standaloneEb.HasError);
@@ -823,8 +823,9 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
         public string InitialValue { get; set; } = string.Empty;
         public bool IsPassword { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -865,8 +866,9 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
         public string Value { get; set; } = string.Empty;
         public bool BindValue { get; set; } = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -914,8 +916,9 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
         public int DocumentUndoCount { get; private set; }
         private ShortcutMap? _shortcuts;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _shortcuts ??= new ShortcutMap().Bind(
                 ShortcutChord.Primary(KeyCode.Z, allowInTextInput: true),
                 () => DocumentUndoCount++);
@@ -982,8 +985,9 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
             _middle?.DirtySelf();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1077,8 +1081,9 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
 
             public void DirtySelf() => StateHasChanged();
 
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+            public override void Render(scoped ref FrameBuilder b)
             {
+                ComponentId selfId = b.OwnerId;
                 if (!b.TryGetChild(selfId, 1u, 1u, out ErrorBoundary? eb, out ComponentId ebId))
                 {
                     eb = new ErrorBoundary();
@@ -1114,8 +1119,9 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
 
             public TrackedGoodChild(GrandParentErrorBoundaryHarness owner) => _owner = owner;
 
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+            public override void Render(scoped ref FrameBuilder b)
             {
+                ComponentId selfId = b.OwnerId;
                 Style box = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Px(48f) };
                 uint idx = b.OpenScrollView(in box, ScrollDirection.Vertical, showScrollbar: false, selfId.Value, 1u);
                 b.SetTestId(idx, selfId.Value, 1u, "leaked-child");
@@ -1151,8 +1157,9 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
                 }
             }
 
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+            public override void Render(scoped ref FrameBuilder b)
             {
+                ComponentId selfId = b.OwnerId;
                 Style partial = Style.Default with { Padding = Edges.All(4f) };
                 _ = b.OpenBox(in partial, selfId.Value, 1u);
                 if (Stage == ThrowStage.InRender)
@@ -1178,8 +1185,9 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1241,8 +1249,9 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
         private int _attempts;
         private ErrorBoundary? _eb;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out ErrorBoundary? eb, out ComponentId ebId))
             {
                 eb = new ErrorBoundary();
@@ -1277,8 +1286,9 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
     {
         public ErrorBoundary? CapturedBoundary { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out ErrorBoundary? eb, out ComponentId ebId))
             {
                 eb = new ErrorBoundary();
@@ -1426,8 +1436,9 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
             }
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,

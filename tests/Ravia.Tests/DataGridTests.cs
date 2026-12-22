@@ -116,8 +116,9 @@ public sealed class DataGridTests
             return (uint)idx < (uint)_cellTexts.Length ? _cellTexts[idx] : $"R{rowIndex}C{columnIndex}";
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -276,8 +277,9 @@ public sealed class DataGridTests
             new("h", "Grid", RaviaIcon.Sort),
         ];
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out AdaptiveScaffold? scaffold, out ComponentId scaffoldId))
             {
                 scaffold = new AdaptiveScaffold();

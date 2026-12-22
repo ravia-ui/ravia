@@ -32,8 +32,9 @@ public sealed class LaneBW6bVirtualizeEventsAndAriaTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, "events"u8, selfId.Value, 1u);
         }
 
@@ -185,8 +186,9 @@ public sealed class LaneBW6bVirtualizeEventsAndAriaTests
     {
         public int AcceptedDrops { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, "dnd"u8, selfId.Value, 1u);
         }
 
@@ -224,8 +226,9 @@ public sealed class LaneBW6bVirtualizeEventsAndAriaTests
 
     private sealed class NativeAriaV2AndStyleComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default, selfId.Value, 1u);
 
             // 1. Table header cell (0-based 0,0 -> 1-based aria-rowindex="1" aria-colindex="1", role="columnheader")

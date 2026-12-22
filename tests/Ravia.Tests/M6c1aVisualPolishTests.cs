@@ -109,8 +109,9 @@ public sealed class M6c1aVisualPolishTests
 
     private sealed class MemoizedChildCard : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style card = Style.Default with
             {
                 Width = Dimension.Px(140f),
@@ -147,8 +148,9 @@ public sealed class M6c1aVisualPolishTests
             return false;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -546,8 +548,9 @@ public sealed class M6c1aVisualPolishTests
             _ = b.Text(in lbl, "H"u8);
         };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -589,8 +592,9 @@ public sealed class M6c1aVisualPolishTests
         public static readonly HeroKey SharedKey = HeroKey.From("gallery-avatar");
         public const uint SiblingKey = 0x5349_4232u;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -630,8 +634,9 @@ public sealed class M6c1aVisualPolishTests
             Controller = new NavigationController(routes, "/");
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f), Direction = FlexDirection.Column };
             _ = b.OpenCol(in root, selfId.Value, 1u);
 
@@ -883,8 +888,9 @@ public sealed class M6c1aVisualPolishTests
             return false;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -1016,8 +1022,9 @@ public sealed class M6c1aVisualPolishTests
     {
         public int RenderCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style root = Style.Default with
             {
@@ -1045,8 +1052,9 @@ public sealed class M6c1aVisualPolishTests
             return false;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style root = Style.Default with
             {
@@ -1507,7 +1515,7 @@ public sealed class M6c1aVisualPolishTests
                     .WithHeight(Dimension.Px(50f))
                     .WithGradient(GradientSpec.Linear(90f, ColorToken.FromTheme(ThemeColorId.Accent), ColorToken.FromTheme(ThemeColorId.Surface))),
             };
-            heroComp.Render(ref hb, new ComponentId(3, 1));
+            hb.RenderOwned(heroComp, new ComponentId(3, 1));
             hb.CloseCol();
             Assert.True(heroArena.GradientCount >= 1u);
         }

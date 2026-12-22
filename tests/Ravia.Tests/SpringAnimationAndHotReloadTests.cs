@@ -207,8 +207,9 @@ public sealed class SpringAnimationAndHotReloadTests
 
     private sealed class DummyComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Box(Style.Default, selfId.Value, 1u);
         }
     }
@@ -266,8 +267,9 @@ public sealed class SpringAnimationAndHotReloadTests
         public int RenderCalls { get; private set; }
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCalls++;
             b.Text(Style.Default, $"Derived:{Counter}", selfId.Value, 1u);
         }
@@ -277,8 +279,9 @@ public sealed class SpringAnimationAndHotReloadTests
     {
         public int RenderCalls { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCalls++;
             b.Text(Style.Default, "CleanSibling"u8, selfId.Value, 1u);
         }
@@ -289,8 +292,9 @@ public sealed class SpringAnimationAndHotReloadTests
         public DerivedChildComponent? DerivedChild { get; private set; }
         public CleanSiblingComponent? CleanSibling { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default, selfId.Value, 1u);
 
             if (!b.TryGetChild(selfId, 1u, 0u, out DerivedChildComponent? d, out ComponentId dId))

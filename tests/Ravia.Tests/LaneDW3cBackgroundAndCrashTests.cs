@@ -13,9 +13,9 @@ public sealed class LaneDW3cBackgroundAndCrashTests
     {
         public bool ShouldThrowInRender { get; set; }
 
-        public override void Render(scoped ref FrameBuilder builder, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder builder)
         {
-            _ = selfId;
+            ComponentId selfId = builder.OwnerId;
             if (ShouldThrowInRender)
             {
                 throw new InvalidOperationException("ErrorBoundary child boom");
@@ -51,8 +51,9 @@ public sealed class LaneDW3cBackgroundAndCrashTests
             });
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 2u, 1u, out ErrorBoundary? eb, out ComponentId ebId))
             {
                 eb = new ErrorBoundary();

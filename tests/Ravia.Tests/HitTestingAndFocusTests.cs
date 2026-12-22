@@ -242,8 +242,9 @@ public sealed class HitTestingAndFocusTests
 
     private sealed class ClipTestComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenBox(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f) }, selfId.Value, 1u);
 
             // Overlapping absolute siblings
@@ -406,8 +407,9 @@ public sealed class HitTestingAndFocusTests
     {
         public List<string> Events { get; } = [];
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenBox(
                 Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(60f) },
                 selfId.Value,
@@ -435,8 +437,9 @@ public sealed class HitTestingAndFocusTests
     {
         public List<string> Events { get; } = [];
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenBox(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(200f) }, selfId.Value, 1u);
 
             b.OpenButton(

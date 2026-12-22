@@ -15,9 +15,8 @@ public sealed class Directionality : RaviaComponent
     public RenderFragment? ChildContent { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
-        _ = selfId;
         if (ChildContent is not { HasValue: true } content)
         {
             return;

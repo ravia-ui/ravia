@@ -125,7 +125,7 @@ public sealed class M5b2FlipCompilerTests
             public sealed class MyCard : RaviaComponent
             {
                 [Parameter] public StyleOverride Style { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
                 public override void DispatchEvent(int slotId, in UiEvent e) { }
             }
             """;

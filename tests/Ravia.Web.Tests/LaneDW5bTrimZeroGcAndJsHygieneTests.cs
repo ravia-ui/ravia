@@ -21,7 +21,7 @@ public sealed class LaneDW5bTrimZeroGcAndJsHygieneTests
     {
         public int RenderCount;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId id) { }
+        public override void Render(scoped ref FrameBuilder b) { }
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId id)
         {

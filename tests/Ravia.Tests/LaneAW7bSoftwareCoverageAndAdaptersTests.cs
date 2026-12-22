@@ -27,8 +27,9 @@ public sealed class LaneAW7bSoftwareCoverageAndAdaptersTests
     private sealed class OpaqueBackdropWrapper<TChild> : RaviaComponent
         where TChild : RaviaComponent, new()
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style bg = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -91,8 +92,9 @@ public sealed class LaneAW7bSoftwareCoverageAndAdaptersTests
             _bezierPath.Close();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(320f),
@@ -229,8 +231,9 @@ public sealed class LaneAW7bSoftwareCoverageAndAdaptersTests
 
     private sealed class BiDiRichTextFadeScene : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(320f),
@@ -330,9 +333,9 @@ public sealed class LaneAW7bSoftwareCoverageAndAdaptersTests
         var gpuScene = new Full14OpCanvasScene(gpuImg);
         var cpuScene = new Full14OpCanvasScene(cpuImg);
         FrameBuilder gb = gpuArena.BeginFrame(w, h, 1f);
-        gpuScene.Render(ref gb, new ComponentId(1u));
+        gb.RenderOwned(gpuScene, new ComponentId(1, 1));
         FrameBuilder cb = cpuArena.BeginFrame(w, h, 1f);
-        cpuScene.Render(ref cb, new ComponentId(1u));
+        cb.RenderOwned(cpuScene, new ComponentId(1, 1));
 
         using var headless = new RaviaHeadlessRenderer(w, h);
         var swOpts = new RaviaSoftwareRendererOptions { Width = w, Height = h, PreferredFormat = RaviaCpuPixelFormat.Rgba8Premul };
@@ -365,9 +368,9 @@ public sealed class LaneAW7bSoftwareCoverageAndAdaptersTests
 
         var scene = new BiDiRichTextFadeScene();
         FrameBuilder gb = gpuArena.BeginFrame(w, h, 1f);
-        scene.Render(ref gb, new ComponentId(1u));
+        gb.RenderOwned(scene, new ComponentId(1, 1));
         FrameBuilder cb = cpuArena.BeginFrame(w, h, 1f);
-        scene.Render(ref cb, new ComponentId(1u));
+        cb.RenderOwned(scene, new ComponentId(1, 1));
 
         using var headless = new RaviaHeadlessRenderer(w, h);
         var swOpts = new RaviaSoftwareRendererOptions { Width = w, Height = h, PreferredFormat = RaviaCpuPixelFormat.Rgba8Premul };
@@ -709,12 +712,12 @@ public sealed class LaneAW7bSoftwareCoverageAndAdaptersTests
         byte[] copyBuf = new byte[sw.RequiredRgba8ByteLength];
         ThemePalette dark = ThemePalettes.Dark;
         var canvasScene = new Full14OpCanvasScene(default);
-        var selfId = new ComponentId(1u);
+        var selfId = new ComponentId(1, 1);
 
         ZeroGcAssert.AssertZeroAllocations(() =>
         {
             FrameBuilder b = arena.BeginFrame(320f, 200f, 1f);
-            canvasScene.Render(ref b, selfId);
+            b.RenderOwned(canvasScene, selfId);
             if (sw.RenderFrame(context, arena, in dark, out _) != RaviaStatus.Ok)
             {
                 throw new InvalidOperationException("Canvas CPU render failed.");

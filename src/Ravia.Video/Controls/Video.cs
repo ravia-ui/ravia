@@ -212,8 +212,9 @@ public sealed class Video : RaviaComponent
     internal static ushort WebMuteEventSlot => MuteEventSlot;
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         EnsureSourceAndControllerState(out IVideoController activeController);
         DrainPendingControllerCommands(activeController);
 

@@ -153,41 +153,41 @@ public sealed class LaneBW2EdgeCaseCoverageTests
             namespace TestCov
             {
                 public interface IMarker {}
-                public sealed class SealedComp : RaviaComponent { public override void Render(scoped ref FrameBuilder b, ComponentId selfId) {} }
+                public sealed class SealedComp : RaviaComponent { public override void Render(scoped ref FrameBuilder b) {} }
                 public static class StaticHelper {}
                 public class PlainPoco {}
                 public abstract class QualifiedBase<T> : RaviaComponent
                 {
                     [Parameter] public T? BaseVal { get; set; }
                     protected override void InjectServices(System.IServiceProvider services) { }
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) {}
+                    public override void Render(scoped ref FrameBuilder b) {}
                 }
                 public class OverloadBox : RaviaComponent
                 {
                     [Parameter] public string Label { get; set; } = "";
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) {}
+                    public override void Render(scoped ref FrameBuilder b) {}
                 }
                 public class OverloadBox<T> : RaviaComponent
                 {
                     [Parameter] public T? Data { get; set; }
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) {}
+                    public override void Render(scoped ref FrameBuilder b) {}
                 }
                 public class OverloadBox<T1, T2> : RaviaComponent
                 {
                     [Parameter] public T1? First { get; set; }
                     [Parameter] public T2? Second { get; set; }
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) {}
+                    public override void Render(scoped ref FrameBuilder b) {}
                 }
                 public class MultiGenOnly<T> : RaviaComponent
                 {
                     [Parameter] public T? Value { get; set; }
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) {}
+                    public override void Render(scoped ref FrameBuilder b) {}
                 }
                 public class MultiGenOnly<T1, T2> : RaviaComponent
                 {
                     [Parameter] public T1? A { get; set; }
                     [Parameter] public T2? B { get; set; }
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) {}
+                    public override void Render(scoped ref FrameBuilder b) {}
                 }
             }
             """;
@@ -413,7 +413,7 @@ public sealed class LaneBW2EdgeCaseCoverageTests
             {
                 public sealed class RefLeaf : RaviaComponent
                 {
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                    public override void Render(scoped ref FrameBuilder b)
                     {
                         b.Text(Style.Default, "leaf"u8);
                     }

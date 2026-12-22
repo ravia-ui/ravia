@@ -31,7 +31,7 @@ Prove the memory, startup, and rendering thesis end-to-end before writing the `.
 
 ### Milestone 1 (`M1`) — Roslyn `.razor` Source Generator & Reactive Core
 * Build `Ravia.Compiler` (Roslyn Incremental Source Generator):
-  * Parse `.razor` component trees + `@code` blocks into zero-allocation `Render(ref FrameBuilder, ComponentId)` methods.
+  * Parse `.razor` component trees + `@code` blocks into zero-allocation `Render(scoped ref FrameBuilder)` methods.
   * Compile Tailwind-style Flexbox/visual utility classes into bit-packed `readonly struct Style` constants with compile-time diagnostics for invalid tokens or raw HTML tags.
   * Wire `[InterpolatedStringHandler]` UTF-8 arena text formatting and `static` callback function pointers.
 * Implement `ComponentId` dirty-flag invalidation, unchanged subtree arena-slice reuse, pointer hit-testing (hover, press, capture, scroll wheel), keyboard focus traversal, and **`Debug` Hot Reload**.

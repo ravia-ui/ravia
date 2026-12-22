@@ -42,8 +42,9 @@ public sealed class LaneAW5bInteractionAndImeTests
 
         public override bool AcceptsContextMenu(int slotId) => slotId == 1;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -339,8 +340,9 @@ public sealed class LaneAW5bInteractionAndImeTests
         public int PinchEnds { get; private set; }
         public int LongPresses { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -529,8 +531,9 @@ public sealed class LaneAW5bInteractionAndImeTests
         public uint PasswordKey => 11u;
         public uint TextAreaKey => 12u;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style outerRoot = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -772,8 +775,9 @@ public sealed class LaneAW5bInteractionAndImeTests
 
     private sealed class ScrolledCaretInputScene : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(200f), Height = Dimension.Px(100f), Padding = Edges.All(8f) }, selfId.Value, 1u);
             Style inputStyle = Style.Default with
             {

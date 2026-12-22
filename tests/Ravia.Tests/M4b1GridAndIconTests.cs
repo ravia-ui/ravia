@@ -339,8 +339,9 @@ public sealed class M4b1GridAndIconTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style gridStyle = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -385,8 +386,9 @@ public sealed class M4b1GridAndIconTests
 
     private sealed class IconMemoChildComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.IconPath(
                 Style.Default with { Width = Dimension.Px(20f), Height = Dimension.Px(20f) },
                 "M 4 12 L 20 12"u8,

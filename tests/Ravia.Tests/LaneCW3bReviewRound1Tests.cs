@@ -542,8 +542,9 @@ public sealed class LaneCW3bReviewRound1Tests
 
         public float ScrollY() => TryGetScrollMetrics(ScrollKey, out _, out float oy, out _, out _, out _, out _) ? oy : 0f;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f), Direction = FlexDirection.Column };
             _ = b.OpenBox(in root);
             Style scroll = Style.Default with { Width = Dimension.Percent(100f), FlexGrow = 1f, MinHeight = Dimension.Px(0f) };

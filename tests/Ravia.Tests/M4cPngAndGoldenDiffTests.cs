@@ -13,8 +13,9 @@ public sealed class M4cPngAndGoldenDiffTests
         public string Secret { get; set; } = "s3cr3t";
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -79,8 +80,9 @@ public sealed class M4cPngAndGoldenDiffTests
 
     private sealed class ViewportSceneRoot(SolidGpuViewport vp) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

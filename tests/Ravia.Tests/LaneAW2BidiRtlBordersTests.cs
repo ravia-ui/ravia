@@ -16,8 +16,9 @@ public sealed class LaneAW2BidiRtlBordersTests
         public TextDirection ActiveDirection { get; set; } = TextDirection.Rtl;
         public bool HighlightBorder { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -258,7 +259,7 @@ public sealed class LaneAW2BidiRtlBordersTests
         using var ctx = new RaviaGpuContext();
         using var renderer = new RaviaHeadlessRenderer(480, 320);
         var rootComp = new RtlShowcaseTestComponent { ActiveDirection = TextDirection.Rtl };
-        var rootId = new ComponentId(1u);
+        var rootId = new ComponentId(1, 1);
         ThemePalette palette = ThemePalettes.Dark;
         byte[] rgba = new byte[480 * 320 * 4];
         byte[] mixed = Encoding.UTF8.GetBytes("Hello مرحبا World");
@@ -270,7 +271,7 @@ public sealed class LaneAW2BidiRtlBordersTests
         void RenderAndQueryOnce()
         {
             FrameBuilder b = arena.BeginFrame(480f, 320f, 1f);
-            rootComp.Render(ref b, rootId);
+            b.RenderOwned(rootComp, rootId);
             _ = renderer.RenderFrame(ctx, arena, in palette, rgba);
 
             _ = metrics.MeasureCaretX(rtl, 0, 16f, 22f, 400, 1f, TextDirection.Rtl);
@@ -420,7 +421,7 @@ public sealed class LaneAW2BidiRtlBordersTests
         host.BeginRenderFrame();
         InteractionSnapshot empty = default;
         FrameBuilder b = arena.BeginFrame(width, height, 1f, in empty, host);
-        root.Render(ref b, rootId);
+        b.RenderOwned(root, rootId);
     }
 
     private static string EnsureBuiltM2aAssembly()

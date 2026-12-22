@@ -37,8 +37,9 @@ public sealed class Wave5AWebCoverageTests
 
     private sealed class All56IconsComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId self = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(600f), Height = Dimension.Px(600f), FlexWrap = FlexWrap.Wrap };
             Style iconStyle = Style.Default with { Width = Dimension.Px(20f), Height = Dimension.Px(20f) };
             b.OpenCol(in root, self.Value, 1u);
@@ -63,8 +64,9 @@ public sealed class Wave5AWebCoverageTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId self = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(480f),
@@ -617,7 +619,7 @@ public sealed class Wave5AWebCoverageTests
 
     private sealed class AssetAndIconWebComponent : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self) { }
+        public override void Render(scoped ref FrameBuilder b) { }
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId self)
         {
@@ -669,7 +671,7 @@ public sealed class Wave5AWebCoverageTests
 
     private sealed class BracketDimensionComponent : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self) { }
+        public override void Render(scoped ref FrameBuilder b) { }
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId self)
         {
@@ -720,7 +722,7 @@ public sealed class Wave5AWebCoverageTests
 
         public void Mutate() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId self) { }
+        public override void Render(scoped ref FrameBuilder b) { }
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId self)
         {
@@ -871,8 +873,9 @@ public sealed class Wave5AWebCoverageTests
 
     private sealed class TagPillsAndWordWrapComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId self = b.OwnerId;
             Style root = Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(460f), Height = Dimension.Px(300f), GapRow = 8f };
             b.OpenCol(in root, self.Value, 1u);
 
@@ -982,7 +985,7 @@ public sealed class Wave5AWebCoverageTests
 
     private sealed class MemoryImagesWebComponent : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self) { }
+        public override void Render(scoped ref FrameBuilder b) { }
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId self)
         {
@@ -1250,16 +1253,15 @@ public sealed class Wave5AWebCoverageTests
 
     private sealed class DummyRouteView : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             _ = b;
-            _ = selfId;
         }
     }
 
     private sealed class ImageFocalZoomOverloadTestComponent : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) => _ = b.OpenBox(Style.Default);
+        public override void Render(scoped ref FrameBuilder b) => _ = b.OpenBox(Style.Default);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
         {

@@ -159,8 +159,9 @@ public sealed partial class Select : RaviaComponent, IPopupSurfaceOwner, IShortc
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
         SelectOption? selected = MultiSelect ? null : FindSelectedOption(Options, Value, out _);
         bool hasSelection = MultiSelect ? _selectedSet.Count > 0 : !string.IsNullOrEmpty(Value);

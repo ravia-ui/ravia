@@ -490,8 +490,8 @@ public sealed class ComponentRuntimeAndCodegenTests
             _replacement = replacement;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Box(Style.Default, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Box(Style.Default, b.OwnerId.Value, 1u);
 
         public override void OnUnmount() => _host.MountRoot(_replacement);
     }
@@ -504,8 +504,9 @@ public sealed class ComponentRuntimeAndCodegenTests
 
         public int UnmountCalls { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Box(Style.Default, selfId.Value, 1u);
         }
 

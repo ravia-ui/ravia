@@ -10,8 +10,8 @@ public sealed class LaneBW6aSpaLinksTests
 {
     private sealed class SimpleRoutePage : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Text(Style.Default, "route"u8, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Text(Style.Default, "route"u8, b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId) =>
             b.Text(selfId.Value, 1u, "text-sm"u8, "route"u8);
@@ -22,7 +22,7 @@ public sealed class LaneBW6aSpaLinksTests
         [Parameter]
         public RenderFragment ChildContent { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
+        public override void Render(scoped ref FrameBuilder b) =>
             ChildContent.Invoke(ref b);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
@@ -68,8 +68,8 @@ public sealed class LaneBW6aSpaLinksTests
 
         public void Refresh() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Text(Style.Default, "chrome"u8, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Text(Style.Default, "chrome"u8, b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
         {
@@ -416,8 +416,8 @@ public sealed class LaneBW6aSpaLinksTests
         public required ShellNavigationController Shell { get; init; }
         public required NavigationController ExplicitNav { get; init; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Text(Style.Default, "shell-host"u8, selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Text(Style.Default, "shell-host"u8, b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId)
         {

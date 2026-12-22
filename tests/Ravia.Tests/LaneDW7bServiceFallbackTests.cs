@@ -49,8 +49,9 @@ public sealed class LaneDW7bServiceFallbackTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(480f), Height = Dimension.Px(270f) };
             _ = b.OpenCol(in root);
             if (!b.TryGetChild<VideoControl>(selfId, ChildSiteId, 0u, out VideoControl? video, out ComponentId vidId))
@@ -103,8 +104,9 @@ public sealed class LaneDW7bServiceFallbackTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(480f), Height = Dimension.Px(320f) };
             _ = b.OpenCol(in root);
             if (!b.TryGetChild<MapLibreView>(selfId, ChildSiteId, 0u, out MapLibreView? view, out ComponentId viewId))
@@ -244,8 +246,9 @@ public sealed class LaneDW7bServiceFallbackTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Px(WidthPt), Height = Dimension.Px(HeightPt) };
             _ = b.OpenCol(in root);
             if (!b.TryGetChild<MapView>(selfId, ChildSiteId, 0u, out MapView? map, out ComponentId mapId))

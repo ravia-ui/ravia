@@ -117,8 +117,9 @@ public sealed class BottomSheet : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (!IsVisible)
         {
             _isDragging = false;

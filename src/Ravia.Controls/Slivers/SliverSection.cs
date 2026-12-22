@@ -72,8 +72,9 @@ public sealed class SliverSection : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float safeHeaderH = float.IsFinite(HeaderHeight) && HeaderHeight > 0f ? HeaderHeight : 0f;
         uint sectionKey = RaviaKeys.Combine(selfId.Value, SectionRootKey);
         _registeredKey = sectionKey;
@@ -206,8 +207,9 @@ public sealed class SliverHeader : RaviaComponent
     public StyleOverride Style { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style rowStyle = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
@@ -342,8 +344,9 @@ public sealed class SliverBox : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (TryGetSettledLayoutBox(out LayoutBox settled, BoxKey))
         {
             _settledWidth = settled.Width;

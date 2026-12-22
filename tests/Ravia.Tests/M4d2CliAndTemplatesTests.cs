@@ -70,7 +70,7 @@ public sealed class M4d2CliAndTemplatesTests
                 public sealed class PureComponent : RaviaComponent
                 {
                     [Parameter] public int Count { get; set; }
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                    public override void Render(scoped ref FrameBuilder b) { }
                 }
                 """);
 
@@ -80,7 +80,7 @@ public sealed class M4d2CliAndTemplatesTests
                 namespace Demo.App;
                 public sealed class GeneratedNoise : RaviaComponent
                 {
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                    public override void Render(scoped ref FrameBuilder b) { }
                 }
                 """);
 
@@ -247,8 +247,9 @@ public sealed class M4d2CliAndTemplatesTests
                 public sealed class SharedCard : RaviaComponent
                 {
                     public bool Tiny { get; init; }
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                    public override void Render(scoped ref FrameBuilder b)
                     {
+                        ComponentId selfId = b.OwnerId;
                         Style root = Style.Default with
                         {
                             Direction = FlexDirection.Column,

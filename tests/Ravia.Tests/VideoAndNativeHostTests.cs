@@ -730,8 +730,9 @@ public sealed partial class VideoAndNativeHostTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -794,8 +795,9 @@ public sealed partial class VideoAndNativeHostTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -840,8 +842,9 @@ public sealed partial class VideoAndNativeHostTests
 
         public void TriggerDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -880,8 +883,9 @@ public sealed partial class VideoAndNativeHostTests
     {
         public INativeHostSurface? Surface { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style hostStyle = Style.Default with
             {
                 Width = Dimension.Px(160f),
@@ -958,8 +962,9 @@ public sealed partial class VideoAndNativeHostTests
         public MockNativeHostSurface Second { get; } = new(2);
         public MockNativeHostSurface Overlay { get; } = new(3) { Layer = Ravia.Bridge.NativeHostLayer.InteractiveOverlay };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             Style host = Style.Default with { Width = Dimension.Px(20f), Height = Dimension.Px(20f) };
             _ = b.OpenBox(in root);
@@ -1518,8 +1523,9 @@ public sealed partial class VideoAndNativeHostTests
 
     private sealed class ViewportTrackingRoot(ViewportTrackingChild child) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             _ = b.OpenBox(in s);
             if (!b.TryGetChild<ViewportTrackingChild>(selfId, 1u, 0u, out ViewportTrackingChild? mounted, out ComponentId childId))
@@ -1539,7 +1545,7 @@ public sealed partial class VideoAndNativeHostTests
         public float LastViewportWidth { get; private set; }
         public float LastViewportHeight { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             RenderCount++;
             LastViewportWidth = b.ViewportWidth;
@@ -1553,8 +1559,9 @@ public sealed partial class VideoAndNativeHostTests
     {
         public int StateChangedCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { Width = Dimension.Px(320f), Height = Dimension.Px(180f) };
             var props = new VideoProps(source: "late://clip.mp4", controller: controller, playing: true);
             _ = b.OpenVideo(in s, in props, componentId: selfId.Value, stableKey: 1u, eventSlotId: 1);

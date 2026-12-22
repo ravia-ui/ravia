@@ -254,7 +254,7 @@ public sealed class LaneBW6aWebCssEmitterTests
                 {
                     [global::Ravia.Parameter] public string To { get; set; } = "";
                     [global::Ravia.Parameter] public string? ActiveClass { get; set; }
-                    public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref global::Ravia.FrameBuilder b) { }
                 }
             }
             """;

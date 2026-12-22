@@ -88,8 +88,9 @@ public sealed class LaneAShowcasePage : RaviaComponent
     public ComponentId LastCanvasControlId { get; private set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         LastPageOwner = b.OwnerId;
         Style rootStyle = Style.Default with
         {
@@ -321,7 +322,7 @@ public sealed class LaneAShowcasePage : RaviaComponent
         public RenderFragment ChildContent { get; set; }
         public ComponentId LastOwnerAfterFragment { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style cardStyle = Style.Default with { Direction = FlexDirection.Column, Padding = Edges.All(8f), GapRow = 6f, BorderWidth = 1f, BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle), BorderRadius = Corners.All(10f) };
             _ = b.OpenCol(in cardStyle, b.OwnerId.Value, 10u);
@@ -349,7 +350,7 @@ public sealed class LaneAShowcasePage : RaviaComponent
         public ShowcaseItem[] Items { get; set; } = [];
         public RenderFragment<ShowcaseItem> ItemTemplate { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style listStyle = Style.Default with { Direction = FlexDirection.Column, GapRow = 6f };
             _ = b.OpenCol(in listStyle, b.OwnerId.Value, 1u);
@@ -367,7 +368,7 @@ public sealed class LaneAShowcasePage : RaviaComponent
         private const uint IncrementKey = 1u;
         private int _draftCount;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style editorStyle = Style.Default with { Direction = FlexDirection.Row, AlignItems = AlignItems.Center, GapColumn = 6f };
             _ = b.OpenRow(in editorStyle, b.OwnerId.Value, 10u);

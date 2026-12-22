@@ -24,8 +24,9 @@ public sealed class LaneAW3LottieTests
         public bool RespectReducedMotion { get; set; } = true;
         public int CompletedCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             bool mounted = b.TryGetChild(selfId, 1u, 1u, out LottieView? view, out ComponentId childId);
             if (!mounted || view is null)
             {

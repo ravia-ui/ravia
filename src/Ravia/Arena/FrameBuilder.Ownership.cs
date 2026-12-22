@@ -59,7 +59,7 @@ public unsafe ref partial struct FrameBuilder
 
     /// <summary>
     /// Enters (<paramref name="id"/>, scope <c>0</c>) on this builder, invokes <paramref name="component"/>'s
-    /// <see cref="RaviaComponent.Render(ref FrameBuilder, ComponentId)"/> override, and restores the
+    /// <see cref="RaviaComponent.Render(ref FrameBuilder)"/> override, and restores the
     /// previous owner in <c>finally</c> (0 B GC).
     /// </summary>
     internal void RenderOwned(RaviaComponent component, ComponentId id)
@@ -68,7 +68,7 @@ public unsafe ref partial struct FrameBuilder
         RenderOwner previous = _state.EnterOwner(id, 0u);
         try
         {
-            component.Render(ref this, id);
+            component.Render(ref this);
         }
         finally
         {

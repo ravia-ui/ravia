@@ -17,7 +17,7 @@ public sealed class ThreeInteractionCallbackTests
             public sealed class Mesh : RaviaComponent
             {
                 [Parameter] public RaviaCallback<ThreePointerEvent> OnClick { get; set; }
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
         string markup = $$"""

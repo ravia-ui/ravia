@@ -1001,8 +1001,9 @@ public sealed class LaneDW1MobileImeAndBridgeTests
 
         public void ForceDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(
                 Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(600f), Padding = Edges.All(8f), GapRow = 12f },
                 selfId.Value,
@@ -1047,8 +1048,9 @@ public sealed class LaneDW1MobileImeAndBridgeTests
 
     private sealed class ZeroGcMultilineTextAreaComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(400f), Padding = Edges.All(12f) }, selfId.Value, 1u);
             _ = b.TextArea(
                 Style.Default with { Width = Dimension.Px(320f), Padding = Edges.All(8f), BorderWidth = 1f },
@@ -1070,8 +1072,9 @@ public sealed class LaneDW1MobileImeAndBridgeTests
 
         public void ForceDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -1112,8 +1115,9 @@ public sealed class LaneDW1MobileImeAndBridgeTests
 
         public void ForceDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(500f) }, selfId.Value, 1u);
             _ = b.OpenScrollView(
                 Style.Default with
@@ -1223,8 +1227,9 @@ public sealed class LaneDW1MobileImeAndBridgeTests
 
         public void ForceDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             float bottomPad = applyAncestorKeyboardPadding ? b.SafeAreaInsets.EffectiveBottom : 0f;
             Style rootStyle = Style.Default with
             {
@@ -1287,8 +1292,9 @@ public sealed class LaneDW1MobileImeAndBridgeTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(
                 Style.Default with
                 {

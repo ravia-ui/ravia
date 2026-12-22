@@ -25,8 +25,9 @@ public sealed class M4cDriverAndTestHostTests
 
         private readonly FormContext _form = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (ShowError)
             {
                 _form.SetError("email", "Invalid email");
@@ -485,8 +486,9 @@ public sealed class M4cDriverAndTestHostTests
         public bool MenuOpen { get; set; }
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -549,8 +551,9 @@ public sealed class M4cDriverAndTestHostTests
             return !IsDirty || ConfirmLeave;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -569,8 +572,9 @@ public sealed class M4cDriverAndTestHostTests
 
     private sealed class NavDogfoodRoot(NavigationController nav) : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out NavHost? navHost, out ComponentId hid))
             {
                 navHost = new NavHost();
@@ -634,8 +638,9 @@ public sealed class M4cDriverAndTestHostTests
             }
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (ThrowInRender)
             {
                 throw new InvalidOperationException("Simulated render failure during screenshot");
@@ -794,8 +799,9 @@ public sealed class M4cDriverAndTestHostTests
         public int ReplacementClicks { get; private set; }
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

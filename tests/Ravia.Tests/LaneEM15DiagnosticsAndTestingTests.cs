@@ -32,8 +32,9 @@ public sealed class LaneEM15DiagnosticsAndTestingTests
 
         public int Value { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style row = Style.Default with
             {
                 Direction = FlexDirection.Row,
@@ -85,8 +86,9 @@ public sealed class LaneEM15DiagnosticsAndTestingTests
 
         public void TriggerRerender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style col = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -148,8 +150,9 @@ public sealed class LaneEM15DiagnosticsAndTestingTests
 
         public void TriggerRerender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -249,8 +252,9 @@ public sealed class LaneEM15DiagnosticsAndTestingTests
 
     private sealed class PassiveUnkeyedChild : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style labelStyle = Style.Default with
             {
                 FontSize = 13f,
@@ -277,8 +281,9 @@ public sealed class LaneEM15DiagnosticsAndTestingTests
             sink.AddString(nameof(OwnerMarker), DiagnosticsMemberKind.Property, "string", OwnerMarker);
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -405,8 +410,9 @@ public sealed class LaneEM15DiagnosticsAndTestingTests
 
         public void TriggerRerender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(320f),
@@ -1354,9 +1360,8 @@ public sealed class LaneEM15DiagnosticsAndTestingTests
             }
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style row = Style.Default with { Direction = FlexDirection.Row, AlignItems = AlignItems.Center, GapColumn = 8f };
             _ = b.OpenRow(in row);
             try
@@ -1379,8 +1384,9 @@ public sealed class LaneEM15DiagnosticsAndTestingTests
 
         public ComponentId SecondId { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style col = Style.Default with { Direction = FlexDirection.Column, Padding = Edges.All(12f), GapRow = 8f };
             _ = b.OpenCol(in col);
             try

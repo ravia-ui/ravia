@@ -240,13 +240,13 @@ public sealed class LaneBW2LanguageServerTests
                 public sealed class DualComp : RaviaComponent
                 {
                     [Parameter] public string? NonGenericTitle { get; set; }
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                    public override void Render(scoped ref FrameBuilder b) { }
                 }
 
                 public sealed class DualComp<TItem> : RaviaComponent
                 {
                     [Parameter] public TItem[]? GenericItems { get; set; }
-                    public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                    public override void Render(scoped ref FrameBuilder b) { }
                 }
             }
             """;
@@ -364,7 +364,7 @@ public sealed class LaneBW2LanguageServerTests
                 [Parameter]
                 public RenderFragment SecretAliasSlot { get; set; }
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
 
@@ -377,7 +377,7 @@ public sealed class LaneBW2LanguageServerTests
                 [Parameter]
                 public RenderFragment VisibleGlobalSlot { get; set; }
 
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+                public override void Render(scoped ref FrameBuilder b) { }
             }
             """;
 

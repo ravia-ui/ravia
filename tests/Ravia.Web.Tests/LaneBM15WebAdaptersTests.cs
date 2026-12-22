@@ -118,9 +118,8 @@ public sealed class LaneBM15WebAdaptersTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             ObservedOwnerId = b.OwnerId;
             ObservedInteraction = b.GetInteraction(SimpleButtonKey);
 
@@ -181,8 +180,9 @@ public sealed class LaneBM15WebAdaptersTests
 
         public RenderFragment<int> CapturedTyped { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.Text(Style.Default, "TempOwner"u8, selfId.Value, 1u);
         }
 
@@ -212,8 +212,9 @@ public sealed class LaneBM15WebAdaptersTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.Text(Style.Default, "StaleRoot"u8, selfId.Value, 1u);
         }
 
@@ -288,9 +289,8 @@ public sealed class LaneBM15WebAdaptersTests
             b.RenderChild(child, childId, changed);
         };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             OwnerBeforeBoundary = b.OwnerId;
             _ = b.OpenCol(Style.Default);
             try

@@ -97,8 +97,9 @@ public sealed class GlassCard : RaviaComponent
     public RenderFragment ChildContent { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         FxComponentHelpers.ReadEnvironment(ref b, out AccessibilityPreferences prefs, out RenderCapabilities caps, out _);
 
         Style style = global::Ravia.Style.Default with

@@ -32,7 +32,7 @@ public sealed class M4b2bLanguageServerTests
                     [Ravia.Parameter] public DemoPresentation Presentation { get; set; }
                     [Ravia.Parameter] public string? Label { get; set; }
 
-                    public override void Render(scoped ref Ravia.FrameBuilder b, Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref Ravia.FrameBuilder b) { }
                 }
             }
             """;

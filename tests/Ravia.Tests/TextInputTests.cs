@@ -427,8 +427,9 @@ public sealed class TextInputTests
         public void SetUncontrolled(ReadOnlySpan<byte> utf8) => _ = SetInputUtf8(10u, utf8);
         public void ClearUncontrolled() => _ = ClearInput(10u);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenCol(Style.Default with { Width = Dimension.Px(360f), Height = Dimension.Px(260f), Padding = Edges.All(10f), GapRow = 8f }, selfId.Value, 1u);
 
             // 10u: uncontrolled narrow single-line TextInput

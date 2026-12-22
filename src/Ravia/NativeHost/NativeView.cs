@@ -99,8 +99,9 @@ public sealed class NativeView<TProps> : RaviaComponent, INativeViewHostCallback
     public bool IsOccluded => _activeAdapter is { IsOccluded: true };
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId id)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId id = b.OwnerId;
         Volatile.Write(ref _uiThreadId, Environment.CurrentManagedThreadId);
         SynchronizationContext? currentContext = SynchronizationContext.Current;
         if (currentContext is not null)

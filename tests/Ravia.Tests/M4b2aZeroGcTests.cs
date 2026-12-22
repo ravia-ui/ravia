@@ -10,7 +10,7 @@ public sealed class M4b2aZeroGcTests
 {
     private sealed class ZeroGcPage : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f), Direction = FlexDirection.Column, Padding = new Edges(12f, 12f, 12f, 12f) };
             _ = b.OpenBox(in root);
@@ -75,8 +75,9 @@ public sealed class M4b2aZeroGcTests
             Nav = nav;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out OverlayHost? host, out ComponentId hostId))
             {
                 host = new OverlayHost();

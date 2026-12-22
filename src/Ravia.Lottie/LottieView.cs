@@ -72,8 +72,9 @@ public sealed class LottieView : RaviaComponent
     public float CurrentProgress => _lastProgress;
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         LottieAnimation? anim = Animation;
         if (!ReferenceEquals(_lastAnimation, anim))
         {

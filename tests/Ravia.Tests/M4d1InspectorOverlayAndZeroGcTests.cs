@@ -53,8 +53,9 @@ public sealed class M4d1InspectorOverlayAndZeroGcTests
 
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out AdaptiveScaffold? scaffold, out ComponentId childId))
             {
                 scaffold = new AdaptiveScaffold();
@@ -78,8 +79,9 @@ public sealed class M4d1InspectorOverlayAndZeroGcTests
 
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style txt = Style.Default with
             {
                 FontSize = 16f,

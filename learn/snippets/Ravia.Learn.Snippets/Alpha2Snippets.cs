@@ -10,8 +10,9 @@ public sealed class Alpha2SnippetsComponent : RaviaComponent
     ];
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         _ = b.TryReadCascadingValue(null, out ViewportInfo viewport);
         bool compactHeight = viewport.HeightClass == WindowHeightClass.Compact;
 

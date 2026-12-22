@@ -28,10 +28,10 @@ public sealed class WebCameraAdapterRegistry : IDisposable
             ReconcileFragment = new RenderFragment(
                 this,
                 componentId,
-                static (object owner, scoped ref FrameBuilder fb, ComponentId ownerId, uint _) =>
+                static (object owner, scoped ref FrameBuilder fb, ComponentId _, uint _) =>
                 {
                     var rec = (CameraMountRecord)owner;
-                    rec.View.Render(ref fb, ownerId);
+                    rec.View.Render(ref fb);
                 });
         }
     }

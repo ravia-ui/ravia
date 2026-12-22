@@ -9,8 +9,9 @@ public static class LaneEW6aSnippets
     #region CoreFxAndLightScene
     public sealed class CoreFxCard : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with
             {
                 Width = Dimension.Px(320f),

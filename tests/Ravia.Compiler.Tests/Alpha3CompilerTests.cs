@@ -220,7 +220,10 @@ public sealed class Alpha3CompilerTests
             {
                 public readonly struct ComponentId {}
                 public readonly struct StyleOverride {}
-                public struct FrameBuilder {}
+                public struct FrameBuilder
+                {
+                    public ComponentId OwnerId => default;
+                }
                 public struct RenderFragment<TContext>
                 {
                     public RenderFragment(object owner, ComponentId ownerId, object thunk, uint scopeKey) {}
@@ -229,7 +232,7 @@ public sealed class Alpha3CompilerTests
                 public sealed class ParameterAttribute : System.Attribute {}
                 public abstract class RaviaComponent
                 {
-                    public abstract void Render(scoped ref FrameBuilder b, ComponentId selfId);
+                    public abstract void Render(scoped ref FrameBuilder b);
                 }
             }
             namespace Demo
@@ -237,7 +240,7 @@ public sealed class Alpha3CompilerTests
                 public sealed class SlotHost : Ravia.RaviaComponent
                 {
                     [Ravia.Parameter] public Ravia.RenderFragment<int> Template { get; set; }
-                    public override void Render(scoped ref Ravia.FrameBuilder b, Ravia.ComponentId selfId) {}
+                    public override void Render(scoped ref Ravia.FrameBuilder b) {}
                 }
             }
             """;

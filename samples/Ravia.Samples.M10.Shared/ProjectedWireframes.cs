@@ -257,8 +257,9 @@ public sealed class WireframeCanvas : RaviaComponent
     public int LastLineCount { get; private set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float phase = b.UseLoopPhase(selfId, LoopKey, 16f);
         CanvasDrawContext ctx = b.BeginCanvas(in s_canvasStyle, out uint node, out float width, out float height, selfId.Value, CanvasKey);
         if (node != ElementNode.NoneIndex)

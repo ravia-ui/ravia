@@ -55,8 +55,9 @@ public sealed class SliverAppBar : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         SliverHeaderMetrics m = Metrics ?? (_hasCascadedMetrics
             ? _cascadedMetrics
             : new SliverHeaderMetrics(0f, 56f, 56f, 56f, 0f, IsPinned: true, IsCollapsed: true));

@@ -389,8 +389,9 @@ public sealed class LaneAW6bLightComputeAndParityTests
 
     private sealed class LightSceneTestComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style sceneStyle = Style.Default with
             {
                 Direction = FlexDirection.Row,
@@ -544,8 +545,9 @@ public sealed class LaneAW6bLightComputeAndParityTests
 
         public TestComputeViewport MsaaViewport { get; } = new(new GpuViewportOptions(GpuViewportDepthFormat.Depth24Plus, sampleCount: 4u));
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Row,
@@ -578,8 +580,9 @@ public sealed class LaneAW6bLightComputeAndParityTests
     {
         public TestComputeViewport Viewport { get; } = new(GpuViewportOptions.Default);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,

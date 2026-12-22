@@ -32,8 +32,9 @@ public sealed class LaneBW6bViewportAndMediaTests
             return changed;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.Text(Style.Default, "probe"u8, selfId.Value, 1u);
         }
 

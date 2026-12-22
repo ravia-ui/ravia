@@ -57,9 +57,8 @@ public sealed unsafe partial class LaneDM15HostOwnershipTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             ObservedOwner = b.OwnerId;
             ObservedKey1State = b.GetInteraction(Key1);
 
@@ -145,9 +144,8 @@ public sealed unsafe partial class LaneDM15HostOwnershipTests
 
     private sealed class LeakingCanvasThrowComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style canvasStyle = Style.Default with
             {
                 Width = Dimension.Px(80f),

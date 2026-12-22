@@ -10,8 +10,9 @@ public static class LaneBW6bSnippets
 {
     public sealed class ParityDemoComponent : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenBox(Style.Default, selfId.Value, 1u);
             b.CloseBox();
         }

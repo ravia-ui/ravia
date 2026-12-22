@@ -56,7 +56,7 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
 
         protected override void OnParametersSet() => ParametersSetCount++;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             RenderCount++;
             ObservedOwner = b.OwnerId;
@@ -90,8 +90,9 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         public uint ScopeAfterB { get; private set; }
         public Action? OnMidRenderHook { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default, selfId.Value, 1u);
             try
             {
@@ -127,8 +128,9 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
             public uint ScopeBeforeGrandchild { get; private set; }
             public uint ScopeAfterGrandchild { get; private set; }
 
-            public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+            public override void Render(scoped ref FrameBuilder b)
             {
+                ComponentId selfId = b.OwnerId;
                 _ = b.OpenCol(Style.Default, selfId.Value, 1u);
                 try
                 {
@@ -154,7 +156,7 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
     {
         public int ClickCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             uint key = b.RequireOwnerAndResolveKey(1u, out ComponentId owner);
             _ = b.OpenButton(
@@ -182,8 +184,9 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         public AbaClickableChild? CurrentChild { get; private set; }
         public ComponentId CurrentChildId { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default, selfId.Value, 1u);
             try
             {
@@ -218,7 +221,7 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         public int ClickCount { get; private set; }
         public uint ButtonNodeIndex { get; private set; } = ElementNode.NoneIndex;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Trace?.Add((b.OwnerId, b.OwnerKeyScope));
             uint key = b.RequireOwnerAndResolveKey(1u, out ComponentId owner);
@@ -245,7 +248,7 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         public List<(ComponentId Owner, uint Scope)>? Trace { get; set; }
         public RenderFragment<ItemModel> ItemTemplate { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Trace?.Add((b.OwnerId, b.OwnerKeyScope));
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
@@ -272,7 +275,7 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         public uint FooterNodeIndex { get; private set; } = ElementNode.NoneIndex;
         public int CardClickCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             Trace?.Add((b.OwnerId, b.OwnerKeyScope));
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
@@ -338,7 +341,7 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
                 },
                 scopeKey: 2u);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             _ = b.Box(Style.Default, b.OwnerId.Value, 1u);
         }
@@ -354,8 +357,9 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         public uint SaveButtonNodeIndex { get; private set; } = ElementNode.NoneIndex;
         public int SaveClickCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Trace.Clear();
             Trace.Add((b.OwnerId, b.OwnerKeyScope));
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
@@ -416,7 +420,7 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
 
         protected override void OnInitialized() => InitializedCount++;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             uint key = b.RequireOwnerAndResolveKey(1u, out ComponentId owner);
             ObservedFocused = b.IsFocused(owner.Value, key);
@@ -445,7 +449,7 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         public int ItemCount { get; set; }
         public RenderFragment<ItemModel> ItemTemplate { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
             try
@@ -481,8 +485,9 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         private static readonly RenderFragmentDelegate<ItemModel> ItemThunk = RenderItemThunk;
         private static readonly KeyedEventThunk<uint> ItemActionThunk = OnItemActionThunk;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
             try
             {
@@ -584,8 +589,9 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         public uint ScopeAfterBoundary { get; private set; }
         public uint SiblingNodeIndex { get; private set; } = ElementNode.NoneIndex;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
             try
             {
@@ -659,8 +665,9 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         public uint FooterNodeIndex { get; private set; } = ElementNode.NoneIndex;
         public int CardFooterClicks { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var marker = new PlacementMarker(MarkerScopeId);
             using var cascade = b.PushCascadingValue(selfId, 1u, 1u, in marker, name: null, isFixed: false);
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
@@ -708,8 +715,9 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         public int ParentClicks { get; private set; }
         public uint LastClickedKey { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
             try
             {
@@ -787,7 +795,7 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
 
         protected override void OnParametersSet() => ParametersSetCount++;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             RenderCount++;
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
@@ -811,7 +819,7 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
         public int LastMarker { get; private set; }
         public ComponentId LastObservedOwner { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             RenderCount++;
             LastObservedOwner = b.OwnerId;
@@ -845,8 +853,9 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
 
         private static readonly RenderFragmentDelegate CardContentThunk = RenderCardContent;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             var marker = new PlacementMarker(CascadeMarker);
             using var cascade = b.PushCascadingValue(selfId, 1u, 1u, in marker, name: null, isFixed: false);
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
@@ -915,8 +924,9 @@ public sealed class LaneAM15OwnershipAndFragmentsTests
 
         public void SwapItems() => (_items[0], _items[1]) = (_items[1], _items[0]);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default, b.OwnerId.Value, 1u);
             try
             {

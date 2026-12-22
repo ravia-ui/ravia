@@ -412,8 +412,9 @@ public sealed class LaneAW6bWebGpuFxAndGlassTests
 
     private sealed class GlassAndBlurComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -489,8 +490,9 @@ public sealed class LaneAW6bWebGpuFxAndGlassTests
 
     private sealed class TwentyGlassAndOverlayComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Row,
@@ -528,8 +530,9 @@ public sealed class LaneAW6bWebGpuFxAndGlassTests
 
     private sealed class AllFxAndInnerShadowComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Row,
@@ -620,8 +623,9 @@ public sealed class LaneAW6bWebGpuFxAndGlassTests
 
     private sealed class ThemeGlassComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(400f),
@@ -648,8 +652,9 @@ public sealed class LaneAW6bWebGpuFxAndGlassTests
 
     private sealed class CombinedCanvasAndGlassComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -688,8 +693,9 @@ public sealed class LaneAW6bWebGpuFxAndGlassTests
 
     private sealed class LiteralRimGlassComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Px(400f),
@@ -716,8 +722,9 @@ public sealed class LaneAW6bWebGpuFxAndGlassTests
 
     private sealed class RotatedEdgeFxComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             // Clip box at [0, 0, 200, 100]; rotated 45 deg 100x20 bar placed just below clip bottom (Y = 108)
             // has local [py, py+ph] = [108, 128] outside clip [0, 100], while its rotated AABB extends to Y ~= 75 inside clip!
             Style root = Style.Default with

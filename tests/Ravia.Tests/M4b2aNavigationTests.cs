@@ -36,8 +36,9 @@ public sealed class M4b2aNavigationTests
             return false;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -61,8 +62,9 @@ public sealed class M4b2aNavigationTests
         public NavigationPlatformStyle PlatformStyle { get; set; } = NavigationPlatformStyle.Cupertino;
         public bool KeepMounted { get; set; } = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             _ = b.OpenBox(in root);
             if (ShowNavHost)

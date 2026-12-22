@@ -43,8 +43,9 @@ public sealed class M5a1TypographyRichTextSelectionTests
     {
         public int RenderCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style s = Style.Default with { FontSize = 14f, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
             NodeExt ext = new() { IsItalic = true, LetterSpacingPx = 0.5f };
@@ -76,8 +77,9 @@ public sealed class M5a1TypographyRichTextSelectionTests
         public MemoizedChildParagraph? ChildInstance { get; private set; }
         public bool IncludeTextInput { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -169,8 +171,9 @@ public sealed class M5a1TypographyRichTextSelectionTests
         public int A { get; set; } = 12;
         public int B { get; set; } = 34;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { FontSize = 16f };
             b.BeginRichText(in s, default, selfId.Value, 1u);
             _ = b.AddRichTextSpan($"First={A}");
@@ -669,8 +672,9 @@ public sealed class M5a1TypographyRichTextSelectionTests
     {
         private static readonly byte[] BigParagraphUtf8 = Encoding.UTF8.GetBytes(new string('X', 5000));
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(500f), Height = Dimension.Px(400f) };
             _ = b.BeginSelectionArea(in root, selfId.Value, 1u);
             Style t = Style.Default with { FontSize = 14f };
@@ -891,8 +895,9 @@ public sealed class M5a1TypographyRichTextSelectionTests
 
     private sealed class MemoizedChildArea : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style areaStyle = Style.Default with { Direction = FlexDirection.Column };
             _ = b.BeginSelectionArea(in areaStyle, selfId.Value, 10u);
             Style t = Style.Default with { FontSize = 14f };
@@ -908,8 +913,9 @@ public sealed class M5a1TypographyRichTextSelectionTests
     {
         public bool ShowChildArea { get; set; } = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(400f), Height = Dimension.Px(300f) };
             _ = b.OpenCol(in root, selfId.Value, 1u);
 
@@ -1387,8 +1393,9 @@ public sealed class M5a1TypographyRichTextSelectionTests
     {
         public bool ShowFirstArea { get; set; } = true;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Direction = FlexDirection.Column };
             _ = b.OpenCol(in root, selfId.Value, 1u);
             if (ShowFirstArea)
@@ -1413,8 +1420,9 @@ public sealed class M5a1TypographyRichTextSelectionTests
         public int VisibleLinkClicks { get; private set; }
         public int ClippedLinkClicks { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with { Direction = FlexDirection.Column };
             _ = b.OpenCol(in root, selfId.Value, 1u);
 
@@ -1477,8 +1485,9 @@ public sealed class M5a1TypographyRichTextSelectionTests
     {
         public int Clicks { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = Style.Default with { FontSize = 16f, Width = Dimension.Px(260f) };
             b.BeginRichText(in s, default, selfId.Value, 1u);
             RichTextSpan link = new() { LinkId = 1, Color = ColorToken.FromTheme(ThemeColorId.Accent), LetterSpacingPx = float.NaN };

@@ -57,8 +57,9 @@ public sealed class FilterChip : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
         bool hovered = !Disabled && b.IsHovered(selfId.Value, RootKey);
         bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, RootKey);

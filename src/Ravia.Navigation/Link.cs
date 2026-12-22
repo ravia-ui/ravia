@@ -90,8 +90,9 @@ public sealed class Link : RaviaComponent
         SyncLinkCascades(ref b, ref _cascadedNavigator, ref _cascadedShell, ref _viewport);
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         StyleOverride baseStyle = Style;
         StyleOverride activeNone = default;
         RenderLinkBox(

@@ -27,8 +27,9 @@ public sealed class M6a1CoverageAndEdgeCasesTests
 
     private sealed class ParameterlessRoot : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style s = new() { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
             _ = b.OpenCol(in s, selfId.Value);
             b.CloseCol();

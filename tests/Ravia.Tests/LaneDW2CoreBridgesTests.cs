@@ -394,8 +394,9 @@ public sealed class LaneDW2CoreBridgesTests
 
     private sealed class MinimalRootComponent : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             b.OpenBox(Style.Default, selfId.Value, 1);
             b.CloseBox();
         }

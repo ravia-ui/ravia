@@ -92,8 +92,9 @@ public sealed class RadioButton<TValue> : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         bool effectiveDisabled = Disabled || _scope.GroupDisabled;
         bool selected = EqualityComparer<TValue>.Default.Equals(_scope.SelectedValue, Value);
         bool hovered = !effectiveDisabled && b.IsHovered(selfId.Value, RootKey);

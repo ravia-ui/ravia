@@ -29,8 +29,9 @@ public sealed class SystemMaterial : RaviaComponent
     public RenderFragment ChildContent { get; set; }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         Style resolvedStyle = Ravia.Style.Default;
         StyleOverride styleOverride = Style;
         if (styleOverride.HasAny)

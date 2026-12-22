@@ -841,8 +841,9 @@ public sealed unsafe class PreWave6AbiSyncTests
     {
         public bool ApplyGlassInsteadOfClear;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             uint idx = b.Box(Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(60f) }, selfId.Value, stableKey: 101u);
             if (ApplyGlassInsteadOfClear)
             {
@@ -859,8 +860,9 @@ public sealed unsafe class PreWave6AbiSyncTests
 
     private sealed class MemoizedSystemMaterialRoot : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenBox(Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(200f) }, selfId.Value, 1u);
             if (!b.TryGetChild(selfId, callSiteId: 1u, stableKey: 0u, out SystemMaterial? child, out ComponentId childId))
             {
@@ -941,8 +943,9 @@ public sealed unsafe class PreWave6AbiSyncTests
     {
         public int RenderCount;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             uint container = b.OpenBox(Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(120f) }, selfId.Value, 1u);
             uint occluderNode = b.Box(Style.Default with { Width = Dimension.Px(80f), Height = Dimension.Px(40f) }, selfId.Value, 2u);
@@ -972,8 +975,9 @@ public sealed unsafe class PreWave6AbiSyncTests
         public bool PrependSpacer;
         public int ChildRenderCount => _child?.RenderCount ?? 0;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenBox(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f) }, selfId.Value, 1u);
             if (PrependSpacer)
             {
@@ -994,8 +998,9 @@ public sealed unsafe class PreWave6AbiSyncTests
 
     private sealed class FaultingM13Child : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             uint n = b.Box(Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(50f) }, selfId.Value, 1u);
             StyleOverride fx = StyleOverride.Empty
                 .WithLiquidGlass()
@@ -1021,8 +1026,9 @@ public sealed unsafe class PreWave6AbiSyncTests
     {
         public bool CaughtFault;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, callSiteId: 1u, stableKey: 0u, out ErrorBoundary? boundary, out ComponentId boundaryId))
             {
                 boundary = new ErrorBoundary
@@ -1053,8 +1059,9 @@ public sealed unsafe class PreWave6AbiSyncTests
     {
         public bool SawLowPowerOnArena;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             SawLowPowerOnArena = b.Arena is { AccessibilityPreferences.LowPowerMode: true };
             _ = b.Box(Style.Default with { Width = Dimension.Px(50f), Height = Dimension.Px(50f) }, selfId.Value, 1u);
         }
@@ -1363,8 +1370,9 @@ public sealed unsafe class PreWave6AbiSyncTests
         private MemoizedSystemMaterialChildComponent? _child;
         public int ChildRenderCount => _child?.RenderCount ?? 0;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenBox(Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(200f) }, selfId.Value, 1u);
             if (!b.TryGetChild(selfId, callSiteId: 1u, stableKey: 1u, out MemoizedSystemMaterialChildComponent? child, out ComponentId childId))
             {
@@ -1382,8 +1390,9 @@ public sealed unsafe class PreWave6AbiSyncTests
     {
         public int RenderCount;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             _ = b.OpenSystemMaterial(
                 Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(100f) },

@@ -38,8 +38,9 @@ public static class SystemMaterialEdrLowPowerExamples
         [CascadingParameter]
         public AccessibilityPreferences Prefs { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             AccessibilityPreferences prefs = Prefs;
             bool animateFx = FxFallbackPolicy.ShouldAnimateFx(
                 in prefs,

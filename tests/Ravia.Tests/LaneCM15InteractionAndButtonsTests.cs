@@ -44,9 +44,8 @@ public sealed class LaneCM15InteractionAndButtonsTests
         public uint InterpButtonNodeIndex { get; private set; } = ElementNode.NoneIndex;
         public uint ExplicitButtonNodeIndex { get; private set; } = ElementNode.NoneIndex;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style row = Style.Default with { Direction = FlexDirection.Row, GapColumn = 8f, Padding = Edges.All(8f) };
             _ = b.OpenRow(in row);
             try
@@ -119,9 +118,8 @@ public sealed class LaneCM15InteractionAndButtonsTests
         public uint SpanNodeIndex { get; private set; } = ElementNode.NoneIndex;
         public uint InterpNodeIndex { get; private set; } = ElementNode.NoneIndex;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style row = Style.Default with { Direction = FlexDirection.Row, GapColumn = 8f, Padding = Edges.All(8f) };
             _ = b.OpenRow(in row);
             try
@@ -153,9 +151,8 @@ public sealed class LaneCM15InteractionAndButtonsTests
         public uint TargetNodeIndex { get; private set; } = ElementNode.NoneIndex;
         public int ClickCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.OpenRow(Style.Default with { Padding = Edges.All(8f) });
             try
             {
@@ -205,8 +202,9 @@ public sealed class LaneCM15InteractionAndButtonsTests
         public int RenderCount { get; private set; }
         public uint LastButtonNodeIndex { get; private set; } = ElementNode.NoneIndex;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             using var ownerScope = b.EnterOwnerScope(selfId);
             LastButtonNodeIndex = b.Button("Tap"u8);
@@ -218,8 +216,9 @@ public sealed class LaneCM15InteractionAndButtonsTests
         public MemoizedButtonChild Child { get; } = new();
         public ComponentId ChildId { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.OpenCol(Style.Default, selfId.Value, 1u);
             try
             {
@@ -239,9 +238,8 @@ public sealed class LaneCM15InteractionAndButtonsTests
         public InteractionState LastState { get; private set; }
         public bool LastDuplicate { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             _ = b.OpenRow(Style.Default with { GapColumn = 8f, Padding = Edges.All(8f) });
             try
             {
@@ -1481,7 +1479,7 @@ public sealed class LaneCM15InteractionAndButtonsTests
     }
 
     [Fact]
-    public void LaneCShowcasePage_RendersAndDispatchesCleanly_BothPreA8aAndOwned()
+    public void LaneCShowcasePage_RendersAndDispatchesCleanly_OwnedAndRejectsOwnerless()
     {
         using var arena = new FrameArena();
         var host = new ComponentHost();
@@ -1489,11 +1487,11 @@ public sealed class LaneCM15InteractionAndButtonsTests
         ComponentId id = host.MountRoot(page);
         InteractionSnapshot empty = default;
 
-        // 1. Pre-A8a path (OwnerId == ComponentId.None via host.RenderRoot).
-        FrameBuilder bPre = arena.BeginFrame(800f, 500f, 1f, in empty, host);
-        host.RenderRoot(ref bPre, id);
+        // 1. Owned root path via host.RenderRoot (establishes OwnerId == id).
+        FrameBuilder bRoot = arena.BeginFrame(800f, 500f, 1f, in empty, host);
+        host.RenderRoot(ref bRoot, id);
         Assert.False(page.LastHadDuplicateTarget);
-        Assert.True(bPre.NodeCount > 0u);
+        Assert.True(bRoot.NodeCount > 0u);
 
         // Dispatch counter, stepper, disabled-sample (ignored while disabled), toggle, and duplicate demo.
         var clickCounter = new UiEvent(UiEventKind.Click, stableKey: LaneCShowcasePage.CounterKey);
@@ -1518,15 +1516,16 @@ public sealed class LaneCM15InteractionAndButtonsTests
 
         // Toggle duplicate demo on -> TryFindDuplicateTarget detects ToggleDuplicateDemoKey.
         Assert.True(host.DispatchEvent(id, ElementNode.SimpleEventSlot, in clickToggleDup));
-        FrameBuilder bDupPre = arena.BeginFrame(800f, 500f, 1f, in empty, host);
-        host.RenderRoot(ref bDupPre, id);
+        FrameBuilder bDupRoot = arena.BeginFrame(800f, 500f, 1f, in empty, host);
+        host.RenderRoot(ref bDupRoot, id);
         Assert.True(page.LastHadDuplicateTarget);
+        Assert.Equal(id, page.LastDuplicateDiagnostic.OwnerId);
         Assert.Equal(LaneCShowcasePage.ToggleDuplicateDemoKey, page.LastDuplicateDiagnostic.StableKey);
 
         // Toggle duplicate demo off.
         Assert.True(host.DispatchEvent(id, ElementNode.SimpleEventSlot, in clickToggleDup));
 
-        // 2. Post-A8a owned path (via RenderOwned) exercises live GetInteraction + Button overloads.
+        // 2. Direct RenderOwned path exercises live GetInteraction + Button overloads under hover snapshot.
         var hoverUpSnap = new InteractionSnapshot(
             hoveredComponentId: id.Value,
             hoveredStableKey: LaneCShowcasePage.StepUpKey,
@@ -1546,5 +1545,20 @@ public sealed class LaneCM15InteractionAndButtonsTests
         Assert.True(page.LastHadDuplicateTarget);
         Assert.Equal(id, page.LastDuplicateDiagnostic.OwnerId);
         Assert.Equal(LaneCShowcasePage.ToggleDuplicateDemoKey, page.LastDuplicateDiagnostic.StableKey);
+
+        // 3. Direct ownerless Render(ref b) outside an owner scope throws InvalidOperationException.
+        FrameBuilder bUnowned = arena.BeginFrame(800f, 500f, 1f, in empty, host);
+        Assert.Equal(ComponentId.None, bUnowned.OwnerId);
+        bool threwOwnerless = false;
+        try
+        {
+            page.Render(ref bUnowned);
+        }
+        catch (InvalidOperationException)
+        {
+            threwOwnerless = true;
+        }
+
+        Assert.True(threwOwnerless);
     }
 }

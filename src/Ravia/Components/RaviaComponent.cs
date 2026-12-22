@@ -14,8 +14,17 @@ public interface IRaviaComponent
     /// managed GC allocations.
     /// </summary>
     /// <param name="b">Stack-only frame builder writing into the active <see cref="FrameArena"/>.</param>
-    /// <param name="selfId">Mounted generational identifier for this component instance.</param>
-    void Render(scoped ref FrameBuilder b, ComponentId selfId);
+    /// <remarks>
+    /// The active mounted component identity is exposed via <see cref="FrameBuilder.OwnerId"/>,
+    /// which is established by <see cref="ComponentHost.RenderRoot(ref FrameBuilder, ComponentId)"/>
+    /// and <see cref="FrameBuilder.RenderChild(RaviaComponent, ComponentId, bool, bool)"/>.
+    /// Always render child components through <see cref="FrameBuilder.RenderChild(RaviaComponent, ComponentId, bool, bool)"/>
+    /// rather than calling <c>child.Render(ref b)</c> directly; a direct call executes under the
+    /// caller's <see cref="FrameBuilder.OwnerId"/> (or <see cref="ComponentId.None"/> outside an
+    /// owner scope), misrouting child events or causing owner-dependent helpers to throw
+    /// <see cref="InvalidOperationException"/>.
+    /// </remarks>
+    void Render(scoped ref FrameBuilder b);
 
     /// <summary>
     /// Dispatches a UI input event bound to component-local <paramref name="slotId"/> without
@@ -641,7 +650,7 @@ public abstract partial class RaviaComponent : IRaviaComponent, IRaviaObserver
     }
 
     /// <inheritdoc />
-    public abstract void Render(scoped ref FrameBuilder b, ComponentId selfId);
+    public abstract void Render(scoped ref FrameBuilder b);
 
     /// <inheritdoc />
     public virtual void DispatchEvent(int slotId, in UiEvent e)

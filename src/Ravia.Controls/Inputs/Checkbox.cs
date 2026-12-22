@@ -72,8 +72,9 @@ public sealed class Checkbox : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
         bool standaloneTouch = string.IsNullOrEmpty(Label) && _viewport.InputModality == InputModality.Touch;
         bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, RootKey);

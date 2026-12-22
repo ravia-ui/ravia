@@ -622,8 +622,9 @@ internal sealed class ComboBoxSheetModal<TItem> : RaviaModalComponent<ComboBoxSh
         return changed;
     }
 
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         EnsureFiltered();
 
         Style root = global::Ravia.Style.Default with

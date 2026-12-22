@@ -745,8 +745,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
             return false;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             _ = b.IsBreakpointActive(ResponsiveBreakpoints.Lg);
             Style s = Style.Default;
             StyleOverride ov = StyleOverride.Empty.WithWidth(Dimension.Px(100f));
@@ -769,8 +770,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
         private static void OnLeafPing(object owner, int val) =>
             ((ZeroGcRootComponent)owner).CallbackInvocations++;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Observe(ref _observed, Vm);
             int val = Vm?.Value ?? 0;
             using var scope = b.PushCascadingValue(selfId, 1u, 0u, in val);
@@ -812,8 +814,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
         public bool HideSubtree;
         public int KeyDownCount;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style rootStyle = Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f) };
             Style itemStyle = Style.Default with { Width = Dimension.Px(120f), Height = Dimension.Px(40f) };
             Style scrollStyle = Style.Default with { Width = Dimension.Px(120f), Height = Dimension.Px(60f) };
@@ -861,8 +864,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
     private sealed class StaticMemoChild : RaviaComponent
     {
         public int RenderCount;
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style def = Style.Default;
             b.Box(in def, selfId.Value, 1u);
@@ -874,8 +878,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
         public int RenderCount;
         public bool LastLgActive;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             LastLgActive = b.IsBreakpointActive(ResponsiveBreakpoints.Lg);
             Style def = Style.Default;
@@ -888,8 +893,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
         public int RenderCount;
         public float LastWidth;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             LastWidth = b.ViewportWidth;
             Style def = Style.Default;
@@ -903,8 +909,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
         public BreakpointReaderChild BreakpointChild { get; } = new();
         public ViewportReaderChild ViewportChild { get; } = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style def = Style.Default;
             b.OpenCol(in def, selfId.Value, 1u);
 
@@ -948,8 +955,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
             return false;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style def = Style.Default;
             b.Box(in def, selfId.Value, 1u);
         }
@@ -1020,8 +1028,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
             return changed;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style def = Style.Default;
             b.Box(in def, selfId.Value, 1u);
@@ -1033,8 +1042,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
         public int RenderCount;
         public CascadingLeafComponent Leaf { get; } = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             RenderCount++;
             Style def = Style.Default;
             b.OpenCol(in def, selfId.Value, 1u);
@@ -1056,8 +1066,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
         public CascadingLeafComponent LeafA => Middle.Leaf;
         public CascadingLeafComponent LeafB { get; } = new();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style def = Style.Default;
             b.OpenCol(in def, selfId.Value, 1u);
             string theme = Theme;
@@ -1119,8 +1130,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
         public void BindVm(CounterViewModel? vm) => Observe(ref _vm, vm);
         public void BindInpc(SampleInpc? src) => ObservePropertyChanged(ref _inpc, src);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style def = Style.Default;
             b.Box(in def, selfId.Value, 1u);
         }
@@ -1138,8 +1150,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
             StateHasChanged();
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style def = Style.Default;
             b.OpenCol(in def, selfId.Value, 1u);
 
@@ -1631,8 +1644,9 @@ public sealed class M4a1ReactiveAndResponsiveTests
         public void DirectObserveInpc(INotifyPropertyChanged? src) => Observe(src);
         public void DirectUnobserveInpc(INotifyPropertyChanged? src) => Unobserve(src);
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style def = Style.Default;
             b.Box(in def, selfId.Value, 1u);
         }

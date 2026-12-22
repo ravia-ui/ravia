@@ -75,8 +75,9 @@ public sealed class SliverList<TItem> : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         IReadOnlyList<TItem>? items = Items;
         int count = CountItems(items);
         float safeGap = float.IsFinite(Gap) && Gap > 0f ? Gap : 0f;

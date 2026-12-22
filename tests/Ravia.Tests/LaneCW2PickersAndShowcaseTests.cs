@@ -46,8 +46,9 @@ public sealed class LaneCW2PickersAndShowcaseTests
 
         public void NotifyChanged() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out OverlayHost? ov, out ComponentId ovId))
             {
                 ov = new OverlayHost();
@@ -240,8 +241,9 @@ public sealed class LaneCW2PickersAndShowcaseTests
             }
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),
@@ -539,8 +541,9 @@ public sealed class LaneCW2PickersAndShowcaseTests
             b.CloseBox();
         };
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out AdaptiveScaffold? scaffold, out ComponentId sId))
             {
                 scaffold = new AdaptiveScaffold();
@@ -720,8 +723,9 @@ public sealed class LaneCW2PickersAndShowcaseTests
 
     private sealed class FocusedCalendarRangeAndSliderScene : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Width = Dimension.Percent(100f),

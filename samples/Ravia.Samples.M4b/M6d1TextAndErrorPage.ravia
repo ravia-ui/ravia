@@ -225,8 +225,9 @@
         [Parameter]
         public int HealthyTicks { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style card = Style.Default with
             {
                 Direction = FlexDirection.Row,

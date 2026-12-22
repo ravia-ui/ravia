@@ -18,8 +18,8 @@ public sealed class LaneCW5aWebHistoryBridgeSyncTests
 {
     private sealed class WebRoutePage(string label) : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId) =>
-            b.Text(Style.Default, $"{label}", selfId.Value, 1u);
+        public override void Render(scoped ref FrameBuilder b) =>
+            b.Text(Style.Default, $"{label}", b.OwnerId.Value, 1u);
 
         public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId selfId) =>
             b.Text(selfId.Value, 1u, "text-sm"u8, $"{label}");
@@ -147,8 +147,9 @@ public sealed class LaneCW5aWebHistoryBridgeSyncTests
 
     private sealed class ShellSpaScene(ShellNavigationController shell) : RaviaComponent, IRaviaWebRenderable
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 0u, out ShellNavHost? host, out ComponentId hostId))
             {
                 host = new ShellNavHost { Controller = shell };

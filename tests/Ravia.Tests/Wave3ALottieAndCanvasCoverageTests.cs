@@ -431,7 +431,7 @@ public sealed class Wave3ALottieAndCanvasCoverageTests
         InteractionSnapshot inter = default;
         host.BeginRenderFrame();
         FrameBuilder fb = arena.BeginFrame(120f, 120f, 1f, in inter, host);
-        view.Render(ref fb, rootId);
+        fb.RenderOwned(view, rootId);
         host.PruneUnvisitedChildren();
         Assert.Equal(0.5f, view.CurrentProgress);
 
@@ -441,13 +441,13 @@ public sealed class Wave3ALottieAndCanvasCoverageTests
         view.IsPlaying = true;
         host.BeginRenderFrame();
         fb = arena.BeginFrame(120f, 120f, 1f, in inter, host);
-        view.Render(ref fb, rootId);
+        fb.RenderOwned(view, rootId);
         host.PruneUnvisitedChildren();
 
         view.IsPlaying = false;
         host.BeginRenderFrame();
         fb = arena.BeginFrame(120f, 120f, 1f, in inter, host);
-        view.Render(ref fb, rootId);
+        fb.RenderOwned(view, rootId);
         host.PruneUnvisitedChildren();
         Assert.InRange(view.CurrentProgress, 0f, 1f);
     }

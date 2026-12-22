@@ -95,7 +95,7 @@ public static class SqliteGuideExamples
             }
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
             int count = _liveTasks is not null ? _liveTasks.Sync() : 0;
             ReadOnlySpan<OfflineTaskRow> rows = _liveTasks is not null

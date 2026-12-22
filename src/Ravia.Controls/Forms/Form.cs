@@ -62,8 +62,9 @@ public sealed class Form : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         SyncContextAttachment();
         FormContext effective = ActiveContext;
 

@@ -94,8 +94,9 @@ public sealed class Carousel : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         int count = Math.Max(0, ItemCount);
         int active = count > 0 ? Math.Clamp(ActiveIndex, 0, count - 1) : 0;
 

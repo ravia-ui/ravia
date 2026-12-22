@@ -77,8 +77,9 @@ public sealed class LaneEW3bProfilerAndVramTests
             return false;
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId self = b.OwnerId;
             if (ReadDirection)
             {
                 _ = b.IsRtl;
@@ -121,8 +122,9 @@ public sealed class LaneEW3bProfilerAndVramTests
 
         public void TriggerRerender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId self = b.OwnerId;
             int cascadingVal = CascadingNumber;
             using CascadingValueScope<int> scope = b.PushCascadingValue(self, 1u, 0u, in cascadingVal);
 

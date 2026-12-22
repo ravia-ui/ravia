@@ -55,9 +55,8 @@ public sealed class Wave8BM15IntegrationTests
 
         public void TriggerRender() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -249,8 +248,9 @@ public sealed class Wave8BM15IntegrationTests
 
         public int NumericChanges { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,

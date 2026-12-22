@@ -4,8 +4,8 @@ using Ravia.Testing;
 namespace Ravia.Learn.Snippets;
 
 /// <summary>
-/// Draft compile-checked M15 Learn snippets (<c>E8a</c>, preserving 2-arg <c>Render</c> until serial <c>B8c</c>)
-/// covering <c>Counter</c>, dual <c>Stepper</c>, <c>Toggle</c>, disabled pattern, forwarded/repeated
+/// Compile-checked M15 Learn snippets using the 1-arg <see cref="RaviaComponent.Render(ref FrameBuilder)"/>
+/// contract, covering <c>Counter</c>, dual <c>Stepper</c>, <c>Toggle</c>, disabled pattern, forwarded/repeated
 /// <see cref="RenderFragment{TContext}"/>, draggable &amp; multi-target <see cref="CanvasScope"/> with
 /// <see cref="CanvasBudget"/>, and <see cref="RaviaTestHost"/> / <see cref="RaviaRemoteDriver"/> inspection.
 /// </summary>
@@ -16,9 +16,8 @@ public static class M15Components
     {
         private int _count;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style col = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -58,9 +57,8 @@ public static class M15Components
 
         public int Value => _value;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style row = Style.Default with
             {
                 Direction = FlexDirection.Row,
@@ -114,8 +112,9 @@ public static class M15Components
         public Stepper? First { get; private set; }
         public Stepper? Second { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style col = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -158,9 +157,8 @@ public static class M15Components
 
         public bool IsOn => _isOn;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             InteractionState state = b.GetInteraction(SwitchKey);
             ThemeColorId bg = _isOn
                 ? (state.IsHovered ? ThemeColorId.AccentHover : ThemeColorId.Accent)
@@ -220,9 +218,8 @@ public static class M15Components
         public bool Disabled { get; set; }
         public int ClickCount { get; private set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             if (Disabled)
             {
                 Style disabledStyle = FrameBuilder.ButtonDefaultStyle with
@@ -281,9 +278,8 @@ public static class M15Components
         public RenderFragment Header { get; set; }
         public RenderFragment ChildContent { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style card = Style.Default with
             {
                 Direction = FlexDirection.Column,
@@ -310,9 +306,8 @@ public static class M15Components
         public TodoItem[] Items { get; set; } = [];
         public RenderFragment<TodoItem> ItemTemplate { get; set; }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style list = Style.Default with { Direction = FlexDirection.Column, GapRow = 6f };
             _ = b.OpenCol(in list);
             try
@@ -339,8 +334,9 @@ public static class M15Components
         private readonly TodoItem[] _items = [new(101u, "Alpha"), new(102u, "Beta")];
         private int _selectedCount;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             if (!b.TryGetChild(selfId, 1u, 1u, out CardPanel? card, out ComponentId cardId))
             {
                 card = new CardPanel();
@@ -408,9 +404,8 @@ public static class M15Components
         private bool _dragging;
         private int _previewClicks;
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
-            _ = selfId;
             Style col = Style.Default with { Direction = FlexDirection.Column, GapRow = 8f };
             _ = b.OpenCol(in col);
             try

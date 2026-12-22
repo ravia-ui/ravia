@@ -67,8 +67,9 @@ public sealed class LaneBW2ZeroGcRuntimeTests
             SelectedChanged.Invoke(item);
         }
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style colStyle = Style.Default with { Direction = FlexDirection.Column, GapRow = 4f };
             _ = b.OpenBox(in colStyle, selfId.Value, 100u);
 
@@ -154,8 +155,9 @@ public sealed class LaneBW2ZeroGcRuntimeTests
 
         public void ForceDirty() => StateHasChanged();
 
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             using DirectionScope dir = b.PushDirection(ActiveDirection);
 
             bool intRefVisited = false;

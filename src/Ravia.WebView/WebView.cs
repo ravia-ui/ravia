@@ -151,8 +151,9 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IWebViewOcclusi
     public bool CanHandleBack => HandleBackNavigation && (_instance?.CanGoBack ?? false);
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId id)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId id = b.OwnerId;
         Reconcile();
         UpdateBackRegistration();
 

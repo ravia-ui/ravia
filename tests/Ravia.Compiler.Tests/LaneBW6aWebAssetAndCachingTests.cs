@@ -112,7 +112,7 @@ public sealed class LaneBW6aWebAssetAndCachingTests
                     [global::Ravia.Parameter] public string To { get; set; } = "";
                     [global::Ravia.Parameter] public string? Text { get; set; }
                     [global::Ravia.Parameter] public global::Ravia.StyleOverride Style { get; set; }
-                    public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId) { }
+                    public override void Render(scoped ref global::Ravia.FrameBuilder b) { }
                 }
             }
             """;

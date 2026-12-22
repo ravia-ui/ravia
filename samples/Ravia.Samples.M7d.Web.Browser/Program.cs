@@ -383,10 +383,9 @@ public static partial class BrowserEntry
 
     private sealed class RoutePlaceholderView : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        public override void Render(scoped ref FrameBuilder b)
         {
             _ = b;
-            _ = self;
         }
     }
 }

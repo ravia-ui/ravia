@@ -1427,8 +1427,9 @@ public sealed class LaneEW4aCngConfigPluginsTests
 
             public sealed class MinimalView : RaviaComponent
             {
-                public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+                public override void Render(scoped ref FrameBuilder b)
                 {
+                    ComponentId selfId = b.OwnerId;
                     Style s = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
                     _ = b.OpenCol(in s, selfId.Value, 1u);
                     b.CloseCol();
@@ -1647,8 +1648,9 @@ public sealed class LaneEW4aCngConfigPluginsTests
 
     private sealed class ZeroGcStarterProbeView : RaviaComponent
     {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        public override void Render(scoped ref FrameBuilder b)
         {
+            ComponentId selfId = b.OwnerId;
             Style root = Style.Default with
             {
                 Direction = FlexDirection.Column,

@@ -193,8 +193,9 @@ public sealed class NavigationDrawer : RaviaComponent
     }
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         if (IsOpen)
         {
             _portalMounted = true;

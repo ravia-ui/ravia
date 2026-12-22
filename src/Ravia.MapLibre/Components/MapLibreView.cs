@@ -193,8 +193,9 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
         (!Interactive || !DragRotateEnabled);
 
     /// <inheritdoc />
-    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    public override void Render(scoped ref FrameBuilder b)
     {
+        ComponentId selfId = b.OwnerId;
         bool gpuMapSupported = b.ActiveCapabilities != RenderCapabilities.None;
         MapLibreController controller = ResolveOrCreateControllerForRender(gpuMapSupported);
         SyncControllerAndParameters(controller);
