@@ -332,7 +332,43 @@ public sealed class DiagnosticsElementInspection
 
     /// <summary><c>true</c> when the owning component's subtree was served from ping-pong memoization on the last frame.</summary>
     public bool IsSubtreeMemoized { get; init; }
+
+    /// <summary>
+    /// Resolved owning <see cref="ComponentId"/> value (this element's own <see cref="UiTreeNode.ComponentId"/>
+    /// or the nearest owning ancestor's component identifier).
+    /// </summary>
+    public uint OwnerComponentId { get; init; }
+
+    /// <summary>
+    /// Resolved owning <see cref="ElementNode.StableKey"/> (this element's own <see cref="UiTreeNode.StableKey"/>
+    /// or the nearest owning ancestor's target key).
+    /// </summary>
+    public uint OwnerStableKey { get; init; }
+
+    /// <summary>
+    /// Resolved owning <see cref="ElementNode.EventSlotId"/> (<see cref="ElementNode.NoEventSlot"/>, a generated slot,
+    /// or <see cref="ElementNode.SimpleEventSlot"/>) from this element or its resolved owning ancestor.
+    /// </summary>
+    public ushort OwnerEventSlotId { get; init; }
 }
+
+/// <summary>
+/// Duplicate interactive or measured-canvas (<see cref="ElementKind.Canvas"/>) target identity collision
+/// returned by <c>diagnostics.getDuplicateTarget</c>.
+/// </summary>
+/// <param name="ComponentId">Owning component identifier shared by both colliding targets.</param>
+/// <param name="StableKey">Colliding non-zero resolved stable key.</param>
+/// <param name="FirstNodeIndex">Arena node index of the first emitted target.</param>
+/// <param name="DuplicateNodeIndex">Arena node index of the colliding duplicate target.</param>
+/// <param name="FirstKind">Element kind of the first emitted target.</param>
+/// <param name="DuplicateKind">Element kind of the colliding duplicate target.</param>
+public sealed record DiagnosticsDuplicateTargetInfo(
+    uint ComponentId,
+    uint StableKey,
+    uint FirstNodeIndex,
+    uint DuplicateNodeIndex,
+    ElementKind FirstKind,
+    ElementKind DuplicateKind);
 
 /// <summary>
 /// Configuration controlling the in-engine single-pass GPU Box-Model, Safe-Area, Memoization-Flash,

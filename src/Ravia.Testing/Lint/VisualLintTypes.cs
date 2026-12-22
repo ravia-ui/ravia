@@ -24,7 +24,14 @@ public enum VisualLintRule
     /// <summary>Flags text failing WCAG 2.1 AA contrast (<c>4.5:1</c> normal, <c>3.0:1</c> large) against its composited background.</summary>
     WcagContrast = 1 << 4,
 
-    /// <summary>Enables all 5 visual and layout lint rules.</summary>
+    /// <summary>
+    /// Opt-in rule flagging duplicate (<see cref="ElementNode.ComponentId"/>, <see cref="ElementNode.StableKey"/>)
+    /// pairs across non-<c>DisplayNone</c> interactive and <see cref="ElementKind.Canvas"/> targets.
+    /// Not included in <see cref="All"/>; opt in via <c>VisualLintRule.All | VisualLintRule.DuplicateTarget</c>.
+    /// </summary>
+    DuplicateTarget = 1 << 5,
+
+    /// <summary>Enables all 5 default visual and layout lint rules.</summary>
     All = ChildOverflow | TextTruncation | InteractiveOverlap | TouchTargetSize | WcagContrast,
 }
 

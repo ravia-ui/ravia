@@ -61,6 +61,7 @@ namespace Ravia.Diagnostics;
 [JsonSerializable(typeof(DiagnosticsNodePickedEvent))]
 [JsonSerializable(typeof(DiagnosticsStyleOverrideChangedEvent))]
 [JsonSerializable(typeof(DiagnosticsElementInspection))]
+[JsonSerializable(typeof(DiagnosticsDuplicateTargetInfo))]
 [JsonSerializable(typeof(DiagnosticsOverlayOptions))]
 [JsonSerializable(typeof(StyleOverridePatch))]
 [JsonSerializable(typeof(DiagnosticsHotReloadStatus))]

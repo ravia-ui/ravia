@@ -133,7 +133,8 @@ public readonly record struct UiRect(float X, float Y, float Width, float Height
 /// <summary>
 /// Non-boxing target selector accepted by <see cref="IRaviaDriver"/> gesture and input methods.
 /// Construct via <see cref="ByKey"/>, <see cref="ByText"/>, <see cref="ByAriaLabel"/>, <see cref="ByRole"/>,
-/// <see cref="FromElement"/>, <see cref="At"/>, or implicit conversion from <see cref="UiElementRef"/>.
+/// <see cref="ByIdentity(ComponentId, uint)"/>, <see cref="FromElement"/>, <see cref="At"/>, or implicit conversion
+/// from <see cref="UiElementRef"/>.
 /// </summary>
 public readonly record struct UiTarget(
     UiTargetKind Kind,
@@ -170,6 +171,32 @@ public readonly record struct UiTarget(
     public static UiTarget ByRole(AccessibilityRole role, string? label = null) =>
         new(UiTargetKind.Role, Query: label, Role: role);
 
+    /// <summary>
+    /// Targets an element by its owning <paramref name="componentId"/> and non-zero <paramref name="stableKey"/>.
+    /// </summary>
+    /// <param name="componentId">Owning component identifier with a non-zero <see cref="ComponentId.Value"/>.</param>
+    /// <param name="stableKey">Non-zero resolved stable key.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="componentId"/> has value <c>0</c> or <paramref name="stableKey"/> is <c>0</c>.
+    /// </exception>
+    public static UiTarget ByIdentity(ComponentId componentId, uint stableKey) =>
+        ByIdentity(componentId.Value, stableKey);
+
+    /// <summary>
+    /// Targets an element by its raw non-zero <paramref name="componentId"/> and <paramref name="stableKey"/>.
+    /// </summary>
+    /// <param name="componentId">Non-zero owning component identifier value.</param>
+    /// <param name="stableKey">Non-zero resolved stable key.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when either <paramref name="componentId"/> or <paramref name="stableKey"/> is <c>0</c>.
+    /// </exception>
+    public static UiTarget ByIdentity(uint componentId, uint stableKey)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(componentId);
+        ArgumentOutOfRangeException.ThrowIfZero(stableKey);
+        return new(UiTargetKind.Element, ComponentId: componentId, StableKey: stableKey);
+    }
+
     /// <summary>Targets an already-resolved <see cref="UiElementRef"/>.</summary>
     public static UiTarget FromElement(UiElementRef element)
     {
@@ -197,9 +224,11 @@ public readonly record struct UiTarget(
         UiTargetKind.Text => $"Text({TextMatchMode})=\"{Query}\"",
         UiTargetKind.AriaLabel => $"AriaLabel=\"{Query}\"",
         UiTargetKind.Role => Query is null ? $"Role={Role}" : $"Role={Role}, Label=\"{Query}\"",
-        UiTargetKind.Element => Query is not null
-            ? $"Element(node={NodeIndex}, \"{Query}\")"
-            : $"Element(node={NodeIndex}, comp={ComponentId}, key={StableKey})",
+        UiTargetKind.Element => NodeIndex == ElementNode.NoneIndex
+            ? $"Identity(comp={ComponentId}, key={StableKey})"
+            : Query is not null
+                ? $"Element(node={NodeIndex}, \"{Query}\")"
+                : $"Element(node={NodeIndex}, comp={ComponentId}, key={StableKey})",
         UiTargetKind.Point => $"Point({Point.X:F1}, {Point.Y:F1})",
         _ => Kind.ToString(),
     };
@@ -222,7 +251,15 @@ public sealed record UiElementRef(
     bool IsVisible,
     bool IsInteractive,
     bool IsFocused,
-    int OverlayLayer);
+    int OverlayLayer)
+{
+    /// <summary>
+    /// Dispatched event slot identifier (<see cref="ElementNode.NoEventSlot"/>, a generated slot,
+    /// or <see cref="ElementNode.SimpleEventSlot"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort EventSlotId { get; init; }
+}
 
 /// <summary>Configuration controlling <see cref="IRaviaDriver.WaitForSettledAsync"/>.</summary>
 public sealed class SettleOptions
@@ -298,6 +335,13 @@ public sealed class UiTreeNode
 
     /// <summary>Stable reconciliation key.</summary>
     public uint StableKey { get; init; }
+
+    /// <summary>
+    /// Dispatched event slot identifier (<see cref="ElementNode.NoEventSlot"/>, a generated slot,
+    /// or <see cref="ElementNode.SimpleEventSlot"/>).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort EventSlotId { get; init; }
 
     /// <summary>Explicit <c>TestId</c> lookup key, if set.</summary>
     public string? TestId { get; init; }
@@ -425,7 +469,10 @@ public sealed class UiTreeNode
         IsVisible && !IsOccludedByModal,
         IsInteractive,
         IsFocused,
-        OverlayLayer);
+        OverlayLayer)
+    {
+        EventSlotId = EventSlotId,
+    };
 }
 
 /// <summary>

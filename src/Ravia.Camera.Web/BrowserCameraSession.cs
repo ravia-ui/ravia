@@ -26,6 +26,7 @@ public sealed class BrowserCameraSession : ICameraSession
     private TaskCompletionSource<CameraRecordingResult>? _pendingStopTcs;
     private uint? _boundCompId;
     private uint _boundSurfaceKey;
+    private bool _previewAttached;
     private bool _disposed;
 
     internal BrowserCameraSession(
@@ -126,6 +127,7 @@ public sealed class BrowserCameraSession : ICameraSession
             return;
         }
 
+        _previewAttached = false;
         SetState(CameraState.Starting);
         string json;
         try
@@ -196,10 +198,11 @@ public sealed class BrowserCameraSession : ICameraSession
         }
 
         SetState(next);
-        if (next == CameraState.Running)
+        if (!_disposed && _state == CameraState.Running)
         {
-            if (_boundCompId.HasValue)
+            if (_boundCompId.HasValue && !_previewAttached)
             {
+                _previewAttached = true;
                 _interop.AttachPreview(_sessionId, _boundCompId.Value, _boundSurfaceKey);
             }
 
@@ -220,6 +223,7 @@ public sealed class BrowserCameraSession : ICameraSession
         }
 
         _interop.StopSession(_sessionId);
+        _previewAttached = false;
         _isRecording = false;
         ReleaseMicArbiter();
         SetState(CameraState.Idle);
@@ -440,7 +444,8 @@ public sealed class BrowserCameraSession : ICameraSession
             return;
         }
 
-        if (_boundCompId == componentId && _boundSurfaceKey == surfaceKey)
+        bool sameTarget = _boundCompId == componentId && _boundSurfaceKey == surfaceKey;
+        if (sameTarget && (_previewAttached || _state != CameraState.Running))
         {
             return;
         }
@@ -449,7 +454,12 @@ public sealed class BrowserCameraSession : ICameraSession
         _boundSurfaceKey = surfaceKey;
         if (_state == CameraState.Running)
         {
+            _previewAttached = true;
             _interop.AttachPreview(_sessionId, componentId, surfaceKey);
+        }
+        else
+        {
+            _previewAttached = false;
         }
     }
 
@@ -462,6 +472,7 @@ public sealed class BrowserCameraSession : ICameraSession
 
         _boundCompId = null;
         _boundSurfaceKey = 0;
+        _previewAttached = false;
         _interop.DetachPreview(_sessionId);
     }
 
@@ -488,6 +499,11 @@ public sealed class BrowserCameraSession : ICameraSession
         }
 
         SetState(next);
+        if (!_disposed && _state == CameraState.Running && _boundCompId.HasValue && !_previewAttached)
+        {
+            _previewAttached = true;
+            _interop.AttachPreview(_sessionId, _boundCompId.Value, _boundSurfaceKey);
+        }
     }
 
     internal void OnInteropBarcodeDetected(uint formatMask, string rawValue)
@@ -552,6 +568,7 @@ public sealed class BrowserCameraSession : ICameraSession
         _disposed = true;
         UnbindPreviewDom();
         _interop.StopSession(_sessionId);
+        _previewAttached = false;
         _isRecording = false;
         ReleaseMicArbiter();
         _ = Interlocked.Exchange(ref _pendingStopTcs, null)?.TrySetResult(
@@ -615,6 +632,11 @@ public sealed class BrowserCameraSession : ICameraSession
 
     private void SetState(CameraState next)
     {
+        if (next is not (CameraState.Running or CameraState.Paused))
+        {
+            _previewAttached = false;
+        }
+
         if (_state == next)
         {
             return;

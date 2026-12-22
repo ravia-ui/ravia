@@ -62,7 +62,10 @@ public static class PreviewRedlineRenderer
                     continue;
                 }
 
-                bool isHigh = v.Rule is VisualLintRule.ChildOverflow or VisualLintRule.InteractiveOverlap or VisualLintRule.TextTruncation;
+                bool isHigh = v.Rule is VisualLintRule.ChildOverflow
+                    or VisualLintRule.InteractiveOverlap
+                    or VisualLintRule.TextTruncation
+                    or VisualLintRule.DuplicateTarget;
                 (int x0, int y0, int x1, int y1) = ToPhysicalRect(v.Bounds, dpi, width, height);
                 if (x1 <= x0 || y1 <= y0)
                 {
@@ -133,6 +136,7 @@ public static class PreviewRedlineRenderer
             VisualLintRule.InteractiveOverlap => "OVERLAP",
             VisualLintRule.TouchTargetSize => "TOUCH<44",
             VisualLintRule.WcagContrast => "CONTRAST",
+            VisualLintRule.DuplicateTarget => "DUPKEY",
             _ => "LINT",
         };
         return string.IsNullOrWhiteSpace(v.TestId) ? code : code + ":" + v.TestId;

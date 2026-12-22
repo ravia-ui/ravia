@@ -1,12 +1,13 @@
 using System.Globalization;
+using System.Text;
 
 namespace Ravia.Testing;
 
 /// <summary>
-/// Deterministic 5-rule visual and layout linter analyzing a laid-out <see cref="UiTreeSnapshot"/>,
-/// <see cref="FrameArena"/>, <see cref="ITextMetricsProvider"/>, and <see cref="ThemePalette"/> for:
-/// silent child overflow, unexpected text truncation, sibling interactive hit-rect overlap,
-/// sub-44pt touch targets, and WCAG 2.1 AA text contrast violations.
+/// Deterministic visual and layout linter analyzing a laid-out <see cref="UiTreeSnapshot"/>,
+/// <see cref="FrameArena"/>, <see cref="ITextMetricsProvider"/>, and <see cref="ThemePalette"/> across
+/// 5 default rules (silent child overflow, unexpected text truncation, sibling interactive hit-rect overlap,
+/// sub-44pt touch targets, and WCAG 2.1 AA text contrast) plus opt-in <see cref="VisualLintRule.DuplicateTarget"/>.
 /// </summary>
 public static class VisualLinter
 {
@@ -21,18 +22,24 @@ public static class VisualLinter
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(arena);
-        _ = host;
         VisualLintOptions opts = options ?? VisualLintOptions.Default;
 
-        if (opts.Rules == VisualLintRule.None || tree.Roots.Count == 0)
+        if (opts.Rules == VisualLintRule.None)
         {
             return new VisualLintReport(Array.Empty<VisualLintViolation>());
         }
 
         ReadOnlySpan<ElementNode> arenaNodes = arena.ActiveNodes;
+        bool checkDuplicates = (opts.Rules & VisualLintRule.DuplicateTarget) != 0;
+        if (tree.Roots.Count == 0 && (!checkDuplicates || arenaNodes.IsEmpty))
+        {
+            return new VisualLintReport(Array.Empty<VisualLintViolation>());
+        }
+
         var violations = new List<VisualLintViolation>();
         var interactiveByLayer = new Dictionary<int, List<InteractiveEntry>>();
         var ancestorMap = new Dictionary<uint, uint>();
+        Dictionary<uint, UiTreeNode>? projectedByIndex = checkDuplicates ? new Dictionary<uint, UiTreeNode>() : null;
 
         for (int r = 0; r < tree.Roots.Count; r++)
         {
@@ -47,12 +54,18 @@ public static class VisualLinter
                 opts,
                 violations,
                 interactiveByLayer,
-                ancestorMap);
+                ancestorMap,
+                projectedByIndex);
         }
 
         if ((opts.Rules & VisualLintRule.InteractiveOverlap) != 0)
         {
             CheckInteractiveOverlap(interactiveByLayer, ancestorMap, opts, violations);
+        }
+
+        if (checkDuplicates && !arenaNodes.IsEmpty)
+        {
+            CheckDuplicateTargets(arena, arenaNodes, host, projectedByIndex, opts, violations);
         }
 
         return new VisualLintReport(violations);
@@ -69,11 +82,17 @@ public static class VisualLinter
         VisualLintOptions opts,
         List<VisualLintViolation> violations,
         Dictionary<int, List<InteractiveEntry>> interactiveByLayer,
-        Dictionary<uint, uint> ancestorMap)
+        Dictionary<uint, uint> ancestorMap,
+        Dictionary<uint, UiTreeNode>? projectedByIndex)
     {
         if (node.ComponentId == DiagnosticsOverlayIds.SentinelComponentId)
         {
             return;
+        }
+
+        if (projectedByIndex is not null)
+        {
+            projectedByIndex[node.NodeIndex] = node;
         }
 
         if (parent is not null)
@@ -138,7 +157,8 @@ public static class VisualLinter
                 opts,
                 violations,
                 interactiveByLayer,
-                ancestorMap);
+                ancestorMap,
+                projectedByIndex);
         }
     }
 
@@ -515,8 +535,320 @@ public static class VisualLinter
         return opts.IgnoreNode is not null && opts.IgnoreNode(node);
     }
 
+    private static void CheckDuplicateTargets(
+        FrameArena arena,
+        ReadOnlySpan<ElementNode> arenaNodes,
+        ComponentHost? host,
+        Dictionary<uint, UiTreeNode>? projectedByIndex,
+        VisualLintOptions opts,
+        List<VisualLintViolation> violations)
+    {
+        ReadOnlySpan<LayoutBox> layoutBoxes = arena.ActiveLayoutBoxes;
+        Span<byte> visibleBitsStorage = stackalloc byte[(FrameArena.MaxNodes + 7) >> 3];
+        ReadOnlySpan<byte> visibleBits = BuildArenaVisibilityBitset(arenaNodes, visibleBitsStorage, out bool useBitset);
+
+        var seen = new Dictionary<(uint ComponentId, uint StableKey), List<DuplicateTargetEntry>>();
+        for (int i = 0; i < arenaNodes.Length; i++)
+        {
+            if (useBitset && (visibleBits[i >> 3] & (1 << (i & 7))) == 0)
+            {
+                continue;
+            }
+
+            ref readonly ElementNode raw = ref arenaNodes[i];
+            if (!IsTrackedDuplicateTarget(in raw))
+            {
+                continue;
+            }
+
+            uint nodeIndex = (uint)i;
+            UiTreeNode? projected = null;
+            if (projectedByIndex is not null)
+            {
+                _ = projectedByIndex.TryGetValue(nodeIndex, out projected);
+            }
+
+            string? testId = projected?.TestId;
+            string? ariaLabel = projected?.AriaLabel;
+            NodeMetadataSnapshot meta = default;
+            bool hasMeta = false;
+            string? text = projected is not null ? (projected.Text ?? projected.AriaLabel) : null;
+            if (projected is null && host is not null &&
+                host.AccessibilityMetadata.TryGetNodeMetadata(nodeIndex, out meta))
+            {
+                hasMeta = true;
+                testId = meta.TestId;
+                ariaLabel = meta.Label;
+                text = meta.Label;
+            }
+
+            if (text is null && raw.Kind is ElementKind.Text or ElementKind.RichText)
+            {
+                ReadOnlySpan<byte> utf8 = arena.GetNodeUtf8Text(in raw);
+                if (!utf8.IsEmpty)
+                {
+                    text = Encoding.UTF8.GetString(utf8);
+                }
+            }
+
+            UiRect bounds = ResolveDuplicateTargetBounds(projected, layoutBoxes, i);
+            if (projected is not null)
+            {
+                if (IsNodeIgnored(projected, opts))
+                {
+                    continue;
+                }
+            }
+            else
+            {
+                if (opts.IgnoredTestIds is not null && testId is not null && opts.IgnoredTestIds.Contains(testId))
+                {
+                    continue;
+                }
+
+                if (opts.IgnoreNode is not null)
+                {
+                    bool isTextInput = (raw.Style.Flags & StyleFlags.RoleTextInput) != 0;
+                    bool isPassword = false;
+                    bool isReadOnly = false;
+                    string? fallbackText = text;
+                    if (isTextInput && host is not null)
+                    {
+                        if (host.TextInputStates.TryGetInputMetadata(raw.ComponentId, raw.StableKey, out TextInputMetadataSnapshot inputMeta))
+                        {
+                            isPassword = inputMeta.IsPassword;
+                            isReadOnly = inputMeta.IsReadOnly;
+                        }
+
+                        string rawVal = host.TextInputStates.GetTextString(raw.ComponentId, raw.StableKey);
+                        fallbackText = rawVal.Length > 0
+                            ? (isPassword ? new string('\u2022', rawVal.Length) : rawVal)
+                            : string.Empty;
+                    }
+
+                    AccessibilityRole role = UiTreeProjector.ResolveRole(in raw, hasMeta, in meta, isTextInput, isPassword);
+                    var fallbackNode = new UiTreeNode
+                    {
+                        NodeIndex = nodeIndex,
+                        Kind = raw.Kind,
+                        ComponentId = raw.ComponentId,
+                        StableKey = raw.StableKey,
+                        EventSlotId = raw.EventSlotId,
+                        TestId = testId,
+                        AriaLabel = ariaLabel,
+                        Role = role,
+                        Text = fallbackText,
+                        Placeholder = hasMeta ? meta.Placeholder : null,
+                        Bounds = bounds,
+                        TransformedBounds = bounds,
+                        ClippedBounds = bounds,
+                        IsVisible = false,
+                        IsInteractive = UiTreeProjector.ResolveIsInteractive(in raw),
+                        InteractionFlags = raw.InteractionFlags,
+                        IsTextInput = isTextInput,
+                        IsPassword = isPassword,
+                        IsReadOnly = isReadOnly,
+                        IsOverlay = (raw.Style.Flags & StyleFlags.OverlayPortal) != 0,
+                        Overflow = raw.Style.Overflow,
+                        StyleFlags = raw.Style.Flags,
+                    };
+                    if (opts.IgnoreNode(fallbackNode))
+                    {
+                        continue;
+                    }
+                }
+            }
+
+            var key = (raw.ComponentId, raw.StableKey);
+            var entry = new DuplicateTargetEntry(nodeIndex, raw.Kind, testId);
+            if (!seen.TryGetValue(key, out List<DuplicateTargetEntry>? existing))
+            {
+                seen[key] = new List<DuplicateTargetEntry>(1) { entry };
+                continue;
+            }
+
+            for (int p = 0; p < existing.Count; p++)
+            {
+                DuplicateTargetEntry prior = existing[p];
+                violations.Add(new VisualLintViolation(
+                    VisualLintRule.DuplicateTarget,
+                    nodeIndex,
+                    testId,
+                    text,
+                    bounds,
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"Duplicate target identity (ComponentId={raw.ComponentId}, StableKey={raw.StableKey}): node#{nodeIndex} ({raw.Kind}) collides with node#{prior.NodeIndex} ({prior.Kind})."),
+                    RelatedNodeIndex: prior.NodeIndex,
+                    RelatedTestId: prior.TestId));
+            }
+
+            existing.Add(entry);
+        }
+    }
+
+    private static UiRect ResolveDuplicateTargetBounds(
+        UiTreeNode? projected,
+        ReadOnlySpan<LayoutBox> layoutBoxes,
+        int nodeIndex)
+    {
+        if (projected is not null)
+        {
+            return projected.TransformedBounds.IsEmpty ? projected.Bounds : projected.TransformedBounds;
+        }
+
+        if (nodeIndex < layoutBoxes.Length)
+        {
+            ref readonly LayoutBox box = ref layoutBoxes[nodeIndex];
+            return new UiRect(box.X, box.Y, box.Width, box.Height).Sanitize();
+        }
+
+        return UiRect.Empty;
+    }
+
+    private static bool IsTrackedDuplicateTarget(in ElementNode node) =>
+        node.ComponentId != 0u &&
+        node.ComponentId != DiagnosticsOverlayIds.SentinelComponentId &&
+        node.StableKey != 0u &&
+        (node.Style.Flags & StyleFlags.DisplayNone) == 0 &&
+        (node.InteractionFlags != InteractionFlags.None ||
+         node.EventSlotId != ElementNode.NoEventSlot ||
+         node.Kind == ElementKind.Canvas);
+
+    private static ReadOnlySpan<byte> BuildArenaVisibilityBitset(
+        ReadOnlySpan<ElementNode> nodes,
+        Span<byte> storage,
+        out bool useBitset)
+    {
+        if (nodes.Length > FrameArena.MaxNodes || nodes.Length <= 1)
+        {
+            useBitset = false;
+            return ReadOnlySpan<byte>.Empty;
+        }
+
+        int byteCount = (nodes.Length + 7) >> 3;
+        Span<byte> bits = storage.Slice(0, byteCount);
+        bits.Clear();
+
+        Span<uint> stackNodes = stackalloc uint[FrameBuilder.MaxDepth + 1];
+        Span<byte> stackHidden = stackalloc byte[FrameBuilder.MaxDepth + 1];
+        int sp = 0;
+        uint cur = 0u;
+        bool ancestorHidden = false;
+        uint expectedNext = 0u;
+
+        while (true)
+        {
+            if (cur != expectedNext)
+            {
+                useBitset = false;
+                return ReadOnlySpan<byte>.Empty;
+            }
+
+            expectedNext++;
+            ref readonly ElementNode node = ref nodes[(int)cur];
+            bool nodeHidden = ancestorHidden || (node.Style.Flags & StyleFlags.DisplayNone) != 0;
+            if (!nodeHidden)
+            {
+                bits[(int)(cur >> 3)] |= (byte)(1 << (int)(cur & 7u));
+            }
+
+            bool hasChild = TryDecodeForwardArenaLink(node.FirstChildIndex, cur, nodes.Length, out uint firstChild, out bool invalidChild);
+            bool hasSibling = TryDecodeForwardArenaLink(node.NextSiblingIndex, cur, nodes.Length, out uint nextSibling, out bool invalidSibling);
+            if (invalidChild || invalidSibling)
+            {
+                useBitset = false;
+                return ReadOnlySpan<byte>.Empty;
+            }
+
+            if (hasChild)
+            {
+                if (hasSibling)
+                {
+                    if (sp >= stackNodes.Length)
+                    {
+                        useBitset = false;
+                        return ReadOnlySpan<byte>.Empty;
+                    }
+
+                    stackNodes[sp] = nextSibling;
+                    stackHidden[sp] = ancestorHidden ? (byte)1 : (byte)0;
+                    sp++;
+                }
+
+                cur = firstChild;
+                ancestorHidden = nodeHidden;
+                continue;
+            }
+
+            if (hasSibling)
+            {
+                cur = nextSibling;
+                continue;
+            }
+
+            if (sp == 0)
+            {
+                break;
+            }
+
+            sp--;
+            cur = stackNodes[sp];
+            ancestorHidden = stackHidden[sp] != 0;
+        }
+
+        if (expectedNext != (uint)nodes.Length)
+        {
+            useBitset = false;
+            return ReadOnlySpan<byte>.Empty;
+        }
+
+        useBitset = true;
+        return bits;
+    }
+
+    private static bool TryDecodeForwardArenaLink(
+        uint rawTargetIndex,
+        uint currentIndex,
+        int length,
+        out uint targetIndex,
+        out bool isInvalidLink)
+    {
+        if (rawTargetIndex == ElementNode.NoneIndex)
+        {
+            targetIndex = 0u;
+            isInvalidLink = false;
+            return false;
+        }
+
+        if (rawTargetIndex <= currentIndex)
+        {
+            targetIndex = 0u;
+            isInvalidLink = true;
+            return false;
+        }
+
+        if (rawTargetIndex >= (uint)length)
+        {
+            targetIndex = 0u;
+            isInvalidLink = false;
+            return false;
+        }
+
+        targetIndex = rawTargetIndex;
+        isInvalidLink = false;
+        return true;
+    }
+
     private readonly struct InteractiveEntry(UiTreeNode node)
     {
         public readonly UiTreeNode Node = node;
+    }
+
+    private readonly struct DuplicateTargetEntry(uint nodeIndex, ElementKind kind, string? testId)
+    {
+        public readonly uint NodeIndex = nodeIndex;
+        public readonly ElementKind Kind = kind;
+        public readonly string? TestId = testId;
     }
 }

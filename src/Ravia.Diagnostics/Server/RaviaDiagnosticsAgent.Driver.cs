@@ -796,7 +796,13 @@ public sealed partial class RaviaDiagnosticsAgent
     private static UiTreeNode? ResolveTargetNode(UiTarget target, UiTreeSnapshot tree, bool includeHiddenOrOccluded = false)
     {
         UiTreeNode? best = null;
+        UiTreeNode? exactMatch = null;
         int bestLayer = -1;
+        bool wantsExactIdentityNode = target.Kind == UiTargetKind.Element &&
+            target.ComponentId != 0 &&
+            target.StableKey != 0 &&
+            target.NodeIndex != ElementNode.NoneIndex;
+
         VisitAllNodes(tree.Roots, n =>
         {
             if (!includeHiddenOrOccluded && (!n.IsVisible || n.IsOccludedByModal))
@@ -818,17 +824,25 @@ public sealed partial class RaviaDiagnosticsAgent
                     HasDescendantText(n, target.Query)),
                 UiTargetKind.Element => (target.ComponentId != 0 && target.StableKey != 0)
                     ? n.ComponentId == target.ComponentId && n.StableKey == target.StableKey
-                    : n.NodeIndex == target.NodeIndex,
+                    : target.NodeIndex != ElementNode.NoneIndex && n.NodeIndex == target.NodeIndex,
                 _ => false,
             };
 
-            if (matched && (best is null || n.OverlayLayer >= bestLayer))
+            if (matched)
             {
-                best = n;
-                bestLayer = n.OverlayLayer;
+                if (wantsExactIdentityNode && n.NodeIndex == target.NodeIndex)
+                {
+                    exactMatch = n;
+                }
+
+                if (best is null || n.OverlayLayer > bestLayer)
+                {
+                    best = n;
+                    bestLayer = n.OverlayLayer;
+                }
             }
         });
-        return best;
+        return exactMatch ?? best;
     }
 
     private static UiElementRef? SelectTopmost(IReadOnlyList<UiElementRef> candidates)
@@ -837,7 +851,7 @@ public sealed partial class RaviaDiagnosticsAgent
         for (int i = 0; i < candidates.Count; i++)
         {
             UiElementRef c = candidates[i];
-            if (best is null || c.OverlayLayer >= best.OverlayLayer)
+            if (best is null || c.OverlayLayer > best.OverlayLayer)
             {
                 best = c;
             }

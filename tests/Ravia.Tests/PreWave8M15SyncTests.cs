@@ -814,6 +814,15 @@ public sealed class PreWave8M15SyncTests
         _output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"M15_SYNC_BASELINE Query10000:    med={queryMed:F4}ms p95={queryP95:F4}ms max={queryMax:F4}ms gc={queryGc}B"));
         _output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"M15_SYNC_BASELINE MemoHit:       med={hitMed:F4}ms p95={hitP95:F4}ms max={hitMax:F4}ms gc={hitGc}B"));
         _output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"M15_SYNC_BASELINE MemoMiss:      med={missMed:F4}ms p95={missP95:F4}ms max={missMax:F4}ms gc={missGc}B"));
+
+        if (string.Equals(Environment.GetEnvironmentVariable("RAVIA_ENFORCE_BENCH_CEILINGS"), "1", StringComparison.Ordinal))
+        {
+            Assert.True(deepP95 <= 0.10, $"DeepNest32 p95={deepP95:F4}ms exceeded 0.10 ms §5 ceiling.");
+            Assert.True(fragP95 <= 0.50, $"Frag1000 p95={fragP95:F4}ms exceeded 0.50 ms §5 ceiling.");
+            Assert.True(queryP95 <= 0.50, $"Query10000 p95={queryP95:F4}ms exceeded 0.50 ms §5 ceiling.");
+            Assert.True(hitP95 <= 0.15, $"MemoHit p95={hitP95:F4}ms exceeded 0.15 ms §5 ceiling.");
+            Assert.True(missP95 <= 0.50, $"MemoMiss p95={missP95:F4}ms exceeded 0.50 ms §5 ceiling.");
+        }
     }
 
     private static (double MedianMs, double P95Ms, double MaxMs, long AllocatedBytes) MeasureWorkload(

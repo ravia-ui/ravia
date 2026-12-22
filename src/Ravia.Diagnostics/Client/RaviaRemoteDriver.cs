@@ -108,7 +108,7 @@ public sealed partial class RaviaRemoteDriver : IRaviaDriver
     /// <summary>
     /// Inspects <paramref name="target"/>, returning its projected <see cref="UiTreeNode"/>, compile-time
     /// <c>.ravia</c> <c>SourceMap</c> (including C# control parent call-site fallback), box-model edges,
-    /// and reflection-free component parameter/field state.
+    /// owning identity metadata, and reflection-free component parameter/field state.
     /// </summary>
     public Task<DiagnosticsElementInspection?> InspectElementAsync(UiTarget target, CancellationToken ct = default) =>
         CallNullableAsync(
@@ -116,6 +116,16 @@ public sealed partial class RaviaRemoteDriver : IRaviaDriver
             new RpcTargetParams(target),
             RaviaDiagnosticsJsonContext.Default.RpcTargetParams,
             RaviaDiagnosticsJsonContext.Default.DiagnosticsElementInspection,
+            ct);
+
+    /// <summary>
+    /// Scans the active <see cref="FrameArena"/> on the remote UI thread for the first duplicate interactive
+    /// or measured-canvas (<see cref="ElementKind.Canvas"/>) target identity, or returns <c>null</c> when none exists.
+    /// </summary>
+    public Task<DiagnosticsDuplicateTargetInfo?> GetDuplicateTargetAsync(CancellationToken ct = default) =>
+        CallNullableAsync(
+            "diagnostics.getDuplicateTarget",
+            RaviaDiagnosticsJsonContext.Default.DiagnosticsDuplicateTargetInfo,
             ct);
 
     /// <summary>Updates the in-engine GPU Box-Model, HUD, Safe-Area, Memoization-Flash, or Tap-to-Pick overlay.</summary>
@@ -433,6 +443,21 @@ public sealed partial class RaviaRemoteDriver : IRaviaDriver
         JsonElement resultEl = await SendRpcAsync(method, paramEl, ct).ConfigureAwait(false);
         return JsonSerializer.Deserialize(resultEl, resultTypeInfo)
             ?? throw new InvalidOperationException($"RPC '{method}' returned null.");
+    }
+
+    private async Task<TResult?> CallNullableAsync<TResult>(
+        string method,
+        JsonTypeInfo<TResult> resultTypeInfo,
+        CancellationToken ct)
+        where TResult : class
+    {
+        JsonElement resultEl = await SendRpcAsync(method, paramElement: null, ct).ConfigureAwait(false);
+        if (resultEl.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return null;
+        }
+
+        return JsonSerializer.Deserialize(resultEl, resultTypeInfo);
     }
 
     private async Task<TResult?> CallNullableAsync<TParams, TResult>(

@@ -12,6 +12,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Web.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Ravia\Ravia.csproj" />
     <ProjectReference Include="..\Ravia.Bridge\Ravia.Bridge.csproj" />
     <ProjectReference Include="..\Ravia.Camera\Ravia.Camera.csproj" />

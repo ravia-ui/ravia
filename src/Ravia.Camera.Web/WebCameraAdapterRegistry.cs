@@ -59,42 +59,84 @@ public sealed class WebCameraAdapterRegistry : IDisposable
             return;
         }
 
-        if (!TryFindMount(selfId.Value, out CameraMountRecord? mount) || mount is null)
+        ComponentHost host = b.ComponentHost;
+        SweepStaleMounts(host);
+
+        bool isNewMount = false;
+        CameraMountRecord mount;
+        int existingIndex = FindMountIndex(selfId.Value);
+        if (existingIndex >= 0)
+        {
+            CameraMountRecord existing = _mounts[existingIndex];
+            if (ReferenceEquals(existing.View, view))
+            {
+                mount = existing;
+            }
+            else
+            {
+                existing.BoundSession?.UnbindPreviewDom();
+                existing.BoundSession = null;
+                _mounts.RemoveAt(existingIndex);
+                mount = new CameraMountRecord(selfId, view);
+                isNewMount = true;
+            }
+        }
+        else
         {
             mount = new CameraMountRecord(selfId, view);
-            _mounts.Add(mount);
+            isNewMount = true;
         }
 
-        // Reconcile CameraView's session lifecycle & pending callbacks at 0 B GC into scratch FrameArena.
-        b.RenderFragmentIntoScratch(in mount.ReconcileFragment, out FrameArena? _, out uint _, out uint _);
+        try
+        {
+            // Reconcile CameraView's session lifecycle & pending callbacks at 0 B GC into scratch FrameArena.
+            // New mounts are tracked only after scratch reconciliation succeeds so Frame-1 throws leave zero orphans.
+            b.RenderFragmentIntoScratch(in mount.ReconcileFragment, out FrameArena? _, out uint _, out uint _);
 
-        BrowserCameraSession? browserSession = view.Session as BrowserCameraSession;
-        if (!ReferenceEquals(mount.BoundSession, browserSession))
+            if (isNewMount)
+            {
+                _mounts.Add(mount);
+            }
+
+            BrowserCameraSession? browserSession = view.Session as BrowserCameraSession;
+            if (!ReferenceEquals(mount.BoundSession, browserSession))
+            {
+                mount.BoundSession?.UnbindPreviewDom();
+                mount.BoundSession = browserSession;
+            }
+
+            ReadOnlySpan<byte> wrapperClass = b.CurrentChildClassHint.IsEmpty
+                ? s_defaultWrapperClass.Span
+                : b.CurrentChildClassHint;
+
+            _ = b.OpenElement(WebNodeKind.Box, selfId.Value, WrapperStableKey, wrapperClass);
+            // Critical: source MUST be null so ravia-web.js never sets <video src> and clobbers srcObject.
+            b.VideoSurface(
+                selfId.Value,
+                PreviewVideoKey,
+                s_videoFillClass.Span,
+                source: null,
+                showControls: false,
+                autoPlay: true,
+                muted: true,
+                loop: false);
+            b.CloseElement();
+
+            browserSession?.BindPreviewDom(selfId.Value, PreviewVideoKey);
+        }
+        catch
         {
             mount.BoundSession?.UnbindPreviewDom();
-            mount.BoundSession = browserSession;
+            mount.BoundSession = null;
+            throw;
         }
-
-        ReadOnlySpan<byte> wrapperClass = b.CurrentChildClassHint.IsEmpty
-            ? s_defaultWrapperClass.Span
-            : b.CurrentChildClassHint;
-
-        _ = b.OpenElement(WebNodeKind.Box, selfId.Value, WrapperStableKey, wrapperClass);
-        // Critical: source MUST be null so ravia-web.js never sets <video src> and clobbers srcObject.
-        b.VideoSurface(
-            selfId.Value,
-            PreviewVideoKey,
-            s_videoFillClass.Span,
-            source: null,
-            showControls: false,
-            autoPlay: true,
-            muted: true,
-            loop: false);
-        b.CloseElement();
-
-        browserSession?.BindPreviewDom(selfId.Value, PreviewVideoKey);
-
-        ArmPostPruneSweep(b.ComponentHost);
+        finally
+        {
+            if (_mounts.Count > 0)
+            {
+                ArmPostPruneSweep(host);
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -116,28 +158,54 @@ public sealed class WebCameraAdapterRegistry : IDisposable
         _mounts.Clear();
     }
 
-    private bool TryFindMount(uint componentId, out CameraMountRecord? mount)
+    private int FindMountIndex(uint componentId)
     {
         for (int i = 0; i < _mounts.Count; i++)
         {
-            CameraMountRecord m = _mounts[i];
-            if (m.ComponentId.Value == componentId)
+            if (_mounts[i].ComponentId.Value == componentId)
             {
-                mount = m;
-                return true;
+                return i;
             }
         }
 
-        mount = null;
-        return false;
+        return -1;
+    }
+
+    private void SweepStaleMounts(ComponentHost host)
+    {
+        if (_mounts.Count == 0)
+        {
+            return;
+        }
+
+        if (host.RootId != _armedRootId)
+        {
+            _sweepArmed = false;
+        }
+
+        for (int i = _mounts.Count - 1; i >= 0; i--)
+        {
+            CameraMountRecord mount = _mounts[i];
+            if (!host.IsMounted(mount.ComponentId))
+            {
+                mount.BoundSession?.UnbindPreviewDom();
+                mount.BoundSession = null;
+                _mounts.RemoveAt(i);
+            }
+        }
     }
 
     private void ArmPostPruneSweep(ComponentHost host)
     {
-        if (_sweepArmed && host.RootId != _armedRootId)
+        if (_mounts.Count == 0)
+        {
+            return;
+        }
+
+        if (host.RootId != _armedRootId)
         {
             _sweepArmed = false;
-            SweepUnmountedViews();
+            SweepStaleMounts(host);
         }
 
         if (!_sweepArmed && _mounts.Count > 0)

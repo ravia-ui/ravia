@@ -404,6 +404,7 @@ internal static class DiagnosticsOverlayRenderer
         ElementKind.NativeHost => "NativeHost",
         ElementKind.Icon => "Icon",
         ElementKind.RichText => "RichText",
+        ElementKind.Canvas => "Canvas",
         _ => "Element",
     };
 }

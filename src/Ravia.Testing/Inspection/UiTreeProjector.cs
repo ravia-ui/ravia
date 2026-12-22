@@ -316,7 +316,7 @@ public static class UiTreeProjector
         bool isPlaceholderText = insideTextInput && node.Kind == ElementKind.Text && insideEmptyTextInputWithPlaceholder;
 
         AccessibilityRole role = ResolveRole(in node, hasMeta, in meta, isTextInput, isPassword);
-        bool isInteractive = (node.InteractionFlags & (InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.KeyInput)) != 0;
+        bool isInteractive = ResolveIsInteractive(in node);
         bool isFocused = node.ComponentId != 0 && node.StableKey != 0 &&
                          interaction.FocusedComponentId == node.ComponentId &&
                          interaction.FocusedStableKey == node.StableKey;
@@ -415,6 +415,7 @@ public static class UiTreeProjector
             Kind = node.Kind,
             ComponentId = node.ComponentId,
             StableKey = node.StableKey,
+            EventSlotId = node.EventSlotId,
             TestId = hasMeta ? meta.TestId : null,
             AriaLabel = hasMeta ? meta.Label : null,
             Role = role,
@@ -476,6 +477,7 @@ public static class UiTreeProjector
             Kind = node.Kind,
             ComponentId = node.ComponentId,
             StableKey = node.StableKey,
+            EventSlotId = node.EventSlotId,
             TestId = node.TestId,
             AriaLabel = node.AriaLabel,
             Role = node.Role,
@@ -516,7 +518,10 @@ public static class UiTreeProjector
         };
     }
 
-    private static AccessibilityRole ResolveRole(
+    internal static bool ResolveIsInteractive(in ElementNode node) =>
+        (node.InteractionFlags & (InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.KeyInput)) != 0;
+
+    internal static AccessibilityRole ResolveRole(
         in ElementNode node,
         bool hasMeta,
         in NodeMetadataSnapshot meta,

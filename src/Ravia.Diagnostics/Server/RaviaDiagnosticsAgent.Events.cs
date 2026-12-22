@@ -767,31 +767,44 @@ public sealed partial class RaviaDiagnosticsAgent
     private static UiTreeNode? TryBuildHiddenArenaNode(
         uint componentId,
         uint stableKey,
-        ReadOnlySpan<ElementNode> arenaNodes)
+        ReadOnlySpan<ElementNode> arenaNodes,
+        uint preferredNodeIndex = ElementNode.NoneIndex)
     {
+        if (preferredNodeIndex != ElementNode.NoneIndex && preferredNodeIndex < (uint)arenaNodes.Length)
+        {
+            ref readonly ElementNode preferred = ref arenaNodes[(int)preferredNodeIndex];
+            if (preferred.ComponentId == componentId && preferred.StableKey == stableKey)
+            {
+                return BuildHiddenArenaNode(preferredNodeIndex, in preferred);
+            }
+        }
+
         for (int i = 0; i < arenaNodes.Length; i++)
         {
             ref readonly ElementNode raw = ref arenaNodes[i];
             if (raw.ComponentId == componentId && raw.StableKey == stableKey)
             {
-                return new UiTreeNode
-                {
-                    NodeIndex = (uint)i,
-                    Kind = raw.Kind,
-                    ComponentId = raw.ComponentId,
-                    StableKey = raw.StableKey,
-                    IsVisible = false,
-                    Overflow = raw.Style.Overflow,
-                    StyleFlags = raw.Style.Flags,
-                    FontSize = raw.Style.FontSize,
-                    FontWeight = raw.Style.FontWeight,
-                    EffectiveOpacity = 0f,
-                };
+                return BuildHiddenArenaNode((uint)i, in raw);
             }
         }
 
         return null;
     }
+
+    private static UiTreeNode BuildHiddenArenaNode(uint nodeIndex, in ElementNode raw) => new()
+    {
+        NodeIndex = nodeIndex,
+        Kind = raw.Kind,
+        ComponentId = raw.ComponentId,
+        StableKey = raw.StableKey,
+        EventSlotId = raw.EventSlotId,
+        IsVisible = false,
+        Overflow = raw.Style.Overflow,
+        StyleFlags = raw.Style.Flags,
+        FontSize = raw.Style.FontSize,
+        FontWeight = raw.Style.FontWeight,
+        EffectiveOpacity = 0f,
+    };
 
     internal enum PushDeliveryKind
     {

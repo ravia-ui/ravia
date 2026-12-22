@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ravia.Host;
 
 namespace Ravia.Testing;
@@ -21,6 +22,91 @@ public partial class RaviaTestHost
             }
         });
         return best?.ToElementRef();
+    }
+
+    /// <summary>
+    /// Finds the topmost visible, non-occluded element matching (<paramref name="componentId"/>, <paramref name="stableKey"/>),
+    /// returning <c>null</c> when either value is <c>0</c> or no matching visible element exists.
+    /// </summary>
+    public UiElementRef? FindByIdentity(ComponentId componentId, uint stableKey) =>
+        FindByIdentity(componentId.Value, stableKey);
+
+    /// <summary>
+    /// Finds the topmost visible, non-occluded element matching raw (<paramref name="componentId"/>, <paramref name="stableKey"/>),
+    /// returning <c>null</c> when either value is <c>0</c> or no matching visible element exists.
+    /// </summary>
+    public UiElementRef? FindByIdentity(uint componentId, uint stableKey)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (componentId == 0u || stableKey == 0u)
+        {
+            return null;
+        }
+
+        UiTreeSnapshot tree = GetTree();
+        UiTreeNode? best = null;
+        VisitAll(tree, n =>
+        {
+            if (n.IsVisible && !n.IsOccludedByModal && n.ComponentId == componentId && n.StableKey == stableKey)
+            {
+                if (best is null || n.OverlayLayer > best.OverlayLayer)
+                {
+                    best = n;
+                }
+            }
+        });
+        return best?.ToElementRef();
+    }
+
+    /// <summary>
+    /// Finds all visible, non-occluded elements matching <paramref name="stableKey"/> in visual tree order,
+    /// returning an empty list when <paramref name="stableKey"/> is <c>0</c>.
+    /// </summary>
+    public IReadOnlyList<UiElementRef> FindAllByStableKey(uint stableKey)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (stableKey == 0u)
+        {
+            return Array.Empty<UiElementRef>();
+        }
+
+        UiTreeSnapshot tree = GetTree();
+        var matches = new List<UiElementRef>();
+        VisitAll(tree, n =>
+        {
+            if (n.IsVisible && !n.IsOccludedByModal && n.StableKey == stableKey)
+            {
+                matches.Add(n.ToElementRef());
+            }
+        });
+        return matches;
+    }
+
+    /// <summary>
+    /// Scans the active <see cref="FrameArena"/> for the first duplicate interactive or measured-canvas
+    /// (<see cref="ElementKind.Canvas"/>) target identity (<c>0 B</c> GC).
+    /// </summary>
+    public bool TryFindDuplicateTarget(out DuplicateTargetDiagnostic diagnostic)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return DuplicateTargetDiagnostics.TryFind(_arena.ActiveNodes, out diagnostic);
+    }
+
+    /// <summary>
+    /// Asserts that the active <see cref="FrameArena"/> contains no duplicate interactive or measured-canvas
+    /// (<see cref="ElementKind.Canvas"/>) target identities, throwing <see cref="RaviaAssertionException"/> on collision.
+    /// </summary>
+    public void AssertNoDuplicateTargets()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (DuplicateTargetDiagnostics.TryFind(_arena.ActiveNodes, out DuplicateTargetDiagnostic diag))
+        {
+            throw new RaviaAssertionException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Duplicate target detected for ComponentId={diag.OwnerId.Value}, StableKey={diag.StableKey}: " +
+                $"FirstNodeIndex={diag.FirstNodeIndex} ({diag.FirstKind}) collides with " +
+                $"DuplicateNodeIndex={diag.DuplicateNodeIndex} ({diag.DuplicateKind})."));
+        }
     }
 
     /// <inheritdoc />
@@ -292,7 +378,12 @@ public partial class RaviaTestHost
     private UiTreeNode? ResolveTargetNode(UiTarget target, UiTreeSnapshot tree)
     {
         UiTreeNode? best = null;
+        UiTreeNode? exactMatch = null;
         int bestLayer = -1;
+        bool wantsExactIdentityNode = target.Kind == UiTargetKind.Element &&
+            target.ComponentId != 0 &&
+            target.StableKey != 0 &&
+            target.NodeIndex != ElementNode.NoneIndex;
 
         VisitAll(tree, n =>
         {
@@ -317,14 +408,22 @@ public partial class RaviaTestHost
                 _ => false,
             };
 
-            if (matched && (best is null || n.OverlayLayer > bestLayer))
+            if (matched)
             {
-                best = n;
-                bestLayer = n.OverlayLayer;
+                if (wantsExactIdentityNode && n.NodeIndex == target.NodeIndex)
+                {
+                    exactMatch = n;
+                }
+
+                if (best is null || n.OverlayLayer > bestLayer)
+                {
+                    best = n;
+                    bestLayer = n.OverlayLayer;
+                }
             }
         });
 
-        return best;
+        return exactMatch ?? best;
     }
 
     private UiPoint ResolveInteractionPoint(UiTarget target, out UiTreeNode? resolvedNode)

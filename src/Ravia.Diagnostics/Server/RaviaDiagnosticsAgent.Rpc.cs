@@ -136,6 +136,9 @@ public sealed partial class RaviaDiagnosticsAgent
                     return ToNullableElement(info, RaviaDiagnosticsJsonContext.Default.DiagnosticsElementInspection);
                 }
 
+            case "diagnostics.getDuplicateTarget":
+                return await HandleGetDuplicateTargetRpcAsync(ct).ConfigureAwait(false);
+
             case "diagnostics.setOverlay":
                 {
                     DiagnosticsOverlayOptions opts = ReadParams(rawParams, RaviaDiagnosticsJsonContext.Default.DiagnosticsOverlayOptions);
@@ -453,9 +456,24 @@ public sealed partial class RaviaDiagnosticsAgent
         UiTreeNode? node = target.Kind == UiTargetKind.Point
             ? ResolvePointNodeOnUi(target.Point, tree)
             : ResolveTargetNode(target, tree, includeHiddenOrOccluded: target.Kind == UiTargetKind.Element);
-        if (node is null && target.Kind == UiTargetKind.Element && target.ComponentId != 0 && target.StableKey != 0)
+        if (target.Kind == UiTargetKind.Element && target.ComponentId != 0 && target.StableKey != 0)
         {
-            node = TryBuildHiddenArenaNode(target.ComponentId, target.StableKey, _controller.Arena.ActiveNodes);
+            if (node is null)
+            {
+                node = TryBuildHiddenArenaNode(target.ComponentId, target.StableKey, _controller.Arena.ActiveNodes, target.NodeIndex);
+            }
+            else if (target.NodeIndex != ElementNode.NoneIndex && node.NodeIndex != target.NodeIndex)
+            {
+                ReadOnlySpan<ElementNode> activeNodes = _controller.Arena.ActiveNodes;
+                if (target.NodeIndex < (uint)activeNodes.Length)
+                {
+                    ref readonly ElementNode exactRaw = ref activeNodes[(int)target.NodeIndex];
+                    if (exactRaw.ComponentId == target.ComponentId && exactRaw.StableKey == target.StableKey)
+                    {
+                        node = BuildHiddenArenaNode(target.NodeIndex, in exactRaw);
+                    }
+                }
+            }
         }
 
         if (node is null)
@@ -468,8 +486,7 @@ public sealed partial class RaviaDiagnosticsAgent
         ReadOnlySpan<LayoutBox> arenaBoxes = _controller.Arena.ActiveLayoutBoxes;
         ThemePalette palette = _controller.ActivePalette;
 
-        uint ownerComp = node.ComponentId;
-        uint ownerKey = node.StableKey;
+        ResolveOwnerIdentity(tree, node, out uint ownerComp, out uint ownerKey, out ushort ownerEventSlot);
         uint cursor = node.NodeIndex;
         DiagnosticsComputedStyle? computedStyle = BuildComputedStyle(cursor, arenaNodes, in palette);
 
@@ -485,12 +502,6 @@ public sealed partial class RaviaDiagnosticsAgent
             {
                 if (walk.ComponentId != 0)
                 {
-                    if (ownerComp == 0)
-                    {
-                        ownerComp = walk.ComponentId;
-                        ownerKey = walk.StableKey;
-                    }
-
                     _ = host.TryResolveNodeSource(walk.ComponentId, walk.StableKey, out string? ct, out RaviaSourceLocation? es, out RaviaSourceLocation? cs);
                     compType ??= ct;
                     if (es.HasValue || cs.HasValue)
@@ -505,10 +516,11 @@ public sealed partial class RaviaDiagnosticsAgent
             }
 
             var stateSink = new StateListSink();
-            if (ownerComp != 0)
+            if (ownerComp != 0 &&
+                host.TryInspectComponentState(new ComponentId(ownerComp), stateSink, out string? inspectedType) &&
+                !string.IsNullOrEmpty(inspectedType))
             {
-                _ = host.TryInspectComponentState(new ComponentId(ownerComp), stateSink, out string? inspectedType);
-                compType ??= inspectedType;
+                compType = inspectedType;
             }
 
             bool hasOverride = ownerComp != 0 && ownerKey != 0 && host.TryGetDiagnosticsStyleOverride(ownerComp, ownerKey, out _);
@@ -536,6 +548,9 @@ public sealed partial class RaviaDiagnosticsAgent
                 ComponentState = stateSink.Entries,
                 HasStyleOverride = hasOverride,
                 IsSubtreeMemoized = isMemoized,
+                OwnerComponentId = ownerComp,
+                OwnerStableKey = ownerKey,
+                OwnerEventSlotId = ownerEventSlot,
             };
         }
 
@@ -545,7 +560,50 @@ public sealed partial class RaviaDiagnosticsAgent
             BoxModel = BuildBoxModel(node, cursor, arenaNodes, arenaBoxes),
             ComputedStyle = computedStyle,
             ComponentState = Array.Empty<DiagnosticsStateEntry>(),
+            OwnerComponentId = ownerComp,
+            OwnerStableKey = ownerKey,
+            OwnerEventSlotId = ownerEventSlot,
         };
+    }
+
+    private static void ResolveOwnerIdentity(
+        UiTreeSnapshot tree,
+        UiTreeNode node,
+        out uint ownerComp,
+        out uint ownerKey,
+        out ushort ownerEventSlot)
+    {
+        uint fallbackComp = 0u;
+        uint fallbackKey = 0u;
+        ushort fallbackSlot = node.EventSlotId;
+
+        UiTreeNode? walk = node;
+        while (walk is not null)
+        {
+            if (walk.ComponentId != 0u)
+            {
+                if (walk.StableKey != 0u)
+                {
+                    ownerComp = walk.ComponentId;
+                    ownerKey = walk.StableKey;
+                    ownerEventSlot = walk.EventSlotId;
+                    return;
+                }
+
+                if (fallbackComp == 0u)
+                {
+                    fallbackComp = walk.ComponentId;
+                    fallbackKey = walk.StableKey;
+                    fallbackSlot = walk.EventSlotId;
+                }
+            }
+
+            walk = walk.ParentNodeIndex.HasValue ? FindNodeByIndex(tree, walk.ParentNodeIndex.Value) : null;
+        }
+
+        ownerComp = fallbackComp;
+        ownerKey = fallbackKey;
+        ownerEventSlot = fallbackSlot;
     }
 
     private static DiagnosticsBoxModel BuildBoxModel(
@@ -624,19 +682,7 @@ public sealed partial class RaviaDiagnosticsAgent
                 UiTreeNode? resolved = ResolveTargetNode(target, tree, includeHiddenOrOccluded: target.Kind == UiTargetKind.Element);
                 if (resolved is not null)
                 {
-                    uint ownerComp = resolved.ComponentId;
-                    uint ownerKey = resolved.StableKey;
-                    UiTreeNode? walk = resolved;
-                    while (walk is not null && ownerComp == 0)
-                    {
-                        walk = walk.ParentNodeIndex.HasValue ? FindNodeByIndex(tree, walk.ParentNodeIndex.Value) : null;
-                        if (walk is { ComponentId: not 0 })
-                        {
-                            ownerComp = walk.ComponentId;
-                            ownerKey = walk.StableKey;
-                        }
-                    }
-
+                    ResolveOwnerIdentity(tree, resolved, out uint ownerComp, out uint ownerKey, out _);
                     _inspectedNodeIndex = resolved.NodeIndex;
                     _inspectedOwnerCompId = ownerComp;
                     _inspectedOwnerStableKey = ownerKey;
@@ -794,7 +840,7 @@ public sealed partial class RaviaDiagnosticsAgent
                 target.StableKey != 0 &&
                 (allowUnmountedClear ||
                  host.TryGetDiagnosticsStyleOverride(target.ComponentId, target.StableKey, out _) ||
-                 TryBuildHiddenArenaNode(target.ComponentId, target.StableKey, _controller.Arena.ActiveNodes) is not null))
+                 TryBuildHiddenArenaNode(target.ComponentId, target.StableKey, _controller.Arena.ActiveNodes, target.NodeIndex) is not null))
             {
                 return (target.ComponentId, target.StableKey);
             }

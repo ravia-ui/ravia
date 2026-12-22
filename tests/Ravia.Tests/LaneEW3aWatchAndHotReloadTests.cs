@@ -7,6 +7,7 @@ using Xunit;
 
 namespace Ravia.Tests;
 
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class LaneEW3aWatchAndHotReloadTests
 {
     // -----------------------------------------------------------------------

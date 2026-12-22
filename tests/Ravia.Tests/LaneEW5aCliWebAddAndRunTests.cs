@@ -19,6 +19,7 @@ namespace Ravia.Tests;
 /// watch roots, no-tunnel/Release), and live loopback <see cref="WebDiagnosticsRelayServer"/> with
 /// real <see cref="RaviaRemoteDriver"/> RPC + CSWSH origin pinning.
 /// </summary>
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class LaneEW5aCliWebAddAndRunTests
 {
     // -----------------------------------------------------------------------
