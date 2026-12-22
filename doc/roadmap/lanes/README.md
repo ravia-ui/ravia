@@ -91,8 +91,8 @@ Follow the planning, review and serial merge rules below. Never infer permission
 | **Serial close-out (`M14`)** | ✅ Done | — | — | — | — | **`E7b` (`M14e.2`)** Packaged CPU-only verification, diagnostics/IDE profilers, CLI `--renderer`/`doctor`, `SW4` audits, `SW3` report & Learn guide (`e674db6`, closes `M14`) ✅ |
 | **Pre-Wave 8** | ✅ Done ([M15.0](../milestones/m15.md)) | Sync shared core, slot and sample contracts (`ff28e74`) ✅ | — | — | — | — |
 | **Wave 8A** | ✅ Done ([M15 foundation](../milestones/m15.md)) | **`A8a`** owners and fragments (`566789d`) ✅ | **`B8a`** slot and key parity (`566789d`) ✅ | **`C8a`** interaction and buttons (`566789d`) ✅ | — | — |
-| **Wave 8B** | ⬜ [M15 integration](../milestones/m15.md) | A8b scoped Canvas | B8b Web adapters | C8b control pilots | — | — |
-| **Wave 8C** | ⬜ [M15 validation](../milestones/m15.md) | — | — | — | D8a hosts and devices | E8a benchmarks and snippets |
+| **Wave 8B** | ✅ Done ([M15 integration](../milestones/m15.md)) | **`A8b`** scoped Canvas (`53423a6`) ✅ | **`B8b`** Web adapters (`53423a6`) ✅ | **`C8b`** control pilots (`53423a6`) ✅ | — | — |
+| **Wave 8C** | ✅ Done ([M15 validation](../milestones/m15.md)) | — | — | — | **`D8a`** hosts and devices (`1a21497`) ✅ | **`E8a`** benchmarks and snippets (`1a21497`) ✅ |
 | **Serial migration** | ⬜ [M15b.3](../milestones/m15.md) | — | B8c compiler and repository-wide Render change | — | — | — |
 | **Serial close-out** | ⬜ [M15f.2](../milestones/m15.md) | — | — | — | — | E8b Learn, packaging and gates |
 | **M9.0** | ⬜ [M9](../milestones/m9.md) serial after E8b | — | — | — | — | — |
