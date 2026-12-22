@@ -49,3 +49,14 @@ Owed manual/device checks and deferred scope after the gate-verified (uncommitte
 | Android camera `.aar` not built by csproj builds | `M8` `D3b` (`tools/Ravia.AndroidNativeBuild.targets`) | The Apple xcframeworks (`RaviaCameraApple`/`RaviaAudioApple`/`RaviaWebViewApple`) are now built automatically by in-repo builds when missing or older than their Swift sources (`tools/Ravia.AppleNativeBuild.targets` + `tools/ensure-apple-xcframework.sh`; opt out with `-p:RaviaSkipAppleNativeBuild=true`). Folded into **`D3b`** ([`lanes/lane-d-hosts-bridges-plugins.md`](lanes/lane-d-hosts-bridges-plugins.md)) to extend the same auto-build pattern to Android `.aar` modules (`Camera`, `Billing`, `PushNotifications`). Camera-only Android apps may need `Xamarin.Kotlin.StdLib`. |
 | macOS WebView intermittently inactive on first load | ✅ Fixed in `M11c` (`D4a`, `23cd3cb`) | Hardened in `D4a` (`SyncOverlaySnapshotRects` on attach/update/detach, per-entry `BlockerMask`, guarded `WebViewController.Detach(instance)`, `OverlayInputRouter` drag/capture/resign-key resets, and `LoadHtml` origin seeding). |
 | Deferred `D3a` scope | Partially shipped (`D3c` `e4d1340`, `D4a` `23cd3cb`) | ✅ Shipped: Android NowPlaying FGS + `MediaSession` (`D3c` `e4d1340`), `Ravia.WebView` cookie/ephemeral options + `ravia-asset://` embedded bundle scheme + 1-shot frozen occlusion snapshot backdrop (`D4a` `23cd3cb`). Still deferred: mic record-to-file; multi-physical-camera; `AudioUiNotifier` trailing-flush (no-timers rule). |
+
+## M10c Phone Memory and Footprint Limits (2026-12-22)
+
+Open after F3a-3 (`8c7af3d`). Measurements: [verification report](../benchmarks/m10-lane-f-verification.md).
+
+| Item | Target | Notes |
+|---|---|---|
+| iPhone 13 misses the ≤110 MiB SciFiHelmet + HDR gate in some runs | M10c close | 6 of 10 runs after a fresh install peaked at up to 111.8 MiB, with and without the first review fixes. It seems tied to the first launch after an install; the mechanism is unknown. |
+| Samsung SM-S936B misses the same gate | M10c close, with Lanes A and D | At least 289.6–290.3 MiB TOTAL PSS, about 155 of it without any 3D, so 3D work alone cannot close it. |
+| The final F3a-3 fixes have not run on a phone | Before M10c close | The shared-texture and release fixes made after the iPhone A/B were checked on macOS only. |
+| Startup and footprint limits of `make aot-check` are near their margins under load | Before M10 close | M1 reached 45.11 MiB (limit 45) and M14 124.62 ms GPU setup (limit 50) and 134.87 ms first frame (limit 100) on run 1 at a load of about 50; both passed on run 2. Not investigated. |
