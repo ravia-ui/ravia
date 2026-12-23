@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Host.Linux</AssemblyName>
+    <RootNamespace>Ravia.Host.Linux</RootNamespace>
+    <PackageId>Ravia.Host.Linux</PackageId>
+    <IsPackable>false</IsPackable>
+    <Description>Linux Wayland/X11 desktop host package for Ravia UI (M9.0 stub; implemented by Lane H on Linux).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Host.Windows</AssemblyName>
+    <RootNamespace>Ravia.Host.Windows</RootNamespace>
+    <PackageId>Ravia.Host.Windows</PackageId>
+    <IsPackable>false</IsPackable>
+    <Description>Windows Win32 desktop host package for Ravia UI (M9.0 stub; implemented by Lane G on Windows).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
+  </ItemGroup>
+</Project>

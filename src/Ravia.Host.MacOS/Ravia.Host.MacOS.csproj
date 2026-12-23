@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Host.MacOS</AssemblyName>
+    <RootNamespace>Ravia.Host.MacOS</RootNamespace>
+    <PackageId>Ravia.Host.MacOS</PackageId>
+    <IsPackable>false</IsPackable>
+    <Description>macOS AppKit desktop host and Apple bridge adapter package for Ravia UI (M9.0 stub; populated in M9.1D).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
+  </ItemGroup>
+</Project>

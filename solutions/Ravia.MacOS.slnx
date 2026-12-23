@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="../src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <Project Path="../src/Ravia/Ravia.csproj" />
+    <Project Path="../src/Ravia.Navigation/Ravia.Navigation.csproj" />
+    <Project Path="../src/Ravia.Controls/Ravia.Controls.csproj" />
+    <Project Path="../src/Ravia.Compiler/Ravia.Compiler.csproj" />
+    <Project Path="../src/Ravia.Gpu/Ravia.Gpu.csproj" />
+    <Project Path="../src/Ravia.Host/Ravia.Host.csproj" />
+    <Project Path="../src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" />
+    <Project Path="../src/Ravia.Testing/Ravia.Testing.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="../tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj" />
+    <Project Path="../tests/Ravia.Host.MacOS.Tests/Ravia.Host.MacOS.Tests.csproj" />
+  </Folder>
+</Solution>

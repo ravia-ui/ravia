@@ -242,24 +242,14 @@ impl RaviaSurface {
             );
         }
 
-        let kind_supported = match desc.kind {
-            SURFACE_KIND_CORE_ANIMATION_LAYER => {
-                cfg!(any(target_os = "macos", target_os = "ios"))
-            }
-            SURFACE_KIND_ANDROID_NATIVE_WINDOW => cfg!(target_os = "android"),
-            _ => false,
-        };
-        if !kind_supported
-            || desc.native_handle_primary.is_null()
-            || desc.physical_width == 0
-            || desc.physical_height == 0
-        {
+        if let Err(err) = crate::platform::validate_surface_desc_handles(desc) {
+            let status = err.to_status();
             return (
-                Err(RaviaStatus::InvalidArgument),
+                Err(status),
                 single_failure_outcome(
                     fail_backend,
                     FAILURE_STAGE_SURFACE_CREATION,
-                    RaviaStatus::InvalidArgument,
+                    status,
                     fail_dev_type,
                     fail_flags,
                 ),

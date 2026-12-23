@@ -130,11 +130,10 @@ pub const ELEMENT_KIND_VIDEO: u8 = 4;
 /// underlay surface (e.g., hardware DRM video) with optional `.ravia` overlay children composited on top.
 pub const ELEMENT_KIND_NATIVE_HOST: u8 = 5;
 
-/// Native surface kind: Apple macOS / iOS `CAMetalLayer*`.
-pub const SURFACE_KIND_CORE_ANIMATION_LAYER: u32 = 1;
-
-/// Native surface kind: Android `ANativeWindow*` acquired from `SurfaceView`.
-pub const SURFACE_KIND_ANDROID_NATIVE_WINDOW: u32 = 2;
+pub use crate::abi_surface::{
+    SURFACE_KIND_ANDROID_NATIVE_WINDOW, SURFACE_KIND_CORE_ANIMATION_LAYER, SURFACE_KIND_NONE,
+    SURFACE_KIND_WAYLAND, SURFACE_KIND_WIN32, SURFACE_KIND_X11,
+};
 
 /// Surface creation flag: request opt-in Extended Dynamic Range (`Rgba16Float` / Apple EDR).
 pub const SURFACE_FLAG_ENABLE_EDR: u32 = 1 << 0;

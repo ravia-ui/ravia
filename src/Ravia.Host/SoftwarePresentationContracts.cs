@@ -26,6 +26,12 @@ public interface ICpuBitmapPresenter : IDisposable
     RaviaCpuPixelFormat PreferredPixelFormat { get; }
 
     /// <summary>
+    /// Number of active CPU pixel backing buffers owned or retained by this presenter alongside the
+    /// renderer's frame buffer (<c>M9.0</c> <c>D1</c>, defaults to <c>1</c>; double-buffered OS presenters override to <c>2</c>).
+    /// </summary>
+    int ActiveBufferCount => 1;
+
+    /// <summary>
     /// Synchronously presents <paramref name="pixels"/> at <paramref name="dpiScale"/> onto the native
     /// window backing surface (0 B steady-state managed GC).
     /// </summary>

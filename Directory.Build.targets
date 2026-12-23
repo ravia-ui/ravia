@@ -1,4 +1,10 @@
 <Project>
+  <!-- M9.0 D3: Honor project-level or CLI RaviaNativeMode=ManagedOnly after csproj evaluation. -->
+  <PropertyGroup Condition="'$(RaviaNativeMode)' == 'ManagedOnly'">
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
+  </PropertyGroup>
+
   <PropertyGroup>
     <RaviaNativeManifestPath>$(MSBuildThisFileDirectory)native/Cargo.toml</RaviaNativeManifestPath>
     <RaviaNativeTargetProfile Condition="'$(Configuration)' == 'Release'">release</RaviaNativeTargetProfile>

@@ -6,25 +6,57 @@ using Ravia.Host.MacOS;
 namespace Ravia.Host;
 
 /// <summary>
-/// Stack-only, zero-GC platform autorelease pool scope draining Objective-C temporaries on disposal.
+/// Stack-only, zero-GC platform autorelease pool scope draining OS temporaries on disposal (<c>M9.0</c> <c>D1</c>).
 /// </summary>
-[ExcludeFromCodeCoverage]
-public readonly ref struct AutoreleasePoolScope
+public readonly unsafe ref struct AutoreleasePoolScope
 {
     private readonly nint _pool;
+    private readonly delegate*<nint, void> _popCallback;
 
-    /// <summary>Creates a scope wrapping a pushed platform autorelease pool token (<c>0</c> = no-op).</summary>
+    /// <summary>
+    /// Creates a scope wrapping a pushed platform autorelease pool token (<c>0</c> = no-op) drained by the
+    /// built-in macOS fallback in <c>M9.0</c> (superseded by the explicit callback constructor in <c>M9.1D</c>).
+    /// </summary>
+    [ExcludeFromCodeCoverage]
     public AutoreleasePoolScope(nint pool)
     {
         _pool = pool;
+        _popCallback = null;
+    }
+
+    /// <summary>
+    /// Creates a zero-GC scope wrapping <paramref name="pool"/> drained via <paramref name="popCallback"/>
+    /// on <see cref="Dispose"/> (<c>0</c> pool or <c>null</c> callback is a guaranteed no-op).
+    /// </summary>
+    public AutoreleasePoolScope(nint pool, delegate*<nint, void> popCallback)
+    {
+        _pool = popCallback == null ? 0 : pool;
+        _popCallback = popCallback;
     }
 
     /// <summary>Pops the platform autorelease pool when active.</summary>
     public void Dispose()
     {
-        if (_pool != 0 && OperatingSystem.IsMacOS())
+        if (_pool == 0)
         {
-            ObjCRuntime.AutoreleasePoolPop(_pool);
+            return;
+        }
+
+        if (_popCallback != null)
+        {
+            _popCallback(_pool);
+            return;
+        }
+
+        PopLegacyMacOsPool(_pool);
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static void PopLegacyMacOsPool(nint pool)
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            ObjCRuntime.AutoreleasePoolPop(pool);
         }
     }
 }
@@ -90,6 +122,28 @@ public interface INativeWindowBackend : IDisposable
 
     /// <summary>Surface handle kind passed to <see cref="RaviaSurfaceDesc"/>.</summary>
     RaviaSurfaceKind SurfaceKind { get; }
+
+    /// <summary>
+    /// Borrowed two-slot native surface handle snapshot for <see cref="RaviaSurfaceDesc"/> creation
+    /// (<c>M9.0</c> <c>D2</c>). Defaults to <see cref="SurfaceKind"/> paired with <see cref="NativeSurfaceHandle"/>
+    /// and a zero secondary slot for existing Apple and Android hosts.
+    /// </summary>
+    RaviaNativeSurfaceHandle NativeSurfaceHandles => new(SurfaceKind, NativeSurfaceHandle, 0);
+
+    /// <summary>Optional per-window <see cref="IBridgeHostContext"/> owned by this native backend (<c>M9.0</c> <c>D1</c>).</summary>
+    IBridgeHostContext? BridgeHostContext => null;
+
+    /// <summary>Attaches an optional <see cref="IExternalTextureHost"/> extension to this backend's host context (<c>M9.0</c> <c>D1</c>).</summary>
+    void AttachExternalTextureHost(IExternalTextureHost? host)
+    {
+        _ = host;
+    }
+
+    /// <summary>Attaches an optional <see cref="FrameLoopController"/> for native overlay coordination (<c>M9.0</c> <c>D1</c>).</summary>
+    void AttachNativeOverlayController(FrameLoopController? controller)
+    {
+        _ = controller;
+    }
 
     /// <summary>Current per-window logical and physical viewport metrics.</summary>
     ViewportMetrics CurrentMetrics { get; }

@@ -34,23 +34,63 @@ public static partial class RaviaApp
             scene.ConfigureFocusRingMode(options.FocusRingMode.Value);
         }
 
-        return RunCore(options, scene, appConfig: null);
+        return RunCore(options, scene, appConfig: null, explicitProvider: null);
     }
 
-    [ExcludeFromCodeCoverage]
-    private static int RunCore(WindowOptions options, IRaviaScene scene, RaviaAppConfiguration? appConfig)
+    /// <summary>
+    /// Runs <paramref name="scene"/> using an explicit <see cref="IDesktopHostProvider"/> without mutating
+    /// <see cref="RaviaDesktopHostRegistry"/> (<c>M9.0</c> <c>D1</c>).
+    /// </summary>
+    /// <returns><c>0</c> on clean exit or passing smoke-check; non-zero on failure.</returns>
+    public static int Run(WindowOptions options, IRaviaScene scene, IDesktopHostProvider provider)
     {
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentNullException.ThrowIfNull(provider);
+        if (options.FocusRingMode.HasValue)
+        {
+            scene.ConfigureFocusRingMode(options.FocusRingMode.Value);
+        }
+
+        return RunCore(options, scene, appConfig: null, explicitProvider: provider);
+    }
+
+    internal static IDesktopHostProvider? ResolveDesktopHostProvider(
+        IDesktopHostProvider? explicitProvider,
+        RaviaAppConfiguration? appConfig)
+    {
+        if (explicitProvider is not null)
+        {
+            return explicitProvider;
+        }
+
+        if (appConfig.TryGetDesktopHostProvider(out IDesktopHostProvider? builderProvider))
+        {
+            return builderProvider;
+        }
+
+        return RaviaDesktopHostRegistry.TryGetDefaultProvider(out IDesktopHostProvider? registered)
+            ? registered
+            : null;
+    }
+
+    private static int RunCore(
+        WindowOptions options,
+        IRaviaScene scene,
+        RaviaAppConfiguration? appConfig,
+        IDesktopHostProvider? explicitProvider = null)
+    {
+        IDesktopHostProvider? activeProvider = ResolveDesktopHostProvider(explicitProvider, appConfig);
         try
         {
             return options.SmokeCheckMode
-                ? RunSmokeCheck(options, scene, appConfig)
-                : RunInteractive(options, scene, appConfig);
+                ? RunSmokeCheck(options, scene, appConfig, activeProvider)
+                : RunInteractive(options, scene, appConfig, activeProvider);
         }
         catch (RaviaRendererSelectionException ex)
         {
             // Non-manager fallback only (MacOsWindowManager.RunPrimary handles primary interactive
             // reporting directly with the full attempt trace and returns 1 without throwing).
-            IRendererFailureReporter reporter = appConfig.ResolveFailureReporter(isInteractiveSession: false);
+            IRendererFailureReporter reporter = appConfig.ResolveFailureReporter(isInteractiveSession: false, activeProvider);
             RaviaRendererFailureInfo failure = ex.Failure;
             reporter.ReportTerminalFailure(
                 in failure,
@@ -86,7 +126,19 @@ public static partial class RaviaApp
     /// </summary>
     /// <returns><c>0</c> on success.</returns>
     [ExcludeFromCodeCoverage]
-    public static int WarmupShaderCache(IRaviaScene? scene, RaviaRendererMode rendererMode)
+    public static int WarmupShaderCache(IRaviaScene? scene, RaviaRendererMode rendererMode) =>
+        WarmupShaderCache(scene, rendererMode, provider: null);
+
+    /// <summary>
+    /// Pre-warms the OS GPU shader binary cache via <paramref name="provider"/> (or the registered default
+    /// <see cref="IDesktopHostProvider"/> when <c>null</c>), respecting <paramref name="rendererMode"/>,
+    /// CLI <c>--renderer=</c> flags, and <c>RAVIA_RENDERER</c> (<c>M9.0</c> <c>D1</c>).
+    /// </summary>
+    /// <returns><c>0</c> on success.</returns>
+    public static int WarmupShaderCache(
+        IRaviaScene? scene,
+        RaviaRendererMode rendererMode,
+        IDesktopHostProvider? provider)
     {
         if (ShouldSkipShaderWarmup(
             rendererMode,
@@ -96,6 +148,19 @@ public static partial class RaviaApp
             return 0;
         }
 
+        IDesktopHostProvider? activeProvider = ResolveDesktopHostProvider(provider, appConfig: null);
+        if (activeProvider is not null)
+        {
+            activeProvider.WarmupNativeSurface(scene, backend => WarmupSceneViewports(scene, backend));
+            return 0;
+        }
+
+        return WarmupShaderCacheBuiltIn(scene);
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static int WarmupShaderCacheBuiltIn(IRaviaScene? scene)
+    {
         if (IsSupportedMacOsHost())
         {
             ObjCRuntime.EnsureFrameworksLoaded();
@@ -172,8 +237,22 @@ public static partial class RaviaApp
     private static bool IsSupportedMacOsHost() =>
         OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
 
+    private static int RunInteractive(
+        WindowOptions options,
+        IRaviaScene scene,
+        RaviaAppConfiguration? appConfig,
+        IDesktopHostProvider? provider)
+    {
+        if (provider is not null)
+        {
+            return provider.RunInteractive(new DesktopHostRunContext(options, scene, appConfig));
+        }
+
+        return RunInteractiveBuiltInMacOs(options, scene, appConfig);
+    }
+
     [ExcludeFromCodeCoverage]
-    private static int RunInteractive(WindowOptions options, IRaviaScene scene, RaviaAppConfiguration? appConfig)
+    private static int RunInteractiveBuiltInMacOs(WindowOptions options, IRaviaScene scene, RaviaAppConfiguration? appConfig)
     {
         if (!IsSupportedMacOsHost())
         {

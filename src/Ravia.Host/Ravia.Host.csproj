@@ -12,8 +12,11 @@
     <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Host.MacOS" />
     <InternalsVisibleTo Include="Ravia.Host.Android" />
     <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Portable.Tests" />
+    <InternalsVisibleTo Include="Ravia.Host.MacOS.Tests" />
     <InternalsVisibleTo Include="Ravia.Host.iOS" />
   </ItemGroup>
 </Project>

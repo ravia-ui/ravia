@@ -10,6 +10,7 @@ pub mod abi_m5a2;
 pub mod abi_m5b1;
 pub mod abi_m6c;
 pub mod abi_m7a;
+pub mod abi_surface;
 mod abi_validate;
 pub mod abi_video;
 pub mod abi_viewport;
@@ -54,6 +55,7 @@ pub mod layout_direction;
 mod native_heap;
 pub mod overlay;
 pub mod paint_common;
+pub mod platform;
 #[cfg(any(
     all(
         feature = "software-renderer",
@@ -70,67 +72,7 @@ mod system_font_fallback_android;
 mod system_font_fallback_apple;
 mod system_fonts;
 
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod tests_font_fallback;
-#[cfg(test)]
-mod tests_motion;
-#[cfg(all(
-    test,
-    any(
-        all(
-            feature = "software-renderer",
-            not(any(target_os = "ios", target_os = "android"))
-        ),
-        feature = "mobile-software-renderer"
-    )
-))]
-mod tests_software;
-#[cfg(all(
-    test,
-    any(
-        all(
-            feature = "software-renderer",
-            not(any(target_os = "ios", target_os = "android"))
-        ),
-        feature = "mobile-software-renderer"
-    )
-))]
-mod tests_software_w7b;
-
-#[cfg(test)]
-mod tests_gpu_alloc;
-#[cfg(test)]
-mod tests_m13;
-#[cfg(test)]
-mod tests_m13_gpu;
-#[cfg(test)]
-mod tests_m14;
-#[cfg(test)]
-mod tests_m4b;
-#[cfg(test)]
-mod tests_m5a;
-#[cfg(test)]
-mod tests_m5a2;
-#[cfg(test)]
-mod tests_m5b1;
-#[cfg(test)]
-mod tests_m6c;
-#[cfg(test)]
-mod tests_m7a2;
-#[cfg(test)]
-mod tests_m8b;
-#[cfg(test)]
-mod tests_video;
-#[cfg(test)]
-mod tests_viewport;
-#[cfg(test)]
-mod tests_viewport_external;
-#[cfg(test)]
-mod tests_viewport_msaa;
-#[cfg(test)]
-mod tests_viewport_producer;
+include!("tests_modules.rs");
 
 use std::panic::AssertUnwindSafe;
 

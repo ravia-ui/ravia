@@ -47,14 +47,25 @@ public static partial class RaviaApp
     internal static bool ResolveSmokeThemeToggleEnabled(RaviaAppConfiguration? appConfig, IRaviaScene scene) =>
         (appConfig?.EnableThemeToggleKey ?? true) && scene.EnableThemeToggleKey;
 
-    [ExcludeFromCodeCoverage]
-    private static int RunSmokeCheck(WindowOptions options, IRaviaScene scene, RaviaAppConfiguration? appConfig = null)
+    private static int RunSmokeCheck(
+        WindowOptions options,
+        IRaviaScene scene,
+        RaviaAppConfiguration? appConfig = null,
+        IDesktopHostProvider? provider = null)
     {
         RaviaRendererResolution resolution = RaviaRendererCli.ResolvePolicy(
             options.RendererMode,
             appConfig.ResolveCommandLineArgs(),
             Environment.GetEnvironmentVariable(RaviaRendererPolicyResolver.EnvironmentVariableName));
-        IRendererFailureReporter failureReporter = appConfig.ResolveFailureReporter(isInteractiveSession: false);
+        IRendererFailureReporter failureReporter = appConfig.ResolveFailureReporter(isInteractiveSession: false, provider);
+
+        if (provider is not null)
+        {
+            bool providerGui = provider.IsGuiSessionAvailable();
+            return providerGui || !provider.UsesNativeGpuContext
+                ? RunProviderSmokeCheck(provider, options, scene, appConfig, in resolution, failureReporter, providerGui)
+                : RunHeadlessSmokeCheck(options, scene, appConfig, in resolution, failureReporter);
+        }
 
         bool hasGui = IsSupportedMacOsHost() && MacOsWindowBackend.IsGuiSessionAvailable();
         return hasGui

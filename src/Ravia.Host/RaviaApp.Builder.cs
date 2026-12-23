@@ -272,12 +272,19 @@ public static class RaviaAppBuilderHostExtensions
 
     internal static IRendererFailureReporter ResolveFailureReporter(
         this RaviaAppConfiguration? configuration,
-        bool isInteractiveSession)
+        bool isInteractiveSession,
+        IDesktopHostProvider? provider = null)
     {
         if (configuration is not null &&
             configuration.TryGetHostExtension<RendererFailureReporterHolder>(out RendererFailureReporterHolder? holder))
         {
             return holder.Reporter;
+        }
+
+        IDesktopHostProvider? activeProvider = RaviaApp.ResolveDesktopHostProvider(provider, configuration);
+        if (activeProvider is not null)
+        {
+            return activeProvider.GetDefaultFailureReporter(isInteractiveSession);
         }
 
         return isInteractiveSession && OperatingSystem.IsMacOS()
@@ -442,8 +449,20 @@ public static partial class RaviaApp
     /// registration, deferred root mounting, and deterministic 5-stage reverse teardown.
     /// </summary>
     /// <returns><c>0</c> on clean exit or passing smoke-check; non-zero on failure.</returns>
-    [ExcludeFromCodeCoverage]
-    public static int Run(RaviaAppBuilder builder)
+    public static int Run(RaviaAppBuilder builder) => RunBuilderCore(builder, explicitProvider: null);
+
+    /// <summary>
+    /// Runs a Ravia UI application configured via <see cref="RaviaAppBuilder"/> using an explicit
+    /// <see cref="IDesktopHostProvider"/> without mutating <see cref="RaviaDesktopHostRegistry"/> (<c>M9.0</c> <c>D1</c>).
+    /// </summary>
+    /// <returns><c>0</c> on clean exit or passing smoke-check; non-zero on failure.</returns>
+    public static int Run(RaviaAppBuilder builder, IDesktopHostProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        return RunBuilderCore(builder, explicitProvider: provider);
+    }
+
+    private static int RunBuilderCore(RaviaAppBuilder builder, IDesktopHostProvider? explicitProvider)
     {
         ArgumentNullException.ThrowIfNull(builder);
         RaviaAppConfiguration config = builder.BuildConfiguration();
@@ -458,18 +477,53 @@ public static partial class RaviaApp
             scene.ConfigureFocusRingMode(options.FocusRingMode.Value);
         }
 
-        return RunCore(options, scene, config);
+        return RunCore(options, scene, config, explicitProvider);
     }
 
-    /// <summary>Disposes registered <see cref="IRaviaPlugin"/> <see cref="IDisposable"/> instances in reverse registration order.</summary>
+    /// <summary>
+    /// Disposes registered <see cref="IRaviaPlugin"/> <see cref="IDisposable"/> instances in reverse registration order,
+    /// isolating per-plugin failures so every remaining plugin still disposes cleanly before rethrowing.
+    /// </summary>
     public static void DisposePluginsReverse(List<IDisposable> pluginDisposables)
     {
         ArgumentNullException.ThrowIfNull(pluginDisposables);
-        for (int i = pluginDisposables.Count - 1; i >= 0; i--)
+        Exception? firstFailure = null;
+        List<Exception>? additionalFailures = null;
+        try
         {
-            pluginDisposables[i].Dispose();
+            for (int i = pluginDisposables.Count - 1; i >= 0; i--)
+            {
+                try
+                {
+                    pluginDisposables[i].Dispose();
+                }
+                catch (Exception ex)
+                {
+                    if (firstFailure is null)
+                    {
+                        firstFailure = ex;
+                    }
+                    else
+                    {
+                        additionalFailures ??= [firstFailure];
+                        additionalFailures.Add(ex);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            pluginDisposables.Clear();
         }
 
-        pluginDisposables.Clear();
+        if (additionalFailures is not null)
+        {
+            throw new AggregateException(additionalFailures);
+        }
+
+        if (firstFailure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstFailure).Throw();
+        }
     }
 }

@@ -2,17 +2,58 @@ using System.Runtime.InteropServices;
 
 namespace Ravia.Gpu;
 
-/// <summary>Native OS window layer kind for <see cref="RaviaSurfaceDesc"/>.</summary>
+/// <summary>Native OS window layer kind for <see cref="RaviaSurfaceDesc"/> (<c>M9.0</c> <c>D2</c>).</summary>
 public enum RaviaSurfaceKind : uint
 {
-    /// <summary>Unspecified surface kind.</summary>
+    /// <summary>Unspecified surface kind (rejected for live window surfaces).</summary>
     None = 0,
 
-    /// <summary>macOS / iOS <c>CAMetalLayer*</c> handle.</summary>
+    /// <summary>macOS / iOS <c>CAMetalLayer*</c> handle (<c>NativeHandleSecondary == 0</c>).</summary>
     CoreAnimationLayer = 1,
 
-    /// <summary>Android <c>ANativeWindow*</c> handle acquired from <c>SurfaceView</c>.</summary>
+    /// <summary>Android <c>ANativeWindow*</c> handle acquired from <c>SurfaceView</c> (<c>NativeHandleSecondary == 0</c>).</summary>
     AndroidNativeWindow = 2,
+
+    /// <summary>Windows Win32 surface (<c>Primary = HWND</c>, <c>Secondary = HINSTANCE</c>).</summary>
+    Win32 = 3,
+
+    /// <summary>Linux Wayland surface (<c>Primary = wl_surface*</c>, <c>Secondary = wl_display*</c>).</summary>
+    Wayland = 4,
+
+    /// <summary>Linux X11 surface (<c>Primary = Xlib Window ID</c>, <c>Secondary = Display*</c>).</summary>
+    X11 = 5,
+}
+
+/// <summary>
+/// Borrowed, zero-GC two-slot native surface handle snapshot paired with its <see cref="RaviaSurfaceKind"/>
+/// (<c>M9.0</c> <c>D2</c>).
+/// </summary>
+/// <param name="Kind">Native surface handle kind.</param>
+/// <param name="Primary">Primary native handle (<c>CAMetalLayer*</c>, <c>ANativeWindow*</c>, <c>HWND</c>, <c>wl_surface*</c>, or X11 <c>Window</c> XID).</param>
+/// <param name="Secondary">Secondary native handle (<c>0</c> on Apple/Android, <c>HINSTANCE</c> on Win32, <c>wl_display*</c> on Wayland, <c>Display*</c> on X11).</param>
+public readonly record struct RaviaNativeSurfaceHandle(
+    RaviaSurfaceKind Kind,
+    nint Primary,
+    nint Secondary = 0)
+{
+    /// <summary>Builds a blittable <see cref="RaviaSurfaceDesc"/> from this handle snapshot and surface geometry (0 B GC).</summary>
+    public RaviaSurfaceDesc ToSurfaceDesc(
+        RaviaPresentMode presentMode,
+        uint physicalWidth,
+        uint physicalHeight,
+        float dpiScale,
+        RaviaSurfaceFlags flags = RaviaSurfaceFlags.None) =>
+        new()
+        {
+            NativeHandlePrimary = Primary,
+            NativeHandleSecondary = Secondary,
+            Kind = Kind,
+            PresentMode = presentMode,
+            PhysicalWidth = physicalWidth,
+            PhysicalHeight = physicalHeight,
+            DpiScale = dpiScale,
+            Flags = flags,
+        };
 }
 
 /// <summary>Swapchain presentation mode.</summary>
