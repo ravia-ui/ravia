@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | v1.22 (2026-12-22) — M0–M5, M6a–M6d, M7–M8, M11–M15 complete (`E8b` `64e0c79`). M9.0, M9.1 and the M9c reassessment precede M16. M16–M19 scheduled on [Waves 9–12](lanes/README.md#waves-912-ownership). [Changelog](#changelog). |
-| **Date** | 2026-12-22 |
+| **Status** | v1.22 (2026-12-23) — M0–M5, M6a–M6d, M7–M8, M11–M15 complete (`E8b` `64e0c79`); **`M9.0` (`ed7869f`) shipped**, **`M9.1A ∥ M9.1D ∥ M9.1E`** next. M9.1 and the M9c reassessment precede M16. M16–M19 scheduled on [Waves 9–12](lanes/README.md#waves-912-ownership). [Changelog](#changelog). |
+| **Date** | 2026-12-23 |
 | **Based on** | [Vision](../01-vision-and-motivation.md), [Architecture & Rendering](../02-architecture-and-rendering.md), [Cross-Platform & Mobile](../03-cross-platform-and-mobile.md), [Engine Checklist](../05-roadmap-and-engine-checklist.md), Flutter+Rust benchmark `~/work/perfecttimeline/code/rust/pt-app/pt_app` + `pt-engine`, Blazor+MAUI+Web benchmark `~/work/Spotgide/code/frontend/Spotgide-Blazor`, and Flutter+.NET 11 benchmark `~/work/gastro-support/code` |
 
 This roadmap turns Ravia UI's vision—**Flutter-level cross-platform compatibility, Blazor-style `.ravia` control ergonomics, ~35–45 MB NativeAOT footprint, `0 B` steady-state GC, and semantic-HTML Phase-2 Web**—into an ordered series of milestones (`M0`–`M19`). Milestones are sized relatively (**S** ≈ small, **M** ≈ medium, **L** ≈ large) rather than with fixed dates.
@@ -352,7 +352,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when** a developer can build just the portable libraries or one selected host, add a native plugin by one ID and run the same shared app on the supported targets. Verify Windows and Linux packages on x64 and ARM64, including hardware, available system software, forced CPU rendering and recovery. Preserve macOS, iOS, Android and both Web backends.
 
-⬜ Shared work queued. Both ARM64 hosts start after verified M9.1. The x64 queues await hardware.
+*Status: 🟡 **In progress** (`M9.0` `ed7869f` ✅; `M9.1A ∥ M9.1D ∥ M9.1E` released next; [`milestones/m9.md`](milestones/m9.md)). Both ARM64 hosts start after verified M9.1; x64 queues await hardware.*
 
 ---
 
