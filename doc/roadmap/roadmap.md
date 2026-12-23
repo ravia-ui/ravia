@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | v1.22 (2026-12-23) — M0–M5, M6a–M6d, M7–M8, M11–M15 complete (`E8b` `64e0c79`); **`M9.0` (`ed7869f`) & `M9.1` (`26b2c00`) shipped**, **M9c reassessment** + **`G-arm64` / `H-arm64`** next. M9c reassessment precedes M16. M16–M19 scheduled on [Waves 9–12](lanes/README.md#waves-912-ownership). [Changelog](#changelog). |
+| **Status** | v1.23 (2026-12-23) — M0–M5, M6a–M6d, M7–M8, M11–M15 complete (`E8b` `64e0c79`); `M9.0` (`ed7869f`), `M9.1` (`26b2c00`), M9c reassessment (default schedule kept), and **`M16.0` (`584f571`) shipped** — **Wave 9A (`A9a ∥ B9a ∥ C9a`)** + independent **`G-arm64` / `H-arm64`** next. M16–M19 scheduled on [Waves 9–12](lanes/README.md#waves-912-ownership). [Changelog](#changelog). |
 | **Date** | 2026-12-23 |
 | **Based on** | [Vision](../01-vision-and-motivation.md), [Architecture & Rendering](../02-architecture-and-rendering.md), [Cross-Platform & Mobile](../03-cross-platform-and-mobile.md), [Engine Checklist](../05-roadmap-and-engine-checklist.md), Flutter+Rust benchmark `~/work/perfecttimeline/code/rust/pt-app/pt_app` + `pt-engine`, Blazor+MAUI+Web benchmark `~/work/Spotgide/code/frontend/Spotgide-Blazor`, and Flutter+.NET 11 benchmark `~/work/gastro-support/code` |
 
@@ -493,7 +493,7 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 
 ### M16 — Global styling and runtime appearance · L
 
-⬜ [Steps and ownership](milestones/m16.md) · [design](m16-global-styling.plan.md) · [critique](m16-global-styling.review.md) · Wave 9 · **Design System Playground**
+🟡 [Steps and ownership](milestones/m16.md) · [design](m16-global-styling.plan.md) · [critique](m16-global-styling.review.md) · Wave 9 · **Design System Playground**
 
 - **M16.0** — Start on verified M9.1 after recording the M9c decision. Recheck the five M15 compatibility proofs. Freeze the style property schema, identity manifest, provider interface, invalidation flags and generated test data. Inventory existing Variant parameters and Web layers. Provide fake providers, sample controls Panel and Toolbar and a two-assembly fixture and a fake host invalidator before fan-out. Compile the token fixture and confirm Chip, ColorPicker and Tabs keep their existing Variant parameters.
 - **Wave 9A** — A9a Typed style runtime ∥ B9a Stylesheet parser ∥ C9a Control inventory.
@@ -506,6 +506,8 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 - **Serial close-out** — E9c Package and certify styles.
 
 **Done when** — Switch Default, Glass and Compact without remounting. Light, dark and system preference remain independent. A local px-5 changes only horizontal padding, including on a packaged control.
+
+*Status: 🟡 **In progress** — `M16.0` (`584f571`) complete; **Wave 9A** (`A9a ∥ B9a ∥ C9a`) next. See [`milestones/m16.md`](milestones/m16.md).*
 
 ---
 
@@ -558,6 +560,7 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 
 | Version | Date | Summary |
 |---|---|---|
+| v1.23 | 2026-12-23 | Recorded coordinator M9c reassessment on verified `M9.1` (`26b2c00`/`818798d`, keeping default schedule) and shipped serial `M16.0` coordinator sync (`584f571`); released **Wave 9A** (`A9a ∥ B9a ∥ C9a`) on `main`. |
 | v1.22 | 2026-12-20 | Required M9c reassessment after M9.1 and added [five M9 architecture guides](design/README.md#m9) and [M9 shared platform contracts, plugin resolution and four desktop RID checks](milestones/m9.md). Preserved Waves 8–12 and independent Lane F. |
 | v1.21 | 2026-12-20 | Added [14 detailed designs](design/README.md) with [visual references](design/README.md#visual-references), [API and budget checks](design/README.md#freezing-apis-and-performance-budgets) and direct reading assignments for all 64 M15–M19 slices. |
 | v1.20 | 2026-12-20 | Added M15 styling compatibility and [M16–M19](lanes/README.md#waves-912-ownership) designs, milestones, review reports and parallel queues. [Container queries and scroll timelines](known-issues-later.md#conditional-styling-after-m16) remain deferred. |
