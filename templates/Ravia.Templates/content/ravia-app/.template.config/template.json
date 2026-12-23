@@ -53,7 +53,31 @@
       "type": "parameter",
       "datatype": "bool",
       "defaultValue": "false",
-      "description": "Use a split layout (MyApp.Shared + MyApp.Desktop/iOS/Android heads) instead of the default zero-Platforms single multi-targeted project."
+      "description": "Use a split layout (MyApp.Shared + desktop/iOS/Android heads) instead of the default zero-Platforms single multi-targeted project."
+    },
+    "desktop-heads": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "unified",
+      "choices": [
+        {
+          "choice": "unified",
+          "description": "Single cross-OS desktop head (<App>.Desktop) selecting its RID/host at build time (default)."
+        },
+        {
+          "choice": "per-os",
+          "description": "Separate per-OS desktop heads (<App>.MacOS, <App>.Windows, <App>.Linux) when --split is enabled."
+        }
+      ],
+      "description": "Desktop head layout for --split projects (unified or per-os)."
+    },
+    "splitUnified": {
+      "type": "computed",
+      "value": "(split && desktop-heads == \"unified\")"
+    },
+    "splitPerOs": {
+      "type": "computed",
+      "value": "(split && desktop-heads == \"per-os\")"
     },
     "desktop-only": {
       "type": "parameter",
@@ -194,7 +218,7 @@
       ]
     },
     {
-      "condition": "(split)",
+      "condition": "(splitUnified)",
       "include": [
         "Split/RaviaStarterApp.Split.slnx",
         "Split/RaviaStarterApp.Shared/**",
@@ -212,6 +236,45 @@
         "Split/RaviaStarterApp.Split.slnx": "RaviaStarterApp.slnx",
         "Split/RaviaStarterApp.Shared/": "RaviaStarterApp.Shared/",
         "Split/RaviaStarterApp.Desktop/": "RaviaStarterApp.Desktop/",
+        "Split/RaviaStarterApp.iOS/": "RaviaStarterApp.iOS/",
+        "Split/RaviaStarterApp.Android/": "RaviaStarterApp.Android/",
+        "Split/RaviaStarterApp.Tests.csproj": "RaviaStarterApp.Tests/RaviaStarterApp.Tests.csproj"
+      },
+      "modifiers": [
+        {
+          "condition": "(desktop-only)",
+          "exclude": [
+            "Split/RaviaStarterApp.iOS/**",
+            "Split/RaviaStarterApp.Android/**"
+          ]
+        }
+      ]
+    },
+    {
+      "condition": "(splitPerOs)",
+      "include": [
+        "Split/RaviaStarterApp.SplitPerOs.slnx",
+        "Split/RaviaStarterApp.Shared/**",
+        "Split/RaviaStarterApp.MacOS/**",
+        "Split/RaviaStarterApp.Windows/**",
+        "Split/RaviaStarterApp.Linux/**",
+        "Split/RaviaStarterApp.Desktop/AppIcon.icns",
+        "Split/RaviaStarterApp.iOS/**",
+        "Split/RaviaStarterApp.Android/**",
+        "Split/RaviaStarterApp.Tests.csproj",
+        "RaviaStarterApp.Tests/AppWidgetTests.cs"
+      ],
+      "copyOnly": [
+        "**/*.png",
+        "**/*.icns"
+      ],
+      "rename": {
+        "Split/RaviaStarterApp.SplitPerOs.slnx": "RaviaStarterApp.slnx",
+        "Split/RaviaStarterApp.Shared/": "RaviaStarterApp.Shared/",
+        "Split/RaviaStarterApp.MacOS/": "RaviaStarterApp.MacOS/",
+        "Split/RaviaStarterApp.Windows/": "RaviaStarterApp.Windows/",
+        "Split/RaviaStarterApp.Linux/": "RaviaStarterApp.Linux/",
+        "Split/RaviaStarterApp.Desktop/AppIcon.icns": "RaviaStarterApp.MacOS/AppIcon.icns",
         "Split/RaviaStarterApp.iOS/": "RaviaStarterApp.iOS/",
         "Split/RaviaStarterApp.Android/": "RaviaStarterApp.Android/",
         "Split/RaviaStarterApp.Tests.csproj": "RaviaStarterApp.Tests/RaviaStarterApp.Tests.csproj"

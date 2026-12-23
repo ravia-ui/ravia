@@ -244,9 +244,16 @@ public sealed class M6c2aPackagingAndHotReloadTests
             Assert.Contains("BuildTransitive", compilerDep.Attribute("include")!.Value);
         }
 
-        Assert.True(appGroups["net11.0"].ContainsKey("Ravia.Native.osx-arm64"));
+        Assert.False(appGroups["net11.0"].ContainsKey("Ravia.Native.osx-arm64"));
         Assert.False(appGroups["net11.0-ios16.0"].ContainsKey("Ravia.Native.osx-arm64"));
         Assert.False(appGroups["net11.0-android28.0"].ContainsKey("Ravia.Native.osx-arm64"));
+
+        HashSet<string> appNuspecFiles = appNuspec
+            .Descendants(ns + "file")
+            .Select(f => f.Attribute("src")?.Value ?? string.Empty)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("buildTransitive/Ravia.App.Native.props", appNuspecFiles);
+        Assert.Contains("buildTransitive/Ravia.App.Native.targets", appNuspecFiles);
 
         // 3. Ravia.Testing.nuspec scopes Ravia.Native.osx-arm64 strictly to net11.0 (0 B macOS on mobile).
         XDocument testingNuspec = XDocument.Load(Path.Combine(repoRoot, "src", "Ravia.Testing", "Ravia.Testing.nuspec"));
@@ -295,7 +302,7 @@ public sealed class M6c2aPackagingAndHotReloadTests
         // 7. Publish workflow uses xcode-27 + maui-mobile & wasm-tools workloads + dynamic Xcode matching
         //    RecommendedXcodeVersion from the installed .NET for iOS workload (ordered after workload install),
         //    verifies via --skip-gpu-preview on GPU-less GitHub runners, and independently verifies the exact
-        //    38-package manifest + .snupkg siblings without blind *.nupkg push.
+        //    39-package manifest + .snupkg siblings without blind *.nupkg push.
         string packScript = File.ReadAllText(Path.Combine(repoRoot, "tools", "pack-nuget.sh"));
         string publishWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "publish-nuget.yml"));
         Assert.Contains("runs-on: xcode-27", publishWorkflow, StringComparison.Ordinal);
@@ -315,7 +322,7 @@ public sealed class M6c2aPackagingAndHotReloadTests
         string[] expectedIds =
         [
             "Ravia.Bridge", "Ravia", "Ravia.Navigation", "Ravia.Controls", "Ravia.Fx", "Ravia.Compiler",
-            "Ravia.Gpu", "Ravia.Host", "Ravia.Native.osx-arm64", "Ravia.Native.ios",
+            "Ravia.Gpu", "Ravia.Host", "Ravia.Host.MacOS", "Ravia.Native.osx-arm64", "Ravia.Native.ios",
             "Ravia.Native.android-arm64", "Ravia.Host.iOS", "Ravia.Host.Android",
             "Ravia.Bridge.MauiEssentials", "Ravia.Testing", "Ravia.Diagnostics", "Ravia.App",
             "Ravia.Video", "Ravia.Maps", "Ravia.MapLibre", "Ravia.A2Ui", "Ravia.A2Ui.Video",
@@ -324,7 +331,7 @@ public sealed class M6c2aPackagingAndHotReloadTests
             "Ravia.Web", "Ravia.WebGpu", "Ravia.Video.Web", "Ravia.MapLibre.Web", "Ravia.Audio.Web", "Ravia.Camera.Web",
             "Ravia.Templates", "Ravia.Cli",
         ];
-        Assert.Equal(38, expectedIds.Length);
+        Assert.Equal(39, expectedIds.Length);
         foreach (string id in expectedIds)
         {
             Assert.Contains($"\"{id}\"", packScript, StringComparison.Ordinal);

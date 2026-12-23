@@ -25,11 +25,13 @@
     <ProjectReference Include="../../src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../../src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false"
                       GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 
+  <Import Project="../../src/Ravia.Host.MacOS/buildTransitive/Ravia.Host.MacOS.targets" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
   <Import Project="../../src/Ravia.MapLibre/buildTransitive/Ravia.MapLibre.targets" />
 </Project>

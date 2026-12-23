@@ -190,11 +190,12 @@ internal static partial class AddCommand
 
             if (ws.DesktopProjectPath is not null)
             {
+                bool desktopSupportsApple = !IsNonAppleDesktopHead(ws.DesktopProjectPath);
                 ApplyCsprojEdit(
                     ws.DesktopProjectPath,
                     feature,
                     addCore: wireCoreOnHeads,
-                    addApple: feature.ApplePackageId is not null,
+                    addApple: feature.ApplePackageId is not null && desktopSupportsApple,
                     addAndroid: false,
                     addPermissions: feature.Permissions.Count > 0,
                     ws.ApplicationTitle,

@@ -92,6 +92,79 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
         }
     }
 
+    internal RaviaGpuSurface(nint handle)
+        : this(handle, default)
+    {
+    }
+
+    internal RaviaGpuSurface(nint handle, in RaviaGpuSelectionReport selectionReport)
+    {
+        _handle = handle;
+        SelectionReport = selectionReport;
+    }
+
+    /// <summary>
+    /// Attempts to create a live GPU swapchain surface while populating bounded multi-adapter selection
+    /// attempts (up to <c>8</c> deterministic candidates, zero same-adapter retries) and summary report
+    /// (<c>M14</c> Wave 7B, 0 B managed allocation on failure).
+    /// </summary>
+    /// <remarks>
+    /// Because native enumeration already bounds multi-adapter probing to at most <c>8</c> candidates,
+    /// desktop hosts (<c>D7b</c>) MUST configure <c>MaxHardwareAttempts = 1</c> over this entrypoint to
+    /// prevent multiplicative retry amplification. Android translucent window creation continues to use
+    /// <see cref="RaviaGpuSurface(in RaviaSurfaceDesc)"/> for its internal window-flag handshake.
+    /// </remarks>
+    public static RaviaStatus TryCreateWithReport(
+        in RaviaSurfaceDesc desc,
+        Span<RaviaAdapterAttemptInfo> attemptsOut,
+        out RaviaGpuSelectionReport report,
+        out RaviaGpuSurface? surface)
+    {
+        RaviaSurfaceDesc local = desc;
+        RaviaGpuSelectionReport localReport = default;
+        nint handle = 0;
+        RaviaStatus status;
+        fixed (RaviaAdapterAttemptInfo* attemptsPtr = attemptsOut)
+        {
+            status = NativeMethods.SurfaceCreateWithReport(
+                &local,
+                attemptsOut.IsEmpty ? null : attemptsPtr,
+                (uint)attemptsOut.Length,
+                &localReport,
+                &handle);
+        }
+
+        report = localReport;
+        if (status != RaviaStatus.Ok)
+        {
+            surface = null;
+            return status;
+        }
+
+        surface = new RaviaGpuSurface(handle, in localReport);
+        return RaviaStatus.Ok;
+    }
+
+    /// <summary>
+    /// Attempts to create a live GPU swapchain surface from a borrowed <see cref="RaviaNativeSurfaceHandle"/>
+    /// snapshot while populating bounded multi-adapter selection attempts and summary report
+    /// (<c>M9.1A</c>, 0 B managed allocation on failure).
+    /// </summary>
+    public static RaviaStatus TryCreateFromHandleWithReport(
+        in RaviaNativeSurfaceHandle handles,
+        RaviaPresentMode presentMode,
+        uint physicalWidth,
+        uint physicalHeight,
+        float dpiScale,
+        RaviaSurfaceFlags flags,
+        Span<RaviaAdapterAttemptInfo> attemptsOut,
+        out RaviaGpuSelectionReport report,
+        out RaviaGpuSurface? surface)
+    {
+        RaviaSurfaceDesc desc = handles.ToSurfaceDesc(presentMode, physicalWidth, physicalHeight, dpiScale, flags);
+        return TryCreateWithReport(in desc, attemptsOut, out report, out surface);
+    }
+
     // Private Android handshake with gpu/surface.rs. The public adapter mask is unchanged.
     internal const RaviaSurfaceFlags AndroidTranslucentWindow = (RaviaSurfaceFlags)(1u << 3);
     internal bool RequiresLowerSurface { get; }
@@ -581,7 +654,17 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
         }
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Synchronously drains submitted GPU work and releases the native swapchain surface under the
+    /// internal native lock (idempotent).
+    /// </summary>
+    /// <remarks>
+    /// The host must keep all borrowed OS native handles (<c>CAMetalLayer*</c>, <c>ANativeWindow*</c>,
+    /// <c>HWND</c>/<c>HINSTANCE</c>, <c>wl_surface*</c>/<c>wl_display*</c>, or X11 <c>Window</c>/<c>Display*</c>)
+    /// alive until <see cref="Dispose"/> returns; native code never frees host window handles. Callers
+    /// sharing the surface's device with <see cref="RaviaOffscreenRenderer"/> must not hold an active
+    /// offscreen map concurrently on the disposing thread.
+    /// </remarks>
     public void Dispose()
     {
         lock (_nativeLock)

@@ -674,13 +674,13 @@ public sealed class LaneDW7bLiveStartupAndDialogTests
     {
         // Resize clamp verification across oversized and fractional DPI dimensions.
         ViewportMetrics oversized = ViewportMetrics.FromLogical(12000f, 12000f, 2f);
-        ViewportMetrics clamped = MacOsWindowHost.ClampMetricsForCpuResize(oversized);
+        ViewportMetrics clamped = DesktopRendererStartupCoordinator.ClampMetricsForCpuResize(oversized);
         Assert.True(CpuPixelBufferBounds.TryComputeBufferLength(clamped.PhysicalWidth, clamped.PhysicalHeight, out ulong clampedBytes, out bool exceeds));
         Assert.False(exceeds);
         Assert.True(clampedBytes <= CpuPixelBufferBounds.MaxBufferBytes);
 
         ViewportMetrics fractionalOversized = ViewportMetrics.FromLogical(6000f, 6000f, 1.5f);
-        ViewportMetrics clampedFractional = MacOsWindowHost.ClampMetricsForCpuResize(fractionalOversized);
+        ViewportMetrics clampedFractional = DesktopRendererStartupCoordinator.ClampMetricsForCpuResize(fractionalOversized);
         Assert.True(CpuPixelBufferBounds.TryComputeBufferLength(clampedFractional.PhysicalWidth, clampedFractional.PhysicalHeight, out _, out _));
 
         // Verify CPU smoke gates evaluator.

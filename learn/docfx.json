@@ -33,6 +33,7 @@
             "src/Ravia.Rust/Ravia.Rust.csproj",
             "src/Ravia.Gpu/Ravia.Gpu.csproj",
             "src/Ravia.Host/Ravia.Host.csproj",
+            "src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj",
             "src/Ravia.Testing/Ravia.Testing.csproj",
             "src/Ravia.Diagnostics/Ravia.Diagnostics.csproj",
             "src/Ravia.Three/Ravia.Three.csproj",
@@ -50,7 +51,8 @@
       "allowCompilationErrors": false,
       "properties": {
         "RaviaSkipAnalyzers": "true",
-        "RaviaExcludeDesktopNativeLib": "true"
+        "RaviaExcludeDesktopNativeLib": "true",
+        "RaviaNativeMode": "ManagedOnly"
       }
     }
   ]

@@ -53,7 +53,9 @@ internal sealed record RunTargetPlan(
         LanHost: LanHost,
         WebRenderer: WebRenderer,
         LaunchBrowser: LaunchBrowser,
-        Renderer: Options.Renderer);
+        Renderer: Options.Renderer,
+        NativeMode: Options.NativeMode,
+        Rid: Options.Rid);
 }
 
 /// <summary>
@@ -78,6 +80,13 @@ internal static partial class RunTargetAdapters
         exitCode = 0;
 
         var warnings = new List<string>();
+        if (project.Target == RunTarget.MacOs && !string.IsNullOrEmpty(options.Rid) &&
+            !DesktopTargetResolver.TryValidateDesktopRid(options.Rid, project.DeclaredDesktopHost ?? "MacOS", env, out _, out error))
+        {
+            exitCode = 2;
+            return false;
+        }
+
         if (!TryValidateAndResolveWebOptions(
             project,
             options,
@@ -243,14 +252,15 @@ internal static partial class RunTargetAdapters
         string rid = isSim ? (plan.SimulatorRid ?? "iossimulator-arm64") : "ios-arm64";
         string tfm = plan.Project.TargetFramework ?? "net11.0-ios";
 
-        string[] buildArgs =
-        [
+        var buildArgs = new List<string>
+        {
             "build",
             plan.Project.ProjectPath,
             "-f", tfm,
             "-c", plan.Options.Configuration,
             "-r", rid,
-        ];
+        };
+        DesktopTargetResolver.AppendPlannedBuildProperties(buildArgs, plan.Project, plan.Options);
 
         await stdout.WriteLineAsync($"[ravia run] Building iOS ({rid}, {plan.Options.Configuration})...").ConfigureAwait(false);
         ProcessCommandResult buildRes = await runner.RunAsync("dotnet", buildArgs, ct).ConfigureAwait(false);
@@ -389,15 +399,16 @@ internal static partial class RunTargetAdapters
     {
         string tfm = plan.Project.TargetFramework ?? "net11.0-android";
         // Unquoted ArgumentList token so MSBuild receives `-s <serial>` without literal quote characters.
-        string[] buildArgs =
-        [
+        var buildArgs = new List<string>
+        {
             "build",
             plan.Project.ProjectPath,
             "-f", tfm,
             "-c", plan.Options.Configuration,
             "-t:Install",
             $"-p:AdbTarget=-s {plan.Device.DeviceId}",
-        ];
+        };
+        DesktopTargetResolver.AppendPlannedBuildProperties(buildArgs, plan.Project, plan.Options);
 
         await stdout.WriteLineAsync($"[ravia run] Building and installing Android APK onto {plan.Device.DeviceName}...").ConfigureAwait(false);
         ProcessCommandResult buildRes = await runner.RunAsync("dotnet", buildArgs, ct).ConfigureAwait(false);
@@ -733,6 +744,8 @@ internal static partial class RunTargetAdapters
                         args.AddRange(["run", "--project", project.ProjectPath, "-f", tfm, "-c", options.Configuration]);
                     }
 
+                    DesktopTargetResolver.AppendPlannedBuildProperties(args, project, options);
+
                     if (!string.IsNullOrEmpty(options.Renderer) || options.AppArgs.Count > 0)
                     {
                         args.Add("--");
@@ -766,7 +779,9 @@ internal static partial class RunTargetAdapters
                     string bundlePath = BuildDefaultIosAppBundlePath(project, options.Configuration, tfm, rid);
                     string bundleId = appId ?? project.AssemblyName;
 
-                    cmds.Add(new RunPlannedCommand("dotnet", ["build", project.ProjectPath, "-f", tfm, "-c", options.Configuration, "-r", rid]));
+                    var iosSimBuildArgs = new List<string> { "build", project.ProjectPath, "-f", tfm, "-c", options.Configuration, "-r", rid };
+                    DesktopTargetResolver.AppendPlannedBuildProperties(iosSimBuildArgs, project, options);
+                    cmds.Add(new RunPlannedCommand("dotnet", iosSimBuildArgs));
                     if (device.NeedsSimulatorBoot)
                     {
                         cmds.Add(new RunPlannedCommand("xcrun", ["simctl", "boot", device.DeviceId]));
@@ -809,7 +824,9 @@ internal static partial class RunTargetAdapters
                     string bundlePath = BuildDefaultIosAppBundlePath(project, options.Configuration, tfm, "ios-arm64");
                     string bundleId = appId ?? project.AssemblyName;
 
-                    cmds.Add(new RunPlannedCommand("dotnet", ["build", project.ProjectPath, "-f", tfm, "-c", options.Configuration, "-r", "ios-arm64"]));
+                    var iosUsbBuildArgs = new List<string> { "build", project.ProjectPath, "-f", tfm, "-c", options.Configuration, "-r", "ios-arm64" };
+                    DesktopTargetResolver.AppendPlannedBuildProperties(iosUsbBuildArgs, project, options);
+                    cmds.Add(new RunPlannedCommand("dotnet", iosUsbBuildArgs));
                     cmds.Add(new RunPlannedCommand("xcrun", ["devicectl", "device", "install", "app", "--device", device.DeviceId, bundlePath]));
 
                     if (string.Equals(tunnelMode, "iproxy", StringComparison.OrdinalIgnoreCase) &&
@@ -846,7 +863,9 @@ internal static partial class RunTargetAdapters
             case RunTarget.Android:
                 {
                     string packageId = appId ?? project.AssemblyName;
-                    cmds.Add(new RunPlannedCommand("dotnet", ["build", project.ProjectPath, "-f", tfm, "-c", options.Configuration, "-t:Install", $"-p:AdbTarget=-s {device.DeviceId}"]));
+                    var androidBuildArgs = new List<string> { "build", project.ProjectPath, "-f", tfm, "-c", options.Configuration, "-t:Install", $"-p:AdbTarget=-s {device.DeviceId}" };
+                    DesktopTargetResolver.AppendPlannedBuildProperties(androidBuildArgs, project, options);
+                    cmds.Add(new RunPlannedCommand("dotnet", androidBuildArgs));
                     if (string.Equals(tunnelMode, "adb-forward", StringComparison.OrdinalIgnoreCase) &&
                         hostPort is { } hp &&
                         devicePort is { } dp)

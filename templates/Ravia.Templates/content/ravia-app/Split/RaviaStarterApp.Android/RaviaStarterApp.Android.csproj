@@ -6,6 +6,7 @@
     <AssemblyName>RaviaStarterApp.Android</AssemblyName>
     <RootNamespace>RaviaStarterApp.Android</RootNamespace>
     <ApplicationId>com.companyname.raviastarterapp</ApplicationId>
+    <RaviaAppRole>App</RaviaAppRole>
     <RaviaSingleProject>false</RaviaSingleProject>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
@@ -13,8 +14,12 @@
 
   <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.props" Condition="'$(RaviaRepoRoot)' != ''" />
 
+  <!-- Reserved D5 pre-restore plugin mapping import (placed after role/target declarations). -->
+  <Import Project="../ravia.plugins.generated.props" Condition="Exists('../ravia.plugins.generated.props')" />
+
   <ItemGroup>
-    <ProjectReference Include="../RaviaStarterApp.Shared/RaviaStarterApp.Shared.csproj" />
+    <ProjectReference Include="../RaviaStarterApp.Shared/RaviaStarterApp.Shared.csproj"
+                      GlobalPropertiesToRemove="RaviaDesktopHost;RaviaNativeFlavor;RaviaNativeMode;PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">

@@ -23,13 +23,14 @@
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <PackageTags>ravia;ui;gpu;razor;nativeaot;flexbox;cross-platform;csharp</PackageTags>
+
+    <!-- M9.1E: Internal repo-root marker (leaves RaviaRepoRoot unset in-repo so Prebuilt Ravia.Native.*.targets remain active). -->
+    <_RaviaSourceRepoRoot>$(MSBuildThisFileDirectory)</_RaviaSourceRepoRoot>
+    <RaviaNativePackageVersion Condition="'$(RaviaNativePackageVersion)' == ''">$(Version)</RaviaNativePackageVersion>
   </PropertyGroup>
 
-  <!-- M9.0 D3: ManagedOnly mode skips Cargo native compilation and desktop native dynamic library staging. -->
-  <PropertyGroup Condition="'$(RaviaNativeMode)' == 'ManagedOnly'">
-    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
-    <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
-  </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)src/Ravia.App/buildTransitive/Ravia.App.Native.props"
+          Condition="Exists('$(MSBuildThisFileDirectory)src/Ravia.App/buildTransitive/Ravia.App.Native.props')" />
 
   <PropertyGroup Condition="'$(AndroidSdkDirectory)' == '' and '$(ANDROID_HOME)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(HOME)/Library/Android/sdk')">
     <AndroidSdkDirectory>$(HOME)/Library/Android/sdk</AndroidSdkDirectory>

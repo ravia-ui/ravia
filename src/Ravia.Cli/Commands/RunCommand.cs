@@ -749,6 +749,8 @@ internal static class RunCommand
         stdout.WriteLine();
         stdout.WriteLine("Options:");
         stdout.WriteLine("  -t, --target <auto|macos|ios|android|web>  Target platform (default: auto)");
+        stdout.WriteLine("  --native-mode <managed-only|prebuilt|source> Native engine acquisition mode (passed as -p:RaviaNativeMode=...)");
+        stdout.WriteLine("  -r, --rid <rid>                            Explicit RuntimeIdentifier (e.g. osx-arm64, win-arm64, linux-x64)");
         stdout.WriteLine("  --renderer <auto|hardware|software|system-software>  Desktop renderer policy override (default: auto)");
         stdout.WriteLine("  --web-renderer <html|webgpu|both>          Web renderer override for '-t web' (default: project RaviaWebRenderer)");
         stdout.WriteLine("  --no-browser                               Do not auto-open the OS browser for '-t web'");

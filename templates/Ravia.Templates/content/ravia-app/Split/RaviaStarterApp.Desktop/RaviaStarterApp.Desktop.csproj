@@ -8,20 +8,42 @@
     <ApplicationId>com.companyname.raviastarterapp</ApplicationId>
     <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
+    <RaviaAppRole>App</RaviaAppRole>
     <RaviaSingleProject>false</RaviaSingleProject>
-    <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release' and '$(RaviaNativeMode)' != 'ManagedOnly'">true</PublishAot>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
+
+    <_RaviaDesktopRid Condition="'$(RuntimeIdentifier)' != ''">$([System.String]::Copy('$(RuntimeIdentifier)').ToLowerInvariant())</_RaviaDesktopRid>
+    <_RaviaDesktopRid Condition="'$(_RaviaDesktopRid)' == '' and '$(NETCoreSdkPortableRuntimeIdentifier)' != ''">$([System.String]::Copy('$(NETCoreSdkPortableRuntimeIdentifier)').ToLowerInvariant())</_RaviaDesktopRid>
+    <_RaviaDesktopRid Condition="'$(_RaviaDesktopRid)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">osx-arm64</_RaviaDesktopRid>
+    <_RaviaDesktopRid Condition="'$(_RaviaDesktopRid)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">win-arm64</_RaviaDesktopRid>
+    <_RaviaDesktopRid Condition="'$(_RaviaDesktopRid)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">win-x64</_RaviaDesktopRid>
+    <_RaviaDesktopRid Condition="'$(_RaviaDesktopRid)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">linux-arm64</_RaviaDesktopRid>
+    <_RaviaDesktopRid Condition="'$(_RaviaDesktopRid)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">linux-x64</_RaviaDesktopRid>
   </PropertyGroup>
 
   <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.props" Condition="'$(RaviaRepoRoot)' != ''" />
 
+  <!-- Reserved D5 pre-restore plugin mapping import (placed after role/target/RID declarations). -->
+  <Import Project="../ravia.plugins.generated.props" Condition="Exists('../ravia.plugins.generated.props')" />
+
   <ItemGroup>
-    <ProjectReference Include="../RaviaStarterApp.Shared/RaviaStarterApp.Shared.csproj" />
+    <ProjectReference Include="../RaviaStarterApp.Shared/RaviaStarterApp.Shared.csproj"
+                      GlobalPropertiesToRemove="RaviaDesktopHost;RaviaNativeFlavor;RaviaNativeMode;PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
     <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Host.MacOS"
+                      Version="$(RaviaVersion)"
+                      Condition="$(_RaviaDesktopRid.StartsWith('osx'))" />
+    <PackageReference Include="Ravia.Native.$(_RaviaDesktopRid)"
+                      Version="$(RaviaVersion)"
+                      Condition="'$(_RaviaDesktopRid)' != '' and '$(RaviaNativeMode)' != 'ManagedOnly' and '$(RaviaNativeFlavor)' != 'three'" />
+    <PackageReference Include="Ravia.Native.Three.$(_RaviaDesktopRid)"
+                      Version="$(RaviaVersion)"
+                      Condition="'$(_RaviaDesktopRid)' != '' and '$(RaviaNativeMode)' != 'ManagedOnly' and '$(RaviaNativeFlavor)' == 'three'" />
   </ItemGroup>
 
   <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.targets" Condition="'$(RaviaRepoRoot)' != ''" />

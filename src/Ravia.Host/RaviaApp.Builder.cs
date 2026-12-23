@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Ravia.Bridge;
-using Ravia.Host.MacOS;
 
 namespace Ravia.Host;
 
@@ -197,8 +196,9 @@ public static class RaviaAppBuilderHostExtensions
     /// selection fails (<c>M14</c> <c>D7b</c>).
     /// </summary>
     /// <remarks>
-    /// When omitted, interactive macOS GUI sessions default to <see cref="MacOsRendererFailureDialog.Instance"/>
-    /// and headless / <c>--smoke-check</c> runs default to <see cref="ConsoleRendererFailureReporter"/>.
+    /// When omitted, interactive desktop sessions consult <see cref="IDesktopHostProvider.GetDefaultFailureReporter"/>
+    /// (for example, the native OS dialog on macOS) and headless / <c>--smoke-check</c> runs default to
+    /// <see cref="ConsoleRendererFailureReporter"/>.
     /// </remarks>
     public static RaviaAppBuilder UseRendererFailureReporter(
         this RaviaAppBuilder builder,
@@ -207,19 +207,6 @@ public static class RaviaAppBuilderHostExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(reporter);
         return builder.SetHostExtension(new RendererFailureReporterHolder(reporter));
-    }
-
-    /// <summary>
-    /// Registers strictly lazy macOS Cocoa <see cref="IRaviaBridge"/> defaults onto <paramref name="builder"/>
-    /// (trims to <c>0 B</c> when uncalled).
-    /// </summary>
-    public static RaviaAppBuilder UseMacOsBridge(
-        this RaviaAppBuilder builder,
-        MacOsBridgeOptions options = default)
-    {
-        ArgumentNullException.ThrowIfNull(builder);
-        return builder.ConfigureBridge((services, hostContext) =>
-            MacOsBridge.ConfigureDefaults(services, hostContext, options));
     }
 
     /// <summary>
@@ -270,6 +257,10 @@ public static class RaviaAppBuilderHostExtensions
         return Environment.GetCommandLineArgs();
     }
 
+    internal static bool HasExplicitFailureReporter(this RaviaAppConfiguration configuration) =>
+        configuration.TryGetHostExtension<RendererFailureReporterHolder>(out RendererFailureReporterHolder? holder) &&
+        holder is not null;
+
     internal static IRendererFailureReporter ResolveFailureReporter(
         this RaviaAppConfiguration? configuration,
         bool isInteractiveSession,
@@ -287,9 +278,7 @@ public static class RaviaAppBuilderHostExtensions
             return activeProvider.GetDefaultFailureReporter(isInteractiveSession);
         }
 
-        return isInteractiveSession && OperatingSystem.IsMacOS()
-            ? MacOsRendererFailureDialog.Instance
-            : s_defaultConsoleFailureReporter;
+        return s_defaultConsoleFailureReporter;
     }
 
     internal static bool GetEdrEnabled(this RaviaAppConfiguration configuration) =>

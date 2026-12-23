@@ -119,7 +119,7 @@ public sealed class CpuFrameRenderer : IFrameRenderer, IDisposable
 
     /// <inheritdoc />
     public int ActiveCpuPixelBufferCount =>
-        _disposed ? 0 : (_presenter is MacOS.MacOsCpuBitmapPresenter ? 2 : 1);
+        _disposed ? 0 : Math.Max(1, _presenter.ActiveBufferCount);
 
     /// <summary>
     /// Estimated total bytes occupied by active CPU pixel buffers (<c>ActiveCpuPixelBufferCount * W * H * 4</c>, 0 B GC).

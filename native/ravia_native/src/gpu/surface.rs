@@ -1,4 +1,5 @@
-//! Live native OS swapchain surface (`CAMetalLayer` on macOS/iOS, `ANativeWindow` on Android).
+//! Live native OS swapchain surface (`CAMetalLayer` on Apple, `ANativeWindow` on Android,
+//! `HWND` on Windows, `Wayland` / `X11` on Linux).
 
 mod acquire;
 
@@ -48,13 +49,9 @@ fn window_alpha_mode(
     }
 }
 
-#[cfg(target_os = "macos")]
-use foreign_types::ForeignTypeRef;
-
 use crate::abi::{
     RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, RaviaSurfaceDesc, ThemePalette,
     ValidatedFramePacket, SURFACE_FLAG_ENABLE_EDR, SURFACE_KIND_ANDROID_NATIVE_WINDOW,
-    SURFACE_KIND_CORE_ANIMATION_LAYER,
 };
 use crate::abi_m14::{
     validate_surface_adapter_flags, ADAPTER_ATTEMPT_FLAG_FALLBACK_ADAPTER,
@@ -62,6 +59,7 @@ use crate::abi_m14::{
     RENDERER_BACKEND_SYSTEM_SOFTWARE_GPU, SURFACE_FLAG_FORCE_SYSTEM_SOFTWARE_ADAPTER,
 };
 use crate::layout::RaviaContext;
+use crate::platform;
 
 use super::adapter_select::{
     enumerate_wgpu_candidates, select_adapter_bounded, single_failure_outcome,
@@ -80,7 +78,7 @@ pub fn select_surface_format_for_flags(
     formats: &[wgpu::TextureFormat],
     flags: u32,
 ) -> Option<wgpu::TextureFormat> {
-    if cfg!(target_vendor = "apple")
+    if platform::supports_edr_rgba16f()
         && (flags & SURFACE_FLAG_ENABLE_EDR) != 0
         && formats.contains(&wgpu::TextureFormat::Rgba16Float)
     {
@@ -102,56 +100,20 @@ pub fn select_surface_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::Te
     select_surface_format_for_flags(formats, 0)
 }
 
-unsafe fn create_wgpu_surface(
-    instance: &wgpu::Instance,
-    desc: &RaviaSurfaceDesc,
-) -> Result<wgpu::Surface<'static>, RaviaStatus> {
-    match desc.kind {
-        SURFACE_KIND_CORE_ANIMATION_LAYER => {
-            #[cfg(any(target_os = "macos", target_os = "ios"))]
-            {
-                let target =
-                    wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(desc.native_handle_primary);
-                // SAFETY: Caller guarantees `native_handle_primary` is a live `CAMetalLayer*`.
-                unsafe { instance.create_surface_unsafe(target) }
-                    .map_err(|_| RaviaStatus::GpuInitFailed)
-            }
-            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-            {
-                Err(RaviaStatus::InvalidArgument)
-            }
-        }
-        SURFACE_KIND_ANDROID_NATIVE_WINDOW => {
-            #[cfg(target_os = "android")]
-            {
-                let Some(window_ptr) = std::ptr::NonNull::new(desc.native_handle_primary) else {
-                    return Err(RaviaStatus::InvalidArgument);
-                };
-                let raw_display_handle = raw_window_handle::RawDisplayHandle::Android(
-                    raw_window_handle::AndroidDisplayHandle::new(),
-                );
-                let raw_window_handle = raw_window_handle::RawWindowHandle::AndroidNdk(
-                    raw_window_handle::AndroidNdkWindowHandle::new(window_ptr),
-                );
-                let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-                    raw_display_handle,
-                    raw_window_handle,
-                };
-                // SAFETY: Caller guarantees `native_handle_primary` is a live `ANativeWindow*`
-                // acquired via `ANativeWindow_fromSurface` that outlives this `RaviaSurface`.
-                unsafe { instance.create_surface_unsafe(target) }
-                    .map_err(|_| RaviaStatus::GpuInitFailed)
-            }
-            #[cfg(not(target_os = "android"))]
-            {
-                Err(RaviaStatus::InvalidArgument)
-            }
-        }
-        _ => Err(RaviaStatus::InvalidArgument),
-    }
+/// Executes a GPU drain closure during `Drop`, trapping any panic (e.g., lost or faulted device)
+/// so teardown never triggers an uncatchable double-panic abort across FFI.
+fn drain_on_drop<F: FnOnce()>(poll_fn: F) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(poll_fn)).is_ok()
 }
 
 /// Live native swapchain surface (`Bgra8Unorm`/`Rgba8Unorm`, `desired_maximum_frame_latency = 1`).
+///
+/// # Field Drop Order Invariant
+/// `surface` MUST remain declared before `renderer` so after [`Drop::drop`] drains submitted GPU
+/// work and releases `capture_target`, `wgpu::Surface<'static>` drops first (unconfiguring the
+/// swapchain and releasing borrowed OS window handles while `renderer.device` and the host window
+/// are still alive), followed by `SharedRenderer::drop` (purging viewports/videos and dropping
+/// `device`/`queue`). Rust never frees the host's window handles.
 pub struct RaviaSurface {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
@@ -162,6 +124,18 @@ pub struct RaviaSurface {
     max_texture_dim: u32,
     capture_target: Option<SurfaceCaptureTarget>,
     renderer: SharedRenderer,
+}
+
+impl Drop for RaviaSurface {
+    fn drop(&mut self) {
+        // Release lazily allocated capture readback resources and wait for submitted GPU work
+        // before `self.surface` drops and releases borrowed OS handles. Any panic from a lost or
+        // faulted device is trapped so teardown completes cleanly without aborting across FFI.
+        self.capture_target = None;
+        let _ = drain_on_drop(|| {
+            self.renderer.device.poll(wgpu::Maintain::Wait);
+        });
+    }
 }
 
 struct SurfaceCaptureTarget {
@@ -175,12 +149,17 @@ struct SurfaceCaptureTarget {
 }
 
 impl RaviaSurface {
-    /// Creates a `wgpu` surface bound to an OS layer handle (`CAMetalLayer*` on macOS/iOS,
-    /// `ANativeWindow*` on Android) using bounded multi-adapter probing (`<= 8` attempts).
+    /// Creates a `wgpu` surface bound to borrowed OS handles using bounded multi-adapter probing.
+    ///
+    /// Supports `CAMetalLayer*` (Apple), `ANativeWindow*` (Android), `HWND` + optional `HINSTANCE`
+    /// (Win32), `wl_surface*` + `wl_display*` (Wayland), and 32-bit Xlib `Window` XID + `Display*`
+    /// (X11), probing up to `8` adapter candidates.
     ///
     /// # Safety
-    /// `desc.native_handle_primary` must be a valid, live `CAMetalLayer*` (when `kind == 1`) or
-    /// `ANativeWindow*` (when `kind == 2`) that outlives the returned [`RaviaSurface`].
+    /// All OS native handles described by `desc` must be valid and live for the entire lifetime of
+    /// the returned [`RaviaSurface`] until [`Drop::drop`] finishes synchronously draining GPU work.
+    /// On X11 (`kind == 5`), `native_handle_primary` is treated strictly as an unsigned 32-bit
+    /// integer XID and is never dereferenced. Rust never frees the host's window or display handles.
     ///
     /// # Errors
     /// Returns [`RaviaStatus::InvalidArgument`], [`RaviaStatus::Unsupported`], or
@@ -191,7 +170,11 @@ impl RaviaSurface {
     }
 
     pub(crate) const fn validate_window_flags(desc: &RaviaSurfaceDesc) -> Result<(), RaviaStatus> {
-        let (flags, _) = split_window_flags(desc.kind, desc.flags, cfg!(target_os = "android"));
+        let (flags, _) = split_window_flags(
+            desc.kind,
+            desc.flags,
+            platform::android::surface::IS_SUPPORTED_TARGET,
+        );
         validate_surface_adapter_flags(flags)
     }
 
@@ -200,14 +183,20 @@ impl RaviaSurface {
     /// Validates adapter flags and surface descriptor fields before initializing `wgpu::Instance`.
     ///
     /// # Safety
-    /// `desc.native_handle_primary` must be a valid, live `CAMetalLayer*` (when `kind == 1`) or
-    /// `ANativeWindow*` (when `kind == 2`) that outlives the returned [`RaviaSurface`].
+    /// All OS native handles described by `desc` (`kind` in `1..=5`) must be valid and live until
+    /// the returned [`RaviaSurface`] is dropped (which synchronously drains submitted GPU work
+    /// before releasing the underlying `wgpu::Surface`). On X11 (`kind == 5`),
+    /// `native_handle_primary` is treated strictly as a 32-bit integer XID and never dereferenced.
+    /// Rust never frees the host's window or display handles.
     #[allow(clippy::too_many_lines)]
     pub unsafe fn create_with_report(
         desc: &RaviaSurfaceDesc,
     ) -> (Result<Self, RaviaStatus>, SelectionOutcome) {
-        let (adapter_flags, configured) =
-            split_window_flags(desc.kind, desc.flags, cfg!(target_os = "android"));
+        let (adapter_flags, configured) = split_window_flags(
+            desc.kind,
+            desc.flags,
+            platform::android::surface::IS_SUPPORTED_TARGET,
+        );
         let desc = &RaviaSurfaceDesc {
             flags: adapter_flags,
             ..*desc
@@ -242,7 +231,7 @@ impl RaviaSurface {
             );
         }
 
-        if let Err(err) = crate::platform::validate_surface_desc_handles(desc) {
+        if let Err(err) = platform::validate_surface_desc_handles(desc) {
             let status = err.to_status();
             return (
                 Err(status),
@@ -256,13 +245,7 @@ impl RaviaSurface {
             );
         }
 
-        let backends = if cfg!(any(target_os = "macos", target_os = "ios")) {
-            wgpu::Backends::METAL
-        } else if cfg!(target_os = "android") {
-            wgpu::Backends::VULKAN
-        } else {
-            wgpu::Backends::PRIMARY
-        };
+        let backends = platform::surface_wgpu_backends();
 
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends,
@@ -270,7 +253,7 @@ impl RaviaSurface {
         });
 
         // SAFETY: Caller upholds handle validity/lifetime contract documented on `Self::create_with_report`.
-        let surface = match unsafe { create_wgpu_surface(&instance, desc) } {
+        let surface = match unsafe { platform::create_wgpu_surface(&instance, desc) } {
             Ok(s) => s,
             Err(status) => {
                 return (
@@ -303,25 +286,13 @@ impl RaviaSurface {
                         | wgpu::Features::TEXTURE_COMPRESSION_BC
                         | wgpu::Features::TEXTURE_COMPRESSION_ASTC
                         | wgpu::Features::TEXTURE_COMPRESSION_ETC2);
-                #[cfg(target_os = "android")]
-                let (device, queue) = super::viewport_vulkan::open_android_vulkan_device(
+                let (device, queue) = platform::open_surface_device(
                     adapter,
                     "ravia_surface_device",
                     optional_features,
                     required_limits,
                 )
                 .map_err(|status| (FAILURE_STAGE_DEVICE_CREATION, status))?;
-                #[cfg(not(target_os = "android"))]
-                let (device, queue) = pollster::block_on(adapter.request_device(
-                    &wgpu::DeviceDescriptor {
-                        label: Some("ravia_surface_device"),
-                        required_features: optional_features,
-                        required_limits,
-                        memory_hints: wgpu::MemoryHints::MemoryUsage,
-                    },
-                    None,
-                ))
-                .map_err(|_| (FAILURE_STAGE_DEVICE_CREATION, RaviaStatus::GpuInitFailed))?;
 
                 let max_texture_dim = device.limits().max_texture_dimension_2d;
                 let caps = surface.get_capabilities(adapter);
@@ -353,15 +324,9 @@ impl RaviaSurface {
                     view_formats: vec![],
                 };
                 surface.configure(&device, &config);
-                #[cfg(target_os = "macos")]
-                if format == wgpu::TextureFormat::Rgba16Float
-                    && desc.kind == SURFACE_KIND_CORE_ANIMATION_LAYER
-                {
-                    // SAFETY: Caller guarantees `native_handle_primary` is a valid live `CAMetalLayer*`.
-                    let layer = unsafe {
-                        metal::MetalLayerRef::from_ptr(desc.native_handle_primary.cast())
-                    };
-                    layer.set_wants_extended_dynamic_range_content(true);
+                // SAFETY: Caller guarantees borrowed OS surface handles remain live during setup.
+                unsafe {
+                    platform::configure_surface_edr(desc, format);
                 }
 
                 let msaa4_supported = super::viewport_alloc::probe_msaa4_support(adapter);
@@ -861,16 +826,9 @@ pub fn select_swapchain_alpha_mode(
         };
     }
 
-    if cfg!(target_vendor = "apple") {
-        // `wgpu-hal 24.0.4` Metal exposes `[Opaque, PostMultiplied]` and sets `CAMetalLayer.opaque = NO`
-        // strictly on `PostMultiplied`, while CoreAnimation still composites premultiplied.
-        if supported.contains(&wgpu::CompositeAlphaMode::PostMultiplied) {
-            Ok(wgpu::CompositeAlphaMode::PostMultiplied)
-        } else {
-            Err(RaviaStatus::UnsupportedFormat)
-        }
-    } else if supported.contains(&wgpu::CompositeAlphaMode::PreMultiplied) {
-        Ok(wgpu::CompositeAlphaMode::PreMultiplied)
+    let preferred = platform::preferred_transparent_alpha_mode();
+    if supported.contains(&preferred) {
+        Ok(preferred)
     } else {
         Err(RaviaStatus::UnsupportedFormat)
     }
@@ -879,6 +837,7 @@ pub fn select_swapchain_alpha_mode(
 #[cfg(test)]
 mod android_tests {
     use super::*;
+    use crate::abi_surface::SURFACE_KIND_CORE_ANIMATION_LAYER;
     use wgpu::CompositeAlphaMode::{Inherit, Opaque, PostMultiplied, PreMultiplied};
 
     #[test]
@@ -939,5 +898,17 @@ mod android_tests {
             select_swapchain_alpha_mode(&[Inherit], true),
             Err(RaviaStatus::UnsupportedFormat)
         );
+    }
+
+    #[test]
+    fn drain_on_drop_returns_true_on_ok_and_traps_panics_without_unwinding() {
+        let mut ran = false;
+        assert!(drain_on_drop(|| {
+            ran = true;
+        }));
+        assert!(ran);
+        assert!(!drain_on_drop(|| {
+            panic!("simulated faulted GPU device poll panic");
+        }));
     }
 }

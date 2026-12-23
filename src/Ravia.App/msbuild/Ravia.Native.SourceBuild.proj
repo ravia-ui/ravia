@@ -1,0 +1,73 @@
+<Project>
+  <!--
+    Non-packable MSBuild coalescing project for desktop Source builds of ravia_native.
+    Invoked via <MSBuild> from Ravia.App.Native.targets with canonicalized global properties
+    so parallel builds across RaviaUi.slnx execute Cargo at most once per (Profile, Sw, RID) tuple.
+    Placed under src/Ravia.App/msbuild/ so dotnet build/pack src/Ravia.App never hits MSB1011.
+  -->
+  <PropertyGroup>
+    <_RaviaNativeRepoRoot>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../../..'))</_RaviaNativeRepoRoot>
+    <RaviaNativeProfile Condition="'$(RaviaNativeProfile)' == ''">debug</RaviaNativeProfile>
+    <RaviaEnableSoftwareRenderer Condition="'$(RaviaEnableSoftwareRenderer)' == ''">true</RaviaEnableSoftwareRenderer>
+    <RaviaTargetRid Condition="'$(RaviaTargetRid)' == ''">$([System.String]::Copy('$(NETCoreSdkPortableRuntimeIdentifier)').ToLowerInvariant())</RaviaTargetRid>
+
+    <_RaviaCargoManifestPath>$(_RaviaNativeRepoRoot)/native/Cargo.toml</_RaviaCargoManifestPath>
+    <_RaviaCargoFlag Condition="'$(RaviaNativeProfile)' == 'release'">--release</_RaviaCargoFlag>
+    <_RaviaCargoExtraArgs Condition="'$(RaviaEnableSoftwareRenderer)' == 'false'">--no-default-features</_RaviaCargoExtraArgs>
+    <_RaviaCargoTargetRoot Condition="'$(RaviaEnableSoftwareRenderer)' == 'false'">$(_RaviaNativeRepoRoot)/native/target/no-software</_RaviaCargoTargetRoot>
+    <_RaviaCargoTargetRoot Condition="'$(_RaviaCargoTargetRoot)' == ''">$(_RaviaNativeRepoRoot)/native/target</_RaviaCargoTargetRoot>
+
+    <!-- Windows cross-arch triple selection (direct cargo build without Bash). -->
+    <_RaviaHostArch>$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)</_RaviaHostArch>
+    <_RaviaWindowsCargoTriple Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaTargetRid)' == 'win-arm64' and '$(_RaviaHostArch)' != 'Arm64'">aarch64-pc-windows-msvc</_RaviaWindowsCargoTriple>
+    <_RaviaWindowsCargoTriple Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaTargetRid)' == 'win-x64' and '$(_RaviaHostArch)' != 'X64'">x86_64-pc-windows-msvc</_RaviaWindowsCargoTriple>
+    <_RaviaWindowsTargetFlag Condition="'$(_RaviaWindowsCargoTriple)' != ''">--target $(_RaviaWindowsCargoTriple)</_RaviaWindowsTargetFlag>
+
+    <!-- Detect unsupported cross-architecture Linux Source builds (never stage a host-arch .so into a cross-arch output). -->
+    <_RaviaLinuxCrossArchUnsupported Condition="$([MSBuild]::IsOSPlatform('Linux')) and (('$(RaviaTargetRid)' == 'linux-arm64' and '$(_RaviaHostArch)' != 'Arm64') or ('$(RaviaTargetRid)' == 'linux-x64' and '$(_RaviaHostArch)' != 'X64'))">true</_RaviaLinuxCrossArchUnsupported>
+
+    <_RaviaNativeOutDir Condition="'$(_RaviaWindowsCargoTriple)' != ''">$(_RaviaCargoTargetRoot)/$(_RaviaWindowsCargoTriple)/$(RaviaNativeProfile)</_RaviaNativeOutDir>
+    <_RaviaNativeOutDir Condition="'$(_RaviaNativeOutDir)' == ''">$(_RaviaCargoTargetRoot)/$(RaviaNativeProfile)</_RaviaNativeOutDir>
+
+    <_RaviaDynamicLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</_RaviaDynamicLib>
+    <_RaviaDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</_RaviaDynamicLib>
+    <_RaviaDynamicLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</_RaviaDynamicLib>
+    <_RaviaStaticLib Condition="!$([MSBuild]::IsOSPlatform('Windows'))">libravia_native.a</_RaviaStaticLib>
+    <_RaviaStaticLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.lib</_RaviaStaticLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/Cargo.toml" />
+    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/Cargo.lock" />
+    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/third_party/gpu-alloc/Cargo.toml" />
+    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/third_party/gpu-alloc/src/**/*" />
+    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/ravia_native/Cargo.toml" />
+    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/ravia_native/build.rs" />
+    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/ravia_native/src/**/*" />
+    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/ravia_native/assets/*" />
+  </ItemGroup>
+
+  <Target Name="_ValidateRaviaSourceBuildTargetArch"
+          BeforeTargets="BuildRaviaNativeDesktop">
+    <Error Condition="'$(_RaviaLinuxCrossArchUnsupported)' == 'true'"
+           Code="RAVIA_NATIVE_MODE"
+           Text="Cross-architecture Linux Source build for '$(RaviaTargetRid)' on host architecture '$(_RaviaHostArch)' is not supported because host Cargo would produce a mismatched binary. Build on a matching Linux architecture or use -p:RaviaNativeMode=Prebuilt." />
+  </Target>
+
+  <Target Name="BuildRaviaNativeDesktop"
+          DependsOnTargets="_ValidateRaviaSourceBuildTargetArch"
+          Inputs="@(RaviaRustInputs)"
+          Outputs="$(_RaviaNativeOutDir)/$(_RaviaDynamicLib);$(_RaviaNativeOutDir)/$(_RaviaStaticLib)">
+    <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaEnableSoftwareRenderer)' != 'false'"
+          Command="bash &quot;$(_RaviaNativeRepoRoot)/tools/ravia-cargo-build.sh&quot; --manifest &quot;$(_RaviaCargoManifestPath)&quot; --package ravia_native --lib-name ravia_native --target-os desktop --profile &quot;$(RaviaNativeProfile)&quot; --crate-type both" />
+    <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaEnableSoftwareRenderer)' == 'false'"
+          EnvironmentVariables="RAVIA_CARGO_TARGET_DIR=$(_RaviaCargoTargetRoot)"
+          Command="bash &quot;$(_RaviaNativeRepoRoot)/tools/ravia-cargo-build.sh&quot; --manifest &quot;$(_RaviaCargoManifestPath)&quot; --package ravia_native --lib-name ravia_native --target-os desktop --profile &quot;$(RaviaNativeProfile)&quot; --crate-type both --extra-args &quot;$(_RaviaCargoExtraArgs)&quot;" />
+    <Exec Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaEnableSoftwareRenderer)' != 'false'"
+          EnvironmentVariables="CARGO_TARGET_DIR=$(_RaviaCargoTargetRoot)"
+          Command="cargo build --manifest-path &quot;$(_RaviaCargoManifestPath)&quot; -p ravia_native --lib $(_RaviaCargoFlag) $(_RaviaWindowsTargetFlag)" />
+    <Exec Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaEnableSoftwareRenderer)' == 'false'"
+          EnvironmentVariables="CARGO_TARGET_DIR=$(_RaviaCargoTargetRoot)"
+          Command="cargo build --manifest-path &quot;$(_RaviaCargoManifestPath)&quot; -p ravia_native --lib $(_RaviaCargoFlag) $(_RaviaWindowsTargetFlag) $(_RaviaCargoExtraArgs)" />
+  </Target>
+</Project>

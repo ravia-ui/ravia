@@ -182,6 +182,13 @@ public interface IRaviaWindow
     /// <summary>True once the window has been closed and torn down.</summary>
     bool IsClosed { get; }
 
+    /// <summary>
+    /// Per-window <see cref="IBridgeHostContext"/> scoped to this window's own handles,
+    /// <see cref="IHostWindowLifecycle"/>, <see cref="IBridgeHostContext.ShutdownToken"/>, and UI-thread queue
+    /// (<c>null</c> on hosts that do not supply a window-scoped host context).
+    /// </summary>
+    IBridgeHostContext? HostContext => null;
+
     /// <summary>Current window title.</summary>
     string Title { get; }
 

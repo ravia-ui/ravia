@@ -496,21 +496,6 @@ fn db_has_face_mapping_scalar(
     false
 }
 
-#[cfg(target_vendor = "apple")]
-fn platform_query_os_font_fallback(query: OsFallbackQuery) -> Option<OsFallbackMatch> {
-    crate::system_font_fallback_apple::query_os_font_fallback(query)
-}
-
-#[cfg(target_os = "android")]
-fn platform_query_os_font_fallback(query: OsFallbackQuery) -> Option<OsFallbackMatch> {
-    crate::system_font_fallback_android::query_os_font_fallback(query)
-}
-
-#[cfg(not(any(target_vendor = "apple", target_os = "android")))]
-const fn platform_query_os_font_fallback(_query: OsFallbackQuery) -> Option<OsFallbackMatch> {
-    None
-}
-
 impl GlyphAtlas {
     /// Returns the combined monotonic font epoch across custom fonts and lazy OS fallback faces.
     #[must_use]
@@ -707,7 +692,7 @@ impl GlyphAtlas {
                 italic: req.shaped_attrs_style == FontStyle::Italic,
             };
 
-            let loaded = platform_query_os_font_fallback(query).is_some_and(|hit| {
+            let loaded = crate::platform::query_os_font_fallback(query).is_some_and(|hit| {
                 self.os_fallback
                     .load_and_verify_fallback_face(self.font_system.db_mut(), hit, req)
             });

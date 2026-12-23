@@ -40,6 +40,9 @@ internal sealed class RunCommandOptions
     public string? LanHost { get; init; }
     public string? WebRenderer { get; init; }
     public string? Renderer { get; init; }
+    public string? NativeMode { get; init; }
+    public string? NativeModeMsBuild { get; init; }
+    public string? Rid { get; init; }
     public bool NoBrowser { get; init; }
     public bool DryRun { get; init; }
     public bool Json { get; init; }
@@ -99,7 +102,9 @@ internal sealed record RunExecutionPlanReport(
     string? LanHost = null,
     string? WebRenderer = null,
     bool LaunchBrowser = false,
-    string? Renderer = null);
+    string? Renderer = null,
+    string? NativeMode = null,
+    string? Rid = null);
 
 /// <summary>Parser and validator for <c>ravia run</c> command-line arguments.</summary>
 internal static class RunOptionsParser
@@ -129,6 +134,9 @@ internal static class RunOptionsParser
         string? lanHost = null;
         string? webRenderer = null;
         string? renderer = null;
+        string? nativeMode = null;
+        string? nativeModeMsBuild = null;
+        string? rid = null;
         bool noBrowser = false;
         bool dryRun = false;
         bool json = false;
@@ -304,6 +312,35 @@ internal static class RunOptionsParser
                     renderer = normalizedDesktopRenderer;
                     break;
 
+                case "--native-mode":
+                    if (!TryReadValue(args, ref i, arg, out string? rawNativeMode, out error))
+                    {
+                        return false;
+                    }
+
+                    if (!DesktopTargetResolver.TryNormalizeNativeMode(rawNativeMode, out nativeModeMsBuild, out nativeMode, out error))
+                    {
+                        return false;
+                    }
+
+                    break;
+
+                case "-r":
+                case "--rid":
+                    if (!TryReadValue(args, ref i, arg, out string? rawRid, out error))
+                    {
+                        return false;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(rawRid) || rawRid.Trim().StartsWith('-'))
+                    {
+                        error = $"Invalid --rid '{rawRid}'.";
+                        return false;
+                    }
+
+                    rid = rawRid.Trim().ToLowerInvariant();
+                    break;
+
                 case "--no-browser":
                     noBrowser = true;
                     break;
@@ -363,6 +400,9 @@ internal static class RunOptionsParser
             LanHost = lanHost,
             WebRenderer = webRenderer,
             Renderer = renderer,
+            NativeMode = nativeMode,
+            NativeModeMsBuild = nativeModeMsBuild,
+            Rid = rid,
             NoBrowser = noBrowser,
             DryRun = dryRun,
             Json = json,

@@ -15,7 +15,9 @@ internal sealed record ResolvedRunProject(
     bool IsWebAssembly,
     bool UseArtifactsOutput,
     IReadOnlyList<string> WatchRoots,
-    string? DefaultWebRenderer = null);
+    string? DefaultWebRenderer = null,
+    bool IsMultiTargetSingleProject = false,
+    string? DeclaredDesktopHost = null);
 
 /// <summary>
 /// Resolves single-project multi-TFM, split-project (<c>.Desktop</c>/<c>.iOS</c>/<c>.Android</c>/<c>.Web</c>/<c>.Shared</c>),
@@ -26,6 +28,9 @@ internal static class RunProjectResolver
     private static readonly string[] SplitSuffixes =
     [
         ".Desktop.csproj",
+        ".MacOS.csproj",
+        ".Windows.csproj",
+        ".Linux.csproj",
         ".iOS.csproj",
         ".Android.csproj",
         ".Web.csproj",
@@ -47,7 +52,7 @@ internal static class RunProjectResolver
             ? Environment.CurrentDirectory
             : Path.GetFullPath(workingDirectory);
 
-        if (!TryLocateEntryPath(projectArg, baseDir, out string? entryPath, out error))
+        if (!TryLocateEntryPath(projectArg, baseDir, out string? entryPath, out bool isExplicitProject, out error))
         {
             return false;
         }
@@ -72,7 +77,11 @@ internal static class RunProjectResolver
             ? InferAutoTarget(parsed, env)
             : requestedTarget;
 
-        if (!TrySelectProjectForTarget(parsed, effectiveTarget, out ParsedRunProject? selected, out string? tfm, out error))
+        string? explicitEntryCsproj = isExplicitProject
+            ? Path.GetFullPath(entryPath!)
+            : null;
+
+        if (!TrySelectProjectForTarget(parsed, effectiveTarget, explicitEntryCsproj, out ParsedRunProject? selected, out string? tfm, out error))
         {
             return false;
         }
@@ -112,13 +121,16 @@ internal static class RunProjectResolver
             IsWebAssembly: selected.IsWebAssembly,
             UseArtifactsOutput: useArtifacts,
             WatchRoots: watchRoots,
-            DefaultWebRenderer: selected.DefaultWebRenderer);
+            DefaultWebRenderer: selected.DefaultWebRenderer,
+            IsMultiTargetSingleProject: selected.IsMultiTargetSingleProject,
+            DeclaredDesktopHost: selected.DeclaredDesktopHost);
         return true;
     }
 
-    private static bool TryLocateEntryPath(string? projectArg, string baseDir, out string? entryPath, out string? error)
+    private static bool TryLocateEntryPath(string? projectArg, string baseDir, out string? entryPath, out bool isExplicitProject, out string? error)
     {
         entryPath = null;
+        isExplicitProject = false;
         error = null;
 
         string candidate = string.IsNullOrWhiteSpace(projectArg)
@@ -129,8 +141,14 @@ internal static class RunProjectResolver
 
         if (File.Exists(candidate))
         {
-            if (candidate.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
-                candidate.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase))
+            if (candidate.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            {
+                entryPath = candidate;
+                isExplicitProject = true;
+                return true;
+            }
+
+            if (candidate.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase))
             {
                 entryPath = candidate;
                 return true;
@@ -146,6 +164,7 @@ internal static class RunProjectResolver
             if (csprojs.Length == 1)
             {
                 entryPath = csprojs[0];
+                isExplicitProject = true;
                 return true;
             }
 
@@ -417,6 +436,17 @@ internal static class RunProjectResolver
             }
         }
 
+        bool isMultiTargetSingleProject = !isWebAssembly &&
+            !isSharedLibrary &&
+            (iosTfm is not null || androidTfm is not null ||
+             doc.Descendants().Any(static e => e.Name.LocalName == "TargetFrameworks"));
+
+        string? declaredDesktopHost = ReadFirstElementValue(doc, "RaviaDesktopHost")
+            ?? (csprojPath.EndsWith(".MacOS.csproj", StringComparison.OrdinalIgnoreCase) ? "MacOS"
+                : csprojPath.EndsWith(".Windows.csproj", StringComparison.OrdinalIgnoreCase) ? "Windows"
+                : csprojPath.EndsWith(".Linux.csproj", StringComparison.OrdinalIgnoreCase) ? "Linux"
+                : null);
+
         parsed = new ParsedRunProject(
             Path: csprojPath,
             Directory: dir,
@@ -432,7 +462,9 @@ internal static class RunProjectResolver
             ApplicationTitle: ReadFirstElementValue(doc, "ApplicationTitle"),
             UseArtifactsOutput: useArtifacts,
             ProjectReferences: projRefs,
-            DefaultWebRenderer: ReadFirstElementValue(doc, "RaviaWebRenderer"));
+            DefaultWebRenderer: ReadFirstElementValue(doc, "RaviaWebRenderer"),
+            IsMultiTargetSingleProject: isMultiTargetSingleProject,
+            DeclaredDesktopHost: declaredDesktopHost);
         return true;
     }
 
@@ -474,6 +506,7 @@ internal static class RunProjectResolver
     private static bool TrySelectProjectForTarget(
         IReadOnlyList<ParsedRunProject> projects,
         RunTarget target,
+        string? explicitEntryCsproj,
         out ParsedRunProject? selected,
         out string? tfm,
         out string? error)
@@ -522,12 +555,28 @@ internal static class RunProjectResolver
 
             case RunTarget.MacOs:
             default:
-                selected = projects.FirstOrDefault(static p => !p.IsSharedLibrary && !p.IsWebAssembly && p.DesktopTfm is not null && p.Path.EndsWith(".Desktop.csproj", StringComparison.OrdinalIgnoreCase))
-                    ?? projects.FirstOrDefault(static p => !p.IsSharedLibrary && !p.IsWebAssembly && p.DesktopTfm is not null && string.Equals(p.OutputType, "Exe", StringComparison.OrdinalIgnoreCase))
-                    ?? projects.FirstOrDefault(static p => !p.IsSharedLibrary && !p.IsWebAssembly && p.DesktopTfm is not null);
+                if (explicitEntryCsproj is not null)
+                {
+                    ParsedRunProject? explicitProject = projects.FirstOrDefault(p =>
+                        string.Equals(Path.GetFullPath(p.Path), explicitEntryCsproj, StringComparison.OrdinalIgnoreCase));
+                    if (explicitProject is not null && IsNonMacOsDesktopHost(explicitProject))
+                    {
+                        error = $"Project '{Path.GetFileName(explicitProject.Path)}' targets desktop host '{explicitProject.DeclaredDesktopHost}', which is incompatible with macOS target '-t macos'. Run this head on {explicitProject.DeclaredDesktopHost} or select a macOS/unified desktop head.";
+                        return false;
+                    }
+                }
+
+                selected = projects.FirstOrDefault(static p => !p.IsSharedLibrary && !p.IsWebAssembly && p.DesktopTfm is not null && p.Path.EndsWith(".MacOS.csproj", StringComparison.OrdinalIgnoreCase))
+                    ?? projects.FirstOrDefault(static p => !p.IsSharedLibrary && !p.IsWebAssembly && p.DesktopTfm is not null && p.Path.EndsWith(".Desktop.csproj", StringComparison.OrdinalIgnoreCase) && !IsNonMacOsDesktopHost(p))
+                    ?? projects.FirstOrDefault(static p => !p.IsSharedLibrary && !p.IsWebAssembly && p.DesktopTfm is not null && string.Equals(p.OutputType, "Exe", StringComparison.OrdinalIgnoreCase) && !IsNonMacOsDesktopHost(p))
+                    ?? projects.FirstOrDefault(static p => !p.IsSharedLibrary && !p.IsWebAssembly && p.DesktopTfm is not null && !IsNonMacOsDesktopHost(p));
                 if (selected is null)
                 {
-                    error = "No macOS/desktop target framework (net11.0 / net11.0-macos) found in workspace.";
+                    ParsedRunProject? otherDesktopHead = projects.FirstOrDefault(static p =>
+                        !p.IsSharedLibrary && !p.IsWebAssembly && p.DesktopTfm is not null && IsNonMacOsDesktopHost(p));
+                    error = otherDesktopHead is not null
+                        ? $"Found only non-macOS desktop head '{Path.GetFileName(otherDesktopHead.Path)}' (RaviaDesktopHost={otherDesktopHead.DeclaredDesktopHost}); cannot run on macOS target '-t macos'. Select a macOS or unified desktop head."
+                        : "No macOS/desktop target framework (net11.0 / net11.0-macos) found in workspace.";
                     return false;
                 }
 
@@ -535,6 +584,10 @@ internal static class RunProjectResolver
                 return true;
         }
     }
+
+    private static bool IsNonMacOsDesktopHost(ParsedRunProject project) =>
+        string.Equals(project.DeclaredDesktopHost, "Windows", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(project.DeclaredDesktopHost, "Linux", StringComparison.OrdinalIgnoreCase);
 
     private static IReadOnlyList<string> BuildWatchRoots(string entryProjectPath, IReadOnlyList<ParsedRunProject> workspaceProjects)
     {
@@ -778,5 +831,7 @@ internal static class RunProjectResolver
         string? ApplicationTitle,
         bool UseArtifactsOutput,
         IReadOnlyList<string> ProjectReferences,
-        string? DefaultWebRenderer = null);
+        string? DefaultWebRenderer = null,
+        bool IsMultiTargetSingleProject = false,
+        string? DeclaredDesktopHost = null);
 }

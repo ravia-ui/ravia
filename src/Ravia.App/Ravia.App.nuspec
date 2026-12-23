@@ -21,7 +21,6 @@
         <dependency id="Ravia.Compiler" version="$version$" include="Analyzers,Build,BuildTransitive" exclude="Compile,Runtime" />
         <dependency id="Ravia.Gpu" version="$version$" exclude="Build,Analyzers" />
         <dependency id="Ravia.Host" version="$version$" exclude="Build,Analyzers" />
-        <dependency id="Ravia.Native.osx-arm64" version="$version$" exclude="Build,Analyzers" />
         <dependency id="Ravia.Diagnostics" version="$version$" exclude="Build,Analyzers" />
       </group>
       <group targetFramework="net11.0-ios16.0">
@@ -53,11 +52,15 @@
   <files>
     <file src="$taskDll$" target="tasks/net11.0/Ravia.App.Tasks.dll" />
     <file src="buildTransitive/Ravia.App.props" target="buildTransitive/Ravia.App.props" />
+    <file src="buildTransitive/Ravia.App.Native.props" target="buildTransitive/Ravia.App.Native.props" />
     <file src="buildTransitive/Ravia.App.targets" target="buildTransitive/Ravia.App.targets" />
+    <file src="buildTransitive/Ravia.App.Native.targets" target="buildTransitive/Ravia.App.Native.targets" />
     <file src="buildTransitive/Ravia.App.Cng.targets" target="buildTransitive/Ravia.App.Cng.targets" />
     <file src="buildTransitive/Ravia.App.WebAssetsExport.targets" target="buildTransitive/Ravia.App.WebAssetsExport.targets" />
     <file src="buildTransitive/Ravia.App.props" target="build/Ravia.App.props" />
+    <file src="buildTransitive/Ravia.App.Native.props" target="build/Ravia.App.Native.props" />
     <file src="buildTransitive/Ravia.App.targets" target="build/Ravia.App.targets" />
+    <file src="buildTransitive/Ravia.App.Native.targets" target="build/Ravia.App.Native.targets" />
     <file src="buildTransitive/Ravia.App.Cng.targets" target="build/Ravia.App.Cng.targets" />
     <file src="buildTransitive/Ravia.App.WebAssetsExport.targets" target="build/Ravia.App.WebAssetsExport.targets" />
     <file src="$repoRoot$/README.md" target="README.md" />

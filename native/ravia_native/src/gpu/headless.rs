@@ -90,13 +90,7 @@ impl RaviaHeadless {
             );
         }
 
-        let backends = if cfg!(target_os = "macos") {
-            wgpu::Backends::METAL
-        } else if cfg!(target_os = "android") {
-            wgpu::Backends::VULKAN
-        } else {
-            wgpu::Backends::PRIMARY
-        };
+        let backends = crate::platform::surface_wgpu_backends();
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends,
             ..wgpu::InstanceDescriptor::default()
@@ -157,11 +151,7 @@ impl RaviaHeadless {
             return Err(RaviaStatus::InvalidArgument);
         }
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: if cfg!(target_os = "macos") {
-                wgpu::Backends::METAL
-            } else {
-                wgpu::Backends::PRIMARY
-            },
+            backends: crate::platform::surface_wgpu_backends(),
             ..wgpu::InstanceDescriptor::default()
         });
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {

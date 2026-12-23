@@ -407,61 +407,6 @@ public sealed unsafe class RaviaSoftwareRenderer : ICpuPixelProducer, IRaviaCont
     }
 }
 
-public sealed unsafe partial class RaviaGpuSurface
-{
-    internal RaviaGpuSurface(nint handle)
-        : this(handle, default)
-    {
-    }
-
-    internal RaviaGpuSurface(nint handle, in RaviaGpuSelectionReport selectionReport)
-    {
-        _handle = handle;
-        SelectionReport = selectionReport;
-    }
-
-    /// <summary>
-    /// Attempts to create a live GPU swapchain surface while populating bounded multi-adapter selection
-    /// attempts (up to <c>8</c> deterministic candidates, zero same-adapter retries) and summary report
-    /// (<c>M14</c> Wave 7B, 0 B managed allocation on failure).
-    /// </summary>
-    /// <remarks>
-    /// Because native enumeration already bounds multi-adapter probing to at most <c>8</c> candidates,
-    /// desktop hosts (<c>D7b</c>) MUST configure <c>MaxHardwareAttempts = 1</c> over this entrypoint to
-    /// prevent multiplicative retry amplification.
-    /// </remarks>
-    public static RaviaStatus TryCreateWithReport(
-        in RaviaSurfaceDesc desc,
-        Span<RaviaAdapterAttemptInfo> attemptsOut,
-        out RaviaGpuSelectionReport report,
-        out RaviaGpuSurface? surface)
-    {
-        RaviaSurfaceDesc local = desc;
-        RaviaGpuSelectionReport localReport = default;
-        nint handle = 0;
-        RaviaStatus status;
-        fixed (RaviaAdapterAttemptInfo* attemptsPtr = attemptsOut)
-        {
-            status = NativeMethods.SurfaceCreateWithReport(
-                &local,
-                attemptsOut.IsEmpty ? null : attemptsPtr,
-                (uint)attemptsOut.Length,
-                &localReport,
-                &handle);
-        }
-
-        report = localReport;
-        if (status != RaviaStatus.Ok)
-        {
-            surface = null;
-            return status;
-        }
-
-        surface = new RaviaGpuSurface(handle, in localReport);
-        return RaviaStatus.Ok;
-    }
-}
-
 public sealed unsafe partial class RaviaHeadlessRenderer
 {
     private RaviaHeadlessRenderer(

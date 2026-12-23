@@ -11,14 +11,19 @@
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
   </PropertyGroup>
 
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.Native.props"
+          Condition="'$(RaviaRepoRoot)' != '' and ('$(RaviaNativeMode)' == '' or '$(RaviaNativeMode)' == 'Source')" />
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
-    <ProjectReference Include="../RaviaStarterApp.Shared/RaviaStarterApp.Shared.csproj" />
+    <ProjectReference Include="../RaviaStarterApp.Shared/RaviaStarterApp.Shared.csproj"
+                      GlobalPropertiesToRemove="RaviaDesktopHost;RaviaNativeFlavor;RaviaNativeMode;PublishAot;RuntimeIdentifier;SelfContained" />
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Testing/Ravia.Testing.csproj" Condition="'$(RaviaRepoRoot)' != ''" />
     <PackageReference Include="Ravia.Testing" Version="$(RaviaVersion)" Condition="'$(RaviaRepoRoot)' == ''" />
   </ItemGroup>
 
-  <Import Project="$(RaviaRepoRoot)/src/Ravia.Testing/buildTransitive/Ravia.Testing.targets" Condition="'$(RaviaRepoRoot)' != ''" />
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.Native.targets"
+          Condition="'$(RaviaRepoRoot)' != '' and ('$(RaviaNativeMode)' == '' or '$(RaviaNativeMode)' == 'Source')" />
 </Project>

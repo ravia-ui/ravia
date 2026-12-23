@@ -1,0 +1,32 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="../src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <Project Path="../src/Ravia/Ravia.csproj" />
+    <Project Path="../src/Ravia.Navigation/Ravia.Navigation.csproj" />
+    <Project Path="../src/Ravia.Controls/Ravia.Controls.csproj" />
+    <Project Path="../src/Ravia.RichText/Ravia.RichText.csproj" />
+    <Project Path="../src/Ravia.A2Ui/Ravia.A2Ui.csproj" />
+    <Project Path="../src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj" />
+    <Project Path="../src/Ravia.Video/Ravia.Video.csproj" />
+    <Project Path="../src/Ravia.Maps/Ravia.Maps.csproj" />
+    <Project Path="../src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
+    <Project Path="../src/Ravia.Audio/Ravia.Audio.csproj" />
+    <Project Path="../src/Ravia.Camera/Ravia.Camera.csproj" />
+    <Project Path="../src/Ravia.Compiler/Ravia.Compiler.csproj" />
+    <Project Path="../src/Ravia.Web/Ravia.Web.csproj" />
+    <Project Path="../src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
+    <Project Path="../src/Ravia.Video.Web/Ravia.Video.Web.csproj" />
+    <Project Path="../src/Ravia.MapLibre.Web/Ravia.MapLibre.Web.csproj" />
+    <Project Path="../src/Ravia.Audio.Web/Ravia.Audio.Web.csproj" />
+    <Project Path="../src/Ravia.Camera.Web/Ravia.Camera.Web.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="../samples/Ravia.Samples.M7d.Web/Ravia.Samples.M7d.Web.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="../tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="../tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj" />
+  </Folder>
+</Solution>

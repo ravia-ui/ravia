@@ -10,9 +10,24 @@ internal static partial class DoctorProbes
         IDoctorEnvironment env,
         IProcessCommandRunner runner,
         string target,
+        string? nativeMode,
         TimeSpan timeout,
         CancellationToken ct)
     {
+        if (target is "portable" or "windows" or "linux" ||
+            (string.Equals(nativeMode, "managed-only", StringComparison.Ordinal) && target != "android"))
+        {
+            string reason = $"Skipped for --target {target}{(nativeMode is not null ? $" --native-mode {nativeMode}" : string.Empty)}";
+            return
+            [
+                new DoctorCheckResult("android.sdk", "android", "Android SDK", DoctorCheckStatus.Skipped, false, reason),
+                new DoctorCheckResult("android.ndk", "android", "Android NDK", DoctorCheckStatus.Skipped, false, reason),
+                new DoctorCheckResult("android.jdk", "android", "JDK 17+ (Android)", DoctorCheckStatus.Skipped, false, reason),
+                new DoctorCheckResult("android.adb", "android", "Android Debug Bridge (adb)", DoctorCheckStatus.Skipped, false, reason),
+                new DoctorCheckResult("android.avd", "android", "Android Vulkan AVD", DoctorCheckStatus.Skipped, false, reason),
+            ];
+        }
+
         bool required = target == "android";
         string? sdkRoot = ResolveAndroidSdkRoot(env);
         DoctorCheckResult sdkResult = EvaluateAndroidSdk(env, sdkRoot, required);
@@ -29,13 +44,35 @@ internal static partial class DoctorProbes
         IDoctorEnvironment env,
         IProcessCommandRunner runner,
         string target,
+        string? nativeMode,
         TimeSpan timeout,
         CancellationToken ct)
     {
-        bool required = target == "rust";
-        Task<DoctorCheckResult> cargoTask = ProbeRustCargoAsync(runner, required, timeout, ct);
-        Task<DoctorCheckResult> targetsTask = ProbeRustTargetsAsync(runner, required, timeout, ct);
-        Task<DoctorCheckResult> uniffiTask = ProbeUniffiBindgenAsync(env, runner, required, timeout, ct);
+        if (target == "portable" ||
+            (nativeMode is "managed-only" or "prebuilt" && target != "rust"))
+        {
+            string reason = nativeMode is not null
+                ? $"Skipped for --native-mode {nativeMode} (Rust toolchain not required)"
+                : "Skipped for --target portable (Rust toolchain not required)";
+            return
+            [
+                new DoctorCheckResult("rust.cargo", "rust", "Rust / Cargo", DoctorCheckStatus.Skipped, false, reason),
+                new DoctorCheckResult("rust.targets", "rust", "Rust Mobile Targets", DoctorCheckStatus.Skipped, false, reason),
+                new DoctorCheckResult("rust.uniffi", "rust", "uniffi-bindgen-cs", DoctorCheckStatus.Skipped, false, reason),
+            ];
+        }
+
+        bool cargoRequired = target == "rust" || string.Equals(nativeMode, "source", StringComparison.Ordinal);
+        bool mobileTargetsRequired = target == "rust";
+        bool uniffiRequired = target == "rust";
+        bool skipDesktopOptionalRustChecks = target is "desktop" or "macos" or "windows" or "linux";
+        Task<DoctorCheckResult> cargoTask = ProbeRustCargoAsync(runner, cargoRequired, timeout, ct);
+        Task<DoctorCheckResult> targetsTask = skipDesktopOptionalRustChecks
+            ? Task.FromResult(new DoctorCheckResult("rust.targets", "rust", "Rust Mobile Targets", DoctorCheckStatus.Skipped, false, $"Skipped for desktop --target {target} (mobile Rust targets not required)"))
+            : ProbeRustTargetsAsync(runner, mobileTargetsRequired, timeout, ct);
+        Task<DoctorCheckResult> uniffiTask = skipDesktopOptionalRustChecks
+            ? Task.FromResult(new DoctorCheckResult("rust.uniffi", "rust", "uniffi-bindgen-cs", DoctorCheckStatus.Skipped, false, $"Skipped for desktop --target {target} (uniffi-bindgen-cs not required)"))
+            : ProbeUniffiBindgenAsync(env, runner, uniffiRequired, timeout, ct);
         await Task.WhenAll(cargoTask, targetsTask, uniffiTask).ConfigureAwait(false);
         return [cargoTask.Result, targetsTask.Result, uniffiTask.Result];
     }

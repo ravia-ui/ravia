@@ -1,0 +1,15 @@
+<!-- Build individual OS heads on their matching host (e.g. dotnet build RaviaStarterApp.MacOS/RaviaStarterApp.MacOS.csproj -r osx-arm64). -->
+<Solution>
+  <Project Path="RaviaStarterApp.Shared/RaviaStarterApp.Shared.csproj" />
+  <Project Path="RaviaStarterApp.MacOS/RaviaStarterApp.MacOS.csproj" />
+  <Project Path="RaviaStarterApp.Windows/RaviaStarterApp.Windows.csproj" />
+  <Project Path="RaviaStarterApp.Linux/RaviaStarterApp.Linux.csproj" />
+<!--#if (!desktop-only)-->
+  <Project Path="RaviaStarterApp.iOS/RaviaStarterApp.iOS.csproj" />
+  <Project Path="RaviaStarterApp.Android/RaviaStarterApp.Android.csproj" />
+<!--#endif-->
+<!--#if (web)-->
+  <Project Path="RaviaStarterApp.Web/RaviaStarterApp.Web.csproj" />
+<!--#endif-->
+  <Project Path="RaviaStarterApp.Tests/RaviaStarterApp.Tests.csproj" />
+</Solution>

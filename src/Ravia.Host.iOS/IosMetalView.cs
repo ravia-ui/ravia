@@ -1,7 +1,5 @@
 using CoreAnimation;
-using Native = Ravia.Host.MacOS.ObjCRuntime;
 using ObjCRuntime;
-using Ravia.Host.MacOS;
 
 namespace Ravia.Host.iOS;
 
@@ -187,11 +185,11 @@ public sealed class IosMetalView : UIView
         UIScreen? screen = Window?.WindowScene?.Screen;
         if (screen is not null)
         {
-            return MacOsMaterialPolicy.SanitizeEdrHeadroom(screen.PotentialEdrHeadroom);
+            return AppleMaterialPolicy.SanitizeEdrHeadroom(screen.PotentialEdrHeadroom);
         }
 
 #pragma warning disable CA1422 // Fallback before UIView is attached to a UIWindowScene.
-        return MacOsMaterialPolicy.SanitizeEdrHeadroom(UIScreen.MainScreen.PotentialEdrHeadroom);
+        return AppleMaterialPolicy.SanitizeEdrHeadroom(UIScreen.MainScreen.PotentialEdrHeadroom);
 #pragma warning restore CA1422
     }
 
@@ -360,21 +358,21 @@ public sealed class IosMetalView : UIView
     private void CollectSystemPress(NSObject obj, ref bool stop)
     {
         if (obj is UIPress { Key: null })
-            Native.MsgSend_Void_IntPtr(_systemPresses, Native.RegisterSelector("addObject:"), obj.Handle);
+            IosObjCInterop.MsgSend_Void_IntPtr(_systemPresses, IosObjCInterop.RegisterSelector("addObject:"), obj.Handle);
     }
 
     // NSMutableSet<T> is not an NSSet<T> in the managed binding. Dispatch the
     // autoreleased subset directly to the UIKit base implementation without a GC copy.
     private unsafe void ForwardSystemPresses(UIView receiver, NSSet<UIPress> presses, UIPressesEvent evt, string selector)
     {
-        nint subset = Native.MsgSend_IntPtr(Native.GetClass("NSMutableSet"), Native.RegisterSelector("set"));
+        nint subset = IosObjCInterop.MsgSend_IntPtr(IosObjCInterop.GetClass("NSMutableSet"), IosObjCInterop.RegisterSelector("set"));
         _systemPresses = subset;
         try { presses.Enumerate(_collectSystemPress); }
         finally { _systemPresses = 0; }
 
-        nint baseClass = Native.GetClass(receiver is UITextField ? "UITextField" : receiver is UITextView ? "UITextView" : "UIView");
-        nint cmd = Native.RegisterSelector(selector);
-        nint implementation = Native.MsgSend_IntPtr_IntPtr(baseClass, Native.RegisterSelector("instanceMethodForSelector:"), cmd);
+        nint baseClass = IosObjCInterop.GetClass(receiver is UITextField ? "UITextField" : receiver is UITextView ? "UITextView" : "UIView");
+        nint cmd = IosObjCInterop.RegisterSelector(selector);
+        nint implementation = IosObjCInterop.MsgSend_IntPtr_IntPtr(baseClass, IosObjCInterop.RegisterSelector("instanceMethodForSelector:"), cmd);
         ((delegate* unmanaged<nint, nint, nint, nint, void>)implementation)(receiver.Handle, cmd, subset, evt.Handle);
     }
 

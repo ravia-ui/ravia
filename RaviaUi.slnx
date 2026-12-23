@@ -1,47 +1,65 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Ravia.Bridge/Ravia.Bridge.csproj" />
-    <Project Path="src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj" />
     <Project Path="src/Ravia/Ravia.csproj" />
     <Project Path="src/Ravia.Fx/Ravia.Fx.csproj" />
     <Project Path="src/Ravia.Lottie/Ravia.Lottie.csproj" />
-    <Project Path="src/Ravia.Web/Ravia.Web.csproj" />
-    <Project Path="src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
     <Project Path="src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <Project Path="src/Ravia.Controls/Ravia.Controls.csproj" />
-    <Project Path="src/Ravia.A2Ui/Ravia.A2Ui.csproj" />
-    <Project Path="src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj" />
-    <Project Path="src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj" />
-    <Project Path="src/Ravia.Maps/Ravia.Maps.csproj" />
-    <Project Path="src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
-    <Project Path="src/Ravia.MapLibre.Web/Ravia.MapLibre.Web.csproj" />
-    <Project Path="src/Ravia.Three/Ravia.Three.csproj" />
-    <Project Path="src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />
-    <Project Path="src/Ravia.Video/Ravia.Video.csproj" />
-    <Project Path="src/Ravia.Video.Web/Ravia.Video.Web.csproj" />
     <Project Path="src/Ravia.RichText/Ravia.RichText.csproj" />
-    <Project Path="src/Ravia.Sqlite/Ravia.Sqlite.csproj" />
-    <Project Path="src/Ravia.Sqlite.Generators/Ravia.Sqlite.Generators.csproj" />
     <Project Path="src/Ravia.Rust/Ravia.Rust.csproj" />
     <Project Path="src/Ravia.Compiler/Ravia.Compiler.csproj" />
     <Project Path="src/Ravia.LanguageServer/Ravia.LanguageServer.csproj" />
     <Project Path="src/Ravia.Gpu/Ravia.Gpu.csproj" />
-    <Project Path="src/Ravia.Host/Ravia.Host.csproj" />
-    <Project Path="src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" />
-    <Project Path="src/Ravia.Host.Windows/Ravia.Host.Windows.csproj" />
-    <Project Path="src/Ravia.Host.Linux/Ravia.Host.Linux.csproj" />
     <Project Path="src/Ravia.Testing/Ravia.Testing.csproj" />
     <Project Path="src/Ravia.Diagnostics/Ravia.Diagnostics.csproj" />
     <Project Path="src/Ravia.App/Ravia.App.csproj" />
     <Project Path="src/Ravia.Cli/Ravia.Cli.csproj" />
+  </Folder>
+  <Folder Name="/src/Bridge/">
+    <Project Path="src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <Project Path="src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj" />
+  </Folder>
+  <Folder Name="/src/Hosts/">
+    <Project Path="src/Ravia.Host/Ravia.Host.csproj" />
+    <Project Path="src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" />
+    <Project Path="src/Ravia.Host.Windows/Ravia.Host.Windows.csproj" />
+    <Project Path="src/Ravia.Host.Linux/Ravia.Host.Linux.csproj" />
     <Project Path="src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />
     <Project Path="src/Ravia.Host.Android/Ravia.Host.Android.csproj" />
+  </Folder>
+  <Folder Name="/src/Native/">
     <Project Path="src/Ravia.Native.osx-arm64/Ravia.Native.osx-arm64.csproj" />
+    <Project Path="src/Ravia.Native.ios/Ravia.Native.ios.csproj" />
+    <Project Path="src/Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" />
     <Project Path="src/Ravia.Native.Three.osx-arm64/Ravia.Native.Three.osx-arm64.csproj" />
     <Project Path="src/Ravia.Native.Three.ios/Ravia.Native.Three.ios.csproj" />
     <Project Path="src/Ravia.Native.Three.android-arm64/Ravia.Native.Three.android-arm64.csproj" />
-    <Project Path="src/Ravia.Native.ios/Ravia.Native.ios.csproj" />
-    <Project Path="src/Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" />
+  </Folder>
+  <Folder Name="/src/Sqlite/">
+    <Project Path="src/Ravia.Sqlite/Ravia.Sqlite.csproj" />
+    <Project Path="src/Ravia.Sqlite.Generators/Ravia.Sqlite.Generators.csproj" />
+  </Folder>
+  <Folder Name="/src/Web/">
+    <Project Path="src/Ravia.Web/Ravia.Web.csproj" />
+    <Project Path="src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
+  </Folder>
+  <Folder Name="/src/A2Ui/">
+    <Project Path="src/Ravia.A2Ui/Ravia.A2Ui.csproj" />
+    <Project Path="src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj" />
+    <Project Path="src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj" />
+  </Folder>
+  <Folder Name="/src/Maps/">
+    <Project Path="src/Ravia.Maps/Ravia.Maps.csproj" />
+    <Project Path="src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
+    <Project Path="src/Ravia.MapLibre.Web/Ravia.MapLibre.Web.csproj" />
+  </Folder>
+  <Folder Name="/src/3dThree/">
+    <Project Path="src/Ravia.Three/Ravia.Three.csproj" />
+    <Project Path="src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />
+  </Folder>
+  <Folder Name="/src/Video/">
+    <Project Path="src/Ravia.Video/Ravia.Video.csproj" />
+    <Project Path="src/Ravia.Video.Web/Ravia.Video.Web.csproj" />
   </Folder>
   <Folder Name="/src/Camera/">
     <Project Path="src/Ravia.Camera/Ravia.Camera.csproj" />

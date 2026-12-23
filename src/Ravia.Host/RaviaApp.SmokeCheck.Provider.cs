@@ -19,39 +19,92 @@ public static partial class RaviaApp
         IRendererFailureReporter failureReporter,
         bool isGuiSession)
     {
-        bool createGpuSurface = isGuiSession && resolution.EffectiveMode != RaviaRendererMode.SoftwareOnly;
-        using INativeWindowBackend backend = provider.CreateWindowBackend(options, createGpuSurface);
-        long engineStartTicks = Stopwatch.GetTimestamp();
-        ViewportMetrics metrics = backend.CurrentMetrics;
-        var selectionRequest = new RaviaRendererSelectionRequest(
-            AppRequestedMode: resolution.RequestedMode,
-            PhysicalWidth: metrics.PhysicalWidth,
-            PhysicalHeight: metrics.PhysicalHeight,
-            DpiScale: metrics.DpiScale,
-            MaxImageCacheBytes: options.MaxImageCacheBytes,
-            RequireCpuPresenter: isGuiSession,
-            InheritedBackend: null,
-            InheritedPolicyResolution: resolution);
-
-        Span<RaviaRendererAttemptRecord> attempts = stackalloc RaviaRendererAttemptRecord[RaviaRendererSelector.MaxTotalAttempts];
-        using IDesktopRendererStartupProbe probe = provider.CreateStartupProbe(backend, options, metrics);
-        RaviaRendererSelectionResult selection = RaviaRendererSelector.Select(
-            probe,
-            in selectionRequest,
-            attempts,
-            out int attemptCount);
-        if (!selection.Succeeded)
+        if (provider.UsesNativeGpuContext &&
+            !DesktopRendererStartupCoordinator.TryCheckPreWindowSoftwareCompiled(
+                in resolution,
+                QueryIsSoftwareCompiledSafe(),
+                out RaviaRendererFailureInfo preFailure,
+                out RaviaRendererAttemptRecord preAttempt))
         {
-            RaviaRendererFailureInfo failure = selection.Failure ?? new RaviaRendererFailureInfo(
-                RequestedMode: resolution.RequestedMode,
-                FailureStage: RaviaRendererFailureStage.AllBackendsFailed,
-                StatusCode: (uint)RaviaStatus.GpuInitFailed,
-                AttemptCount: selection.TotalAttempts,
-                Summary: "Renderer startup failed.");
-            failureReporter.ReportTerminalFailure(in failure, attempts[..attemptCount], isInteractiveSession: false);
+            Span<RaviaRendererAttemptRecord> preAttempts = stackalloc RaviaRendererAttemptRecord[1];
+            preAttempts[0] = preAttempt;
+            failureReporter.ReportTerminalFailure(in preFailure, preAttempts, isInteractiveSession: false);
             return 1;
         }
 
+        long osBackendStartTicks = Stopwatch.GetTimestamp();
+        bool createGpuSurface = isGuiSession && resolution.EffectiveMode != RaviaRendererMode.SoftwareOnly;
+        INativeWindowBackend? backend = provider.CreateWindowBackend(options, createGpuSurface);
+        IDesktopRendererStartupProbe? probe = null;
+        try
+        {
+            double osBackendInitMs = Stopwatch.GetElapsedTime(osBackendStartTicks).TotalMilliseconds;
+
+            long engineStartTicks = Stopwatch.GetTimestamp();
+            ViewportMetrics metrics = backend.CurrentMetrics;
+            var selectionRequest = new RaviaRendererSelectionRequest(
+                AppRequestedMode: resolution.RequestedMode,
+                PhysicalWidth: metrics.PhysicalWidth,
+                PhysicalHeight: metrics.PhysicalHeight,
+                DpiScale: metrics.DpiScale,
+                MaxImageCacheBytes: options.MaxImageCacheBytes,
+                RequireCpuPresenter: isGuiSession,
+                InheritedBackend: null,
+                InheritedPolicyResolution: resolution);
+
+            Span<RaviaRendererAttemptRecord> attempts = stackalloc RaviaRendererAttemptRecord[RaviaRendererSelector.MaxTotalAttempts];
+            probe = provider.CreateStartupProbe(backend, options, metrics);
+            RaviaRendererSelectionResult selection = RaviaRendererSelector.Select(
+                probe,
+                in selectionRequest,
+                attempts,
+                out int attemptCount);
+            if (!selection.Succeeded)
+            {
+                // Dispose probe and unattached backend strictly BEFORE calling the failure reporter.
+                probe.Dispose();
+                probe = null;
+                backend.Dispose();
+                backend = null;
+
+                RaviaRendererFailureInfo failure = DesktopRendererStartupCoordinator.BuildTerminalFailure(in selection, in resolution);
+                failureReporter.ReportTerminalFailure(in failure, attempts[..attemptCount], isInteractiveSession: false);
+                return 1;
+            }
+
+            return RunProviderSmokeCheckSession(
+                provider,
+                options,
+                scene,
+                appConfig,
+                in selection,
+                isGuiSession,
+                backend,
+                probe,
+                metrics,
+                osBackendInitMs,
+                engineStartTicks);
+        }
+        finally
+        {
+            probe?.Dispose();
+            backend?.Dispose();
+        }
+    }
+
+    private static int RunProviderSmokeCheckSession(
+        IDesktopHostProvider provider,
+        WindowOptions options,
+        IRaviaScene scene,
+        RaviaAppConfiguration? appConfig,
+        in RaviaRendererSelectionResult selection,
+        bool isGuiSession,
+        INativeWindowBackend backend,
+        IDesktopRendererStartupProbe probe,
+        ViewportMetrics metrics,
+        double osBackendInitMs,
+        long engineStartTicks)
+    {
         using var arena = new FrameArena();
         using RaviaGpuContext? context = provider.UsesNativeGpuContext ? new RaviaGpuContext() : null;
         using IDesktopWindowRendererSession session = probe.TakeSession(context, in selection, metrics.DpiScale);
@@ -90,7 +143,7 @@ public static partial class RaviaApp
 
             Func<IImageFetcher>? imageFetcherFactory = options.ImageFetcherFactory;
             Func<IVideoPlayerFactory>? videoPlayerFactory = options.VideoPlayerFactory;
-            INativeHostBackend? nativeHostBackend = null;
+            INativeHostBackend? nativeHostBackend = backend.NativeHostBackend;
 
             if (appConfig is not null)
             {
@@ -103,7 +156,10 @@ public static partial class RaviaApp
                     pluginDisposables);
                 imageFetcherFactory = pluginContext.ImageFetcherFactory;
                 videoPlayerFactory = pluginContext.VideoPlayerFactory;
-                nativeHostBackend = pluginContext.NativeHostBackend;
+                if (pluginContext.NativeHostBackend is not null)
+                {
+                    nativeHostBackend = pluginContext.NativeHostBackend;
+                }
             }
             else if (options.BridgeFactory is not null)
             {
@@ -123,7 +179,7 @@ public static partial class RaviaApp
             }
 
             nativeHostManager = new NativeHostManager(nativeHostBackend);
-            double swapchainInitMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
+            double rendererInitMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
 
             if (context is not null)
             {
@@ -166,17 +222,33 @@ public static partial class RaviaApp
             }
 
             scene.AttachNativeHostManager(nativeHostManager);
+            scene.AttachSystemMaterialProvider(backend.SystemMaterialProvider);
             ComponentSceneFactory.MountDeferredRootIfPending(scene);
             scene.AttachWakeup(backend.PostWakeup);
 
             var controller = new FrameLoopController(scene, arena, session.FrameRenderer, metrics);
+            AccessibilityPreferences initialPrefs = backend.CurrentAccessibilityPreferences;
+            _ = controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
             if (session.IsBuiltInCpu)
             {
                 controller.SetWindowMaterialTransparentBackdropRequested(false);
                 _ = controller.SetRenderCapabilities(RenderCapabilities.None);
             }
+            else
+            {
+                controller.SetWindowMaterialTransparentBackdropRequested(backend.IsWindowMaterialActive);
+                _ = controller.SetRenderCapabilities(AppleMaterialPolicy.ResolveEffectiveCapabilities(
+                    RenderCapabilities.AllGpu,
+                    backend.IsSystemMaterialSupported,
+                    backend.IsEdrEnabled,
+                    backend.CurrentEdrHeadroom));
+            }
 
-            backend.AttachNativeOverlayController(controller);
+            backend.SetAccessibilityTarget(controller);
+            if (ReferenceEquals(nativeHostBackend, backend.NativeHostBackend))
+            {
+                backend.AttachNativeOverlayController(controller);
+            }
 
             FrameStepResult firstStep;
             using (backend.EnterAutoreleasePool())
@@ -301,7 +373,11 @@ public static partial class RaviaApp
                     customSmoke,
                     backend,
                     session,
+                    metrics,
                     controller,
+                    osBackendInitMs,
+                    rendererInitMs,
+                    firstFrameMs,
                     firstStep,
                     idleFrames,
                     themeSwapOk);
@@ -321,12 +397,14 @@ public static partial class RaviaApp
                 videoManager,
                 nativeHostManager,
                 controller,
-                swapchainInitMs,
+                osBackendInitMs,
+                rendererInitMs,
                 firstFrameMs,
                 firstStep,
                 idleFrames,
                 idleFootprintBytes,
                 activeFootprintBytes,
+                toggleEnabled,
                 themeSwapOk);
         }
         finally
@@ -334,7 +412,9 @@ public static partial class RaviaApp
             Exception? firstTeardownError = null;
             RunTeardownStep(scene.UnmountScene, ref firstTeardownError);
             RunTeardownStep(scene.DetachWakeup, ref firstTeardownError);
+            RunTeardownStep(() => backend.SetAccessibilityTarget(null), ref firstTeardownError);
             RunTeardownStep(() => backend.AttachNativeOverlayController(null), ref firstTeardownError);
+            RunTeardownStep(() => scene.AttachSystemMaterialProvider(null), ref firstTeardownError);
             RunTeardownStep(() => scene.AttachNativeHostManager(null), ref firstTeardownError);
             RunTeardownStep(() => scene.AttachVideoManager(null), ref firstTeardownError);
             RunTeardownStep(() => scene.AttachViewportManager(null), ref firstTeardownError);
@@ -360,96 +440,6 @@ public static partial class RaviaApp
         }
     }
 
-    private static int RunProviderCpuBenchmarkAndGates(
-        IDesktopHostProvider provider,
-        WindowOptions options,
-        SmokeCheckOptions? customSmoke,
-        INativeWindowBackend backend,
-        IDesktopWindowRendererSession session,
-        FrameLoopController controller,
-        FrameStepResult firstStep,
-        int idleFrames,
-        bool themeSwapOk)
-    {
-        if (provider.UsesNativeGpuContext && session.CpuRenderer is null)
-        {
-            Console.Error.WriteLine("FAIL: native CPU provider smoke check requires a live CpuFrameRenderer.");
-            return 1;
-        }
-
-        for (int i = 0; i < CpuWarmupFrameCount; i++)
-        {
-            controller.MarkDirty();
-            using (backend.EnterAutoreleasePool())
-            {
-                _ = controller.StepIfDirty();
-                if (controller.SurfaceTimeoutCount != 0)
-                {
-                    return 1;
-                }
-            }
-        }
-
-        double[] frameMs = new double[CpuBenchmarkFrameCount];
-        long gcBefore = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < CpuBenchmarkFrameCount; i++)
-        {
-            long fStart = Stopwatch.GetTimestamp();
-            controller.MarkDirty();
-            using (backend.EnterAutoreleasePool())
-            {
-                _ = controller.StepIfDirty();
-                if (controller.SurfaceTimeoutCount != 0)
-                {
-                    return 1;
-                }
-            }
-
-            frameMs[i] = Stopwatch.GetElapsedTime(fStart).TotalMilliseconds;
-        }
-
-        long gcDeltaBytes = GC.GetAllocatedBytesForCurrentThread() - gcBefore;
-        ComputeLatencyStats(frameMs, out double meanMs, out double p95Ms);
-
-        bool verifyTrim = customSmoke?.VerifyAggressiveImageTrim ?? false;
-        RaviaImageCacheStats imgBefore = default;
-        bool hasBefore = session.CpuRenderer is not null && session.CpuRenderer.TryGetImageCacheStats(out imgBefore);
-        ulong residentBefore = hasBefore ? imgBefore.ResidentBytes : 0UL;
-        bool hasAfter = false;
-        ulong residentAfter = 0UL;
-        if (verifyTrim && session.CpuRenderer is not null)
-        {
-            session.CpuRenderer.TrimImageCache(aggressive: true);
-            hasAfter = session.CpuRenderer.TryGetImageCacheStats(out RaviaImageCacheStats imgAfter);
-            residentAfter = hasAfter ? imgAfter.ResidentBytes : 0UL;
-        }
-
-        bool trimOk = session.CpuRenderer is null
-            ? true
-            : EvaluateAggressiveImageTrim(verifyTrim, hasBefore, hasAfter, residentAfter);
-        bool hasMetalLayer = backend.SurfaceKind == RaviaSurfaceKind.CoreAnimationLayer &&
-            backend.NativeSurfaceHandle != 0;
-
-        Console.WriteLine($"[Ravia M14 SmokeCheck] Mode=ProviderCpuWindow ({provider.PlatformId})");
-        Console.WriteLine($"  Active Backend:        {session.RendererInfo.ActiveBackend} (WgpuInitialized={session.RendererInfo.WgpuInitialized}, HasMetalLayer={hasMetalLayer}, ActiveCapabilities={session.RendererInfo.ActiveCapabilities})");
-        Console.WriteLine($"  Engine First Frame:    kind={firstStep.Kind}, draw_calls={firstStep.Stats.DrawCalls}, instances={firstStep.Stats.InstanceCount}, glyphs={firstStep.Stats.GlyphCount}");
-        Console.WriteLine($"  Live Idle Frames:      {idleFrames} (gate == 0)");
-        Console.WriteLine($"  SW2 ThemeSwap:         {(themeSwapOk ? "PASS (FullRender)" : "FAIL")}");
-        Console.WriteLine($"  {CpuBenchmarkFrameCount} Warm CPU Frames:   mean={meanMs:F3} ms, p95={p95Ms:F3} ms");
-        Console.WriteLine($"  GC Bytes/{CpuBenchmarkFrameCount}f:          {gcDeltaBytes} B (gate == 0 B)");
-
-        return EvaluateCpuSmokeGates(
-            session.RendererInfo,
-            hasMetalLayer,
-            firstStep,
-            idleFrames,
-            themeSwapOk,
-            gcDeltaBytes,
-            residentBefore,
-            options.MaxImageCacheBytes,
-            trimOk);
-    }
-
     private static int RunProviderGpuBenchmarkAndGates(
         IDesktopHostProvider provider,
         WindowOptions options,
@@ -464,12 +454,14 @@ public static partial class RaviaApp
         VideoManager? videoManager,
         NativeHostManager? nativeHostManager,
         FrameLoopController controller,
+        double osBackendInitMs,
         double swapchainInitMs,
         double firstFrameMs,
         FrameStepResult firstStep,
         int idleFrames,
         ulong idleFootprintBytes,
         ulong activeFootprintBytes,
+        bool effectiveThemeToggleKey,
         bool themeSwapOk)
     {
         if (provider.UsesNativeGpuContext && (session.GpuSurface is null || context is null))
@@ -480,6 +472,7 @@ public static partial class RaviaApp
 
         double meanMs = 0.0;
         double p95Ms = 0.0;
+        long liveGcDeltaBytes = 0L;
         long gcDeltaBytes;
         int liveCycledFrames = LiveSwapchainCycleCount;
 
@@ -515,7 +508,7 @@ public static partial class RaviaApp
                 }
             }
 
-            long liveGcDeltaBytes = GC.GetAllocatedBytesForCurrentThread() - liveGcBefore;
+            liveGcDeltaBytes = GC.GetAllocatedBytesForCurrentThread() - liveGcBefore;
             liveCycledFrames = controller.TotalPresentedFrames - presentedBeforeCycle;
 
             // Stage 4b: Unthrottled 120-frame Retina GPU throughput via offscreen RaviaHeadlessRenderer.
@@ -526,12 +519,41 @@ public static partial class RaviaApp
             viewportManager?.RebindBackend(retinaBench);
             videoManager?.RebindBackend(retinaBench);
             nativeHostManager?.RebindBackend(null);
+            scene.AttachSystemMaterialProvider(null);
             double[] frameMs = new double[BenchmarkFrameCount];
             try
             {
                 var benchRenderer = new HeadlessFrameRenderer(gpuContext, retinaBench);
                 var benchController = new FrameLoopController(scene, arena, benchRenderer, metrics);
                 _ = benchController.SetRenderCapabilities(RenderCapabilities.StandardGpu);
+
+                if (customSmoke is { AwaitInitialImages: true })
+                {
+                    for (int p = 0; p < 2; p++)
+                    {
+                        benchController.MarkDirty();
+                        _ = benchController.StepIfDirty();
+                        if (benchController.SurfaceTimeoutCount != 0)
+                        {
+                            return 1;
+                        }
+                    }
+
+                    long benchImgWait = Stopwatch.GetTimestamp();
+                    while ((scene.PendingImageDecodeCount > 0 || benchController.IsDirty) &&
+                           Stopwatch.GetElapsedTime(benchImgWait).TotalMilliseconds < 5000.0)
+                    {
+                        Thread.Sleep(5);
+                        if (benchController.IsDirty)
+                        {
+                            _ = benchController.StepIfDirty();
+                            if (benchController.SurfaceTimeoutCount != 0)
+                            {
+                                return 1;
+                            }
+                        }
+                    }
+                }
 
                 for (int i = 0; i < WarmupFrameCount; i++)
                 {
@@ -612,27 +634,61 @@ public static partial class RaviaApp
         double maxActiveMiB = customSmoke?.MaxActiveFootprintMiB ?? MaxActiveRetinaFootprintMiB;
         double idleMiB = idleFootprintBytes / (1024.0 * 1024.0);
         double activeMiB = activeFootprintBytes / (1024.0 * 1024.0);
-        string gpuModeLabel = backend.SurfaceKind == RaviaSurfaceKind.CoreAnimationLayer
+        bool isNativeMacMetal = provider.UsesNativeGpuContext &&
+            backend.SurfaceKind == RaviaSurfaceKind.CoreAnimationLayer;
+        string gpuModeLabel = isNativeMacMetal
             ? "MetalWindow"
             : $"ProviderGpuWindow ({provider.PlatformId})";
 
+        RaviaImageCacheStats imgBefore = default;
+        bool trimOk = true;
+        if (provider.UsesNativeGpuContext)
+        {
+            RaviaGpuSurface surface = session.GpuSurface!;
+            RaviaGpuContext gpuContext = context!;
+            imgBefore = surface.GetImageCacheStats();
+            if (customSmoke is { VerifyAggressiveImageTrim: true })
+            {
+                surface.TrimImageCache(gpuContext, aggressive: true);
+                trimOk = surface.GetImageCacheStats().ResidentBytes == 0;
+            }
+        }
+
         Console.WriteLine($"[Ravia M0 SmokeCheck] Mode={gpuModeLabel}");
+        if (isNativeMacMetal)
+        {
+            Console.WriteLine($"  OS AppKit IPC:         {osBackendInitMs:F2} ms (informational)");
+        }
+
         Console.WriteLine($"  GPU Swapchain Init:    {swapchainInitMs:F2} ms (gate < {MaxSwapchainInitMs:F2} ms)");
         Console.WriteLine($"  Engine First Frame:    {firstFrameMs:F2} ms (draw_calls={firstStep.Stats.DrawCalls}, instances={firstStep.Stats.InstanceCount}, glyphs={firstStep.Stats.GlyphCount}, gate < {MaxFirstFrameMs:F2} ms)");
-        Console.WriteLine($"  Live Idle Frames:      {idleFrames} (gate == 0)");
-        Console.WriteLine($"  O(1) ThemeSwap:        {(themeSwapOk ? "PASS" : "FAIL")}");
-        Console.WriteLine($"  Live Drawable Cycle:   {liveCycledFrames}/{LiveSwapchainCycleCount} frames");
+        Console.WriteLine($"  Live Idle Frames:      {idleFrames} over {GuiIdleObserveMs:F0} ms (gate == 0)");
         if (provider.UsesNativeGpuContext)
         {
             Console.WriteLine($"  Idle phys_footprint:   {idleMiB:F2} MiB ({idleFootprintBytes} B, gate < {maxIdleMiB:F0} MiB)");
-            Console.WriteLine($"  Active phys_footprint: {activeMiB:F2} MiB ({activeFootprintBytes} B, gate < {maxActiveMiB:F0} MiB)");
-            Console.WriteLine($"  120 Retina Frames:     mean={meanMs:F3} ms, p95={p95Ms:F3} ms at {metrics.PhysicalWidth}x{metrics.PhysicalHeight} (gate < {MaxWarmFrameMs:F2} ms)");
         }
 
-        Console.WriteLine($"  GC Bytes/Warm:         {gcDeltaBytes} B (gate == 0 B)");
+        string themeSwapModeLabel = effectiveThemeToggleKey ? "KeyCode.T" : "programmatic single-theme";
+        Console.WriteLine(provider.UsesNativeGpuContext
+            ? $"  O(1) ThemeSwap:        {(themeSwapOk ? "PASS" : "FAIL")} ({themeSwapModeLabel}, active Retina phys_footprint={activeMiB:F2} MiB, gate < {maxActiveMiB:F0} MiB)"
+            : $"  O(1) ThemeSwap:        {(themeSwapOk ? "PASS" : "FAIL")}");
+        if (provider.UsesNativeGpuContext && customSmoke.HasValue)
+        {
+            Console.WriteLine($"  GPU Image Cache:       {imgBefore.ResidentBytes} B / {imgBefore.BudgetBytes} B (atlas={imgBefore.AtlasImageCount}, standalone={imgBefore.StandaloneImageCount}, trim={(trimOk ? "PASS" : "FAIL")})");
+        }
+
+        Console.WriteLine($"  Live Drawable Cycle:   {liveCycledFrames}/{LiveSwapchainCycleCount} frames (Immediate, GC={liveGcDeltaBytes} B)");
+        if (provider.UsesNativeGpuContext)
+        {
+            Console.WriteLine($"  120 Retina Frames:     mean={meanMs:F3} ms, p95={p95Ms:F3} ms at {metrics.PhysicalWidth}x{metrics.PhysicalHeight} (gate < {MaxWarmFrameMs:F2} ms)");
+            Console.WriteLine($"  GC Bytes/120f:         {gcDeltaBytes} B (gate == 0 B)");
+        }
+        else
+        {
+            Console.WriteLine($"  GC Bytes/Warm:         {gcDeltaBytes} B (gate == 0 B)");
+        }
 
         bool passed = true;
-
         if (liveCycledFrames != LiveSwapchainCycleCount)
         {
             Console.Error.WriteLine($"FAIL: expected {LiveSwapchainCycleCount} live swapchain frames, observed {liveCycledFrames}");
@@ -665,8 +721,6 @@ public static partial class RaviaApp
 
         if (provider.UsesNativeGpuContext)
         {
-            bool verifyImageTrim = customSmoke?.VerifyAggressiveImageTrim ?? false;
-
             if (swapchainInitMs >= MaxSwapchainInitMs)
             {
                 Console.Error.WriteLine($"FAIL: GPU swapchain init {swapchainInitMs:F2} ms >= {MaxSwapchainInitMs:F2} ms");
@@ -697,23 +751,16 @@ public static partial class RaviaApp
                 passed = false;
             }
 
-            RaviaGpuSurface surface = session.GpuSurface!;
-            RaviaGpuContext gpuContext = context!;
-            RaviaImageCacheStats imgBefore = surface.GetImageCacheStats();
             if (imgBefore.ResidentBytes > options.MaxImageCacheBytes)
             {
                 Console.Error.WriteLine($"FAIL: GPU image cache resident {imgBefore.ResidentBytes} B > budget {options.MaxImageCacheBytes} B");
                 passed = false;
             }
 
-            if (verifyImageTrim)
+            if (!trimOk)
             {
-                surface.TrimImageCache(gpuContext, aggressive: true);
-                if (surface.GetImageCacheStats().ResidentBytes != 0)
-                {
-                    Console.Error.WriteLine("FAIL: aggressive image cache trim did not release resident GPU bytes to 0");
-                    passed = false;
-                }
+                Console.Error.WriteLine("FAIL: aggressive image cache trim did not release resident GPU bytes to 0");
+                passed = false;
             }
         }
 

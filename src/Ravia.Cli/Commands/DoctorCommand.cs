@@ -5,7 +5,7 @@ using Ravia.Diagnostics;
 namespace Ravia.Cli.Commands;
 
 /// <summary>
-/// Implements <c>ravia doctor [--target all|desktop|macos|ios|android|rust] [--json] [--strict] [--timeout N]</c>
+/// Implements <c>ravia doctor [--target all|portable|desktop|macos|windows|linux|ios|android|rust] [--native-mode managed-only|prebuilt|source] [--json] [--strict] [--timeout N]</c>
 /// to validate .NET 11, Xcode/iOS/macOS, Android SDK/NDK/JDK/Vulkan AVD, and optional Rust/UniFFI prerequisites.
 /// </summary>
 internal static class DoctorCommand
@@ -23,6 +23,7 @@ internal static class DoctorCommand
         CancellationToken ct = default)
     {
         string target = "all";
+        string? nativeMode = null;
         bool asJson = false;
         bool strict = false;
         int timeoutSeconds = DefaultTimeoutSeconds;
@@ -45,18 +46,32 @@ internal static class DoctorCommand
                 case "-t":
                     if (i + 1 >= args.Count)
                     {
-                        await stderr.WriteLineAsync($"Option '{args[i]}' requires a value (all|desktop|macos|ios|android|rust).").ConfigureAwait(false);
+                        await stderr.WriteLineAsync($"Option '{args[i]}' requires a value (all|portable|desktop|macos|windows|linux|ios|android|rust).").ConfigureAwait(false);
                         return 2;
                     }
 
                     string rawTarget = args[++i].Trim().ToLowerInvariant();
-                    if (rawTarget is not ("all" or "desktop" or "macos" or "ios" or "android" or "rust"))
+                    if (rawTarget is not ("all" or "portable" or "desktop" or "macos" or "windows" or "linux" or "ios" or "android" or "rust"))
                     {
-                        await stderr.WriteLineAsync($"Unknown --target value '{rawTarget}' (expected all, desktop, macos, ios, android, or rust).").ConfigureAwait(false);
+                        await stderr.WriteLineAsync($"Unknown --target value '{rawTarget}' (expected all, portable, desktop, macos, windows, linux, ios, android, or rust).").ConfigureAwait(false);
                         return 2;
                     }
 
                     target = rawTarget;
+                    break;
+                case "--native-mode":
+                    if (i + 1 >= args.Count)
+                    {
+                        await stderr.WriteLineAsync("Option '--native-mode' requires a value (managed-only|prebuilt|source).").ConfigureAwait(false);
+                        return 2;
+                    }
+
+                    if (!DesktopTargetResolver.TryNormalizeNativeMode(args[++i], out _, out nativeMode, out string? nativeModeErr))
+                    {
+                        await stderr.WriteLineAsync(nativeModeErr).ConfigureAwait(false);
+                        return 2;
+                    }
+
                     break;
                 case "--timeout":
                     if (i + 1 >= args.Count ||
@@ -78,16 +93,16 @@ internal static class DoctorCommand
         IDoctorEnvironment env = environment ?? SystemDoctorEnvironment.Instance;
         TimeSpan timeout = TimeSpan.FromSeconds(timeoutSeconds);
 
-        Task<IReadOnlyList<DoctorCheckResult>> dotnetTask = DoctorProbes.ProbeDotNetAsync(env, runner, target, timeout, ct);
-        Task<IReadOnlyList<DoctorCheckResult>> appleTask = DoctorProbes.ProbeAppleAsync(env, runner, target, timeout, ct);
-        Task<IReadOnlyList<DoctorCheckResult>> androidTask = DoctorProbes.ProbeAndroidAsync(env, runner, target, timeout, ct);
-        Task<IReadOnlyList<DoctorCheckResult>> rustTask = DoctorProbes.ProbeRustAsync(env, runner, target, timeout, ct);
+        Task<IReadOnlyList<DoctorCheckResult>> dotnetTask = DoctorProbes.ProbeDotNetAsync(env, runner, target, nativeMode, timeout, ct);
+        Task<IReadOnlyList<DoctorCheckResult>> appleTask = DoctorProbes.ProbeAppleAsync(env, runner, target, nativeMode, timeout, ct);
+        Task<IReadOnlyList<DoctorCheckResult>> androidTask = DoctorProbes.ProbeAndroidAsync(env, runner, target, nativeMode, timeout, ct);
+        Task<IReadOnlyList<DoctorCheckResult>> rustTask = DoctorProbes.ProbeRustAsync(env, runner, target, nativeMode, timeout, ct);
 
         await Task.WhenAll(dotnetTask, appleTask, androidTask, rustTask).ConfigureAwait(false);
 
         var checks = new List<DoctorCheckResult>(16);
         checks.AddRange(dotnetTask.Result);
-        checks.Add(DoctorProbes.ProbeSoftwareRenderer(env, target));
+        checks.Add(DoctorProbes.ProbeSoftwareRenderer(env, target, nativeMode));
         checks.AddRange(appleTask.Result);
         checks.AddRange(androidTask.Result);
         checks.AddRange(rustTask.Result);
@@ -103,7 +118,8 @@ internal static class DoctorCommand
             Strict: strict,
             OverallStatus: overall,
             ExitCode: exitCode,
-            Checks: checks);
+            Checks: checks,
+            NativeMode: nativeMode);
 
         if (asJson)
         {
@@ -183,7 +199,8 @@ internal static class DoctorCommand
         stdout.WriteLine("Validate .NET 11, Xcode/iOS/macOS, Android SDK/NDK/JDK/Vulkan AVD, and optional Rust/UniFFI prerequisites.");
         stdout.WriteLine();
         stdout.WriteLine("Options:");
-        stdout.WriteLine("  -t, --target <target>   Scope required checks: all (default), desktop, macos, ios, android, rust");
+        stdout.WriteLine("  -t, --target <target>         Scope required checks: all (default), portable, desktop, macos, windows, linux, ios, android, rust");
+        stdout.WriteLine("  --native-mode <mode>          Scope native/Rust checks: managed-only, prebuilt, source");
         stdout.WriteLine("  --json                  Emit machine-readable JSON report (camelCase, lowercase status enums)");
         stdout.WriteLine("  --strict                Treat warnings as exit code 1");
         stdout.WriteLine("  --timeout <seconds>     Per-probe subprocess timeout in seconds (1..120, default: 5)");

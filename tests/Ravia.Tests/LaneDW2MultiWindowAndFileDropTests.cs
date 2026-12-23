@@ -53,7 +53,7 @@ public sealed class LaneDW2MultiWindowAndFileDropTests
     [Fact]
     public void MacOsBackendSources_HaveZeroStaticActiveInstanceCrossTalk()
     {
-        string macOsDir = Path.Combine(LocateRepoRoot(), "src", "Ravia.Host", "MacOS");
+        string macOsDir = Path.Combine(LocateRepoRoot(), "src", "Ravia.Host.MacOS");
         foreach (string file in Directory.EnumerateFiles(macOsDir, "*.cs", SearchOption.AllDirectories))
         {
             foreach (string rawLine in File.ReadLines(file))
@@ -397,7 +397,7 @@ public sealed class LaneDW2MultiWindowAndFileDropTests
         Assert.Equal(450.0f, ly);
 
         // Verify MacOsWindowBackend.FileDrop overrides wantsPeriodicDraggingUpdates -> 0 (NO) and draggingEnded:.
-        string fileDropSrc = File.ReadAllText(Path.Combine(LocateRepoRoot(), "src", "Ravia.Host", "MacOS", "MacOsWindowBackend.FileDrop.cs"));
+        string fileDropSrc = File.ReadAllText(Path.Combine(LocateRepoRoot(), "src", "Ravia.Host.MacOS", "MacOsWindowBackend.FileDrop.cs"));
         Assert.Contains("wantsPeriodicDraggingUpdates", fileDropSrc, StringComparison.Ordinal);
         Assert.Contains("prepareForDragOperation:", fileDropSrc, StringComparison.Ordinal);
         Assert.Contains("draggingEnded:", fileDropSrc, StringComparison.Ordinal);

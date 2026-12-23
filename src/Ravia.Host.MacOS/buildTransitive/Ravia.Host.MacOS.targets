@@ -1,0 +1,55 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaHostMacOsTargetsImported)' != 'true'">
+    <_RaviaHostMacOsTargetsImported>true</_RaviaHostMacOsTargetsImported>
+    <_RaviaMacOsEffectiveTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaMacOsEffectiveTargetPlatform>
+    <_RaviaMacOsAutoRegister Condition="'$(RaviaDisableAutoDesktopHostRegistration)' != 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and '$(_RaviaMacOsEffectiveTargetPlatform)' == '' and '$(RuntimeIdentifier)' != 'browser-wasm' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true' and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe' or '$(RaviaRegisterDesktopHost)' == 'true')">true</_RaviaMacOsAutoRegister>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_RaviaMacOsAutoRegister)' == 'true'">
+    <RaviaDesktopHostRegistration Remove="Ravia.Host.MacOS" />
+    <RaviaDesktopHostRegistration Include="Ravia.Host.MacOS" />
+  </ItemGroup>
+
+  <Target Name="_RaviaValidateSingleMacOsDesktopHostRegistration"
+          BeforeTargets="CoreCompile;_RaviaGenerateMacOsDesktopHostRegistration"
+          Condition="'$(RaviaDisableAutoDesktopHostRegistration)' != 'true' and '@(RaviaDesktopHostRegistration)' != ''">
+    <PropertyGroup>
+      <_RaviaDesktopHostRegistrationCount>@(RaviaDesktopHostRegistration->Count())</_RaviaDesktopHostRegistrationCount>
+    </PropertyGroup>
+    <Error Condition="'$(_RaviaDesktopHostRegistrationCount)' != '' and $(_RaviaDesktopHostRegistrationCount) &gt; 1"
+           Code="RAVHOST001"
+           Text="Multiple desktop host packages are auto-registered in this executable: @(RaviaDesktopHostRegistration, ', '). Reference exactly one desktop host package per head or set &lt;RaviaDisableAutoDesktopHostRegistration&gt;true&lt;/RaviaDisableAutoDesktopHostRegistration&gt;." />
+  </Target>
+
+  <Target Name="_RaviaGenerateMacOsDesktopHostRegistration"
+          DependsOnTargets="_RaviaValidateSingleMacOsDesktopHostRegistration"
+          BeforeTargets="CoreCompile"
+          Condition="'$(_RaviaMacOsAutoRegister)' == 'true'">
+    <PropertyGroup>
+      <_RaviaMacOsAutoRegFile>$(IntermediateOutputPath)Ravia.Host.MacOS.AutoRegister.g.cs</_RaviaMacOsAutoRegFile>
+      <_RaviaDesktopHostRegistrationCount>@(RaviaDesktopHostRegistration->Count())</_RaviaDesktopHostRegistrationCount>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_RaviaDesktopHostRegistrationCount)' == '1'">
+      <_RaviaMacOsAutoRegLine Include="// &lt;auto-generated /&gt;" />
+      <_RaviaMacOsAutoRegLine Include="#nullable enable" />
+      <_RaviaMacOsAutoRegLine Include="namespace Ravia.Host.MacOS.Generated" />
+      <_RaviaMacOsAutoRegLine Include="{" />
+      <_RaviaMacOsAutoRegLine Include="    internal static class RaviaMacOsHostAutoRegistration" />
+      <_RaviaMacOsAutoRegLine Include="    {" />
+      <_RaviaMacOsAutoRegLine Include="        [global::System.Runtime.CompilerServices.ModuleInitializer]" />
+      <_RaviaMacOsAutoRegLine Include="        internal static void Register() =&gt; global::Ravia.Host.MacOS.MacOsDesktopHostProvider.RegisterDefaultDesktopHost()%3B" />
+      <_RaviaMacOsAutoRegLine Include="    }" />
+      <_RaviaMacOsAutoRegLine Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile Condition="'$(_RaviaDesktopHostRegistrationCount)' == '1'"
+                      File="$(_RaviaMacOsAutoRegFile)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true"
+                      Lines="@(_RaviaMacOsAutoRegLine)" />
+    <ItemGroup Condition="'$(_RaviaDesktopHostRegistrationCount)' == '1'">
+      <Compile Remove="$(_RaviaMacOsAutoRegFile)" />
+      <Compile Include="$(_RaviaMacOsAutoRegFile)" />
+      <FileWrites Include="$(_RaviaMacOsAutoRegFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

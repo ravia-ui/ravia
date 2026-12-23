@@ -1,0 +1,380 @@
+<Project>
+  <!--
+    Unified native-mode (ManagedOnly | Prebuilt | Source), desktop-host validation, flavor validation,
+    coalesced Source Cargo dispatch, dirty-output invalidation, dynamic copy, and static NativeAOT linking.
+    Imported by both Directory.Build.targets (in-repo via _RaviaSourceRepoRoot) and Ravia.App.targets.
+  -->
+  <PropertyGroup Condition="'$(_RaviaAppNativeTargetsImported)' != 'true'">
+    <_RaviaAppNativeTargetsImported>true</_RaviaAppNativeTargetsImported>
+
+    <_RaviaEffectiveSourceRepoRoot Condition="'$(RaviaRepoRoot)' != ''">$([MSBuild]::NormalizePath('$(RaviaRepoRoot)'))</_RaviaEffectiveSourceRepoRoot>
+    <_RaviaEffectiveSourceRepoRoot Condition="'$(_RaviaEffectiveSourceRepoRoot)' == '' and '$(_RaviaSourceRepoRoot)' != ''">$([MSBuild]::NormalizePath('$(_RaviaSourceRepoRoot)'))</_RaviaEffectiveSourceRepoRoot>
+
+    <!-- Finalize RaviaNativeMode after .csproj evaluation (in-repo defaults to Source; pure NuGet defaults to Prebuilt). -->
+    <RaviaNativeMode Condition="'$(RaviaNativeMode)' == '' and '$(_RaviaEffectiveSourceRepoRoot)' != ''">Source</RaviaNativeMode>
+    <RaviaNativeMode Condition="'$(RaviaNativeMode)' == ''">Prebuilt</RaviaNativeMode>
+
+    <!-- Re-apply project-level ManagedOnly / Prebuilt guards after .csproj evaluation. -->
+    <RaviaExcludeDesktopNativeLib Condition="'$(RaviaNativeMode)' == 'ManagedOnly' or '$(RaviaNativeMode)' == 'Prebuilt'">true</RaviaExcludeDesktopNativeLib>
+    <RaviaSkipNativeLib Condition="'$(RaviaNativeMode)' == 'ManagedOnly'">true</RaviaSkipNativeLib>
+
+    <RaviaEnableSoftwareRenderer Condition="'$(RaviaEnableSoftwareRenderer)' == ''">true</RaviaEnableSoftwareRenderer>
+    <RaviaNativeAbiVersion Condition="'$(RaviaNativeAbiVersion)' == ''">1</RaviaNativeAbiVersion>
+
+    <!-- Re-normalize RaviaNativeFlavor after .csproj evaluation (accepts '', 'default', or 'three'). -->
+    <_RaviaNormalizedNativeFlavor Condition="'$(RaviaNativeFlavor)' == '' or $([System.String]::Copy('$(RaviaNativeFlavor)').ToLowerInvariant()) == 'default'"></_RaviaNormalizedNativeFlavor>
+    <_RaviaNormalizedNativeFlavor Condition="'$(RaviaNativeFlavor)' != '' and $([System.String]::Copy('$(RaviaNativeFlavor)').ToLowerInvariant()) != 'default'">$(RaviaNativeFlavor)</_RaviaNormalizedNativeFlavor>
+
+    <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
+    <_RaviaIsWebTarget Condition="'$(RaviaTargetPlatform)' == 'browser' or '$(RuntimeIdentifier)' == 'browser-wasm' or '$(UsingMicrosoftNETSdkWebAssembly)' == 'true'">true</_RaviaIsWebTarget>
+    <_RaviaIsWebTarget Condition="'$(_RaviaIsWebTarget)' == ''">false</_RaviaIsWebTarget>
+    <_RaviaEffectiveTargetPlatform Condition="'$(_RaviaIsWebTarget)' == 'true'">browser</_RaviaEffectiveTargetPlatform>
+    <_RaviaEffectiveTargetPlatform Condition="'$(_RaviaIsWebTarget)' != 'true'">$(RaviaTargetPlatform)</_RaviaEffectiveTargetPlatform>
+    <_RaviaIsDesktopTarget Condition="'$(TargetFramework)' != '' and '$(_RaviaEffectiveTargetPlatform)' == ''">true</_RaviaIsDesktopTarget>
+    <_RaviaIsDesktopTarget Condition="'$(_RaviaIsDesktopTarget)' == ''">false</_RaviaIsDesktopTarget>
+    <_RaviaIsExecutable Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">true</_RaviaIsExecutable>
+    <_RaviaIsExecutable Condition="'$(_RaviaIsExecutable)' == ''">false</_RaviaIsExecutable>
+    <_RaviaIsDesktopNativeConsumer Condition="'$(_RaviaIsDesktopTarget)' == 'true' and ('$(_RaviaIsExecutable)' == 'true' or '$(IsTestProject)' == 'true' or $(MSBuildProjectName.EndsWith('.Tests')) or '$(RaviaAppRole)' == 'App')">true</_RaviaIsDesktopNativeConsumer>
+    <_RaviaIsDesktopNativeConsumer Condition="'$(_RaviaIsDesktopNativeConsumer)' == ''">false</_RaviaIsDesktopNativeConsumer>
+
+    <!-- Re-resolve desktop RID after .csproj evaluation (explicit RuntimeIdentifier wins). -->
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaIsDesktopTarget)' == 'true' and '$(RuntimeIdentifier)' != ''">$([System.String]::Copy('$(RuntimeIdentifier)').ToLowerInvariant())</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaIsDesktopTarget)' == 'true' and '$(NETCoreSdkPortableRuntimeIdentifier)' != ''">$([System.String]::Copy('$(NETCoreSdkPortableRuntimeIdentifier)').ToLowerInvariant())</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaIsDesktopTarget)' == 'true' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">osx-arm64</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaIsDesktopTarget)' == 'true' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">osx-x64</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaIsDesktopTarget)' == 'true' and $([MSBuild]::IsOSPlatform('Windows')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">win-arm64</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaIsDesktopTarget)' == 'true' and $([MSBuild]::IsOSPlatform('Windows')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">win-x64</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaIsDesktopTarget)' == 'true' and $([MSBuild]::IsOSPlatform('Linux')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">linux-arm64</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaIsDesktopTarget)' == 'true' and $([MSBuild]::IsOSPlatform('Linux')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">linux-x64</_RaviaEffectiveDesktopRid>
+
+    <!-- Default RaviaDesktopHost when unset. -->
+    <RaviaDesktopHost Condition="'$(RaviaDesktopHost)' == '' and '$(_RaviaIsDesktopTarget)' != 'true'">None</RaviaDesktopHost>
+    <RaviaDesktopHost Condition="'$(RaviaDesktopHost)' == '' and '$(_RaviaEffectiveDesktopRid)' != '' and $(_RaviaEffectiveDesktopRid.StartsWith('osx'))">MacOS</RaviaDesktopHost>
+    <RaviaDesktopHost Condition="'$(RaviaDesktopHost)' == '' and '$(_RaviaEffectiveDesktopRid)' != '' and $(_RaviaEffectiveDesktopRid.StartsWith('win'))">Windows</RaviaDesktopHost>
+    <RaviaDesktopHost Condition="'$(RaviaDesktopHost)' == '' and '$(_RaviaEffectiveDesktopRid)' != '' and $(_RaviaEffectiveDesktopRid.StartsWith('linux'))">Linux</RaviaDesktopHost>
+
+    <RaviaDesktopNativeDynamicLib Condition="'$(_RaviaEffectiveDesktopRid)' != '' and $(_RaviaEffectiveDesktopRid.StartsWith('osx'))">libravia_native.dylib</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="'$(_RaviaEffectiveDesktopRid)' != '' and $(_RaviaEffectiveDesktopRid.StartsWith('linux'))">libravia_native.so</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="'$(_RaviaEffectiveDesktopRid)' != '' and $(_RaviaEffectiveDesktopRid.StartsWith('win'))">ravia_native.dll</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="'$(RaviaDesktopNativeDynamicLib)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="'$(RaviaDesktopNativeDynamicLib)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="'$(RaviaDesktopNativeDynamicLib)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</RaviaDesktopNativeDynamicLib>
+
+    <RaviaDesktopNativeStaticLib Condition="'$(_RaviaEffectiveDesktopRid)' != '' and $(_RaviaEffectiveDesktopRid.StartsWith('win'))">ravia_native.lib</RaviaDesktopNativeStaticLib>
+    <RaviaDesktopNativeStaticLib Condition="'$(_RaviaEffectiveDesktopRid)' != '' and !$(_RaviaEffectiveDesktopRid.StartsWith('win'))">libravia_native.a</RaviaDesktopNativeStaticLib>
+    <RaviaDesktopNativeStaticLib Condition="'$(RaviaDesktopNativeStaticLib)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">ravia_native.lib</RaviaDesktopNativeStaticLib>
+    <RaviaDesktopNativeStaticLib Condition="'$(RaviaDesktopNativeStaticLib)' == ''">libravia_native.a</RaviaDesktopNativeStaticLib>
+
+    <!-- Canonicalized Source Cargo profile, paths, and link directory. -->
+    <RaviaNativeTargetProfile Condition="'$(Configuration)' == 'Release'">release</RaviaNativeTargetProfile>
+    <RaviaNativeTargetProfile Condition="'$(RaviaNativeTargetProfile)' == ''">debug</RaviaNativeTargetProfile>
+    <_RaviaCanonProfile Condition="'$(Configuration)' == 'Release'">release</_RaviaCanonProfile>
+    <_RaviaCanonProfile Condition="'$(_RaviaCanonProfile)' == ''">debug</_RaviaCanonProfile>
+    <_RaviaCanonSw Condition="'$(RaviaEnableSoftwareRenderer)' == 'false'">false</_RaviaCanonSw>
+    <_RaviaCanonSw Condition="'$(_RaviaCanonSw)' == ''">true</_RaviaCanonSw>
+    <_RaviaCanonRid>$([System.String]::Copy('$(_RaviaEffectiveDesktopRid)').ToLowerInvariant())</_RaviaCanonRid>
+
+    <RaviaNativeManifestPath Condition="'$(_RaviaEffectiveSourceRepoRoot)' != ''">$(_RaviaEffectiveSourceRepoRoot)/native/Cargo.toml</RaviaNativeManifestPath>
+    <RaviaNativeTargetDir Condition="'$(_RaviaEffectiveSourceRepoRoot)' != ''">$(_RaviaEffectiveSourceRepoRoot)/native/target/$(RaviaNativeTargetProfile)</RaviaNativeTargetDir>
+
+    <!-- Windows cross-arch triple directory for Source mode (host builds remain in native/target/<profile>). -->
+    <_RaviaWindowsHostArch Condition="$([MSBuild]::IsOSPlatform('Windows'))">$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)</_RaviaWindowsHostArch>
+    <_RaviaSourceWindowsTriple Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(_RaviaCanonRid)' == 'win-arm64' and '$(_RaviaWindowsHostArch)' != 'Arm64'">aarch64-pc-windows-msvc/</_RaviaSourceWindowsTriple>
+    <_RaviaSourceWindowsTriple Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(_RaviaCanonRid)' == 'win-x64' and '$(_RaviaWindowsHostArch)' != 'X64'">x86_64-pc-windows-msvc/</_RaviaSourceWindowsTriple>
+
+    <!-- Detect unsupported cross-architecture Linux Source builds for ALL flavors (default and three). -->
+    <_RaviaLinuxHostArch Condition="$([MSBuild]::IsOSPlatform('Linux'))">$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)</_RaviaLinuxHostArch>
+    <_RaviaLinuxCrossArchSourceUnsupported Condition="'$(RaviaNativeMode)' == 'Source' and '$(_RaviaIsDesktopTarget)' == 'true' and '$(_RaviaIsDesktopNativeConsumer)' == 'true' and $([MSBuild]::IsOSPlatform('Linux')) and (('$(_RaviaCanonRid)' == 'linux-arm64' and '$(_RaviaLinuxHostArch)' != 'Arm64') or ('$(_RaviaCanonRid)' == 'linux-x64' and '$(_RaviaLinuxHostArch)' != 'X64'))">true</_RaviaLinuxCrossArchSourceUnsupported>
+
+    <!-- RaviaNativeFlavor: ''/'default' = default engine, 'three' = engine built with the three Cargo feature in native/target/three/. -->
+    <!-- Windows has no three-flavour build yet: links default engine and Ravia.Three's TryCreate returns false. -->
+    <RaviaNativeLinkDir Condition="'$(_RaviaEffectiveSourceRepoRoot)' != '' and '$(_RaviaNormalizedNativeFlavor)' == 'three' and !$([MSBuild]::IsOSPlatform('Windows'))">$(_RaviaEffectiveSourceRepoRoot)/native/target/three/$(RaviaNativeTargetProfile)</RaviaNativeLinkDir>
+    <RaviaNativeLinkDir Condition="'$(RaviaNativeLinkDir)' == '' and '$(_RaviaEffectiveSourceRepoRoot)' != '' and '$(_RaviaCanonSw)' == 'false'">$(_RaviaEffectiveSourceRepoRoot)/native/target/no-software/$(_RaviaSourceWindowsTriple)$(RaviaNativeTargetProfile)</RaviaNativeLinkDir>
+    <RaviaNativeLinkDir Condition="'$(RaviaNativeLinkDir)' == '' and '$(_RaviaEffectiveSourceRepoRoot)' != ''">$(_RaviaEffectiveSourceRepoRoot)/native/target/$(_RaviaSourceWindowsTriple)$(RaviaNativeTargetProfile)</RaviaNativeLinkDir>
+
+    <_RaviaExpectedNativePackageId Condition="'$(_RaviaNormalizedNativeFlavor)' == 'three'">Ravia.Native.Three.$(_RaviaCanonRid)</_RaviaExpectedNativePackageId>
+    <_RaviaExpectedNativePackageId Condition="'$(_RaviaExpectedNativePackageId)' == ''">Ravia.Native.$(_RaviaCanonRid)</_RaviaExpectedNativePackageId>
+
+    <_RaviaNativeCopyMode Condition="'$(_RaviaNormalizedNativeFlavor)' == 'three' or '$(_RaviaCanonSw)' == 'false'">Always</_RaviaNativeCopyMode>
+    <_RaviaNativeCopyMode Condition="'$(_RaviaNativeCopyMode)' == ''">PreserveNewest</_RaviaNativeCopyMode>
+
+    <_RaviaNativeAssetIdentity>$(RaviaNativeMode)|$(_RaviaCanonRid)|$(Configuration)|$(_RaviaNormalizedNativeFlavor)|sw=$(_RaviaCanonSw)|abi=$(RaviaNativeAbiVersion)|v=$(RaviaVersion)|$(RaviaNativePackageVersion)|$(RaviaNativeLinkDir)</_RaviaNativeAssetIdentity>
+  </PropertyGroup>
+
+  <!-- 1. Fail-closed RaviaNativeMode validation. -->
+  <Target Name="_ValidateRaviaNativeMode"
+          BeforeTargets="BeforeBuild;ResolveReferences;Publish;IlcCompile;GetCopyToOutputDirectoryItems"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(RaviaNativeMode)' != 'ManagedOnly' and '$(RaviaNativeMode)' != 'Prebuilt' and '$(RaviaNativeMode)' != 'Source'"
+           Code="RAVIA_NATIVE_MODE"
+           Text="Unknown RaviaNativeMode '$(RaviaNativeMode)'. Expected ManagedOnly, Prebuilt, or Source." />
+    <Error Condition="'$(RaviaNativeMode)' == 'ManagedOnly' and '$(_RaviaIsDesktopTarget)' == 'true' and '$(_RaviaIsExecutable)' == 'true' and ('$(PublishAot)' == 'true' or '$(IsPublishing)' == 'true' or '$(_IsPublishing)' == 'true' or '$(DeployOnBuild)' == 'true')"
+           Code="RAVIA_NATIVE_MODE"
+           Text="Native publish is not supported with RaviaNativeMode=ManagedOnly. Select -p:RaviaNativeMode=Prebuilt (local/NuGet RID package) or -p:RaviaNativeMode=Source (repository Rust toolchain)." />
+    <Error Condition="'$(RaviaNativeMode)' == 'Source' and '$(_RaviaEffectiveSourceRepoRoot)' == '' and '$(_RaviaIsDesktopNativeConsumer)' == 'true'"
+           Code="RAVIA_NATIVE_MODE"
+           Text="RaviaNativeMode=Source requires a local RaviaUi repository checkout (RaviaRepoRoot). Use -p:RaviaNativeMode=Prebuilt for NuGet consumers or pass -p:RaviaRepoRoot=&lt;path&gt;." />
+    <Error Condition="'$(RaviaNativeMode)' == 'Prebuilt' and '$(RaviaRepoRoot)' != '' and '$(_RaviaIsDesktopNativeConsumer)' == 'true'"
+           Code="RAVIA_NATIVE_MODE"
+           Text="RaviaNativeMode=Prebuilt cannot be combined with external RaviaRepoRoot='$(RaviaRepoRoot)' in M9.1E. Build without RaviaRepoRoot against a local NuGet feed (pure NuGet Prebuilt) or use in-repo solutions/Ravia.MacOS.slnx -p:RaviaNativeMode=Prebuilt." />
+    <Error Condition="'$(_RaviaLinuxCrossArchSourceUnsupported)' == 'true'"
+           Code="RAVIA_NATIVE_MODE"
+           Text="Cross-architecture Linux Source build for '$(_RaviaCanonRid)' on host architecture '$(_RaviaLinuxHostArch)' is not supported because host Cargo would produce a mismatched binary. Build on a matching Linux architecture or use -p:RaviaNativeMode=Prebuilt." />
+  </Target>
+
+  <!-- 1b. Guaranteed fail-closed rejection whenever dotnet publish runs on a desktop Exe in ManagedOnly mode (AOT or non-AOT). -->
+  <Target Name="_ValidateRaviaManagedOnlyPublish"
+          BeforeTargets="Publish;ComputeResolvedFilesToPublishList;LinkNative"
+          Condition="'$(RaviaNativeMode)' == 'ManagedOnly' and '$(_RaviaIsDesktopTarget)' == 'true' and '$(_RaviaIsExecutable)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Error Code="RAVIA_NATIVE_MODE"
+           Text="Native publish is not supported with RaviaNativeMode=ManagedOnly. Select -p:RaviaNativeMode=Prebuilt (local/NuGet RID package) or -p:RaviaNativeMode=Source (repository Rust toolchain)." />
+  </Target>
+
+  <!-- 2. Desktop host vs requested RuntimeIdentifier validation (never hooked on Restore so multi-head .slnx loads in IDEs). -->
+  <Target Name="_ValidateRaviaDesktopHost"
+          BeforeTargets="BeforeBuild;Publish;IlcCompile"
+          Condition="'$(_RaviaIsDesktopTarget)' == 'true' and '$(_RaviaIsDesktopNativeConsumer)' == 'true' and '$(RaviaNativeMode)' != 'ManagedOnly' and '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(RaviaDesktopHost)' != 'MacOS' and '$(RaviaDesktopHost)' != 'Windows' and '$(RaviaDesktopHost)' != 'Linux' and '$(RaviaDesktopHost)' != 'None'"
+           Code="RAVIA_DESKTOP_HOST"
+           Text="Unknown RaviaDesktopHost '$(RaviaDesktopHost)'. Expected MacOS, Windows, Linux, or None." />
+    <Error Condition="'$(RaviaDesktopHost)' == 'MacOS' and '$(_RaviaCanonRid)' != '' and !$(_RaviaCanonRid.StartsWith('osx'))"
+           Code="RAVIA_DESKTOP_HOST"
+           Text="Requested RuntimeIdentifier '$(_RaviaCanonRid)' is incompatible with RaviaDesktopHost='MacOS'. Use -r osx-arm64 or build the matching OS head." />
+    <Error Condition="'$(RaviaDesktopHost)' == 'MacOS' and '$(_RaviaCanonRid)' == 'osx-x64'"
+           Code="RAVIA_DESKTOP_HOST"
+           Text="RuntimeIdentifier 'osx-x64' is not supported by Ravia.Host.MacOS / Ravia.Native.osx-arm64 (Apple Silicon osx-arm64 only). Never assume osx-x64 from a 64-bit OS." />
+    <Error Condition="'$(RaviaDesktopHost)' == 'Windows' and '$(_RaviaCanonRid)' != '' and !$(_RaviaCanonRid.StartsWith('win'))"
+           Code="RAVIA_DESKTOP_HOST"
+           Text="Requested RuntimeIdentifier '$(_RaviaCanonRid)' is incompatible with RaviaDesktopHost='Windows'. Use -r win-arm64 or -r win-x64, or build the matching OS head." />
+    <Error Condition="'$(RaviaDesktopHost)' == 'Linux' and '$(_RaviaCanonRid)' != '' and !$(_RaviaCanonRid.StartsWith('linux'))"
+           Code="RAVIA_DESKTOP_HOST"
+           Text="Requested RuntimeIdentifier '$(_RaviaCanonRid)' is incompatible with RaviaDesktopHost='Linux'. Use -r linux-arm64 or -r linux-x64, or build the matching OS head." />
+  </Target>
+
+  <!-- 3. Flavor validation (preserves exact target name & RAVIA_FLAVOR error code checked by Makefile check-three-flavour). -->
+  <Target Name="_ValidateRaviaNativeFlavor"
+          BeforeTargets="BeforeBuild;ResolveReferences;GetCopyToOutputDirectoryItems"
+          Condition="('$(_RaviaNormalizedNativeFlavor)' != '' and '$(_RaviaNormalizedNativeFlavor)' != 'three') or ('$(_RaviaNormalizedNativeFlavor)' == 'three' and '$(_RaviaCanonSw)' == 'false')">
+    <Error Condition="'$(_RaviaNormalizedNativeFlavor)' != '' and '$(_RaviaNormalizedNativeFlavor)' != 'three'"
+           Code="RAVIA_FLAVOR"
+           Text="Unknown RaviaNativeFlavor '$(RaviaNativeFlavor)'. Use an empty value / 'default' (default engine) or 'three'." />
+    <Error Condition="'$(_RaviaNormalizedNativeFlavor)' == 'three' and '$(_RaviaCanonSw)' == 'false'"
+           Code="RAVIA_FLAVOR"
+           Text="RaviaEnableSoftwareRenderer=false cannot be combined with RaviaNativeFlavor=three (M10 Ravia.Three remains independent)." />
+  </Target>
+
+  <!-- 4. Coalesced Source Cargo dispatch (runs only for desktop native consumers referencing Ravia.Gpu/Host/Testing; on Windows, three falls back to the default engine). -->
+  <Target Name="_RaviaEnsureDesktopNativeSourceBuilt"
+          AfterTargets="ResolveAssemblyReferences"
+          BeforeTargets="CoreCompile;IncludeDesktopRaviaNativeDynamicLib;LinkNative"
+          Condition="'$(RaviaNativeMode)' == 'Source' and '$(_RaviaEffectiveSourceRepoRoot)' != '' and '$(RaviaPackNuGet)' != 'true' and '$(RaviaExcludeDesktopNativeLib)' != 'true' and '$(RaviaSkipNativeLib)' != 'true' and ('$(_RaviaNormalizedNativeFlavor)' != 'three' or $([MSBuild]::IsOSPlatform('Windows'))) and '$(_RaviaIsDesktopNativeConsumer)' == 'true' and '$(DesignTimeBuild)' != 'true' and Exists('$(_RaviaEffectiveSourceRepoRoot)/src/Ravia.App/msbuild/Ravia.Native.SourceBuild.proj')">
+    <ItemGroup>
+      <_RaviaNativeBindingRefs Include="@(ReferencePath)"
+                               Condition="'%(Filename)' == 'Ravia.Gpu' or '%(Filename)' == 'Ravia.Host' or '%(Filename)' == 'Ravia.Host.MacOS' or '%(Filename)' == 'Ravia.Host.Windows' or '%(Filename)' == 'Ravia.Host.Linux' or '%(Filename)' == 'Ravia.Testing'" />
+      <_RaviaNativeBindingRefs Include="@(_MSBuildProjectReferenceExistent)"
+                               Condition="'%(Filename)' == 'Ravia.Gpu' or '%(Filename)' == 'Ravia.Host' or '%(Filename)' == 'Ravia.Host.MacOS' or '%(Filename)' == 'Ravia.Host.Windows' or '%(Filename)' == 'Ravia.Host.Linux' or '%(Filename)' == 'Ravia.Testing'" />
+      <_RaviaNativeBindingRefs Include="@(ProjectReference)"
+                               Condition="'%(Filename)' == 'Ravia.Gpu' or '%(Filename)' == 'Ravia.Host' or '%(Filename)' == 'Ravia.Host.MacOS' or '%(Filename)' == 'Ravia.Host.Windows' or '%(Filename)' == 'Ravia.Host.Linux' or '%(Filename)' == 'Ravia.Testing'" />
+    </ItemGroup>
+    <MSBuild Condition="'@(_RaviaNativeBindingRefs)' != ''"
+             Projects="$(_RaviaEffectiveSourceRepoRoot)/src/Ravia.App/msbuild/Ravia.Native.SourceBuild.proj"
+             Targets="BuildRaviaNativeDesktop"
+             Properties="RaviaNativeProfile=$(_RaviaCanonProfile);RaviaEnableSoftwareRenderer=$(_RaviaCanonSw);RaviaTargetRid=$(_RaviaCanonRid)"
+             RemoveProperties="Configuration;Platform;TargetFramework;RuntimeIdentifier;PublishAot;SelfContained;OutputPath;BaseOutputPath;IntermediateOutputPath;BaseIntermediateOutputPath;UseArtifactsOutput;ArtifactsPath;RaviaNativeMode;RaviaNativeFlavor;RaviaDesktopHost;RaviaSkipNativeLib;RaviaExcludeDesktopNativeLib;IsPublishing;BuildingProject;DesignTimeBuild;RaviaTargets;RaviaTargetFilter;_IsPublishing;DeployOnBuild;OutDir" />
+  </Target>
+
+  <!-- 5. Dirty-output identity stamp invalidation (handles Source <-> Prebuilt, normal <-> three, sw=true <-> false with zero .stamp files in bin/ or publish). -->
+  <Target Name="_RaviaInvalidateStaleDesktopNativeAsset"
+          BeforeTargets="_CopyFilesMarkedCopyLocal;GetCopyToOutputDirectoryItems"
+          Condition="'$(_RaviaIsDesktopNativeConsumer)' == 'true' and '$(IntermediateOutputPath)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_RaviaNativeStampPath>$(IntermediateOutputPath)ravia-native-asset.stamp</_RaviaNativeStampPath>
+      <_RaviaPreviousNativeIdentity Condition="Exists('$(_RaviaNativeStampPath)')">$([System.IO.File]::ReadAllText('$(_RaviaNativeStampPath)').Trim())</_RaviaPreviousNativeIdentity>
+      <_RaviaNativeIdentityChanged Condition="'$(_RaviaPreviousNativeIdentity)' != '$(_RaviaNativeAssetIdentity)'">true</_RaviaNativeIdentityChanged>
+      <_RaviaNativeCopyMode Condition="'$(_RaviaNativeIdentityChanged)' == 'true'">Always</_RaviaNativeCopyMode>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_RaviaNativeIdentityChanged)' == 'true' and '$(OutDir)' != ''">
+      <_RaviaStaleDesktopNativeFiles Include="$(OutDir)libravia_native.dylib;$(OutDir)libravia_native.so;$(OutDir)ravia_native.dll;$(OutDir)runtimes/*/native/libravia_native.dylib;$(OutDir)runtimes/*/native/libravia_native.so;$(OutDir)runtimes/*/native/ravia_native.dll" />
+    </ItemGroup>
+    <Delete Condition="'$(_RaviaNativeIdentityChanged)' == 'true' and '@(_RaviaStaleDesktopNativeFiles)' != ''"
+            Files="@(_RaviaStaleDesktopNativeFiles)" />
+    <MakeDir Directories="$(IntermediateOutputPath)" Condition="!Exists('$(IntermediateOutputPath)')" />
+    <WriteLinesToFile File="$(_RaviaNativeStampPath)"
+                      Lines="$(_RaviaNativeAssetIdentity)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_RaviaNativeStampPath)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- 5b. Dedicated NativeAOT binary dirty-cache invalidation (runs after SetupOSSpecificProps populates NativeBinary and right before LinkNative). -->
+  <Target Name="_RaviaInvalidateStaleNativeAotBinary"
+          DependsOnTargets="SetupOSSpecificProps"
+          BeforeTargets="LinkNative"
+          Condition="'$(PublishAot)' == 'true' and '$(_RaviaIsDesktopNativeConsumer)' == 'true' and '$(IntermediateOutputPath)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_RaviaNativeLinkStampPath>$(IntermediateOutputPath)ravia-native-link.stamp</_RaviaNativeLinkStampPath>
+      <_RaviaPreviousNativeLinkIdentity Condition="Exists('$(_RaviaNativeLinkStampPath)')">$([System.IO.File]::ReadAllText('$(_RaviaNativeLinkStampPath)').Trim())</_RaviaPreviousNativeLinkIdentity>
+      <_RaviaNativeLinkIdentityChanged Condition="'$(_RaviaPreviousNativeLinkIdentity)' != '$(_RaviaNativeAssetIdentity)'">true</_RaviaNativeLinkIdentityChanged>
+    </PropertyGroup>
+    <Delete Condition="'$(_RaviaNativeLinkIdentityChanged)' == 'true' and '$(NativeBinary)' != '' and Exists('$(NativeBinary)')"
+            Files="$(NativeBinary)" />
+    <MakeDir Directories="$(IntermediateOutputPath)" Condition="!Exists('$(IntermediateOutputPath)')" />
+    <WriteLinesToFile File="$(_RaviaNativeLinkStampPath)"
+                      Lines="$(_RaviaNativeAssetIdentity)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_RaviaNativeLinkStampPath)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- 6. Source-mode dynamic dylib copy (explicitly ordered after Source Cargo build & stamp invalidation). -->
+  <Target Name="IncludeDesktopRaviaNativeDynamicLib"
+          DependsOnTargets="_RaviaEnsureDesktopNativeSourceBuilt;_RaviaInvalidateStaleDesktopNativeAsset"
+          BeforeTargets="GetCopyToOutputDirectoryItems"
+          Condition="'$(RaviaNativeMode)' == 'Source' and '$(_RaviaEffectiveSourceRepoRoot)' != '' and '$(RaviaSkipNativeLib)' != 'true' and '$(PublishAot)' != 'true' and '$(_RaviaIsDesktopNativeConsumer)' == 'true'">
+    <ItemGroup>
+      <_RaviaDynamicNativeBindingRefs Include="@(ReferencePath)"
+                                      Condition="'%(Filename)' == 'Ravia.Gpu' or '%(Filename)' == 'Ravia.Host' or '%(Filename)' == 'Ravia.Host.MacOS' or '%(Filename)' == 'Ravia.Host.Windows' or '%(Filename)' == 'Ravia.Host.Linux' or '%(Filename)' == 'Ravia.Testing'" />
+      <_RaviaDynamicNativeBindingRefs Include="@(_MSBuildProjectReferenceExistent)"
+                                      Condition="'%(Filename)' == 'Ravia.Gpu' or '%(Filename)' == 'Ravia.Host' or '%(Filename)' == 'Ravia.Host.MacOS' or '%(Filename)' == 'Ravia.Host.Windows' or '%(Filename)' == 'Ravia.Host.Linux' or '%(Filename)' == 'Ravia.Testing'" />
+      <_RaviaDynamicNativeBindingRefs Include="@(ProjectReference)"
+                                      Condition="'%(Filename)' == 'Ravia.Gpu' or '%(Filename)' == 'Ravia.Host' or '%(Filename)' == 'Ravia.Host.MacOS' or '%(Filename)' == 'Ravia.Host.Windows' or '%(Filename)' == 'Ravia.Host.Linux' or '%(Filename)' == 'Ravia.Testing'" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_RaviaDynamicNativeBindingRefs)' != '' and Exists('$(RaviaNativeLinkDir)/$(RaviaDesktopNativeDynamicLib)')">
+      <ContentWithTargetPath Include="$(RaviaNativeLinkDir)/$(RaviaDesktopNativeDynamicLib)">
+        <CopyToOutputDirectory>$(_RaviaNativeCopyMode)</CopyToOutputDirectory>
+        <TargetPath>$(RaviaDesktopNativeDynamicLib)</TargetPath>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
+
+  <!-- 7. Source-mode static NativeAOT linking (never active in ManagedOnly or Prebuilt; Prebuilt uses Ravia.Native.<rid>.targets). -->
+  <ItemGroup Condition="'$(RaviaNativeMode)' == 'Source' and '$(_RaviaEffectiveSourceRepoRoot)' != '' and '$(_RaviaIsExecutable)' == 'true' and '$(PublishAot)' == 'true' and '$(_RaviaIsDesktopTarget)' == 'true'">
+    <DirectPInvoke Include="ravia_native" />
+    <NativeLibrary Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Include="$(RaviaNativeLinkDir)/libravia_native.a" />
+    <NativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="$(RaviaNativeLinkDir)/ravia_native.lib" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaNativeMode)' == 'Source' and '$(_RaviaEffectiveSourceRepoRoot)' != '' and '$(_RaviaIsExecutable)' == 'true' and '$(PublishAot)' == 'true' and '$(_RaviaIsDesktopTarget)' == 'true' and $([MSBuild]::IsOSPlatform('OSX')) and ('$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx')))">
+    <LinkerArg Include="-Wl,-framework,Metal" />
+    <LinkerArg Include="-Wl,-framework,QuartzCore" />
+    <LinkerArg Include="-Wl,-framework,AppKit" />
+    <LinkerArg Include="-Wl,-framework,CoreGraphics" />
+    <LinkerArg Include="-Wl,-framework,CoreText" />
+    <LinkerArg Include="-Wl,-framework,CoreFoundation" />
+    <LinkerArg Include="-Wl,-framework,CoreVideo" />
+    <LinkerArg Include="-Wl,-framework,ImageIO" />
+    <LinkerArg Include="-Wl,-framework,IOSurface" />
+    <LinkerArg Include="-Wl,-framework,Foundation" />
+    <LinkerArg Include="-lobjc" />
+    <LinkerArg Include="-liconv" />
+  </ItemGroup>
+
+  <!-- 8. Prebuilt fail-closed verification: never silently fall back to Cargo when native package/asset is missing. -->
+  <Target Name="_VerifyRaviaPrebuiltNativeAssets"
+          AfterTargets="ResolveReferences"
+          BeforeTargets="CoreCompile;LinkNative;GetCopyToOutputDirectoryItems"
+          Condition="'$(RaviaNativeMode)' == 'Prebuilt' and '$(_RaviaIsDesktopNativeConsumer)' == 'true' and '$(RaviaSkipNativeLib)' != 'true' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_RaviaPrebuiltConsumerRefs Include="@(ReferencePath)"
+                                  Condition="'%(Filename)' == 'Ravia.Gpu' or '%(Filename)' == 'Ravia.Host' or '%(Filename)' == 'Ravia.Host.MacOS' or '%(Filename)' == 'Ravia.Host.Windows' or '%(Filename)' == 'Ravia.Host.Linux' or '%(Filename)' == 'Ravia.Testing'" />
+      <_RaviaPrebuiltConsumerRefs Include="@(ProjectReference)"
+                                  Condition="'%(Filename)' == 'Ravia.Gpu' or '%(Filename)' == 'Ravia.Host' or '%(Filename)' == 'Ravia.Host.MacOS' or '%(Filename)' == 'Ravia.Host.Windows' or '%(Filename)' == 'Ravia.Host.Linux' or '%(Filename)' == 'Ravia.Testing'" />
+      <_RaviaPrebuiltConsumerRefs Include="@(PackageReference)"
+                                  Condition="'%(Identity)' == 'Ravia.Gpu' or '%(Identity)' == 'Ravia.Host' or '%(Identity)' == 'Ravia.Host.MacOS' or '%(Identity)' == 'Ravia.Host.Windows' or '%(Identity)' == 'Ravia.Host.Linux' or '%(Identity)' == 'Ravia.Testing' or '%(Identity)' == 'Ravia.App'" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(_RaviaNormalizedNativeFlavor)' != 'three'">
+      <_RaviaResolvedPrebuiltNativeAssets Include="@(RuntimeTargetsCopyLocalItems);@(NativeCopyLocalItems);@(ReferenceCopyLocalPaths)"
+                                          Condition="'%(Filename)%(Extension)' == '$(RaviaDesktopNativeDynamicLib)'" />
+      <_RaviaResolvedPrebuiltStaticAssets Include="@(NativeLibrary)"
+                                          Condition="'%(Filename)%(Extension)' == '$(RaviaDesktopNativeStaticLib)'" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(_RaviaNormalizedNativeFlavor)' == 'three'">
+      <_RaviaResolvedPrebuiltNativeAssets Include="@(RuntimeTargetsCopyLocalItems);@(NativeCopyLocalItems);@(ReferenceCopyLocalPaths)"
+                                          Condition="'%(Filename)%(Extension)' == '$(RaviaDesktopNativeDynamicLib)' and ('%(NuGetPackageId)' == '$(_RaviaExpectedNativePackageId)' or $([System.String]::Copy('%(FullPath)').IndexOf('ravia.native.three.', System.StringComparison.OrdinalIgnoreCase)) &gt;= 0)" />
+      <_RaviaResolvedPrebuiltStaticAssets Include="@(NativeLibrary)"
+                                          Condition="'%(Filename)%(Extension)' == '$(RaviaDesktopNativeStaticLib)' and $([System.String]::Copy('%(FullPath)').IndexOf('ravia.native.three.', System.StringComparison.OrdinalIgnoreCase)) &gt;= 0" />
+    </ItemGroup>
+    <Error Condition="'@(_RaviaPrebuiltConsumerRefs)' != '' and '$(PublishAot)' != 'true' and '@(_RaviaResolvedPrebuiltNativeAssets)' == ''"
+           Code="RAVIA_NATIVE_MODE"
+           Text="RaviaNativeMode=Prebuilt requires prebuilt native package '$(_RaviaExpectedNativePackageId)' providing '$(RaviaDesktopNativeDynamicLib)' for RuntimeIdentifier '$(_RaviaCanonRid)', but no matching native asset was resolved. Add a PackageReference to '$(_RaviaExpectedNativePackageId)' from a configured NuGet feed or select -p:RaviaNativeMode=Source (never falls back to Cargo silently)." />
+    <Error Condition="'@(_RaviaPrebuiltConsumerRefs)' != '' and '$(PublishAot)' == 'true' and '$(_RaviaIsExecutable)' == 'true' and '@(_RaviaResolvedPrebuiltStaticAssets)' == ''"
+           Code="RAVIA_NATIVE_MODE"
+           Text="RaviaNativeMode=Prebuilt NativeAOT publish requires prebuilt static library '$(RaviaDesktopNativeStaticLib)' from package '$(_RaviaExpectedNativePackageId)' for RuntimeIdentifier '$(_RaviaCanonRid)', but no matching NativeLibrary item was resolved. Add a PackageReference to '$(_RaviaExpectedNativePackageId)' or select -p:RaviaNativeMode=Source." />
+  </Target>
+
+  <!-- 9. ManagedOnly copy-local & output stripping split into 3 phase-specific targets (MSBuild runs each target at most once). -->
+  <Target Name="_RaviaManagedOnlyStripPackageNativeAssets"
+          AfterTargets="ResolvePackageAssets;ResolveLockFileCopyLocalFiles"
+          BeforeTargets="_CopyFilesMarkedCopyLocal"
+          Condition="'$(RaviaNativeMode)' == 'ManagedOnly'">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)"
+                            Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+                               Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_RaviaManagedOnlyStripOutputNativeAssets"
+          AfterTargets="GetCopyToOutputDirectoryItems"
+          BeforeTargets="CopyFilesToOutputDirectory"
+          Condition="'$(RaviaNativeMode)' == 'ManagedOnly'">
+    <ItemGroup>
+      <ContentWithTargetPath Remove="@(ContentWithTargetPath)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <_SourceItemsToCopyToOutputDirectory Remove="@(_SourceItemsToCopyToOutputDirectory)"
+                                           Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <_SourceItemsToCopyToOutputDirectoryAlways Remove="@(_SourceItemsToCopyToOutputDirectoryAlways)"
+                                                 Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <_RaviaManagedOnlyStaleDylibs Include="$(OutDir)libravia_native.dylib;$(OutDir)libravia_native.so;$(OutDir)ravia_native.dll;$(OutDir)runtimes/*/native/libravia_native.dylib;$(OutDir)runtimes/*/native/libravia_native.so;$(OutDir)runtimes/*/native/ravia_native.dll"
+                                    Condition="'$(OutDir)' != ''" />
+    </ItemGroup>
+    <Delete Files="@(_RaviaManagedOnlyStaleDylibs)" Condition="'@(_RaviaManagedOnlyStaleDylibs)' != ''" />
+  </Target>
+
+  <Target Name="_RaviaManagedOnlyStripPublishNativeAssets"
+          AfterTargets="_ResolveCopyLocalAssetsForPublish"
+          Condition="'$(RaviaNativeMode)' == 'ManagedOnly'">
+    <ItemGroup>
+      <_ResolvedCopyLocalPublishAssets Remove="@(_ResolvedCopyLocalPublishAssets)"
+                                       Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- 10. Never ship sidecar dynamic library alongside a statically linked NativeAOT executable. -->
+  <Target Name="RemoveRaviaNativeDynamicLibForAot"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(_RaviaIsExecutable)' == 'true' and '$(PublishAot)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- 11. Defense-in-depth: never leak desktop dynamic libraries into iOS, Android, or Browser outputs. -->
+  <Target Name="RemoveDesktopRaviaNativeLibForMobile"
+          AfterTargets="_GetCopyToOutputDirectoryItemsFromTransitiveProjectReferences;GetCopyToOutputDirectoryItems;ComputeResolvedFilesToPublishList;_ComputeNativeReferences"
+          BeforeTargets="CopyFilesToOutputDirectory;_ComputeDynamicLibrariesToReidentify"
+          Condition="'$(_RaviaEffectiveTargetPlatform)' == 'ios' or '$(_RaviaEffectiveTargetPlatform)' == 'android' or '$(_RaviaEffectiveTargetPlatform)' == 'browser'">
+    <ItemGroup>
+      <_SourceItemsToCopyToOutputDirectory Remove="@(_SourceItemsToCopyToOutputDirectory)"
+                                           Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <_SourceItemsToCopyToOutputDirectoryAlways Remove="@(_SourceItemsToCopyToOutputDirectoryAlways)"
+                                                 Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <ContentWithTargetPath Remove="@(ContentWithTargetPath)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <_FileNativeReference Remove="@(_FileNativeReference)"
+                            Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <NativeReference Remove="@(NativeReference)"
+                       Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+    </ItemGroup>
+  </Target>
+</Project>

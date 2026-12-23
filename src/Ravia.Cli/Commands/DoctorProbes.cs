@@ -36,10 +36,25 @@ internal static partial class DoctorProbes
         IDoctorEnvironment env,
         IProcessCommandRunner runner,
         string target,
+        string? nativeMode,
         TimeSpan timeout,
         CancellationToken ct)
     {
         Task<DoctorCheckResult> sdkTask = ProbeDotNetSdkAsync(runner, timeout, ct);
+        if (target is "portable" or "windows" or "linux" ||
+            (string.Equals(nativeMode, "managed-only", StringComparison.Ordinal) && target is not ("ios" or "android")))
+        {
+            await sdkTask.ConfigureAwait(false);
+            string reason = target == "portable"
+                ? "Skipped for --target portable (mobile workloads not required for portable libraries)"
+                : $"Skipped for --target {target}{(nativeMode is not null ? $" --native-mode {nativeMode}" : string.Empty)}";
+            return
+            [
+                sdkTask.Result,
+                new DoctorCheckResult("dotnet.workloads", "dotnet", ".NET Mobile Workloads", DoctorCheckStatus.Skipped, false, reason),
+            ];
+        }
+
         Task<DoctorCheckResult> workloadsTask = ProbeDotNetWorkloadsAsync(runner, target, timeout, ct);
         await Task.WhenAll(sdkTask, workloadsTask).ConfigureAwait(false);
         return [sdkTask.Result, workloadsTask.Result];
@@ -49,9 +64,23 @@ internal static partial class DoctorProbes
         IDoctorEnvironment env,
         IProcessCommandRunner runner,
         string target,
+        string? nativeMode,
         TimeSpan timeout,
         CancellationToken ct)
     {
+        if (target is "portable" or "windows" or "linux" ||
+            (string.Equals(nativeMode, "managed-only", StringComparison.Ordinal) && target is not ("macos" or "ios")))
+        {
+            string reason = $"Skipped for --target {target}{(nativeMode is not null ? $" --native-mode {nativeMode}" : string.Empty)}";
+            return
+            [
+                new DoctorCheckResult("apple.xcode", "macos", "Xcode Developer Directory", DoctorCheckStatus.Skipped, false, reason),
+                new DoctorCheckResult("macos.packaging", "macos", "macOS Packaging & Signing Tools", DoctorCheckStatus.Skipped, false, reason),
+                new DoctorCheckResult("ios.simulators", "ios", "iOS Simulator Runtimes", DoctorCheckStatus.Skipped, false, reason),
+                new DoctorCheckResult("ios.iproxy", "ios", "iOS USB Tunnel (iproxy)", DoctorCheckStatus.Skipped, false, reason),
+            ];
+        }
+
         if (!env.IsMacOS)
         {
             bool failMacOs = target is "macos" or "ios";
@@ -74,17 +103,21 @@ internal static partial class DoctorProbes
         return [xcodeTask.Result, packagingResult, simTask.Result, iproxyTask.Result];
     }
 
-    public static DoctorCheckResult ProbeSoftwareRenderer(IDoctorEnvironment env, string target)
+    public static DoctorCheckResult ProbeSoftwareRenderer(IDoctorEnvironment env, string target, string? nativeMode = null)
     {
-        if (target is "ios" or "android" or "rust")
+        if (target is "ios" or "android" or "rust" or "portable" ||
+            string.Equals(nativeMode, "managed-only", StringComparison.Ordinal))
         {
+            string reason = string.Equals(nativeMode, "managed-only", StringComparison.Ordinal)
+                ? "Skipped for --native-mode managed-only (no native renderer loaded)"
+                : $"Skipped for --target {target} (desktop CPU fallback applies to desktop native targets)";
             return new DoctorCheckResult(
                 Id: "desktop.software-renderer",
                 Category: "desktop",
                 Name: "Desktop Built-In CPU Software Renderer",
                 Status: DoctorCheckStatus.Skipped,
                 Required: false,
-                Summary: $"Skipped for --target {target} (desktop CPU fallback applies to desktop targets)");
+                Summary: reason);
         }
 
         if (!env.TryQueryNativeRendererCapabilities(out RaviaNativeRendererCapabilities caps, out string? error))

@@ -418,6 +418,8 @@ cat > "${EXT_DIR}/M15ExternalConsumerApp/M15ExternalConsumerApp.csproj" <<EOF
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Ravia.App" Version="${VERSION}" />
+    <PackageReference Include="Ravia.Host.MacOS" Version="${VERSION}" Condition="\$([MSBuild]::IsOSPlatform('OSX'))" />
+    <PackageReference Include="Ravia.Native.osx-arm64" Version="${VERSION}" Condition="\$([MSBuild]::IsOSPlatform('OSX'))" />
     <ProjectReference Include="../M15ExternalControls/M15ExternalControls.csproj" />
   </ItemGroup>
 </Project>

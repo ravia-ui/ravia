@@ -22,8 +22,10 @@
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../../src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
     <ProjectReference Include="../Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj" />
   </ItemGroup>
+  <Import Project="../../src/Ravia.Host.MacOS/buildTransitive/Ravia.Host.MacOS.targets" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
   <!-- Routes 32 and 33 read this CC0 model from the app folder (Assets/SciFiHelmet-astc.md). -->
   <ItemGroup>
     <None Include="../Ravia.Samples.M10.Shared/Assets/SciFiHelmet-astc.glb" Link="SciFiHelmet-astc.glb" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

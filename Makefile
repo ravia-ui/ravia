@@ -15,7 +15,7 @@ RUST_THREE_TARGET := native/target/three
 RUST_NOSW_TARGET := native/target/no-software
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj
 
-.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage
+.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-portable test-macos test-web-sln check-native-modes worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -228,6 +228,18 @@ test-lane: ## Run fast single-project tests for a parallel lane without lingerin
 	else \
 		dotnet test -nr:false "$(PROJECT)"; \
 	fi
+
+test-portable: ## Run isolated portable ManagedOnly test solution (zero Cargo, zero desktop/mobile hosts)
+	dotnet test solutions/Ravia.Core.slnx -nr:false -p:RaviaNativeMode=ManagedOnly
+
+test-macos: ## Run isolated macOS desktop host test solution (Ravia.MacOS.slnx)
+	dotnet test solutions/Ravia.MacOS.slnx -nr:false
+
+test-web-sln: ## Run isolated Web test solution (solutions/Ravia.Web.slnx) in ManagedOnly mode
+	dotnet test solutions/Ravia.Web.slnx -nr:false -p:RaviaNativeMode=ManagedOnly
+
+check-native-modes: ## Verify isolated M9.1E native modes, RaviaTargets, Prebuilt, ManagedOnly, and per-OS split heads against local NuGet feed
+	tools/verify-nuget-m9-modes.sh
 
 worktree-add: ## Create an isolated parallel agent worktree under .worktrees/lane-<LANE> (LANE=a..e [BRANCH=lane/a-w1])
 	@if [ -z "$(LANE)" ]; then \

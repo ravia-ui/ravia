@@ -1,0 +1,48 @@
+<Project>
+  <!--
+    Early native-mode, RID, desktop-host, and flavor defaults shared by in-repo builds
+    (Directory.Build.props) and NuGet/RaviaRepoRoot apps (Ravia.App.props).
+  -->
+  <PropertyGroup Condition="'$(_RaviaAppNativePropsImported)' != 'true'">
+    <_RaviaAppNativePropsImported>true</_RaviaAppNativePropsImported>
+
+    <RaviaNativeAbiVersion Condition="'$(RaviaNativeAbiVersion)' == ''">1</RaviaNativeAbiVersion>
+    <RaviaEnableSoftwareRenderer Condition="'$(RaviaEnableSoftwareRenderer)' == ''">true</RaviaEnableSoftwareRenderer>
+
+    <!-- Propagate early CLI-specified RaviaNativeMode flags before .csproj / Ravia.Three evaluation. -->
+    <RaviaExcludeDesktopNativeLib Condition="'$(RaviaNativeMode)' == 'ManagedOnly' or '$(RaviaNativeMode)' == 'Prebuilt'">true</RaviaExcludeDesktopNativeLib>
+    <RaviaSkipNativeLib Condition="'$(RaviaNativeMode)' == 'ManagedOnly'">true</RaviaSkipNativeLib>
+
+    <!-- Normalize RaviaNativeFlavor='default' to '' while keeping raw RaviaNativeFlavor for validation. -->
+    <_RaviaNormalizedNativeFlavor Condition="'$(RaviaNativeFlavor)' == '' or $([System.String]::Copy('$(RaviaNativeFlavor)').ToLowerInvariant()) == 'default'"></_RaviaNormalizedNativeFlavor>
+    <_RaviaNormalizedNativeFlavor Condition="'$(RaviaNativeFlavor)' != '' and $([System.String]::Copy('$(RaviaNativeFlavor)').ToLowerInvariant()) != 'default'">$(RaviaNativeFlavor)</_RaviaNormalizedNativeFlavor>
+
+    <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
+    <_RaviaIsWebTarget Condition="'$(RaviaTargetPlatform)' == 'browser' or '$(RuntimeIdentifier)' == 'browser-wasm' or '$(UsingMicrosoftNETSdkWebAssembly)' == 'true'">true</_RaviaIsWebTarget>
+    <_RaviaIsWebTarget Condition="'$(_RaviaIsWebTarget)' == ''">false</_RaviaIsWebTarget>
+    <_RaviaEffectiveTargetPlatform Condition="'$(_RaviaIsWebTarget)' == 'true'">browser</_RaviaEffectiveTargetPlatform>
+    <_RaviaEffectiveTargetPlatform Condition="'$(_RaviaEffectiveTargetPlatform)' == ''">$(RaviaTargetPlatform)</_RaviaEffectiveTargetPlatform>
+
+    <!-- Explicit RuntimeIdentifier wins first; otherwise infer exact local desktop RID (never silently assume osx-x64 or android-x64). -->
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveTargetPlatform)' == '' and '$(RuntimeIdentifier)' != ''">$([System.String]::Copy('$(RuntimeIdentifier)').ToLowerInvariant())</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaEffectiveTargetPlatform)' == '' and '$(NETCoreSdkPortableRuntimeIdentifier)' != ''">$([System.String]::Copy('$(NETCoreSdkPortableRuntimeIdentifier)').ToLowerInvariant())</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaEffectiveTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">osx-arm64</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaEffectiveTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">osx-x64</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaEffectiveTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">win-arm64</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaEffectiveTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">win-x64</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaEffectiveTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">linux-arm64</_RaviaEffectiveDesktopRid>
+    <_RaviaEffectiveDesktopRid Condition="'$(_RaviaEffectiveDesktopRid)' == '' and '$(_RaviaEffectiveTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">linux-x64</_RaviaEffectiveDesktopRid>
+
+    <RaviaDesktopNativeDynamicLib Condition="'$(_RaviaEffectiveDesktopRid)' != '' and $(_RaviaEffectiveDesktopRid.StartsWith('osx'))">libravia_native.dylib</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="'$(RaviaDesktopNativeDynamicLib)' == '' and '$(_RaviaEffectiveDesktopRid)' != '' and $(_RaviaEffectiveDesktopRid.StartsWith('linux'))">libravia_native.so</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="'$(RaviaDesktopNativeDynamicLib)' == '' and '$(_RaviaEffectiveDesktopRid)' != '' and $(_RaviaEffectiveDesktopRid.StartsWith('win'))">ravia_native.dll</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="'$(RaviaDesktopNativeDynamicLib)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="'$(RaviaDesktopNativeDynamicLib)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="'$(RaviaDesktopNativeDynamicLib)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</RaviaDesktopNativeDynamicLib>
+
+    <RaviaDesktopNativeStaticLib Condition="'$(_RaviaEffectiveDesktopRid)' != '' and $(_RaviaEffectiveDesktopRid.StartsWith('win'))">ravia_native.lib</RaviaDesktopNativeStaticLib>
+    <RaviaDesktopNativeStaticLib Condition="'$(RaviaDesktopNativeStaticLib)' == '' and '$(_RaviaEffectiveDesktopRid)' != ''">libravia_native.a</RaviaDesktopNativeStaticLib>
+    <RaviaDesktopNativeStaticLib Condition="'$(RaviaDesktopNativeStaticLib)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">ravia_native.lib</RaviaDesktopNativeStaticLib>
+    <RaviaDesktopNativeStaticLib Condition="'$(RaviaDesktopNativeStaticLib)' == ''">libravia_native.a</RaviaDesktopNativeStaticLib>
+  </PropertyGroup>
+</Project>

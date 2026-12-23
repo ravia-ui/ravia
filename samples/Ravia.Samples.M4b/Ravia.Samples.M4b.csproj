@@ -39,6 +39,7 @@
     <ProjectReference Include="../../src/Ravia.RichText/Ravia.RichText.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../../src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
     <ProjectReference Include="../../src/Ravia.Diagnostics/Ravia.Diagnostics.csproj" Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
     <ProjectReference Include="../../src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj"
@@ -49,5 +50,6 @@
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 
+  <Import Project="../../src/Ravia.Host.MacOS/buildTransitive/Ravia.Host.MacOS.targets" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
   <Import Project="../../src/Ravia.Diagnostics/buildTransitive/Ravia.Diagnostics.targets" Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
 </Project>

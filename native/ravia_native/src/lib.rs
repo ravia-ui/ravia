@@ -46,8 +46,6 @@ pub mod image_animated;
 pub mod image_cache;
 pub mod image_compressed;
 pub mod image_decode;
-#[cfg(target_vendor = "apple")]
-pub mod image_decode_apple;
 pub mod image_encode;
 pub mod layout;
 mod layout_cache;
@@ -66,10 +64,6 @@ pub mod platform;
 pub mod software;
 pub mod svg_raster;
 pub mod system_font_fallback;
-#[cfg(target_os = "android")]
-mod system_font_fallback_android;
-#[cfg(target_vendor = "apple")]
-mod system_font_fallback_apple;
 mod system_fonts;
 
 include!("tests_modules.rs");
@@ -177,10 +171,18 @@ pub unsafe extern "C" fn ravia_context_get_layout_solve_count(
     }))
 }
 
-/// Creates a live GPU swapchain surface bound to an OS layer handle (`CAMetalLayer*` on macOS).
+/// Creates a live GPU swapchain surface bound to borrowed OS native handles.
+///
+/// Supports `CAMetalLayer*` (Apple), `ANativeWindow*` (Android), `HWND` + optional `HINSTANCE`
+/// (Win32), `wl_surface*` + `wl_display*` (Wayland), and 32-bit Xlib `Window` XID + `Display*`
+/// (X11).
 ///
 /// # Safety
-/// `desc` and `out_surface` must be non-null; `desc.native_handle_primary` must outlive the surface.
+/// `desc` and `out_surface` must be non-null and aligned. All native handles described by `desc`
+/// are **borrowed** and must remain live until [`ravia_surface_destroy`] returns (which
+/// synchronously drains submitted GPU work before dropping the underlying `wgpu::Surface`). On X11
+/// (`kind == 5`), `native_handle_primary` is treated strictly as an unsigned 32-bit integer XID
+/// and is never dereferenced. Rust never frees the host's window or display handles.
 #[no_mangle]
 pub unsafe extern "C" fn ravia_surface_create(
     desc: *const RaviaSurfaceDesc,

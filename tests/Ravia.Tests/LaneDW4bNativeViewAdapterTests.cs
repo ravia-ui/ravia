@@ -1007,7 +1007,7 @@ public sealed class LaneDW4bNativeViewAdapterTests
 
         // macOS responder hardening & SmokeCheck overlay wiring contracts.
         string root = LaneDW3aTestSupport.LocateRepoRoot();
-        string macOverlaySrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host", "MacOS", "MacOsWindowBackend.NativeOverlay.cs"));
+        string macOverlaySrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host.MacOS", "MacOsWindowBackend.NativeOverlay.cs"));
         int detachIdx = macOverlaySrc.IndexOf("private bool DetachOverlay(uint hostId)", StringComparison.Ordinal);
         int descendantBeforeReleaseIdx = macOverlaySrc.IndexOf("detachedOwnedFocus", detachIdx, StringComparison.Ordinal);
         int releaseEntryIdx = macOverlaySrc.IndexOf("ReleaseOverlayEntry(in entry);", detachIdx, StringComparison.Ordinal);
@@ -1018,11 +1018,11 @@ public sealed class LaneDW4bNativeViewAdapterTests
         int makeFirstRespIdx = macOverlaySrc.IndexOf("_selMakeFirstResponder", focusAtIdx, StringComparison.Ordinal);
         Assert.True(focusAtIdx >= 0 && focusDescendantIdx > focusAtIdx && focusDescendantIdx < makeFirstRespIdx);
 
-        string macHostSrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host", "MacOS", "MacOsWindowBackend.NativeHost.cs"));
+        string macHostSrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host.MacOS", "MacOsWindowBackend.NativeHost.cs"));
         Assert.Contains("if (overlayView != 0)", macHostSrc, StringComparison.Ordinal);
         Assert.Contains("if (surface is INativeHostLayerSurface { Layer: NativeHostLayer.InteractiveOverlay })", macHostSrc, StringComparison.Ordinal);
 
-        string smokeCheckSrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host", "RaviaApp.SmokeCheck.cs"));
+        string smokeCheckSrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host", "RaviaApp.SmokeCheck.Provider.cs"));
         Assert.Contains("backend.AttachNativeOverlayController(controller);", smokeCheckSrc, StringComparison.Ordinal);
 
         // Non-test file LOC <= 1,000 gate across every new/modified Lane D4b file.
@@ -1033,10 +1033,10 @@ public sealed class LaneDW4bNativeViewAdapterTests
             "src/Ravia/NativeHost/NativeViewAdapter.cs",
             "src/Ravia/NativeHost/NativeView.cs",
             "src/Ravia/NativeHost/NativeViewRegistry.cs",
-            "src/Ravia.Host/MacOS/MacOsNativeViewAdapter.cs",
-            "src/Ravia.Host/MacOS/MacOsWindowBackend.NativeHost.cs",
-            "src/Ravia.Host/MacOS/MacOsWindowBackend.NativeOverlay.cs",
-            "src/Ravia.Host/RaviaApp.SmokeCheck.cs",
+            "src/Ravia.Host.MacOS/MacOsNativeViewAdapter.cs",
+            "src/Ravia.Host.MacOS/MacOsWindowBackend.NativeHost.cs",
+            "src/Ravia.Host.MacOS/MacOsWindowBackend.NativeOverlay.cs",
+            "src/Ravia.Host/RaviaApp.SmokeCheck.Provider.cs",
             "src/Ravia.Host.iOS/IosNativeHostBackend.Overlay.cs",
             "src/Ravia.Host.iOS/IosNativeViewAdapter.cs",
             "src/Ravia.Host.Android/IAndroidHostHooks.cs",

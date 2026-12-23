@@ -347,7 +347,10 @@ internal static partial class AddCommand
         }
 
         string? sharedCsproj = discovered.FirstOrDefault(static p => p.EndsWith(".Shared.csproj", StringComparison.OrdinalIgnoreCase));
-        string? desktopCsproj = discovered.FirstOrDefault(static p => p.EndsWith(".Desktop.csproj", StringComparison.OrdinalIgnoreCase));
+        string? desktopCsproj = discovered.FirstOrDefault(static p => p.EndsWith(".Desktop.csproj", StringComparison.OrdinalIgnoreCase))
+            ?? discovered.FirstOrDefault(static p => p.EndsWith(".MacOS.csproj", StringComparison.OrdinalIgnoreCase))
+            ?? discovered.FirstOrDefault(static p => p.EndsWith(".Windows.csproj", StringComparison.OrdinalIgnoreCase))
+            ?? discovered.FirstOrDefault(static p => p.EndsWith(".Linux.csproj", StringComparison.OrdinalIgnoreCase));
         string? iosCsproj = discovered.FirstOrDefault(static p => p.EndsWith(".iOS.csproj", StringComparison.OrdinalIgnoreCase));
         string? androidCsproj = discovered.FirstOrDefault(static p => p.EndsWith(".Android.csproj", StringComparison.OrdinalIgnoreCase));
         string? webCsproj = discovered.FirstOrDefault(static p => p.EndsWith(".Web.csproj", StringComparison.OrdinalIgnoreCase))
@@ -441,7 +444,7 @@ internal static partial class AddCommand
     private static void DiscoverSplitSiblings(string csprojPath, List<string> discovered)
     {
         string fileName = Path.GetFileName(csprojPath);
-        string[] splitSuffixes = [".Shared.csproj", ".Desktop.csproj", ".iOS.csproj", ".Android.csproj", ".Web.csproj"];
+        string[] splitSuffixes = [".Shared.csproj", ".Desktop.csproj", ".MacOS.csproj", ".Windows.csproj", ".Linux.csproj", ".iOS.csproj", ".Android.csproj", ".Web.csproj"];
         string? prefix = null;
         for (int i = 0; i < splitSuffixes.Length; i++)
         {
@@ -497,6 +500,9 @@ internal static partial class AddCommand
         }
         else if (!stem.EndsWith(".Shared", StringComparison.OrdinalIgnoreCase) &&
                  !stem.EndsWith(".Desktop", StringComparison.OrdinalIgnoreCase) &&
+                 !stem.EndsWith(".MacOS", StringComparison.OrdinalIgnoreCase) &&
+                 !stem.EndsWith(".Windows", StringComparison.OrdinalIgnoreCase) &&
+                 !stem.EndsWith(".Linux", StringComparison.OrdinalIgnoreCase) &&
                  !stem.EndsWith(".iOS", StringComparison.OrdinalIgnoreCase) &&
                  !stem.EndsWith(".Android", StringComparison.OrdinalIgnoreCase) &&
                  !stem.EndsWith(".Tests", StringComparison.OrdinalIgnoreCase))
@@ -546,6 +552,27 @@ internal static partial class AddCommand
 
         string[] slnxs = Directory.GetFiles(parentDir, "*.slnx", SearchOption.TopDirectoryOnly);
         return slnxs.Length == 1 ? slnxs[0] : null;
+    }
+
+    private static bool IsNonAppleDesktopHead(string csprojPath)
+    {
+        if (csprojPath.EndsWith(".Windows.csproj", StringComparison.OrdinalIgnoreCase) ||
+            csprojPath.EndsWith(".Linux.csproj", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        try
+        {
+            XDocument doc = AssetsGenerator.LoadXmlSafe(csprojPath);
+            string? host = ReadProperty(doc, "RaviaDesktopHost");
+            return string.Equals(host, "Windows", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(host, "Linux", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string? ReadProperty(XDocument doc, string propertyName)

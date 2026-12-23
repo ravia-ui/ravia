@@ -106,6 +106,36 @@ public interface IDesktopHostProvider
 }
 
 /// <summary>
+/// Minimal OS event-pump seam (<c>M9.1D</c>) separating platform wait/pump/wakeup mechanics
+/// (AppKit <c>NSApplication</c>, Win32 <c>MsgWaitForMultipleObjectsEx</c>, Wayland/X11 <c>poll</c>,
+/// or deterministic test pumps) from shared multi-window scheduling in <c>Ravia.Host</c>.
+/// </summary>
+public interface IDesktopEventPump
+{
+    /// <summary>True when executing on the owning desktop UI event-loop thread.</summary>
+    bool IsMainThread { get; }
+
+    /// <summary>Thread-safely wakes a sleeping <see cref="WaitAndPumpEvents"/> call.</summary>
+    void Wake();
+
+    /// <summary>
+    /// Clears any coalesced wakeup latch with a full memory barrier immediately before the scheduler
+    /// rechecks pending queues and dirty flags so a concurrent background post racing sleep entry
+    /// cannot observe a stale latch and skip waking the OS run loop.
+    /// </summary>
+    void ClearWakeupLatch();
+
+    /// <summary>
+    /// Blocks at 0.0% idle CPU until an OS or wakeup event arrives (or until <paramref name="timeoutSeconds"/>
+    /// elapses when specified), then drains queued native events.
+    /// </summary>
+    void WaitAndPumpEvents(double? timeoutSeconds);
+
+    /// <summary>Enters a zero-GC per-turn autorelease pool scope (no-op on non-Apple OSes).</summary>
+    AutoreleasePoolScope EnterAutoreleasePool() => default;
+}
+
+/// <summary>
 /// Thrown when an interactive desktop run lacks a registered <see cref="IDesktopHostProvider"/> or when
 /// two distinct desktop host packages attempt to register as the default provider (<c>M9.0</c> <c>D1</c>).
 /// </summary>

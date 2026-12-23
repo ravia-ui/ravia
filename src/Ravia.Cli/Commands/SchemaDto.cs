@@ -122,7 +122,8 @@ internal sealed record DoctorReport(
     bool Strict,
     DoctorCheckStatus OverallStatus,
     int ExitCode,
-    IReadOnlyList<DoctorCheckResult> Checks);
+    IReadOnlyList<DoctorCheckResult> Checks,
+    string? NativeMode = null);
 
 internal sealed record PackageMacOsReport(
     string SchemaVersion,

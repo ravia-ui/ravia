@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>RaviaStarterApp.Linux</AssemblyName>
+    <RootNamespace>RaviaStarterApp.Linux</RootNamespace>
+    <ApplicationTitle>RaviaStarterApp</ApplicationTitle>
+    <ApplicationId>com.companyname.raviastarterapp</ApplicationId>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <RaviaAppRole>App</RaviaAppRole>
+    <RaviaDesktopHost>Linux</RaviaDesktopHost>
+    <RaviaSingleProject>false</RaviaSingleProject>
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release' and '$(RaviaNativeMode)' != 'ManagedOnly'">true</PublishAot>
+    <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
+    <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
+
+    <_RaviaDesktopRid Condition="'$(RuntimeIdentifier)' != ''">$([System.String]::Copy('$(RuntimeIdentifier)').ToLowerInvariant())</_RaviaDesktopRid>
+    <_RaviaDesktopRid Condition="'$(_RaviaDesktopRid)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">linux-x64</_RaviaDesktopRid>
+    <_RaviaDesktopRid Condition="'$(_RaviaDesktopRid)' == ''">linux-arm64</_RaviaDesktopRid>
+  </PropertyGroup>
+
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.props" Condition="'$(RaviaRepoRoot)' != ''" />
+
+  <!-- Reserved D5 pre-restore plugin mapping import (placed after role/host/RID declarations). -->
+  <Import Project="../ravia.plugins.generated.props" Condition="Exists('../ravia.plugins.generated.props')" />
+
+  <ItemGroup>
+    <ProjectReference Include="../RaviaStarterApp.Shared/RaviaStarterApp.Shared.csproj"
+                      GlobalPropertiesToRemove="RaviaDesktopHost;RaviaNativeFlavor;RaviaNativeMode;PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+    <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />
+    <!-- Build this head on Linux with -r linux-arm64 or -r linux-x64 once Ravia.Native.linux-* / Ravia.Host.Linux ship in M9b (H4). -->
+    <PackageReference Include="Ravia.Native.$(_RaviaDesktopRid)"
+                      Version="$(RaviaVersion)"
+                      Condition="'$(RaviaNativeMode)' != 'ManagedOnly' and $([MSBuild]::IsOSPlatform('Linux')) and ($(_RaviaDesktopRid.StartsWith('linux-')))" />
+  </ItemGroup>
+
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.targets" Condition="'$(RaviaRepoRoot)' != ''" />
+</Project>

@@ -3,7 +3,6 @@ using System.Diagnostics.CodeAnalysis;
 using Ravia.Bridge;
 using Ravia.Gpu;
 using Ravia.Host.Diagnostics;
-using Ravia.Host.MacOS;
 
 namespace Ravia.Host;
 
@@ -157,7 +156,7 @@ public static partial class RaviaApp
                 DisposeUnclaimedHeadless();
                 _headless = headless;
                 bool isFallback = isSystemSoftwareProbe ||
-                    MacOsRendererStartupProbe.IsFallbackGpuReport(in report, nativeAttempts);
+                    DesktopRendererStartupCoordinator.IsFallbackGpuReport(in report, nativeAttempts);
                 return RaviaStartupProbeOutcome.Ok(
                     isFallback ? RaviaRendererBackendKind.SystemSoftwareGpu : RaviaRendererBackendKind.HardwareGpu,
                     adapterName: isFallback ? "System Software GPU" : "Headless GPU",
@@ -168,7 +167,7 @@ public static partial class RaviaApp
             RaviaRendererFailureStage stage = report.TerminalFailureStage != RaviaRendererFailureStage.None
                 ? report.TerminalFailureStage
                 : RaviaRendererFailureStage.DeviceCreation;
-            string detail = MacOsRendererStartupProbe.FormatNativeFailureDetail(in report, nativeAttempts, status);
+            string detail = DesktopRendererStartupCoordinator.FormatNativeFailureDetail(in report, nativeAttempts, status);
             return RaviaStartupProbeOutcome.Fail(
                 isSystemSoftwareProbe ? RaviaRendererBackendKind.SystemSoftwareGpu : RaviaRendererBackendKind.HardwareGpu,
                 stage,
@@ -237,230 +236,6 @@ public static partial class RaviaApp
         public void Invalidate() { }
         public void Clear() { }
         public void Dispose() { }
-    }
-
-    [ExcludeFromCodeCoverage]
-    private static int RunCpuGuiSmokeCheck(
-        WindowOptions options,
-        IRaviaScene scene,
-        RaviaAppConfiguration? appConfig,
-        FrameArena arena,
-        MacOsWindowBackend backend,
-        RaviaGpuContext context,
-        MacOsWindowRendererSession session,
-        double appKitIpcMs,
-        long engineStartTicks)
-    {
-        ViewportMetrics metrics = backend.CurrentMetrics;
-        RaviaSoftwareRenderer software = session.SoftwareRenderer!;
-        using var viewportManager = new GpuViewportManager(backend: null);
-        ulong stagingCap = appConfig is { MaxExternalTextureStagingBytes: > 0 }
-            ? appConfig.MaxExternalTextureStagingBytes
-            : ExternalTextureHost.DefaultDesktopStagingBytes;
-        using var externalTextures = new ExternalTextureHost(backend.TryPostMainThreadAction, stagingCap);
-        backend.AttachExternalTextureHost(externalTextures);
-
-        var pluginDisposables = new List<IDisposable>();
-        IRaviaBridge? bridge = null;
-        Func<IImageFetcher>? imageFetcherFactory = options.ImageFetcherFactory;
-        INativeHostBackend? nativeHostBackend = backend.NativeHostBackend;
-
-        try
-        {
-            if (appConfig is not null)
-            {
-                var bridgeServices = new RaviaBridgeServices();
-                bridge = bridgeServices;
-                RaviaPluginContext pluginContext = appConfig.ApplyToHost(
-                    backend.BridgeHostContext,
-                    bridgeServices,
-                    externalTextures,
-                    pluginDisposables);
-                imageFetcherFactory = pluginContext.ImageFetcherFactory;
-                if (pluginContext.NativeHostBackend is not null)
-                {
-                    nativeHostBackend = pluginContext.NativeHostBackend;
-                }
-            }
-            else if (options.BridgeFactory is not null)
-            {
-                bridge = options.BridgeFactory(backend.BridgeHostContext);
-            }
-
-            using var videoManager = new VideoManager(backend: null, playerFactory: null);
-            using var nativeHostManager = new NativeHostManager(nativeHostBackend);
-            double cpuInitMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
-
-            using var imageManager = new ImageCacheManager(
-                context,
-                remoteFetcherFactory: imageFetcherFactory);
-            imageManager.SetTrimGpuCacheHandler(aggressive => software.TrimImageCache(context, aggressive));
-
-            if (bridge is not null)
-            {
-                scene.AttachBridge(bridge);
-                scene.AttachPlatformServices(context, clipboard: null, imageManager);
-            }
-            else
-            {
-                scene.AttachPlatformServices(context, new InMemoryClipboard(), imageManager);
-            }
-
-            scene.AttachViewportManager(viewportManager);
-            scene.AttachVideoManager(videoManager);
-            scene.AttachNativeHostManager(nativeHostManager);
-            scene.AttachSystemMaterialProvider(backend.SystemMaterialProvider);
-            ComponentSceneFactory.MountDeferredRootIfPending(scene);
-            scene.AttachWakeup(backend.PostWakeup);
-
-            var controller = new FrameLoopController(scene, arena, session.FrameRenderer, metrics);
-            AccessibilityPreferences initialPrefs = backend.CurrentAccessibilityPreferences;
-            _ = controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
-            controller.SetWindowMaterialTransparentBackdropRequested(false);
-            _ = controller.SetRenderCapabilities(RenderCapabilities.None);
-            backend.SetAccessibilityTarget(controller);
-            if (ReferenceEquals(nativeHostBackend, backend.NativeHostBackend))
-            {
-                backend.AttachNativeOverlayController(controller);
-            }
-
-            FrameStepResult firstStep;
-            using (backend.EnterAutoreleasePool())
-            {
-                firstStep = controller.StepIfDirty();
-            }
-
-            double engineFirstFrameMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
-
-            SmokeCheckOptions? customSmoke = options.SmokeCheckOptions;
-            if (customSmoke is { AwaitInitialImages: true })
-            {
-                long imgWaitStart = Stopwatch.GetTimestamp();
-                while ((scene.PendingImageDecodeCount > 0 || controller.IsDirty) &&
-                       Stopwatch.GetElapsedTime(imgWaitStart).TotalMilliseconds < 5000.0 &&
-                       !backend.ShouldClose)
-                {
-                    backend.WaitAndPumpEvents(0.01);
-                    if (controller.IsDirty)
-                    {
-                        using (backend.EnterAutoreleasePool())
-                        {
-                            firstStep = controller.StepIfDirty();
-                        }
-                    }
-                }
-            }
-
-            int framesBeforeIdle = controller.TotalPresentedFrames;
-            long idleStart = Stopwatch.GetTimestamp();
-            while (Stopwatch.GetElapsedTime(idleStart).TotalMilliseconds < CpuGuiIdleObserveMs && !backend.ShouldClose)
-            {
-                backend.WaitAndPumpEvents(0.05);
-                if (controller.IsDirty)
-                {
-                    using (backend.EnterAutoreleasePool())
-                    {
-                        _ = controller.StepIfDirty();
-                    }
-                }
-            }
-
-            int idleFrames = controller.TotalPresentedFrames - framesBeforeIdle;
-            if (backend.ShouldClose)
-            {
-                return 1;
-            }
-
-            bool effectiveThemeToggleKey = ResolveSmokeThemeToggleEnabled(appConfig, scene);
-            bool themeSwapOk;
-            using (backend.EnterAutoreleasePool())
-            {
-                themeSwapOk = RunSmokeThemeSwapStage(controller, effectiveThemeToggleKey, out _);
-            }
-
-            for (int i = 0; i < CpuWarmupFrameCount; i++)
-            {
-                using (backend.EnterAutoreleasePool())
-                {
-                    controller.MarkDirty();
-                    _ = controller.StepIfDirty();
-                }
-            }
-
-            double[] frameMs = new double[CpuBenchmarkFrameCount];
-            long gcBefore = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < CpuBenchmarkFrameCount; i++)
-            {
-                long fStart = Stopwatch.GetTimestamp();
-                using (backend.EnterAutoreleasePool())
-                {
-                    controller.MarkDirty();
-                    _ = controller.StepIfDirty();
-                }
-
-                frameMs[i] = Stopwatch.GetElapsedTime(fStart).TotalMilliseconds;
-            }
-
-            long gcDeltaBytes = GC.GetAllocatedBytesForCurrentThread() - gcBefore;
-            ComputeLatencyStats(frameMs, out double meanMs, out double p95Ms);
-            ulong footprintBytes = ProcessMetrics.GetPhysicalFootprintBytes();
-            double footprintMiB = footprintBytes / (1024.0 * 1024.0);
-
-            ulong effectiveBudget = ResolveEffectiveCpuImageCacheBudget(options.MaxImageCacheBytes);
-            bool hasImgStats = software.TryGetImageCacheStats(out RaviaImageCacheStats imgStatsBeforeTrim);
-            bool verifyTrim = customSmoke is { VerifyAggressiveImageTrim: true };
-            bool hasPostTrimStats = false;
-            ulong postTrimResidentBytes = 0UL;
-            if (verifyTrim)
-            {
-                software.TrimImageCache(context, aggressive: true);
-                hasPostTrimStats = software.TryGetImageCacheStats(out RaviaImageCacheStats afterTrim);
-                postTrimResidentBytes = hasPostTrimStats ? afterTrim.ResidentBytes : ulong.MaxValue;
-            }
-
-            bool trimOk = EvaluateAggressiveImageTrim(verifyTrim, hasImgStats, hasPostTrimStats, postTrimResidentBytes);
-
-            RaviaRendererInfo info = controller.RendererInfo;
-            Console.WriteLine("[Ravia M14 SmokeCheck] Mode=MacOsCpuWindow");
-            Console.WriteLine($"  Active Backend:        {info.ActiveBackend} (WgpuInitialized={info.WgpuInitialized}, HasMetalLayer={backend.HasMetalLayer}, ActiveCapabilities={info.ActiveCapabilities})");
-            Console.WriteLine($"  OS AppKit IPC:         {appKitIpcMs:F2} ms (informational)");
-            Console.WriteLine($"  CPU Renderer Init:     {cpuInitMs:F2} ms (informational)");
-            Console.WriteLine($"  Engine First Frame:    {engineFirstFrameMs:F2} ms (kind={firstStep.Kind}, draw_calls={firstStep.Stats.DrawCalls}, instances={firstStep.Stats.InstanceCount}, glyphs={firstStep.Stats.GlyphCount})");
-            Console.WriteLine($"  Live Idle Frames:      {idleFrames} over {CpuGuiIdleObserveMs:F0} ms (gate == 0)");
-            Console.WriteLine($"  SW2 ThemeSwap:         {(themeSwapOk ? "PASS" : "FAIL")} (FullRender)");
-            Console.WriteLine($"  {CpuBenchmarkFrameCount} Warm CPU Frames:   mean={meanMs:F3} ms, p95={p95Ms:F3} ms at {metrics.PhysicalWidth}x{metrics.PhysicalHeight} (SW3 informational goal <= {CpuInformationalFrameGoalMs:F1} ms @ 1x)");
-            Console.WriteLine($"  GC Bytes/{CpuBenchmarkFrameCount}f:          {gcDeltaBytes} B (gate == 0 B)");
-            Console.WriteLine($"  phys_footprint:        {footprintMiB:F2} MiB ({footprintBytes} B, informational)");
-            if (hasImgStats)
-            {
-                Console.WriteLine($"  CPU Image Cache:       {imgStatsBeforeTrim.ResidentBytes} B / {effectiveBudget} B (trim={(trimOk ? "PASS" : "FAIL")})");
-            }
-
-            return EvaluateCpuSmokeGates(
-                info,
-                hasMetalLayer: backend.HasMetalLayer,
-                firstStep,
-                idleFrames,
-                themeSwapOk,
-                gcDeltaBytes,
-                hasImgStats ? imgStatsBeforeTrim.ResidentBytes : 0UL,
-                effectiveBudget,
-                trimOk);
-        }
-        finally
-        {
-            scene.UnmountScene();
-            scene.DetachWakeup();
-            backend.SetAccessibilityTarget(null);
-            scene.AttachSystemMaterialProvider(null);
-            scene.AttachNativeHostManager(null);
-            scene.AttachVideoManager(null);
-            scene.AttachViewportManager(null);
-            scene.AttachBridge(null);
-            DisposePluginsReverse(pluginDisposables);
-            (bridge as IDisposable)?.Dispose();
-            backend.AttachExternalTextureHost(null);
-        }
     }
 
     [ExcludeFromCodeCoverage]

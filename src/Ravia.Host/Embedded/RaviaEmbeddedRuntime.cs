@@ -31,6 +31,7 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
 {
     private readonly List<IDisposable> _pluginDisposables = new();
     private readonly CancellationTokenSource _shutdownCts = new();
+    private readonly CancellationToken _shutdownToken;
     private readonly FrameArena _arena;
     private readonly RaviaGpuContext? _gpuContext;
     private readonly ImageCacheManager? _imageManager;
@@ -53,6 +54,7 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
     private bool _isPaused;
     private ViewportMetrics _requested;
     private bool _forceResize;
+    private int _shutdownCanceled;
     private int _disposedFlag;
 
     /// <summary>
@@ -76,6 +78,7 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
         ArgumentNullException.ThrowIfNull(hostContext);
 
         _options = options.Normalize();
+        _shutdownToken = _shutdownCts.Token;
         _onDisposeSurface = onDisposeSurface;
         _arena = new FrameArena();
         _gpuContext = gpuContext;
@@ -84,7 +87,7 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
             ? appConfig.MaxExternalTextureStagingBytes
             : _options.MaxExternalTextureStagingBytes;
         _externalTextures = new ExternalTextureHost(hostContext.TryPostMainThreadAction, stagingBudget);
-        onHostInfrastructureReady?.Invoke(_externalTextures, _shutdownCts.Token);
+        onHostInfrastructureReady?.Invoke(_externalTextures, _shutdownToken);
 
         Func<IImageFetcher>? imageFetcherFactory = appConfig.ImageFetcherFactory;
         Func<IVideoPlayerFactory>? videoPlayerFactory = appConfig.VideoPlayerFactory;
@@ -242,7 +245,19 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
     public VideoManager? VideoManager => _videoManager;
 
     /// <summary>Shutdown cancellation token signaled when <see cref="Dispose"/> begins.</summary>
-    public CancellationToken ShutdownToken => _shutdownCts.Token;
+    public CancellationToken ShutdownToken => _shutdownToken;
+
+    /// <summary>
+    /// Idempotently cancels <see cref="ShutdownToken"/> prior to publishing
+    /// <see cref="HostWindowLifecycleEvent.Closing"/> so observers see cancellation immediately.
+    /// </summary>
+    internal void CancelShutdownToken()
+    {
+        if (Interlocked.Exchange(ref _shutdownCanceled, 1) == 0 && Volatile.Read(ref _disposedFlag) == 0)
+        {
+            _shutdownCts.Cancel();
+        }
+    }
 
     /// <summary>True when a live surface is attached, visible, unpaused, and has positive logical bounds.</summary>
     public bool CanRenderFrame =>
@@ -450,7 +465,10 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
 
         _state = RaviaEmbeddedState.Disposed;
         _hasSurface = false;
-        _shutdownCts.Cancel();
+        if (Interlocked.Exchange(ref _shutdownCanceled, 1) == 0)
+        {
+            _shutdownCts.Cancel();
+        }
 
         // Stage 1: Unmount scene and detach crash hooks while plugins & GPU remain live.
         _crashHookInstaller?.Dispose();

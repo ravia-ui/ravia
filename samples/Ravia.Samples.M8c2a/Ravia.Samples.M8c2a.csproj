@@ -13,6 +13,7 @@
 
   <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
   <!-- Project references do not flow buildTransitive targets: import the framework copy step explicitly. -->
+  <Import Project="../../src/Ravia.Host.MacOS/buildTransitive/Ravia.Host.MacOS.targets" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
   <Import Project="../../src/Ravia.WebView.Apple/buildTransitive/Ravia.WebView.Apple.targets" />
   <Import Project="../../src/Ravia.Camera.Apple/buildTransitive/Ravia.Camera.Apple.targets" />
   <Import Project="../../src/Ravia.Audio.Apple/buildTransitive/Ravia.Audio.Apple.targets" />
@@ -35,6 +36,7 @@
     <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../../src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" />
     <ProjectReference Include="../../src/Ravia.WebView/Ravia.WebView.csproj" />
     <ProjectReference Include="../../src/Ravia.WebView.Apple/Ravia.WebView.Apple.csproj" SetTargetFramework="TargetFramework=net11.0" />
     <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" />

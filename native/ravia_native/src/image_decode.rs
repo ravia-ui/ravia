@@ -241,28 +241,22 @@ pub fn decode_image_fit(
     }
 
     if is_heic_or_avif_payload(encoded) {
-        #[cfg(target_vendor = "apple")]
         if decoder_mode == DECODER_MODE_AUTO {
-            return match crate::image_decode_apple::decode_apple_fit(
-                encoded, eff_w, eff_h, eff_edge,
-            ) {
-                Ok(img) => Ok(img),
-                Err(RaviaStatus::ImageTooLarge) => Err(RaviaStatus::ImageTooLarge),
-                Err(_) => Err(RaviaStatus::UnsupportedFormat),
-            };
+            return crate::platform::decode_with_os_fast_path(
+                encoded,
+                eff_w,
+                eff_h,
+                eff_edge,
+                || Err(RaviaStatus::UnsupportedFormat),
+            );
         }
         return Err(RaviaStatus::UnsupportedFormat);
     }
 
-    #[cfg(target_vendor = "apple")]
     if decoder_mode == DECODER_MODE_AUTO {
-        match crate::image_decode_apple::decode_apple_fit(encoded, eff_w, eff_h, eff_edge) {
-            Ok(img) => return Ok(img),
-            Err(RaviaStatus::ImageTooLarge) => return Err(RaviaStatus::ImageTooLarge),
-            Err(_) => {
-                // Fall back to pure Rust decoders (e.g., WebP variants unsupported by older ImageIO).
-            }
-        }
+        return crate::platform::decode_with_os_fast_path(encoded, eff_w, eff_h, eff_edge, || {
+            decode_pure_rust_fit(encoded, eff_w, eff_h, eff_edge)
+        });
     }
 
     decode_pure_rust_fit(encoded, eff_w, eff_h, eff_edge)

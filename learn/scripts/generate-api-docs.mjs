@@ -167,7 +167,9 @@ function main() {
     Ravia: 'Core component model (`RaviaComponent`, `ComponentHost`), zero-GC `FrameArena`, `FrameBuilder`, styles, themes, controls, accessibility, and interaction.',
     'Ravia.Bridge': 'Zero-dependency NativeAOT platform capability contracts (`IClipboard`, `IFileDialog`, `ISecureStore`, `IShare`, `INotifications`, `IMenuBar`, `ITrayIcon`), lazy `RaviaBridgeServices`, and `InMemory*` test doubles.',
     'Ravia.Gpu': 'NativeAOT P/Invoke bindings to `ravia_native` (`RaviaGpuContext`, `RaviaGpuSurface`, `RaviaHeadlessRenderer`).',
-    'Ravia.Host': 'Demand-driven 0% idle CPU frame loop (`RaviaApp`, `FrameLoopController`, `ComponentScene<T>`, `WindowOptions`, `MacOsBridge`, `HttpImageFetcher`).',
+    'Ravia.Host': 'Demand-driven 0% idle CPU frame loop (`RaviaApp`, `FrameLoopController`, `ComponentScene<T>`, `WindowOptions`, `HttpImageFetcher`, and pluggable desktop host contracts).',
+    'Ravia.Host.MacOS': 'macOS AppKit desktop host (`MacOsDesktopHostProvider`), CoreGraphics CPU bitmap presenter (`MacOsCpuBitmapPresenter`), native view hosting (`MacOsNativeViewAdapter<TProps>`), and Apple lifecycle hooks.',
+    'Ravia.Host.MacOS.Bridge': 'Lazy-loaded Apple OS bridge implementations (`MacOsFileDialog`, `MacOsNotifications`, `MacOsSecureStore`, `MacOsMenuBar`, `MacOsTrayIcon`, `MacOsBiometrics`, and more).',
     'Ravia.Host.Diagnostics': 'Live process memory (`phys_footprint`) and smoke-check diagnostics.',
   };
 

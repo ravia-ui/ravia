@@ -867,26 +867,28 @@ public sealed class LaneEW7bM14CloseoutTests
         string repoRoot = FindRepoRoot();
         XDocument rootTargets = XDocument.Load(Path.Combine(repoRoot, "Directory.Build.targets"));
         XDocument appTargets = XDocument.Load(Path.Combine(repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.targets"));
+        XDocument nativeTargets = XDocument.Load(Path.Combine(repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.Native.targets"));
 
-        XElement rootThreeLinkDir = Assert.Single(
-            rootTargets.Descendants("RaviaNativeLinkDir"),
+        // Both Directory.Build.targets and Ravia.App.targets delegate to the single unified Ravia.App.Native.targets.
+        Assert.Contains(
+            rootTargets.Descendants("Import"),
+            e => (e.Attribute("Project")?.Value ?? string.Empty).EndsWith("Ravia.App.Native.targets", StringComparison.Ordinal));
+        Assert.Contains(
+            appTargets.Descendants("Import"),
+            e => (e.Attribute("Project")?.Value ?? string.Empty).EndsWith("Ravia.App.Native.targets", StringComparison.Ordinal));
+
+        XElement threeLinkDir = Assert.Single(
+            nativeTargets.Descendants("RaviaNativeLinkDir"),
             e => e.Value.Contains("native/target/three/", StringComparison.Ordinal));
-        string rootThreeCondition = rootThreeLinkDir.Attribute("Condition")?.Value ?? string.Empty;
-        Assert.Contains("'$(RaviaNativeFlavor)' == 'three'", rootThreeCondition, StringComparison.Ordinal);
-        Assert.Contains("!$([MSBuild]::IsOSPlatform('Windows'))", rootThreeCondition, StringComparison.Ordinal);
+        string threeCondition = threeLinkDir.Attribute("Condition")?.Value ?? string.Empty;
+        Assert.Contains("'$(_RaviaNormalizedNativeFlavor)' == 'three'", threeCondition, StringComparison.Ordinal);
+        Assert.Contains("!$([MSBuild]::IsOSPlatform('Windows'))", threeCondition, StringComparison.Ordinal);
 
-        XElement appThreeSubdir = Assert.Single(
-            appTargets.Descendants("_RaviaNativeSubdir"),
-            e => string.Equals(e.Value.Trim(), "three/", StringComparison.Ordinal));
-        string appThreeCondition = appThreeSubdir.Attribute("Condition")?.Value ?? string.Empty;
-        Assert.Contains("'$(RaviaNativeFlavor)' == 'three'", appThreeCondition, StringComparison.Ordinal);
-        Assert.Contains("!$([MSBuild]::IsOSPlatform('Windows'))", appThreeCondition, StringComparison.Ordinal);
-
-        XElement appNoSoftwareSubdir = Assert.Single(
-            appTargets.Descendants("_RaviaNativeSubdir"),
-            e => string.Equals(e.Value.Trim(), "no-software/", StringComparison.Ordinal));
-        string appNoSwCondition = appNoSoftwareSubdir.Attribute("Condition")?.Value ?? string.Empty;
-        Assert.Contains("'$(RaviaEnableSoftwareRenderer)' == 'false'", appNoSwCondition, StringComparison.Ordinal);
+        XElement noSoftwareLinkDir = Assert.Single(
+            nativeTargets.Descendants("RaviaNativeLinkDir"),
+            e => e.Value.Contains("native/target/no-software/", StringComparison.Ordinal));
+        string noSwCondition = noSoftwareLinkDir.Attribute("Condition")?.Value ?? string.Empty;
+        Assert.Contains("'$(_RaviaCanonSw)' == 'false'", noSwCondition, StringComparison.Ordinal);
     }
 
     private static string FindRepoRoot()

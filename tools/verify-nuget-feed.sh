@@ -362,15 +362,24 @@ fi
 
 if [ "${SKIP_WEB}" -eq 0 ]; then
   echo "=== 4b. Validating pure NuGet-mode '--web' & '--split --web' + opt-in .Web adapters (M12e.2) ==="
-  # Note: Microsoft.NET.Sdk.WebAssembly targets net11.0 + browser-wasm, so Ravia.App's net11.0 group
-  # restores desktop refs (including Ravia.Native.osx-arm64) in obj/project.assets.json, which are
-  # stripped/trimmed out of published dist/ outputs; we assert 0 libravia_native.* leaks in dist/.
+  # Post-M9.1 Fork 1A: Ravia.App no longer depends directly on Ravia.Native.osx-arm64 or Ravia.Host.MacOS
+  # on net11.0 (Ravia.Testing still carries a net11.0 Ravia.Native.osx-arm64 dep via Ravia.Diagnostics
+  # until G4/H4 decouples Ravia.Testing.nuspec, and any desktop native refs are trimmed from dist/).
   WEB_SINGLE_DIR="${STAGE_DIR}/WebSingleApp"
   dotnet new ravia -n WebSingleApp --web --web-renderer both --ravia-version "${VERSION}" -o "${WEB_SINGLE_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"
   cp "${STAGE_DIR}/NuGet.Config" "${WEB_SINGLE_DIR}/NuGet.Config"
 
   WEB_SINGLE_PROJ="${WEB_SINGLE_DIR}/WebSingleApp.Web/WebSingleApp.Web.csproj"
   dotnet build "${WEB_SINGLE_PROJ}" -c Release -nr:false -p:NuGetAudit=false
+
+  python3 - "${WEB_SINGLE_DIR}/WebSingleApp.Web/obj/project.assets.json" <<'PY'
+import json, sys
+from pathlib import Path
+assets = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+leaks = [k for k in assets.get("libraries", {}) if k.startswith("Ravia.Host.MacOS/")]
+assert not leaks, f"WebSingleApp.Web unexpectedly restored desktop host packages: {leaks}"
+print("Verified WebSingleApp.Web obj/project.assets.json: 0 Ravia.Host.MacOS leaks")
+PY
 
   WEB_RUN_ARGS="$(dotnet msbuild "${WEB_SINGLE_PROJ}" -nologo -nr:false -p:Configuration=Release -t:ComputeRunArguments -getProperty:RunArguments)"
   python3 - "${WEB_RUN_ARGS}" "${NUGET_PACKAGES}" "${VERSION}" <<'PY'
@@ -607,6 +616,8 @@ cat > "${TRANS_DIR}/DesktopApp/DesktopApp.csproj" <<EOF
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Ravia.App" Version="${VERSION}" />
+    <PackageReference Include="Ravia.Host.MacOS" Version="${VERSION}" Condition="\$([MSBuild]::IsOSPlatform('OSX'))" />
+    <PackageReference Include="Ravia.Native.osx-arm64" Version="${VERSION}" Condition="\$([MSBuild]::IsOSPlatform('OSX'))" />
     <ProjectReference Include="../BridgeLib/BridgeLib.csproj" />
   </ItemGroup>
 </Project>
@@ -792,5 +803,12 @@ print("Verified 8c/8d: iOS links only Ravia.Native.Three.ios; APK holds one thre
 PY
   fi
 fi
+
+echo "=== 9. Validating M9.1E isolated native modes, pre-restore RaviaTargets, and per-OS split heads ==="
+bash "${SCRIPT_DIR}/verify-nuget-m9-modes.sh" \
+  --stage-dir "${STAGE_DIR}" \
+  --feed "${FEED_ABS}" \
+  --version "${VERSION}" \
+  --template-hive "${TEMPLATE_HIVE}"
 
 echo "VERIFY_NUGET_FEED_PASS"

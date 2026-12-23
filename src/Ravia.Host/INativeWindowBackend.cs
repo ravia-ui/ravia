@@ -1,7 +1,5 @@
-using System.Diagnostics.CodeAnalysis;
 using Ravia.Bridge;
 using Ravia.Gpu;
-using Ravia.Host.MacOS;
 
 namespace Ravia.Host;
 
@@ -14,13 +12,14 @@ public readonly unsafe ref struct AutoreleasePoolScope
     private readonly delegate*<nint, void> _popCallback;
 
     /// <summary>
-    /// Creates a scope wrapping a pushed platform autorelease pool token (<c>0</c> = no-op) drained by the
-    /// built-in macOS fallback in <c>M9.0</c> (superseded by the explicit callback constructor in <c>M9.1D</c>).
+    /// Creates a no-op scope for non-Apple or test backends that do not manage native autorelease pools.
+    /// Apple hosts must use the explicit function-pointer callback constructor
+    /// <c>AutoreleasePoolScope(nint, delegate*&lt;nint, void&gt;)</c>.
     /// </summary>
-    [ExcludeFromCodeCoverage]
     public AutoreleasePoolScope(nint pool)
     {
-        _pool = pool;
+        _ = pool;
+        _pool = 0;
         _popCallback = null;
     }
 
@@ -37,26 +36,9 @@ public readonly unsafe ref struct AutoreleasePoolScope
     /// <summary>Pops the platform autorelease pool when active.</summary>
     public void Dispose()
     {
-        if (_pool == 0)
-        {
-            return;
-        }
-
-        if (_popCallback != null)
+        if (_pool != 0 && _popCallback != null)
         {
             _popCallback(_pool);
-            return;
-        }
-
-        PopLegacyMacOsPool(_pool);
-    }
-
-    [ExcludeFromCodeCoverage]
-    private static void PopLegacyMacOsPool(nint pool)
-    {
-        if (OperatingSystem.IsMacOS())
-        {
-            ObjCRuntime.AutoreleasePoolPop(pool);
         }
     }
 }
@@ -197,6 +179,63 @@ public interface INativeWindowBackend : IDisposable
 
     /// <summary>Requests window shutdown cleanly.</summary>
     void RequestClose();
+
+    /// <summary>
+    /// Begins window teardown before scene unmount and presentation disposal (<c>M9.1D</c> <c>D4.2</c>):
+    /// rejects new UI-thread posts, cancels the window's <see cref="IBridgeHostContext.ShutdownToken"/>,
+    /// and publishes single-shot <see cref="HostWindowLifecycleEvent.Closing"/> while native OS handles
+    /// remain valid for Step 4 presentation teardown.
+    /// </summary>
+    void BeginClosing() => RequestClose();
+
+    /// <summary>True when this window backend has queued UI-thread actions waiting to drain (0 B GC).</summary>
+    bool HasPendingMainThreadActions => false;
+
+    /// <summary>Drains any queued per-window UI-thread actions on the owning UI thread.</summary>
+    void DrainMainThreadActions() { }
+
+    /// <summary>Resets latched native pointer button state after input isolation changes (no-op on headless hosts).</summary>
+    void ResetPointerButtons() { }
+
+    /// <summary>Configured titlebar chrome style of this native window.</summary>
+    WindowTitleBarStyle TitleBarStyle => WindowTitleBarStyle.Default;
+
+    /// <summary>Resizes the window content area to logical dimensions (<paramref name="logicalWidth"/>, <paramref name="logicalHeight"/>).</summary>
+    void SetContentSize(float logicalWidth, float logicalHeight)
+    {
+        _ = logicalWidth;
+        _ = logicalHeight;
+    }
+
+    /// <summary>Registers native window lifecycle callbacks consumed by shared desktop window orchestration.</summary>
+    void SetWindowLifecycleCallbacks(
+        Action? onCloseRequested,
+        Action<WindowState>? onStateChanged,
+        Action? onBecameKey = null,
+        Action? onPointerCancel = null,
+        Action? onExpose = null)
+    {
+        _ = onCloseRequested;
+        _ = onStateChanged;
+        _ = onBecameKey;
+        _ = onPointerCancel;
+        _ = onExpose;
+    }
+
+    /// <summary>Registers application quit and custom-titlebar interactive hit-test callbacks.</summary>
+    void SetQuitAndHitTestCallbacks(
+        Action? onQuitRequested,
+        Func<float, float, bool>? isInteractiveHitTest)
+    {
+        _ = onQuitRequested;
+        _ = isInteractiveHitTest;
+    }
+
+    /// <summary>Registers a callback invoked on the UI thread when native system-material availability changes.</summary>
+    void SetSystemMaterialAvailabilityChangedCallback(Action? onChanged)
+    {
+        _ = onChanged;
+    }
 
     /// <summary>Enters a zero-allocation platform autorelease pool scope (disposed via <c>using</c>).</summary>
     AutoreleasePoolScope EnterAutoreleasePool();

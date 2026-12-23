@@ -3,54 +3,16 @@
     <AssemblyName>Ravia.Gpu</AssemblyName>
     <RootNamespace>Ravia.Gpu</RootNamespace>
     <PackageId>Ravia.Gpu</PackageId>
-    <Description>Direct GPU rendering and Taffy Flexbox bindings for Ravia UI.</Description>
-    <RaviaNativeCargoFlag Condition="'$(Configuration)' == 'Release'">--release</RaviaNativeCargoFlag>
-    <RaviaNativeTargetProfile Condition="'$(RaviaNativeTargetProfile)' == '' and '$(Configuration)' == 'Release'">release</RaviaNativeTargetProfile>
-    <RaviaNativeTargetProfile Condition="'$(RaviaNativeTargetProfile)' == ''">debug</RaviaNativeTargetProfile>
-    <RaviaNativeCargoTargetRoot Condition="'$(RaviaEnableSoftwareRenderer)' == 'false'">$(MSBuildThisFileDirectory)../../native/target/no-software</RaviaNativeCargoTargetRoot>
-    <RaviaNativeTargetDir Condition="'$(RaviaNativeTargetDir)' == ''">$(MSBuildThisFileDirectory)../../native/target/$(RaviaNativeTargetProfile)</RaviaNativeTargetDir>
-    <RaviaNativeExtraCargoArgs Condition="'$(RaviaEnableSoftwareRenderer)' == 'false'">--no-default-features</RaviaNativeExtraCargoArgs>
-    <RaviaNativeManifestPath Condition="'$(RaviaNativeManifestPath)' == ''">$(MSBuildThisFileDirectory)../../native/Cargo.toml</RaviaNativeManifestPath>
-    <RaviaNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</RaviaNativeDynamicLib>
-    <RaviaNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</RaviaNativeDynamicLib>
-    <RaviaNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</RaviaNativeDynamicLib>
-    <RaviaNativeStaticLib Condition="!$([MSBuild]::IsOSPlatform('Windows'))">libravia_native.a</RaviaNativeStaticLib>
-    <RaviaNativeStaticLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.lib</RaviaNativeStaticLib>
+    <Description>Direct GPU rendering and Taffy Flexbox managed bindings for Ravia UI.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <InternalsVisibleTo Include="Ravia.Host" />
     <InternalsVisibleTo Include="Ravia.Host.MacOS" />
+    <InternalsVisibleTo Include="Ravia.Host.Windows" />
+    <InternalsVisibleTo Include="Ravia.Host.Linux" />
     <InternalsVisibleTo Include="Ravia.Host.Android" />
     <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
-
-  <ItemGroup>
-    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.toml" />
-    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.lock" />
-    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/third_party/gpu-alloc/Cargo.toml" />
-    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/third_party/gpu-alloc/src/**/*" />
-    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/Cargo.toml" />
-    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/build.rs" />
-    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/src/**/*" />
-    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/assets/*" />
-  </ItemGroup>
-
-  <Target Name="BuildRaviaNative"
-          BeforeTargets="BeforeBuild;GetCopyToOutputDirectoryItems"
-          Condition="'$(RaviaExcludeDesktopNativeLib)' != 'true' and '$(RaviaPackNuGet)' != 'true' and '$(RaviaNativeFlavor)' != 'three'"
-          Inputs="@(RaviaRustInputs)"
-          Outputs="$(RaviaNativeLinkDir)/$(RaviaNativeDynamicLib);$(RaviaNativeLinkDir)/$(RaviaNativeStaticLib)">
-    <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaEnableSoftwareRenderer)' != 'false'"
-          Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(RaviaNativeManifestPath)&quot; --package ravia_native --lib-name ravia_native --target-os desktop --profile &quot;$(RaviaNativeTargetProfile)&quot; --crate-type both" />
-    <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaEnableSoftwareRenderer)' == 'false'"
-          EnvironmentVariables="RAVIA_CARGO_TARGET_DIR=$(RaviaNativeCargoTargetRoot)"
-          Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(RaviaNativeManifestPath)&quot; --package ravia_native --lib-name ravia_native --target-os desktop --profile &quot;$(RaviaNativeTargetProfile)&quot; --crate-type both --extra-args &quot;$(RaviaNativeExtraCargoArgs)&quot;" />
-    <Exec Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaEnableSoftwareRenderer)' != 'false'"
-          Command="cargo build --manifest-path &quot;$(RaviaNativeManifestPath)&quot; -p ravia_native $(RaviaNativeCargoFlag)" />
-    <Exec Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaEnableSoftwareRenderer)' == 'false'"
-          EnvironmentVariables="CARGO_TARGET_DIR=$(RaviaNativeCargoTargetRoot)"
-          Command="cargo build --manifest-path &quot;$(RaviaNativeManifestPath)&quot; -p ravia_native $(RaviaNativeCargoFlag) $(RaviaNativeExtraCargoArgs)" />
-  </Target>
 </Project>

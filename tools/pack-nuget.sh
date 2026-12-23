@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Deterministic multi-RID NuGet packager and .nupkg manifest/payload auditor for Ravia UI.
 # Builds Release ravia_native binaries (osx-arm64, iOS dual-slice static XCFramework, Android arm64-v8a),
-# packs the explicit 38-package suite (+2 each with --include-camera / --include-audio / --include-webview /
+# packs the explicit 39-package suite (+2 each with --include-camera / --include-audio / --include-webview /
 # --include-billing / --include-push, +5 with --include-three), and verifies every .nupkg.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,6 +26,7 @@ INCLUDE_WEBVIEW=0
 INCLUDE_BILLING=0
 INCLUDE_PUSH=0
 INCLUDE_THREE=0
+INCLUDE_MACOS_HOST=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -38,8 +39,9 @@ while [ $# -gt 0 ]; do
     --include-billing) INCLUDE_BILLING=1; shift ;;
     --include-push) INCLUDE_PUSH=1; shift ;;
     --include-three) INCLUDE_THREE=1; shift ;;
+    --include-macos-host) INCLUDE_MACOS_HOST=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--version <semver>] [--output <dir>] [--skip-rust-build] [--include-camera] [--include-audio] [--include-webview] [--include-billing] [--include-push] [--include-three]"
+      echo "Usage: $0 [--version <semver>] [--output <dir>] [--skip-rust-build] [--include-camera] [--include-audio] [--include-webview] [--include-billing] [--include-push] [--include-three] [--include-macos-host]"
       exit 0
       ;;
     *)
@@ -229,7 +231,7 @@ dotnet build "${REPO_ROOT}/tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj" -c 
 echo "=== Cleaning output directory ${OUTPUT_ABS} ==="
 rm -f "${OUTPUT_ABS}"/*.nupkg "${OUTPUT_ABS}"/*.snupkg
 
-# Explicit 38-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
+# Explicit 39-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
 PROJECTS=(
   "src/Ravia.Bridge/Ravia.Bridge.csproj"
   "src/Ravia/Ravia.csproj"
@@ -239,6 +241,7 @@ PROJECTS=(
   "src/Ravia.Compiler/Ravia.Compiler.csproj"
   "src/Ravia.Gpu/Ravia.Gpu.csproj"
   "src/Ravia.Host/Ravia.Host.csproj"
+  "src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj"
   "src/Ravia.Native.osx-arm64/Ravia.Native.osx-arm64.csproj"
   "src/Ravia.Native.ios/Ravia.Native.ios.csproj"
   "src/Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj"
@@ -363,8 +366,31 @@ if [ "${INCLUDE_THREE}" -eq 1 ]; then
   done
 fi
 
+# Note: --include-macos-host is accepted for backward compatibility; Ravia.Host.MacOS is in the default 39-package suite.
+
+if [ -z "${NDK_LLVM_BIN:-}" ]; then
+  for _sdk_candidate in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "${HOME}/Library/Android/sdk" "${HOME}/Android/Sdk"; do
+    [ -n "${_sdk_candidate}" ] || continue
+    if [ -x "${_sdk_candidate}/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-nm" ]; then
+      NDK_LLVM_BIN="${_sdk_candidate}/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+      break
+    fi
+    if [ -d "${_sdk_candidate}/ndk" ]; then
+      _ndk_bin="$(find "${_sdk_candidate}/ndk" -maxdepth 7 -name llvm-nm 2>/dev/null | sort -r | head -n 1 || true)"
+      if [ -n "${_ndk_bin}" ] && [ -x "${_ndk_bin}" ]; then
+        NDK_LLVM_BIN="$(dirname "${_ndk_bin}")"
+        break
+      fi
+    fi
+  done
+fi
+
 echo "=== Auditing generated .nupkg manifests and native payloads ==="
-python3 - "${OUTPUT_ABS}" "${VERSION}" "${INCLUDE_CAMERA}" "${INCLUDE_AUDIO}" "${INCLUDE_WEBVIEW}" "${INCLUDE_BILLING}" "${INCLUDE_PUSH}" "${INCLUDE_THREE}" "${NDK_LLVM_BIN:-}" <<'PY'
+python3 - "${OUTPUT_ABS}" "${VERSION}" "${INCLUDE_CAMERA}" "${INCLUDE_AUDIO}" "${INCLUDE_WEBVIEW}" "${INCLUDE_BILLING}" "${INCLUDE_PUSH}" "${INCLUDE_THREE}" "${NDK_LLVM_BIN:-}" "${INCLUDE_MACOS_HOST}" "${REPO_ROOT}" <<'PY'
+import hashlib
+import json
+import platform
+import subprocess
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
@@ -379,6 +405,8 @@ include_billing = sys.argv[6] == "1"
 include_push = sys.argv[7] == "1"
 include_three = sys.argv[8] == "1"
 ndk_llvm_bin = sys.argv[9]
+include_macos_host = sys.argv[10] == "1"
+repo_root = Path(sys.argv[11])
 
 expected_ids = {
     "Ravia.Bridge",
@@ -389,6 +417,7 @@ expected_ids = {
     "Ravia.Compiler",
     "Ravia.Gpu",
     "Ravia.Host",
+    "Ravia.Host.MacOS",
     "Ravia.Host.iOS",
     "Ravia.Host.Android",
     "Ravia.Bridge.MauiEssentials",
@@ -529,10 +558,18 @@ assert "Ravia.Native.osx-arm64" in test_groups.get("net11.0", {}), f"Ravia.Testi
 assert "Ravia.Native.osx-arm64" not in test_groups.get("net11.0-ios16.0", {}), f"Ravia.Testing ios leaked macOS native: {test_groups}"
 assert "Ravia.Native.osx-arm64" not in test_groups.get("net11.0-android28.0", {}), f"Ravia.Testing android leaked macOS native: {test_groups}"
 
-# 4. Ravia.App: 3 TFM groups, Ravia.Compiler Analyzers+Build+BuildTransitive on all 3, no macOS native on mobile
+# 4. Ravia.App & Ravia.Gpu: pure managed IL Ravia.Gpu + 3 TFM groups & Ravia.App.Native.{props,targets} in Ravia.App
+gpu_names, _ = load_pkg("Ravia.Gpu")
+bad_gpu_entries = [n for n in gpu_names if "libravia_native" in n or "ravia_native." in n or n.endswith((".dylib", ".so", ".a", ".lib", ".targets"))]
+assert not bad_gpu_entries, f"Ravia.Gpu must remain pure managed IL with zero native/Cargo assets: {bad_gpu_entries}"
+
 app_names, app_spec = load_pkg("Ravia.App")
 assert "buildTransitive/Ravia.App.props" in app_names
+assert "buildTransitive/Ravia.App.Native.props" in app_names
 assert "buildTransitive/Ravia.App.targets" in app_names
+assert "buildTransitive/Ravia.App.Native.targets" in app_names
+assert "build/Ravia.App.Native.props" in app_names
+assert "build/Ravia.App.Native.targets" in app_names
 app_groups = get_dep_groups(app_spec)
 for tfm in ("net11.0", "net11.0-ios16.0", "net11.0-android28.0"):
     assert tfm in app_groups, f"Ravia.App missing TFM group {tfm}: {app_groups.keys()}"
@@ -540,9 +577,25 @@ for tfm in ("net11.0", "net11.0-ios16.0", "net11.0-android28.0"):
     assert comp is not None, f"Ravia.App {tfm} missing Ravia.Compiler"
     inc = set(comp.get("include", "").split(","))
     assert {"Analyzers", "Build", "BuildTransitive"}.issubset(inc), f"Ravia.App {tfm} Ravia.Compiler include={comp}"
-assert "Ravia.Native.osx-arm64" in app_groups["net11.0"]
+assert "Ravia.Native.osx-arm64" not in app_groups["net11.0"], f"Ravia.App net11.0 must stay strictly portable (no macOS native dep): {app_groups['net11.0']}"
 assert "Ravia.Native.osx-arm64" not in app_groups["net11.0-ios16.0"]
 assert "Ravia.Native.osx-arm64" not in app_groups["net11.0-android28.0"]
+
+# 4b. Ravia.Host.MacOS: managed AppKit host + head-only buildTransitive targets, 0 native dylibs/archives
+macos_host_names, macos_host_spec = load_pkg("Ravia.Host.MacOS")
+bad_macos_host = [n for n in macos_host_names if n.endswith((".dylib", ".so", ".a", ".lib", ".aar")) or ".xcframework/" in n]
+assert not bad_macos_host, f"Ravia.Host.MacOS must not bundle native binaries: {bad_macos_host}"
+for required in (
+    "lib/net11.0/Ravia.Host.MacOS.dll",
+    "lib/net11.0/Ravia.Host.MacOS.xml",
+    "build/Ravia.Host.MacOS.targets",
+    "buildTransitive/Ravia.Host.MacOS.targets",
+):
+    assert required in macos_host_names, f"Ravia.Host.MacOS missing {required}"
+macos_host_groups = get_dep_groups(macos_host_spec)
+assert any("Ravia.Host" in deps for deps in macos_host_groups.values()), f"Ravia.Host.MacOS missing Ravia.Host dep: {macos_host_groups}"
+for deps in macos_host_groups.values():
+    assert not any(d.startswith("Ravia.Native.") for d in deps), f"Ravia.Host.MacOS must not depend directly on Ravia.Native.*: {deps}"
 
 # 5. Ravia.MapLibre, Ravia.A2Ui, Ravia.Cli single-copy dylib
 ml_names, _ = load_pkg("Ravia.MapLibre")
@@ -772,5 +825,42 @@ if include_three:
         assert natives == [native_id], f"Ravia.Three {tfm} native deps {natives} != [{native_id}]"
     assert not (out_dir / f"Ravia.Three.{version}.snupkg").exists(), "Ravia.Three packs from a nuspec and must not emit a .snupkg"
 
-print(f"PACK_NUGET_AUDIT_PASS ({len(expected_files)} packages verified at v{version})")
+def _run_tool_version(cmd):
+    try:
+        out = subprocess.check_output(cmd, cwd=repo_root, text=True, stderr=subprocess.STDOUT).strip()
+        return out.splitlines()[0] if out else "unknown"
+    except Exception:
+        return "unavailable"
+
+sys_name = platform.system().lower()
+mach = platform.machine().lower()
+rid_os = {"darwin": "osx", "windows": "win", "linux": "linux"}.get(sys_name, sys_name)
+rid_arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "x64", "amd64": "x64"}.get(mach, mach)
+packages_manifest = {}
+for nupkg in sorted(out_dir.glob("*.nupkg")):
+    data = nupkg.read_bytes()
+    packages_manifest[nupkg.name] = {
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "bytes": len(data),
+    }
+
+build_manifest = {
+    "schemaVersion": 1,
+    "gitRevision": _run_tool_version(["git", "rev-parse", "HEAD"]),
+    "hostOs": platform.system(),
+    "hostCpu": platform.machine(),
+    "rid": f"{rid_os}-{rid_arch}",
+    "dotnetSdkVersion": _run_tool_version(["dotnet", "--version"]),
+    "rustcVersion": _run_tool_version(["rustc", "--version"]),
+    "abiVersion": 1,
+    "rendererFeatures": {
+        "software": True,
+        "three": include_three,
+    },
+    "version": version,
+    "packageCount": len(packages_manifest),
+    "packages": packages_manifest,
+}
+(out_dir / "build-manifest.json").write_text(json.dumps(build_manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+print(f"PACK_NUGET_AUDIT_PASS ({len(expected_files)} packages verified at v{version}; build-manifest.json written)")
 PY

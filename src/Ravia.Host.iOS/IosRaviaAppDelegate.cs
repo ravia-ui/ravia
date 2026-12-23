@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Ravia.Bridge;
 using Ravia.Gpu;
-using Ravia.Host.MacOS;
 
 namespace Ravia.Host.iOS;
 
@@ -189,7 +188,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             PhysicalWidth = Math.Max(1u, initialMetrics.PhysicalWidth),
             PhysicalHeight = Math.Max(1u, initialMetrics.PhysicalHeight),
             DpiScale = initialMetrics.DpiScale,
-            Flags = MacOsMaterialPolicy.ResolveSurfaceFlags(enableEdr, edrCapabilityEnabled: true),
+            Flags = AppleMaterialPolicy.ResolveSurfaceFlags(enableEdr, edrCapabilityEnabled: true),
         };
         _surface = new RaviaGpuSurface(in desc);
         _surface.SetImageCacheBudget(imageBudget);
@@ -313,7 +312,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
 
         _metalView.AttachHost(_controller, _touchRecognizer, _displayLink, _accessibility);
         _metalView.SyncAccessibilityPreferences(renderIfDirty: false);
-        _ = _controller.SetRenderCapabilities(MacOsMaterialPolicy.ResolveEffectiveCapabilities(
+        _ = _controller.SetRenderCapabilities(AppleMaterialPolicy.ResolveEffectiveCapabilities(
             RenderCapabilities.AllGpu,
             systemMaterialSupported: false,
             edrEnabled: enableEdr,

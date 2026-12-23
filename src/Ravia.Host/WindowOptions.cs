@@ -27,7 +27,7 @@ public readonly record struct SmokeCheckOptions(
 /// Left <c>null</c> by default so local-only apps avoid linking <c>System.Net.Http</c> / TLS frameworks into NativeAOT binaries.
 /// </param>
 /// <param name="BridgeFactory">
-/// Optional factory wiring platform <see cref="IRaviaBridge"/> capabilities (e.g., <see cref="MacOsBridge.CreateDefault"/>).
+/// Optional factory wiring platform <see cref="IRaviaBridge"/> capabilities (e.g., <c>MacOsBridge.CreateDefault</c>).
 /// Left <c>null</c> by default so minimal apps avoid rooting optional OS bridge adapters and stay under the <c>45 MiB</c> NativeAOT budget.
 /// </param>
 /// <param name="MaxViewportBytes">Configured offscreen <c>&lt;GpuViewport&gt;</c> VRAM byte budget (defaults to <c>64 MiB</c> on desktop).</param>

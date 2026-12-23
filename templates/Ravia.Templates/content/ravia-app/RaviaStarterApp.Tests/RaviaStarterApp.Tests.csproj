@@ -15,10 +15,13 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
-    <ProjectReference Include="../RaviaStarterApp/RaviaStarterApp.csproj" SetTargetFramework="TargetFramework=net11.0" />
+    <ProjectReference Include="../RaviaStarterApp/RaviaStarterApp.csproj"
+                      SetTargetFramework="TargetFramework=net11.0"
+                      AdditionalProperties="RaviaTargets=desktop" />
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Testing/Ravia.Testing.csproj" Condition="'$(RaviaRepoRoot)' != ''" />
     <PackageReference Include="Ravia.Testing" Version="$(RaviaVersion)" Condition="'$(RaviaRepoRoot)' == ''" />
   </ItemGroup>
 
-  <Import Project="$(RaviaRepoRoot)/src/Ravia.Testing/buildTransitive/Ravia.Testing.targets" Condition="'$(RaviaRepoRoot)' != ''" />
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.Testing/buildTransitive/Ravia.Testing.targets"
+          Condition="'$(RaviaRepoRoot)' != '' and ('$(RaviaNativeMode)' == '' or '$(RaviaNativeMode)' == 'Source')" />
 </Project>

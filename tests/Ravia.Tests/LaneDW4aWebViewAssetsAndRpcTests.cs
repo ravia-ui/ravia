@@ -595,7 +595,7 @@ public sealed partial class LaneDW4aWebViewAssetsAndRpcTests
         // 8) Verify macOS initial-occlusion edge, per-entry BlockerMask snapshot sync, Apple non-global cookie policy,
         //    and Android EncodedPath + non-wildcard CORS + ravia-asset:// link rewrite contracts.
         string repoRoot = LaneDW3aTestSupport.LocateRepoRoot();
-        string macOverlay = File.ReadAllText(Path.Combine(repoRoot, "src", "Ravia.Host", "MacOS", "MacOsWindowBackend.NativeOverlay.cs"));
+        string macOverlay = File.ReadAllText(Path.Combine(repoRoot, "src", "Ravia.Host.MacOS", "MacOsWindowBackend.NativeOverlay.cs"));
         Assert.Contains("if (occluded != entry.Occluded)", macOverlay, StringComparison.Ordinal);
         Assert.Contains("SyncOverlaySnapshotRects()", macOverlay, StringComparison.Ordinal);
         Assert.Contains("entry.BlockerMask = blockerMask;", macOverlay, StringComparison.Ordinal);

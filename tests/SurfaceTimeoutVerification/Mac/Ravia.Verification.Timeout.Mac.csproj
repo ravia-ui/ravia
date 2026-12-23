@@ -4,4 +4,8 @@
     <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
   </PropertyGroup>
   <Import Project="../Fixture.props" />
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
+  </ItemGroup>
+  <Import Project="../../../src/Ravia.Host.MacOS/buildTransitive/Ravia.Host.MacOS.targets" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
 </Project>

@@ -1,8 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.InteropServices;
 using Ravia.Bridge;
 using Ravia.Gpu;
-using Ravia.Host.MacOS;
 
 namespace Ravia.Host;
 
@@ -88,7 +86,7 @@ public static partial class RaviaApp
         }
         catch (RaviaRendererSelectionException ex)
         {
-            // Non-manager fallback only (MacOsWindowManager.RunPrimary handles primary interactive
+            // Non-coordinator fallback only (DesktopWindowCoordinator.RunPrimary handles primary interactive
             // reporting directly with the full attempt trace and returns 1 without throwing).
             IRendererFailureReporter reporter = appConfig.ResolveFailureReporter(isInteractiveSession: false, activeProvider);
             RaviaRendererFailureInfo failure = ex.Failure;
@@ -161,37 +159,6 @@ public static partial class RaviaApp
     [ExcludeFromCodeCoverage]
     private static int WarmupShaderCacheBuiltIn(IRaviaScene? scene)
     {
-        if (IsSupportedMacOsHost())
-        {
-            ObjCRuntime.EnsureFrameworksLoaded();
-            nint pool = ObjCRuntime.AutoreleasePoolPush();
-            try
-            {
-                nint layerCls = ObjCRuntime.GetClass("CAMetalLayer");
-                nint layer = ObjCRuntime.MsgSend_IntPtr(layerCls, ObjCRuntime.RegisterSelector("layer"));
-                if (layer != 0)
-                {
-                    var desc = new RaviaSurfaceDesc
-                    {
-                        NativeHandlePrimary = layer,
-                        NativeHandleSecondary = 0,
-                        Kind = RaviaSurfaceKind.CoreAnimationLayer,
-                        PresentMode = RaviaPresentMode.FifoVsync,
-                        PhysicalWidth = 64,
-                        PhysicalHeight = 64,
-                        DpiScale = 1f,
-                        Flags = RaviaSurfaceFlags.None,
-                    };
-                    using var surface = new RaviaGpuSurface(in desc);
-                    WarmupSceneViewports(scene, surface);
-                }
-            }
-            finally
-            {
-                ObjCRuntime.AutoreleasePoolPop(pool);
-            }
-        }
-
         using var headless = new RaviaHeadlessRenderer(64, 64);
         WarmupSceneViewports(scene, headless);
         return 0;
@@ -233,35 +200,14 @@ public static partial class RaviaApp
         }
     }
 
-    [ExcludeFromCodeCoverage]
-    private static bool IsSupportedMacOsHost() =>
-        OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
-
     private static int RunInteractive(
         WindowOptions options,
         IRaviaScene scene,
         RaviaAppConfiguration? appConfig,
         IDesktopHostProvider? provider)
     {
-        if (provider is not null)
-        {
-            return provider.RunInteractive(new DesktopHostRunContext(options, scene, appConfig));
-        }
-
-        return RunInteractiveBuiltInMacOs(options, scene, appConfig);
-    }
-
-    [ExcludeFromCodeCoverage]
-    private static int RunInteractiveBuiltInMacOs(WindowOptions options, IRaviaScene scene, RaviaAppConfiguration? appConfig)
-    {
-        if (!IsSupportedMacOsHost())
-        {
-            Console.Error.WriteLine("Interactive desktop window host currently supports macOS arm64; use --smoke-check on headless platforms.");
-            return 1;
-        }
-
-        using var windowManager = new MacOsWindowManager(options, appConfig);
-        return windowManager.RunPrimary(scene);
+        IDesktopHostProvider activeProvider = provider ?? RaviaDesktopHostRegistry.GetRequiredDefaultProvider();
+        return activeProvider.RunInteractive(new DesktopHostRunContext(options, scene, appConfig));
     }
 
     internal sealed class SurfaceFrameRenderer : IFrameRenderer, ISurfaceFramePresenter
