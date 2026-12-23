@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.M16.FixtureLib</AssemblyName>
+    <RootNamespace>Acme.Controls</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj"
+                      Condition="'$(RaviaSkipAnalyzers)' != 'true'"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+</Project>

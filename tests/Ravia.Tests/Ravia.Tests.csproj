@@ -44,6 +44,8 @@
     <ProjectReference Include="../../samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj" />
     <ProjectReference Include="../../samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj" />
     <ProjectReference Include="../../samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj" />
+    <ProjectReference Include="../../samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj" />
+    <ProjectReference Include="../Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj" />
     <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
     <ProjectReference Include="../../src/Ravia.A2Ui/Ravia.A2Ui.csproj" />

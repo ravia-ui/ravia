@@ -29,5 +29,6 @@
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj" />
   </ItemGroup>
 </Project>

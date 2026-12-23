@@ -1,0 +1,8 @@
+@theme { --spacing-control: 4px; }
+.surface { border-width: 0px; }
+Button { padding: 4px 8px; width: 120px; text-color: var(--color-content); }
+Button.primary { background: var(--color-brand); }
+Text { font-size: 13px; }
+Panel { @apply surface; }
+Toolbar { gap: var(--spacing-control); }
+@scope editor { Button { padding: 2px 6px; } }

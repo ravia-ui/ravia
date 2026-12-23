@@ -477,6 +477,7 @@ public sealed unsafe partial class FrameArena : IDisposable
         _canvasCommandCount = 0;
         _canvasPointCount = 0;
         ResetCanvasScopeTokens();
+        ResetStyleScopeStack();
         _nodeEffectCount = 0;
         _extraShadowCount = 0;
         _fxDescriptorCount = 0;
@@ -866,6 +867,7 @@ public sealed unsafe partial class FrameArena : IDisposable
         _generation = 0;
         _previousGeneration = 0;
         ResetCanvasScopeTokens();
+        ResetStyleScopeStack();
         if (_basePtr != null)
         {
             NativeMemory.AlignedFree(_basePtr);

@@ -1,0 +1,12 @@
+@theme {
+    --color-brand: #2563EB;
+    --color-content: #18181B;
+    --spacing-control: 8px;
+    --radius-control: 8px;
+    --font-size-body: 14px;
+}
+
+@theme dark {
+    --color-brand: #60A5FA;
+    --color-content: #F4F4F5;
+}

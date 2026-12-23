@@ -40,7 +40,7 @@ internal readonly struct ThemeSourceFile : IEquatable<ThemeSourceFile>
 /// <c>ravia.theme.css</c> (<c>@theme { --color-*: #...; }</c> + <c>@theme dark { ... }</c>).
 /// Operates strictly on in-memory strings (zero file I/O; <c>RS1035</c>-clean).
 /// </summary>
-internal static class CustomThemeParser
+internal static partial class CustomThemeParser
 {
     private readonly struct RawColorDef
     {
@@ -90,6 +90,7 @@ internal static class CustomThemeParser
         }
 
         var rawColors = new Dictionary<string, RawColorDef>(StringComparer.Ordinal);
+        var rawNonColorTokens = new Dictionary<string, RawNonColorTokenDef>(StringComparer.Ordinal);
         var diagnostics = new List<CustomThemeDiagnostic>();
 
         // Sort deterministically (JSON before CSS).
@@ -110,7 +111,7 @@ internal static class CustomThemeParser
             ThemeSourceFile file = ordered[i];
             if (file.IsCss)
             {
-                ParseCssTheme(file.Path, file.Content, rawColors, diagnostics);
+                ParseCssTheme(file.Path, file.Content, rawColors, rawNonColorTokens, diagnostics);
             }
             else
             {
@@ -203,9 +204,12 @@ internal static class CustomThemeParser
                 def.DarkRgba8));
         }
 
+        EquatableArray<CustomThemeTokenEntry> resolvedNonColor = ResolveNonColorTokens(rawNonColorTokens, diagnostics);
+
         return new CustomThemeModel(
             EquatableArray<CustomThemeColorEntry>.FromList(entries),
-            EquatableArray<CustomThemeDiagnostic>.FromList(diagnostics));
+            EquatableArray<CustomThemeDiagnostic>.FromList(diagnostics),
+            resolvedNonColor);
     }
 
     private static bool IsValidThemeTokenName(string name)
@@ -478,6 +482,7 @@ internal static class CustomThemeParser
         string filePath,
         string content,
         Dictionary<string, RawColorDef> target,
+        Dictionary<string, RawNonColorTokenDef> nonColorTarget,
         List<CustomThemeDiagnostic> diagnostics)
     {
         string stripped = StripCssComments(content);
@@ -486,6 +491,9 @@ internal static class CustomThemeParser
 
         int pos = 0;
         int len = stripped.Length;
+        int spanCursorOffset = 0;
+        int spanCursorLine = 1;
+        int spanCursorCol = 1;
         while (pos < len)
         {
             SkipWs(stripped, ref pos);
@@ -525,37 +533,60 @@ internal static class CustomThemeParser
                 return;
             }
 
-            string body = stripped.Substring(bodyStart, closeBrace - bodyStart);
-            pos = closeBrace + 1;
-
-            string[] decls = body.Split(';');
-            for (int d = 0; d < decls.Length; d++)
+            int declCursor = bodyStart;
+            while (declCursor < closeBrace)
             {
-                string decl = decls[d].Trim();
-                if (decl.Length == 0)
+                int semi = stripped.IndexOf(';', declCursor, closeBrace - declCursor);
+                int declEnd = semi >= 0 ? semi : closeBrace;
+                int trimStart = declCursor;
+                while (trimStart < declEnd && char.IsWhiteSpace(stripped[trimStart]))
+                {
+                    trimStart++;
+                }
+
+                int trimEnd = declEnd;
+                while (trimEnd > trimStart && char.IsWhiteSpace(stripped[trimEnd - 1]))
+                {
+                    trimEnd--;
+                }
+
+                declCursor = semi >= 0 ? semi + 1 : closeBrace;
+                if (trimStart >= trimEnd)
                 {
                     continue;
                 }
+
+                string decl = stripped.Substring(trimStart, trimEnd - trimStart);
+                AdvanceCssLineCol(content, ref spanCursorOffset, ref spanCursorLine, ref spanCursorCol, trimStart);
 
                 int colon = decl.IndexOf(':');
                 if (colon <= 0)
                 {
-                    diagnostics.Add(new CustomThemeDiagnostic(filePath, decl, "expected '--color-<name>: #RRGGBB;' declaration"));
+                    int firstLineLen = SingleLineLength(decl);
+                    SourceSpan malformedSpan = new(trimStart, firstLineLen > 0 ? firstLineLen : 1, spanCursorLine, spanCursorCol);
+                    diagnostics.Add(new CustomThemeDiagnostic(filePath, decl, "expected '--color-<name>: #RRGGBB;' declaration", span: malformedSpan));
                     continue;
                 }
 
                 string key = decl.Substring(0, colon).Trim();
+                int keySpanLen = SingleLineLength(key);
+                SourceSpan declSpan = new(trimStart, keySpanLen > 0 ? keySpanLen : 1, spanCursorLine, spanCursorCol);
                 string val = decl.Substring(colon + 1).Trim();
+                if (TryParseNonColorThemeDeclaration(filePath, key, val, isDarkBlock, declSpan, nonColorTarget, diagnostics))
+                {
+                    continue;
+                }
+
                 if (!key.StartsWith("--color-", StringComparison.Ordinal))
                 {
-                    diagnostics.Add(new CustomThemeDiagnostic(filePath, key, "only '--color-<name>' custom properties are supported in '@theme'"));
+                    diagnostics.Add(new CustomThemeDiagnostic(filePath, key, "only '--color-*', '--spacing-*', '--radius-*', and '--font-size-*' custom properties are supported in '@theme'", span: declSpan));
                     continue;
                 }
 
                 string tokenName = key.Substring("--color-".Length);
                 if (!TryParseHexColorString(val, out uint rgba))
                 {
-                    diagnostics.Add(new CustomThemeDiagnostic(filePath, tokenName, $"invalid hex color '{val}' (expected #RGB, #RRGGBB, or #RRGGBBAA)"));
+                    diagnostics.Add(new CustomThemeDiagnostic(filePath, tokenName, $"invalid hex color '{val}' (expected #RGB, #RRGGBB, or #RRGGBBAA)", span: declSpan));
                     continue;
                 }
 
@@ -567,7 +598,8 @@ internal static class CustomThemeParser
                         diagnostics.Add(new CustomThemeDiagnostic(
                             filePath,
                             tokenName,
-                            $"conflicting duplicate declaration for '--color-{tokenName}' in '{Path.GetFileName(filePath)}'"));
+                            $"conflicting duplicate declaration for '--color-{tokenName}' in '{Path.GetFileName(filePath)}'",
+                            span: declSpan));
                     }
 
                     continue;
@@ -575,6 +607,8 @@ internal static class CustomThemeParser
 
                 targetMap[tokenName] = rgba;
             }
+
+            pos = closeBrace + 1;
         }
 
         var allCssNames = new HashSet<string>(lightMap.Keys, StringComparer.Ordinal);
@@ -600,6 +634,7 @@ internal static class CustomThemeParser
             return input;
         }
 
+        // Preserve exact character offsets and line breaks so SourceSpan points to exact source lines/columns.
         var sb = new StringBuilder(input.Length);
         int i = 0;
         while (i < input.Length)
@@ -607,12 +642,14 @@ internal static class CustomThemeParser
             if (i + 1 < input.Length && input[i] == '/' && input[i + 1] == '*')
             {
                 int end = input.IndexOf("*/", i + 2, StringComparison.Ordinal);
-                if (end < 0)
+                int commentEnd = end < 0 ? input.Length : end + 2;
+                for (int k = i; k < commentEnd; k++)
                 {
-                    break;
+                    char c = input[k];
+                    sb.Append(c == '\r' || c == '\n' ? c : ' ');
                 }
 
-                i = end + 2;
+                i = commentEnd;
                 continue;
             }
 
@@ -620,6 +657,48 @@ internal static class CustomThemeParser
         }
 
         return sb.ToString();
+    }
+
+    private static void AdvanceCssLineCol(string source, ref int offset, ref int line, ref int col, int targetOffset)
+    {
+        int clampedTarget = targetOffset < offset ? offset : (targetOffset > source.Length ? source.Length : targetOffset);
+        while (offset < clampedTarget)
+        {
+            char c = source[offset++];
+            if (c == '\r')
+            {
+                if (offset < source.Length && source[offset] == '\n')
+                {
+                    offset++;
+                }
+
+                line++;
+                col = 1;
+            }
+            else if (c == '\n')
+            {
+                line++;
+                col = 1;
+            }
+            else
+            {
+                col++;
+            }
+        }
+    }
+
+    private static int SingleLineLength(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\r' || c == '\n')
+            {
+                return i;
+            }
+        }
+
+        return text.Length;
     }
 
     private static bool TryParseHexColorString(string raw, out uint rgba8)

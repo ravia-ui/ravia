@@ -1,0 +1,7 @@
+.surface { border-width: 1px; border-radius: var(--radius-control); }
+Button { @apply px-4 py-2; text-color: var(--color-content); }
+Button.primary { background: var(--color-brand); }
+Text { font-size: var(--font-size-body); }
+Panel { @apply surface; }
+Toolbar { gap: var(--spacing-control); }
+@scope editor { Button { padding: 6px 12px; } }

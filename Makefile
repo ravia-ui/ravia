@@ -13,7 +13,7 @@ RUST_THREE_ARGS := -p ravia_native --features three
 RUST_THREE_TARGET := native/target/three
 # Source opt-out software-renderer build (`--no-default-features`), isolated in its own target dir.
 RUST_NOSW_TARGET := native/target/no-software
-AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj
+AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj
 
 .PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-portable test-macos test-web-sln check-native-modes worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage
 
@@ -309,7 +309,7 @@ aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 			fi; \
 			"$$bin" --warmup-shader-cache; \
 			"$$bin" --smoke-check; \
-			if [ "$$name" = "Ravia.Samples.M14" ]; then \
+			if [ "$$name" = "Ravia.Samples.M14" ] || [ "$$name" = "Ravia.Samples.M16" ]; then \
 				RAVIA_NO_ERROR_DIALOG=1 "$$bin" --renderer=software --tab=shared --smoke-check; \
 			fi; \
 			if [ "$${KEEP_AOT_PUBLISH:-0}" != "1" ]; then \

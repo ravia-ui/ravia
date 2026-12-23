@@ -65,13 +65,16 @@ public unsafe ref partial struct FrameBuilder
     internal void RenderOwned(RaviaComponent component, ComponentId id)
     {
         ArgumentNullException.ThrowIfNull(component);
+        StyleTargetId target = component.StyleTarget;
         RenderOwner previous = _state.EnterOwner(id, 0u);
+        StyleTargetId previousTarget = _state.EnterStyleTarget(target);
         try
         {
             component.Render(ref this);
         }
         finally
         {
+            _state.RestoreStyleTarget(previousTarget);
             _state.RestoreOwner(previous);
         }
     }

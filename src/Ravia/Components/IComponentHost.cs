@@ -131,6 +131,12 @@ public interface IComponentHost
     /// <summary>Current monotonic render frame counter.</summary>
     uint CurrentFrame { get; }
 
+    /// <summary>Active design-system <see cref="IStyleProvider"/> on this host, or <c>null</c> when unstyled (0 B GC).</summary>
+    IStyleProvider? ActiveStyleProvider => null;
+
+    /// <summary>Current monotonic design-system style version on this host (<c>0</c> when unstyled; 0 B GC).</summary>
+    uint StyleVersion => 0u;
+
     /// <summary>True when a <c>Ravia.Diagnostics</c> inspector session or overlay is currently attached (0 B GC fast path).</summary>
     bool IsDiagnosticsAttached => false;
 

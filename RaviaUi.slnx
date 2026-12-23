@@ -112,6 +112,7 @@
     <Project Path="samples/Ravia.Samples.M7d.Web.Browser/Ravia.Samples.M7d.Web.Browser.csproj" />
     <Project Path="samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj" />
     <Project Path="samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj" />
+    <Project Path="samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj" />
   </Folder>
   <Folder Name="/learn/">
     <Project Path="learn/snippets/Ravia.Learn.Snippets/Ravia.Learn.Snippets.csproj" />
@@ -126,6 +127,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Ravia.Tests/Ravia.Tests.csproj" />
     <Project Path="tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj" />
+    <Project Path="tests/Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj" />
     <Project Path="tests/Ravia.Host.MacOS.Tests/Ravia.Host.MacOS.Tests.csproj" />
     <Project Path="tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj" />
     <Project Path="tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj" />

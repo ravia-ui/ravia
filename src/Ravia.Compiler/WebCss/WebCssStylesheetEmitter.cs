@@ -18,6 +18,28 @@ internal static class WebCssStylesheetEmitter
     internal const string LayerOrderDeclaration =
         "@layer ravia-reset, ravia-fallback, ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-hover, ravia-focus, ravia-active, ravia-disabled, ravia-sm, ravia-md, ravia-lg, ravia-xl;";
 
+    /// <summary>
+    /// Frozen <c>M16</c> multi-assembly predeclared CSS cascade layer order consumed by <c>B9d</c>
+    /// when design-system stylesheets are active. Origin precedence (<c>default &lt; global &lt; scope &lt;
+    /// variant &lt; local</c>) strictly outranks utility rank (<c>r0 &lt; r1 &lt; r2 &lt; r3</c>) inside every
+    /// condition bucket, legacy <c>ravia-r0..r3</c> emitted by precompiled non-M16 libraries align with
+    /// the <c>local</c> origin (after <c>ravia-orig-variant</c>), and <c>ravia-a11y</c> remains strictly last.
+    /// </summary>
+    internal const string M16LayerOrderDeclaration =
+        "@layer ravia-reset, ravia-fallback, " +
+        "ravia-orig-default, ravia-orig-global, ravia-orig-scope, ravia-orig-variant, ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-orig-local, " +
+        "ravia-hover, ravia-focus, ravia-active, ravia-disabled, " +
+        "ravia-sm, ravia-md, ravia-lg, ravia-xl, " +
+        "ravia-a11y;";
+
+    /// <summary>Frozen utility-rank sub-layer order nested inside each <c>M16</c> origin layer.</summary>
+    internal const string M16OriginRankSubLayerDeclaration =
+        "@layer r0, r1, r2, r3;";
+
+    /// <summary>Frozen origin sub-layer order nested inside each interactive state and breakpoint bucket.</summary>
+    internal const string M16BucketOriginSubLayerDeclaration =
+        "@layer orig-default, orig-global, orig-scope, orig-variant, r0, r1, r2, r3, orig-local;";
+
     internal const string A11yLayerDeclaration = "@layer ravia-a11y;";
 
     private static readonly (TailwindBreakpoint Breakpoint, int MinWidthPx, string LayerName)[] OrderedBreakpoints =

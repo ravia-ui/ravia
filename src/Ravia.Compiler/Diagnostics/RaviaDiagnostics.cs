@@ -13,6 +13,7 @@ internal static class RaviaDiagnostics
     private const string LocalizationCategory = "Ravia.Localization";
     private const string RoutingCategory = "Ravia.Routing";
     private const string NativeModuleCategory = "Ravia.NativeModule";
+    private const string StylingCategory = "Ravia.Styling";
 
     public static readonly DiagnosticDescriptor RawHtmlForbidden = new(
         id: "RAV001",
@@ -363,6 +364,86 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor InvalidStylesheetSyntax = new(
+        id: "RAV090",
+        title: "Invalid .ravia.css stylesheet syntax or unsupported selector",
+        messageFormat: "Invalid stylesheet syntax '{0}': {1}",
+        category: StylingCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidStylePropertyOrUnit = new(
+        id: "RAV091",
+        title: "Unknown style property or invalid value/unit in .ravia.css",
+        messageFormat: "Invalid style property '{0}': {1}",
+        category: StylingCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidThemeNonColorToken = new(
+        id: "RAV092",
+        title: "Invalid non-color @theme token declaration, unit, kind, or alias cycle",
+        messageFormat: "Invalid @theme token '{0}': {1}",
+        category: StylingCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor DuplicateDesignSystemOrClassCollision = new(
+        id: "RAV093",
+        title: "Duplicate normalized design system name or utility/class collision",
+        messageFormat: "Conflicting design system or class '{0}': {1}",
+        category: StylingCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor UnknownOrAmbiguousStyleTarget = new(
+        id: "RAV094",
+        title: "Unknown or ambiguous stylesheet component target or library alias",
+        messageFormat: "Invalid style target '{0}': {1}",
+        category: StylingCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor UnknownStylePart = new(
+        id: "RAV095",
+        title: "Unknown or unpublished component @part in stylesheet",
+        messageFormat: "Unknown style part '{0}': {1}",
+        category: StylingCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MissingPublicStyleSymbol = new(
+        id: "RAV096",
+        title: "Public class, variant, or scope missing from a switchable design system",
+        messageFormat: "Incomplete design system coverage for '{0}': {1}",
+        category: StylingCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor CyclicStyleApplyHelper = new(
+        id: "RAV097",
+        title: "Cyclic @apply helper class reference in .ravia.css",
+        messageFormat: "Cyclic @apply reference '{0}': {1}",
+        category: StylingCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidStyleSelectorUsage = new(
+        id: "RAV098",
+        title: "Invalid Unstyled, Variant, or StyleVariant combination on component markup",
+        messageFormat: "Invalid style selector usage on '{0}': {1}",
+        category: StylingCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor StyleIdentityHashCollision = new(
+        id: "RAV099",
+        title: "Style identity hash collision across targets, parts, scopes, variants, or classes",
+        messageFormat: "Style identity hash collision for '{0}': {1}",
+        category: StylingCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -409,6 +490,16 @@ internal static class RaviaDiagnostics
         "RAV075" => NonPartialNativeModuleMember,
         "RAV080" => AmbiguousModelAsset,
         "RAV076" => SyncNativeMethodCancellationToken,
+        "RAV090" => InvalidStylesheetSyntax,
+        "RAV091" => InvalidStylePropertyOrUnit,
+        "RAV092" => InvalidThemeNonColorToken,
+        "RAV093" => DuplicateDesignSystemOrClassCollision,
+        "RAV094" => UnknownOrAmbiguousStyleTarget,
+        "RAV095" => UnknownStylePart,
+        "RAV096" => MissingPublicStyleSymbol,
+        "RAV097" => CyclicStyleApplyHelper,
+        "RAV098" => InvalidStyleSelectorUsage,
+        "RAV099" => StyleIdentityHashCollision,
         _ => SyntaxError,
     };
 }

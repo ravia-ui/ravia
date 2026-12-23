@@ -90,6 +90,12 @@ internal unsafe partial struct FrameBuilderState
     private RenderOwner _owner;
     private uint _activeCanvasScopeSeq;
     private uint _activeCanvasScopeRevision;
+    private StyleTargetId _currentStyleTarget;
+    private byte _styleScopeDepth;
+    private bool _styleScopeOverflowed;
+    private ulong _styleScopeFingerprint;
+    private uint _styleScopeToken;
+    private uint _styleScopeSeq;
 
     internal FrameBuilderState(
         FrameArena arena,

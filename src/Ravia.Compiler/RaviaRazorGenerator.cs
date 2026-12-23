@@ -171,9 +171,9 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                     CustomThemeDiagnostic d = theme.Diagnostics[i];
                     Location loc = string.IsNullOrEmpty(d.FilePath)
                         ? Location.None
-                        : new SourceSpan(0, 1, 1, 1).ToLocation(d.FilePath);
+                        : d.Span.ToLocation(d.FilePath);
                     spc.ReportDiagnostic(Diagnostic.Create(
-                        RaviaDiagnostics.InvalidCustomTheme,
+                        RaviaDiagnostics.Resolve(d.DiagnosticId),
                         loc,
                         d.Subject,
                         d.Message));

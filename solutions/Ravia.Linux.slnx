@@ -11,6 +11,7 @@
     <Project Path="../src/Ravia.Testing/Ravia.Testing.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="../tests/Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj" />
     <Project Path="../tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj" />
   </Folder>
 </Solution>

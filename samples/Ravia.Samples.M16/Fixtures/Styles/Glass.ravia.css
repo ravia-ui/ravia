@@ -1,0 +1,19 @@
+.glass {
+    @apply backdrop-glass-md shadow-inner;
+    background: #FFFFFF20;
+    border-width: 1px;
+    border-color: #FFFFFF40;
+}
+.surface { @apply glass; }
+Button {
+    @apply glass px-4 py-2 rounded-xl;
+    min-width: 96px;
+    text-color: var(--color-content);
+    @apply hover:bg-brand/80;
+}
+Button.primary { background: var(--color-brand); }
+Text { font-size: var(--font-size-body); }
+Panel { @apply glass p-4; }
+Toolbar { @apply glass; gap: 8px; }
+Slider { @part thumb { @apply rounded-full bg-brand; } }
+@scope editor { Button { padding: 4px 8px; } }

@@ -49,3 +49,13 @@ RAV074 | Ravia.NativeModule | Error | Invalid [RaviaNativeModule] name, library,
 RAV075 | Ravia.NativeModule | Error | [RaviaNativeMethod] or [RaviaNativeEvent] must be declared on a non-static partial method
 RAV076 | Ravia.NativeModule | Warning | Synchronous [RaviaNativeMethod] declares a CancellationToken that cannot cancel in-flight native calls
 RAV080 | Ravia.Assets | Error | Duplicate model asset package or logical name
+RAV090 | Ravia.Styling | Error | Invalid .ravia.css stylesheet syntax or unsupported selector
+RAV091 | Ravia.Styling | Error | Unknown style property or invalid value/unit in .ravia.css
+RAV092 | Ravia.Styling | Error | Invalid non-color @theme token declaration, unit, kind, or alias cycle
+RAV093 | Ravia.Styling | Error | Duplicate normalized design system name or utility/class collision
+RAV094 | Ravia.Styling | Error | Unknown or ambiguous stylesheet component target or library alias
+RAV095 | Ravia.Styling | Error | Unknown or unpublished component @part in stylesheet
+RAV096 | Ravia.Styling | Error | Public class, variant, or scope missing from a switchable design system
+RAV097 | Ravia.Styling | Error | Cyclic @apply helper class reference in .ravia.css
+RAV098 | Ravia.Styling | Error | Invalid Unstyled, Variant, or StyleVariant combination on component markup
+RAV099 | Ravia.Styling | Error | Style identity hash collision across targets, parts, scopes, variants, or classes
