@@ -42,8 +42,8 @@ G and H are OS contracts. G1–G5 and H1–H4 remain feature steps. Use the mach
 
 | Queue | Availability | Work after M9.1 |
 |---|---|---|
-| [G-arm64](lane-g-arm64-windows.md) | Available | Implement all [Windows steps](lane-g-windows-host.md), integrate shared changes and verify win-arm64. |
-| [H-arm64](lane-h-arm64-linux.md) | Available | Implement all [Linux steps](lane-h-linux-host.md), including Wayland and X11, and verify linux-arm64. |
+| [G-arm64](lane-g-arm64-windows.md) | Ready on `M9.1` (`26b2c00`) | Implement all [Windows steps](lane-g-windows-host.md), integrate shared changes and verify win-arm64. |
+| [H-arm64](lane-h-arm64-linux.md) | Ready on `M9.1` (`26b2c00`) | Implement all [Linux steps](lane-h-linux-host.md), including Wayland and X11, and verify linux-arm64. |
 | [G-x64](lane-g-x64-windows.md) | Awaiting hardware | Join Windows at the latest verified shared revision, take delegated tasks and verify win-x64. |
 | [H-x64](lane-h-x64-linux.md) | Awaiting hardware | Join Linux at the latest verified shared revision, take delegated tasks and verify linux-x64. |
 
@@ -95,9 +95,9 @@ Follow the planning, review and serial merge rules below. Never infer permission
 | **Wave 8C** | ✅ Done ([M15 validation](../milestones/m15.md)) | — | — | — | **`D8a`** hosts and devices (`1a21497`) ✅ | **`E8a`** benchmarks and snippets (`1a21497`) ✅ |
 | **Serial migration** | ✅ Done ([M15b.3](../milestones/m15.md)) | — | **`B8c`** compiler and repository-wide 1-arg `Render` cutover (`d0262a7`) ✅ | — | — | — |
 | **Serial close-out** | ✅ Done ([M15f.2](../milestones/m15.md)) | — | — | — | — | **`E8b`** Learn, `0.1.0-alpha.6` clean-feed packaging, Web parity & final gates (`64e0c79`) ✅ |
-| **M9.0** | ⬜ [M9](../milestones/m9.md) serial after E8b | — | — | — | — | — |
-| **M9.1 parallel** | ⬜ [M9](../milestones/m9.md) from M9.0 | M9.1A native ABI | — | — | M9.1D host extraction | M9.1E selective builds |
-| **M9.1 integration** | ⬜ [M9](../milestones/m9.md) serial proof, release G-arm64 and H-arm64 | — | — | — | — | — |
+| **M9.0** | ✅ Done ([M9](../milestones/m9.md), `ed7869f`) | Sync D1–D5 contracts, surface ABI, stubs & fixtures (`ed7869f`) ✅ | — | — | — | — |
+| **M9.1 parallel** | ✅ Done ([M9](../milestones/m9.md), `26b2c00`) | **`M9.1A`** Rust platform split & surface ABI (`26b2c00`) ✅ | — | — | **`M9.1D`** `Ravia.Host.MacOS` extraction & shared desktop orchestration (`26b2c00`) ✅ | **`M9.1E`** isolated solutions, Cargo extraction & `ManagedOnly`/`Prebuilt`/`Source` modes (`26b2c00`) ✅ |
+| **M9.1 integration** | ✅ Done ([M9](../milestones/m9.md), `26b2c00`) | Serial integration `A → D → E`, 4-round external review clear (`29/29`), `G-arm64` & `H-arm64` released (`26b2c00`) ✅ | — | — | — | — |
 | **M9c reassessment** | ⬜ [Coordinator decision before M16.0](../milestones/m9.md#m9c-reassessment) | — | — | — | D manual consumer | E restore and capacity |
 | **Pre-Wave 9** | ⬜ [M16.0 serial](../milestones/m16.md) | — | — | — | — | — |
 | **Wave 9A** | ⬜ [M16](../milestones/m16.md) | A9a Typed style runtime | B9a Stylesheet parser | C9a Control inventory | — | — |
@@ -163,8 +163,8 @@ The serial integrator owns shared build files. During each milestone's sync, rec
 | Track | Status | Execution Machine | Scope & Step Queue |
 | :--- | :---: | :--- | :--- |
 | **[Lane F](lane-f-3d-three.md) (`M10` `Ravia.Three`)** | 🟡 Independent | Separate model track | Opt-in three.js-compatible 3D (`native/ravia_three/`, `src/Ravia.Three*/`); non-blocking, off-limits to other lanes |
-| **[Lane G](lane-g-windows-host.md) (`M9a` Windows Host)** | ⬜ Dedicated Machine | Windows (`win-x64`/`win-arm64`) | Steps **`G1`–`G5`**: DirectWrite/D3D12/WARP (`G1`), Win32 `HWND`/TSF/Mica/CPU presenter (`G2`), Win32 Bridges/UIA/MediaFoundation/`WebView2` (`G3`), CLI/`.msix`/Velopack/`win-*` NuGet RIDs (`G4`), VS 2022/2026 extension (`G5`) |
-| **[Lane H](lane-h-linux-host.md) (`M9b` Linux Host)** | ⬜ Dedicated Machine | Linux (`linux-x64`/`linux-arm64`) | Steps **`H1`–`H4`**: Fontconfig/Vulkan/Lavapipe (`H1`), Wayland/X11/IBus-Fcitx/Compositor Blur/`wl_shm`+`XImage` CPU presenter (`H2`), XDG Portals/AT-SPI/`VA-API`/`WebKitGTK` (`H3`), CLI/`AppImage`/Flatpak/`linux-*`+x64 NuGet RIDs (`H4`) |
+| **[Lane G](lane-g-windows-host.md) (`M9a` Windows Host)** | ⬜ Dedicated Machine (`G-arm64` released on `26b2c00`) | Windows (`win-arm64` first, `win-x64` later) | Steps **`G1`–`G5`**: DirectWrite/D3D12/WARP (`G1`), Win32 `HWND`/TSF/Mica/CPU presenter (`G2`), Win32 Bridges/UIA/MediaFoundation/`WebView2` (`G3`), CLI/`.msix`/Velopack/`win-*` NuGet RIDs (`G4`), VS 2022/2026 extension (`G5`) |
+| **[Lane H](lane-h-linux-host.md) (`M9b` Linux Host)** | ⬜ Dedicated Machine (`H-arm64` released on `26b2c00`) | Linux (`linux-arm64` first, `linux-x64` later) | Steps **`H1`–`H4`**: Fontconfig/Vulkan/Lavapipe (`H1`), Wayland/X11/IBus-Fcitx/Compositor Blur/`wl_shm`+`XImage` CPU presenter (`H2`), XDG Portals/AT-SPI/`VA-API`/`WebKitGTK` (`H3`), CLI/`AppImage`/Flatpak/`linux-*`+x64 NuGet RIDs (`H4`) |
 
 **[M14 dependencies](../milestones/m14.md)** — Pre-Wave-6 defines legible substitutes for unavailable effects. After M13, the coordinator lands M14.0 types, fixtures and sample routes. Launch 7A against those interfaces. Merge and benchmark a real CPU form before launching 7B. Run E7b once all 7B branches land. Reserve one showcase subdirectory per lane under `samples/Ravia.Samples.M14/`. Lane B needs no compiler changes. Lane F and M9 stay separate.
 
