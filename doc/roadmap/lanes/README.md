@@ -98,10 +98,10 @@ Follow the planning, review and serial merge rules below. Never infer permission
 | **M9.0** | ✅ Done ([M9](../milestones/m9.md), `ed7869f`) | Sync D1–D5 contracts, surface ABI, stubs & fixtures (`ed7869f`) ✅ | — | — | — | — |
 | **M9.1 parallel** | ✅ Done ([M9](../milestones/m9.md), `26b2c00`) | **`M9.1A`** Rust platform split & surface ABI (`26b2c00`) ✅ | — | — | **`M9.1D`** `Ravia.Host.MacOS` extraction & shared desktop orchestration (`26b2c00`) ✅ | **`M9.1E`** isolated solutions, Cargo extraction & `ManagedOnly`/`Prebuilt`/`Source` modes (`26b2c00`) ✅ |
 | **M9.1 integration** | ✅ Done ([M9](../milestones/m9.md), `26b2c00`) | Serial integration `A → D → E`, 4-round external review clear (`29/29`), `G-arm64` & `H-arm64` released (`26b2c00`) ✅ | — | — | — | — |
-| **M9c reassessment** | ⬜ [Coordinator decision before M16.0](../milestones/m9.md#m9c-reassessment) | — | — | — | D manual consumer | E restore and capacity |
-| **Pre-Wave 9** | ⬜ [M16.0 serial](../milestones/m16.md) | — | — | — | — | — |
-| **Wave 9A** | ⬜ [M16](../milestones/m16.md) | A9a Typed style runtime | B9a Stylesheet parser | C9a Control inventory | — | — |
-| **M9c first window** | ⬜ [M9](../milestones/m9.md) after verified 9A | — | — | — | M9c.2 external fixtures | M9c.1 resolver |
+| **M9c reassessment** | ✅ Done ([Coordinator decision](../milestones/m9.md#m9c-reassessment), `584f571`) | — | — | — | D manual consumer verified (`584f571`) ✅ | E restore and capacity verified (`584f571`) ✅ |
+| **Pre-Wave 9** | ✅ Done ([M16.0 serial](../milestones/m16.md), `584f571`) | Sync frozen styling contracts, non-color `@theme`, `RAV090`–`RAV099`, `Ravia.M16.FixtureLib`, `Ravia.Samples.M16` & `0 B` GC baselines (`584f571`) ✅ | — | — | — | — |
+| **Wave 9A** | ✅ Done ([M16](../milestones/m16.md), `f218555`) | **`A9a`** Typed style runtime (`f218555`) ✅ | **`B9a`** Stylesheet parser & resolver (`f218555`) ✅ | **`C9a`** Control inventory (`f218555`) ✅ | — | — |
+| **M9c first window** | ⬜ [M9](../milestones/m9.md) *(released on verified 9A `f218555`)* | — | — | — | **`M9c.2`** external fixtures | **`M9c.1`** resolver |
 | **Wave 9B** | ⬜ [M16](../milestones/m16.md) | A9b Context and invalidation | B9b Generated providers | — | D9a Live appearance switching | — |
 | **Wave 9C** | ⬜ [M16](../milestones/m16.md) | — | B9c Variants and scopes | C9b Control adoption | — | E9a Effective style inspector |
 | **Wave 9D** | ⬜ [M16](../milestones/m16.md) | A9c Style performance | B9d Web cascade | C9c Composite parts | — | — |
