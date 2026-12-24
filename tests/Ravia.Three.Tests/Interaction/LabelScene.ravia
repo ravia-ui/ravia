@@ -1,0 +1,116 @@
+@namespace Ravia.Three.Tests.Interaction
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+@* Camera at z = 5 with a 90 degree field of view: at depth d one world unit covers half the height / d. *@
+<Col Class="w-full h-full">
+    @if (ShowCanvas)
+    {
+        <ThreeCanvas @ref="Canvas" AccessibilityLabel="Parts viewer" Camera="@View" FrameLoop="@Loop" TestId="viewer" Class="@(Padded ? "w-full h-[200px] shrink-0 p-[10px] gap-2" : "w-full h-[200px] shrink-0")">
+            @if (Orbit)
+            {
+                <OrbitControls />
+            }
+            @if (ShowPump)
+            {
+                <Group OnClick="GroupClicked">
+                    <Group>
+                        <Mesh @ref="Pump" Position="@PumpPosition" OnClick="@PumpClick" OnPointerOver="PumpOver" OnPointerOut="PumpOut" AccessibilityLabel="@PumpLabel">
+                            <BoxGeometry />
+                            <MeshBasicMaterial />
+                            @if (ShowA)
+                            {
+                                <Html Position="@APosition" Occlude="@Occlude" DistanceFactor="@Factor" Interactive="@Interactive" TestId="label-a">
+                                    <LabelBody Name="a" Wide="@Wide" Press="@(new RaviaCallback(this, static o => ((LabelScene)o).Presses++))" />
+                                </Html>
+                            }
+                        </Mesh>
+                    </Group>
+                </Group>
+            }
+            @if (ShowB)
+            {
+                <Html Position="@BPosition" Occlude="@OccludeB" TestId="label-b"><LabelBody Name="b" /></Html>
+            }
+            @for (int i = 0; i < Loop3; i++)
+            {
+                <Html Position="@Row(i)" TestId="@RowIds[i]"><LabelBody Name="row" /></Html>
+            }
+            @if (ShowBlocker)
+            {
+                <Mesh @ref="Blocker" Position="@BlockerPosition" Geometry="@BlockerGeometry" Material="@BlockerMaterial" />
+            }
+            @if (Scoped)
+            {
+                <StyleScope Name="labels"><Html TestId="scoped-label"><ScopeProbe /></Html></StyleScope>
+            }
+            @if (PageModel != null && ShowPageLabel)
+            {
+                <Html TestId="page-label"><LabelBody Name="@PageModel!.ToUpperInvariant()" /></Html>
+            }
+            @if (ShowPart)
+            {
+                <LabelPart @ref="Part" Culture="@Culture" />
+            }
+        </ThreeCanvas>
+    }
+    <Button TestId="after" OnClick="AfterClicked">After</Button>
+    @if (ShowTrap)
+    {
+        <TrapPanel><Button TestId="trapped" OnClick="AfterClicked">Trapped</Button></TrapPanel>
+    }
+</Col>
+
+@code {
+    public static readonly string[] RowIds = ["row-0", "row-1", "row-2"];
+    public ThreeCanvas? Canvas;
+    public Mesh? Pump;
+    public Mesh? Blocker;
+    public LabelPart? Part;
+    public CanvasCamera View { get; set; } = new() { Fov = 90 };
+    public THREE.FrameLoop Loop { get; set; } = THREE.FrameLoop.Demand;
+    public bool ShowCanvas = true, ShowPump = true, ShowA = true, ShowB, ShowBlocker, ShowPart, Orbit;
+    public bool Occlude, OccludeB, Interactive;
+    public float? Factor;
+    public bool Wide;
+    public int Loop3;
+    public bool SwapRows, Padded, Scoped, ShowPageLabel, Culture;
+    public string? PumpLabel = "Pump";
+    public THREE.Vector3 PumpPosition = default;
+    public THREE.Vector3 APosition = new(0, 1, 0);
+    public THREE.Vector3 BPosition = new(-1, 1, 0);
+    public THREE.Vector3 BlockerPosition = new(0, 1, 2);
+    public THREE.BufferGeometry BlockerGeometry = new THREE.BoxGeometry();
+    public THREE.Material BlockerMaterial = new THREE.MeshBasicMaterial();
+    public int Presses, After;
+    public readonly List<THREE.ThreePointerEvent> Clicks = [];
+    public bool StopAtPump, ShowTrap, Clickable = true;
+    public int Overs, Outs;
+    public string? PageModel = "page";
+
+    public THREE.Vector3 Row(int i) => new(0, 0, SwapRows ? -i : i);
+
+    public void Set(Action<LabelScene> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+
+    private void PumpClicked(THREE.ThreePointerEvent e)
+    {
+        Clicks.Add(e);
+        if (StopAtPump) e.StopPropagation();
+    }
+
+    private RaviaCallback<THREE.ThreePointerEvent> PumpClick => Clickable ? new(this, static (o, e) => ((LabelScene)o).PumpClicked(e)) : default;
+
+    private void PumpOver(THREE.ThreePointerEvent e) => Overs++;
+
+    private void PumpOut(THREE.ThreePointerEvent e) => Outs++;
+
+    private void GroupClicked(THREE.ThreePointerEvent e) => Clicks.Add(e);
+
+    private void AfterClicked() => After++;
+}

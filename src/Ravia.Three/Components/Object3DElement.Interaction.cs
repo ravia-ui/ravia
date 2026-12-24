@@ -3,6 +3,8 @@ namespace Ravia.Three.Components;
 public abstract partial class Object3DElement
 {
     private int _inputSlot = -1;
+    private int _proxySlot = -1;
+
     /// <summary>Handles Click for this object or a hit descendant.</summary>
     [Parameter] public RaviaCallback<ThreePointerEvent> OnClick { get; set; }
     /// <summary>Handles DoubleClick for this object or a hit descendant.</summary>
@@ -28,6 +30,16 @@ public abstract partial class Object3DElement
     /// <summary>Handles Wheel for this object or a hit descendant.</summary>
     [Parameter] public RaviaCallback<ThreePointerEvent> OnWheel { get; set; }
 
+    /// <summary>
+    /// Names this object for the keyboard and for screen readers. A <c>&lt;Mesh&gt;</c> or <c>&lt;Primitive&gt;</c> with this
+    /// label and an <see cref="OnClick"/> handler becomes a button over its projected bounds: Tab focuses it, and Enter,
+    /// Space or a screen-reader press calls <see cref="OnClick"/> with <see cref="ThreePointerEvent.IsKeyboard"/> set.
+    /// </summary>
+    [Parameter] public string? AccessibilityLabel { get; set; }
+
+    /// <summary>Whether <see cref="AccessibilityLabel"/> makes this element a button (<c>&lt;Mesh&gt;</c> and <c>&lt;Primitive&gt;</c>).</summary>
+    private protected virtual bool IsAccessible => false;
+
     private void SyncInput()
     {
         if (_state is not { IsDisposed: false } state || _attached == null) return;
@@ -36,6 +48,14 @@ public abstract partial class Object3DElement
         var registry = state.EnsureInput().Registry;
         if (_inputSlot < 0) _inputSlot = registry.Add(_attached, Id, handlers);
         else registry.Slots[_inputSlot].Handlers = handlers;
+        if (IsAccessible && OnClick.HasValue && !string.IsNullOrEmpty(AccessibilityLabel))
+        {
+            _proxySlot = state.EnsureOverlay().SetProxy(_proxySlot, _attached, AccessibilityLabel);
+        }
+        else
+        {
+            RemoveProxy();
+        }
     }
 
     void IViewLifetime.BeforeDetach() => UnregisterInput();
@@ -44,6 +64,14 @@ public abstract partial class Object3DElement
     {
         int slot = _inputSlot;
         _inputSlot = -1;
+        RemoveProxy();
         if (slot >= 0) _state?.Input?.Remove(slot);
+    }
+
+    private void RemoveProxy()
+    {
+        int slot = _proxySlot;
+        _proxySlot = -1;
+        if (slot >= 0) _state?.Overlay?.RemoveProxy(slot);
     }
 }

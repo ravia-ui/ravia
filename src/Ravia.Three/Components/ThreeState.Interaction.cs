@@ -3,6 +3,14 @@ namespace Ravia.Three.Components;
 public sealed partial class ThreeState
 {
     internal PointerDispatcher? Input { get; private set; }
+    /// <summary>Labels and accessible meshes; created with the first one.</summary>
+    internal OverlayRegistry? Overlay { get; private set; }
+
+    /// <summary>Counts the canvas's renders, see <see cref="OverlayEpoch"/>.</summary>
+    internal uint RenderEpoch { get; set; }
+
+    internal OverlayRegistry EnsureOverlay() => Overlay ??= new OverlayRegistry(this);
+
     private readonly List<ICameraController> _controls = [];
     private ICameraController? _active;
     private Camera? _bound;

@@ -1,0 +1,11 @@
+@namespace Ravia.Three.Tests.Interaction
+@using Ravia
+
+@* The canvas sits in a component without parameters, which is skipped while nothing it depends on changes. *@
+<Col Class="w-full h-full">
+    <LabelScene @ref="Scene" />
+</Col>
+
+@code {
+    public LabelScene? Scene;
+}

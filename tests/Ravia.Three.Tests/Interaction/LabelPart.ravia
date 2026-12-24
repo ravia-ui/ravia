@@ -1,0 +1,30 @@
+@namespace Ravia.Three.Tests.Interaction
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+
+@* A component placed inside the canvas that authors its own label; the label body dereferences Model. *@
+<Group Position="@((0, -1, 0))">
+    @if (Model != null)
+    {
+        <Html TestId="part-label"><LabelBody Name="@Model!.ToUpperInvariant()" /></Html>
+    }
+    @if (Culture)
+    {
+        <Html TestId="culture-label"><CultureProbe /></Html>
+    }
+</Group>
+
+@code {
+    [Parameter] public bool Culture { get; set; }
+
+    public string? Model = "part";
+
+    public void Set(string? model)
+    {
+        Model = model;
+        StateHasChanged();
+    }
+
+    public void Rerender() => StateHasChanged();
+}

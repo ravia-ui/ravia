@@ -1,0 +1,42 @@
+---
+title: Label a mesh and reach it from the keyboard
+description: Show Ravia content at a point of the 3D scene with Html, and make clickable meshes work with Tab, Enter and screen readers.
+---
+
+Open **Labeled viewer** in the M10 sample. Two copies of a glTF model each have a label with a *Hide* button. Click a panel to show or hide its label, or press Tab to focus a panel and Enter to select it. Drag to orbit: the labels follow their panels, and a label hides when a panel is in front of it.
+
+## Add a label
+
+`<Html>` draws ordinary Ravia content over the 3D view. It is centred on a point relative to the element around it. The name comes from the drei helper; the content is Ravia elements, not HTML.
+
+[!code-razor[LaneFW3bLabels.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneFW3bLabels.ravia)]
+
+[!code-csharp[LaneFW3bLabels.ravia.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3bLabels.ravia.cs#LabelCode)]
+
+| Parameter | Effect |
+|---|---|
+| `Position` | The point, relative to the enclosing `<Mesh>`, `<Group>` or `<Primitive>` |
+| `Occlude` | Hides the label while an opaque mesh is in front of it. The `<Mesh>` around the label never hides it; a `<Group>` or `<Primitive>` around it can |
+| `DistanceFactor` | Scales the content with distance, as in drei: `factor / (2 · tan(fov / 2) · distance)`, or `zoom · factor` with an orthographic camera. Without it the content keeps its size |
+| `Interactive` | Lets the content take clicks, touches and focus. Otherwise they pass through to the 3D view |
+
+While the camera moves, a label is one frame behind the 3D image. A new label appears once its size is known, one or two frames after you add it. A label is hidden while its point is behind the camera or outside its near and far planes, or when the label lies completely outside the view. A hidden label keeps its state, but it gives up keyboard focus, so typing cannot change a text field that nobody sees.
+
+## Reach meshes from the keyboard
+
+Give a `<Mesh>` or `<Primitive>` an `OnClick` handler and an `AccessibilityLabel`. It then behaves like a button: Tab moves to it and draws a focus ring around it, and Enter, Space or a press from VoiceOver or TalkBack calls `OnClick`. Name the whole view with `AccessibilityLabel` on `<ThreeCanvas>`.
+
+In the handler, `IsKeyboard` tells you that the click has no position: `HasIntersection` is `false`, and `Point`, `Face` and `Uv` are empty. The event bubbles to parent objects, and `StopPropagation()` works as usual.
+
+A mesh outside the view, or hidden with `Visible`, is not in the Tab order. A mesh behind another mesh still is. If the focused mesh is removed, focus stays on the 3D view until the next Tab.
+
+## Limits
+
+- On iOS and Android, at most two canvases with input (clickable meshes or camera controls) can exist at once; a third throws an exception. A page switch briefly counts both pages, so keep it to one such canvas per page.
+- Tab, Enter and Space work on desktop only. The iOS and Android hosts do not pass keys from an attached keyboard to Ravia yet; there, people reach a mesh by touch, VoiceOver or TalkBack.
+- A canvas shows at most 64 labels and exposes at most 256 meshes as buttons. A mesh over that limit gets its button when its own parameters change after another one is gone.
+- When more than about 60 of those buttons overlap at one point, clicks and drags there no longer reach the 3D view and select nothing, though a click can move keyboard focus to one of the buttons. In a dense model, label only the parts people need to select. A label on a `<Group>` has no effect.
+- At most 8 labels of a canvas can use `Occlude`. Later ones are always shown.
+- `Occlude` ignores transparent, wireframe and non-depth-writing materials. A large mesh starts to hide labels after a short background preparation; while its vertices keep changing, it hides none. When more than 16 large meshes lie near the lines from the camera to the labels at once, or their preparation needs too much memory, the rest hide none. If a large mesh has more than 4,096 triangles along one line, or a draw range that starts inside a triangle, only its first 16,384 triangles are tested.
+- Style scopes around `<Html>` apply to its content. Cascading values that you provide inside the canvas do not reach it; pass them as parameters. Do the same for a cascading value from outside the page when the label sits in a component of its own: the label may not notice a change.
+- Clicking a mesh does not take focus away from a text field inside a label.

@@ -1,0 +1,45 @@
+@namespace Ravia.Three.Tests.Interaction
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+@* Count labels, and Meshes labeled clickable cubes on a 16-wide grid. *@
+<Col Class="w-full h-full">
+    <ThreeCanvas @ref="Canvas" AccessibilityLabel="Many" Camera="@(new() { Fov = 90 })" Class="w-full h-full">
+        <OrbitControls @ref="Controls" />
+        @for (int i = 0; i < Meshes; i++)
+        {
+            <Mesh @key="@(i + 1)" Position="@At(i)" Scale="@MeshScale" Geometry="@Box" Material="@Paint" OnClick="Clicked" AccessibilityLabel="@Names[i]" />
+        }
+        @for (int i = Skip; i < Count; i++)
+        {
+            <Html @key="@(i + 1000)" Position="@At(i)" Occlude="@(i < Occluded)"><LabelBody Name="many" /></Html>
+        }
+    </ThreeCanvas>
+</Col>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public OrbitControls? Controls;
+    public int Count, Skip, Meshes, Occluded, Clicks;
+    public bool Stacked;
+    public THREE.BufferGeometry Box = new THREE.BoxGeometry();
+    public THREE.Material Paint = new THREE.MeshBasicMaterial();
+    public THREE.Vector3 MeshScale = new(.2f, .2f, .2f);
+    public static readonly string[] Names = [.. Enumerable.Range(0, 300).Select(static i => "Part " + i.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+
+    public THREE.Vector3 At(int i) => Stacked ? new(0, 0, -i * .01f) : new((i % 16 - 7.5f) * .5f, (i / 16 - 7.5f) * .5f, 0);
+
+    public void Set(Action<ManyLabels> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+
+    private void Clicked(THREE.ThreePointerEvent e)
+    {
+        Clicks++;
+        e.StopPropagation();
+    }
+}

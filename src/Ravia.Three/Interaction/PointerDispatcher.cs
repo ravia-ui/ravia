@@ -171,7 +171,7 @@ internal sealed partial class PointerDispatcher : IDisposable
         }
     }
 
-    private bool _cameraDrag, _terminating;
+    private bool _cameraDrag, _terminating, _keyboard;
     private int Deliver(PointerAction action, int direct, int n, int i = 0, bool common = false)
     {
         for (; i < n && !_stopped && !_cancel; i++)
@@ -204,7 +204,7 @@ internal sealed partial class PointerDispatcher : IDisposable
         if (action == ContextMenu) _context = true;
         _current = i;
         _epoch = ++_sequence;
-        try { callback.Invoke(new ThreePointerEvent(this, _epoch, _input, hit, slot.Target!, live)); }
+        try { callback.Invoke(new ThreePointerEvent(this, _epoch, _input, hit, slot.Target!, live, _keyboard)); }
         finally { _epoch = 0; }
     }
 }

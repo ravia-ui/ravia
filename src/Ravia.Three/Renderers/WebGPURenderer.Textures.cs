@@ -95,6 +95,9 @@ public partial class WebGPURenderer
         }
     }
 
+    /// <summary>One weak reference for everything that waits on this renderer (UI thread).</summary>
+    internal WeakReference<WebGPURenderer> Weak => field ??= new(this);
+
     /// <summary>
     /// A decode this renderer waits on finished without a UI-thread context (any thread): wakes the view, which
     /// re-renders the last scene at its next frame; that render applies the result and raises the texture-ready redraw.

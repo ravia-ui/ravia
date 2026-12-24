@@ -10,7 +10,7 @@ namespace Ravia.Three.Components;
 /// content (<c>&lt;Mesh&gt;</c>, <c>&lt;Group&gt;</c>, …), which add no layout nodes. Renders on demand by default: a
 /// parameter change renders one frame, then the canvas idles at 0 % CPU.
 /// </summary>
-public sealed class ThreeCanvas : RaviaComponent
+public sealed partial class ThreeCanvas : RaviaComponent
 {
     private const uint ViewCallSite = 1u;
     private const uint SceneCascadeCallSite = 2u;
@@ -86,9 +86,16 @@ public sealed class ThreeCanvas : RaviaComponent
     [Parameter]
     public string? TestId { get; set; }
 
-    /// <summary>Accessibility label of the viewport node.</summary>
+    /// <summary>Accessibility label of the canvas; <see cref="AccessibilityLabel"/> takes precedence.</summary>
     [Parameter]
     public string? AriaLabel { get; set; }
+
+    /// <summary>
+    /// What a screen reader calls the canvas. Once the canvas holds <c>&lt;Html&gt;</c> labels or labeled clickable meshes it
+    /// names the group around them; until then it names the viewport.
+    /// </summary>
+    [Parameter]
+    public string? AccessibilityLabel { get; set; }
 
     /// <summary>The canvas state (created on the first render).</summary>
     public ThreeState? State => _state;
@@ -162,35 +169,22 @@ public sealed class ThreeCanvas : RaviaComponent
             changed = true;
         }
 
-        if (!Nullable.Equals(view.Style, Style))
-        {
-            view.Style = Style;
-            changed = true;
-        }
-
-        if (!string.Equals(view.TestId, TestId, StringComparison.Ordinal))
-        {
-            view.TestId = TestId;
-            changed = true;
-        }
-
-        if (!string.Equals(view.AriaLabel, AriaLabel, StringComparison.Ordinal))
-        {
-            view.AriaLabel = AriaLabel;
-            changed = true;
-        }
-
+        BeginOverlay(ref b, state, selfId);
+        changed |= SyncViewIdentity(view);
         b.RenderChild(view, viewId, changed);
 
         Object3D root = state.Scene;
         using (CascadingValueScope<Object3D> sceneScope = b.PushCascadingValue(selfId, SceneCascadeCallSite, 0u, in root, isFixed: true))
         using (CascadingValueScope<ThreeState> stateScope = b.PushCascadingValue(selfId, StateCascadeCallSite, 0u, in state, isFixed: true))
+        using (CascadingValueScope<OverlayEpoch> epochScope = b.PushCascadingValue(selfId, EpochCascadeCallSite, 0u, new OverlayEpoch(state.RenderEpoch), isFixed: false))
         {
             if (ChildContent.HasValue)
             {
                 ChildContent.Invoke(ref b);
             }
         }
+
+        EndOverlay(ref b, state, selfId);
 
         if (!_createdNotified)
         {

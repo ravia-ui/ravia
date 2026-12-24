@@ -42,6 +42,9 @@ public sealed class Mesh : Object3DElement
     protected override Object3D? Target => Object;
 
     /// <inheritdoc />
+    private protected override bool IsAccessible => true;
+
+    /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b)
     {
         ComponentId selfId = b.OwnerId;
@@ -170,4 +173,7 @@ public sealed class Primitive : Object3DElement
 
     /// <inheritdoc />
     private protected override bool TargetCanChange => true;
+
+    /// <inheritdoc />
+    private protected override bool IsAccessible => true;
 }

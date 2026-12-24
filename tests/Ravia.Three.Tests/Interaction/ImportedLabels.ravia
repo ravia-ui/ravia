@@ -1,0 +1,31 @@
+@namespace Ravia.Three.Tests.Interaction
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+@* Two copies of an imported model, each a button with its own label. *@
+<Col Class="w-full h-full">
+    <ThreeCanvas @ref="Canvas" AccessibilityLabel="Imported" Camera="@(new() { Fov = 90 })" Class="w-full h-full">
+        <Primitive Object="@First" Position="@((-1.5f, 0, 0))" OnClick="Clicked" AccessibilityLabel="First">
+            <Html Position="@((0, 1.5f, 0))" Occlude="true" TestId="first-label"><LabelBody Name="first" /></Html>
+        </Primitive>
+        <Primitive Object="@Second" Position="@((1.5f, 0, 0))" OnClick="Clicked" AccessibilityLabel="Second">
+            <Html Position="@((0, 1.5f, 0))" Occlude="true" TestId="second-label"><LabelBody Name="second" /></Html>
+        </Primitive>
+    </ThreeCanvas>
+</Col>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public THREE.Object3D? First, Second;
+    public readonly List<THREE.Object3D> Clicks = [];
+
+    public void Set(Action<ImportedLabels> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+
+    private void Clicked(THREE.ThreePointerEvent e) => Clicks.Add(e.EventObject);
+}

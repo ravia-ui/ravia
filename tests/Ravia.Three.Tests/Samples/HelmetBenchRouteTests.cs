@@ -19,6 +19,7 @@ public sealed class HelmetBenchRouteTests
     [Theory]
     [InlineData("plain", "plain-2d")]
     [InlineData("helmet", "bench-status")]
+    [InlineData("labels", "labels-status")]
     public async Task TheOptInStartsOnItsPage(string bench, string key)
     {
         Environment.SetEnvironmentVariable("RAVIA_M10_BENCH", bench);
@@ -26,7 +27,7 @@ public sealed class HelmetBenchRouteTests
         {
             using var host = RaviaTestHost.Create(new M10Routes(), new RaviaTestHostOptions { LogicalWidth = 480, LogicalHeight = 320 });
             Assert.NotNull(await host.FindByKeyAsync(key));
-            Assert.Null(await host.FindByKeyAsync("route-seams"));
+            Assert.Equal(bench == "labels", await host.FindByKeyAsync("route-seams") is not null);
         }
         finally
         {

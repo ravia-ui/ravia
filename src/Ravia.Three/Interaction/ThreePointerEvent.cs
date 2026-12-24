@@ -54,7 +54,7 @@ public readonly struct ThreePointerEvent
     private readonly Intersection _hit;
 
     internal ThreePointerEvent(PointerDispatcher dispatcher, long epoch, in ViewInput input,
-        in Intersection hit, Object3D recipient, bool current)
+        in Intersection hit, Object3D recipient, bool current, bool keyboard = false)
     {
         _dispatcher = dispatcher;
         _epoch = epoch;
@@ -62,6 +62,7 @@ public readonly struct ThreePointerEvent
         _hit = hit;
         EventObject = recipient;
         HasIntersection = current;
+        IsKeyboard = keyboard;
     }
 
     /// <summary>Object at dispatch time.</summary>
@@ -78,8 +79,8 @@ public readonly struct ThreePointerEvent
     public Vector2? Uv => _hit.Uv;
     /// <summary>HasIntersection at dispatch time.</summary>
     public bool HasIntersection { get; }
-    /// <summary>PointerId at dispatch time.</summary>
-    public int PointerId => 1;
+    /// <summary>1 for the mouse or the first touch, 0 when <see cref="IsKeyboard"/> is set.</summary>
+    public int PointerId => IsKeyboard ? 0 : 1;
     /// <summary>X at dispatch time.</summary>
     public float X => _input.X;
     /// <summary>Y at dispatch time.</summary>
@@ -90,8 +91,11 @@ public readonly struct ThreePointerEvent
     public float DeltaY => _input.Dy;
     /// <summary>Modifiers at dispatch time.</summary>
     public KeyModifiers Modifiers => _input.Modifiers;
-    /// <summary>IsKeyboard at dispatch time.</summary>
-    public bool IsKeyboard => false;
+    /// <summary>
+    /// True for a click from Enter, Space or a screen reader on an object with an <c>AccessibilityLabel</c>. Such a click has
+    /// no position: <see cref="HasIntersection"/> is false and point, face and UV are empty.
+    /// </summary>
+    public bool IsKeyboard { get; }
     /// <summary>Blocks remaining recipients and camera handling.</summary>
     public void StopPropagation() => _dispatcher?.Stop(_epoch);
     /// <summary>Appends this recipient to subsequent deliveries.</summary>

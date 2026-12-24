@@ -1,0 +1,44 @@
+@namespace Ravia.Three.Tests.Interaction
+@using Ravia
+
+@* A stateful label body with a fixed 40 x 20 (or 80 x 20) size, so projected positions are exact. *@
+<Box Class="@(Wide ? "w-[80px] h-[20px] shrink-0" : "w-[40px] h-[20px] shrink-0")">
+    @if (Press.HasValue)
+    {
+        <Button OnClick="Pressed" TestId="body-button" Class="w-full h-full">x</Button>
+    }
+</Box>
+
+@code {
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public bool Wide { get; set; }
+    [Parameter] public RaviaCallback Press { get; set; }
+
+    public static readonly List<LabelBody> Mounted = [];
+    public static int Mounts;
+    public static int Unmounts;
+    public int Serial;
+
+    public static void ResetCounters()
+    {
+        Mounted.Clear();
+        Mounts = Unmounts = 0;
+    }
+
+    public static LabelBody Find(string name) => Mounted.Single(b => b.Name == name);
+
+    protected override void OnInitialized()
+    {
+        Serial = ++Mounts;
+        Mounted.Add(this);
+    }
+
+    public override void OnUnmount()
+    {
+        Unmounts++;
+        Mounted.Remove(this);
+        base.OnUnmount();
+    }
+
+    private void Pressed() => Press.Invoke();
+}

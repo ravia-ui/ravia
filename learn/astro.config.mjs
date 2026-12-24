@@ -121,6 +121,7 @@ export default defineConfig({
             { label: 'Display a glTF scene', slug: 'three/gltf-scenes' },
             { label: 'Pick a mesh', slug: 'three/interaction-picking' },
             { label: 'Select and navigate', slug: 'three/interaction-controls' },
+            { label: 'Label and reach meshes', slug: 'three/interaction-labels' },
             { label: 'Coming from React Three Fiber', slug: 'three/r3f-to-ravia' },
             { label: 'Coming from three.js', slug: 'three/threejs-to-ravia' },
           ],

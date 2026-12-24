@@ -79,9 +79,13 @@ public sealed partial class ThreeView : RaviaComponent, IViewTarget, IViewLifeti
     [Parameter]
     public string? TestId { get; set; }
 
-    /// <summary>Optional accessibility label.</summary>
+    /// <summary>Optional accessibility label; <see cref="AccessibilityLabel"/> takes precedence.</summary>
     [Parameter]
     public string? AriaLabel { get; set; }
+
+    /// <summary>What a screen reader calls the view (the same as <see cref="AriaLabel"/>, over which it takes precedence).</summary>
+    [Parameter]
+    public string? AccessibilityLabel { get; set; }
 
     /// <summary>The viewport target: 1×, no depth, premultiplied alpha (the renderer owns its own MSAA/depth targets).</summary>
     GpuViewportOptions IGpuViewport.Options { get; } = new(flags: GpuViewportFlags.PremultipliedAlpha);
@@ -137,6 +141,12 @@ public sealed partial class ThreeView : RaviaComponent, IViewTarget, IViewLifeti
     /// </summary>
     internal bool AttachFailed => _attachRetries > MaxAttachRetries;
 
+    /// <summary>The host's pixel ratio as of the last frame, not capped by <see cref="Dpr"/>.</summary>
+    internal float HostPixelRatio => _lastDpi;
+
+    /// <summary>Number of times the renderer was attached to a viewport slot (tests: wrapping the canvas keeps the slot).</summary>
+    internal int Attachments { get; private set; }
+
     /// <summary>Number of producer renders this view requested (tests: Demand issues none without changes).</summary>
     internal long ProducerRenders { get; private set; }
 
@@ -179,7 +189,7 @@ public sealed partial class ThreeView : RaviaComponent, IViewTarget, IViewLifeti
             Overflow = OverflowMode.Clip,
         };
         Style?.ApplyTo(ref style);
-        uint node = b.OpenGpuViewport(in style, this, selfId.Value, ViewportStableKey, InteractionFlags.None, OwnerState == null ? ElementNode.NoEventSlot : (ushort)1, AriaLabel);
+        uint node = b.OpenGpuViewport(in style, this, selfId.Value, ViewportStableKey, InteractionFlags.None, OwnerState == null ? ElementNode.NoEventSlot : (ushort)1, AccessibilityLabel ?? AriaLabel);
         if (OwnerState != null) b.RegisterView(_route ??= new ViewRoute(this), selfId, node, ViewportStableKey);
         if (!string.IsNullOrEmpty(TestId))
         {
@@ -268,6 +278,7 @@ public sealed partial class ThreeView : RaviaComponent, IViewTarget, IViewLifeti
 
             _attachedRenderer = renderer;
             _attachRetries = 0;
+            Attachments++;
             attachedNow = true;
         }
 
@@ -321,9 +332,10 @@ public sealed partial class ThreeView : RaviaComponent, IViewTarget, IViewLifeti
         if (!faulted && _rerenderFailures <= MaxRerenderRetries && renderer.SubmitCount == submitsBefore && (changed || invalidated))
         {
             // Plan B9: a resized, re-attached or resynced slot would otherwise show a stale or blank frame.
-            if (RenderLastSafely(renderer))
+            if (RenderLastSafely(renderer, out bool drawn))
             {
                 _rerenderFailures = 0;
+                OwnerState?.OnRedraw(drawn);
             }
             else
             {
@@ -349,12 +361,16 @@ public sealed partial class ThreeView : RaviaComponent, IViewTarget, IViewLifeti
         }
     }
 
-    /// <summary>Re-renders the last scene; returns <see langword="false"/> when it threw (logged).</summary>
-    private static bool RenderLastSafely(WebGPURenderer renderer)
+    /// <summary>
+    /// Re-renders the last scene; returns <see langword="false"/> when it threw (logged). <paramref name="drawn"/> is false
+    /// when there is none yet.
+    /// </summary>
+    private static bool RenderLastSafely(WebGPURenderer renderer, out bool drawn)
     {
+        drawn = false;
         try
         {
-            _ = renderer.RenderLast();
+            drawn = renderer.RenderLast();
             return true;
         }
         catch (Exception ex)

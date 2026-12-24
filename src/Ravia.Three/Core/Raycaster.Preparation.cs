@@ -7,6 +7,7 @@ public sealed partial class Raycaster
 
     internal WebGPURenderer? WakeRenderer { get; init; }
     internal int AcceleratedQueries => _cache?.AcceleratedQueries ?? 0;
+    internal PickingState StateOf(BufferGeometry geometry) => _cache?.StateOf(geometry) ?? PickingState.None;
     internal void PublishReady() => _cache?.PublishReady();
 
     /// <summary>
@@ -18,14 +19,19 @@ public sealed partial class Raycaster
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(geometry);
+        return Request(geometry, wakeWhenFree: false) == PickingStart.Started;
+    }
+
+    private PickingStart Request(BufferGeometry geometry, bool wakeWhenFree)
+    {
         if (geometry.GetAttribute("position") is not { ItemSize: 3 } positions ||
-            !ValidView(positions) || !ValidView(geometry.Index) || geometry.Index is { ItemSize: not 1 } || (geometry.Index?.Count ?? positions.Count) < 768)
+            !ValidView(positions) || !ValidView(geometry.Index) || geometry.Index is { ItemSize: not 1 } || (geometry.Index?.Count ?? positions.Count) < AcceleratedIndices)
         {
-            return false;
+            return PickingStart.Refused;
         }
 
         _cache ??= PickingCache.Create();
-        return _cache?.Prepare(geometry, positions, WakeRenderer) == true;
+        return _cache?.Prepare(geometry, positions, WakeRenderer, wakeWhenFree) ?? PickingStart.Refused;
     }
 
     /// <summary>Cancels pending work and releases owned acceleration without disposing source assets.</summary>

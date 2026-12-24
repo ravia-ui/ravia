@@ -1,0 +1,10 @@
+@namespace Ravia.Three.Tests.Interaction
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+
+<Col Class="w-full h-full pt-[25px] pl-[30px]">
+    <ThreeCanvas Camera="@(new() { Fov = 90 })" Class="w-[200px] h-[200px] shrink-0">
+        <Html Position="@(new Ravia.Three.Vector3(0.33f, 0, 0))" TestId="offset-label"><LabelBody Name="offset" /></Html>
+    </ThreeCanvas>
+</Col>

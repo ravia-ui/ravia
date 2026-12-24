@@ -89,14 +89,21 @@ public sealed class InteractionPickingTests
     }
 
     [Fact]
-    public void MobileSizedScratchRemainderRejectsSecondCanvasWithoutDisturbingFirst()
+    public void PhoneScratchHoldsTwoCanvasesAndRejectsAThirdWithoutDisturbingThem()
     {
         using var first = new PointerRig();
-        int reserve = (int)(global::Ravia.Three.Loaders.F3Admission.Interaction.Limit / 12) - 1024 * 1024;
+        int reserve = (int)(PickingBudget.ScratchLimit - PickingBudget.DefaultScratchLimit(mobile: true));
         Assert.True(PickingBudget.TryScratch(reserve));
         try
         {
-            Assert.Throws<InvalidOperationException>(() => new PointerDispatcher(first.State));
+            using var second = new PointerRig();
+            Assert.Throws<InvalidOperationException>(() =>
+            {
+                using var third = new PointerDispatcher(first.State);
+            });
+            second.Add(second.Cube, default);
+            second.Send(ViewAction.Move);
+            Assert.Equal(1, second.Dispatcher.Registry.Length);
             first.Add(first.Cube, default);
             first.Send(ViewAction.Move);
             Assert.Equal(1, first.Dispatcher.Registry.Length);

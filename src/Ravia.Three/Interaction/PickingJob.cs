@@ -1,52 +1,81 @@
+using System.Runtime.InteropServices;
 using Ravia.Three.Interop;
 using Ravia.Three.Loaders;
 
 namespace Ravia.Three;
 
-/// <summary>Each job is a distinct generation. Cancelled results are released by the last participant.</summary>
-internal sealed class PickingJob
+/// <summary>
+/// One build and its tree. Cancelled results are released by the last participant. Once its build ended, a job belongs to the
+/// owner alone: cancelled, it can start again, which allocates nothing on the owner thread.
+/// </summary>
+internal sealed class PickingJob : IThreadPoolWorkItem
 {
-    private readonly WeakReference<BufferGeometry> _geometry;
-    private readonly AttributeStamp _positions;
-    private readonly AttributeStamp _indices;
-    private readonly long _resident;
+    private readonly WeakReference<BufferGeometry> _geometry = new(null!);
+    private AttributeStamp _positions;
+    private AttributeStamp _indices;
+    private long _resident;
+
+    // What the worker needs; it does not touch the job after publishing its result.
+    private nint _copy;
+    private int _vertices;
+    private int _count;
+    private long _bytes;
+    private WebGPURenderer? _renderer;
+
     private readonly Lock _gate = new();
     private readonly CancellationTokenSource _stop = new();
     private bool _cancelled;
     private bool _finished;
     private ulong _result;
 
-    internal int Id { get; }
+    /// <summary>Builds started in this process (tests).</summary>
+    internal static int Builds { get; private set; }
+
+    /// <summary>Jobs created in this process; the others were used again (tests).</summary>
+    internal static int Created { get; private set; }
+
+    private PickingJob() => Created++;
+
+    internal int Id { get; private set; }
     internal long Stamp { get; set; }
     internal ulong Handle { get; private set; }
 
-    private PickingJob(BufferGeometry geometry, BufferAttribute positions, long resident)
+    private void Reset(BufferGeometry geometry, BufferAttribute positions)
     {
         Id = geometry.Id;
-        _geometry = new(geometry);
-        _positions = default(AttributeStamp).Capture(positions);
-        _indices = default(AttributeStamp).Capture(geometry.Index);
-        _resident = resident;
+        Handle = _result = 0;
+        _cancelled = _finished = false;
+        _geometry.SetTarget(geometry);
+        _positions = _positions.Recapture(positions);
+        _indices = _indices.Recapture(geometry.Index);
     }
 
-    internal static PickingJob? Start(BufferGeometry geometry, BufferAttribute position, WebGPURenderer? renderer)
+    /// <summary>Starts a build in <paramref name="spare"/>, or in a new job.</summary>
+    internal static unsafe PickingJob? Start(PickingJob? spare, BufferGeometry geometry, BufferAttribute position, WebGPURenderer? renderer, bool wakeWhenFree,
+        out PickingStart answer)
     {
         int count = geometry.Index?.Count ?? position.Count;
         count -= count % 3;
         long bytes = 4096L + (position.Count * 12L) + (count * 4L);
         // 32-byte nodes, at most n/2 + 1 nodes, one u32 per triangle and job metadata.
         long resident = 2048L + (count / 3 * 20L);
-        if (!PickingBudget.TryStart(geometry.Id, bytes, resident))
+        answer = PickingBudget.TryStart(geometry.Id, bytes, resident, wakeWhenFree ? renderer : null);
+        if (answer != PickingStart.Started)
         {
             return null;
         }
 
+        // The copy can be megabytes large and builds repeat while the camera moves, so it stays off the managed heap.
+        void* copy = null;
         try
         {
-            var job = new PickingJob(geometry, position, resident);
-            var xyz = new float[position.Count * 3];
-            var indices = new uint[count];
-            for (int i = 0; i < position.Count; ++i)
+            PickingJob job = spare ?? new PickingJob();
+            job.Reset(geometry, position);
+            int vertices = position.Count;
+            copy = NativeMemory.Alloc((nuint)((vertices * 12L) + (count * 4L)));
+            float* xyz = (float*)copy;
+            uint* indices = (uint*)(xyz + (vertices * 3L));
+            for (int i = 0; i < vertices; ++i)
             {
                 xyz[i * 3] = position.GetX(i);
                 xyz[(i * 3) + 1] = position.GetY(i);
@@ -58,19 +87,27 @@ internal sealed class PickingJob
                 indices[i] = (uint)(geometry.Index?.ReadIndex(i) ?? i);
             }
 
-            _ = Task.Run(() => job.BuildAsync(xyz, indices, bytes, renderer));
+            (job._copy, job._vertices, job._count) = ((nint)copy, vertices, count);
+            (job._bytes, job._resident, job._renderer) = (bytes, resident, renderer);
+            _ = ThreadPool.UnsafeQueueUserWorkItem(job, preferLocal: false);
+            Builds++;
             return job;
         }
         catch
         {
-            PickingBudget.Finish(geometry.Id, bytes);
+            NativeMemory.Free(copy);
+            WeakReference<WebGPURenderer>[] waiting = PickingBudget.Finish(geometry.Id, bytes);
             PickingBudget.Release(resident);
+            PickingBudget.Wake(waiting);
             throw;
         }
     }
 
-    private async Task BuildAsync(float[] xyz, uint[] indices, long bytes, WebGPURenderer? renderer)
+    void IThreadPoolWorkItem.Execute() => _ = BuildAsync();
+
+    private async Task BuildAsync()
     {
+        WebGPURenderer? renderer = _renderer;
         ulong result = 0;
         try
         {
@@ -79,7 +116,7 @@ internal sealed class PickingJob
             {
                 if (!_stop.IsCancellationRequested)
                 {
-                    result = Build(xyz, indices);
+                    result = Build(_copy, _vertices, _count);
                 }
             }
             finally
@@ -92,7 +129,9 @@ internal sealed class PickingJob
         catch (EntryPointNotFoundException) { }
         finally
         {
-            PickingBudget.Finish(Id, bytes);
+            Free(_copy);
+            _renderer = null;
+            WeakReference<WebGPURenderer>[] waiting = PickingBudget.Finish(Id, _bytes);
             lock (_gate)
             {
                 _result = result;
@@ -100,24 +139,26 @@ internal sealed class PickingJob
                 if (_cancelled)
                 {
                     Release();
+                    _stop.Dispose();
                 }
                 else
                 {
                     renderer?.WakeFromAnyThread();
                 }
             }
+
+            PickingBudget.Wake(waiting);
         }
     }
 
-    private static unsafe ulong Build(float[] xyz, uint[] indices)
+    private static unsafe ulong Build(nint copy, int vertices, int count)
     {
-        fixed (float* vertices = xyz)
-        fixed (uint* items = indices)
-        {
-            return ThreeNative.BuildBvh(vertices, (uint)(xyz.Length / 3), items, (uint)indices.Length,
-                out ulong handle) == ThreeNativeStatus.Ok ? handle : 0;
-        }
+        float* xyz = (float*)copy;
+        return ThreeNative.BuildBvh(xyz, (uint)vertices, (uint*)(xyz + (vertices * 3L)), (uint)count,
+            out ulong handle) == ThreeNativeStatus.Ok ? handle : 0;
     }
+
+    private static unsafe void Free(nint copy) => NativeMemory.Free((void*)copy);
 
     internal bool Refresh()
     {
@@ -136,6 +177,16 @@ internal sealed class PickingJob
         }
     }
 
+    /// <summary>Whether the worker still uses this job.</summary>
+    internal bool Running
+    {
+        get
+        {
+            lock (_gate) return !_finished;
+        }
+    }
+
+    /// <summary>Gives the tree back, or stops the build.</summary>
     internal void Cancel()
     {
         lock (_gate)
@@ -150,7 +201,6 @@ internal sealed class PickingJob
     private void Release()
     {
         if (_result != 0) _ = ThreeNative.ReleaseBvh(_result);
-        _stop.Dispose();
         PickingBudget.Release(_resident);
     }
 }

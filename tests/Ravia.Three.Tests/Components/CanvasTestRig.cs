@@ -50,5 +50,16 @@ internal sealed class CanvasTestRig<TPage> : IDisposable
         return steps;
     }
 
-    public void Dispose() => Harness.Dispose();
+    /// <summary>Unmounts the page first, which returns the canvas's share of the process-wide interaction budget.</summary>
+    public bool UnmountOnDispose { get; init; }
+
+    public void Dispose()
+    {
+        if (UnmountOnDispose)
+        {
+            Harness.Scene.UnmountScene();
+        }
+
+        Harness.Dispose();
+    }
 }

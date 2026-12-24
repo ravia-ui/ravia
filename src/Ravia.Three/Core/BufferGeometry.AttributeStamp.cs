@@ -13,7 +13,8 @@ internal readonly struct AttributeStamp
     private readonly int _stride;
     private readonly bool _normalized;
 
-    internal bool Present => _storage is not null;
+    // Every attribute has at least one component.
+    internal bool Present => _size > 0;
 
     private AttributeStamp(BufferAttribute attr, WeakReference<Array> storage)
     {
@@ -24,6 +25,8 @@ internal readonly struct AttributeStamp
         _stride = (attr as InterleavedBufferAttribute)?.Data.Stride ?? 0;
         _normalized = attr.Normalized;
     }
+
+    private AttributeStamp(WeakReference<Array>? spare) => _storage = spare;
 
     private static Array Storage(BufferAttribute a) => a switch
     {
@@ -46,5 +49,16 @@ internal readonly struct AttributeStamp
         Array storage = Storage(a);
         return new AttributeStamp(a, _storage is not null && _storage.TryGetTarget(out Array? previous) &&
             ReferenceEquals(previous, storage) ? _storage : new WeakReference<Array>(storage));
+    }
+
+    /// <summary>
+    /// As <see cref="Capture"/>, but points this stamp's own weak reference at the new storage (0 B after the first time), so
+    /// it is only for a stamp that has no copies. Null keeps the reference for later.
+    /// </summary>
+    internal AttributeStamp Recapture(BufferAttribute? a)
+    {
+        if (_storage is null) return Capture(a);
+        _storage.SetTarget(a is null ? null! : Storage(a));
+        return a is null ? new AttributeStamp(_storage) : new AttributeStamp(a, _storage);
     }
 }

@@ -1,0 +1,71 @@
+@namespace Ravia.Three.Tests.Interaction
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+@* A text field in a label over the centre of the view, a mesh that can stand in front of it, and one beside it. *@
+<Col Class="w-full h-full">
+    <ThreeCanvas @ref="Canvas" Camera="@(new() { Fov = 90 })" Class="w-full h-full">
+        <Html Occlude="true" Interactive="@Interactive" TestId="field-label">
+            <Box Class="w-[80px] h-[30px] shrink-0">
+                @if (Kind == 0)
+                {
+                    <TextInput @bind-Value="Text" TestId="field" Class="w-full h-full" />
+                }
+                else if (Kind == 1)
+                {
+                    <TextInput Value="@Text" OnInput="Typed" OnChange="Changed" OnFocus="Focused" OnBlur="Blurred" TestId="field" Class="w-full h-full" />
+                }
+                else if (Kind == 4)
+                {
+                    <Row Class="w-full h-full">
+                        <TextInput @bind-Value="Text" TestId="field" Class="w-[40px] h-full" />
+                        <Button OnClick="Pressed" Class="w-[40px] h-full">x</Button>
+                    </Row>
+                }
+                else if (Kind == 3)
+                {
+                    <DraftProbe />
+                }
+                else
+                {
+                    <Button OnClick="Pressed" OnFocus="Focused" OnBlur="Blurred" TestId="field" Class="w-full h-full">x</Button>
+                }
+            </Box>
+        </Html>
+        <Mesh @ref="Blocker" Position="@BlockerPosition"><BoxGeometry /><MeshBasicMaterial /></Mesh>
+    </ThreeCanvas>
+    @if (Kind == 4)
+    {
+        <Button OnClick="Outside" Class="absolute top-0 left-0 w-[20px] h-[20px]">o</Button>
+    }
+</Col>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public Mesh? Blocker;
+    public bool Interactive = true;
+    public string Text = "ab";
+    public int Kind;
+    public readonly List<string> Events = [];
+    public THREE.Vector3 BlockerPosition = new(4, 0, 2);
+
+    private void Typed() => Events.Add("input");
+
+    private void Changed() => Events.Add("change");
+
+    private void Focused() => Events.Add("focus");
+
+    private void Blurred() => Events.Add("blur");
+
+    private void Outside() => Events.Add("outside");
+
+    private void Pressed() => Events.Add("click");
+
+    public void Set(Action<InputLabelScene> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+}

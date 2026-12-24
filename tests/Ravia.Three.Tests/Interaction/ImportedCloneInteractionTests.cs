@@ -14,7 +14,7 @@ public sealed class ImportedCloneInteractionTests
 {
     // One crease on the strip diagonal. Repeated final indices pad the strip to
     // the 256-triangle acceleration threshold without introducing another hit.
-    private static byte[] Strip(bool deep)
+    internal static byte[] Strip(bool deep)
     {
         float[] positions = [-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0.5f];
         byte[] bytes = new byte[306];

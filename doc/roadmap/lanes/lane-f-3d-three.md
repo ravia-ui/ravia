@@ -41,7 +41,8 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
 - [ ] **`F3b` — `M10d` Raycasting, controls, pointer events, `<Html>`, 3D a11y** (`lane/f-m10d`, worktree `.worktrees/lane-f2`) — can run in parallel with `F3a`
   - [x] F3b-1 camera rays, exact mesh hits and native BVH landed on main as `3879bcd` on 2026-12-16 with both approvals. Verified on macOS, iOS Simulator and Android Emulator.
   - [x] F3b-2 mesh pointer events, OrbitControls and MapControls landed on local `main` as `2ca7b82` on 2026-12-16 with both approvals. Interactive cubes (302) joins button picking (301).
-  - [ ] F3b-3 editor and pointer-lock controls, F3b-4 labels and accessibility, and F3b-5 text remain open.
+  - [ ] F3b-4 labels and accessibility: built, reviewed and on `main` awaiting approval (2026-12-24). Checked on a Samsung and an iPhone before the last review fixes; the crash when switching between two pages with input is fixed (2 MiB phone limit). See the [verification report](../../benchmarks/m10-lane-f-verification.md#labels-and-accessible-meshes-f3b-4).
+  - [ ] F3b-3 editor and pointer-lock controls and F3b-5 text remain open.
 - [ ] **`F4` — `M10e` Animation, skinning & instancing at scale** (`lane/f-m10e`)
 - [ ] **`F5` — `M10f` Node materials/TSL, render targets & post-processing** (`lane/f-m10f`)
 - [ ] **`F6` — `M10g` DX, docs & agent close-out** (`lane/f-m10g`)

@@ -181,7 +181,8 @@ Pass a texture to `ThreeCanvas.Environment` for scene lighting. Use `Background`
 
 | R3F feature | In Ravia |
 |---|---|
-| Pointer events (`onClick`, `onPointerOver`, …) | Raycasting and events arrive in a later `M10` milestone. Use buttons or app state until then |
+| Pointer events (`onClick`, `onPointerOver`, …) | `OnClick`, `OnPointerOver`, … on the elements; see [Select and navigate](/three/interaction-controls/) |
+| drei `<Html center>` | `<Html>` with Ravia content, `Occlude` and `DistanceFactor`; see [Labels and keyboard access](/three/interaction-labels/) |
 | `useThree` | `OnCreated` and `FrameState.State` give you the same `ThreeState` |
 | `attach`, dashed props (`position-x`), extending with `extend` | Not planned; set properties in `OnFrame` or on `.Object` |
 | `shadows`, `castShadow`, `receiveShadow` | [ThreeCanvas.Shadows, CastShadow, ReceiveShadow](/three/shadows/) |

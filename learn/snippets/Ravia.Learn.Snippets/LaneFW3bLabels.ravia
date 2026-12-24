@@ -1,0 +1,22 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+
+<ThreeCanvas AccessibilityLabel="Parts viewer" Class="flex-1">
+    <OrbitControls EnableDamping="true" />
+    <AmbientLight />
+    <DirectionalLight Position="@((3, 4, 5))" Intensity="3" />
+    <Mesh OnClick="TogglePump" AccessibilityLabel="Pump">
+        <BoxGeometry />
+        <MeshStandardMaterial Color="orange" />
+        @if (_pumpOpen)
+        {
+            <Html Position="@((0, 1, 0))" Occlude="true" Interactive="true">
+                <Row Class="px-2 py-1 gap-2 items-center rounded-lg bg-surface-elevated">
+                    <Text Class="text-xs text-primary">Pump · 12 bar</Text>
+                    <Button OnClick="HidePump" Class="px-2 py-1 rounded-md bg-accent text-primary text-xs">Hide</Button>
+                </Row>
+            </Html>
+        }
+    </Mesh>
+</ThreeCanvas>

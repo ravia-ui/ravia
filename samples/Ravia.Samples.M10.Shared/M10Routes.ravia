@@ -52,6 +52,8 @@
                     Class="@(_route == PickingRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Picking</Button>
             <Button OnClick="ShowCubes" TestId="route-cubes"
                     Class="@(_route == CubesRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Interactive cubes</Button>
+            <Button OnClick="ShowLabeledViewer" TestId="route-labels"
+                    Class="@(_route == LabeledViewerRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Labeled viewer</Button>
         }
     </Row>
     }
@@ -114,6 +116,10 @@
         {
             <InteractiveCubes />
         }
+        else if (_route == LabeledViewerRoute)
+        {
+            <LabeledViewer />
+        }
         else if (_route == PickingRoute)
         {
             <InteractivePicking />
@@ -173,6 +179,7 @@
     {
         "helmet" => HelmetBenchRoute,
         "plain" => PlainRoute,
+        "labels" => LabeledViewerRoute, // a phone check without touch input
         _ => SeamsRoute,
     };
 
@@ -189,6 +196,11 @@
 
     /// <summary>Shows direct mesh interaction.</summary>
     public void ShowCubes() => Show(CubesRoute);
+
+    private const int LabeledViewerRoute = 303;
+
+    /// <summary>Shows labels and keyboard access on an imported model.</summary>
+    public void ShowLabeledViewer() => Show(LabeledViewerRoute);
 
     private const int PickingRoute = 301;
 

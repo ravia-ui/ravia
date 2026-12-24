@@ -273,6 +273,8 @@ public sealed partial class ThreeState
         try { Input?.Dispose(); }
         catch (Exception ex) { failure = ex; }
         Input = null;
+        Overlay?.Dispose();
+        Overlay = null;
         IsDisposed = true;
         AssetShutdown?.Invoke();
         AssetShutdown = null;
@@ -351,6 +353,17 @@ public sealed partial class ThreeState
         if (FrameLoop == FrameLoop.Never) Renderer.ManualVideoDelta = delta;
         _picking?.PublishReady();
         Renderer.Render(Scene, Camera);
+        Overlay?.Update();
+    }
+
+    /// <summary>
+    /// Called by the view when it draws the last scene again, which also happens when a tree build ends. Before the first
+    /// frame there is nothing to draw, and no matrix to place labels and buttons with.
+    /// </summary>
+    internal void OnRedraw(bool drawn)
+    {
+        _picking?.PublishReady();
+        if (drawn) Overlay?.Update();
     }
 
     /// <summary>Called by the view after a resize or attach, so a re-rendered last frame uses the new size.</summary>

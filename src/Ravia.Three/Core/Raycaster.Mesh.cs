@@ -1,9 +1,14 @@
+using System.Diagnostics.CodeAnalysis;
 using Ravia.Three.Loaders;
 
 namespace Ravia.Three;
 
 public sealed partial class Raycaster
 {
+    // Triangles one occlusion ray tests in a mesh whose tree cannot answer: more than 4,096 candidates, or a draw range that
+    // starts inside a triangle.
+    private const int ScanLimit = 16384;
+
     private static bool Finite(in Vector3 v) =>
         float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
@@ -34,14 +39,35 @@ public sealed partial class Raycaster
         return new Vector3((float)(u / total), (float)(v / total), (float)(w / total));
     }
 
-    private void Pick(Mesh mesh, List<Intersection>? target)
+    /// <summary>
+    /// The vertex or index range of a geometry's draw, as the GPU sees it. False when its data is not supported or it draws no
+    /// triangle; its bounds must not be computed then.
+    /// </summary>
+    internal static bool TryGetTriangles(BufferGeometry geometry, [NotNullWhen(true)] out BufferAttribute? positions, out int first, out int end)
+    {
+        first = end = 0;
+        positions = geometry.GetAttribute("position");
+        if (positions is not { ItemSize: 3 } || geometry.Index is { ItemSize: not 1 } || !ValidView(positions) || !ValidView(geometry.Index))
+        {
+            return false;
+        }
+
+        // Match single-material GPU draws, including ranges that begin between original triples.
+        GeometryDrawRange range = geometry.DrawRange;
+        first = Math.Max(0, range.Start);
+        end = (int)Math.Min(geometry.Index?.Count ?? positions.Count, (long)first + Math.Max(0, range.Count));
+        return first <= end - 3;
+    }
+
+    /// <param name="mesh">The mesh to test.</param>
+    /// <param name="target">Receives every hit; without it only the nearest one is kept.</param>
+    /// <param name="bounded">
+    /// Any hit will do and the cost is limited: triangles the tree cannot supply are scanned up to <see cref="ScanLimit"/>.
+    /// </param>
+    private void Pick(Mesh mesh, List<Intersection>? target, bool bounded = false)
     {
         BufferGeometry geometry = mesh.Geometry;
-        if (geometry.GetAttribute("position") is not { ItemSize: 3 } positions ||
-            geometry.Index is { ItemSize: not 1 } || !ValidView(positions) || !ValidView(geometry.Index))
-        {
-            return;
-        }
+        if (!TryGetTriangles(geometry, out BufferAttribute? positions, out int first, out int end)) return;
 
         Matrix4 inverse = mesh.MatrixWorld;
         if (inverse.DeterminantAffine() == 0)
@@ -52,15 +78,6 @@ public sealed partial class Raycaster
         Ray local = Ray;
         local.ApplyMatrix4(inverse.Invert());
         if (!Finite(local.Origin) || !Finite(local.Direction) || local.Direction.LengthSq() == 0)
-        {
-            return;
-        }
-
-        // Match single-material GPU draws, including ranges that begin between original triples.
-        GeometryDrawRange range = geometry.DrawRange;
-        int first = Math.Max(0, range.Start);
-        int end = (int)Math.Min(geometry.Index?.Count ?? positions.Count, (long)first + Math.Max(0, range.Count));
-        if (first > end - 3)
         {
             return;
         }
@@ -80,9 +97,11 @@ public sealed partial class Raycaster
             return;
         }
 
+        if (bounded) end = (int)Math.Min(end, first + (ScanLimit * 3L));
         for (int offset = first; offset <= end - 3; offset += 3)
         {
             TestTriangle(mesh, attributes, local, offset, target);
+            if (bounded && _closest.Object != null) return;
         }
     }
 

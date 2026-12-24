@@ -9,7 +9,7 @@ internal sealed partial class PointerDispatcher
 
     internal void Capture(long epoch, bool acquire)
     {
-        if (epoch == 0 || epoch != _epoch || !_pressed || _cancel || _terminating) return;
+        if (epoch == 0 || epoch != _epoch || !_pressed || _cancel || _terminating || _keyboard) return;
         if (!acquire && _capture == _current) _capture = -1;
         if (acquire && !_cameraDrag && _capture < 0 && Registry.Slots[_current].Hit.Object != null)
         {
@@ -17,6 +17,45 @@ internal sealed partial class PointerDispatcher
             _last = Registry.Slots[_current].Hit;
             _claimed = true;
         }
+    }
+
+    /// <summary>
+    /// Clicks an object without a pointer: calls its <c>OnClick</c>, then its ancestors', until one stops the event. A press
+    /// that is held at the same time is left alone. Returns whether a handler ran.
+    /// </summary>
+    internal bool DispatchKeyboardClick(Object3D target, KeyModifiers modifiers)
+    {
+        if (_busy || _disposed) return false;
+        _busy = _keyboard = true;
+        _stopped = false;
+        ViewInput pointer = _input;
+        _input = new ViewInput { Modifiers = modifiers };
+        bool handled = false;
+        Exception? failure = null;
+        try
+        {
+            // The recipients are fixed first: a handler may move or remove the object.
+            Registry.Begin();
+            Registry.Offer(new Intersection { Object = target }, target);
+            for (int i = 0; i < Registry.Length && !_stopped && !_cancel && !Registry.Overflow; i++)
+            {
+                int index = Registry.Order[i];
+                ref var slot = ref Registry.Slots[index];
+                if (slot.Removed || !slot.Handlers.Click.Live) continue;
+                handled = true;
+                Invoke(index, PointerAction.Click, slot.Hit, false);
+            }
+        }
+        catch (Exception ex) { failure = ex; }
+        finally
+        {
+            Registry.Begin();
+            _input = pointer;
+            _keyboard = false;
+            Drain(failure);
+        }
+
+        return handled;
     }
 
     internal void Remove(int slot)

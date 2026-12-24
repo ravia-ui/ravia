@@ -9,8 +9,14 @@ public sealed partial class Raycaster
         var c = Camera!;
         var p = new Vector4(hit.Point.X, hit.Point.Y, hit.Point.Z, 1);
         p.ApplyMatrix4(c.MatrixWorldInverse).ApplyMatrix4(c.ProjectionMatrix);
-        float min = c.CoordinateSystem == CoordinateSystem.WebGL && !c.ReversedDepth ? -p.W : 0;
-        if (float.IsFinite(p.W) && p.W > 0 && p.Z >= min && p.Z <= p.W) _closest = hit;
+        if (IsInDepthRange(c, p)) _closest = hit;
+    }
+
+    /// <summary>Whether a clip-space point lies in front of the camera and between its near and far planes.</summary>
+    internal static bool IsInDepthRange(Camera camera, in Vector4 clip)
+    {
+        float min = camera.CoordinateSystem == CoordinateSystem.WebGL && !camera.ReversedDepth ? -clip.W : 0;
+        return float.IsFinite(clip.W) && clip.W > 0 && clip.Z >= min && clip.Z <= clip.W;
     }
 
     internal void CollectUi(Scene scene, Camera camera, Vector2 ndc, InteractionRegistry registry)
