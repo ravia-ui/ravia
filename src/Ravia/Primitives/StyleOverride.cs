@@ -238,9 +238,6 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
     /// <summary>Empty override modifying zero fields.</summary>
     public static readonly StyleOverride None;
 
-    /// <summary>Fluent starting point identical to <see cref="None"/> for chaining <c>With*</c> builders.</summary>
-    public static StyleOverride Empty => default;
-
     /// <summary>Underlying style values (only fields flagged in <see cref="Mask"/> are meaningful).</summary>
     public readonly Style Values;
 
@@ -258,6 +255,9 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
 
     /// <summary>When <c>true</c> alongside <see cref="StyleOverrideMask.Gradient"/>, clears any base gradient (<c>bg-none</c>).</summary>
     public readonly bool GradientCleared;
+
+    /// <summary>When <c>true</c> alongside <see cref="StyleOverrideMask.ShadowColor"/>, treats <see cref="Style.ShadowColor"/> as an implicit preset fallback.</summary>
+    internal readonly bool ShadowColorIsFallback;
 
     /// <summary>Underlying backdrop/blur/multi-shadow/ring patch (meaningful when <see cref="StyleOverrideMask.Effects"/> is set).</summary>
     public readonly NodeEffectPatch Effects;
@@ -601,7 +601,7 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
             target.ShadowSpread = Values.ShadowSpread;
         }
 
-        if ((m & StyleOverrideMask.ShadowColor) != 0)
+        if ((m & StyleOverrideMask.ShadowColor) != 0 && (!ShadowColorIsFallback || !target.ShadowColor.IsVisible))
         {
             target.ShadowColor = Values.ShadowColor;
         }
@@ -719,6 +719,7 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
 
         Style merged = baseOverride.Values;
         topOverride.ApplyTo(ref merged);
+        bool mergedShadowFallback = MergeOuterShadowFallback(in baseOverride, in topOverride, ref merged);
 
         StyleOverrideMask mergedMask = baseOverride.Mask | topOverride.Mask;
         if ((topOverride.Mask & StyleOverrideMask.FlexBasis) != 0 &&
@@ -772,13 +773,13 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         }
 
         NodeFxPatch mergedFx = NodeFxPatch.Merge(in baseOverride.FxPatch, in topFx);
-        return new StyleOverride(in merged, mergedMask, in mergedEffect, in mergedExt, in mergedGradient, mergedGradientCleared, in mergedEffects, in mergedLayout, in mergedFx);
+        return new StyleOverride(in merged, mergedMask, in mergedEffect, in mergedExt, in mergedGradient, mergedGradientCleared, in mergedEffects, in mergedLayout, in mergedFx, mergedShadowFallback);
     }
 
     /// <inheritdoc />
     public bool Equals(StyleOverride other)
     {
-        if (Mask != other.Mask || !LayoutPatch.Equals(other.LayoutPatch) || !FxPatch.Equals(other.FxPatch))
+        if (Mask != other.Mask || ShadowColorIsFallback != other.ShadowColorIsFallback || !LayoutPatch.Equals(other.LayoutPatch) || !FxPatch.Equals(other.FxPatch))
         {
             return false;
         }
@@ -789,7 +790,7 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         }
 
         StyleOverrideMask styleMask = Mask & ~(StyleOverrideMask.VisualEffectAll | StyleOverrideMask.NodeExt | StyleOverrideMask.Gradient | StyleOverrideMask.Effects);
-        if (styleMask != StyleOverrideMask.None && !Values.Equals(other.Values))
+        if (styleMask != StyleOverrideMask.None && !MaskedValuesEquals(in Values, in other.Values, styleMask))
         {
             return false;
         }
@@ -875,6 +876,7 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
 
         HashCode hash = default;
         hash.Add(Mask);
+        if (ShadowColorIsFallback) hash.Add(true);
         if (LayoutPatch.HasAny)
         {
             hash.Add(LayoutPatch);
@@ -889,9 +891,10 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         {
             return hash.ToHashCode();
         }
-        if ((Mask & ~(StyleOverrideMask.VisualEffectAll | StyleOverrideMask.NodeExt | StyleOverrideMask.Gradient | StyleOverrideMask.Effects)) != StyleOverrideMask.None)
+        StyleOverrideMask styleMask = Mask & ~(StyleOverrideMask.VisualEffectAll | StyleOverrideMask.NodeExt | StyleOverrideMask.Gradient | StyleOverrideMask.Effects);
+        if (styleMask != StyleOverrideMask.None)
         {
-            hash.Add(Values);
+            AddMaskedValuesHash(ref hash, in Values, styleMask);
         }
 
         if ((Mask & StyleOverrideMask.NodeExt) != 0)

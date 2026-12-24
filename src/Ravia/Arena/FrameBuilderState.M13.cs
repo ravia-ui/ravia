@@ -349,6 +349,8 @@ internal unsafe partial struct FrameBuilderState
         }
 
         // 3. Shimmer overlay
+        bool shimmerExplicitColor = (patch.Mask & NodeFxPatchMask.ShimmerColor) != 0;
+        bool shimmerFallbackColor = (patch.Mask & NodeFxPatchMask.ShimmerColorFallback) != 0;
         if ((patch.Mask & NodeFxPatchMask.ClearShimmer) != 0)
         {
             RemoveFxKind(fxs, ref fxCount, GpuFxKind.Shimmer);
@@ -356,6 +358,9 @@ internal unsafe partial struct FrameBuilderState
         }
         else if ((patch.Mask & NodeFxPatchMask.Shimmer) != 0)
         {
+            int existingShimmerIdx = FindFxKindIndex(fxs, fxCount, GpuFxKind.Shimmer);
+            bool hasExistingShimmer = existingShimmerIdx >= 0;
+            ColorToken existingShimmerColor = hasExistingShimmer ? fxs[existingShimmerIdx].Color0 : default;
             RemoveFxKind(fxs, ref fxCount, GpuFxKind.Shimmer);
             if (fxCount < NodeEffectExt.MaxFxDescriptorsPerNode)
             {
@@ -368,7 +373,13 @@ internal unsafe partial struct FrameBuilderState
                     Param0 = patch.ShimmerAngleRad,
                     Param1 = 0.25f,
                     Param2 = patch.ShimmerSpeed,
-                    Color0 = patch.ShimmerColor.IsVisible ? patch.ShimmerColor : ColorToken.FromHexRgba(0xFFFFFF44u),
+                    Color0 = ResolveDirectFxColor(
+                        hasExistingShimmer,
+                        existingShimmerColor,
+                        patch.ShimmerColor,
+                        shimmerExplicitColor,
+                        shimmerFallbackColor,
+                        ColorToken.FromHexRgba(0xFFFFFF44u)),
                     Color1 = ColorToken.Transparent,
                     Color2 = ColorToken.Transparent,
                     Color3 = ColorToken.Transparent,
@@ -377,8 +388,27 @@ internal unsafe partial struct FrameBuilderState
 
             descriptorsModified = true;
         }
+        else if (shimmerExplicitColor || shimmerFallbackColor)
+        {
+            int existingShimmerIdx = FindFxKindIndex(fxs, fxCount, GpuFxKind.Shimmer);
+            if (existingShimmerIdx >= 0)
+            {
+                GpuFxDescriptor updated = fxs[existingShimmerIdx];
+                updated.Color0 = ResolveDirectFxColor(
+                    hasExisting: true,
+                    updated.Color0,
+                    patch.ShimmerColor,
+                    shimmerExplicitColor,
+                    shimmerFallbackColor,
+                    ColorToken.FromHexRgba(0xFFFFFF44u));
+                fxs[existingShimmerIdx] = updated.Sanitize();
+                descriptorsModified = true;
+            }
+        }
 
         // 4. Outer SDF Ring Glow
+        bool glowExplicitColor = (patch.Mask & NodeFxPatchMask.RingGlowColor) != 0;
+        bool glowFallbackColor = (patch.Mask & NodeFxPatchMask.RingGlowColorFallback) != 0;
         if ((patch.Mask & NodeFxPatchMask.ClearRingGlow) != 0)
         {
             RemoveFxKind(fxs, ref fxCount, GpuFxKind.RingGlow);
@@ -386,6 +416,9 @@ internal unsafe partial struct FrameBuilderState
         }
         else if ((patch.Mask & NodeFxPatchMask.RingGlow) != 0)
         {
+            int existingGlowIdx = FindFxKindIndex(fxs, fxCount, GpuFxKind.RingGlow);
+            bool hasExistingGlow = existingGlowIdx >= 0;
+            ColorToken existingGlowColor = hasExistingGlow ? fxs[existingGlowIdx].Color0 : default;
             RemoveFxKind(fxs, ref fxCount, GpuFxKind.RingGlow);
             if (fxCount < NodeEffectExt.MaxFxDescriptorsPerNode)
             {
@@ -396,7 +429,13 @@ internal unsafe partial struct FrameBuilderState
                     Flags = GpuFxFlags.None,
                     Intensity = patch.RingGlowIntensity,
                     Param0 = patch.RingGlowRadiusPx,
-                    Color0 = patch.RingGlowColor.IsVisible ? patch.RingGlowColor : ColorToken.FromTheme(ThemeColorId.FocusRing),
+                    Color0 = ResolveDirectFxColor(
+                        hasExistingGlow,
+                        existingGlowColor,
+                        patch.RingGlowColor,
+                        glowExplicitColor,
+                        glowFallbackColor,
+                        ColorToken.FromTheme(ThemeColorId.FocusRing)),
                     Color1 = ColorToken.Transparent,
                     Color2 = ColorToken.Transparent,
                     Color3 = ColorToken.Transparent,
@@ -405,8 +444,29 @@ internal unsafe partial struct FrameBuilderState
 
             descriptorsModified = true;
         }
+        else if (glowExplicitColor || glowFallbackColor)
+        {
+            int existingGlowIdx = FindFxKindIndex(fxs, fxCount, GpuFxKind.RingGlow);
+            if (existingGlowIdx >= 0)
+            {
+                GpuFxDescriptor updated = fxs[existingGlowIdx];
+                updated.Color0 = ResolveDirectFxColor(
+                    hasExisting: true,
+                    updated.Color0,
+                    patch.RingGlowColor,
+                    glowExplicitColor,
+                    glowFallbackColor,
+                    ColorToken.FromTheme(ThemeColorId.FocusRing));
+                fxs[existingGlowIdx] = updated.Sanitize();
+                descriptorsModified = true;
+            }
+        }
 
         // 5. Inner Shadow
+        bool innerExplicitColor = (patch.Mask & NodeFxPatchMask.InnerShadowColor) != 0;
+        bool innerFallbackColor = (patch.Mask & NodeFxPatchMask.InnerShadowColorFallback) != 0;
+        bool hasExistingInner = current.InnerShadowCount > 0 &&
+                                (uint)current.InnerShadowStart + current.InnerShadowCount <= _innerShadowCount;
         if ((patch.Mask & NodeFxPatchMask.ClearInnerShadow) != 0)
         {
             current.InnerShadowStart = 0;
@@ -415,19 +475,50 @@ internal unsafe partial struct FrameBuilderState
         }
         else if ((patch.Mask & NodeFxPatchMask.InnerShadow) != 0)
         {
-            if (current.InnerShadowCount > 0 &&
-                (uint)current.InnerShadowStart + current.InnerShadowCount <= _innerShadowCount)
+            ColorToken existingInnerColor = hasExistingInner ? _innerShadows[current.InnerShadowStart].Color : default;
+            ColorToken nextInnerColor = ResolveDirectFxColor(
+                hasExistingInner,
+                existingInnerColor,
+                patch.InnerShadow.Color,
+                innerExplicitColor,
+                innerFallbackColor,
+                patch.InnerShadow.Color);
+            var nextInner = new InnerShadow(
+                patch.InnerShadow.OffsetX,
+                patch.InnerShadow.OffsetY,
+                patch.InnerShadow.BlurPx,
+                patch.InnerShadow.SpreadPx,
+                nextInnerColor);
+            if (hasExistingInner)
             {
-                _innerShadows[current.InnerShadowStart] = patch.InnerShadow;
+                _innerShadows[current.InnerShadowStart] = nextInner;
                 current.InnerShadowCount = 1;
             }
             else if (_innerShadowCount < FrameArena.MaxInnerShadows)
             {
                 current.InnerShadowStart = (ushort)_innerShadowCount;
                 current.InnerShadowCount = 1;
-                _innerShadows[_innerShadowCount++] = patch.InnerShadow;
+                _innerShadows[_innerShadowCount++] = nextInner;
             }
 
+            innerShadowModified = true;
+        }
+        else if ((innerExplicitColor || innerFallbackColor) && hasExistingInner)
+        {
+            InnerShadow cur = _innerShadows[current.InnerShadowStart];
+            ColorToken nextInnerColor = ResolveDirectFxColor(
+                hasExisting: true,
+                cur.Color,
+                patch.InnerShadow.Color,
+                innerExplicitColor,
+                innerFallbackColor,
+                cur.Color);
+            _innerShadows[current.InnerShadowStart] = new InnerShadow(
+                cur.OffsetX,
+                cur.OffsetY,
+                cur.BlurPx,
+                cur.SpreadPx,
+                nextInnerColor);
             innerShadowModified = true;
         }
 
@@ -727,6 +818,45 @@ internal unsafe partial struct FrameBuilderState
         }
 
         count = dst;
+    }
+
+    private static int FindFxKindIndex(ReadOnlySpan<GpuFxDescriptor> fxs, int count, GpuFxKind kind)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            if (fxs[i].Kind == kind)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static ColorToken ResolveDirectFxColor(
+        bool hasExisting,
+        ColorToken existingColor,
+        ColorToken patchColor,
+        bool hasExplicitColor,
+        bool hasFallbackColor,
+        ColorToken defaultFallback)
+    {
+        if (hasExplicitColor)
+        {
+            return patchColor;
+        }
+
+        if (hasFallbackColor)
+        {
+            if (hasExisting && existingColor.IsVisible)
+            {
+                return existingColor;
+            }
+
+            return patchColor.IsVisible ? patchColor : defaultFallback;
+        }
+
+        return patchColor.IsVisible ? patchColor : defaultFallback;
     }
 
     private static void RemoveFxKind(Span<GpuFxDescriptor> fxs, ref int count, GpuFxKind kind)

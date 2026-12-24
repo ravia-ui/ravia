@@ -162,6 +162,7 @@ public readonly partial struct StyleOverride
             GradientCleared,
             in Effects,
             in LayoutPatch,
-            in merged);
+            in merged,
+            ShadowColorIsFallback);
     }
 }

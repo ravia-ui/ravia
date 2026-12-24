@@ -513,6 +513,34 @@ public readonly struct ComponentStyleContext
         }
     }
 
+    /// <summary>Maximum cascade (<see cref="StyleConditionBucket"/>, <see cref="StyleBreakpointBucket"/>) buckets (<c>5 × 5 = 25</c>).</summary>
+    internal const int MaxCascadeBuckets = 25;
+
+    /// <summary>Fills <paramref name="destination"/> with the exact mobile-first breakpoint × LVHFA condition cascade sequence (0 B GC).</summary>
+    internal static int FillCascadeBuckets(
+        StyleConditionFlags activeConditions,
+        StyleBreakpointBucket breakpoint,
+        Span<(StyleConditionBucket State, StyleBreakpointBucket Breakpoint)> destination)
+    {
+        int count = 0;
+        int maxBp = breakpoint == StyleBreakpointBucket.None ? 0 : Math.Min((int)breakpoint, (int)StyleBreakpointBucket.Xl);
+        byte condBits = (byte)activeConditions;
+        for (int bp = 0; bp <= maxBp; bp++)
+        {
+            var bucketBp = (StyleBreakpointBucket)bp;
+            destination[count++] = (StyleConditionBucket.Base, bucketBp);
+            for (int bit = 0; bit < 4; bit++)
+            {
+                if ((condBits & (1 << bit)) != 0)
+                {
+                    destination[count++] = ((StyleConditionBucket)(bit + 1), bucketBp);
+                }
+            }
+        }
+
+        return count;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool HasAnyOverride(in StyleOverride o) =>
         o.Mask != StyleOverrideMask.None || o.HasLayoutPatch || o.HasFxPatch;

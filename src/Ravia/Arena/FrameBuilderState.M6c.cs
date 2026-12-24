@@ -322,7 +322,8 @@ internal unsafe partial struct FrameBuilderState
 
         bool patchRingSpread = (patch.Mask & NodeEffectPatchMask.RingShadow) != 0;
         bool patchRingColor = (patch.Mask & NodeEffectPatchMask.RingColor) != 0;
-        if (patchRingSpread || patchRingColor)
+        bool patchRingColorFallback = (patch.Mask & NodeEffectPatchMask.RingColorFallback) != 0;
+        if (patchRingSpread || patchRingColor || patchRingColorFallback)
         {
             shadowsModified = true;
             float nextSpread = patchRingSpread ? patch.RingShadow.SpreadPx : (hasRing ? ringShadow.SpreadPx : 0f);
@@ -337,6 +338,12 @@ internal unsafe partial struct FrameBuilderState
                 if (patchRingColor)
                 {
                     nextColor = patch.RingShadow.Color;
+                }
+                else if (patchRingColorFallback)
+                {
+                    nextColor = hasRing && ringShadow.Color.IsVisible
+                        ? ringShadow.Color
+                        : (patch.RingShadow.Color.IsVisible ? patch.RingShadow.Color : ColorToken.FromTheme(ThemeColorId.FocusRing));
                 }
                 else if (patchRingSpread && patch.RingShadow.Color.IsVisible)
                 {

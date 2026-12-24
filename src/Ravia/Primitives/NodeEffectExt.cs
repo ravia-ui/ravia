@@ -321,6 +321,12 @@ public enum NodeEffectPatchMask : ushort
 
     /// <summary>Sets or clears the color of a dedicated Tailwind <c>ring-*</c> outer spread without altering its spread width.</summary>
     RingColor = 1 << 10,
+
+    /// <summary>
+    /// Marks <see cref="NodeEffectPatch.RingShadow"/>'s color as an implicit preset fallback (e.g. default
+    /// <see cref="ThemeColorId.FocusRing"/>): preserved only when the base patch has no visible ring color.
+    /// </summary>
+    RingColorFallback = 1 << 11,
 }
 
 /// <summary>
@@ -417,27 +423,37 @@ public readonly struct NodeEffectPatch : IEquatable<NodeEffectPatch>
         }
 
         NodeEffectPatchMask mask = basePatch.Mask | top.Mask;
-        float backdropBlur = (top.Mask & NodeEffectPatchMask.ClearBackdrop) != 0
-            ? 0f
-            : (top.Mask & NodeEffectPatchMask.BackdropBlur) != 0 ? top.BackdropBlurPx : basePatch.BackdropBlurPx;
+        float backdropBlur;
+        float backdropSat;
+        bool fallbackSolid;
         if ((top.Mask & NodeEffectPatchMask.ClearBackdrop) != 0)
         {
+            // Clear inherited backdrop channels first, then apply any explicit post-clear channels carried on top.
             mask &= ~(NodeEffectPatchMask.BackdropBlur | NodeEffectPatchMask.BackdropSaturation | NodeEffectPatchMask.BackdropFallbackSolid);
+            backdropBlur = (top.Mask & NodeEffectPatchMask.BackdropBlur) != 0 ? top.BackdropBlurPx : 0f;
+            backdropSat = (top.Mask & NodeEffectPatchMask.BackdropSaturation) != 0 ? top.BackdropSaturation : 1f;
+            fallbackSolid = (top.Mask & NodeEffectPatchMask.BackdropFallbackSolid) != 0 && top.BackdropFallbackSolid;
+            mask |= top.Mask & (NodeEffectPatchMask.BackdropBlur | NodeEffectPatchMask.BackdropSaturation | NodeEffectPatchMask.BackdropFallbackSolid);
         }
-        else if ((top.Mask & NodeEffectPatchMask.BackdropBlur) != 0)
+        else
         {
-            mask &= ~NodeEffectPatchMask.ClearBackdrop;
+            backdropBlur = (top.Mask & NodeEffectPatchMask.BackdropBlur) != 0 ? top.BackdropBlurPx : basePatch.BackdropBlurPx;
+            if ((top.Mask & NodeEffectPatchMask.BackdropBlur) != 0)
+            {
+                mask &= ~NodeEffectPatchMask.ClearBackdrop;
+            }
+
+            backdropSat = (top.Mask & NodeEffectPatchMask.BackdropSaturation) != 0
+                ? top.BackdropSaturation
+                : basePatch.BackdropSaturation;
+            fallbackSolid = (top.Mask & NodeEffectPatchMask.BackdropFallbackSolid) != 0
+                ? top.BackdropFallbackSolid
+                : basePatch.BackdropFallbackSolid;
         }
 
-        float backdropSat = (top.Mask & NodeEffectPatchMask.BackdropSaturation) != 0
-            ? top.BackdropSaturation
-            : basePatch.BackdropSaturation;
         ColorToken fallbackColor = (top.Mask & NodeEffectPatchMask.BackdropFallbackColor) != 0
             ? top.BackdropFallbackColor
             : basePatch.BackdropFallbackColor;
-        bool fallbackSolid = (top.Mask & NodeEffectPatchMask.BackdropFallbackSolid) != 0
-            ? top.BackdropFallbackSolid
-            : basePatch.BackdropFallbackSolid;
 
         float fgBlur = (top.Mask & NodeEffectPatchMask.ClearForegroundBlur) != 0
             ? 0f
@@ -473,9 +489,10 @@ public readonly struct NodeEffectPatch : IEquatable<NodeEffectPatch>
         }
 
         bool topHasSpread = (top.Mask & NodeEffectPatchMask.RingShadow) != 0;
-        bool topHasColor = (top.Mask & NodeEffectPatchMask.RingColor) != 0;
+        bool topHasExplicitColor = (top.Mask & NodeEffectPatchMask.RingColor) != 0;
+        bool topHasFallbackColor = (top.Mask & NodeEffectPatchMask.RingColorFallback) != 0;
         ExtraShadow ring;
-        if (!topHasSpread && !topHasColor)
+        if (!topHasSpread && !topHasExplicitColor && !topHasFallbackColor)
         {
             ring = basePatch.RingShadow;
         }
@@ -484,22 +501,56 @@ public readonly struct NodeEffectPatch : IEquatable<NodeEffectPatch>
             bool topCleared = topHasSpread && top.RingShadow.SpreadPx <= 0f;
             float spread = topHasSpread ? top.RingShadow.SpreadPx : basePatch.RingShadow.SpreadPx;
             ColorToken color;
-            if (topCleared)
+            if (topHasExplicitColor)
+            {
+                // Explicit color (including post-reset ring-0; ring-brand) always wins over cleared or fallback colors.
+                color = top.RingShadow.Color;
+                mask &= ~NodeEffectPatchMask.RingColorFallback;
+            }
+            else if (topCleared)
             {
                 color = default;
-                mask |= NodeEffectPatchMask.RingColor;
+                mask &= ~(NodeEffectPatchMask.RingColor | NodeEffectPatchMask.RingColorFallback);
             }
-            else if (topHasColor)
+            else if (topHasFallbackColor)
             {
-                color = top.RingShadow.Color;
+                if (basePatch.RingShadow.Color.IsVisible)
+                {
+                    color = basePatch.RingShadow.Color;
+                    if ((basePatch.Mask & NodeEffectPatchMask.RingColorFallback) == 0)
+                    {
+                        mask = (mask | NodeEffectPatchMask.RingColor) & ~NodeEffectPatchMask.RingColorFallback;
+                    }
+                }
+                else
+                {
+                    color = top.RingShadow.Color;
+                    bool baseExplicitlyClearedColor =
+                        (basePatch.Mask & NodeEffectPatchMask.RingColor) != 0 ||
+                        ((basePatch.Mask & NodeEffectPatchMask.RingShadow) != 0 && basePatch.RingShadow.SpreadPx <= 0f);
+                    if (baseExplicitlyClearedColor)
+                    {
+                        mask = (mask | NodeEffectPatchMask.RingColor) & ~NodeEffectPatchMask.RingColorFallback;
+                    }
+                }
             }
             else if (topHasSpread && top.RingShadow.Color.IsVisible)
             {
                 color = top.RingShadow.Color;
+                mask = (mask | NodeEffectPatchMask.RingColor) & ~NodeEffectPatchMask.RingColorFallback;
             }
             else
             {
                 color = basePatch.RingShadow.Color;
+                if (spread > 0f &&
+                    !color.IsVisible &&
+                    (basePatch.Mask & NodeEffectPatchMask.RingColor) == 0 &&
+                    (basePatch.Mask & NodeEffectPatchMask.RingShadow) != 0 &&
+                    basePatch.RingShadow.SpreadPx <= 0f)
+                {
+                    color = ColorToken.FromTheme(ThemeColorId.FocusRing);
+                    mask = (mask | NodeEffectPatchMask.RingColor) & ~NodeEffectPatchMask.RingColorFallback;
+                }
             }
 
             ring = spread > 0f || color.IsVisible

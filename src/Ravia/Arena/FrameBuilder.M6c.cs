@@ -52,7 +52,11 @@ public ref partial struct FrameBuilder
     }
 
     /// <summary>
-    /// Applies a <see cref="NodeEffectPatch"/> directly to <paramref name="nodeIndex"/> (0 B GC).
+    /// Applies a materialized <see cref="NodeEffectPatch"/> directly to <paramref name="nodeIndex"/> in the
+    /// active GPU <see cref="FrameArena"/> (0 B GC). Active rings honor explicit and fallback ring colors;
+    /// inactive effects do not retain pending colors across separate calls—compose multi-step patches
+    /// (such as tint-before-geometry or reset-then-tint-then-geometry) via <see cref="NodeEffectPatch.Merge"/>
+    /// or <see cref="StyleOverride.Merge"/> before calling this method.
     /// </summary>
     public void ApplyNodeEffectPatch(uint nodeIndex, in NodeEffectPatch patch)
     {

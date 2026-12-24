@@ -12,6 +12,8 @@ internal readonly struct CustomThemeColorEntry : IEquatable<CustomThemeColorEntr
     public readonly string? BuiltInEnumMember;
     public readonly uint LightRgba8;
     public readonly uint DarkRgba8;
+    public readonly bool HasExplicitLight;
+    public readonly bool HasExplicitDark;
 
     public CustomThemeColorEntry(
         string tokenName,
@@ -19,7 +21,9 @@ internal readonly struct CustomThemeColorEntry : IEquatable<CustomThemeColorEntr
         bool isBuiltInOverride,
         string? builtInEnumMember,
         uint lightRgba8,
-        uint darkRgba8)
+        uint darkRgba8,
+        bool hasExplicitLight = true,
+        bool hasExplicitDark = true)
     {
         TokenName = tokenName;
         SlotIndex = slotIndex;
@@ -27,6 +31,8 @@ internal readonly struct CustomThemeColorEntry : IEquatable<CustomThemeColorEntr
         BuiltInEnumMember = builtInEnumMember;
         LightRgba8 = lightRgba8;
         DarkRgba8 = darkRgba8;
+        HasExplicitLight = hasExplicitLight;
+        HasExplicitDark = hasExplicitDark;
     }
 
     public bool Equals(CustomThemeColorEntry other) =>
@@ -35,7 +41,9 @@ internal readonly struct CustomThemeColorEntry : IEquatable<CustomThemeColorEntr
         IsBuiltInOverride == other.IsBuiltInOverride &&
         string.Equals(BuiltInEnumMember, other.BuiltInEnumMember, StringComparison.Ordinal) &&
         LightRgba8 == other.LightRgba8 &&
-        DarkRgba8 == other.DarkRgba8;
+        DarkRgba8 == other.DarkRgba8 &&
+        HasExplicitLight == other.HasExplicitLight &&
+        HasExplicitDark == other.HasExplicitDark;
 
     public override bool Equals(object? obj) => obj is CustomThemeColorEntry other && Equals(other);
 
@@ -49,6 +57,58 @@ internal readonly struct CustomThemeColorEntry : IEquatable<CustomThemeColorEntr
             h = (h * 397) ^ (BuiltInEnumMember is null ? 0 : StringComparer.Ordinal.GetHashCode(BuiltInEnumMember));
             h = (h * 397) ^ (int)LightRgba8;
             h = (h * 397) ^ (int)DarkRgba8;
+            h = (h * 397) ^ (HasExplicitLight ? 1 : 0);
+            h = (h * 397) ^ (HasExplicitDark ? 1 : 0);
+            return h;
+        }
+    }
+}
+
+internal readonly struct RawNonColorTokenSnapshot : IEquatable<RawNonColorTokenSnapshot>
+{
+    public readonly string FullCssName;
+    public readonly ThemeTokenKind Kind;
+    public readonly string TokenName;
+    public readonly string RawValue;
+    public readonly string SourcePath;
+    public readonly SourceSpan Span;
+
+    public RawNonColorTokenSnapshot(
+        string fullCssName,
+        ThemeTokenKind kind,
+        string tokenName,
+        string rawValue,
+        string sourcePath,
+        SourceSpan span)
+    {
+        FullCssName = fullCssName;
+        Kind = kind;
+        TokenName = tokenName;
+        RawValue = rawValue;
+        SourcePath = sourcePath;
+        Span = span;
+    }
+
+    public bool Equals(RawNonColorTokenSnapshot other) =>
+        Kind == other.Kind &&
+        string.Equals(FullCssName, other.FullCssName, StringComparison.Ordinal) &&
+        string.Equals(TokenName, other.TokenName, StringComparison.Ordinal) &&
+        string.Equals(RawValue, other.RawValue, StringComparison.Ordinal) &&
+        string.Equals(SourcePath, other.SourcePath, StringComparison.Ordinal) &&
+        Span.Equals(other.Span);
+
+    public override bool Equals(object? obj) => obj is RawNonColorTokenSnapshot other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            int h = (int)Kind;
+            h = (h * 397) ^ (FullCssName is null ? 0 : StringComparer.Ordinal.GetHashCode(FullCssName));
+            h = (h * 397) ^ (TokenName is null ? 0 : StringComparer.Ordinal.GetHashCode(TokenName));
+            h = (h * 397) ^ (RawValue is null ? 0 : StringComparer.Ordinal.GetHashCode(RawValue));
+            h = (h * 397) ^ (SourcePath is null ? 0 : StringComparer.Ordinal.GetHashCode(SourcePath));
+            h = (h * 397) ^ Span.GetHashCode();
             return h;
         }
     }
@@ -141,23 +201,44 @@ internal readonly struct CustomThemeModel : IEquatable<CustomThemeModel>
 
     public readonly EquatableArray<CustomThemeColorEntry> Colors;
     public readonly EquatableArray<CustomThemeTokenEntry> NonColorTokens;
+    public readonly EquatableArray<RawNonColorTokenSnapshot> RawNonColorTokens;
     public readonly EquatableArray<CustomThemeDiagnostic> Diagnostics;
 
     public CustomThemeModel(
         EquatableArray<CustomThemeColorEntry> colors,
         EquatableArray<CustomThemeDiagnostic> diagnostics,
-        EquatableArray<CustomThemeTokenEntry> nonColorTokens = default)
+        EquatableArray<CustomThemeTokenEntry> nonColorTokens = default,
+        EquatableArray<RawNonColorTokenSnapshot> rawNonColorTokens = default)
     {
         Colors = colors;
         NonColorTokens = nonColorTokens;
+        RawNonColorTokens = rawNonColorTokens;
         Diagnostics = diagnostics;
     }
 
-    public bool IsEmpty => Colors.IsEmpty && NonColorTokens.IsEmpty && Diagnostics.IsEmpty;
+    public bool IsEmpty => Colors.IsEmpty && NonColorTokens.IsEmpty && RawNonColorTokens.IsEmpty && Diagnostics.IsEmpty;
 
     public bool HasColors => !Colors.IsEmpty;
 
     public bool HasNonColorTokens => !NonColorTokens.IsEmpty;
+
+    public CustomThemeModel WithoutDiagnostics() =>
+        Diagnostics.IsEmpty ? this : new CustomThemeModel(Colors, EquatableArray<CustomThemeDiagnostic>.Empty, NonColorTokens, RawNonColorTokens);
+
+    public bool TryGetColor(string tokenName, out CustomThemeColorEntry entry)
+    {
+        for (int i = 0; i < Colors.Length; i++)
+        {
+            if (string.Equals(Colors[i].TokenName, tokenName, StringComparison.Ordinal))
+            {
+                entry = Colors[i];
+                return true;
+            }
+        }
+
+        entry = default;
+        return false;
+    }
 
     public bool TryGetNonColorToken(ThemeTokenKind kind, string tokenName, out CustomThemeTokenEntry entry)
     {
@@ -194,6 +275,7 @@ internal readonly struct CustomThemeModel : IEquatable<CustomThemeModel>
     public bool Equals(CustomThemeModel other) =>
         Colors.Equals(other.Colors) &&
         NonColorTokens.Equals(other.NonColorTokens) &&
+        RawNonColorTokens.Equals(other.RawNonColorTokens) &&
         Diagnostics.Equals(other.Diagnostics);
 
     public override bool Equals(object? obj) => obj is CustomThemeModel other && Equals(other);
@@ -204,6 +286,7 @@ internal readonly struct CustomThemeModel : IEquatable<CustomThemeModel>
         {
             int h = Colors.GetHashCode();
             h = (h * 397) ^ NonColorTokens.GetHashCode();
+            h = (h * 397) ^ RawNonColorTokens.GetHashCode();
             h = (h * 397) ^ Diagnostics.GetHashCode();
             return h;
         }

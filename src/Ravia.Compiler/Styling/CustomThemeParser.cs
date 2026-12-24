@@ -47,12 +47,16 @@ internal static partial class CustomThemeParser
         public readonly uint LightRgba8;
         public readonly uint DarkRgba8;
         public readonly string SourcePath;
+        public readonly bool HasExplicitLight;
+        public readonly bool HasExplicitDark;
 
-        public RawColorDef(uint lightRgba8, uint darkRgba8, string sourcePath)
+        public RawColorDef(uint lightRgba8, uint darkRgba8, string sourcePath, bool hasExplicitLight = true, bool hasExplicitDark = true)
         {
             LightRgba8 = lightRgba8;
             DarkRgba8 = darkRgba8;
             SourcePath = sourcePath;
+            HasExplicitLight = hasExplicitLight;
+            HasExplicitDark = hasExplicitDark;
         }
     }
 
@@ -168,7 +172,9 @@ internal static partial class CustomThemeParser
                     isBuiltInOverride: true,
                     builtInMember,
                     def.LightRgba8,
-                    def.DarkRgba8));
+                    def.DarkRgba8,
+                    def.HasExplicitLight,
+                    def.HasExplicitDark));
             }
             else
             {
@@ -201,7 +207,9 @@ internal static partial class CustomThemeParser
                 isBuiltInOverride: false,
                 builtInEnumMember: null,
                 def.LightRgba8,
-                def.DarkRgba8));
+                def.DarkRgba8,
+                def.HasExplicitLight,
+                def.HasExplicitDark));
         }
 
         EquatableArray<CustomThemeTokenEntry> resolvedNonColor = ResolveNonColorTokens(rawNonColorTokens, diagnostics);
@@ -209,7 +217,8 @@ internal static partial class CustomThemeParser
         return new CustomThemeModel(
             EquatableArray<CustomThemeColorEntry>.FromList(entries),
             EquatableArray<CustomThemeDiagnostic>.FromList(diagnostics),
-            resolvedNonColor);
+            resolvedNonColor,
+            ExportRawNonColorTokens(rawNonColorTokens));
     }
 
     private static bool IsValidThemeTokenName(string name)
@@ -243,7 +252,9 @@ internal static partial class CustomThemeParser
         uint lightRgba,
         uint darkRgba,
         Dictionary<string, RawColorDef> target,
-        List<CustomThemeDiagnostic> diagnostics)
+        List<CustomThemeDiagnostic> diagnostics,
+        bool hasExplicitLight = true,
+        bool hasExplicitDark = true)
     {
         if (target.TryGetValue(name, out RawColorDef existing))
         {
@@ -254,11 +265,15 @@ internal static partial class CustomThemeParser
                     name,
                     $"conflicting definition for custom theme color '{name}' (already defined in '{Path.GetFileName(existing.SourcePath)}')"));
             }
+            else if ((hasExplicitLight && !existing.HasExplicitLight) || (hasExplicitDark && !existing.HasExplicitDark))
+            {
+                target[name] = new RawColorDef(lightRgba, darkRgba, existing.SourcePath, existing.HasExplicitLight || hasExplicitLight, existing.HasExplicitDark || hasExplicitDark);
+            }
 
             return;
         }
 
-        target[name] = new RawColorDef(lightRgba, darkRgba, filePath);
+        target[name] = new RawColorDef(lightRgba, darkRgba, filePath, hasExplicitLight, hasExplicitDark);
     }
 
     private static void ParseJsonTheme(
@@ -453,7 +468,7 @@ internal static partial class CustomThemeParser
                 {
                     uint effectiveLight = light ?? dark!.Value;
                     uint effectiveDark = dark ?? light!.Value;
-                    AddOrCheckConflict(filePath, tokenName, effectiveLight, effectiveDark, target, diagnostics);
+                    AddOrCheckConflict(filePath, tokenName, effectiveLight, effectiveDark, target, diagnostics, light.HasValue, dark.HasValue);
                 }
             }
             else
@@ -623,7 +638,7 @@ internal static partial class CustomThemeParser
             bool hasDark = darkMap.TryGetValue(name, out uint dVal);
             uint effLight = hasLight ? lVal : dVal;
             uint effDark = hasDark ? dVal : lVal;
-            AddOrCheckConflict(filePath, name, effLight, effDark, target, diagnostics);
+            AddOrCheckConflict(filePath, name, effLight, effDark, target, diagnostics, hasLight, hasDark);
         }
     }
 

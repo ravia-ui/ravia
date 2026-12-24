@@ -24,7 +24,7 @@ public readonly partial struct StyleOverride
         ext.Flags = (ext.Flags & ~NodeExtFlags.TextAlignMask) | (NodeExtFlags)(((ushort)align & 0b11) << 3);
         NodeLayoutPatch delta = NodeLayoutPatch.ForTextAlignPhysical(physical);
         NodeLayoutPatch mergedLayout = NodeLayoutPatch.Merge(in LayoutPatch, in delta);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects, in mergedLayout, in FxPatch);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects, in mergedLayout, in FxPatch, ShadowColorIsFallback);
     }
 
     /// <summary>Returns a copy setting <see cref="NodeLayoutExt.IsTextAlignPhysical"/> independently (0 B GC).</summary>
@@ -135,7 +135,7 @@ public readonly partial struct StyleOverride
             edgeBit = StyleOverrideMask.PaddingLeft;
         }
 
-        return new StyleOverride(in v, Mask | edgeBit, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch);
+        return new StyleOverride(in v, Mask | edgeBit, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch, ShadowColorIsFallback);
     }
 
     /// <summary>Returns a copy setting inline-end padding (<c>Right</c> in LTR, <c>Left</c> in RTL) (0 B GC).</summary>
@@ -158,7 +158,7 @@ public readonly partial struct StyleOverride
             edgeBit = StyleOverrideMask.MarginLeft;
         }
 
-        return new StyleOverride(in v, Mask | edgeBit, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch);
+        return new StyleOverride(in v, Mask | edgeBit, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch, ShadowColorIsFallback);
     }
 
     /// <summary>Returns a copy setting inline-end margin (<c>Right</c> in LTR, <c>Left</c> in RTL) (0 B GC).</summary>
@@ -181,7 +181,7 @@ public readonly partial struct StyleOverride
             edgeBit = StyleOverrideMask.InsetLeft;
         }
 
-        return new StyleOverride(in v, Mask | edgeBit, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch);
+        return new StyleOverride(in v, Mask | edgeBit, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch, ShadowColorIsFallback);
     }
 
     /// <summary>Returns a copy setting inline-end inset (<c>Right</c> in LTR, <c>Left</c> in RTL) (0 B GC).</summary>
@@ -204,7 +204,7 @@ public readonly partial struct StyleOverride
             bits = StyleOverrideMask.RadiusTopLeft | StyleOverrideMask.RadiusBottomLeft;
         }
 
-        return new StyleOverride(in v, Mask | bits, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch);
+        return new StyleOverride(in v, Mask | bits, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch, ShadowColorIsFallback);
     }
 
     /// <summary>Returns a copy setting both inline-end corner radii (<c>TopRight + BottomRight</c> in LTR, <c>TopLeft + BottomLeft</c> in RTL) (0 B GC).</summary>
@@ -227,7 +227,7 @@ public readonly partial struct StyleOverride
             bit = StyleOverrideMask.RadiusTopLeft;
         }
 
-        return new StyleOverride(in v, Mask | bit, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch);
+        return new StyleOverride(in v, Mask | bit, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch, ShadowColorIsFallback);
     }
 
     /// <summary>Returns a copy setting the start-end corner radius (<c>TopRight</c> in LTR, <c>TopLeft</c> in RTL) (0 B GC).</summary>
@@ -250,7 +250,7 @@ public readonly partial struct StyleOverride
             bit = StyleOverrideMask.RadiusBottomLeft;
         }
 
-        return new StyleOverride(in v, Mask | bit, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch);
+        return new StyleOverride(in v, Mask | bit, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in LayoutPatch, in FxPatch, ShadowColorIsFallback);
     }
 
     /// <summary>Returns a copy setting the end-end corner radius (<c>BottomRight</c> in LTR, <c>BottomLeft</c> in RTL) (0 B GC).</summary>
@@ -280,6 +280,6 @@ public readonly partial struct StyleOverride
         }
 
         NodeLayoutPatch merged = NodeLayoutPatch.Merge(in basePatch, in delta);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in merged, in FxPatch);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects, in merged, in FxPatch, ShadowColorIsFallback);
     }
 }

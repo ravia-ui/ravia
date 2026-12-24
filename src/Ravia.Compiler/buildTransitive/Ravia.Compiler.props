@@ -32,6 +32,10 @@
     <RaviaLocalization Include="**\*.ravia.l10n.json" Exclude="$(_RaviaRazorExcludes)">
       <_IsDefaultRaviaL10n>true</_IsDefaultRaviaL10n>
     </RaviaLocalization>
+    <!-- Default project-root stylesheet globs (strictly non-recursive Styles\*.ravia.css; tagged so EnableDefaultRaviaStylesheetItems=false works in NuGet Sdk.props order). -->
+    <RaviaStylesheet Include="Styles\*.ravia.css" Exclude="$(_RaviaRazorExcludes)">
+      <_IsDefaultRaviaStylesheet>true</_IsDefaultRaviaStylesheet>
+    </RaviaStylesheet>
     <!-- Deduplicate .ravia / .razor entries before registering them as AdditionalFiles for Ravia.Compiler. -->
     <AdditionalFiles Remove="**\*.ravia" />
     <AdditionalFiles Include="**\*.ravia" Exclude="$(_RaviaRazorExcludes)" />
@@ -145,6 +149,25 @@
                        RaviaLocalizationNamespace="%(_RaviaL10nFinal.Namespace)"
                        RaviaLocalizationLocale="%(_RaviaL10nFinal.Locale)"
                        RaviaLocalizationIsTemplate="%(_RaviaL10nFinal.IsTemplate)" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    Projects <RaviaStylesheet Include="..." /> items (project-root Styles\*.ravia.css) into Roslyn AdditionalFiles
+    at target time so EnableDefaultRaviaStylesheetItems=false works reliably in NuGet Sdk.props evaluation order
+    and nested Fixtures/Styles/*.ravia.css or Styles/Sub/*.ravia.css are never auto-collected.
+  -->
+  <Target Name="_RaviaPrepareStylesheets"
+          BeforeTargets="AssignTargetPaths;PrepareResourceNames;GenerateMSBuildEditorConfigFileShouldRun;GenerateMSBuildEditorConfigFileCore;CompileDesignTime;CoreCompile"
+          Condition="'@(RaviaStylesheet)' != ''">
+    <ItemGroup Condition="'$(EnableDefaultRaviaStylesheetItems)' == 'false'">
+      <RaviaStylesheet Remove="@(RaviaStylesheet)" Condition="'%(RaviaStylesheet._IsDefaultRaviaStylesheet)' == 'true'" />
+    </ItemGroup>
+    <!-- Preserve case-distinct paths (e.g. Styles/Glass.ravia.css vs Styles/glass.ravia.css on case-sensitive filesystems)
+         by avoiding case-insensitive MSBuild RemoveDuplicates / path batching; RaviaStylesheetGenerator deduplicates
+         exact-case (Ordinal) paths while still diagnosing case-distinct collisions with RAV093. -->
+    <ItemGroup Condition="'@(RaviaStylesheet)' != ''">
+      <AdditionalFiles Include="@(RaviaStylesheet->'%(FullPath)')" />
     </ItemGroup>
   </Target>
 

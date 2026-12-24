@@ -106,9 +106,76 @@ internal static partial class CustomThemeParser
         return false;
     }
 
+    private static EquatableArray<RawNonColorTokenSnapshot> ExportRawNonColorTokens(
+        Dictionary<string, RawNonColorTokenDef> rawTokens)
+    {
+        if (rawTokens.Count == 0)
+        {
+            return EquatableArray<RawNonColorTokenSnapshot>.Empty;
+        }
+
+        var keys = new List<string>(rawTokens.Keys);
+        keys.Sort(StringComparer.Ordinal);
+        var list = new List<RawNonColorTokenSnapshot>(keys.Count);
+        for (int i = 0; i < keys.Count; i++)
+        {
+            string fullKey = keys[i];
+            RawNonColorTokenDef def = rawTokens[fullKey];
+            list.Add(new RawNonColorTokenSnapshot(fullKey, def.Kind, def.TokenName, def.RawValue, def.SourcePath, def.Span));
+        }
+
+        return EquatableArray<RawNonColorTokenSnapshot>.FromList(list);
+    }
+
+    /// <summary>
+    /// Overlays per-system <c>@theme</c> raw non-color token declarations onto root <c>ravia.theme.css</c>
+    /// raw definitions before iterative alias resolution (re-evaluating root aliases against overridden values
+    /// while suppressing preexisting root-only diagnostics already reported by <c>RaviaRazorGenerator</c>).
+    /// </summary>
+    internal static EquatableArray<CustomThemeTokenEntry> ResolveNonColorTokensWithOverlay(
+        EquatableArray<RawNonColorTokenSnapshot> rootRawTokens,
+        IReadOnlyList<RawNonColorTokenSnapshot> overlayTokens,
+        List<CustomThemeDiagnostic> diagnostics)
+    {
+        var merged = new Dictionary<string, RawNonColorTokenDef>(rootRawTokens.Length + overlayTokens.Count, StringComparer.Ordinal);
+        for (int i = 0; i < rootRawTokens.Length; i++)
+        {
+            RawNonColorTokenSnapshot root = rootRawTokens[i];
+            merged[root.FullCssName] = new RawNonColorTokenDef(root.Kind, root.TokenName, root.RawValue, root.SourcePath, root.Span);
+        }
+
+        HashSet<string>? overlayKeys = overlayTokens.Count > 0 ? new HashSet<string>(StringComparer.Ordinal) : null;
+        for (int i = 0; i < overlayTokens.Count; i++)
+        {
+            RawNonColorTokenSnapshot ov = overlayTokens[i];
+            if (!IsValidThemeTokenName(ov.TokenName))
+            {
+                diagnostics.Add(new CustomThemeDiagnostic(
+                    ov.SourcePath,
+                    ov.FullCssName,
+                    "token name must match lowercase '[a-z][a-z0-9-]*'",
+                    diagnosticId: "RAV092",
+                    span: ov.Span));
+                continue;
+            }
+
+            merged[ov.FullCssName] = new RawNonColorTokenDef(ov.Kind, ov.TokenName, ov.RawValue, ov.SourcePath, ov.Span);
+            _ = overlayKeys!.Add(ov.FullCssName);
+        }
+
+        return ResolveNonColorTokensCore(merged, diagnostics, overlayKeys, suppressNonOverlayDiagnostics: true);
+    }
+
     private static EquatableArray<CustomThemeTokenEntry> ResolveNonColorTokens(
         Dictionary<string, RawNonColorTokenDef> rawTokens,
-        List<CustomThemeDiagnostic> diagnostics)
+        List<CustomThemeDiagnostic> diagnostics) =>
+        ResolveNonColorTokensCore(rawTokens, diagnostics, overlayKeys: null, suppressNonOverlayDiagnostics: false);
+
+    private static EquatableArray<CustomThemeTokenEntry> ResolveNonColorTokensCore(
+        Dictionary<string, RawNonColorTokenDef> rawTokens,
+        List<CustomThemeDiagnostic> diagnostics,
+        HashSet<string>? overlayKeys,
+        bool suppressNonOverlayDiagnostics)
     {
         if (rawTokens.Count == 0)
         {
@@ -127,7 +194,17 @@ internal static partial class CustomThemeParser
         for (int i = 0; i < keys.Count; i++)
         {
             string fullKey = keys[i];
-            if (TryResolveNonColorTokenIterative(fullKey, rawTokens, resolvedValues, failedTokens, activeStack, path, diagnostics, out float px))
+            if (TryResolveNonColorTokenIterative(
+                    fullKey,
+                    rawTokens,
+                    resolvedValues,
+                    failedTokens,
+                    activeStack,
+                    path,
+                    diagnostics,
+                    overlayKeys,
+                    suppressNonOverlayDiagnostics,
+                    out float px))
             {
                 RawNonColorTokenDef def = rawTokens[fullKey];
                 entries.Add(new CustomThemeTokenEntry(def.Kind, def.TokenName, px));
@@ -135,6 +212,60 @@ internal static partial class CustomThemeParser
         }
 
         return EquatableArray<CustomThemeTokenEntry>.FromList(entries);
+    }
+
+    private static void EmitNonColorDiagnosticIfOwned(
+        RawNonColorTokenDef failingDef,
+        string failingKey,
+        string message,
+        List<string> path,
+        Dictionary<string, RawNonColorTokenDef> rawTokens,
+        HashSet<string>? overlayKeys,
+        bool suppressNonOverlayDiagnostics,
+        List<CustomThemeDiagnostic> diagnostics)
+    {
+        if (!suppressNonOverlayDiagnostics)
+        {
+            diagnostics.Add(new CustomThemeDiagnostic(
+                failingDef.SourcePath,
+                failingKey,
+                message,
+                diagnosticId: "RAV092",
+                span: failingDef.Span));
+            return;
+        }
+
+        if (overlayKeys is null)
+        {
+            return;
+        }
+
+        if (overlayKeys.Contains(failingKey))
+        {
+            diagnostics.Add(new CustomThemeDiagnostic(
+                failingDef.SourcePath,
+                failingKey,
+                message,
+                diagnosticId: "RAV092",
+                span: failingDef.Span));
+            return;
+        }
+
+        for (int i = path.Count - 1; i >= 0; i--)
+        {
+            string pathKey = path[i];
+            if (overlayKeys.Contains(pathKey))
+            {
+                RawNonColorTokenDef anchor = rawTokens[pathKey];
+                diagnostics.Add(new CustomThemeDiagnostic(
+                    anchor.SourcePath,
+                    pathKey,
+                    message,
+                    diagnosticId: "RAV092",
+                    span: anchor.Span));
+                return;
+            }
+        }
     }
 
     /// <summary>
@@ -149,6 +280,8 @@ internal static partial class CustomThemeParser
         HashSet<string> activeStack,
         List<string> path,
         List<CustomThemeDiagnostic> diagnostics,
+        HashSet<string>? overlayKeys,
+        bool suppressNonOverlayDiagnostics,
         out float valuePx)
     {
         if (resolvedValues.TryGetValue(startKey, out valuePx))
@@ -188,12 +321,15 @@ internal static partial class CustomThemeParser
             RawNonColorTokenDef def = rawTokens[current];
             if (!activeStack.Add(current))
             {
-                diagnostics.Add(new CustomThemeDiagnostic(
-                    def.SourcePath,
+                EmitNonColorDiagnosticIfOwned(
+                    def,
                     current,
                     $"cyclic token alias detected while resolving '{current}'",
-                    diagnosticId: "RAV092",
-                    span: def.Span));
+                    path,
+                    rawTokens,
+                    overlayKeys,
+                    suppressNonOverlayDiagnostics,
+                    diagnostics);
                 MarkPathFailed(path, failedTokens);
                 _ = failedTokens.Add(current);
                 valuePx = 0f;
@@ -206,12 +342,15 @@ internal static partial class CustomThemeParser
             {
                 if (!StylePropertySchema.TryClassifyThemeToken(targetCssVar, out ThemeTokenKind targetKind, out _))
                 {
-                    diagnostics.Add(new CustomThemeDiagnostic(
-                        def.SourcePath,
+                    EmitNonColorDiagnosticIfOwned(
+                        def,
                         current,
                         $"unsupported var() target '{targetCssVar}' (expected same-kind '{StylePropertySchema.GetThemeTokenPrefix(def.Kind)}*' token)",
-                        diagnosticId: "RAV092",
-                        span: def.Span));
+                        path,
+                        rawTokens,
+                        overlayKeys,
+                        suppressNonOverlayDiagnostics,
+                        diagnostics);
                     MarkPathFailed(path, failedTokens);
                     valuePx = 0f;
                     return false;
@@ -219,12 +358,15 @@ internal static partial class CustomThemeParser
 
                 if (targetKind != def.Kind)
                 {
-                    diagnostics.Add(new CustomThemeDiagnostic(
-                        def.SourcePath,
+                    EmitNonColorDiagnosticIfOwned(
+                        def,
                         current,
                         $"token kind mismatch: '{current}' ({def.Kind}) cannot alias '{targetCssVar}' ({targetKind})",
-                        diagnosticId: "RAV092",
-                        span: def.Span));
+                        path,
+                        rawTokens,
+                        overlayKeys,
+                        suppressNonOverlayDiagnostics,
+                        diagnostics);
                     MarkPathFailed(path, failedTokens);
                     valuePx = 0f;
                     return false;
@@ -232,12 +374,15 @@ internal static partial class CustomThemeParser
 
                 if (!rawTokens.ContainsKey(targetCssVar))
                 {
-                    diagnostics.Add(new CustomThemeDiagnostic(
-                        def.SourcePath,
+                    EmitNonColorDiagnosticIfOwned(
+                        def,
                         current,
                         $"unknown token alias target '{targetCssVar}'",
-                        diagnosticId: "RAV092",
-                        span: def.Span));
+                        path,
+                        rawTokens,
+                        overlayKeys,
+                        suppressNonOverlayDiagnostics,
+                        diagnostics);
                     MarkPathFailed(path, failedTokens);
                     valuePx = 0f;
                     return false;
@@ -249,12 +394,15 @@ internal static partial class CustomThemeParser
 
             if (!TryParseLogicalPx(raw, out valuePx))
             {
-                diagnostics.Add(new CustomThemeDiagnostic(
-                    def.SourcePath,
+                EmitNonColorDiagnosticIfOwned(
+                    def,
                     current,
                     $"invalid logical pixel length '{raw}' (expected finite '<number>px' or '0' or same-kind 'var(--...)')",
-                    diagnosticId: "RAV092",
-                    span: def.Span));
+                    path,
+                    rawTokens,
+                    overlayKeys,
+                    suppressNonOverlayDiagnostics,
+                    diagnostics);
                 MarkPathFailed(path, failedTokens);
                 return false;
             }
@@ -263,24 +411,30 @@ internal static partial class CustomThemeParser
             {
                 if (valuePx <= 0f)
                 {
-                    diagnostics.Add(new CustomThemeDiagnostic(
-                        def.SourcePath,
+                    EmitNonColorDiagnosticIfOwned(
+                        def,
                         current,
                         $"font-size token '{current}' must be strictly positive (got '{raw}')",
-                        diagnosticId: "RAV092",
-                        span: def.Span));
+                        path,
+                        rawTokens,
+                        overlayKeys,
+                        suppressNonOverlayDiagnostics,
+                        diagnostics);
                     MarkPathFailed(path, failedTokens);
                     return false;
                 }
             }
             else if (valuePx < 0f)
             {
-                diagnostics.Add(new CustomThemeDiagnostic(
-                    def.SourcePath,
+                EmitNonColorDiagnosticIfOwned(
+                    def,
                     current,
                     $"non-color token '{current}' must be nonnegative (got '{raw}')",
-                    diagnosticId: "RAV092",
-                    span: def.Span));
+                    path,
+                    rawTokens,
+                    overlayKeys,
+                    suppressNonOverlayDiagnostics,
+                    diagnostics);
                 MarkPathFailed(path, failedTokens);
                 return false;
             }
