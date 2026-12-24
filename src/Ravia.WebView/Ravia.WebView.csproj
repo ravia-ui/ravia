@@ -14,4 +14,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="ravia/ravia.plugin.json" Pack="true" PackagePath="ravia/ravia.plugin.json" />
+  </ItemGroup>
 </Project>

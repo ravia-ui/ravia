@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Video.Apple</AssemblyName>
+    <RootNamespace>Ravia.Video.Apple</RootNamespace>
+    <PackageId>Ravia.Video.Apple</PackageId>
+    <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Apple (macOS &amp; iOS arm64) AVFoundation hardware YUV (NV12/P010) and FairPlay AVPlayerLayer DRM video adapter for Ravia UI.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

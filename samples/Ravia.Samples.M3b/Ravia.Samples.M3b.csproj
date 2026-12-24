@@ -28,6 +28,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video.Apple/Ravia.Video.Apple.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
     <ProjectReference Include="../../src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" />

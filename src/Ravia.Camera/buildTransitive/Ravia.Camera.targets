@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="'$(RaviaPluginManagedPackages)' == '' or !$([System.String]::Copy('$(RaviaPluginManagedPackages)').ToLowerInvariant().Contains(';ravia.camera;'))">
+    <RaviaRequiredPermission Include="Camera" Source="Ravia.Camera" />
+  </ItemGroup>
+</Project>

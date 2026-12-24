@@ -143,6 +143,34 @@ public sealed class AppleAudioService : IAudioService
     }
 }
 
+/// <summary>
+/// Public parameterless-constructible <see cref="IRaviaPlugin"/> entrypoint for the
+/// <c>Ravia.Audio.Apple</c> adapter (matching <c>ravia/ravia.plugin.json</c> <c>entryPoint</c>).
+/// </summary>
+public sealed class AppleAudioPlugin : IRaviaPlugin
+{
+    private readonly Action<AppleAudioOptions>? _configure;
+
+    /// <summary>Initializes a new <see cref="AppleAudioPlugin"/> instance with default options.</summary>
+    public AppleAudioPlugin()
+        : this(configure: null)
+    {
+    }
+
+    /// <summary>Initializes a new <see cref="AppleAudioPlugin"/> instance with an optional options callback.</summary>
+    public AppleAudioPlugin(Action<AppleAudioOptions>? configure)
+    {
+        _configure = configure;
+    }
+
+    /// <inheritdoc />
+    public void Register(RaviaPluginContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        _ = context.Bridge.RegisterAppleAudio(context.HostContext, _configure);
+    }
+}
+
 /// <summary>Registration helpers for the Apple audio adapter.</summary>
 public static class AppleAudioPluginExtensions
 {
@@ -173,11 +201,5 @@ public static class AppleAudioPluginExtensions
         var options = new AppleAudioOptions();
         configure?.Invoke(options);
         return options;
-    }
-
-    private sealed class AppleAudioPlugin(Action<AppleAudioOptions>? configure) : IRaviaPlugin
-    {
-        public void Register(RaviaPluginContext context) =>
-            _ = context.Bridge.RegisterAppleAudio(context.HostContext, configure);
     }
 }

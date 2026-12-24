@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    Belt-and-suspenders plugin drift check (M9c.1): emits RAVPLG005 when ravia.plugins.json exists in the
+    workspace but ravia.plugins.generated.props was deleted or not imported. Guarded by IsTestProject != 'true'
+    so transitive buildTransitive imports never fail sibling test projects.
+  -->
+  <Target Name="_RaviaAppCheckMissingPluginsProps"
+          BeforeTargets="CollectPackageReferences;_GenerateRestoreProjectSpec;Restore;BeforeBuild;CoreCompile"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(RaviaSkipPluginDriftCheck)' != 'true' and '$(IsTestProject)' != 'true' and '$(RaviaPluginsPropsSchemaVersion)' == ''">
+    <Error Condition="Exists('$(MSBuildProjectDirectory)/ravia.plugins.json') or Exists('$(MSBuildProjectDirectory)/../ravia.plugins.json')"
+           Code="RAVPLG005"
+           Text="Found ravia.plugins.json but ravia.plugins.generated.props is missing or not imported. Run 'ravia plugin restore'." />
+  </Target>
+</Project>

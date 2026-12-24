@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "Ravia.Audio",
+  "version": "0.1.0-alpha.6",
+  "kind": "native",
+  "raviaVersionRange": ">=0.1.0-alpha.6 <1.0.0",
+  "platforms": {
+    "macos": {
+      "package": "Ravia.Audio.Apple",
+      "version": "0.1.0-alpha.6",
+      "rids": ["osx-arm64"],
+      "minOsVersion": "13.0",
+      "nativeAssetKinds": ["xcframework"],
+      "entryPoint": "Ravia.Audio.Apple.AppleAudioPlugin",
+      "requiredCapabilities": ["audio.playback"],
+      "optionalCapabilities": ["audio.sfx", "audio.now-playing", "audio.capture"]
+    },
+    "ios": {
+      "package": "Ravia.Audio.Apple",
+      "version": "0.1.0-alpha.6",
+      "rids": ["ios-arm64"],
+      "simulatorRids": ["iossimulator-arm64"],
+      "minOsVersion": "16.0",
+      "nativeAssetKinds": ["xcframework"],
+      "entryPoint": "Ravia.Audio.Apple.AppleAudioPlugin",
+      "requiredCapabilities": ["audio.playback"],
+      "optionalCapabilities": ["audio.sfx", "audio.now-playing", "audio.capture"]
+    },
+    "android": {
+      "package": "Ravia.Audio.Android",
+      "version": "0.1.0-alpha.6",
+      "rids": ["android-arm64"],
+      "minOsVersion": "28.0",
+      "nativeAssetKinds": ["dll"],
+      "entryPoint": "Ravia.Audio.Android.AndroidAudioPlugin",
+      "requiredCapabilities": ["audio.playback"],
+      "optionalCapabilities": ["audio.sfx", "audio.now-playing", "audio.capture"]
+    },
+    "web": {
+      "package": "Ravia.Audio.Web",
+      "version": "0.1.0-alpha.6",
+      "rids": ["browser-wasm"],
+      "nativeAssetKinds": ["js"],
+      "entryPoint": "Ravia.Audio.Web.WebAudioPlugin",
+      "requiredCapabilities": ["audio.playback"],
+      "optionalCapabilities": ["audio.sfx", "audio.now-playing", "audio.capture"]
+    }
+  }
+}

@@ -116,7 +116,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "nuget_user=$NUGET_USER" >> "$GITHUB_OUTPUT"
 
-      - name: Build multi-RID native libs and pack 39 Ravia.* packages
+      - name: Build multi-RID native libs and pack 40 Ravia.* packages
         env:
           PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
         run: tools/pack-nuget.sh --version "$PACKAGE_VERSION" --output ./artifacts/nuget
@@ -132,7 +132,7 @@ jobs:
         with:
           user: ${{ steps.meta.outputs.nuget_user }}
 
-      - name: Validate exact 39-package manifest and push to NuGet.org
+      - name: Validate exact 40-package manifest and push to NuGet.org
         env:
           NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
           PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
@@ -158,6 +158,7 @@ jobs:
             Ravia.Diagnostics
             Ravia.App
             Ravia.Video
+            Ravia.Video.Apple
             Ravia.Maps
             Ravia.MapLibre
             Ravia.A2Ui

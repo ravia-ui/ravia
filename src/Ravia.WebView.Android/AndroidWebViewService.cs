@@ -55,6 +55,27 @@ public sealed class AndroidWebViewSurface : WebViewSurfaceBase, IAndroidNativeHo
     public View? NativeView { get; internal set; }
 }
 
+/// <summary>
+/// Public parameterless-constructible <see cref="IRaviaPlugin"/> entrypoint for the
+/// <c>Ravia.WebView.Android</c> adapter (matching <c>ravia/ravia.plugin.json</c> <c>entryPoint</c>).
+/// </summary>
+[ExcludeFromCodeCoverage]
+public sealed class AndroidWebViewPlugin : IRaviaPlugin
+{
+    /// <summary>Initializes a new <see cref="AndroidWebViewPlugin"/> instance.</summary>
+    public AndroidWebViewPlugin()
+    {
+    }
+
+    /// <inheritdoc />
+    public void Register(RaviaPluginContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        _ = context.HostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
+        context.Bridge.RegisterOrUpdateDefault<IWebViewService>(() => new AndroidWebViewService(hooks), ownsLifetime: false);
+    }
+}
+
 /// <summary>Registration helpers for the Android WebView adapter.</summary>
 [ExcludeFromCodeCoverage]
 public static class AndroidWebViewPluginExtensions
@@ -74,14 +95,5 @@ public static class AndroidWebViewPluginExtensions
         _ = hostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
         bridge.RegisterOrUpdateDefault<IWebViewService>(() => new AndroidWebViewService(hooks), ownsLifetime: false);
         return bridge;
-    }
-
-    private sealed class AndroidWebViewPlugin : IRaviaPlugin
-    {
-        public void Register(RaviaPluginContext context)
-        {
-            _ = context.HostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
-            context.Bridge.RegisterOrUpdateDefault<IWebViewService>(() => new AndroidWebViewService(hooks), ownsLifetime: false);
-        }
     }
 }

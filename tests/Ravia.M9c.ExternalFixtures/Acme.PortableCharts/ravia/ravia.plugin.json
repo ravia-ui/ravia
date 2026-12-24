@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "Acme.PortableCharts",
+  "version": "1.0.0",
+  "kind": "portable",
+  "raviaVersionRange": ">=0.1.0-alpha.6 <1.0.0"
+}

@@ -18,6 +18,7 @@
   <ItemGroup>
     <None Include="buildTransitive/Ravia.Audio.props" Pack="true" PackagePath="buildTransitive/Ravia.Audio.props" />
     <None Include="buildTransitive/Ravia.Audio.props" Pack="true" PackagePath="build/Ravia.Audio.props" />
+    <None Include="ravia/ravia.plugin.json" Pack="true" PackagePath="ravia/ravia.plugin.json" />
   </ItemGroup>
 
   <Import Project="buildTransitive/Ravia.Audio.props" />

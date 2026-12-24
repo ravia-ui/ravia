@@ -277,6 +277,35 @@ public sealed class AndroidAudioService : IAudioService, IAndroidLifecycleObserv
     }
 }
 
+/// <summary>
+/// Public parameterless-constructible <see cref="IRaviaPlugin"/> entrypoint for the
+/// <c>Ravia.Audio.Android</c> adapter (matching <c>ravia/ravia.plugin.json</c> <c>entryPoint</c>).
+/// </summary>
+[ExcludeFromCodeCoverage]
+public sealed class AndroidAudioPlugin : IRaviaPlugin
+{
+    private readonly Action<AndroidAudioOptions>? _configure;
+
+    /// <summary>Initializes a new <see cref="AndroidAudioPlugin"/> instance with default options.</summary>
+    public AndroidAudioPlugin()
+        : this(configure: null)
+    {
+    }
+
+    /// <summary>Initializes a new <see cref="AndroidAudioPlugin"/> instance with an optional options callback.</summary>
+    public AndroidAudioPlugin(Action<AndroidAudioOptions>? configure)
+    {
+        _configure = configure;
+    }
+
+    /// <inheritdoc />
+    public void Register(RaviaPluginContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        _ = context.Bridge.RegisterAndroidAudio(context.HostContext, _configure);
+    }
+}
+
 /// <summary>Fluent registration of <see cref="AndroidAudioService"/>.</summary>
 [ExcludeFromCodeCoverage]
 public static class AndroidAudioPluginExtensions
@@ -301,11 +330,5 @@ public static class AndroidAudioPluginExtensions
         _ = hostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
         bridge.RegisterOrUpdateDefault<IAudioService>(() => new AndroidAudioService(hooks, hostContext, bridge, options), ownsLifetime: true);
         return bridge;
-    }
-
-    private sealed class AndroidAudioPlugin(Action<AndroidAudioOptions>? configure) : IRaviaPlugin
-    {
-        public void Register(RaviaPluginContext context) =>
-            _ = context.Bridge.RegisterAndroidAudio(context.HostContext, configure);
     }
 }

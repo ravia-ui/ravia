@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "Community.Acme.Scanner.Linux",
+  "version": "1.1.0",
+  "kind": "native",
+  "raviaVersionRange": ">=0.1.0-alpha.6 <1.0.0",
+  "platforms": {
+    "linux": {
+      "package": "Community.Acme.Scanner.Linux",
+      "version": "1.1.0",
+      "rids": ["linux-arm64", "linux-x64"],
+      "nativeAssetKinds": ["so"],
+      "entryPoint": "Community.Acme.LinuxScannerPlugin",
+      "requiredCapabilities": ["scanner.service"]
+    }
+  }
+}

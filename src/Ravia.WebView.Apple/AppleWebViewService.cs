@@ -544,6 +544,25 @@ internal sealed unsafe class AppleWebViewInstance : WebViewInstanceBase
     }
 }
 
+/// <summary>
+/// Public parameterless-constructible <see cref="IRaviaPlugin"/> entrypoint for the
+/// <c>Ravia.WebView.Apple</c> adapter (matching <c>ravia/ravia.plugin.json</c> <c>entryPoint</c>).
+/// </summary>
+public sealed class AppleWebViewPlugin : IRaviaPlugin
+{
+    /// <summary>Initializes a new <see cref="AppleWebViewPlugin"/> instance.</summary>
+    public AppleWebViewPlugin()
+    {
+    }
+
+    /// <inheritdoc />
+    public void Register(RaviaPluginContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        context.Bridge.RegisterOrUpdateDefault<IWebViewService>(static () => new AppleWebViewService(), ownsLifetime: false);
+    }
+}
+
 /// <summary>Registration helpers for the Apple <c>WKWebView</c> adapter.</summary>
 public static class AppleWebViewPluginExtensions
 {
@@ -563,11 +582,5 @@ public static class AppleWebViewPluginExtensions
         ArgumentNullException.ThrowIfNull(bridge);
         bridge.RegisterOrUpdateDefault<IWebViewService>(static () => new AppleWebViewService(), ownsLifetime: false);
         return bridge;
-    }
-
-    private sealed class AppleWebViewPlugin : IRaviaPlugin
-    {
-        public void Register(RaviaPluginContext context) =>
-            context.Bridge.RegisterOrUpdateDefault<IWebViewService>(static () => new AppleWebViewService(), ownsLifetime: false);
     }
 }

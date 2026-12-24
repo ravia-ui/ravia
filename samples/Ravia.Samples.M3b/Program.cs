@@ -1,6 +1,9 @@
 using Ravia.Host;
 using Ravia.Samples.M3b;
 using Ravia.Video;
+using Ravia.Video.Apple;
+
+AppleRaviaVideo.RegisterAsDefaultPlatformFactory();
 
 bool warmupOnly = Array.Exists(args, static a => string.Equals(a, "--warmup-shader-cache", StringComparison.Ordinal));
 if (warmupOnly)

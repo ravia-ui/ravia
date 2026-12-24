@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "Ravia.WebView",
+  "version": "0.1.0-alpha.6",
+  "kind": "native",
+  "raviaVersionRange": ">=0.1.0-alpha.6 <1.0.0",
+  "platforms": {
+    "macos": {
+      "package": "Ravia.WebView.Apple",
+      "version": "0.1.0-alpha.6",
+      "rids": ["osx-arm64"],
+      "minOsVersion": "13.0",
+      "nativeAssetKinds": ["xcframework"],
+      "entryPoint": "Ravia.WebView.Apple.AppleWebViewPlugin",
+      "requiredCapabilities": ["webview.overlay"],
+      "optionalCapabilities": ["webview.bridge"]
+    },
+    "ios": {
+      "package": "Ravia.WebView.Apple",
+      "version": "0.1.0-alpha.6",
+      "rids": ["ios-arm64"],
+      "simulatorRids": ["iossimulator-arm64"],
+      "minOsVersion": "16.0",
+      "nativeAssetKinds": ["xcframework"],
+      "entryPoint": "Ravia.WebView.Apple.AppleWebViewPlugin",
+      "requiredCapabilities": ["webview.overlay"],
+      "optionalCapabilities": ["webview.bridge"]
+    },
+    "android": {
+      "package": "Ravia.WebView.Android",
+      "version": "0.1.0-alpha.6",
+      "rids": ["android-arm64"],
+      "minOsVersion": "28.0",
+      "nativeAssetKinds": ["dll"],
+      "entryPoint": "Ravia.WebView.Android.AndroidWebViewPlugin",
+      "permissions": ["Internet"],
+      "requiredCapabilities": ["webview.overlay"],
+      "optionalCapabilities": ["webview.bridge"]
+    }
+  }
+}

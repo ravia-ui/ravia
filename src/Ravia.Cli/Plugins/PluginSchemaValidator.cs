@@ -92,6 +92,10 @@ public static partial class RaviaPluginManifestValidator
     [GeneratedRegex(@"\A[a-z0-9]+(-[a-z0-9.]+)+\z", RegexOptions.CultureInvariant)]
     private static partial Regex RidRegex();
 
+    /// <summary>Returns true when <paramref name="rid"/> is a syntactically valid exact lowercase RID.</summary>
+    internal static bool IsValidExactRid(string? rid) =>
+        !string.IsNullOrWhiteSpace(rid) && RidRegex().IsMatch(rid);
+
     [GeneratedRegex(@"\A[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*\z", RegexOptions.CultureInvariant)]
     private static partial Regex CapabilityIdRegex();
 

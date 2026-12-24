@@ -20,6 +20,7 @@
             "src/Ravia.MapLibre/Ravia.MapLibre.csproj",
             "src/Ravia.MapLibre.Web/Ravia.MapLibre.Web.csproj",
             "src/Ravia.Video/Ravia.Video.csproj",
+            "src/Ravia.Video.Apple/Ravia.Video.Apple.csproj",
             "src/Ravia.Video.Web/Ravia.Video.Web.csproj",
             "src/Ravia.Camera/Ravia.Camera.csproj",
             "src/Ravia.Camera.Web/Ravia.Camera.Web.csproj",

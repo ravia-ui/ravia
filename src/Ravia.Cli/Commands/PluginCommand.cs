@@ -3,10 +3,10 @@ using System.Text.Json;
 namespace Ravia.Cli.Commands;
 
 /// <summary>
-/// Implements <c>ravia plugin &lt;subcommand&gt;</c> (currently <c>codegen</c> for <c>[RaviaNativeModule]</c>
-/// Swift 6 / Kotlin / ProGuard stub generation and CI drift verification).
+/// Implements <c>ravia plugin &lt;subcommand&gt;</c> (<c>check</c>, <c>restore</c>, <c>list</c>, <c>update</c>,
+/// <c>remove</c>, <c>verify</c>, and <c>codegen</c> for <c>[RaviaNativeModule]</c>).
 /// </summary>
-internal static class PluginCommand
+internal static partial class PluginCommand
 {
     public static async Task<int> RunAsync(
         IReadOnlyList<string> args,
@@ -33,13 +33,18 @@ internal static class PluginCommand
         string sub = args[0].Trim().ToLowerInvariant();
         string[] rest = args.Count > 1 ? args.Skip(1).ToArray() : Array.Empty<string>();
 
-        if (!string.Equals(sub, "codegen", StringComparison.Ordinal))
+        if (string.Equals(sub, "codegen", StringComparison.Ordinal))
         {
-            await stderr.WriteLineAsync($"Unknown plugin subcommand '{sub}'. Supported: codegen. Run 'ravia plugin --help' for usage.").ConfigureAwait(false);
-            return 2;
+            return await RunCodegenAsync(rest, stdout, stderr, workingDirectory, ct).ConfigureAwait(false);
         }
 
-        return await RunCodegenAsync(rest, stdout, stderr, workingDirectory, ct).ConfigureAwait(false);
+        if (sub is "check" or "restore" or "list" or "update" or "remove" or "verify")
+        {
+            return await RunManageSubcommandAsync(sub, rest, stdout, stderr, workingDirectory, service: null, ct).ConfigureAwait(false);
+        }
+
+        await stderr.WriteLineAsync($"Unknown plugin subcommand '{sub}'. Supported: check, restore, list, update, remove, verify, codegen. Run 'ravia plugin --help' for usage.").ConfigureAwait(false);
+        return 2;
     }
 
     private static async Task<int> RunCodegenAsync(
@@ -179,9 +184,15 @@ internal static class PluginCommand
     {
         stdout.WriteLine("Usage: ravia plugin <subcommand> [options]");
         stdout.WriteLine();
-        stdout.WriteLine("Manage Ravia UI federated native plugins ([RaviaNativeModule]).");
+        stdout.WriteLine("Manage Ravia UI NuGet plugins and federated native modules ([RaviaNativeModule]).");
         stdout.WriteLine();
         stdout.WriteLine("Subcommands:");
+        stdout.WriteLine("  check     Verify ravia.plugins.json, lock freshness, props drift, and target RID coverage (read-only)");
+        stdout.WriteLine("  restore   Resolve plugins and regenerate deterministic lock and pre-restore MSBuild props");
+        stdout.WriteLine("  list      List declared workspace plugins and locked target mappings");
+        stdout.WriteLine("  update    Safely update one or all plugins across all declared workspace targets");
+        stdout.WriteLine("  remove    Remove a plugin and cleanly regenerate manifest, lock, props, and CPM versions");
+        stdout.WriteLine("  verify    Validate a plugin .nupkg archive or standalone ravia.plugin.json manifest");
         stdout.WriteLine("  codegen   Generate or verify Swift 6, Kotlin, and ProGuard native bridge stubs from [RaviaNativeModule]");
     }
 

@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Deterministic multi-RID NuGet packager and .nupkg manifest/payload auditor for Ravia UI.
 # Builds Release ravia_native binaries (osx-arm64, iOS dual-slice static XCFramework, Android arm64-v8a),
-# packs the explicit 39-package suite (+2 each with --include-camera / --include-audio / --include-webview /
+# packs the explicit 40-package suite (+2 each with --include-camera / --include-audio / --include-webview /
 # --include-billing / --include-push, +5 with --include-three), and verifies every .nupkg.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -231,7 +231,7 @@ dotnet build "${REPO_ROOT}/tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj" -c 
 echo "=== Cleaning output directory ${OUTPUT_ABS} ==="
 rm -f "${OUTPUT_ABS}"/*.nupkg "${OUTPUT_ABS}"/*.snupkg
 
-# Explicit 39-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
+# Explicit 40-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
 PROJECTS=(
   "src/Ravia.Bridge/Ravia.Bridge.csproj"
   "src/Ravia/Ravia.csproj"
@@ -252,6 +252,7 @@ PROJECTS=(
   "src/Ravia.Diagnostics/Ravia.Diagnostics.csproj"
   "src/Ravia.App/Ravia.App.csproj"
   "src/Ravia.Video/Ravia.Video.csproj"
+  "src/Ravia.Video.Apple/Ravia.Video.Apple.csproj"
   "src/Ravia.Maps/Ravia.Maps.csproj"
   "src/Ravia.MapLibre/Ravia.MapLibre.csproj"
   "src/Ravia.A2Ui/Ravia.A2Ui.csproj"
@@ -366,7 +367,7 @@ if [ "${INCLUDE_THREE}" -eq 1 ]; then
   done
 fi
 
-# Note: --include-macos-host is accepted for backward compatibility; Ravia.Host.MacOS is in the default 39-package suite.
+# Note: --include-macos-host is accepted for backward compatibility; Ravia.Host.MacOS is in the default 40-package suite.
 
 if [ -z "${NDK_LLVM_BIN:-}" ]; then
   for _sdk_candidate in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "${HOME}/Library/Android/sdk" "${HOME}/Android/Sdk"; do
@@ -428,6 +429,7 @@ expected_ids = {
     "Ravia.Testing",
     "Ravia.Diagnostics",
     "Ravia.Video",
+    "Ravia.Video.Apple",
     "Ravia.Maps",
     "Ravia.MapLibre",
     "Ravia.A2Ui",
@@ -694,6 +696,29 @@ for pkg_id, expected_assets in web_adapter_assets.items():
         assert required in pkg_names, f"{pkg_id} missing {required}"
     pkg_groups = get_dep_groups(pkg_spec)
     assert any("Ravia.Web" in deps for deps in pkg_groups.values()), f"{pkg_id} missing Ravia.Web dep: {pkg_groups}"
+
+# 8. M9c.1 / M9c.2 first-party plugin metadata & Ravia.Video.Apple pure-IL audit
+app_names, _ = load_pkg("Ravia.App")
+for required in ("buildTransitive/Ravia.App.Plugins.targets", "build/Ravia.App.Plugins.targets"):
+    assert required in app_names, f"Ravia.App missing {required}"
+
+vid_apple_names, vid_apple_spec = load_pkg("Ravia.Video.Apple")
+assert_no_native_binaries("Ravia.Video.Apple", vid_apple_names)
+for required in ("lib/net11.0/Ravia.Video.Apple.dll", "lib/net11.0/Ravia.Video.Apple.xml"):
+    assert required in vid_apple_names, f"Ravia.Video.Apple missing {required}"
+vid_apple_groups = get_dep_groups(vid_apple_spec)
+assert any("Ravia.Video" in deps for deps in vid_apple_groups.values()), f"Ravia.Video.Apple missing Ravia.Video dep: {vid_apple_groups}"
+
+for plugin_pkg in ("Ravia.Video", "Ravia.Camera", "Ravia.Audio", "Ravia.WebView"):
+    pkg_path = out_dir / f"{plugin_pkg}.{version}.nupkg"
+    with zipfile.ZipFile(pkg_path) as zf:
+        assert "ravia/ravia.plugin.json" in zf.namelist(), f"{plugin_pkg} missing ravia/ravia.plugin.json"
+        manifest = json.loads(zf.read("ravia/ravia.plugin.json").decode("utf-8"))
+        assert manifest.get("schemaVersion") == 1, f"{plugin_pkg} invalid schemaVersion: {manifest}"
+        assert manifest.get("id") == plugin_pkg, f"{plugin_pkg} manifest id mismatch: {manifest}"
+        assert manifest.get("version") == version, f"{plugin_pkg} manifest version {manifest.get('version')} != --version {version}"
+        for os_key, plat in (manifest.get("platforms") or {}).items():
+            assert plat.get("version") == version, f"{plugin_pkg} platforms.{os_key}.version {plat.get('version')} != --version {version}"
 
 if include_camera:
     cam_apple_names, _ = load_pkg("Ravia.Camera.Apple")

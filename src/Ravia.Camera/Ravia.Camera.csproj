@@ -14,9 +14,12 @@
   <ItemGroup>
     <None Include="buildTransitive/Ravia.Camera.props" Pack="true" PackagePath="buildTransitive/Ravia.Camera.props" />
     <None Include="buildTransitive/Ravia.Camera.props" Pack="true" PackagePath="build/Ravia.Camera.props" />
+    <None Include="buildTransitive/Ravia.Camera.targets" Pack="true" PackagePath="buildTransitive/Ravia.Camera.targets" />
+    <None Include="buildTransitive/Ravia.Camera.targets" Pack="true" PackagePath="build/Ravia.Camera.targets" />
+    <None Include="ravia/ravia.plugin.json" Pack="true" PackagePath="ravia/ravia.plugin.json" />
   </ItemGroup>
 
-  <Import Project="buildTransitive/Ravia.Camera.props" />
+  <Import Project="buildTransitive/Ravia.Camera.targets" />
 
   <Target Name="_RaviaGetExportedRequiredPermissions"
           DependsOnTargets="PrepareProjectReferences"

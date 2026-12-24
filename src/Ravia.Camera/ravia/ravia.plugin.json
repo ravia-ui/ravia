@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "Ravia.Camera",
+  "version": "0.1.0-alpha.6",
+  "kind": "native",
+  "raviaVersionRange": ">=0.1.0-alpha.6 <1.0.0",
+  "platforms": {
+    "macos": {
+      "package": "Ravia.Camera.Apple",
+      "version": "0.1.0-alpha.6",
+      "rids": ["osx-arm64"],
+      "minOsVersion": "13.0",
+      "nativeAssetKinds": ["xcframework"],
+      "entryPoint": "Ravia.Camera.Apple.AppleCameraPlugin",
+      "permissions": ["Camera"],
+      "requiredCapabilities": ["camera.capture"],
+      "optionalCapabilities": ["camera.preview", "camera.barcode", "camera.underlay"]
+    },
+    "ios": {
+      "package": "Ravia.Camera.Apple",
+      "version": "0.1.0-alpha.6",
+      "rids": ["ios-arm64"],
+      "simulatorRids": ["iossimulator-arm64"],
+      "minOsVersion": "16.0",
+      "nativeAssetKinds": ["xcframework"],
+      "entryPoint": "Ravia.Camera.Apple.AppleCameraPlugin",
+      "permissions": ["Camera"],
+      "requiredCapabilities": ["camera.capture"],
+      "optionalCapabilities": ["camera.preview", "camera.barcode", "camera.underlay"]
+    },
+    "android": {
+      "package": "Ravia.Camera.Android",
+      "version": "0.1.0-alpha.6",
+      "rids": ["android-arm64"],
+      "minOsVersion": "28.0",
+      "nativeAssetKinds": ["aar"],
+      "entryPoint": "Ravia.Camera.Android.AndroidCameraPlugin",
+      "permissions": ["Camera"],
+      "requiredCapabilities": ["camera.capture"],
+      "optionalCapabilities": ["camera.preview", "camera.barcode", "camera.underlay"]
+    },
+    "web": {
+      "package": "Ravia.Camera.Web",
+      "version": "0.1.0-alpha.6",
+      "rids": ["browser-wasm"],
+      "nativeAssetKinds": ["js"],
+      "entryPoint": "Ravia.Camera.Web.WebCameraPlugin",
+      "permissions": ["Camera"],
+      "requiredCapabilities": ["camera.capture"],
+      "optionalCapabilities": ["camera.preview", "camera.barcode"]
+    }
+  }
+}

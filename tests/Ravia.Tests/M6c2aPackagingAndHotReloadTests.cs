@@ -1,4 +1,7 @@
+using System.Diagnostics;
+using System.IO.Compression;
 using System.Reflection.Metadata;
+using System.Text;
 using System.Xml.Linq;
 using Ravia.Cli;
 using Ravia.Gpu;
@@ -325,18 +328,327 @@ public sealed class M6c2aPackagingAndHotReloadTests
             "Ravia.Gpu", "Ravia.Host", "Ravia.Host.MacOS", "Ravia.Native.osx-arm64", "Ravia.Native.ios",
             "Ravia.Native.android-arm64", "Ravia.Host.iOS", "Ravia.Host.Android",
             "Ravia.Bridge.MauiEssentials", "Ravia.Testing", "Ravia.Diagnostics", "Ravia.App",
-            "Ravia.Video", "Ravia.Maps", "Ravia.MapLibre", "Ravia.A2Ui", "Ravia.A2Ui.Video",
+            "Ravia.Video", "Ravia.Video.Apple", "Ravia.Maps", "Ravia.MapLibre", "Ravia.A2Ui", "Ravia.A2Ui.Video",
             "Ravia.RichText", "Ravia.Sqlite", "Ravia.Rust", "Ravia.Camera", "Ravia.Audio", "Ravia.WebView",
             "Ravia.Billing", "Ravia.PushNotifications",
             "Ravia.Web", "Ravia.WebGpu", "Ravia.Video.Web", "Ravia.MapLibre.Web", "Ravia.Audio.Web", "Ravia.Camera.Web",
             "Ravia.Templates", "Ravia.Cli",
         ];
-        Assert.Equal(39, expectedIds.Length);
+        Assert.Equal(40, expectedIds.Length);
         foreach (string id in expectedIds)
         {
             Assert.Contains($"\"{id}\"", packScript, StringComparison.Ordinal);
             Assert.Contains($"\n            {id}\n", publishWorkflow, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void PackNuGetScript_EmbeddedPythonAudit_ExecutesCleanlyAgainstSyntheticFeed()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string repoRoot = LocateRepoRoot();
+        string packScript = File.ReadAllText(Path.Combine(repoRoot, "tools", "pack-nuget.sh"));
+        int startMarker = packScript.IndexOf("<<'PY'", StringComparison.Ordinal);
+        Assert.True(startMarker >= 0, "Could not locate embedded Python audit start marker in tools/pack-nuget.sh.");
+        int scriptStart = packScript.IndexOf('\n', startMarker) + 1;
+        int scriptEnd = packScript.IndexOf("\nPY\n", scriptStart, StringComparison.Ordinal);
+        if (scriptEnd < 0)
+        {
+            scriptEnd = packScript.IndexOf("\nPY", scriptStart, StringComparison.Ordinal);
+        }
+
+        Assert.True(scriptEnd > scriptStart, "Could not locate embedded Python audit end marker in tools/pack-nuget.sh.");
+        string pyAudit = packScript[scriptStart..scriptEnd];
+
+        const string ver = "0.1.0-test.1";
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"ravia-pack-audit-{Guid.NewGuid():N}");
+        string outDir = Path.Combine(tempRoot, "out");
+        string binDir = Path.Combine(tempRoot, "bin");
+        Directory.CreateDirectory(outDir);
+        Directory.CreateDirectory(binDir);
+
+        try
+        {
+            string pyPath = Path.Combine(tempRoot, "audit.py");
+            File.WriteAllText(pyPath, pyAudit, new UTF8Encoding(false));
+
+            // Create minimal nm, llvm-nm, and xcrun shims so the complete Python audit (including SW4 & iOS exports) runs cleanly.
+            WriteExecutableShim(Path.Combine(binDir, "xcrun"), """
+                #!/usr/bin/env sh
+                echo "_ravia_context_create"
+                """);
+            WriteExecutableShim(Path.Combine(binDir, "nm"), """
+                #!/usr/bin/env sh
+                target=""
+                for a in "$@"; do target="$a"; done
+                echo "0000000000000000 T _ravia_software_create"
+                case "$target" in
+                  *osx-arm64*) echo "0000000000000001 T ravia_native::software::render" ;;
+                esac
+                i=0
+                while [ "$i" -lt 105 ]; do
+                  echo "0000000000000010 T _sym_$i"
+                  i=$((i + 1))
+                done
+                """);
+            WriteExecutableShim(Path.Combine(binDir, "llvm-nm"), """
+                #!/usr/bin/env sh
+                echo "0000000000000000 T ravia_software_create"
+                i=0
+                while [ "$i" -lt 105 ]; do
+                  echo "0000000000000010 T sym_$i"
+                  i=$((i + 1))
+                done
+                """);
+
+            string[] allIds =
+            [
+                "Ravia.Bridge", "Ravia", "Ravia.Navigation", "Ravia.Controls", "Ravia.Fx", "Ravia.Compiler",
+                "Ravia.Gpu", "Ravia.Host", "Ravia.Host.MacOS", "Ravia.Native.osx-arm64", "Ravia.Native.ios",
+                "Ravia.Native.android-arm64", "Ravia.Host.iOS", "Ravia.Host.Android",
+                "Ravia.Bridge.MauiEssentials", "Ravia.Testing", "Ravia.Diagnostics", "Ravia.App",
+                "Ravia.Video", "Ravia.Video.Apple", "Ravia.Maps", "Ravia.MapLibre", "Ravia.A2Ui", "Ravia.A2Ui.Video",
+                "Ravia.RichText", "Ravia.Sqlite", "Ravia.Rust", "Ravia.Camera", "Ravia.Audio", "Ravia.WebView",
+                "Ravia.Billing", "Ravia.PushNotifications",
+                "Ravia.Web", "Ravia.WebGpu", "Ravia.Video.Web", "Ravia.MapLibre.Web", "Ravia.Audio.Web", "Ravia.Camera.Web",
+                "Ravia.Templates", "Ravia.Cli",
+            ];
+
+            foreach (string id in allIds)
+            {
+                WriteSyntheticAuditPackage(outDir, id, ver, pluginManifestVersionOverride: null);
+            }
+
+            (int passExit, string passOutput) = RunPythonAudit(pyPath, outDir, ver, binDir, repoRoot);
+            Assert.True(passExit == 0, $"Embedded pack-nuget.sh Python audit failed (exit {passExit}):\n{passOutput}");
+            Assert.Contains("PACK_NUGET_AUDIT_PASS", passOutput, StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(outDir, "build-manifest.json")));
+
+            // Negative proof: mismatched plugin manifest version must fail section #8 of the audit.
+            WriteSyntheticAuditPackage(outDir, "Ravia.Video", ver, pluginManifestVersionOverride: "9.9.9");
+            (int failExit, string failOutput) = RunPythonAudit(pyPath, outDir, ver, binDir, repoRoot);
+            Assert.NotEqual(0, failExit);
+            Assert.Contains("manifest version", failOutput, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    private static void WriteExecutableShim(string path, string content)
+    {
+        File.WriteAllText(path, content.Replace("\r\n", "\n", StringComparison.Ordinal), new UTF8Encoding(false));
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                path,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        }
+    }
+
+    private static (int ExitCode, string Output) RunPythonAudit(string pyPath, string outDir, string version, string binDir, string repoRoot)
+    {
+        var psi = new ProcessStartInfo("python3")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        psi.ArgumentList.Add(pyPath);
+        psi.ArgumentList.Add(outDir);
+        psi.ArgumentList.Add(version);
+        psi.ArgumentList.Add("0"); // include_camera
+        psi.ArgumentList.Add("0"); // include_audio
+        psi.ArgumentList.Add("0"); // include_webview
+        psi.ArgumentList.Add("0"); // include_billing
+        psi.ArgumentList.Add("0"); // include_push
+        psi.ArgumentList.Add("0"); // include_three
+        psi.ArgumentList.Add(binDir); // ndk_llvm_bin
+        psi.ArgumentList.Add("1"); // include_macos_host
+        psi.ArgumentList.Add(repoRoot);
+        psi.Environment["PATH"] = $"{binDir}{Path.PathSeparator}{Environment.GetEnvironmentVariable("PATH")}";
+
+        using Process proc = Process.Start(psi)!;
+        string stdout = proc.StandardOutput.ReadToEnd();
+        string stderr = proc.StandardError.ReadToEnd();
+        proc.WaitForExit();
+        return (proc.ExitCode, stdout + "\n" + stderr);
+    }
+
+    private static void WriteSyntheticAuditPackage(string outDir, string pkgId, string version, string? pluginManifestVersionOverride)
+    {
+        string depsXml = pkgId switch
+        {
+            "Ravia.Host.iOS" => $"<dependencies><group targetFramework=\"net11.0-ios16.0\"><dependency id=\"Ravia.Native.ios\" version=\"{version}\" /></group></dependencies>",
+            "Ravia.Host.Android" => $"<dependencies><group targetFramework=\"net11.0-android28.0\"><dependency id=\"Ravia.Native.android-arm64\" version=\"{version}\" /></group></dependencies>",
+            "Ravia.Testing" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia.Native.osx-arm64\" version=\"{version}\" /></group><group targetFramework=\"net11.0-ios16.0\" /><group targetFramework=\"net11.0-android28.0\" /></dependencies>",
+            "Ravia.App" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia.Compiler\" version=\"{version}\" include=\"Analyzers,Build,BuildTransitive\" /></group><group targetFramework=\"net11.0-ios16.0\"><dependency id=\"Ravia.Compiler\" version=\"{version}\" include=\"Analyzers,Build,BuildTransitive\" /></group><group targetFramework=\"net11.0-android28.0\"><dependency id=\"Ravia.Compiler\" version=\"{version}\" include=\"Analyzers,Build,BuildTransitive\" /></group></dependencies>",
+            "Ravia.Host.MacOS" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia.Host\" version=\"{version}\" /></group></dependencies>",
+            "Ravia.WebGpu" or "Ravia.Video.Web" or "Ravia.MapLibre.Web" or "Ravia.Audio.Web" or "Ravia.Camera.Web" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia.Web\" version=\"{version}\" /></group></dependencies>",
+            "Ravia.Fx" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia\" version=\"{version}\" /></group></dependencies>",
+            "Ravia.Video.Apple" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia.Video\" version=\"{version}\" /></group></dependencies>",
+            _ => "<dependencies />",
+        };
+
+        string nuspec = $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+              <metadata>
+                <id>{pkgId}</id>
+                <version>{version}</version>
+                <authors>Ravia</authors>
+                <description>Synthetic audit package</description>
+                {depsXml}
+              </metadata>
+            </package>
+            """;
+
+        string target = Path.Combine(outDir, $"{pkgId}.{version}.nupkg");
+        using var fs = File.Create(target);
+        using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
+        WriteEntry(zip, $"{pkgId}.nuspec", nuspec);
+
+        switch (pkgId)
+        {
+            case "Ravia.Native.osx-arm64":
+                WriteEntry(zip, "runtimes/osx-arm64/native/libravia_native.dylib", "stub");
+                WriteEntry(zip, "native/osx-arm64/libravia_native.a", "stub");
+                WriteEntry(zip, "buildTransitive/Ravia.Native.osx-arm64.targets", "<Project />");
+                break;
+            case "Ravia.Native.ios":
+                WriteEntry(zip, "native/ios/ravia_native.xcframework/Info.plist", "<plist />");
+                WriteEntry(zip, "native/ios/ravia_native.xcframework/ios-arm64/libravia_native.a", "stub");
+                WriteEntry(zip, "native/ios/ravia_native.xcframework/ios-arm64-simulator/libravia_native.a", "stub");
+                WriteEntry(zip, "native/ios/ios-arm64.exports", "_ravia_context_create\n");
+                WriteEntry(zip, "native/ios/ios-arm64-simulator.exports", "_ravia_context_create\n");
+                WriteEntry(zip, "buildTransitive/Ravia.Native.ios.targets", "<Project />");
+                break;
+            case "Ravia.Native.android-arm64":
+                WriteEntry(zip, "native/android/arm64-v8a/libravia_native.so", "stub");
+                WriteEntry(zip, "buildTransitive/Ravia.Native.android-arm64.targets", "<Project />");
+                break;
+            case "Ravia.Testing":
+                WriteEntry(zip, "lib/net11.0/Ravia.Testing.dll", "stub");
+                WriteEntry(zip, "lib/net11.0/Ravia.Testing.xml", "<doc />");
+                WriteEntry(zip, "buildTransitive/Ravia.Testing.targets", "<Project />");
+                break;
+            case "Ravia.App":
+                WriteEntry(zip, "buildTransitive/Ravia.App.props", "<Project />");
+                WriteEntry(zip, "buildTransitive/Ravia.App.Native.props", "<Project />");
+                WriteEntry(zip, "buildTransitive/Ravia.App.targets", "<Project />");
+                WriteEntry(zip, "buildTransitive/Ravia.App.Native.targets", "<Project />");
+                WriteEntry(zip, "build/Ravia.App.Native.props", "<Project />");
+                WriteEntry(zip, "build/Ravia.App.Native.targets", "<Project />");
+                WriteEntry(zip, "buildTransitive/Ravia.App.Plugins.targets", "<Project />");
+                WriteEntry(zip, "build/Ravia.App.Plugins.targets", "<Project />");
+                break;
+            case "Ravia.Host.MacOS":
+                WriteEntry(zip, "lib/net11.0/Ravia.Host.MacOS.dll", "stub");
+                WriteEntry(zip, "lib/net11.0/Ravia.Host.MacOS.xml", "<doc />");
+                WriteEntry(zip, "build/Ravia.Host.MacOS.targets", "<Project />");
+                WriteEntry(zip, "buildTransitive/Ravia.Host.MacOS.targets", "<Project />");
+                break;
+            case "Ravia.MapLibre":
+                WriteEntry(zip, "buildTransitive/Ravia.MapLibre.targets", "<Project />");
+                break;
+            case "Ravia.A2Ui":
+                WriteEntry(zip, "analyzers/dotnet/cs/Ravia.A2Ui.Generators.dll", "stub");
+                break;
+            case "Ravia.Sqlite":
+                WriteEntry(zip, "analyzers/dotnet/cs/Ravia.Sqlite.Generators.dll", "stub");
+                WriteEntry(zip, "buildTransitive/Ravia.Sqlite.targets", "<Project />");
+                break;
+            case "Ravia.Cli":
+                WriteEntry(zip, "tools/net11.0/any/runtimes/osx-arm64/native/libravia_native.dylib", "stub");
+                break;
+            case "Ravia.Web":
+                WriteEntry(zip, "lib/net11.0/Ravia.Web.dll", "stub");
+                WriteEntry(zip, "lib/net11.0/Ravia.Web.xml", "<doc />");
+                WriteEntry(zip, "build/Ravia.Web.props", "<Project />");
+                WriteEntry(zip, "build/Ravia.Web.targets", "<Project />");
+                WriteEntry(zip, "buildTransitive/Ravia.Web.props", "<Project />");
+                WriteEntry(zip, "buildTransitive/Ravia.Web.targets", "<Project />");
+                foreach (string f in new[] { "ravia-web.js", "ravia-web-parity.js", "ravia-web-canvas2d.js", "ravia-web.css", "ravia-bridges.js" })
+                {
+                    WriteEntry(zip, $"staticwebassets/{f}", "// stub");
+                }
+
+                WriteEntry(zip, "tools/devhost/Ravia.Web.DevHost.dll", "stub");
+                WriteEntry(zip, "tools/devhost/Ravia.Web.DevHost.runtimeconfig.json", "{}");
+                WriteEntry(zip, "tools/devhost/Ravia.Web.DevHost.deps.json", "{}");
+                break;
+            case "Ravia.WebGpu":
+                WriteEntry(zip, "lib/net11.0/Ravia.WebGpu.dll", "stub");
+                WriteEntry(zip, "lib/net11.0/Ravia.WebGpu.xml", "<doc />");
+                WriteEntry(zip, "build/Ravia.WebGpu.targets", "<Project />");
+                WriteEntry(zip, "buildTransitive/Ravia.WebGpu.targets", "<Project />");
+                foreach (string f in new[]
+                {
+                    "ravia-webgpu.js", "ravia-webgpu-canvas2d.js", "ravia-webgpu-fx.js", "ravia-webgpu-input.js",
+                    "ravia-webgpu-ime.js", "ravia-webgpu-lifecycle.js", "ravia-webgpu-raster.js", "ravia-webgpu-viewport.js",
+                    "ravia-primitives.wgsl", "ravia-blur-kawase.wgsl", "ravia-fx-core.wgsl", "ravia-fx-procedural.wgsl", "ravia-light-sdf.wgsl",
+                })
+                {
+                    WriteEntry(zip, $"staticwebassets/{f}", "// stub");
+                }
+
+                break;
+            case "Ravia.Fx":
+            case "Ravia.Video.Apple":
+                WriteEntry(zip, $"lib/net11.0/{pkgId}.dll", "stub");
+                WriteEntry(zip, $"lib/net11.0/{pkgId}.xml", "<doc />");
+                break;
+            case "Ravia.Video.Web":
+            case "Ravia.MapLibre.Web":
+            case "Ravia.Audio.Web":
+            case "Ravia.Camera.Web":
+                WriteEntry(zip, $"lib/net11.0/{pkgId}.dll", "stub");
+                WriteEntry(zip, $"lib/net11.0/{pkgId}.xml", "<doc />");
+                WriteEntry(zip, $"build/{pkgId}.targets", "<Project />");
+                WriteEntry(zip, $"buildTransitive/{pkgId}.targets", "<Project />");
+                string[] assets = pkgId switch
+                {
+                    "Ravia.Video.Web" => ["ravia-web-video.js"],
+                    "Ravia.MapLibre.Web" => ["ravia-web-maplibre.js", "ravia-web-maplibre-overlays.js"],
+                    "Ravia.Audio.Web" => ["ravia-web-audio.js", "ravia-web-audio-worklet.js"],
+                    _ => ["ravia-web-camera.js"],
+                };
+                foreach (string asset in assets)
+                {
+                    WriteEntry(zip, $"staticwebassets/{asset}", "// stub");
+                }
+
+                break;
+            case "Ravia.Video":
+            case "Ravia.Camera":
+            case "Ravia.Audio":
+            case "Ravia.WebView":
+                string mVer = pluginManifestVersionOverride ?? version;
+                WriteEntry(zip, $"lib/net11.0/{pkgId}.dll", "stub");
+                WriteEntry(zip, "ravia/ravia.plugin.json", $"{{\"schemaVersion\":1,\"id\":\"{pkgId}\",\"version\":\"{mVer}\",\"kind\":\"native\",\"platforms\":{{\"macos\":{{\"package\":\"{pkgId}.Apple\",\"version\":\"{mVer}\",\"rids\":[\"osx-arm64\"],\"entryPoint\":\"{pkgId}.Apple.Plugin\"}}}}}}");
+                break;
+            default:
+                WriteEntry(zip, $"lib/net11.0/{pkgId}.dll", "stub");
+                break;
+        }
+    }
+
+    private static void WriteEntry(ZipArchive zip, string path, string content)
+    {
+        ZipArchiveEntry entry = zip.CreateEntry(path, CompressionLevel.NoCompression);
+        using Stream stream = entry.Open();
+        byte[] bytes = Encoding.UTF8.GetBytes(content);
+        stream.Write(bytes, 0, bytes.Length);
     }
 
     private static string LocateRepoRoot()

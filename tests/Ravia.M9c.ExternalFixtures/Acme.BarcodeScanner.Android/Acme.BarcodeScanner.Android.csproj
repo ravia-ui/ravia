@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Acme.BarcodeScanner.Android</AssemblyName>
+    <RootNamespace>Acme.Scanner</RootNamespace>
+    <PackageId>Acme.BarcodeScanner.Android</PackageId>
+    <Version>2.4.0</Version>
+    <IsPackable>true</IsPackable>
+    <Description>Outside-framework M9c.2 Android barcode scanner adapter fixture for Ravia UI.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Acme.BarcodeScanner" Version="2.4.0" />
+  </ItemGroup>
+</Project>

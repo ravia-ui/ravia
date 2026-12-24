@@ -59,6 +59,7 @@
   </Folder>
   <Folder Name="/src/Video/">
     <Project Path="src/Ravia.Video/Ravia.Video.csproj" />
+    <Project Path="src/Ravia.Video.Apple/Ravia.Video.Apple.csproj" />
     <Project Path="src/Ravia.Video.Web/Ravia.Video.Web.csproj" />
   </Folder>
   <Folder Name="/src/Camera/">

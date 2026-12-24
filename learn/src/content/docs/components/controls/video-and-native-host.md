@@ -18,10 +18,11 @@ When `DrmProtected="true"` is set—or whenever you mount `<NativeHost Host="@_s
 
 ## Enabling `Ravia.Video` in Your Host
 
-Both `<Video>` controls and OS decoders live together in the optional **`Ravia.Video`** package (single-targeted `net11.0`, zero reflection, NativeAOT-ready) so non-video apps stay under the `35 MiB` memory budget.
+`<Video>` controls and portable abstractions live in **`Ravia.Video`** (single-targeted `net11.0`, zero reflection, NativeAOT-ready) so non-video apps stay under the `35 MiB` memory budget. Apple hardware AVFoundation decoding ships in the companion **`Ravia.Video.Apple`** adapter package (`ravia add video` installs both packages and wires platform-conditional registration automatically in single-project apps; in `--split` workspaces it adds `Ravia.Video.Apple` to Apple heads and prints head-wiring instructions):
 
-- **Desktop (macOS arm64):** pass `VideoPlayerFactory: RaviaVideo.CreateDefaultFactory` and optional `MaxVideoBytes` (default `64 MiB`) on `WindowOptions`.
-- **iOS (`IosRaviaAppDelegate`):** override `VideoPlayerFactory => RaviaVideo.CreateDefaultFactory` (`DefaultMobileVideoBytes = 32 MiB`).
+- **Desktop (macOS arm64):** reference `Ravia.Video` and `Ravia.Video.Apple`, call `builder.UseAppleVideo()` (or `AppleRaviaVideo.RegisterAsDefaultPlatformFactory()` before `RaviaVideo.CreateDefaultFactory`), and pass `VideoPlayerFactory: RaviaVideo.CreateDefaultFactory` with optional `MaxVideoBytes` (default `64 MiB`) on `WindowOptions`.
+- **iOS (`IosRaviaAppDelegate`):** reference `Ravia.Video` and `Ravia.Video.Apple`, call `builder.UseAppleVideo()` (or `AppleRaviaVideo.RegisterAsDefaultPlatformFactory()`), and override `VideoPlayerFactory => RaviaVideo.CreateDefaultFactory` (`DefaultMobileVideoBytes = 32 MiB`).
+- **Desktop (Windows / Linux) & Headless Tests:** reference `Ravia.Video` and call `builder.UseVideo()` (`RaviaVideo.CreateDefaultFactory` provides deterministic synthetic NV12/P010 fallback when no platform decoder is registered).
 - **Android (`AndroidRaviaActivity`):** override `VideoPlayerFactory => () => AndroidRaviaVideo.CreateDefaultFactory(this)` (`DefaultMobileVideoBytes = 32 MiB`). If you use `<NativeHost>` or `<Video DrmProtected="true">` on Android, also override `EnableNativeHostUnderlay => true`.
 
 ## Built-In `<Video>` Control Parameters

@@ -645,6 +645,311 @@ public sealed class LaneEW4bCliAddAndRoutesTests
         Assert.True(File.Exists(Path.Combine(wkOut, "b.example.com", "apple-app-site-association")));
     }
 
+    [Fact]
+    public async Task AddCommand_Video_InstallsAndWiresAppleAdapter()
+    {
+        using var temp = new TempDir();
+        string appProj = Path.Combine(temp.Path, "VideoApp.csproj");
+        string appCs = Path.Combine(temp.Path, "App.cs");
+        File.WriteAllText(appProj, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFrameworks>net11.0;net11.0-ios;net11.0-android</TargetFrameworks>
+                <RaviaVersion>0.1.0-alpha.6</RaviaVersion>
+              </PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(appCs, """
+            using Ravia;
+
+            public static class App
+            {
+                public static void Configure(RaviaAppBuilder builder)
+                {
+                }
+            }
+            """);
+
+        using var dryOut = new StringWriter();
+        using var dryErr = new StringWriter();
+        int dryExit = await RaviaCliApp.RunAsync(["add", "video", "--project", appProj, "--dry-run", "--json"], dryOut, dryErr);
+        Assert.Equal(0, dryExit);
+        Assert.Contains("\"applePackage\": \"Ravia.Video.Apple\"", dryOut.ToString(), StringComparison.Ordinal);
+
+        using var applyOut = new StringWriter();
+        using var applyErr = new StringWriter();
+        int applyExit = await RaviaCliApp.RunAsync(["add", "video", "--project", appProj, "--json"], applyOut, applyErr);
+        Assert.Equal(0, applyExit);
+
+        string csprojText = File.ReadAllText(appProj);
+        Assert.Contains("Include=\"Ravia.Video\"", csprojText, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Ravia.Video.Apple\"", csprojText, StringComparison.Ordinal);
+
+        string appCsText = File.ReadAllText(appCs);
+        Assert.Contains("using Ravia.Video;", appCsText, StringComparison.Ordinal);
+        Assert.Contains("using Ravia.Video.Apple;", appCsText, StringComparison.Ordinal);
+        Assert.Contains("builder.UseAppleVideo();", appCsText, StringComparison.Ordinal);
+        Assert.Contains("builder.UseVideo();", appCsText, StringComparison.Ordinal);
+
+        // Repeat run is strictly idempotent.
+        using var repeatOut = new StringWriter();
+        using var repeatErr = new StringWriter();
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "video", "--project", appProj, "--json"], repeatOut, repeatErr));
+        Assert.Equal(appCsText, File.ReadAllText(appCs));
+
+        // Legacy upgrade: existing plain `builder.UseVideo();` upgrades cleanly to Apple hardware registration.
+        using var legacyTemp = new TempDir();
+        string legacyProj = Path.Combine(legacyTemp.Path, "LegacyVideoApp.csproj");
+        string legacyAppCs = Path.Combine(legacyTemp.Path, "App.cs");
+        File.WriteAllText(legacyProj, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFrameworks>net11.0;net11.0-ios</TargetFrameworks>
+                <RaviaVersion>0.1.0-alpha.6</RaviaVersion>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Ravia.Video" Version="0.1.0-alpha.6" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(legacyAppCs, """
+            using Ravia;
+            using Ravia.Video;
+
+            public static class App
+            {
+                public static void Configure(RaviaAppBuilder builder)
+                {
+                    builder.UseVideo();
+                }
+            }
+            """);
+
+        using var upgOut = new StringWriter();
+        using var upgErr = new StringWriter();
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "video", "--project", legacyProj, "--json"], upgOut, upgErr));
+        string upgradedAppCs = File.ReadAllText(legacyAppCs);
+        Assert.Contains("using Ravia.Video.Apple;", upgradedAppCs, StringComparison.Ordinal);
+        Assert.Contains("builder.UseAppleVideo();", upgradedAppCs, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Ravia.Video.Apple\"", File.ReadAllText(legacyProj), StringComparison.Ordinal);
+
+        // Repeat run after upgrade is idempotent.
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "video", "--project", legacyProj, "--json"], upgOut, upgErr));
+        Assert.Equal(upgradedAppCs, File.ReadAllText(legacyAppCs));
+
+        // Explicit synthetic-only opt-in (`UseVideo(syntheticOnly: true)`) is preserved untouched.
+        using var synTemp = new TempDir();
+        string synProj = Path.Combine(synTemp.Path, "SynVideoApp.csproj");
+        string synAppCs = Path.Combine(synTemp.Path, "App.cs");
+        File.WriteAllText(synProj, File.ReadAllText(legacyProj));
+        string originalSynAppCs = """
+            using Ravia;
+            using Ravia.Video;
+
+            public static class App
+            {
+                public static void Configure(RaviaAppBuilder builder)
+                {
+                    builder.UseVideo(syntheticOnly: true);
+                }
+            }
+            """;
+        File.WriteAllText(synAppCs, originalSynAppCs);
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "video", "--project", synProj, "--json"], upgOut, upgErr));
+        Assert.Equal(originalSynAppCs, File.ReadAllText(synAppCs));
+
+        // Round 3 P2 #2: Multiple methods + commented registrations must NOT rewrite unrelated ConfigureOther.
+        using var multiMethodTemp = new TempDir();
+        string mmProj = Path.Combine(multiMethodTemp.Path, "MultiMethodApp.csproj");
+        string mmAppCs = Path.Combine(multiMethodTemp.Path, "App.cs");
+        File.WriteAllText(mmProj, File.ReadAllText(legacyProj));
+        string originalMmAppCs = """
+            using Ravia;
+            using Ravia.Video;
+
+            public static class App
+            {
+                public static void Configure(RaviaAppBuilder builder)
+                {
+                    // builder.UseVideo();
+                    builder.UseVideo(syntheticOnly: true);
+                }
+
+                private static void ConfigureOther(RaviaAppBuilder builder)
+                {
+                    builder.UseVideo();
+                }
+            }
+            """;
+        File.WriteAllText(mmAppCs, originalMmAppCs);
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "video", "--project", mmProj, "--json"], upgOut, upgErr));
+        Assert.Equal(originalMmAppCs, File.ReadAllText(mmAppCs));
+
+        // Round 4 P1 #1, P1 #2, P2 #3: Single-line Configure, multiline comment before call, inline arg comment,
+        // and expression-bodied Configure followed by unrelated method — all syntax-validated with Roslyn.
+        static void AssertValidCSharpSyntaxAllTargets(string code)
+        {
+            string[][] symbolSets = [[], ["ANDROID"], ["IOS"], ["RAVIA_BROWSER"]];
+            foreach (string[] symbols in symbolSets)
+            {
+                var parseOpts = Microsoft.CodeAnalysis.CSharp.CSharpParseOptions.Default.WithPreprocessorSymbols(symbols);
+                Microsoft.CodeAnalysis.SyntaxTree tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code, parseOpts);
+                Microsoft.CodeAnalysis.Diagnostic[] errors = tree.GetDiagnostics()
+                    .Where(static d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
+                    .ToArray();
+                Assert.True(
+                    errors.Length == 0,
+                    $"Roslyn syntax errors ({string.Join(",", symbols)}): {string.Join("; ", errors.Select(static e => e.ToString()))}\n{code}");
+            }
+        }
+
+        // (a) Single-line Configure method `{ builder.UseVideo(); }` must start #if on a new line (no CS1040).
+        using (var singleLineTemp = new TempDir())
+        {
+            string slProj = Path.Combine(singleLineTemp.Path, "SingleLineApp.csproj");
+            string slAppCs = Path.Combine(singleLineTemp.Path, "App.cs");
+            File.WriteAllText(slProj, File.ReadAllText(legacyProj));
+            File.WriteAllText(slAppCs, """
+                using Ravia;
+                using Ravia.Video;
+
+                public static class App
+                {
+                    public static void Configure(RaviaAppBuilder builder) { builder.UseVideo(); }
+                }
+                """);
+            Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "video", "--project", slProj, "--json"], upgOut, upgErr));
+            string migrated = File.ReadAllText(slAppCs);
+            Assert.Contains("builder.UseAppleVideo();", migrated, StringComparison.Ordinal);
+            AssertValidCSharpSyntaxAllTargets(migrated);
+        }
+
+        // (b) Multiline comment ending right before standalone invocation + trailing inline comment: migrated cleanly, comments preserved.
+        using (var commentTemp = new TempDir())
+        {
+            string cmProj = Path.Combine(commentTemp.Path, "CommentApp.csproj");
+            string cmAppCs = Path.Combine(commentTemp.Path, "App.cs");
+            File.WriteAllText(cmProj, File.ReadAllText(legacyProj));
+            File.WriteAllText(cmAppCs, """
+                using Ravia;
+                using Ravia.Video;
+
+                public static class App
+                {
+                    public static void Configure(RaviaAppBuilder builder)
+                    {
+                        /* Hardware video registration
+                         */ builder.UseVideo(); // keep valid
+                    }
+                }
+                """);
+            Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "video", "--project", cmProj, "--json"], upgOut, upgErr));
+            string migrated = File.ReadAllText(cmAppCs);
+            Assert.Contains("/* Hardware video registration", migrated, StringComparison.Ordinal);
+            Assert.Contains("*/", migrated, StringComparison.Ordinal);
+            Assert.Contains("// keep valid", migrated, StringComparison.Ordinal);
+            Assert.Contains("builder.UseAppleVideo();", migrated, StringComparison.Ordinal);
+            AssertValidCSharpSyntaxAllTargets(migrated);
+        }
+
+        // (b2) Round 5 P3: Comment inside the invocation itself is preserved untouched with a manual-wiring note.
+        using (var innerCommentTemp = new TempDir())
+        {
+            string icProj = Path.Combine(innerCommentTemp.Path, "InnerCommentApp.csproj");
+            string icAppCs = Path.Combine(innerCommentTemp.Path, "App.cs");
+            File.WriteAllText(icProj, File.ReadAllText(legacyProj));
+            string originalInner = """
+                using Ravia;
+                using Ravia.Video;
+
+                public static class App
+                {
+                    public static void Configure(RaviaAppBuilder builder)
+                    {
+                        builder.UseVideo(/* retain default playback configuration */);
+                    }
+                }
+                """;
+            File.WriteAllText(icAppCs, originalInner);
+            using var icOut = new StringWriter();
+            using var icErr = new StringWriter();
+            Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "video", "--project", icProj, "--json"], icOut, icErr));
+            string afterInner = File.ReadAllText(icAppCs);
+            Assert.Equal(originalInner, afterInner);
+            Assert.Contains("/* retain default playback configuration */", afterInner, StringComparison.Ordinal);
+            Assert.Contains("UseAppleVideo()", icOut.ToString(), StringComparison.Ordinal);
+            AssertValidCSharpSyntaxAllTargets(afterInner);
+        }
+
+        // (d) Round 5 P1: Non-standalone expression contexts (assignment, discard, lambda) must NOT be rewritten into invalid C#.
+        string[] expressionBodies =
+        [
+            "var configured = builder.UseVideo();",
+            "_ = builder.UseVideo();",
+            "Action enable = () => builder.UseVideo();",
+        ];
+        foreach (string exprStmt in expressionBodies)
+        {
+            using var exprStmtTemp = new TempDir();
+            string esProj = Path.Combine(exprStmtTemp.Path, "ExprStmtApp.csproj");
+            string esAppCs = Path.Combine(exprStmtTemp.Path, "App.cs");
+            File.WriteAllText(esProj, File.ReadAllText(legacyProj));
+            string originalEs = $$"""
+                using System;
+                using Ravia;
+                using Ravia.Video;
+
+                public static class App
+                {
+                    public static void Configure(RaviaAppBuilder builder)
+                    {
+                        {{exprStmt}}
+                    }
+                }
+                """;
+            File.WriteAllText(esAppCs, originalEs);
+            using var esOut = new StringWriter();
+            using var esErr = new StringWriter();
+            Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "video", "--project", esProj, "--json"], esOut, esErr));
+            string afterEs = File.ReadAllText(esAppCs);
+            Assert.Equal(originalEs, afterEs);
+            Assert.Contains("UseAppleVideo()", esOut.ToString(), StringComparison.Ordinal);
+            AssertValidCSharpSyntaxAllTargets(afterEs);
+        }
+
+        // (c) Expression-bodied Configure followed by unrelated block-bodied ConfigureOther must NOT touch ConfigureOther.
+        using (var exprTemp = new TempDir())
+        {
+            string exProj = Path.Combine(exprTemp.Path, "ExprApp.csproj");
+            string exAppCs = Path.Combine(exprTemp.Path, "App.cs");
+            File.WriteAllText(exProj, File.ReadAllText(legacyProj));
+            string originalExprAppCs = """
+                using Ravia;
+                using Ravia.Video;
+
+                public static class App
+                {
+                    public static void Configure(RaviaAppBuilder builder)
+                        => builder.UseVideo(syntheticOnly: true);
+
+                    private static void ConfigureOther(RaviaAppBuilder builder)
+                    {
+                        builder.UseVideo();
+                    }
+                }
+                """;
+            File.WriteAllText(exAppCs, originalExprAppCs);
+            using var exOut = new StringWriter();
+            using var exErr = new StringWriter();
+            Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "video", "--project", exProj, "--json"], exOut, exErr));
+            Assert.Equal(originalExprAppCs, File.ReadAllText(exAppCs));
+            Assert.Contains("not block-bodied", exOut.ToString(), StringComparison.OrdinalIgnoreCase);
+            AssertValidCSharpSyntaxAllTargets(File.ReadAllText(exAppCs));
+        }
+    }
+
     private sealed class TempDir : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(

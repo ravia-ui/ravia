@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "Ravia.Video",
+  "version": "0.1.0-alpha.6",
+  "kind": "native",
+  "raviaVersionRange": ">=0.1.0-alpha.6 <1.0.0",
+  "platforms": {
+    "macos": {
+      "package": "Ravia.Video.Apple",
+      "version": "0.1.0-alpha.6",
+      "rids": ["osx-arm64"],
+      "minOsVersion": "13.0",
+      "nativeAssetKinds": ["dll"],
+      "entryPoint": "Ravia.Video.Apple.AppleVideoPlugin",
+      "requiredCapabilities": ["video.playback"],
+      "optionalCapabilities": ["video.drm-underlay"]
+    },
+    "ios": {
+      "package": "Ravia.Video.Apple",
+      "version": "0.1.0-alpha.6",
+      "rids": ["ios-arm64"],
+      "simulatorRids": ["iossimulator-arm64"],
+      "minOsVersion": "16.0",
+      "nativeAssetKinds": ["dll"],
+      "entryPoint": "Ravia.Video.Apple.AppleVideoPlugin",
+      "requiredCapabilities": ["video.playback"],
+      "optionalCapabilities": ["video.drm-underlay"]
+    }
+  }
+}

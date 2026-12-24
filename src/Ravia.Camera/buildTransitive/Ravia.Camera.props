@@ -1,5 +1,3 @@
 <Project>
-  <ItemGroup>
-    <RaviaRequiredPermission Include="Camera" Source="Ravia.Camera" />
-  </ItemGroup>
+  <!-- Camera permission is contributed in Ravia.Camera.targets so plugin-managed apps can scope permissions per target. -->
 </Project>

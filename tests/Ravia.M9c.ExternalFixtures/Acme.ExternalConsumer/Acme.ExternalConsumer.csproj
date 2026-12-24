@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Acme.ExternalConsumer</AssemblyName>
+    <RootNamespace>Acme.ExternalConsumer</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Ravia" Version="$(RaviaPackageVersion)" />
+    <PackageReference Include="Ravia.Bridge" Version="$(RaviaPackageVersion)" />
+    <PackageReference Include="Ravia.Host" Version="$(RaviaPackageVersion)" />
+    <PackageReference Include="Ravia.Video" Version="$(RaviaPackageVersion)" />
+    <PackageReference Include="Ravia.Video.Apple" Version="$(RaviaPackageVersion)" />
+    <PackageReference Include="Acme.BarcodeScanner" Version="2.4.0" />
+    <PackageReference Include="Acme.BarcodeScanner.Apple" Version="2.4.0" />
+    <PackageReference Include="Acme.BarcodeScanner.Windows" Version="2.4.0" />
+    <PackageReference Include="Acme.BarcodeScanner.Android" Version="2.4.0" />
+    <PackageReference Include="Community.Acme.Scanner.Linux" Version="1.1.0" />
+    <PackageReference Include="Acme.PortableCharts" Version="1.0.0" />
+    <PackageReference Include="Acme.ViewportProbe" Version="1.0.0" />
+  </ItemGroup>
+</Project>

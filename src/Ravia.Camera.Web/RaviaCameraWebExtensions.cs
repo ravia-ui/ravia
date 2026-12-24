@@ -4,6 +4,50 @@ using Ravia.Web;
 namespace Ravia.Camera.Web;
 
 /// <summary>
+/// Public parameterless-constructible <see cref="IRaviaPlugin"/> entrypoint for the
+/// <c>Ravia.Camera.Web</c> adapter (matching <c>ravia/ravia.plugin.json</c> <c>entryPoint</c>).
+/// When <see cref="RaviaWebHost"/> is exposed via <see cref="IBridgeHostContext.TryGetHostExtension{TExtension}"/>,
+/// registers both <see cref="BrowserCameraService"/> (with demand-frame wakeups) and the
+/// <see cref="CameraView"/> DOM adapter; otherwise falls back cleanly to bridge-only registration.
+/// </summary>
+public sealed class WebCameraPlugin : IRaviaPlugin
+{
+    private readonly WebCameraOptions? _options;
+    private readonly IWebCameraInterop? _interop;
+    private readonly Action? _onAfterEvent;
+
+    /// <summary>Initializes a new <see cref="WebCameraPlugin"/> instance with default options.</summary>
+    public WebCameraPlugin()
+        : this(options: null, interop: null, onAfterEvent: null)
+    {
+    }
+
+    /// <summary>Initializes a new <see cref="WebCameraPlugin"/> instance with optional overrides.</summary>
+    public WebCameraPlugin(
+        WebCameraOptions? options,
+        IWebCameraInterop? interop = null,
+        Action? onAfterEvent = null)
+    {
+        _options = options;
+        _interop = interop;
+        _onAfterEvent = onAfterEvent;
+    }
+
+    /// <inheritdoc />
+    public void Register(RaviaPluginContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.HostContext.TryGetHostExtension<RaviaWebHost>(out RaviaWebHost? webHost))
+        {
+            _ = webHost.UseWebCamera(context.Bridge, _options, _interop, _onAfterEvent);
+            return;
+        }
+
+        _ = context.Bridge.UseWebCamera(_options, _interop, _onAfterEvent);
+    }
+}
+
+/// <summary>
 /// Opt-in registration extensions for <c>Ravia.Camera.Web</c>. Calling <see cref="UseWebCamera(RaviaWebHost, RaviaBridgeServices?, WebCameraOptions?, IWebCameraInterop?, Action?)"/>
 /// auto-registers <see cref="BrowserCameraService"/> on <c>host.Components.Bridge</c> (when <c>services</c> is omitted)
 /// and wires <see cref="CameraView"/> DOM rendering plus Browser WASM demand-frame wakeups.
@@ -89,7 +133,7 @@ public static class RaviaCameraWebExtensions
         Action? onAfterEvent = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.UsePlugin(new RaviaWebCameraPlugin(options, interop, onAfterEvent));
+        return builder.UsePlugin(new WebCameraPlugin(options, interop, onAfterEvent));
     }
 
     /// <summary>Attaches or replaces the demand-frame wakeup callback on an already-registered <see cref="BrowserCameraService"/>.</summary>
@@ -117,14 +161,5 @@ public static class RaviaCameraWebExtensions
     private sealed class WebCameraWakeupHolder(BrowserCameraService service)
     {
         public BrowserCameraService Service { get; } = service;
-    }
-
-    private sealed class RaviaWebCameraPlugin(
-        WebCameraOptions? options,
-        IWebCameraInterop? interop,
-        Action? onAfterEvent) : IRaviaPlugin
-    {
-        public void Register(RaviaPluginContext context) =>
-            context.Bridge.UseWebCamera(options, interop, onAfterEvent);
     }
 }

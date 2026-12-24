@@ -348,6 +348,26 @@ internal sealed unsafe partial class AppleCameraSession : ICameraSession
     }
 }
 
+/// <summary>
+/// Public parameterless-constructible <see cref="IRaviaPlugin"/> entrypoint for the
+/// <c>Ravia.Camera.Apple</c> adapter (matching <c>ravia/ravia.plugin.json</c> <c>entryPoint</c>).
+/// </summary>
+[ExcludeFromCodeCoverage]
+public sealed class AppleCameraPlugin : IRaviaPlugin
+{
+    /// <summary>Initializes a new <see cref="AppleCameraPlugin"/> instance.</summary>
+    public AppleCameraPlugin()
+    {
+    }
+
+    /// <inheritdoc />
+    public void Register(RaviaPluginContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        context.Bridge.RegisterOrUpdateDefault<ICameraService>(static () => new AppleCameraService(), ownsLifetime: false);
+    }
+}
+
 /// <summary>Fluent <see cref="RaviaAppBuilder"/> extension registering <see cref="AppleCameraService"/>.</summary>
 public static class AppleCameraPluginExtensions
 {
@@ -367,11 +387,5 @@ public static class AppleCameraPluginExtensions
         ArgumentNullException.ThrowIfNull(bridge);
         bridge.RegisterOrUpdateDefault<ICameraService>(static () => new AppleCameraService(), ownsLifetime: false);
         return bridge;
-    }
-
-    private sealed class AppleCameraPlugin : IRaviaPlugin
-    {
-        public void Register(RaviaPluginContext context) =>
-            context.Bridge.RegisterOrUpdateDefault<ICameraService>(static () => new AppleCameraService(), ownsLifetime: false);
     }
 }

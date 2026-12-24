@@ -563,6 +563,31 @@ internal sealed partial class AndroidCameraSession : ICameraSession, IAndroidLif
     }
 }
 
+/// <summary>
+/// Public parameterless-constructible <see cref="IRaviaPlugin"/> entrypoint for the
+/// <c>Ravia.Camera.Android</c> adapter (matching <c>ravia/ravia.plugin.json</c> <c>entryPoint</c>).
+/// </summary>
+[ExcludeFromCodeCoverage]
+public sealed class AndroidCameraPlugin : IRaviaPlugin
+{
+    /// <summary>Initializes a new <see cref="AndroidCameraPlugin"/> instance.</summary>
+    public AndroidCameraPlugin()
+    {
+    }
+
+    /// <inheritdoc />
+    public void Register(RaviaPluginContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        _ = context.HostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
+        bool allowNativeUnderlay = context.Configuration.EnableNativeHostUnderlay ||
+            context.NativeHostBackend is not null;
+        context.Bridge.RegisterOrUpdateDefault<ICameraService>(
+            new AndroidCameraService(hooks, allowNativeUnderlay),
+            ownsLifetime: false);
+    }
+}
+
 /// <summary>Fluent <see cref="RaviaAppBuilder"/> extension registering <see cref="AndroidCameraService"/>.</summary>
 public static class AndroidCameraPluginExtensions
 {
@@ -587,18 +612,5 @@ public static class AndroidCameraPluginExtensions
         _ = hostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
         bridge.RegisterOrUpdateDefault<ICameraService>(() => new AndroidCameraService(hooks, allowNativeUnderlay), ownsLifetime: false);
         return bridge;
-    }
-
-    private sealed class AndroidCameraPlugin : IRaviaPlugin
-    {
-        public void Register(RaviaPluginContext context)
-        {
-            _ = context.HostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
-            bool allowNativeUnderlay = context.Configuration.EnableNativeHostUnderlay ||
-                context.NativeHostBackend is not null;
-            context.Bridge.RegisterOrUpdateDefault<ICameraService>(
-                new AndroidCameraService(hooks, allowNativeUnderlay),
-                ownsLifetime: false);
-        }
     }
 }

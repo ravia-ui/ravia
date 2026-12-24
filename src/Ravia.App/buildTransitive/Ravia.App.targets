@@ -269,4 +269,8 @@
   <!-- Continuous Native Generation (CNG) entrypoints, manifests, and config-plugin permission validation. -->
   <Import Project="$(MSBuildThisFileDirectory)Ravia.App.Cng.targets"
           Condition="Exists('$(MSBuildThisFileDirectory)Ravia.App.Cng.targets')" />
+
+  <!-- M9c.1 belt-and-suspenders RAVPLG005 missing-props check for app projects with ravia.plugins.json. -->
+  <Import Project="$(MSBuildThisFileDirectory)Ravia.App.Plugins.targets"
+          Condition="Exists('$(MSBuildThisFileDirectory)Ravia.App.Plugins.targets')" />
 </Project>

@@ -1,6 +1,43 @@
 namespace Ravia.Video;
 
 /// <summary>
+/// Public <see cref="IRaviaPlugin"/> entrypoint registering <c>Ravia.Video</c>'s portable
+/// <see cref="IVideoPlayerFactory"/> on a <see cref="RaviaAppBuilder"/> or generated plugin pipeline.
+/// </summary>
+public sealed class RaviaVideoPlugin : IRaviaPlugin
+{
+    private readonly bool _syntheticOnly;
+
+    /// <summary>
+    /// Creates a <see cref="RaviaVideoPlugin"/> using <see cref="RaviaVideo.CreateDefaultFactory"/>.
+    /// </summary>
+    public RaviaVideoPlugin()
+        : this(syntheticOnly: false)
+    {
+    }
+
+    /// <summary>
+    /// Creates a <see cref="RaviaVideoPlugin"/> selecting either the synthetic-only or default factory.
+    /// </summary>
+    /// <param name="syntheticOnly">When <c>true</c>, forces <see cref="RaviaVideo.CreateSyntheticFactory"/>.</param>
+    public RaviaVideoPlugin(bool syntheticOnly)
+    {
+        _syntheticOnly = syntheticOnly;
+    }
+
+    /// <inheritdoc />
+    public void Register(RaviaPluginContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        Func<IVideoPlayerFactory> factory = _syntheticOnly
+            ? RaviaVideo.CreateSyntheticFactory
+            : RaviaVideo.CreateDefaultFactory;
+        context.SetVideoPlayerFactory(factory);
+        context.Bridge.RegisterOrUpdateDefault<IVideoPlayerFactory>(factory, ownsLifetime: false);
+    }
+}
+
+/// <summary>
 /// Fluent, NativeAOT-trim-safe <see cref="RaviaAppBuilder"/> extensions wiring <c>Ravia.Video</c>
 /// zero-copy hardware &amp; synthetic media players without coupling <c>Ravia.Video</c> to <c>Ravia.Host</c>.
 /// </summary>
@@ -14,17 +51,5 @@ public static class RaviaVideoPluginExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         return builder.UsePlugin(new RaviaVideoPlugin(syntheticOnly));
-    }
-
-    private sealed class RaviaVideoPlugin(bool syntheticOnly) : IRaviaPlugin
-    {
-        public void Register(RaviaPluginContext context)
-        {
-            Func<IVideoPlayerFactory> factory = syntheticOnly
-                ? RaviaVideo.CreateSyntheticFactory
-                : RaviaVideo.CreateDefaultFactory;
-            context.SetVideoPlayerFactory(factory);
-            context.Bridge.RegisterOrUpdateDefault<IVideoPlayerFactory>(factory, ownsLifetime: false);
-        }
     }
 }

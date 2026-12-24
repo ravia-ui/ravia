@@ -57,7 +57,7 @@ internal static partial class AddCommand
 
     private const string RepoNuGetCondition = "'$(RaviaRepoRoot)' == ''";
     private const string RepoLocalCondition = "'$(RaviaRepoRoot)' != ''";
-    private const string DefaultFallbackVersion = "0.1.0-alpha.6";
+    internal const string DefaultFallbackVersion = "0.1.0-alpha.6";
 
     [GeneratedRegex(@"public\s+static\s+void\s+Configure\s*\(\s*(?:global::)?(?:Ravia\.)?RaviaAppBuilder\s+(?<param>[A-Za-z_][A-Za-z0-9_]*)\s*\)", RegexOptions.CultureInvariant)]
     private static partial Regex ConfigureMethodRegex();
@@ -70,6 +70,17 @@ internal static partial class AddCommand
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+
+        (bool handledByPlugins, int pluginExitCode) = await TryRunPluginModeAsync(
+            args,
+            stdout,
+            stderr,
+            workingDirectory,
+            ct).ConfigureAwait(false);
+        if (handledByPlugins)
+        {
+            return pluginExitCode;
+        }
 
         if (!TryParseArgs(
             args,
@@ -249,8 +260,10 @@ internal static partial class AddCommand
         {
             if (ws.IsSplit && feature.IsFederatedHardware)
             {
+                string appleMethod = feature.AppleUseMethod ?? feature.UseMethod ?? string.Empty;
+                string androidMethod = feature.AndroidUseMethod ?? feature.UseMethod ?? string.Empty;
                 notes.Add(
-                    $"Split workspace detected: wire {feature.AppleUseMethod}() / {feature.AndroidUseMethod}() in your .iOS, .Android, and .Desktop head entrypoints (skipped platform adapter wiring in {Path.GetFileName(ws.CoreProjectPath)}'s Shared App.cs).");
+                    $"Split workspace detected: wire {appleMethod}() / {androidMethod}() in your .iOS, .Android, and .Desktop head entrypoints (skipped platform adapter wiring in {Path.GetFileName(ws.CoreProjectPath)}'s Shared App.cs).");
             }
             else
             {
@@ -533,16 +546,8 @@ internal static partial class AddCommand
         string original = File.ReadAllText(appCsPath);
         string newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
 
-        // Idempotency check: skip if any of this feature's Use* methods are already invoked.
-        if ((feature.UseMethod is not null && ContainsMethodInvocation(original, feature.UseMethod)) ||
-            (feature.AppleUseMethod is not null && ContainsMethodInvocation(original, feature.AppleUseMethod)) ||
-            (feature.AndroidUseMethod is not null && ContainsMethodInvocation(original, feature.AndroidUseMethod)) ||
-            (feature.WebUseMethod is not null && ContainsMethodInvocation(original, feature.WebUseMethod)))
-        {
-            return;
-        }
-
-        Match match = ConfigureMethodRegex().Match(original);
+        string maskedOriginal = MaskCSharpCommentsAndStrings(original);
+        Match match = ConfigureMethodRegex().Match(maskedOriginal);
         if (!match.Success)
         {
             notes.Add($"Could not locate 'public static void Configure(RaviaAppBuilder ...)' in '{appCsPath}'; skipped builder wiring.");
@@ -550,15 +555,57 @@ internal static partial class AddCommand
         }
 
         string paramName = match.Groups["param"].Value;
-        int braceIdx = original.IndexOf('{', match.Index + match.Length);
-        if (braceIdx < 0)
+        int firstBodyTokenIdx = match.Index + match.Length;
+        while (firstBodyTokenIdx < maskedOriginal.Length && char.IsWhiteSpace(maskedOriginal[firstBodyTokenIdx]))
         {
-            notes.Add($"Could not locate opening brace of Configure(...) in '{appCsPath}'; skipped builder wiring.");
+            firstBodyTokenIdx++;
+        }
+
+        if (firstBodyTokenIdx >= maskedOriginal.Length || maskedOriginal[firstBodyTokenIdx] != '{')
+        {
+            notes.Add($"Skipped automatic wiring in '{Path.GetFileName(appCsPath)}': 'Configure(...)' is not block-bodied (e.g. expression-bodied); wire {feature.AppleUseMethod ?? feature.UseMethod}() manually.");
+            return;
+        }
+
+        int braceIdx = firstBodyTokenIdx;
+        int closeBraceIdx = FindMatchingClosingBrace(maskedOriginal, braceIdx);
+        if (closeBraceIdx < 0)
+        {
+            notes.Add($"Could not locate closing brace of Configure(...) in '{appCsPath}'; skipped builder wiring.");
+            return;
+        }
+
+        string maskedBody = maskedOriginal[(braceIdx + 1)..closeBraceIdx];
+
+        // Idempotency check scoped strictly to Configure(...) body (ignoring comments, strings, and other methods).
+        bool hasAppleCall = feature.AppleUseMethod is not null && ContainsMethodInvocation(maskedBody, feature.AppleUseMethod);
+        bool hasAndroidCall = feature.AndroidUseMethod is not null && ContainsMethodInvocation(maskedBody, feature.AndroidUseMethod);
+        bool hasWebCall = feature.WebUseMethod is not null && ContainsMethodInvocation(maskedBody, feature.WebUseMethod);
+        bool hasCoreCall = feature.UseMethod is not null && ContainsMethodInvocation(maskedBody, feature.UseMethod);
+
+        if (hasAppleCall || hasAndroidCall || hasWebCall || (hasCoreCall && !feature.IsFederatedHardware))
+        {
             return;
         }
 
         string wiringBlock = BuildAppCsWiringBlock(feature, paramName, newline);
-        string updated = original.Insert(braceIdx + 1, newline + wiringBlock);
+        string updated;
+        bool upgradedLegacyCoreCall = false;
+
+        if (hasCoreCall && feature.IsFederatedHardware && feature.UseMethod is not null)
+        {
+            if (!TryUpgradeLegacyCoreCall(original, maskedBody, braceIdx + 1, paramName, feature.UseMethod, wiringBlock, newline, out updated))
+            {
+                notes.Add($"Preserved existing '{paramName}.{feature.UseMethod}(...)' call in '{Path.GetFileName(appCsPath)}'; wire {feature.AppleUseMethod ?? feature.UseMethod}() manually if Apple hardware playback is desired.");
+                return;
+            }
+
+            upgradedLegacyCoreCall = true;
+        }
+        else
+        {
+            updated = original.Insert(braceIdx + 1, newline + wiringBlock);
+        }
 
         // Insert missing using directives at the top of App.cs.
         string usingsBlock = BuildMissingUsingsBlock(updated, feature, newline);
@@ -576,9 +623,13 @@ internal static partial class AddCommand
                 File.WriteAllText(appCsPath, updated, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             }
 
-            string actionLabel = feature.IsFederatedHardware
-                ? $"Wired platform-conditional {feature.AndroidUseMethod}() / {feature.AppleUseMethod}() / {feature.UseMethod}() in App.cs"
-                : $"Wired {feature.UseMethod}() in App.cs";
+            string androidLabel = feature.AndroidUseMethod ?? feature.UseMethod ?? string.Empty;
+            string appleLabel = feature.AppleUseMethod ?? feature.UseMethod ?? string.Empty;
+            string actionLabel = upgradedLegacyCoreCall
+                ? $"Upgraded {feature.UseMethod}() to platform-conditional {androidLabel}() / {appleLabel}() / {feature.UseMethod}() in App.cs"
+                : feature.IsFederatedHardware
+                    ? $"Wired platform-conditional {androidLabel}() / {appleLabel}() / {feature.UseMethod}() in App.cs"
+                    : $"Wired {feature.UseMethod}() in App.cs";
             edits.Add(new AddFileEditEntry(appCsPath, "app.cs", [actionLabel]));
         }
     }

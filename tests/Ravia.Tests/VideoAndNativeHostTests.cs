@@ -410,7 +410,7 @@ public sealed partial class VideoAndNativeHostTests
         Assert.True(File.Exists(mp4Path), $"Missing offline MP4 fixture at {mp4Path}");
 
         // 1. Verify AppleAvFoundationVideoPlayer lifecycle (clear + FairPlay/DRM AVPlayerLayer underlay handle).
-        using (IVideoPlayer clearPlayer = RaviaVideo.CreateDefaultFactory().CreatePlayer(mp4Path, drmProtected: false))
+        using (IVideoPlayer clearPlayer = Ravia.Video.Apple.AppleRaviaVideo.CreateDefaultFactory().CreatePlayer(mp4Path, drmProtected: false))
         {
             clearPlayer.ApplyProps(new VideoProps(source: mp4Path, playing: true, muted: true, loop: true));
             clearPlayer.Seek(0.25);
@@ -418,7 +418,7 @@ public sealed partial class VideoAndNativeHostTests
             clearPlayer.NotifySurfacePurged();
         }
 
-        using (IVideoPlayer drmPlayer = RaviaVideo.CreateDefaultFactory().CreatePlayer(mp4Path, drmProtected: true))
+        using (IVideoPlayer drmPlayer = Ravia.Video.Apple.AppleRaviaVideo.CreateDefaultFactory().CreatePlayer(mp4Path, drmProtected: true))
         {
             Assert.NotNull(drmPlayer.DrmUnderlaySurface);
             Assert.NotEqual(0, drmPlayer.DrmUnderlaySurface!.NativeLayerHandle);

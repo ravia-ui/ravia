@@ -53,6 +53,7 @@
     <ProjectReference Include="../../src/Ravia.Maps/Ravia.Maps.csproj" />
     <ProjectReference Include="../../src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
     <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video.Apple/Ravia.Video.Apple.csproj" />
     <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" />
     <ProjectReference Include="../../src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
     <ProjectReference Include="../../src/Ravia.WebView/Ravia.WebView.csproj" />
