@@ -89,7 +89,7 @@ This check found no defect where imported glTF clones (F3a-2) meet picking and p
 
 ## Labels and accessible meshes (F3b-4)
 
-On `main`, 2026-12-24. A crash found on phones is fixed (below). Both phones were checked again on the final code from `main` (below); the macOS and iOS Simulator rows are from before the last review fixes, except that `make aot-check` ran the macOS smoke check again and passed.
+On `main` as `924bd1c`, 2026-12-24. A crash found on phones is fixed (below). Both phones were checked again on the final code from `main` (below); the macOS and iOS Simulator rows are from before the last review fixes, except that `make aot-check` ran the macOS smoke check again and passed.
 
 - **Tests:** all 1,850 tests of `Ravia.Three.Tests` pass, 37 of them from the review rounds on `main`. An earlier run had one failure, `TextureReady_RedrawsADemandCanvasExactlyOnce` (a decoded image left over from another test); its class then passed five times alone and in both later full runs. The cause was not found.
 - **Coverage:** 94.5 % of the lines in changed files (2,722 of 2,880), measured on the final code.
