@@ -352,7 +352,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when** a developer can build just the portable libraries or one selected host, add a native plugin by one ID and run the same shared app on the supported targets. Verify Windows and Linux packages on x64 and ARM64, including hardware, available system software, forced CPU rendering and recovery. Preserve macOS, iOS, Android and both Web backends.
 
-*Status: 🟡 **In progress** (`M9.0` `ed7869f` ✅, `M9.1` `26b2c00` ✅, M9c reassessment recorded; **`M9c.1 ∥ M9c.2`** released on `f218555`; `G-arm64` & `H-arm64` released on `26b2c00`; [`milestones/m9.md`](milestones/m9.md)). x64 queues await hardware.*
+*Status: 🟡 **In progress** (`M9.0` `ed7869f` ✅, `M9.1` `26b2c00` ✅, M9c reassessment recorded, **`M9c.1 ∥ M9c.2` `9144cbe` ✅**; Wave `9B` released; `G-arm64` & `H-arm64` released on `26b2c00`; [`milestones/m9.md`](milestones/m9.md)). x64 queues await hardware.*
 
 ---
 
