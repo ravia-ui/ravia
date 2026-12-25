@@ -41,11 +41,18 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         try
         {
-            _ = _lifecycle.Publish(HostWindowLifecycleEvent.Closing);
+            EndRelativePointer();
         }
         finally
         {
-            PostWakeup();
+            try
+            {
+                _ = _lifecycle.Publish(HostWindowLifecycleEvent.Closing);
+            }
+            finally
+            {
+                PostWakeup();
+            }
         }
     }
 

@@ -95,14 +95,14 @@ public sealed class StressThousandMeshesTests
     public async Task RoutesSwitchToTheStressScene()
     {
         using RaviaTestHost<M10Routes> host = RaviaTestHost.Create(new M10Routes(), s_options);
-        await host.TapAsync(UiTarget.ByKey("route-stress"));
+        await host.ShowPageAsync("stress");
         _ = host.AdvanceTime(1f / 60);
         Assert.True(host.Root.ShowsStress);
         Assert.False(host.Root.ShowsCreatingAScene);
         Assert.NotNull(await host.FindByKeyAsync("stress-stats"));
         Assert.NotNull(await host.FindByKeyAsync("stress-view"));
 
-        await host.TapAsync(UiTarget.ByKey("route-seams"));
+        await host.ShowPageAsync("seams");
         _ = host.AdvanceTime(1f / 60);
         Assert.False(host.Root.ShowsStress);
     }

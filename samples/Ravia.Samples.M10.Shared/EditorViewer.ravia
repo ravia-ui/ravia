@@ -1,0 +1,42 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Controls
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+@* Route 304 (plan m10d F3b-3): handles, dragging, two camera controls and a captured mouse on cubes and an imported model. *@
+<Col Class="w-full h-full bg-app px-4 pt-3 pb-4 gap-2">
+    <Row Class="gap-2 items-center">
+        <Select Options="@s_tools" Value="@_tool" ValueChanged="Use" AriaLabel="Tool" TestId="editor-tool" Class="w-36" />
+        <Menu @bind-IsOpen="_menuOpen" Items="@_options" OnSelect="Choose" TestId="editor-menu">
+            <Trigger>
+                <Button OnClick="ToggleMenu" TestId="editor-options" Class="px-3 min-h-9 rounded-lg bg-surface-elevated text-primary text-sm items-center justify-center">Options</Button>
+            </Trigger>
+        </Menu>
+    </Row>
+    <Text Class="text-sm text-secondary" TestId="editor-status">@_status</Text>
+    <ThreeCanvas @ref="_canvas" OnCreated="Created" AccessibilityLabel="Editor" TestId="editor-canvas"
+                 Camera="@(new() { Position = (0, 1.2f, 6) })" Class="flex-1 min-h-[140px] rounded-lg overflow-hidden">
+        <TrackballControls @ref="_ball" Enabled="@_trackball" EnableDamping="true" />
+        <OrbitControls @ref="_orbit" Enabled="@(!_trackball)" EnableDamping="true" />
+        <PointerLockControls @ref="_look" OnLockChange="LockChanged" />
+        @* One control for all, so that the nearest part is dragged. The panel moves as a whole; the cubes stand in no Group. *@
+        <DragControls Enabled="@Dragging" Objects="@_parts" TransformGroup="true" OnStart="Started" OnEnd="Ended" />
+        <TransformControls Enabled="@(!Dragging)" Object="@_selected" Mode="@Mode" Space="@_space"
+                           TranslationSnap="@(_snap ? .25f : null)" RotationSnap="@(_snap ? MathF.PI / 12 : null)" ScaleSnap="@(_snap ? .25f : null)"
+                           OnStart="Started" OnEnd="Ended" />
+        <AmbientLight Intensity="1" />
+        <DirectionalLight Position="@((3, 4, 5))" Intensity="3" />
+        @* An uneven scale here would skew a turned cube, which could then only be moved. *@
+        <Primitive Object="@_stand">
+            <Mesh @ref="_teal" Name="Teal cube" OnClick="Select"><BoxGeometry Args="@(.7f, .7f, .7f)" /><MeshStandardMaterial Color="teal" /></Mesh>
+            <Mesh @ref="_blue" Name="Blue cube" OnClick="Select"><BoxGeometry Args="@(.7f, .7f, .7f)" /><MeshStandardMaterial Color="royalblue" /></Mesh>
+            <Mesh @ref="_red" Name="Red cube" OnClick="Select"><BoxGeometry Args="@(.7f, .7f, .7f)" /><MeshStandardMaterial Color="tomato" /></Mesh>
+        </Primitive>
+        @if (_panel != null)
+        {
+            <Primitive Object="@_panel" OnClick="Select" />
+        }
+    </ThreeCanvas>
+</Col>

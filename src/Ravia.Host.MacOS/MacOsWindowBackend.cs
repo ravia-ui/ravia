@@ -84,7 +84,12 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private bool _primaryPressed;
     private bool _secondaryPressed;
     private bool _ctrlSecondaryClickActive;
-    public void ResetPointerButtons() => _ctrlSecondaryClickActive = _primaryPressed = _secondaryPressed = false;
+    public void ResetPointerButtons()
+    {
+        _ctrlSecondaryClickActive = _primaryPressed = _secondaryPressed = false;
+        EndRelativePointer();
+    }
+
     private int _disposedFlag;
     private int _wakeupPending;
 
@@ -811,11 +816,18 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             ResetOverlayInputStateOnResignKey();
             try
             {
-                PublishLifecycleEvent(HostWindowLifecycleEvent.Deactivated);
+                EndRelativePointer();
             }
             finally
             {
-                _onWindowResignKey?.Invoke();
+                try
+                {
+                    PublishLifecycleEvent(HostWindowLifecycleEvent.Deactivated);
+                }
+                finally
+                {
+                    _onWindowResignKey?.Invoke();
+                }
             }
         }
         finally

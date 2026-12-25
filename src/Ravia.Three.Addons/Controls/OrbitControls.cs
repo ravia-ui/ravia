@@ -78,41 +78,15 @@ public class OrbitControls : IDisposable
         else
         {
             if (!EnablePan) return false;
-            float unit = _camera switch
-            {
-                PerspectiveCamera p => 2 * p.Position.DistanceTo(Target) * MathF.Tan(p.GetEffectiveFOV() * MathF.PI / 360) / height,
-                OrthographicCamera o => (o.Top - o.Bottom) / (o.Zoom * height),
-                _ => 0
-            };
-            if (!(unit > 0) || !float.IsFinite(unit)) return false;
-            float horizontal = _camera is OrthographicCamera ortho
-                ? (ortho.Right - ortho.Left) / (ortho.Zoom * width) : unit;
-            if (!(horizontal > 0) || !float.IsFinite(horizontal)) return false;
-            Vector3 right = new(1, 0, 0), up = new(0, 1, 0);
-            right.ApplyQuaternion(_camera.Quaternion);
-            if (Ground) up.CrossVectors(_camera.Up, right).Normalize();
-            else up.ApplyQuaternion(_camera.Quaternion);
-            _pan.AddScaledVector(right, -dx * horizontal).AddScaledVector(up, dy * unit);
+            return ControlMath.Pan(_camera, Target, dx, dy, width, height, Ground, ref _pan);
         }
         return true;
     }
 
     internal float Zoom(float delta)
     {
-        if (!Enabled || !EnableZoom || _disposed || !float.IsFinite(delta) || delta == 0) return 0;
-        bool ortho = _camera is OrthographicCamera;
-        float radius = _camera is OrthographicCamera o ? 1 / o.Zoom : _camera.Position.DistanceTo(Target);
-        if (!(radius > 0) || !float.IsFinite(radius)) return 0;
-        float min = ortho ? 1e-6f : MathF.Max(1e-6f, MinDistance);
-        float max = ortho ? 1e6f : MaxDistance;
-        if (!(max >= min) || !float.IsFinite(min) || min > MathF.Exp(80)) return 0;
-        float current = MathF.Log(radius) + _logZoom;
-        float requested = current - .001f * delta;
-        float bounded = Math.Clamp(requested, MathF.Log(min), MathF.Min(80, MathF.Log(max)));
-        float accepted = bounded - current;
-        if (accepted * delta >= 0) return 0;
-        _logZoom += accepted;
-        return bounded == requested ? delta : MathF.CopySign(MathF.Min(MathF.Abs(delta), MathF.Abs(accepted) * 1000), delta);
+        if (!Enabled || !EnableZoom || _disposed) return 0;
+        return ControlMath.Zoom(_camera, Target, MinDistance, MaxDistance, delta, ref _logZoom);
     }
 
     /// <summary>Advances the pending motion and reports whether the camera changed.</summary>
@@ -120,7 +94,7 @@ public class OrbitControls : IDisposable
     {
         if (!Enabled || _disposed || !Pending || !double.IsFinite(deltaSeconds)) return false;
         if (EnableDamping && deltaSeconds <= 0) return false;
-        float a = EnableDamping ? (float)(1 - Math.Pow(1d - _factor, 60 * Math.Min(.05, deltaSeconds))) : 1;
+        float a = EnableDamping ? ControlMath.Share(_factor, deltaSeconds) : 1;
         // A positive tick below float resolution cannot reduce the residual.
         if (1 - a == 1) { Cancel(); return false; }
         Vector3 before = _camera.Position, offset = before, up = _camera.Up;
@@ -132,15 +106,8 @@ public class OrbitControls : IDisposable
         float theta = MathF.Atan2(offset.X, offset.Z) + a * _azimuth;
         float requestedPhi = MathF.Atan2(MathF.Sqrt(offset.X * offset.X + offset.Z * offset.Z), offset.Y) + a * _polar;
         float phi = Math.Clamp(requestedPhi, 1e-6f, MathF.PI - 1e-6f);
-        bool zoomed = false;
-        if (_camera is OrthographicCamera o && _logZoom != 0)
-        {
-            float previousZoom = o.Zoom;
-            o.Zoom *= MathF.Exp(-a * _logZoom);
-            o.UpdateProjectionMatrix();
-            zoomed = previousZoom != o.Zoom;
-        }
-        else if (_logZoom != 0) radius *= MathF.Exp(a * _logZoom);
+        bool zoomed = ControlMath.ZoomLens(_camera, a * _logZoom);
+        if (_camera is not OrthographicCamera) radius *= MathF.Exp(a * _logZoom);
         Vector3 target = Target;
         target.AddScaledVector(_pan, a);
         Target = target;
@@ -149,17 +116,11 @@ public class OrbitControls : IDisposable
         offset.ApplyQuaternion(basis.Invert());
         _camera.Position.AddVectors(Target, offset);
         _camera.LookAt(Target);
-        _azimuth = Decay(_azimuth, a);
-        _polar = requestedPhi == phi ? Decay(_polar, a) : 0;
-        _logZoom = Decay(_logZoom, a);
+        _azimuth = ControlMath.Decay(_azimuth, a);
+        _polar = requestedPhi == phi ? ControlMath.Decay(_polar, a) : 0;
+        _logZoom = ControlMath.Decay(_logZoom, a);
         if (_pan.MultiplyScalar(1 - a).LengthSq() < 1e-10f) _pan = default;
         return zoomed || !before.Equals(_camera.Position);
-    }
-
-    private static float Decay(float value, float amount)
-    {
-        value *= 1 - amount;
-        return MathF.Abs(value) < 1e-5f ? 0 : value;
     }
 
     internal void Cancel()

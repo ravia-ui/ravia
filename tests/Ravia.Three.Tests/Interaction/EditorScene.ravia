@@ -1,0 +1,134 @@
+@namespace Ravia.Three.Tests.Interaction
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+@* 200 x 200 view, 90 degrees, camera at z = 5: one unit is 20 px at z = 0. Handles are 2.375 units per unit of size. *@
+<ScrollView TestId="scroller" Class="w-full h-full">
+    @if (ShowCanvas)
+    {
+        <ThreeCanvas @ref="Canvas" Camera="@View" FrameLoop="@Loop" Class="@(Tall ? "w-full h-[230px] shrink-0" : "w-full h-[200px] shrink-0")">
+            @if (ShowLook && LookFirst)
+            {
+                <PointerLockControls @ref="Looker" Enabled="@LookEnabled" PointerSpeed="@LookSpeed" OnLockChange="@Locked" />
+            }
+            @if (ShowOrbit)
+            {
+                <OrbitControls @ref="Orbit" Enabled="@OrbitEnabled" EnableDamping="@Damping" />
+            }
+            @if (ShowLook && !LookFirst)
+            {
+                <PointerLockControls @ref="Looker" Enabled="@LookEnabled" PointerSpeed="@LookSpeed" OnLockChange="@Locked" />
+            }
+            @if (ShowBall)
+            {
+                <TrackballControls @ref="Ball" EnableDamping="@Damping" />
+            }
+            @if (ShowDrag)
+            {
+                <DragControls @ref="Drag" Enabled="@EditorsEnabled" Objects="@(Inline ? new THREE.Object3D[] { Dragged! } : DragObjects)"
+                              Recursive="@Recursive" TransformGroup="@MoveGroup" OnStart="@Start" OnChange="@Change" OnEnd="@End" />
+            }
+            @if (ShowTransform)
+            {
+                <TransformControls @ref="Transform" Enabled="@EditorsEnabled" Object="@Target" Mode="@Mode" Space="@Space" Size="@Size"
+                                   TranslationSnap="@Snap" OnStart="@Start" OnChange="@Change" OnEnd="@End" />
+            }
+            @if (ShowSecond)
+            {
+                <PerspectiveCamera MakeDefault="true" Position="@(new THREE.Vector3(0, 0, 6))" />
+            }
+            <Group @ref="Outer" Position="@GroupPosition" Rotation="@GroupRotation" Scale="@GroupScale">
+                @if (Listen)
+                {
+                    <Mesh @ref="Cube" OnClick="@Log("click")" OnDoubleClick="@Log("double")" OnContextMenu="@(Menu ? Log("menu") : default)"
+                          OnPointerDown="@Log("down")" OnPointerUp="@Log("up")" OnPointerCancel="@Log("cancel")"
+                          OnPointerOver="@Log("over")" OnPointerOut="@Log("out")">
+                        <BoxGeometry />
+                        <MeshBasicMaterial />
+                    </Mesh>
+                }
+                else
+                {
+                    <Mesh @ref="Cube"><BoxGeometry /><MeshBasicMaterial /></Mesh>
+                }
+            </Group>
+            @if (ShowLabel)
+            {
+                <Html Position="@(new THREE.Vector3(1.2f, 0, -1))" Occlude="true" TestId="behind"><Text>behind</Text></Html>
+            }
+            @if (ShowWall)
+            {
+                <Mesh Position="@(new THREE.Vector3(0, 0, -2))" OnClick="@Log("wall")" OnPointerDown="@Log("wall down")" OnPointerUp="@Log("wall up")"
+                      OnPointerOver="@Log("wall over")" OnPointerOut="@Log("wall out")">
+                    <BoxGeometry Args="@(40, 40, 0.1f)" />
+                    <MeshBasicMaterial />
+                </Mesh>
+            }
+        </ThreeCanvas>
+    }
+    <Box Class="w-full h-[600px] shrink-0" />
+    @if (ShowPopup)
+    {
+        <Button Class="w-[40px] h-[20px]">
+            <Popover Open="true" CloseOnOutsideClick="true" OnClose="Dismissed"><Text>popup</Text></Popover>
+        </Button>
+    }
+</ScrollView>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public OrbitControls? Orbit;
+    public DragControls? Drag;
+    public TrackballControls? Ball;
+    public TransformControls? Transform;
+    public PointerLockControls? Looker;
+    public Group? Outer;
+    public Mesh? Cube;
+    public CanvasCamera View { get; set; } = new() { Fov = 90 };
+    public THREE.FrameLoop Loop { get; set; } = THREE.FrameLoop.Demand;
+    public bool ShowCanvas = true, ShowOrbit, ShowBall, OrbitEnabled = true, Damping, ShowDrag, ShowTransform, ShowWall, ShowSecond, ShowPopup, ShowLabel, Tall;
+    public bool EditorsEnabled = true, Recursive = true, MoveGroup, Inline, Listen, Menu;
+    public bool ShowLook, LookFirst, LookEnabled = true;
+    public float LookSpeed = 1;
+    public THREE.Object3D? Target, Dragged;
+    public THREE.Object3D[]? DragObjects;
+    public THREE.TransformMode Mode;
+    public THREE.TransformSpace Space;
+    public float Size = 1;
+    public float? Snap;
+    public THREE.Vector3 GroupPosition = default, GroupScale = new(1, 1, 1);
+    public THREE.Euler GroupRotation = new();
+    public readonly List<string> Trace = [];
+    public Action? Started, Changed, Ended;
+    public int Dismissals, Changes;
+    public object? EventOwner;
+
+    public void Set(Action<EditorScene> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+
+    private void Dismissed()
+    {
+        Dismissals++;
+        ShowPopup = false;
+        StateHasChanged();
+    }
+
+    private RaviaCallback<THREE.ThreePointerEvent> Log(string name) => new((Trace, name), static (o, _) =>
+    {
+        var (trace, name) = ((List<string>, string))o;
+        trace.Add(name);
+    });
+
+    private RaviaCallback<bool> Locked => new(this, (_, on) => { Trace.Add(on ? "locked" : "free"); Changed?.Invoke(); });
+
+    private RaviaCallback<THREE.ObjectEditEvent> Start => new(EventOwner ?? this, (_, _) => { Trace.Add("start"); Started?.Invoke(); });
+
+    private RaviaCallback<THREE.ObjectEditEvent> Change => new(EventOwner ?? this, (_, _) => { Changes++; Changed?.Invoke(); });
+
+    private RaviaCallback<THREE.ObjectEditEvent> End => new(EventOwner ?? this, (_, e) => { Trace.Add(e.Cancelled ? "cancelled" : "end"); Ended?.Invoke(); });
+}

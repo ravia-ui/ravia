@@ -63,7 +63,14 @@ internal sealed partial class PointerDispatcher : IDisposable
     {
         var control = _state.Control;
         var kind = _input.Action;
-        if (kind == ViewAction.Exit) { FlushHover(); return; }
+        if (kind == ViewAction.Exit)
+        {
+            // A handle that is held stays marked while the pointer is outside.
+            if (!_editing) HoverEditors(false);
+            FlushHover();
+            return;
+        }
+
         if (kind == ViewAction.PinchEnd)
         {
             if (_input.PinchCancelled) control?.Cancel();
@@ -85,20 +92,6 @@ internal sealed partial class PointerDispatcher : IDisposable
                 _state.Invalidate();
             return;
         }
-        Registry.Begin();
-        if (!_input.Outside && Registry.Count > 0)
-            _state.Picking.CollectUi(_state.Scene, _state.Camera,
-                new Vector2(2 * _input.X / _input.Width - 1, 1 - 2 * _input.Y / _input.Height), Registry);
-        Registry.Sort();
-        int direct = Registry.Length;
-        if (_capture >= 0 && kind != ViewAction.Refresh)
-            Registry.Offer(_last, Registry.Slots[_capture].Target);
-        if (Registry.Overflow || direct > _hover.Length && kind is ViewAction.Move or ViewAction.Down or ViewAction.Refresh)
-        {
-            _cancel = true;
-            return;
-        }
-
         // Measure slop in host logical points, independently of viewport transforms.
         float x = _input.Routed ? _input.ScreenX : _input.X;
         float y = _input.Routed ? _input.ScreenY : _input.Y;
@@ -113,6 +106,21 @@ internal sealed partial class PointerDispatcher : IDisposable
             float dx = x - _x, dy = y - _y;
             _dragged |= dx * dx + dy * dy > 16;
         }
+        if (RouteEdit(kind)) return;
+        Registry.Begin();
+        if (!_input.Outside && Registry.Count > 0)
+            _state.Picking.CollectUi(_state.Scene, _state.Camera,
+                new Vector2(2 * _input.X / _input.Width - 1, 1 - 2 * _input.Y / _input.Height), Registry);
+        Registry.Sort();
+        int direct = Registry.Length;
+        if (_capture >= 0 && kind != ViewAction.Refresh)
+            Registry.Offer(_last, Registry.Slots[_capture].Target);
+        if (Registry.Overflow || direct > _hover.Length && kind is ViewAction.Move or ViewAction.Down or ViewAction.Refresh)
+        {
+            _cancel = true;
+            return;
+        }
+
         if (kind is ViewAction.Move or ViewAction.Refresh or ViewAction.Down)
             Reconcile(Boundary(direct));
         if (kind == ViewAction.Refresh || _cancel) return;
@@ -144,7 +152,12 @@ internal sealed partial class PointerDispatcher : IDisposable
             Trim(delivered);
         }
         if (_cancel) return;
-        if (kind == ViewAction.Hold && _context) _claimed = true;
+        if (kind == ViewAction.Hold && _context)
+        {
+            // The menu wins over a drag that has not started.
+            _claimed = true;
+            EndEdit(cancelled: false);
+        }
         if (kind == ViewAction.Up)
         {
             if (_pressed && !_dragged && !_context)

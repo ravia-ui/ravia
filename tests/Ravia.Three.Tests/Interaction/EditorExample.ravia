@@ -1,0 +1,34 @@
+@namespace Ravia.Three.Tests.Interaction
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+<Col Class="w-full h-full">
+    <Button OnClick="NextMode">Mode</Button>
+    <Button OnClick="Look">Look around</Button>
+    <Text>@_hint</Text>
+    <ThreeCanvas FrameLoop="Demand">
+        <OrbitControls EnableDamping="true" />
+        <PointerLockControls @ref="_look" OnLockChange="LockChanged" />
+        <TransformControls Object="@_selected" Mode="@_mode" Space="@THREE.TransformSpace.Local"
+                           TranslationSnap="@(0.25f)" OnEnd="Edited" />
+        <Mesh OnClick="Select">
+            <BoxGeometry />
+            <MeshBasicMaterial />
+        </Mesh>
+    </ThreeCanvas>
+</Col>
+
+@code {
+    private PointerLockControls? _look;
+    private THREE.Object3D? _selected;
+    private THREE.TransformMode _mode;
+    private string _hint = "";
+
+    private void Select(THREE.ThreePointerEvent e) { _selected = e.EventObject; StateHasChanged(); }
+    private void NextMode() { _mode = (THREE.TransformMode)(((int)_mode + 1) % 3); StateHasChanged(); }
+    private void Look() { if (_look?.Lock() != true) { _hint = "Not available here"; StateHasChanged(); } }
+    private void LockChanged(bool locked) { _hint = locked ? "Press Escape to stop" : ""; StateHasChanged(); }
+    private void Edited(THREE.ObjectEditEvent e) { _hint = e.Cancelled ? "Cancelled" : "Moved"; StateHasChanged(); }
+}

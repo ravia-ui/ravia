@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
     <ProjectReference Include="../../src/Ravia.Three/Ravia.Three.csproj" />
     <ProjectReference Include="../../src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />
     <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />

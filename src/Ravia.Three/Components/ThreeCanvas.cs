@@ -136,6 +136,7 @@ public sealed partial class ThreeCanvas : RaviaComponent
     {
         ComponentId selfId = b.OwnerId;
         ThreeState state = _state ??= Create();
+        state.Host = b.ComponentHost as ComponentHost;
         if (!b.TryGetChild(selfId, ViewCallSite, 0u, out ThreeView? view, out ComponentId viewId))
         {
             view = new ThreeView { AutoAspect = false };

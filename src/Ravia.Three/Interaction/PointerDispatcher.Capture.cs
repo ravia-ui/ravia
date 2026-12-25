@@ -11,7 +11,7 @@ internal sealed partial class PointerDispatcher
     {
         if (epoch == 0 || epoch != _epoch || !_pressed || _cancel || _terminating || _keyboard) return;
         if (!acquire && _capture == _current) _capture = -1;
-        if (acquire && !_cameraDrag && _capture < 0 && Registry.Slots[_current].Hit.Object != null)
+        if (acquire && !_cameraDrag && !_editing && _capture < 0 && Registry.Slots[_current].Hit.Object != null)
         {
             _capture = _current;
             _last = Registry.Slots[_current].Hit;
@@ -75,7 +75,7 @@ internal sealed partial class PointerDispatcher
 
     private void Release()
     {
-        _pressed = _claimed = _context = _dragged = _cameraDrag = false;
+        _pressed = _claimed = _context = _dragged = _cameraDrag = _refused = false;
         _capture = -1;
         _last = default;
         for (int i = 0; i < Registry.Slots.Length; i++) Registry.Slots[i].Down = default;
@@ -101,6 +101,9 @@ internal sealed partial class PointerDispatcher
                 if (_cancel)
                 {
                     _cancel = false;
+                    try { EndEdit(cancelled: true); }
+                    catch (Exception ex) { error ??= ex; }
+                    HoverEditors(false);
                     while (_hoverCount > 0)
                     {
                         try { Exit(_hoverCount - 1); }

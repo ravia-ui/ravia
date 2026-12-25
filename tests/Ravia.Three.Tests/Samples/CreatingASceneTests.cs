@@ -47,14 +47,14 @@ public sealed class CreatingASceneTests
     public async Task RoutesSwitchToCreatingAScene()
     {
         using RaviaTestHost<M10Routes> host = RaviaTestHost.Create(new M10Routes(), s_options);
-        await host.TapAsync(UiTarget.ByKey("route-creating-a-scene"));
+        await host.ShowPageAsync("creating-a-scene");
         _ = host.AdvanceTime(1f / 60);
         Assert.True(host.Root.ShowsCreatingAScene);
         Assert.False(host.Root.ShowsWireframes);
         Assert.NotNull(await host.FindByKeyAsync("scene-status"));
         Assert.NotNull(await host.FindByKeyAsync("three-view"));
 
-        await host.TapAsync(UiTarget.ByKey("route-seams"));
+        await host.ShowPageAsync("seams");
         _ = host.AdvanceTime(1f / 60);
         Assert.False(host.Root.ShowsCreatingAScene);
     }

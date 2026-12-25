@@ -122,6 +122,7 @@ export default defineConfig({
             { label: 'Pick a mesh', slug: 'three/interaction-picking' },
             { label: 'Select and navigate', slug: 'three/interaction-controls' },
             { label: 'Label and reach meshes', slug: 'three/interaction-labels' },
+            { label: 'Edit objects and look around', slug: 'three/interaction-editor' },
             { label: 'Coming from React Three Fiber', slug: 'three/r3f-to-ravia' },
             { label: 'Coming from three.js', slug: 'three/threejs-to-ravia' },
           ],

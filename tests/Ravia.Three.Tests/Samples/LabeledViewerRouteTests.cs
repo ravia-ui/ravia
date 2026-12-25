@@ -39,7 +39,7 @@ public sealed class LabeledViewerRouteTests
             Assert.Equal(text, actual);
         }
 
-        await host.TapAsync(UiTarget.ByKey("route-labels"));
+        await host.ShowPageAsync("labels");
         await Expect("Two panels with labels");
         Assert.NotNull(await host.FindByKeyAsync("label-left"));
         Assert.NotNull(await host.FindByKeyAsync("label-right"));
@@ -70,7 +70,7 @@ public sealed class LabeledViewerRouteTests
 
         await host.TapAsync(UiTarget.ByKey("labels-reload"));
         await Expect("Two panels with labels");
-        await host.TapAsync(UiTarget.ByKey("route-seams"));
+        await host.ShowPageAsync("seams");
         Assert.Equal(retained, AssetWorker.Retained.Used);
     }
 
@@ -92,7 +92,7 @@ public sealed class LabeledViewerRouteTests
             {
                 for (int i = 0; i < 4; i++)
                 {
-                    await host.TapAsync(UiTarget.ByKey("route-labels"));
+                    await host.ShowPageAsync("labels");
                     long until = Environment.TickCount64 + 20_000;
                     while (await host.FindByKeyAsync("label-left") is null && Environment.TickCount64 < until)
                     {
@@ -101,7 +101,7 @@ public sealed class LabeledViewerRouteTests
                     }
 
                     Assert.NotNull(await host.FindByKeyAsync("label-left"));
-                    await host.TapAsync(UiTarget.ByKey("route-cubes"));
+                    await host.ShowPageAsync("cubes");
                     for (int f = 0; f < 4; f++) _ = host.AdvanceTime(1f / 60);
                     Assert.Null(await host.FindByKeyAsync("label-left"));
                 }

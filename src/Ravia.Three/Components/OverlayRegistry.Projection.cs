@@ -90,7 +90,7 @@ internal sealed partial class OverlayRegistry
             ref HtmlSlot slot = ref Html[HtmlOrder[i]];
             Vector3 world = default;
             world.SetFromMatrixPosition(slot.Anchor.MatrixWorld);
-            slot.Placed = IsVisibleInScene(slot.Anchor) &&
+            slot.Placed = IsVisibleInScene(slot.Anchor, state.Scene) &&
                 TryProject(camera, world, state.Size.X, state.Size.Y, slot.Factor, out slot.Place);
         }
 
@@ -106,7 +106,7 @@ internal sealed partial class OverlayRegistry
         for (int i = 0; i < ProxyCount; i++)
         {
             ref ProxySlot slot = ref Proxies[ProxyOrder[i]];
-            slot.Visible = IsVisibleInScene(slot.Target) && TryCover(slot.Target, camera, out slot.Area);
+            slot.Visible = IsVisibleInScene(slot.Target, state.Scene) && TryCover(slot.Target, camera, out slot.Area);
             changed |= slot.Visible != slot.Drawn || (slot.Visible && Moved(slot.Area, slot.DrawnArea));
         }
 
@@ -150,12 +150,13 @@ internal sealed partial class OverlayRegistry
             : a.Sequence < b.Sequence;
     }
 
-    private bool IsVisibleInScene(Object3D node)
+    /// <summary>Whether a node belongs to a scene and neither it nor an ancestor is hidden.</summary>
+    internal static bool IsVisibleInScene(Object3D node, Object3D scene)
     {
         for (Object3D? at = node; at != null; at = at.Parent)
         {
             if (!at.Visible) return false;
-            if (ReferenceEquals(at, state.Scene)) return true;
+            if (ReferenceEquals(at, scene)) return true;
         }
 
         return false;

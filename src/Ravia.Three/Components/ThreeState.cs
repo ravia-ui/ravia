@@ -267,11 +267,13 @@ public sealed partial class ThreeState
     /// <summary>Marks the canvas unmounted and stops its loop (the canvas disposes the renderer).</summary>
     internal void MarkDisposed()
     {
+        Exception? failure = null;
+        try { UnlockPointer(); }
+        catch (Exception ex) { failure = ex; }
         Renderer.TextureReady -= OnTextureReady;
         Renderer.RedrawRequested -= OnTextureReady;
-        Exception? failure = null;
         try { Input?.Dispose(); }
-        catch (Exception ex) { failure = ex; }
+        catch (Exception ex) { failure ??= ex; }
         Input = null;
         Overlay?.Dispose();
         Overlay = null;
@@ -352,6 +354,7 @@ public sealed partial class ThreeState
 
         if (FrameLoop == FrameLoop.Never) Renderer.ManualVideoDelta = delta;
         _picking?.PublishReady();
+        PlaceEditors();
         Renderer.Render(Scene, Camera);
         Overlay?.Update();
     }
@@ -367,7 +370,11 @@ public sealed partial class ThreeState
     }
 
     /// <summary>Called by the view after a resize or attach, so a re-rendered last frame uses the new size.</summary>
-    internal void SyncCameraToSize() => UpdateCamera();
+    internal void SyncCameraToSize()
+    {
+        UpdateCamera();
+        PlaceEditors();
+    }
 
     /// <summary>Keeps the active camera's aspect (perspective) or frustum (non-manual orthographic) on the canvas size.</summary>
     private void UpdateCamera()

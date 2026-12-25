@@ -13,7 +13,7 @@ public sealed class HelmetBenchRouteTests
     {
         using var host = RaviaTestHost.Create(new M10Routes(), new RaviaTestHostOptions { LogicalWidth = 480, LogicalHeight = 320 });
         Assert.Null(await host.FindByKeyAsync("bench-status"));
-        Assert.NotNull(await host.FindByKeyAsync("route-seams"));
+        Assert.NotNull(await host.FindByKeyAsync("m10-page"));
     }
 
     [Theory]
@@ -27,7 +27,7 @@ public sealed class HelmetBenchRouteTests
         {
             using var host = RaviaTestHost.Create(new M10Routes(), new RaviaTestHostOptions { LogicalWidth = 480, LogicalHeight = 320 });
             Assert.NotNull(await host.FindByKeyAsync(key));
-            Assert.Equal(bench == "labels", await host.FindByKeyAsync("route-seams") is not null);
+            Assert.Equal(bench == "labels", await host.FindByKeyAsync("m10-page") is not null);
         }
         finally
         {
@@ -170,7 +170,7 @@ public sealed class HelmetBenchRouteTests
 
             Assert.NotNull(status);
             Assert.EndsWith(".csv", status, StringComparison.Ordinal);
-            Assert.Null(await host.FindByKeyAsync("route-seams"));
+            Assert.Null(await host.FindByKeyAsync("m10-page"));
             string path = status[(status.LastIndexOf(" · ", StringComparison.Ordinal) + 3)..];
             string[] lines = File.ReadAllLines(path);
             File.Delete(path);

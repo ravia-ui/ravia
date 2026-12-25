@@ -1,9 +1,11 @@
 @namespace Ravia.Samples.M10.Shared
 @using Ravia
+@using Ravia.Controls
 
 <Col Class="w-full h-full bg-app pt-safe pl-safe pr-safe pb-safe" AriaLabel="M10 sample routes">
-    @if (_route is not (HelmetBenchRoute or PlainRoute))
+    @if (_route == SpotlightRoute)
     {
+    @* The four-light measurement depends on the size of its viewport, so this page keeps the bar it was measured with. *@
     <Row Class="gap-2 px-4 pt-3 items-center flex-wrap">
         <Button OnClick="ShowSeams"
                 TestId="route-seams"
@@ -32,29 +34,12 @@
         <Button OnClick="ShowSpotlight"
                 TestId="route-spotlight"
                 Class="@(_route == SpotlightRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Spotlight</Button>
-        @* Preserve the four-light measurement viewport exactly, including the original wrapping toolbar. *@
-        @if (_route != SpotlightRoute)
-        {
-            <Button OnClick="ShowEnvironments"
-                    TestId="route-environments"
-                    Class="@(_route == EnvironmentsRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Environments</Button>
-            <Button OnClick="ShowDynamicTextures"
-                    TestId="route-dynamic-textures"
-                    Class="@(_route == DynamicTexturesRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Dynamic textures</Button>
-            <Button OnClick="ShowLoaderInspect"
-                    TestId="route-loader-inspect"
-                    Class="@(_route == LoaderInspectRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Inspect glTF</Button>
-            <Button OnClick="ShowLoaderKtx2"
-                    TestId="route-loader-ktx2"
-                    Class="@(_route == LoaderKtx2Route ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">KTX2</Button>
-            <Button OnClick="ShowPicking"
-                    TestId="route-picking"
-                    Class="@(_route == PickingRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Picking</Button>
-            <Button OnClick="ShowCubes" TestId="route-cubes"
-                    Class="@(_route == CubesRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Interactive cubes</Button>
-            <Button OnClick="ShowLabeledViewer" TestId="route-labels"
-                    Class="@(_route == LabeledViewerRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Labeled viewer</Button>
-        }
+    </Row>
+    }
+    else if (_route is not (HelmetBenchRoute or PlainRoute))
+    {
+    <Row Class="px-4 pt-3">
+        <Select Options="@s_pages" Value="@PageOf(_route)" ValueChanged="GoTo" AriaLabel="Page" TestId="m10-page" Class="w-64" />
     </Row>
     }
     <Col Class="flex-1 min-h-0 w-full">
@@ -120,6 +105,10 @@
         {
             <LabeledViewer />
         }
+        else if (_route == EditorRoute)
+        {
+            <EditorViewer />
+        }
         else if (_route == PickingRoute)
         {
             <InteractivePicking />
@@ -165,8 +154,8 @@
     /// <summary>Shows the precompressed KTX2 textures (plan m10c F3a-3).</summary>
     public void ShowLoaderKtx2() => Show(LoaderKtx2Route);
 
-    // Route 33: the scripted SciFiHelmet + HDR memory run (plan m10c §8), opt-in via RAVIA_M10_BENCH=helmet. It has no
-    // button and hides the route bar (full-height canvas).
+    // Route 33: the scripted SciFiHelmet + HDR memory run (plan m10c §8), opt-in via RAVIA_M10_BENCH=helmet. It is not
+    // in the page list and hides that list (full-height canvas).
     private const int HelmetBenchRoute = 33;
 
     /// <summary>Shows the SciFiHelmet memory run (tests).</summary>
@@ -180,6 +169,7 @@
         "helmet" => HelmetBenchRoute,
         "plain" => PlainRoute,
         "labels" => LabeledViewerRoute, // a phone check without touch input
+        "editor" => EditorRoute,
         _ => SeamsRoute,
     };
 
@@ -201,6 +191,11 @@
 
     /// <summary>Shows labels and keyboard access on an imported model.</summary>
     public void ShowLabeledViewer() => Show(LabeledViewerRoute);
+
+    private const int EditorRoute = 304;
+
+    /// <summary>Shows object handles, dragging and the captured mouse.</summary>
+    public void ShowEditor() => Show(EditorRoute);
 
     private const int PickingRoute = 301;
 
@@ -247,6 +242,71 @@
 
     /// <summary>Shows the M10a F1c R3F basic route (declarative ThreeCanvas).</summary>
     public void ShowR3fBasic() => Show(R3fBasicRoute);
+
+    private static readonly SelectOption[] s_pages =
+    [
+        new(nameof(SeamsRoute), "Pre-wave seams"),
+        new(nameof(WireframesRoute), "Projected wireframes"),
+        new(nameof(CreatingASceneRoute), "Creating a scene"),
+        new(nameof(StressRoute), "1,000 meshes"),
+        new(nameof(R3fBasicRoute), "R3F basic"),
+        new(nameof(LightsMaterialsRoute), "Lights & materials"),
+        new(nameof(TexturesRoute), "Textures"),
+        new(nameof(ShadowsRoute), "Shadows"),
+        new(nameof(SpotlightRoute), "Spotlight"),
+        new(nameof(EnvironmentsRoute), "Environments"),
+        new(nameof(DynamicTexturesRoute), "Dynamic textures"),
+        new(nameof(LoaderInspectRoute), "Inspect glTF"),
+        new(nameof(LoaderKtx2Route), "KTX2"),
+        new(nameof(PickingRoute), "Picking"),
+        new(nameof(CubesRoute), "Interactive cubes"),
+        new(nameof(LabeledViewerRoute), "Labeled viewer"),
+        new(nameof(EditorRoute), "Editor"),
+    ];
+
+    private static string? PageOf(int route) => route switch
+    {
+        SeamsRoute => nameof(SeamsRoute),
+        WireframesRoute => nameof(WireframesRoute),
+        CreatingASceneRoute => nameof(CreatingASceneRoute),
+        StressRoute => nameof(StressRoute),
+        R3fBasicRoute => nameof(R3fBasicRoute),
+        LightsMaterialsRoute => nameof(LightsMaterialsRoute),
+        TexturesRoute => nameof(TexturesRoute),
+        ShadowsRoute => nameof(ShadowsRoute),
+        SpotlightRoute => nameof(SpotlightRoute),
+        EnvironmentsRoute => nameof(EnvironmentsRoute),
+        DynamicTexturesRoute => nameof(DynamicTexturesRoute),
+        LoaderInspectRoute => nameof(LoaderInspectRoute),
+        LoaderKtx2Route => nameof(LoaderKtx2Route),
+        PickingRoute => nameof(PickingRoute),
+        CubesRoute => nameof(CubesRoute),
+        LabeledViewerRoute => nameof(LabeledViewerRoute),
+        EditorRoute => nameof(EditorRoute),
+        _ => null,
+    };
+
+    private void GoTo(string? page) => Show(page switch
+    {
+        nameof(SeamsRoute) => SeamsRoute,
+        nameof(WireframesRoute) => WireframesRoute,
+        nameof(CreatingASceneRoute) => CreatingASceneRoute,
+        nameof(StressRoute) => StressRoute,
+        nameof(R3fBasicRoute) => R3fBasicRoute,
+        nameof(LightsMaterialsRoute) => LightsMaterialsRoute,
+        nameof(TexturesRoute) => TexturesRoute,
+        nameof(ShadowsRoute) => ShadowsRoute,
+        nameof(SpotlightRoute) => SpotlightRoute,
+        nameof(EnvironmentsRoute) => EnvironmentsRoute,
+        nameof(DynamicTexturesRoute) => DynamicTexturesRoute,
+        nameof(LoaderInspectRoute) => LoaderInspectRoute,
+        nameof(LoaderKtx2Route) => LoaderKtx2Route,
+        nameof(PickingRoute) => PickingRoute,
+        nameof(CubesRoute) => CubesRoute,
+        nameof(LabeledViewerRoute) => LabeledViewerRoute,
+        nameof(EditorRoute) => EditorRoute,
+        _ => _route,
+    });
 
     private void Show(int route)
     {

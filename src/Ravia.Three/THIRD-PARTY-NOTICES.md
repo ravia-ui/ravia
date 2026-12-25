@@ -13,6 +13,10 @@ The reference HDR panorama and cube faces are deterministic project-generated fi
 
 The development-only camera traces in `Fixtures/Interaction/controls.json` are generated
 with three.js r186 `OrbitControls` and `MapControls` under the same MIT license.
+
+`Ravia.Three.Addons` ports handle layouts and motion formulas from `examples/jsm/controls/TransformControls.js`,
+`DragControls.js`, `TrackballControls.js` and `PointerLockControls.js` (r186) under the same MIT license.
+
 The sample uses project-generated cube geometry.
 
 Ported areas:

@@ -1,5 +1,6 @@
 using Ravia.Samples.M10.Shared;
 using Ravia.Testing;
+using Ravia.Three.Tests.Samples;
 using Ravia.Three.Loaders;
 using Xunit;
 
@@ -20,7 +21,7 @@ public sealed class LoaderInspectTests
             EnableGpuRendering = true
         });
 
-        await host.TapAsync(UiTarget.ByKey("route-loader-inspect"));
+        await host.ShowPageAsync("loader-inspect");
         const string validated = "Validated · Scenes 1 · Nodes 3 · Warnings 0";
         const string pair = "Original on the left · independent clone on the right";
         const string left = "loader-unload-original";
@@ -79,10 +80,10 @@ public sealed class LoaderInspectTests
         await Expect(pair);
         await host.TapAsync(UiTarget.ByKey(left));
         await Expect("Clone on the right");
-        await host.TapAsync(UiTarget.ByKey("route-seams"));
+        await host.ShowPageAsync("seams");
         Assert.Null(await host.FindByKeyAsync("loader-result"));
         Assert.Equal(retained, AssetWorker.Retained.Used);
-        await host.TapAsync(UiTarget.ByKey("route-loader-inspect"));
+        await host.ShowPageAsync("loader-inspect");
         await Expect(validated);
     }
 }

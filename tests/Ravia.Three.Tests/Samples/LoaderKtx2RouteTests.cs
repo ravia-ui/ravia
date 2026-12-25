@@ -40,7 +40,7 @@ public sealed class LoaderKtx2RouteTests
 
         static bool Loaded(string? text) => text?.Contains(" · uastc→", StringComparison.Ordinal) == true;
 
-        await host.TapAsync(UiTarget.ByKey("route-loader-ktx2"));
+        await host.ShowPageAsync("loader-ktx2");
         string? loaded = await Expect(Loaded);
         Assert.StartsWith("Astc4x4 7L · Bc7 7L · Etc2Rgba8 7L · Rgba8 7L · uastc→", loaded, StringComparison.Ordinal);
         Assert.Matches(@"uastc→\w+ 7L$", loaded);
@@ -48,11 +48,11 @@ public sealed class LoaderKtx2RouteTests
         await Expect(static t => t?.StartsWith("Purged", StringComparison.Ordinal) == true);
         await host.TapAsync(UiTarget.ByKey("ktx2-reload"));
         await Expect(Loaded);
-        await host.TapAsync(UiTarget.ByKey("route-seams"));
+        await host.ShowPageAsync("seams");
         Assert.Null(await host.FindByKeyAsync("ktx2-result"));
-        await host.TapAsync(UiTarget.ByKey("route-loader-ktx2"));
+        await host.ShowPageAsync("loader-ktx2");
         await Expect(Loaded);
-        await host.TapAsync(UiTarget.ByKey("route-seams"));
+        await host.ShowPageAsync("seams");
         for (int i = 0; i < 4; i++) _ = host.AdvanceTime(1f / 60);
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -186,7 +186,7 @@ public sealed class LoaderKtx2RouteTests
             return actual;
         }
 
-        await host.TapAsync(UiTarget.ByKey("route-loader-ktx2"));
+        await host.ShowPageAsync("loader-ktx2");
         await Expect("ktx2-result", static t => t?.Contains(" · uastc→", StringComparison.Ordinal) == true);
         // A refused load says why; the next tap loads it.
         long held = AssetWorker.Transient.Limit - AssetWorker.Transient.Used;
@@ -211,7 +211,7 @@ public sealed class LoaderKtx2RouteTests
         Assert.Null(await host.FindByKeyAsync("ktx2-helmet-result"));
         await host.TapAsync(UiTarget.ByKey("ktx2-helmet"));
         await Expect("ktx2-helmet-result", static t => t?.StartsWith("SciFiHelmet · GPU", StringComparison.Ordinal) == true);
-        await host.TapAsync(UiTarget.ByKey("route-seams"));
+        await host.ShowPageAsync("seams");
         for (int i = 0; i < 4; i++) _ = host.AdvanceTime(1f / 60);
         GC.Collect();
         GC.WaitForPendingFinalizers();

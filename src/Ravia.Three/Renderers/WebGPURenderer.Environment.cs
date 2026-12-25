@@ -12,6 +12,11 @@ public partial class WebGPURenderer
     private Scene? _scopeScene;
     private uint _scope;
 
+    /// <summary>Drawn last, over <see cref="HelperScene"/> only, and invisible to everything that reads that scene.</summary>
+    internal Object3D? HelperRoot { get; set; }
+
+    internal Object3D? HelperScene { get; set; }
+
     internal void QueueEnvironment(EnvironmentSource source)
     {
         if (_preload.Contains(source)) return;
@@ -34,6 +39,9 @@ public partial class WebGPURenderer
                 if (!target.IsDisposed) _tracker.PrepareTexture(target, _writer);
             WriteSky();
             ProjectObject(scene, layers, 0);
+
+            // Before the bakes, whose captures count the items they add themselves.
+            if (HelperRoot != null && ReferenceEquals(scene, HelperScene)) ProjectObject(HelperRoot, layers, int.MaxValue);
             _tracker.WriteBakes(this, _writer);
         }
         finally

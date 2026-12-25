@@ -155,13 +155,13 @@ public sealed class ProjectedWireframesTests
         Assert.False(host.Root.ShowsWireframes);
         Assert.NotNull(await host.FindByKeyAsync("msaa-viewport"));
 
-        await host.TapAsync(UiTarget.ByKey("route-wireframes"));
+        await host.ShowPageAsync("wireframes");
         _ = host.AdvanceTime(1f / 60);
         Assert.True(host.Root.ShowsWireframes);
         Assert.NotNull(await host.FindByKeyAsync("wireframe-summary"));
         Assert.Null(await host.FindByKeyAsync("msaa-viewport"));
 
-        await host.TapAsync(UiTarget.ByKey("route-seams"));
+        await host.ShowPageAsync("seams");
         _ = host.AdvanceTime(1f / 60);
         Assert.False(host.Root.ShowsWireframes);
         Assert.NotNull(await host.FindByKeyAsync("msaa-viewport"));

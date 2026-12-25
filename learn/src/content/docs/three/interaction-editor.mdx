@@ -1,0 +1,51 @@
+---
+title: Move objects and look around
+description: Add handles to an object, drag meshes, orbit without a fixed up direction, and turn the camera with a captured mouse.
+---
+
+Open **Editor** in the M10 sample. Click a part to show its handles and drag one of them. Press Escape during the drag, or touch with a second finger, to put the part back. The dropdown above the view switches between **Move**, **Turn**, **Resize** and **Drag**. **Options** beside it holds the axes, steps, camera and reset, and **Look around**, which captures the mouse on macOS.
+
+## Edit an object with handles
+
+This page selects a cube with a click, edits it in steps of 0.25 and lets the reader look around.
+
+[!code-razor[LaneFW3bEditors.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneFW3bEditors.ravia)]
+
+`<TransformControls>` belongs inside the canvas, next to the objects. While someone drags a handle, the camera controls rest and the page around the canvas does not scroll. The handles are drawn over the scene but are not part of it: `Scene.Children`, raycasts, shadows and labels do not see them.
+
+| Parameter | Effect |
+|---|---|
+| `Object` | What to edit; `null` hides the handles. `Attach` and `Detach` do the same from code until `Object` changes |
+| `Mode` | `Translate`, `Rotate` or `Scale` |
+| `Space` | `World` axes, or the object's own with `Local`. `Scale` always uses the object's own |
+| `Size` | Size of the handles. Try 1.5 on a phone |
+| `TranslationSnap`, `RotationSnap`, `ScaleSnap` | Steps in scene units, radians and scale factors |
+
+`OnStart` and `OnEnd` arrive once per edit, and `OnChange` whenever the object really changed. An edit ends with `Cancelled` set, and with the object where it was, when the user presses Escape or Back, touches with a second finger or leaves the window, or when your code removes the control or gives it another object.
+
+An object needs `MatrixAutoUpdate` and has to be in the scene. A parent that is flattened to zero size cannot be undone, so nothing inside it can be edited. An object that its parents skew can be moved, but not turned or resized. A parent with an uneven scale, such as `(2, 1, 1)`, skews an object as soon as you turn it, so give such parents the same scale on every axis.
+
+The handles need a pointer or a finger. For people who use a keyboard or a screen reader, add number fields that set the object's `Position`, `Rotation` and `Scale`.
+
+## Drag whole meshes
+
+`<DragControls Objects="@parts" />` moves a mesh with the pointer, in the plane that faces the camera. A press that stays within four pixels is still a click. Objects in front that are not in `Objects` do not block the drag.
+
+- `Recursive="false"` looks at the listed objects only, not at what is inside them.
+- `TransformGroup="true"` moves the outermost `<Group>` around the mesh instead of the mesh.
+- To change the set, pass a new array.
+- Use one control for all objects. With several, the one added last takes the press even where another object is in front.
+- An object with `MatrixAutoUpdate` turned off, such as a glTF node that comes with a matrix, does not move.
+
+## Orbit without a fixed up direction
+
+`<TrackballControls>` turns the camera by the length of the drag, and keeps turning over the top. It has the parameters of `<OrbitControls>` and a `RotateSpeed`. The camera's `Up` turns along, and `<OrbitControls>` keeps that tilt. To level the view, call `Reset()` on the Trackball control, which also returns to its starting pose, or set `Up` on the camera yourself. If people can switch between the two, keep both in the canvas and change `Enabled`.
+
+## Look around with the mouse
+
+`<PointerLockControls>` hides the cursor and turns the camera with every mouse movement. Call `Lock()` from a click or a key press. It returns `false` when the mouse cannot be captured: on phones, Windows and Linux, and on a Mac when the window is not in use. `IsSupported` tells you in advance.
+
+- Escape gives the mouse back, and so does switching to another window or app, closing the window, or `Unlock()`. `OnLockChange` reports every change.
+- A click counts at the centre of the view, like a crosshair. Your meshes get their usual pointer events there, and handles do not react.
+- Other camera controls rest meanwhile. `<OrbitControls>` still looks at its target, so its first drag afterwards turns the view back there.
+- Holding Escape closes nothing else on the page.

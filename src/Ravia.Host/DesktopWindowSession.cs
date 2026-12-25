@@ -124,6 +124,7 @@ internal sealed class DesktopWindowSession : IRaviaWindow, IDisposable
 
         _scene.AttachNativeHostManager(_nativeHostManager);
         _scene.AttachSystemMaterialProvider(_backend.SystemMaterialProvider);
+        (_scene as IRelativePointerScene)?.AttachRelativePointer(_backend as IRelativePointer);
         ComponentSceneFactory.MountDeferredRootIfPending(_scene);
 
         _controller = new FrameLoopController(_scene, _arena, _session.FrameRenderer, initialMetrics)
@@ -653,6 +654,7 @@ internal sealed class DesktopWindowSession : IRaviaWindow, IDisposable
             _backend.SetImeTarget(null);
             _backend.AttachNativeOverlayController(null);
             _scene.AttachSystemMaterialProvider(null);
+            (_scene as IRelativePointerScene)?.AttachRelativePointer(null);
             _scene.AttachNativeHostManager(null);
             _scene.AttachVideoManager(null);
             _scene.AttachViewportManager(null);

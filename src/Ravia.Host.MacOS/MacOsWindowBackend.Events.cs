@@ -134,6 +134,7 @@ internal sealed unsafe partial class MacOsWindowBackend
             }
         }
 
+        if (FilterRelativePointer(ev, evType)) return;
 
         if (evType == NsEventTypeKeyDown)
         {

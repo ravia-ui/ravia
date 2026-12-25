@@ -28,6 +28,15 @@ internal static unsafe partial class MacOsCoreGraphics
     [LibraryImport(CoreFoundation, EntryPoint = "CFDataGetMutableBytePtr")]
     internal static partial byte* CFDataGetMutableBytePtr(nint data);
 
+    [LibraryImport(CoreGraphics, EntryPoint = "CGAssociateMouseAndMouseCursorPosition")]
+    internal static partial int CGAssociateMouseAndMouseCursorPosition(int connected);
+
+    [LibraryImport(CoreGraphics, EntryPoint = "CGDisplayHideCursor")]
+    internal static partial int CGDisplayHideCursor(uint display);
+
+    [LibraryImport(CoreGraphics, EntryPoint = "CGDisplayShowCursor")]
+    internal static partial int CGDisplayShowCursor(uint display);
+
     [LibraryImport(CoreGraphics, EntryPoint = "CGColorSpaceCreateDeviceRGB")]
     internal static partial nint CGColorSpaceCreateDeviceRGB();
 
