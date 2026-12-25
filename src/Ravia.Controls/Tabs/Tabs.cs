@@ -6,8 +6,12 @@ namespace Ravia.Controls;
 /// tracking, <see cref="StyleFlags.DisplayNone"/> keep-alive for stateful tab bodies, and RTL mirroring
 /// (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Tabs")]
 public sealed class Tabs : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Tabs;
+
     private const uint RootKey = 0x5441_4252u; // 'TABR'
     private const uint TabBarCallSiteId = 1u;
     private const uint TabViewCallSiteId = 2u;
@@ -97,6 +101,18 @@ public sealed class Tabs : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>Tabs.variant</c> rules (distinct from domain <see cref="Variant"/>).</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>Internally composed <see cref="TabBar"/> (diagnostics and tests).</summary>
     internal TabBar? TabBarRef { get; private set; }
 
@@ -109,25 +125,38 @@ public sealed class Tabs : RaviaComponent
         ComponentId selfId = b.OwnerId;
         int activeIndex = ResolveSelectedIndex(Items);
 
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralRoot = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
             MinHeight = Dimension.Px(0f),
         };
-        Style.ApplyTo(ref rootStyle);
+        StyleOverride localStyle = Style;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            Disabled ? StyleConditionFlags.Disabled : StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
 
         uint rootIdx = b.OpenBox(in rootStyle, selfId.Value, RootKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
         b.SetTestId(rootIdx, selfId.Value, RootKey, TestId);
 
         if (Position == TabPosition.Top)
         {
             RenderTabBar(ref b, selfId, activeIndex);
-            RenderTabView(ref b, selfId, activeIndex);
+            RenderTabView(ref b, selfId, activeIndex, in resolved);
         }
         else
         {
-            RenderTabView(ref b, selfId, activeIndex);
+            RenderTabView(ref b, selfId, activeIndex, in resolved);
             RenderTabBar(ref b, selfId, activeIndex);
         }
 
@@ -145,7 +174,7 @@ public sealed class Tabs : RaviaComponent
     {
         if (!b.TryGetChild(selfId, TabBarCallSiteId, 0u, out TabBar? bar, out ComponentId barId))
         {
-            bar = new TabBar();
+            bar = new TabBar { SuppressGlobalTargetStyle = true };
             barId = b.MountChild(selfId, TabBarCallSiteId, 0u, bar);
         }
 
@@ -160,22 +189,24 @@ public sealed class Tabs : RaviaComponent
         if (bar.Scrollable != Scrollable) { bar.Scrollable = Scrollable; changed = true; }
         if (bar.HeaderTemplate != HeaderTemplate) { bar.HeaderTemplate = HeaderTemplate; changed = true; }
         if (bar.Disabled != Disabled) { bar.Disabled = Disabled; changed = true; }
+        if (bar.Unstyled != Unstyled) { bar.Unstyled = Unstyled; changed = true; }
         if (!string.Equals(bar.AriaLabel, AriaLabel, StringComparison.Ordinal)) { bar.AriaLabel = AriaLabel; changed = true; }
+        bar.SuppressGlobalTargetStyle = true;
         bar.SwipeLink = _swipeLink;
 
         b.RenderChild(bar, barId, paramsChanged: changed, forceRender: HeaderTemplate.HasValue);
     }
 
-    private void RenderTabView(scoped ref FrameBuilder b, ComponentId selfId, int activeIndex)
+    private void RenderTabView(scoped ref FrameBuilder b, ComponentId selfId, int activeIndex, in StyleOverride resolved)
     {
         if (!b.TryGetChild(selfId, TabViewCallSiteId, 0u, out TabView? view, out ComponentId viewId))
         {
-            view = new TabView();
+            view = new TabView { SuppressGlobalTargetStyle = true };
             viewId = b.MountChild(selfId, TabViewCallSiteId, 0u, view);
         }
 
         StyleOverride viewStyle = default;
-        if ((Style.Mask & StyleOverrideMask.FlexGrow) != 0 && Style.Values.FlexGrow > 0f)
+        if ((resolved.Mask & StyleOverrideMask.FlexGrow) != 0 && resolved.Values.FlexGrow > 0f)
         {
             viewStyle = StyleOverride.Empty.WithFlexGrow(1f);
         }
@@ -189,7 +220,9 @@ public sealed class Tabs : RaviaComponent
         bool effectiveSwipe = SwipeEnabled && !Disabled;
         if (view.SwipeEnabled != effectiveSwipe) { view.SwipeEnabled = effectiveSwipe; changed = true; }
         if (MathF.Abs(view.PageSpacing - PageSpacing) > 0.01f) { view.PageSpacing = PageSpacing; changed = true; }
+        if (view.Unstyled != Unstyled) { view.Unstyled = Unstyled; changed = true; }
         if (!view.Style.Equals(viewStyle)) { view.Style = viewStyle; changed = true; }
+        view.SuppressGlobalTargetStyle = true;
         view.SwipeLink = _swipeLink;
 
         b.RenderChild(view, viewId, paramsChanged: changed, forceRender: TabTemplate.HasValue || PageTemplate.HasValue);

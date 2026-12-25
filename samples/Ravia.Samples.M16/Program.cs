@@ -66,7 +66,7 @@ namespace Ravia.Samples.M16
                 SmokeCheckMode: smokeCheck,
                 SmokeCheckOptions: smokeCheck
                     ? new SmokeCheckOptions(
-                        AwaitInitialImages: false,
+                        AwaitInitialImages: true,
                         MaxExpectedDrawCalls: 32,
                         MaxIdleFootprintMiB: 64.0,
                         MaxActiveFootprintMiB: 72.0,

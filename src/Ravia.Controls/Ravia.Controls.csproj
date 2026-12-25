@@ -3,6 +3,7 @@
     <AssemblyName>Ravia.Controls</AssemblyName>
     <RootNamespace>Ravia.Controls</RootNamespace>
     <PackageId>Ravia.Controls</PackageId>
+    <RaviaStyleSelectorsVisibility>internal</RaviaStyleSelectorsVisibility>
     <Description>Tablet-first adaptive shells, animated overlays, persistent multi-detent BottomSheet, menus, and standard zero-GC controls for Ravia UI on .NET NativeAOT.</Description>
   </PropertyGroup>
 

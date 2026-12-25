@@ -29,7 +29,8 @@ internal static partial class ComponentStyleResolver
         Dictionary<string, EquatableArray<ResolvedStyleBucket>> resolvedClasses,
         Dictionary<(ThemeTokenKind, string), float> tokenMap,
         CustomThemeModel customTheme,
-        List<StylesheetDiagnostic> diagnostics)
+        List<StylesheetDiagnostic> diagnostics,
+        string? disallowDisabledTarget = null)
     {
         if (declarations.Count == 0) return EquatableArray<ResolvedStyleBucket>.Empty;
 
@@ -38,7 +39,7 @@ internal static partial class ComponentStyleResolver
         {
             ParsedStyleDeclaration decl = declarations[i];
             if (decl.Kind == ParsedStyleDeclKind.Apply)
-                ApplyDirective(filePath, decl, buckets, declaredClasses, resolvedClasses, customTheme, diagnostics);
+                ApplyDirective(filePath, decl, buckets, declaredClasses, resolvedClasses, customTheme, diagnostics, disallowDisabledTarget);
             else
                 ApplyDirectProperty(filePath, decl, buckets, tokenMap, customTheme, diagnostics);
         }
@@ -71,7 +72,8 @@ internal static partial class ComponentStyleResolver
         Dictionary<string, ParsedStyleBlock> declaredClasses,
         Dictionary<string, EquatableArray<ResolvedStyleBucket>> resolvedClasses,
         CustomThemeModel customTheme,
-        List<StylesheetDiagnostic> diagnostics)
+        List<StylesheetDiagnostic> diagnostics,
+        string? disallowDisabledTarget)
     {
         var pendingUtilities = new List<RankedApplyItem>(decl.ApplyTokens.Length);
         var probeDiags = new List<RazorDiagnosticInfo>(2);
@@ -98,9 +100,26 @@ internal static partial class ComponentStyleResolver
 
                 if (resolvedClasses.TryGetValue(bare, out EquatableArray<ResolvedStyleBucket> helperBuckets))
                 {
+                    bool reportedHelperDisabled = false;
                     for (int b = 0; b < helperBuckets.Length; b++)
                     {
                         ResolvedStyleBucket hb = helperBuckets[b];
+                        if (disallowDisabledTarget is not null && hb.Condition == StyleConditionBucketKind.Disabled)
+                        {
+                            if (!reportedHelperDisabled)
+                            {
+                                diagnostics.Add(new StylesheetDiagnostic(
+                                    "RAV098",
+                                    filePath,
+                                    tok.Span,
+                                    disallowDisabledTarget,
+                                    $"helper class '.{bare}' contains 'disabled:' rules, which cannot apply on built-in primitive target '{disallowDisabledTarget}'"));
+                                reportedHelperDisabled = true;
+                            }
+
+                            continue;
+                        }
+
                         BucketBuilderPair pair = GetOrCreateBucket(buckets, hb.Breakpoint, hb.Condition);
                         pair.Ltr.MergePatch(hb.Patch);
                         if (hb.RtlPeer is not null) { pair.HasLogical = true; pair.Rtl.MergePatch(hb.RtlPeer); }
@@ -134,6 +153,17 @@ internal static partial class ComponentStyleResolver
 
             if (!ValidateUtilityDelta(filePath, tok, ltrDelta, rtlDelta, customTheme, diagnostics))
             {
+                continue;
+            }
+
+            if (disallowDisabledTarget is not null && cond == StyleConditionBucketKind.Disabled)
+            {
+                diagnostics.Add(new StylesheetDiagnostic(
+                    "RAV098",
+                    filePath,
+                    tok.Span,
+                    disallowDisabledTarget,
+                    $"'disabled:' utility '{tok.RawToken}' is not supported on built-in primitive target '{disallowDisabledTarget}' (only custom/library components pass disabled state at runtime)"));
                 continue;
             }
 

@@ -6,6 +6,12 @@ public sealed partial class DataGrid
     private const uint BodyRowSalt = 0x4447_4252u; // 'DGBR'
     private const uint BodyCellSalt = 0x4447_4243u; // 'DGBC'
 
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+        .WithBorderRadius(Corners.All(6f));
+
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b)
     {
@@ -51,10 +57,37 @@ public sealed partial class DataGrid
             _settledBodyBox = settledBody;
         }
 
+        InteractionState rootInteraction = b.GetInteraction(GridRootKey);
+        bool isFocused = rootInteraction.IsFocused;
+        bool showFocusRing = rootInteraction.ShowFocusRing;
+        StyleConditionFlags rootConditions = StyleConditionFlagsHelper.FromInteraction(in rootInteraction) & ~StyleConditionFlags.Active;
+
+        Style structuralRoot = global::Ravia.Style.Default with
+        {
+            Direction = FlexDirection.Column,
+            FlexGrow = 1f,
+            MinWidth = Dimension.Px(0f),
+            MinHeight = Dimension.Px(0f),
+            Overflow = OverflowMode.Clip,
+        };
+        StyleOverride localStyle = Style ?? StyleOverride.None;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            in s_rootVisualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            rootConditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolvedRoot);
+
         float scrollX = 0f;
         float scrollY = 0f;
         float bodyVpW = _settledBodyBox.Width > 0f ? _settledBodyBox.Width : MathF.Max(0f, b.ViewportWidth - rowHeaderW);
-        float bodyVpH = _settledBodyBox.Height > 0f ? _settledBodyBox.Height : UnsettledBodyHeight(b.ViewportHeight, headerHeight);
+        float bodyVpH = _settledBodyBox.Height > 0f ? _settledBodyBox.Height : UnsettledBodyHeight(b.ViewportHeight, headerHeight, in rootStyle);
         if (b.TryGetScrollMetrics(selfId, BodyScrollKey, out float ox, out float oy, out float vw, out float vh, out _, out _))
         {
             scrollX = ox;
@@ -119,32 +152,21 @@ public sealed partial class DataGrid
 
         CommitIfEditedCellScrolledOut(scrollX, scrollY, bodyVpW, bodyVpH);
 
-        bool isFocused = b.IsFocused(selfId.Value, GridRootKey);
-        bool showFocusRing = b.ShouldShowFocusRing(selfId.Value, GridRootKey);
-
-        Style rootStyle = global::Ravia.Style.Default with
+        if (showFocusRing)
         {
-            Direction = FlexDirection.Column,
-            FlexGrow = 1f,
-            MinWidth = Dimension.Px(0f),
-            MinHeight = Dimension.Px(0f),
-            Overflow = OverflowMode.Clip,
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = showFocusRing ? 1.5f : 1f,
-            BorderColor = ColorToken.FromTheme(showFocusRing ? ThemeColorId.FocusRing : ThemeColorId.BorderSubtle),
-            BorderRadius = Corners.All(6f),
-        };
-        Style?.ApplyTo(ref rootStyle);
+            ControlRootStyleHelper.ApplyFocusRingBorder(ref rootStyle, minWidth: 1.5f);
+        }
 
-        // Outer GridRootKey: Focusable | KeyInput + ShortcutScope (NO RoleScrollArea, NO Clickable).
+        // Outer GridRootKey: Focusable | KeyInput | Hoverable + ShortcutScope (NO RoleScrollArea, NO Clickable).
         uint rootIdx = b.BeginShortcutScope(
             in rootStyle,
             handler: this,
             active: isFocused,
             componentId: selfId.Value,
             stableKey: GridRootKey,
-            interaction: InteractionFlags.Focusable | InteractionFlags.KeyInput,
+            interaction: InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.Hoverable,
             eventSlotId: RootSlotId);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolvedRoot, clearPerSideBorders: showFocusRing);
 
         int rowOffset = headerHeight > 0f ? 1 : 0;
         int colOffset = rowHeaderW > 0f ? 1 : 0;
@@ -533,21 +555,15 @@ public sealed partial class DataGrid
     }
 
     /// <summary>
-    /// First-frame (unsettled) body height: a fixed <c>px</c> root height from <see cref="Style"/> (e.g. <c>h-[300px]</c>)
-    /// bounds the realized rows to what can actually show; otherwise the viewport height minus the header.
+    /// First-frame (unsettled) body height: a fixed <c>px</c> root height from the resolved root style
+    /// (stylesheet or local <see cref="Style"/>, e.g. <c>h-[300px]</c>) bounds the realized rows to what
+    /// can actually show; otherwise the viewport height minus the header.
     /// </summary>
-    private float UnsettledBodyHeight(float viewportHeight, float headerHeight)
+    private static float UnsettledBodyHeight(float viewportHeight, float headerHeight, in Style rootStyle)
     {
         float fallback = MathF.Max(0f, viewportHeight - headerHeight);
-        if (Style is not { } overrides)
-        {
-            return fallback;
-        }
-
-        Style probe = global::Ravia.Style.Default;
-        overrides.ApplyTo(ref probe);
-        return probe.Height.Unit == DimensionUnit.Pixels && float.IsFinite(probe.Height.Value)
-            ? MathF.Min(fallback, MathF.Max(0f, probe.Height.Value - headerHeight - 2f))
+        return rootStyle.Height.Unit == DimensionUnit.Pixels && float.IsFinite(rootStyle.Height.Value)
+            ? MathF.Min(fallback, MathF.Max(0f, rootStyle.Height.Value - headerHeight - 2f))
             : fallback;
     }
 }

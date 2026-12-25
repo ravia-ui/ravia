@@ -3,20 +3,26 @@ using Acme.Controls;
 namespace Ravia.Samples.M16.LaneB;
 
 /// <summary>
-/// Isolated Lane B (<c>B9b</c> — Generated Style Providers, Library Manifests &amp; Public Class Binding)
+/// Isolated Lane B (<c>B9c</c> — Variants, Scopes, <c>Unstyled</c>, &amp; Declared Parts)
 /// interactive showcase page fitting the <c>904 x 470</c> <see cref="Shared.M16ShowcaseShell"/> body with
 /// <c>0 B</c> steady-state GC allocation.
 /// </summary>
 public sealed class LaneBShowcasePage : RaviaComponent
 {
-    private const uint ToggleClearGlassKey = 80u;
+    /// <summary>Stable key for the local <c>backdrop-glass-none</c> toggle button.</summary>
+    public const uint ToggleClearGlassKey = 80u;
+
+    /// <summary>Stable key for the interactive nested-scope exception-rollback verification button.</summary>
+    public const uint TestRollbackKey = 84u;
+
+    private static readonly StyleScopeId InspectorScope = StyleScopeId.FromName("inspector");
 
     private static readonly Ravia.Style RootColStyle = Ravia.Style.Default with
     {
         Direction = FlexDirection.Column,
         Width = Dimension.Percent(100f),
         Height = Dimension.Percent(100f),
-        GapRow = 10f,
+        GapRow = 8f,
     };
 
     private static readonly Ravia.Style HeaderRowStyle = Ravia.Style.Default with
@@ -62,8 +68,8 @@ public sealed class LaneBShowcasePage : RaviaComponent
         Direction = FlexDirection.Column,
         FlexGrow = 1f,
         FlexBasis = Dimension.Px(0f),
-        Padding = Edges.All(12f),
-        GapRow = 8f,
+        Padding = Edges.All(10f),
+        GapRow = 6f,
         BorderRadius = Corners.All(8f),
         BorderWidth = 1f,
         BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
@@ -79,22 +85,28 @@ public sealed class LaneBShowcasePage : RaviaComponent
 
     private static readonly Ravia.Style MonoLineStyle = Ravia.Style.Default with
     {
-        FontSize = 12f,
+        FontSize = 11f,
         TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
+    };
+
+    private static readonly Ravia.Style DiagLineStyle = Ravia.Style.Default with
+    {
+        FontSize = 11f,
+        TextColor = ColorToken.FromTheme(ThemeColorId.Warning),
     };
 
     private static readonly Ravia.Style PreviewRowStyle = Ravia.Style.Default with
     {
         Direction = FlexDirection.Row,
         AlignItems = AlignItems.Center,
-        GapColumn = 8f,
+        GapColumn = 6f,
     };
 
     private static readonly Ravia.Style SurfaceCardBaseStyle = Ravia.Style.Default with
     {
         Direction = FlexDirection.Column,
-        Padding = Edges.Symmetric(vertical: 8f, horizontal: 10f),
-        GapRow = 4f,
+        Padding = Edges.Symmetric(vertical: 6f, horizontal: 10f),
+        GapRow = 3f,
     };
 
     private static readonly Ravia.Style FooterBarStyle = Ravia.Style.Default with
@@ -102,7 +114,7 @@ public sealed class LaneBShowcasePage : RaviaComponent
         Direction = FlexDirection.Row,
         AlignItems = AlignItems.Center,
         JustifyContent = JustifyContent.SpaceBetween,
-        Padding = Edges.Symmetric(vertical: 6f, horizontal: 10f),
+        Padding = Edges.Symmetric(vertical: 5f, horizontal: 10f),
         BorderRadius = Corners.All(6f),
         BorderWidth = 1f,
         BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
@@ -122,9 +134,25 @@ public sealed class LaneBShowcasePage : RaviaComponent
         .WithBorderWidth(0f);
 
     private bool _clearGlassLocally;
+    private bool _pendingRollbackCheck;
+    private bool _rollbackVerified;
+    private byte _rollbackRestoredDepth;
 
     /// <summary>True when local <c>backdrop-glass-none border-0</c> override is active on the public-class preview.</summary>
     public bool ClearGlassLocally => _clearGlassLocally;
+
+    /// <summary>True after a live caught nested-scope throw has been verified to unwind cleanly.</summary>
+    public bool RollbackVerified => _rollbackVerified;
+
+    /// <summary>Scope chain depth observed immediately after the caught nested-scope throw unwound.</summary>
+    public byte RollbackRestoredDepth => _rollbackRestoredDepth;
+
+    /// <summary>Schedules a one-shot caught exception rollback check on the next render frame (steady-state frames stay 0 B GC).</summary>
+    public void TriggerScopeRollbackCheck()
+    {
+        _pendingRollbackCheck = true;
+        StateHasChanged();
+    }
 
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b)
@@ -132,11 +160,17 @@ public sealed class LaneBShowcasePage : RaviaComponent
         IStyleProvider? activeProvider = b.ActiveStyleProvider;
         string systemLabel = activeProvider is not null ? activeProvider.Name : "None (Unstyled)";
 
+        if (_pendingRollbackCheck)
+        {
+            _pendingRollbackCheck = false;
+            ExecuteOneShotRollbackVerification(ref b);
+        }
+
         _ = b.OpenCol(in RootColStyle, componentId: b.OwnerId.Value, stableKey: 1u);
 
         // Header bar
         _ = b.OpenRow(in HeaderRowStyle, stableKey: 10u);
-        _ = b.Text(in TitleStyle, "Lane B (B9b) — Generated Style Providers, Manifests & Public Class Binding"u8, stableKey: 11u);
+        _ = b.Text(in TitleStyle, "Lane B (B9c) — Variants, Scopes, Unstyled, & Declared Parts"u8, stableKey: 11u);
         _ = b.OpenBox(in BadgeStyle, stableKey: 12u);
         _ = b.Text(in BadgeTextStyle, $"System: {systemLabel}", stableKey: 13u);
         b.CloseBox();
@@ -145,35 +179,52 @@ public sealed class LaneBShowcasePage : RaviaComponent
         // Main 2-column grid (fits 904 x 470 cleanly)
         _ = b.OpenRow(in ColumnsRowStyle, stableKey: 20u);
 
-        // Left card: Generated Provider Tables, Manifests & Public Class Surface Preview
+        // Left card: Public Class Surface Preview + Compile-Time Variant/Scope Diagnostics
         _ = b.OpenCol(in CardStyle, stableKey: 30u);
         _ = b.Text(in CardHeadingStyle, "Public Class Switch: <Box Class=\"surface rounded-xl\" />"u8, stableKey: 31u);
         RenderPublicClassSurfacePreview(ref b, activeProvider);
-        _ = b.Text(in MonoLineStyle, "Providers: DesignSystems.*, RaviaStyleProviders, RaviaStyleTokens (static)"u8, stableKey: 32u);
-        _ = b.Text(in MonoLineStyle, "Manifests: [assembly: RaviaStyleManifest] auto-emitted & imported zero-refl"u8, stableKey: 33u);
-        _ = b.Text(in MonoLineStyle, "Public vs Private: .glass stays @apply-local; missing class -> RAV096"u8, stableKey: 34u);
-        _ = b.Text(in MonoLineStyle, "Collisions: ambiguous bare target -> RAV094; @part -> RAV095; hash -> RAV099"u8, stableKey: 35u);
+        _ = b.Text(in CardHeadingStyle, "Compile-Time Variant, Scope & Part Diagnostics"u8, stableKey: 32u);
+        _ = b.Text(in DiagLineStyle, "RAV096: <Button Variant=\"primry\"> -> missing; did you mean 'primary'?"u8, stableKey: 33u);
+        _ = b.Text(in DiagLineStyle, "RAV096: <StyleScope Name=\"editr\"> -> missing; did you mean 'editor'?"u8, stableKey: 34u);
+        _ = b.Text(in MonoLineStyle, "RAV098: Unstyled=\"true\"+Variant or Variant+StyleVariant; Chip.Variant safe"u8, stableKey: 35u);
+        _ = b.Text(in MonoLineStyle, "Selectors: RaviaStyleTargets/Parts/Variants/Scopes (0 B GC, Hot Reload)"u8, stableKey: 36u);
         b.CloseCol();
 
-        // Right card: Live Prebuilt Library Targets (Acme/*) vs Built-in Primitives (ravia/*)
+        // Right card: Live Variants, Unstyled, Nested Scope Restoration & Exception Rollback
         _ = b.OpenCol(in CardStyle, stableKey: 40u);
-        _ = b.Text(in CardHeadingStyle, "Prebuilt Acme/* Manifest Targets vs ravia/* Primitives"u8, stableKey: 41u);
+        _ = b.Text(in CardHeadingStyle, "Live Variants, Unstyled, Nested Scopes & Acme/* Targets"u8, stableKey: 41u);
 
-        // Row 1: ravia/Button vs Acme/Button (distinct StyleTargetId hashes)
+        // Row 1: ravia/Button vs Acme/Button vs Unstyled="true"
         _ = b.OpenRow(in PreviewRowStyle, stableKey: 42u);
-        RenderStyledButtonPreview(ref b, 50u, M16FakeStyleProviders.ButtonTarget, StyleVariantId.None, StyleOverride.None, "ravia/Button"u8);
-        RenderStyledButtonPreview(ref b, 52u, M16FakeStyleProviders.AcmeButtonTarget, StyleVariantId.None, StyleOverride.None, "Acme/Button"u8);
+        RenderStyledButtonPreview(ref b, 50u, M16FakeStyleProviders.ButtonTarget, StyleVariantId.None, unstyled: false, StyleOverride.None, "ravia/Button"u8);
+        RenderStyledButtonPreview(ref b, 52u, M16FakeStyleProviders.AcmeButtonTarget, StyleVariantId.None, unstyled: false, StyleOverride.None, "Acme/Button"u8);
+        RenderStyledButtonPreview(ref b, 56u, M16FakeStyleProviders.ButtonTarget, StyleVariantId.None, unstyled: true, M16FakeStyleProviders.PaddingX(20f), "Unstyled"u8);
         b.CloseRow();
 
-        // Row 2: @scope editor + Button.primary + px-5 & local glass-clear toggle
+        // Row 2: Nested <StyleScope> (0 -> editor(1) -> inspector(2) -> 1 -> 0) + glass-clear & rollback buttons
+        byte d0 = b.CaptureStyleScopeCheckpoint().ScopeChain.Count;
+        byte d1;
+        byte d2;
+        byte d3;
         _ = b.OpenRow(in PreviewRowStyle, stableKey: 43u);
-        using (StyleScopeHandle scope = b.PushStyleScope(M16FakeStyleProviders.EditorScope))
+        using (StyleScopeHandle outer = b.PushStyleScope(M16FakeStyleProviders.EditorScope))
         {
-            RenderStyledButtonPreview(ref b, 54u, M16FakeStyleProviders.ButtonTarget, M16FakeStyleProviders.PrimaryVariant, M16FakeStyleProviders.PaddingX(20f), "@scope editor + px-5"u8);
+            d1 = b.CaptureStyleScopeCheckpoint().ScopeChain.Count;
+            using (StyleScopeHandle inner = b.PushStyleScope(InspectorScope))
+            {
+                d2 = b.CaptureStyleScopeCheckpoint().ScopeChain.Count;
+                RenderStyledButtonPreview(ref b, 54u, M16FakeStyleProviders.ButtonTarget, M16FakeStyleProviders.PrimaryVariant, unstyled: false, M16FakeStyleProviders.PaddingX(20f), "@scope+primary"u8);
+            }
+
+            d3 = b.CaptureStyleScopeCheckpoint().ScopeChain.Count;
         }
 
+        byte d4 = b.CaptureStyleScopeCheckpoint().ScopeChain.Count;
         RenderToggleClearGlassButton(ref b);
+        RenderTestRollbackButton(ref b);
         b.CloseRow();
+
+        _ = b.Text(in MonoLineStyle, $"Scopes: {d0}->{d1}->{d2}->{d3}->{d4}  |  Rollback: {(_rollbackVerified ? "OK" : "Ready")} (depth={_rollbackRestoredDepth})", stableKey: 46u);
 
         // Row 3: Prebuilt Acme/Meter with opt-in @part fill
         _ = b.OpenRow(in PreviewRowStyle, stableKey: 44u);
@@ -181,15 +232,14 @@ public sealed class LaneBShowcasePage : RaviaComponent
         RenderAcmeMeterPartPreview(ref b);
         b.CloseRow();
 
-        _ = b.Text(in MonoLineStyle, "Two independent consumers verified against metadata-only prebuilt lib."u8, stableKey: 46u);
-        _ = b.Text(in MonoLineStyle, "Zero-style fast path: 0 provider/manifest trees when Styles/ absent."u8, stableKey: 47u);
+        _ = b.Text(in MonoLineStyle, "Zero-style fast path: 0 provider/manifest/selector trees when Styles/ absent."u8, stableKey: 47u);
         b.CloseCol();
 
         b.CloseRow();
 
         // Footer status strip
         _ = b.OpenRow(in FooterBarStyle, stableKey: 60u);
-        _ = b.Text(in FooterTextStyle, "Gates: B9b-MF1..MF8 | T1+T3 | NativeAOT-safe | <= 1,000 LOC | 0 B GC"u8, stableKey: 61u);
+        _ = b.Text(in FooterTextStyle, "Gates: B9c-MF1..MF8 | T2+T3+F3 | NativeAOT-safe | <= 1,000 LOC | 0 B GC"u8, stableKey: 61u);
         if (activeProvider is not null)
         {
             _ = b.Text(in FooterTextStyle, $"Provider v{activeProvider.Version}", stableKey: 62u);
@@ -207,11 +257,38 @@ public sealed class LaneBShowcasePage : RaviaComponent
     /// <inheritdoc />
     protected override void OnEvent(in UiEvent e)
     {
-        if (e.Kind == UiEventKind.Click && e.StableKey == ToggleClearGlassKey)
+        if (e.Kind != UiEventKind.Click)
+        {
+            return;
+        }
+
+        if (e.StableKey == ToggleClearGlassKey)
         {
             _clearGlassLocally = !_clearGlassLocally;
             StateHasChanged();
         }
+        else if (e.StableKey == TestRollbackKey)
+        {
+            TriggerScopeRollbackCheck();
+        }
+    }
+
+    private void ExecuteOneShotRollbackVerification(ref FrameBuilder b)
+    {
+        byte beforeDepth = b.CaptureStyleScopeCheckpoint().ScopeChain.Count;
+        try
+        {
+            using StyleScopeHandle outer = b.PushStyleScope(M16FakeStyleProviders.EditorScope);
+            using StyleScopeHandle inner = b.PushStyleScope(InspectorScope);
+            throw new InvalidOperationException("Simulated nested scope failure for rollback verification.");
+        }
+        catch (InvalidOperationException)
+        {
+            // Expected rollback verification path; never runs during steady-state frames.
+        }
+
+        _rollbackRestoredDepth = b.CaptureStyleScopeCheckpoint().ScopeChain.Count;
+        _rollbackVerified = _rollbackRestoredDepth == beforeDepth;
     }
 
     private void RenderPublicClassSurfacePreview(ref FrameBuilder b, IStyleProvider? activeProvider)
@@ -251,11 +328,28 @@ public sealed class LaneBShowcasePage : RaviaComponent
             interaction: InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.Hoverable,
             eventSlotId: ElementNode.SimpleEventSlot);
         b.ApplyStyleChannels(nodeIdx, in resolved);
-        Ravia.Style lblStyle = Ravia.Style.Default with { FontSize = 12f, TextColor = btnStyle.TextColor };
+        Ravia.Style lblStyle = Ravia.Style.Default with { FontSize = 11f, TextColor = btnStyle.TextColor };
         _ = b.Text(
             in lblStyle,
             _clearGlassLocally ? "Restore Glass"u8 : "backdrop-glass-none"u8,
             stableKey: ToggleClearGlassKey + 1u);
+        b.CloseButton();
+    }
+
+    private static void RenderTestRollbackButton(ref FrameBuilder b)
+    {
+        ComponentStyleContext ctx = b.GetComponentStyle(M16FakeStyleProviders.ButtonTarget);
+        StyleOverride resolved = ctx.ResolveRoot(StyleOverride.None, StyleOverride.None);
+        Ravia.Style btnStyle = b.BuildStyle(FrameBuilder.ButtonDefaultStyle, in resolved);
+        uint nodeIdx = b.OpenButton(
+            in btnStyle,
+            componentId: b.OwnerId.Value,
+            stableKey: TestRollbackKey,
+            interaction: InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.Hoverable,
+            eventSlotId: ElementNode.SimpleEventSlot);
+        b.ApplyStyleChannels(nodeIdx, in resolved);
+        Ravia.Style lblStyle = Ravia.Style.Default with { FontSize = 11f, TextColor = btnStyle.TextColor };
+        _ = b.Text(in lblStyle, "Test Rollback"u8, stableKey: TestRollbackKey + 1u);
         b.CloseButton();
     }
 
@@ -286,17 +380,18 @@ public sealed class LaneBShowcasePage : RaviaComponent
         uint baseKey,
         StyleTargetId target,
         StyleVariantId variant,
+        bool unstyled,
         in StyleOverride localPatch,
         ReadOnlySpan<byte> labelUtf8)
     {
-        ComponentStyleContext ctx = b.GetComponentStyle(target, variant: variant);
+        ComponentStyleContext ctx = b.GetComponentStyle(target, variant: variant, unstyled: unstyled);
         StyleOverride resolved = ctx.ResolveRoot(StyleOverride.None, in localPatch);
         Ravia.Style btnStyle = b.BuildStyle(FrameBuilder.ButtonDefaultStyle, in resolved);
         uint nodeIdx = b.OpenButton(in btnStyle, componentId: b.OwnerId.Value, stableKey: baseKey);
         b.ApplyStyleChannels(nodeIdx, in resolved);
         Ravia.Style lblStyle = Ravia.Style.Default with
         {
-            FontSize = 12f,
+            FontSize = 11f,
             TextColor = btnStyle.TextColor,
         };
         _ = b.Text(in lblStyle, labelUtf8, stableKey: baseKey + 1u);

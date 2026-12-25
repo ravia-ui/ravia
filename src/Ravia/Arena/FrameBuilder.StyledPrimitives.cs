@@ -424,7 +424,7 @@ public unsafe ref partial struct FrameBuilder
             }
 
             uint labelIndex = _state.Text(in labelStyle, label, 0u, 0u, InteractionFlags.None, ElementNode.NoEventSlot);
-            ApplyButtonLabelTypographyExt(ref _state, labelIndex, in resolved);
+            _state.ApplyTypographyNodeExt(labelIndex, in resolved);
         }
         finally
         {
@@ -484,7 +484,7 @@ public unsafe ref partial struct FrameBuilder
             }
 
             uint labelIndex = _state.Text(in labelStyle, label, 0u, 0u, InteractionFlags.None, ElementNode.NoEventSlot);
-            ApplyButtonLabelTypographyExt(ref _state, labelIndex, in resolved);
+            _state.ApplyTypographyNodeExt(labelIndex, in resolved);
         }
         finally
         {
@@ -576,26 +576,6 @@ public unsafe ref partial struct FrameBuilder
                 ? buttonStyle.TextColor
                 : ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
-    }
-
-    private static void ApplyButtonLabelTypographyExt(ref FrameBuilderState state, uint labelIndex, in StyleOverride resolved)
-    {
-        if (labelIndex == ElementNode.NoneIndex || !resolved.HasNodeExt)
-        {
-            return;
-        }
-
-        NodeExtPatch src = resolved.NodeExt;
-        NodeExtPatchMask typoMask = src.Mask & ~(NodeExtPatchMask.CustomAspectRatio | NodeExtPatchMask.CursorStyle);
-        if (typoMask == NodeExtPatchMask.None)
-        {
-            return;
-        }
-
-        var labelPatch = new NodeExtPatch(typoMask, src.FontFamilyId, src.Flags, src.LetterSpacingPx);
-        NodeExt labelExt = default;
-        labelPatch.ApplyTo(ref labelExt);
-        _ = state.TryAttachNodeExt(labelIndex, in labelExt);
     }
 
     private static StyleOverride BuildButtonVisualOverride(ThemeColorId background) =>

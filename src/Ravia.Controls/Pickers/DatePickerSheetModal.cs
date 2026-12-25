@@ -66,7 +66,7 @@ internal sealed class DatePickerSheetModal : RaviaModalComponent<DatePickerSheet
 
         if (!b.TryGetChild(selfId, CalendarCallSiteId, 0u, out Calendar? cal, out ComponentId calId))
         {
-            cal = new Calendar();
+            cal = new Calendar { SuppressGlobalTargetStyle = true };
             calId = b.MountChild(selfId, CalendarCallSiteId, 0u, cal);
         }
 

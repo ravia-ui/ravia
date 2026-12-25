@@ -8,8 +8,12 @@ namespace Ravia.Controls;
 /// (<see cref="RowHeaderWidth"/>), rectangular cell range selection, keyboard navigation,
 /// <c>Cmd/Ctrl+C</c> TSV clipboard copy, demand-driven edge auto-scroll, and right-click context menus.
 /// </summary>
+[RaviaStyleTarget("DataGrid")]
 public sealed partial class DataGrid : RaviaComponent, IShortcutHandler
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.DataGrid;
+
     private const uint GridRootKey = 0x4447_5254u; // 'DGRT'
     private const uint BodyScrollKey = 0x4447_5343u; // 'DGSC'
     private const uint BodySurfaceKey = 0x4447_4253u; // 'DGBS'
@@ -144,6 +148,18 @@ public sealed partial class DataGrid : RaviaComponent, IShortcutHandler
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride? Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>DataGrid.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>Optional accessibility label for assistive technologies.</summary>
     [Parameter]

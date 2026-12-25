@@ -14,8 +14,12 @@ namespace Ravia.Controls;
 /// the entire visible sheet body occludes pointer hits and scrolls cleanly—with 0 <c>taffy</c>
 /// relayouts and 0 B GC during dragging and spring detent snapping.
 /// </remarks>
+[RaviaStyleTarget("BottomSheet")]
 public sealed class BottomSheet : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.BottomSheet;
+
     private const uint PortalKey = 0x4254_5348u; // 'BTSH'
     private const uint HandleKey = 0x4254_484Eu; // 'BTHN'
     private const uint CycleBtnKey = 0x4254_4359u; // 'BTCY'
@@ -89,6 +93,18 @@ public sealed class BottomSheet : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>BottomSheet.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>Optional accessible name for the bottom sheet dialog (default <c>"Bottom sheet"</c>).</summary>
     [Parameter]
@@ -185,30 +201,51 @@ public sealed class BottomSheet : RaviaComponent
         float translateY = MathF.Max(0f, fullHeight - currentVisibleHeight);
         SafeAreaInsets safe = _viewport.SafeArea;
 
-        Style portalStyle = global::Ravia.Style.Default with
+        Style structuralPortal = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Height = Dimension.Percent(maxFraction * 100f),
             Direction = FlexDirection.Column,
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            BorderRadius = new Corners(16f, 16f, 0f, 0f),
-            Padding = new Edges(4f, 16f, 12f + safe.Bottom, 16f),
             GapRow = 8f,
-            ShadowBlur = 20f,
-            ShadowOffsetY = -4f,
-            ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
-        Style.ApplyTo(ref portalStyle);
+        StyleOverride visualDefaults = StyleOverride.Empty
+            .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+            .WithBorderWidth(1f)
+            .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+            .WithBorderRadius(new Corners(16f, 16f, 0f, 0f))
+            .WithPadding(new Edges(4f, 16f, 12f, 16f))
+            .WithShadows(new ShadowLayer(0f, -4f, 20f, 0f, ColorToken.FromTheme(ThemeColorId.Shadow)));
+
+        bool hasTranslate = translateY > 0.1f;
+        StyleOverride localStyle = Style;
+        Style portalStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralPortal,
+            in visualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: !hasTranslate,
+            out StyleOverride resolved);
+        if (safe.Bottom > 0f)
+        {
+            portalStyle.Padding = new Edges(
+                portalStyle.Padding.Top,
+                portalStyle.Padding.Right,
+                portalStyle.Padding.Bottom + safe.Bottom,
+                portalStyle.Padding.Left);
+        }
+        bool highContrast = ControlAccessibilityStyle.IsHighContrast(in _a11y);
         ControlAccessibilityStyle.ApplyHighContrastBorder(ref portalStyle, in _a11y);
 
-        if (translateY > 0.1f)
+        if (hasTranslate)
         {
-            var fx = new VisualEffect(0f, translateY, 1f, 1f, 1f);
-            b.AttachVisualEffect(ref portalStyle, in fx);
+            ControlRootStyleHelper.AttachComposedVisualEffect(ref b, ref portalStyle, in resolved, addTranslateY: translateY);
         }
 
         // ViewportBottom + occludesPointer: true + VisualEffect on portal root gives exact pass-through
@@ -224,6 +261,7 @@ public sealed class BottomSheet : RaviaComponent
             stableKey: PortalKey,
             interaction: InteractionFlags.None,
             eventSlotId: Dismissible ? CloseSheetSlotId : ElementNode.NoEventSlot);
+        ControlRootStyleHelper.ApplyChannels(ref b, portalIdx, in resolved, clearPerSideBorders: highContrast);
         b.RegisterLayoutSettleWaiter(selfId, portalIdx, _settledFullWidth, _settledFullHeight, PortalKey);
         b.SetAccessibilityRole(portalIdx, selfId.Value, PortalKey, AccessibilityRole.Dialog);
         b.SetAccessibilityLabel(

@@ -9,8 +9,12 @@ namespace Ravia.Controls;
 /// <c>PageUp</c>/<c>PageDown</c>/<c>Home</c>/<c>End</c>/<c>Enter</c>/<c>Space</c>), and static UTF-8 tables
 /// (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Calendar")]
 public sealed partial class Calendar : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Calendar;
+
     private const uint RootKey = 0x4341_4C52u; // 'CALR'
     private const uint PrevBtnKey = 0x4341_4C50u; // 'CALP'
     private const uint NextBtnKey = 0x4341_4C4Eu; // 'CALN'
@@ -128,6 +132,20 @@ public sealed partial class Calendar : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
+    internal bool SuppressGlobalTargetStyle { get; set; }
+
     /// <summary>Currently displayed calendar year (<c>1..9999</c>).</summary>
     public int VisibleYear => _visibleYear;
 
@@ -178,26 +196,38 @@ public sealed partial class Calendar : RaviaComponent
         DateOnly today = ResolveToday();
         float cellSize = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 34f, ControlMetrics.MinTouchTargetPt);
 
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralBase = global::Ravia.Style.Default with
         {
             MinWidth = Dimension.Px(264f),
             Direction = FlexDirection.Column,
             GapRow = 8f,
-            Padding = new Edges(12f, 12f, 12f, 12f),
-            BorderRadius = Corners.All(10f),
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
         };
-        Style.ApplyTo(ref rootStyle);
+        StyleOverride visualDefaults = StyleOverride.Empty
+            .WithPadding(new Edges(12f, 12f, 12f, 12f))
+            .WithBorderRadius(Corners.All(10f))
+            .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+            .WithBorderWidth(1f)
+            .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle));
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralBase,
+            in visualDefaults,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            Disabled ? StyleConditionFlags.Disabled : StyleConditionFlags.None,
+            suppressGlobalRules: SuppressGlobalTargetStyle,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolvedRoot);
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref rootStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref rootStyle, in resolvedRoot);
         }
 
         uint rootIdx = b.OpenBox(in rootStyle, selfId.Value, RootKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolvedRoot);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(rootIdx, selfId.Value, RootKey, AriaLabel);

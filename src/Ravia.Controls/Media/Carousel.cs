@@ -4,8 +4,12 @@ namespace Ravia.Controls;
 /// Rich swipeable media carousel composing <see cref="PagerView"/> with clickable page indicator dots
 /// and <see cref="InputModality"/>-aware previous/next chevron buttons (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Carousel")]
 public sealed class Carousel : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Carousel;
+
     private const uint PagerCallSiteId = 1u;
     private const uint RootKey = 0x4352_5254u; // 'CRRT'
     private const uint DotStripKey = 0x4352_4453u; // 'CRDS'
@@ -81,6 +85,18 @@ public sealed class Carousel : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>Carousel.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
@@ -100,14 +116,27 @@ public sealed class Carousel : RaviaComponent
         int count = Math.Max(0, ItemCount);
         int active = count > 0 ? Math.Clamp(ActiveIndex, 0, count - 1) : 0;
 
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralRoot = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
             GapRow = 8f,
         };
-        Style.ApplyTo(ref rootStyle);
+        StyleOverride localStyle = Style;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
         uint rootIdx = b.OpenBox(in rootStyle, selfId.Value, RootKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Group);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
@@ -127,7 +156,7 @@ public sealed class Carousel : RaviaComponent
 
         if (!b.TryGetChild(selfId, PagerCallSiteId, 0u, out PagerView? pager, out ComponentId pagerId))
         {
-            pager = new PagerView();
+            pager = new PagerView { SuppressGlobalTargetStyle = true };
             pagerId = b.MountChild(selfId, PagerCallSiteId, 0u, pager);
         }
 
@@ -140,9 +169,11 @@ public sealed class Carousel : RaviaComponent
         if (pager.Loop != Loop) { pager.Loop = Loop; changed = true; }
         if (pager.SwipeEnabled != SwipeEnabled) { pager.SwipeEnabled = SwipeEnabled; changed = true; }
         if (MathF.Abs(pager.PageSpacing - PageSpacing) > 1e-4f) { pager.PageSpacing = PageSpacing; changed = true; }
+        if (pager.Unstyled != Unstyled) { pager.Unstyled = Unstyled; changed = true; }
         if (!string.Equals(pager.AriaLabel, AriaLabel, StringComparison.Ordinal)) { pager.AriaLabel = AriaLabel; changed = true; }
         if (!string.Equals(pager.TestId, TestId, StringComparison.Ordinal)) { pager.TestId = TestId; changed = true; }
         if (!pager.Style.Equals(fillPager)) { pager.Style = fillPager; changed = true; }
+        pager.SuppressGlobalTargetStyle = true;
 
         b.RenderChild(pager, pagerId, paramsChanged: changed, forceRender: ItemTemplate.HasValue);
 

@@ -453,7 +453,7 @@ internal sealed partial class RazorCodeEmitter
         string? styleSetupCode,
         string? styleOverrideExpr,
         string? webStyleOverrideExpr,
-        (string Name, string ValueExpr)? boundPublicClassParam,
+        List<BoundCustomStyleParam>? boundStyleParams,
         Dictionary<string, string> partialTypeArgMap,
         int innerIndent)
     {
@@ -521,9 +521,12 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append(", ").Append(styleOverrideExpr);
         }
 
-        if (boundPublicClassParam.HasValue)
+        if (boundStyleParams is not null)
         {
-            _renderBody.Append(", ").Append(boundPublicClassParam.Value.ValueExpr);
+            for (int i = 0; i < boundStyleParams.Count; i++)
+            {
+                _renderBody.Append(", ").Append(boundStyleParams[i].ValueExpr);
+            }
         }
 
         for (int i = 0; i < helperParams.Count; i++)
@@ -548,9 +551,12 @@ internal sealed partial class RazorCodeEmitter
             _genericChildHelpers.Append(", global::Ravia.StyleOverride __styleOverride");
         }
 
-        if (boundPublicClassParam.HasValue)
+        if (boundStyleParams is not null)
         {
-            _genericChildHelpers.Append(", global::Ravia.StyleClassId __publicClass");
+            for (int i = 0; i < boundStyleParams.Count; i++)
+            {
+                _genericChildHelpers.Append(", ").Append(boundStyleParams[i].TypeName).Append(' ').Append(boundStyleParams[i].ParamName);
+            }
         }
 
         for (int i = 0; i < helperParams.Count; i++)
@@ -599,13 +605,19 @@ internal sealed partial class RazorCodeEmitter
             _genericChildHelpers.AppendLine("        }");
         }
 
-        if (boundPublicClassParam.HasValue)
+        if (boundStyleParams is not null)
         {
-            _genericChildHelpers.AppendLine("        if (global::Ravia.RaviaParameterComparer.For(__child.PublicClass).HasChanged(__publicClass, out var __pPubCls))");
-            _genericChildHelpers.AppendLine("        {");
-            _genericChildHelpers.AppendLine("            __child.PublicClass = __pPubCls;");
-            _genericChildHelpers.AppendLine("            __childChanged = true;");
-            _genericChildHelpers.AppendLine("        }");
+            for (int i = 0; i < boundStyleParams.Count; i++)
+            {
+                BoundCustomStyleParam sp = boundStyleParams[i];
+                string spVar = "__pSp" + i.ToString(CultureInfo.InvariantCulture);
+                _genericChildHelpers.Append("        if (global::Ravia.RaviaParameterComparer.For(__child.").Append(sp.PropName)
+                    .Append(").HasChanged(").Append(sp.ParamName).Append(", out var ").Append(spVar).AppendLine("))");
+                _genericChildHelpers.AppendLine("        {");
+                _genericChildHelpers.Append("            __child.").Append(sp.PropName).Append(" = ").Append(spVar).AppendLine(";");
+                _genericChildHelpers.AppendLine("            __childChanged = true;");
+                _genericChildHelpers.AppendLine("        }");
+            }
         }
 
         for (int i = 0; i < helperParams.Count; i++)
@@ -679,14 +691,14 @@ internal sealed partial class RazorCodeEmitter
         if (_emitWeb)
         {
             var webHelperParams = new List<(string TypeName, string ParamName, string CallExpr, string PropName)>(
-                helperParams.Count + (boundPublicClassParam.HasValue ? 1 : 0));
-            if (boundPublicClassParam.HasValue)
+                helperParams.Count + (boundStyleParams?.Count ?? 0));
+            if (boundStyleParams is not null)
             {
-                webHelperParams.Add((
-                    "global::Ravia.StyleClassId",
-                    "__publicClass",
-                    boundPublicClassParam.Value.ValueExpr,
-                    boundPublicClassParam.Value.Name));
+                for (int i = 0; i < boundStyleParams.Count; i++)
+                {
+                    BoundCustomStyleParam sp = boundStyleParams[i];
+                    webHelperParams.Add((sp.TypeName, sp.ParamName, sp.ValueExpr, sp.PropName));
+                }
             }
 
             for (int i = 0; i < helperParams.Count; i++)

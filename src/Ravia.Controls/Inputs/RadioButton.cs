@@ -8,8 +8,22 @@ namespace Ravia.Controls;
 /// semantics (0 B steady-state GC).
 /// </summary>
 /// <typeparam name="TValue">Option value type matching the enclosing <see cref="RadioGroup{TValue}"/>.</typeparam>
+[RaviaStyleTarget("RadioButton")]
 public sealed class RadioButton<TValue> : RaviaComponent
 {
+    private static readonly StyleOverride s_baseVisualDefaults = StyleOverride.Empty
+        .WithPadding(new Edges(6f, 10f, 6f, 8f))
+        .WithBorderRadius(Corners.All(8f))
+        .WithBackground(ColorToken.Transparent);
+
+    private static readonly StyleOverride s_hoverVisualDefaults = StyleOverride.Empty
+        .WithPadding(new Edges(6f, 10f, 6f, 8f))
+        .WithBorderRadius(Corners.All(8f))
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceHover));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.RadioButton;
+
     private const uint RootKey = 0x5244_4254u; // 'RDBT'
     private const uint DotSpringKey = 0x5244_4454u; // 'RDDT'
     private const uint RingColorKey = 0x5244_5243u; // 'RDRC'
@@ -54,6 +68,18 @@ public sealed class RadioButton<TValue> : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>RadioButton.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
@@ -97,31 +123,50 @@ public sealed class RadioButton<TValue> : RaviaComponent
         ComponentId selfId = b.OwnerId;
         bool effectiveDisabled = Disabled || _scope.GroupDisabled;
         bool selected = EqualityComparer<TValue>.Default.Equals(_scope.SelectedValue, Value);
-        bool hovered = !effectiveDisabled && b.IsHovered(selfId.Value, RootKey);
-        bool focused = !effectiveDisabled && b.ShouldShowFocusRing(selfId.Value, RootKey);
+        InteractionState rootInteraction = effectiveDisabled ? default : b.GetInteraction(RootKey);
+        bool hovered = rootInteraction.IsHovered;
+        bool focused = rootInteraction.ShowFocusRing;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in rootInteraction, effectiveDisabled);
+        bool dimSelf = effectiveDisabled && !_scope.GroupDisabled;
 
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 34f, ControlMetrics.MinTouchTargetPt);
         float minW = ControlMetrics.ResolveMinWidth(_viewport.InputModality, 44f, ControlMetrics.MinTouchTargetPt);
 
-        Style rowStyle = global::Ravia.Style.Default with
+        Style structuralRow = global::Ravia.Style.Default with
         {
             MinWidth = Dimension.Px(minW),
             MinHeight = Dimension.Px(minH),
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             GapColumn = 10f,
-            Padding = new Edges(6f, 10f, 6f, 8f),
-            BorderRadius = Corners.All(8f),
-            Background = ColorToken.FromTheme(hovered ? ThemeColorId.SurfaceHover : ThemeColorId.Transparent),
-            BorderWidth = focused ? 1.5f : 0f,
-            BorderColor = focused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
         };
-        Style.ApplyTo(ref rowStyle);
-
-        if (effectiveDisabled && !_scope.GroupDisabled)
+        ref readonly StyleOverride visualDefaults = ref (hovered ? ref s_hoverVisualDefaults : ref s_baseVisualDefaults);
+        StyleOverride localStyle = Style;
+        Style rowStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRow,
+            in visualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !dimSelf,
+            out StyleOverride resolved);
+        ControlRootStyleHelper.EnforceTouchMinSize(
+            ref rowStyle,
+            _viewport.InputModality,
+            enforceMinHeight: true,
+            enforceMinWidth: true);
+        if (focused)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref rowStyle, in dimFx);
+            ControlRootStyleHelper.ApplyFocusRingBorder(ref rowStyle, minWidth: 1.5f);
+        }
+
+        if (dimSelf)
+        {
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref rowStyle, in resolved);
         }
 
         InteractionFlags flags = effectiveDisabled
@@ -138,6 +183,7 @@ public sealed class RadioButton<TValue> : RaviaComponent
             RootKey,
             flags,
             effectiveDisabled ? ElementNode.NoEventSlot : SelectSlotId);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved, clearPerSideBorders: focused);
 
         if (_scope.Coordinator is not null)
         {
@@ -229,7 +275,9 @@ public sealed class RadioButton<TValue> : RaviaComponent
                     TextColor = ColorToken.FromTheme(effectiveDisabled ? ThemeColorId.TextSecondary : ThemeColorId.TextPrimary),
                     Flags = StyleFlags.TextNoWrap,
                 };
-                _ = b.Text(in labelStyle, $"{Label}");
+                ControlRootStyleHelper.ApplyTextTypography(ref labelStyle, in rowStyle, in resolved);
+                uint lblIdx = b.Text(in labelStyle, $"{Label}");
+                ControlRootStyleHelper.ApplyLabelNodeExt(ref b, lblIdx, in resolved);
             }
 
             if (!string.IsNullOrEmpty(Description))
@@ -239,7 +287,9 @@ public sealed class RadioButton<TValue> : RaviaComponent
                     FontSize = 12f,
                     TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
                 };
-                _ = b.Text(in descStyle, $"{Description}");
+                ControlRootStyleHelper.ApplyTextTypography(ref descStyle, in rowStyle, in resolved);
+                uint descIdx = b.Text(in descStyle, $"{Description}");
+                ControlRootStyleHelper.ApplyLabelNodeExt(ref b, descIdx, in resolved);
             }
 
             b.CloseBox();

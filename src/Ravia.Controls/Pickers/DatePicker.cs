@@ -9,8 +9,12 @@ namespace Ravia.Controls;
 /// or an adaptive modal sheet via cascaded <see cref="IOverlayService"/> on
 /// <see cref="WindowSizeClass.Compact"/> (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("DatePicker")]
 public sealed class DatePicker : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.DatePicker;
+
     private const uint TriggerKey = 0x4454_5054u; // 'DTPT'
     private const uint ClearBtnKey = 0x4454_5043u; // 'DTPC'
     private const uint PortalKey = 0x4454_5050u; // 'DTPP'
@@ -109,6 +113,18 @@ public sealed class DatePicker : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>True when the calendar popover or adaptive sheet is currently open.</summary>
     public bool IsOpen => _isOpen || _sheetOpen;
 
@@ -138,14 +154,31 @@ public sealed class DatePicker : RaviaComponent
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
         bool showClear = Clearable && !Disabled && Value.HasValue;
 
-        Style outerStyle = global::Ravia.Style.Default with
+        InteractionState trigInteraction = Disabled ? default : b.GetInteraction(TriggerKey);
+        bool hovered = trigInteraction.IsHovered;
+        bool focused = trigInteraction.ShowFocusRing;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in trigInteraction, Disabled);
+
+        Style structuralOuter = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             GapColumn = 4f,
             MinWidth = Dimension.Px(160f),
         };
-        Style.ApplyTo(ref outerStyle);
+        StyleOverride visualOuter = StyleOverride.None;
+        Style outerStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralOuter,
+            in visualOuter,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolvedOuter);
 
         if (Disabled)
         {
@@ -154,14 +187,12 @@ public sealed class DatePicker : RaviaComponent
                 _isOpen = false;
             }
 
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref outerStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref outerStyle, in resolvedOuter);
         }
 
-        _ = b.OpenBox(in outerStyle);
+        uint outerIdx = b.OpenBox(in outerStyle);
+        ControlRootStyleHelper.ApplyChannels(ref b, outerIdx, in resolvedOuter);
 
-        bool hovered = !Disabled && b.IsHovered(selfId.Value, TriggerKey);
-        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, TriggerKey);
         Style triggerStyle = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
@@ -178,6 +209,7 @@ public sealed class DatePicker : RaviaComponent
             BorderWidth = focused || IsOpen ? 1.5f : 1f,
             BorderColor = ColorToken.FromTheme(focused || IsOpen ? ThemeColorId.FocusRing : ThemeColorId.BorderSubtle),
         };
+        ControlRootStyleHelper.StripUnstyledTriggerChrome(ref triggerStyle, Unstyled, focused || IsOpen);
 
         InteractionFlags triggerFlags = Disabled
             ? InteractionFlags.None
@@ -477,7 +509,7 @@ public sealed class DatePicker : RaviaComponent
 
         if (!b.TryGetChild(selfId, CalendarCallSiteId, 0u, out Calendar? cal, out ComponentId calId))
         {
-            cal = new Calendar();
+            cal = new Calendar { SuppressGlobalTargetStyle = true };
             calId = b.MountChild(selfId, CalendarCallSiteId, 0u, cal);
         }
 

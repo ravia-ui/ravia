@@ -117,7 +117,7 @@ public sealed partial class Autocomplete<TItem>
             _ = b.OpenBox(in loadingRow);
             if (!b.TryGetChild(selfId, SpinnerCallSiteId, 0u, out Spinner? spinner, out ComponentId spinnerId))
             {
-                spinner = new Spinner { Size = 16f, StrokeWidth = 2f };
+                spinner = new Spinner { Size = 16f, StrokeWidth = 2f, SuppressGlobalTargetStyle = true };
                 spinnerId = b.MountChild(selfId, SpinnerCallSiteId, 0u, spinner);
             }
 
@@ -582,7 +582,7 @@ internal sealed class AutocompleteSheetModal<TItem> : RaviaModalComponent<Autoco
             _ = b.OpenBox(in loadRow);
             if (!b.TryGetChild(selfId, SpinnerCallSiteId, 0u, out Spinner? spinner, out ComponentId spinnerId))
             {
-                spinner = new Spinner { Size = 16f, StrokeWidth = 2f };
+                spinner = new Spinner { Size = 16f, StrokeWidth = 2f, SuppressGlobalTargetStyle = true };
                 spinnerId = b.MountChild(selfId, SpinnerCallSiteId, 0u, spinner);
             }
 

@@ -14,15 +14,15 @@ internal sealed partial class RazorCodeEmitter
         (TailwindBreakpoint.Xl, "Xl"),
     };
 
-    private static string? BuildDefaultFocusRingArg(int styleId, ParsedClassAttribute parsedClass)
+    private static string? BuildDefaultFocusRingArg(int styleId, ParsedClassAttribute parsedClass, bool hasTargetFocusHint = false)
     {
-        if (!parsedClass.HasAnyFocus)
+        if (!parsedClass.HasAnyFocus && !hasTargetFocusHint)
         {
             return null;
         }
 
         // Pure unconditional local base focus: always disable default focus ring.
-        // Public-class focus is checked at runtime against the active provider & breakpoint (R3).
+        // Public-class and target focus are checked at runtime against the active provider, scopes, variant, & breakpoint.
         for (int i = 0; i < parsedClass.Segments.Count; i++)
         {
             ClassSegment seg = parsedClass.Segments[i];
@@ -55,7 +55,7 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
-        if (parsedClass.HasAnyPublicClassFocus)
+        if (parsedClass.HasAnyPublicClassFocus || hasTargetFocusHint)
         {
             focusTerms.Add("__pcHasFocus" + styleId.ToString(CultureInfo.InvariantCulture));
         }
@@ -103,7 +103,7 @@ internal sealed partial class RazorCodeEmitter
         }
     }
 
-    private static bool NeedsStyleBlock(ParsedClassAttribute parsedClass, string? dynamicStyleExpr) =>
+    private static bool NeedsStyleBlock(ParsedClassAttribute parsedClass, string? dynamicStyleExpr, bool usesStyleProvider = false) =>
         parsedClass.HasConditionals ||
         parsedClass.IsMultiSegment ||
         parsedClass.HasAnyResponsive ||
@@ -111,6 +111,7 @@ internal sealed partial class RazorCodeEmitter
         parsedClass.HasAnyMotion ||
         parsedClass.HasAnyTextDirection ||
         parsedClass.HasAnyPublicClass ||
+        usesStyleProvider ||
         dynamicStyleExpr is not null;
 
     private string EmitStyleResolution(
@@ -126,14 +127,16 @@ internal sealed partial class RazorCodeEmitter
         string? dynamicStyleExpr = null,
         SourceSpan dynamicStyleSpan = default,
         string? initialDirection = null,
-        bool inheritTextColorOnly = false)
+        bool inheritTextColorOnly = false,
+        PrimitiveStyleSelectorAttrs selectors = default)
     {
-        if (parsedClass.HasAnyPublicClass)
+        if (selectors.UsesStyleProvider || parsedClass.HasAnyPublicClass)
         {
-            return EmitPublicClassStyleResolution(
+            return EmitStyledPrimitiveResolution(
                 styleId,
                 prefix,
                 parsedClass,
+                in selectors,
                 isButton,
                 isContainer,
                 isText,

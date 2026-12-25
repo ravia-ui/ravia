@@ -7,156 +7,6 @@ namespace Ravia.Compiler.Emission;
 
 internal sealed partial class RazorCodeEmitter
 {
-    private readonly List<NodeExtScopeFrame> _nodeExtScopes = new();
-
-    private readonly struct NodeExtScopeFrame
-    {
-        public readonly string? DynamicVar;
-        public readonly string? FontFamily;
-        public readonly bool? Italic;
-        public readonly bool? Underline;
-        public readonly bool? Strikethrough;
-        public readonly bool? TabularNums;
-        public readonly bool? IgnoreTextScale;
-        public readonly string? TextAlign;
-        public readonly float? LetterSpacingPx;
-        public readonly bool? StaticTextAlignPhysical;
-        public readonly string? DynamicTextAlignPhysicalVar;
-
-        public NodeExtScopeFrame(
-            string? dynamicVar,
-            string? fontFamily,
-            bool? italic,
-            bool? underline,
-            bool? strikethrough,
-            bool? tabularNums,
-            bool? ignoreTextScale,
-            string? textAlign,
-            float? letterSpacingPx,
-            bool? staticTextAlignPhysical = null,
-            string? dynamicTextAlignPhysicalVar = null)
-        {
-            DynamicVar = dynamicVar;
-            FontFamily = fontFamily;
-            Italic = italic;
-            Underline = underline;
-            Strikethrough = strikethrough;
-            TabularNums = tabularNums;
-            IgnoreTextScale = ignoreTextScale;
-            TextAlign = textAlign;
-            LetterSpacingPx = letterSpacingPx;
-            StaticTextAlignPhysical = staticTextAlignPhysical;
-            DynamicTextAlignPhysicalVar = dynamicTextAlignPhysicalVar;
-        }
-
-        public bool HasAny =>
-            DynamicVar is not null ||
-            FontFamily is not null ||
-            Italic.HasValue ||
-            Underline.HasValue ||
-            Strikethrough.HasValue ||
-            TabularNums.HasValue ||
-            IgnoreTextScale.HasValue ||
-            TextAlign is not null ||
-            LetterSpacingPx.HasValue;
-
-        public bool HasTextAlignPhysical =>
-            StaticTextAlignPhysical.HasValue || DynamicTextAlignPhysicalVar is not null;
-    }
-
-    private bool HasInheritedNodeExt => _nodeExtScopes.Count > 0 && _nodeExtScopes[_nodeExtScopes.Count - 1].HasAny;
-    private bool HasInheritedTextAlignPhysical => _nodeExtScopes.Count > 0 && _nodeExtScopes[_nodeExtScopes.Count - 1].HasTextAlignPhysical;
-
-    private bool PushNodeExtScope(
-        int styleId,
-        ParsedClassAttribute parsedClass,
-        string? dynamicStyleExpr,
-        int indent)
-    {
-        if (parsedClass.HasAnyPublicClass)
-        {
-            return PushPublicClassNodeExtScope(styleId, indent);
-        }
-
-        bool hasSelf = parsedClass.HasAnyNodeExt || parsedClass.HasAnyTextAlignPhysical || dynamicStyleExpr is not null;
-        if (!hasSelf)
-        {
-            return false;
-        }
-
-        NodeExtScopeFrame parent = _nodeExtScopes.Count > 0 ? _nodeExtScopes[_nodeExtScopes.Count - 1] : default;
-
-        // Pure static container typography inheritance (0 runtime locals emitted on container!).
-        if (parent.DynamicVar is null &&
-            parent.DynamicTextAlignPhysicalVar is null &&
-            dynamicStyleExpr is null &&
-            !parsedClass.HasConditionals &&
-            !parsedClass.IsMultiSegment &&
-            !parsedClass.HasAnyResponsive &&
-            !parsedClass.HasAnyInteractiveVariant)
-        {
-            StyleDelta d = parsedClass.Primary.Base;
-            _nodeExtScopes.Add(new NodeExtScopeFrame(
-                dynamicVar: null,
-                fontFamily: d.FontFamily ?? parent.FontFamily,
-                italic: d.Italic ?? parent.Italic,
-                underline: d.Underline ?? parent.Underline,
-                strikethrough: d.Strikethrough ?? parent.Strikethrough,
-                tabularNums: d.TabularNums ?? parent.TabularNums,
-                ignoreTextScale: d.IgnoreTextScale ?? parent.IgnoreTextScale,
-                textAlign: d.TextAlign ?? parent.TextAlign,
-                letterSpacingPx: d.LetterSpacingPx ?? parent.LetterSpacingPx,
-                staticTextAlignPhysical: d.TextAlignPhysical ?? parent.StaticTextAlignPhysical));
-            return true;
-        }
-
-        // Dynamic/conditional container typography scope: materialize local NodeExt & TextAlignPhysical vars.
-        // Strip CustomAspectRatio so container aspect-[w/h] never leaks into descendant <Text>/<RichText>.
-        string extVar = EmitResolvedNodeExtLocal(
-            styleId,
-            parsedClass,
-            dynamicStyleExpr,
-            keyArg: "0u",
-            indent,
-            varSuffix: "_ScopeExt");
-        AppendIndent(indent);
-        _renderBody.Append(extVar).AppendLine(".SetCustomAspectRatio(null);");
-        if (dynamicStyleExpr is not null)
-        {
-            AppendIndent(indent);
-            _renderBody.Append(extVar).AppendLine(".CursorStyle = global::Ravia.CursorStyle.Auto;");
-        }
-        string? physVar = EmitDynamicTextAlignPhysicalScopeLocal(styleId, parsedClass, dynamicStyleExpr, indent);
-        _nodeExtScopes.Add(new NodeExtScopeFrame(extVar, null, null, null, null, null, null, null, null, null, physVar));
-        return true;
-    }
-
-    private void PopNodeExtScope(bool pushed)
-    {
-        if (pushed && _nodeExtScopes.Count > 0)
-        {
-            _nodeExtScopes.RemoveAt(_nodeExtScopes.Count - 1);
-        }
-    }
-
-    private bool TryEmitNodeExtForText(
-        int styleId,
-        ParsedClassAttribute parsedClass,
-        string? dynamicStyleExpr,
-        string keyArg,
-        int indent,
-        out string? extVar)
-    {
-        if (!HasInheritedNodeExt && !parsedClass.HasAnyNodeExt && dynamicStyleExpr is null)
-        {
-            extVar = null;
-            return false;
-        }
-
-        extVar = EmitResolvedNodeExtLocal(styleId, parsedClass, dynamicStyleExpr, keyArg, indent, varSuffix: string.Empty);
-        return true;
-    }
-
     private string EmitResolvedNodeExtLocal(
         int styleId,
         ParsedClassAttribute parsedClass,
@@ -392,6 +242,7 @@ internal sealed partial class RazorCodeEmitter
         string? testIdExpr = null;
         string? selectableExpr = null;
         string? heroKeyExpr = null;
+        PrimitiveStyleSelectorAttrs selectors = default;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -400,6 +251,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = ParseClassAttr(attr);
+            }
+            else if (TryParsePrimitiveStyleSelectorAttr(attr, "RichText", ref selectors))
+            {
             }
             else if (TryParseDynamicStyleAttribute(attr, "RichText", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -430,18 +284,26 @@ internal sealed partial class RazorCodeEmitter
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
+        FinalizePrimitiveStyleSelectors("RichText", parsedClass, ref selectors);
+        bool usesStyleProvider = selectors.UsesStyleProvider;
 
         int styleId = _styleCounter++;
         string stylePrefix = "Style_N" + styleId.ToString(CultureInfo.InvariantCulture);
         uint baseKey = ++_keyCounter;
         string stableKeyExpr = BuildStableKeyExpression(baseKey, explicitKeyExpr);
         ushort eventSlotId = RegisterBoundEvents(boundEvents, el.Span);
-        string interactionFlagsExpr = ComputeInteractionFlagsExpr(false, boundEvents, parsedClass);
+        string interactionFlagsExpr = ComputeInteractionFlagsExpr(
+            false,
+            boundEvents,
+            parsedClass,
+            forceHoverable: selectors.EffectiveTargetHoverOrActive,
+            forceFocusable: selectors.EffectiveTargetFocus);
 
         SeedInheritedStaticTextDefaults(
             parsedClass,
-            seedAllUnsetBase: true);
-        bool needsTextDynamicFallback = NeedsInheritedDynamicTextFallback(parsedClass);
+            seedAllUnsetBase: true,
+            usesStyleProvider: usesStyleProvider);
+        bool needsTextDynamicFallback = !usesStyleProvider && NeedsInheritedDynamicTextFallback(parsedClass);
 
         AppendIndent(indent);
         _renderBody.AppendLine("{");
@@ -463,11 +325,12 @@ internal sealed partial class RazorCodeEmitter
             keyVar,
             inner,
             dynamicStyleExpr,
-            dynamicStyleSpan);
+            dynamicStyleSpan,
+            selectors: selectors);
         EmitEventBindingsIfNeeded(eventSlotId, keyVar, boundEvents, inner);
 
         string extArg = "default";
-        if ((parsedClass.HasAnyPublicClass
+        if ((usesStyleProvider
                 ? TryEmitInheritedNodeExtForPublicClassText(styleId, inner, out string? extVar)
                 : TryEmitNodeExtForText(styleId, parsedClass, dynamicStyleExpr, keyVar, inner, out extVar)) &&
             extVar is not null)
@@ -487,7 +350,7 @@ internal sealed partial class RazorCodeEmitter
         EmitRichTextChildren(el.Children, inner);
 
         AppendIndent(inner);
-        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null || HasInheritedTextAlignPhysical;
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null || usesStyleProvider || HasInheritedTextAlignPhysical;
         bool captureNode = ariaLabelExpr is not null || testIdExpr is not null || selectableExpr is not null || needsNodeVisuals || heroKeyExpr is not null;
         string? nodeVar = null;
         if (captureNode)
@@ -499,7 +362,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine("b.EndRichText();");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyVar, inner, testIdExpr);
         EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, inner);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, inner, heroKeyExpr, isTextNode: true);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, inner, heroKeyExpr, isTextNode: true, usesStyleProvider: usesStyleProvider);
 
         AppendIndent(indent);
         _renderBody.AppendLine("}");

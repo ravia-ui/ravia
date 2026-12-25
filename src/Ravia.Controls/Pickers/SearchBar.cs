@@ -5,8 +5,19 @@ namespace Ravia.Controls;
 /// trailing clear (<c>×</c>) button when non-empty, immediate <see cref="OnSearch"/> on submit, and
 /// demand-driven one-shot <see cref="DebounceMs"/> scheduling (<c>0.0%</c> idle CPU).
 /// </summary>
+[RaviaStyleTarget("SearchBar")]
 public sealed class SearchBar : RaviaComponent
 {
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithPadding(new Edges(0f, 10f, 0f, 10f))
+        .WithBorderRadius(Corners.All(8f))
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.SearchBar;
+
     private const uint InputKey = 0x5342_494Eu; // 'SBIN'
     private const uint ClearBtnKey = 0x5342_434Cu; // 'SBCL'
     private const uint SpinnerCallSiteId = 1u;
@@ -71,6 +82,18 @@ public sealed class SearchBar : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
@@ -111,32 +134,46 @@ public sealed class SearchBar : RaviaComponent
     {
         ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
-        bool focused = !Disabled && b.IsFocused(selfId.Value, InputKey);
+        InteractionState inputInteraction = Disabled ? default : b.GetInteraction(InputKey);
+        bool focused = inputInteraction.IsFocused;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in inputInteraction, Disabled);
         bool hasSlot = TryGetInputUtf8(InputKey, out ReadOnlySpan<byte> liveUtf8);
         bool hasText = hasSlot ? !liveUtf8.IsEmpty : !string.IsNullOrEmpty(Value);
 
-        Style containerStyle = global::Ravia.Style.Default with
+        Style structuralBase = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             GapColumn = 8f,
             MinWidth = Dimension.Px(160f),
             MinHeight = Dimension.Px(minH),
-            Padding = new Edges(0f, 10f, 0f, 10f),
-            BorderRadius = Corners.All(8f),
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = focused ? 1.5f : 1f,
-            BorderColor = ColorToken.FromTheme(focused ? ThemeColorId.FocusRing : ThemeColorId.BorderSubtle),
         };
-        Style.ApplyTo(ref containerStyle);
+        Style containerStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralBase,
+            in s_rootVisualDefaults,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolvedRoot);
+
+        ControlRootStyleHelper.EnforceTouchMinSize(ref containerStyle, _viewport.InputModality);
+        if (focused)
+        {
+            ControlRootStyleHelper.ApplyFocusRingBorder(ref containerStyle, 1.5f);
+        }
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref containerStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref containerStyle, in resolvedRoot);
         }
 
-        _ = b.OpenBox(in containerStyle);
+        uint rootIdx = b.OpenBox(in containerStyle);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolvedRoot, clearPerSideBorders: focused);
 
         Style searchIconStyle = global::Ravia.Style.Default with
         {
@@ -158,6 +195,7 @@ public sealed class SearchBar : RaviaComponent
             FontSize = 14f,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
+        ControlRootStyleHelper.ApplyTextTypography(ref inputStyle, in containerStyle, in resolvedRoot);
 
         ReadOnlySpan<byte> placeholderUtf8 = PickerThunks.ResolvePlaceholderUtf8(
             Placeholder,
@@ -175,6 +213,7 @@ public sealed class SearchBar : RaviaComponent
             componentId: selfId.Value,
             stableKey: InputKey,
             eventSlotId: Disabled ? ElementNode.NoEventSlot : InputSlotId);
+        ControlRootStyleHelper.ApplyLabelNodeExt(ref b, inputIdx, in resolvedRoot);
 
         b.SetAccessibilityState(inputIdx, selfId.Value, InputKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
         if (!string.IsNullOrEmpty(AriaLabel))
@@ -188,7 +227,7 @@ public sealed class SearchBar : RaviaComponent
         {
             if (!b.TryGetChild(selfId, SpinnerCallSiteId, 0u, out Spinner? spinner, out ComponentId spinnerId))
             {
-                spinner = new Spinner { Size = 16f, StrokeWidth = 2f };
+                spinner = new Spinner { Size = 16f, StrokeWidth = 2f, SuppressGlobalTargetStyle = true };
                 spinnerId = b.MountChild(selfId, SpinnerCallSiteId, 0u, spinner);
             }
 

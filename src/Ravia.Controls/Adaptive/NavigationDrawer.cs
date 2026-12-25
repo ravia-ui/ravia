@@ -31,8 +31,12 @@ public enum CompactNavigationMode : byte
 /// optional <see cref="AdaptiveDestination"/> / <see cref="ShellNavigationController"/> integration
 /// (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("NavigationDrawer")]
 public sealed class NavigationDrawer : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.NavigationDrawer;
+
     private const uint PortalKey = 0x4E44_5054u; // 'NDPT'
     private const uint ScrimKey = 0x4E44_5343u; // 'NDSC'
     private const uint PanelKey = 0x4E44_504Eu; // 'NDPN'
@@ -144,6 +148,21 @@ public sealed class NavigationDrawer : RaviaComponent
     /// <summary>Optional compile-time style override applied to the drawer panel surface.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>NavigationDrawer.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
+    /// <summary>Internal isolation flag set when mounted privately inside composite controls (e.g., <see cref="AdaptiveScaffold"/>).</summary>
+    internal bool SuppressGlobalTargetStyle { get; set; }
 
     /// <summary>True while the drawer portal is mounted (including during exit spring motion).</summary>
     internal bool IsPortalMounted => _portalMounted;
@@ -286,35 +305,49 @@ public sealed class NavigationDrawer : RaviaComponent
             ? new Edges(top: 0f, right: float.NaN, bottom: 0f, left: 0f)
             : new Edges(top: 0f, right: 0f, bottom: 0f, left: float.NaN);
 
-        Style panelStyle = global::Ravia.Style.Default with
+        Style structuralPanel = global::Ravia.Style.Default with
         {
             Position = PositionMode.Absolute,
             Inset = panelInset,
             Width = Dimension.Px(panelW + safeEdge),
             Height = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            Padding = new Edges(
-                12f + safe.Top,
-                12f + (isPhysicalLeft ? 0f : safe.Right),
-                12f + safe.Bottom,
-                12f + (isPhysicalLeft ? safe.Left : 0f)),
             GapRow = 8f,
-            ShadowBlur = 24f,
-            ShadowOffsetX = isPhysicalLeft ? 6f : -6f,
-            ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
-        Style.ApplyTo(ref panelStyle);
+        StyleOverride visualDefaults = StyleOverride.Empty
+            .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+            .WithBorderWidth(1f)
+            .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+            .WithPadding(Edges.All(12f))
+            .WithShadows(new ShadowLayer(isPhysicalLeft ? 6f : -6f, 0f, 24f, 0f, ColorToken.FromTheme(ThemeColorId.Shadow)));
+
+        bool hasSlide = MathF.Abs(translateX) > 0.1f;
+        StyleOverride localStyle = Style;
+        Style panelStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralPanel,
+            in visualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: SuppressGlobalTargetStyle,
+            attachVisualEffect: !hasSlide,
+            out StyleOverride resolved);
+        panelStyle.Padding = new Edges(
+            panelStyle.Padding.Top + safe.Top,
+            panelStyle.Padding.Right + (isPhysicalLeft ? 0f : safe.Right),
+            panelStyle.Padding.Bottom + safe.Bottom,
+            panelStyle.Padding.Left + (isPhysicalLeft ? safe.Left : 0f));
+        bool highContrast = ControlAccessibilityStyle.IsHighContrast(in _a11y);
         ControlAccessibilityStyle.ApplyHighContrastBorder(ref panelStyle, in _a11y);
 
-        if (MathF.Abs(translateX) > 0.1f)
+        if (hasSlide)
         {
-            var fx = new VisualEffect(translateX, 0f, 1f, 1f, 1f);
-            b.AttachVisualEffect(ref panelStyle, in fx);
+            ControlRootStyleHelper.AttachComposedVisualEffect(ref b, ref panelStyle, in resolved, addTranslateX: translateX);
         }
 
         InteractionFlags panelFlags = exiting
@@ -328,6 +361,7 @@ public sealed class NavigationDrawer : RaviaComponent
             PanelKey,
             panelFlags,
             exiting ? ElementNode.NoEventSlot : PanelDragSlotId);
+        ControlRootStyleHelper.ApplyChannels(ref b, panelIdx, in resolved, clearPerSideBorders: highContrast);
         b.SetAccessibilityRole(panelIdx, selfId.Value, PanelKey, AccessibilityRole.Dialog);
         b.SetAccessibilityState(panelIdx, selfId.Value, PanelKey, AccessibilityStates.Modal);
         b.SetAccessibilityLabel(panelIdx, selfId.Value, PanelKey, !string.IsNullOrEmpty(AriaLabel) ? AriaLabel : "Navigation drawer");

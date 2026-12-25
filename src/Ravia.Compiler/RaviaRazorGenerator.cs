@@ -20,7 +20,7 @@ namespace Ravia.Compiler;
 /// and Tailwind utility classes into zero-GC, Hot-Reload-safe, NativeAOT-compatible C# components.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
-public sealed class RaviaRazorGenerator : IIncrementalGenerator
+public sealed partial class RaviaRazorGenerator : IIncrementalGenerator
 {
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -467,43 +467,14 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 pair.Left.RootNamespace,
                 pair.Left.PackageId ?? pair.Right));
 
-        // Read-only Styles/*.ravia.css public class catalog for direct Razor Class="..." binding (zero duplicate stylesheet diagnostics).
+        // Read-only Styles/*.ravia.css public class, variant, scope, and target-hint catalog (zero duplicate stylesheet diagnostics).
         IncrementalValueProvider<string?> stylesheetProjectDir = projectOptions
             .Select(static (opts, _) => opts.ProjectDir);
         IncrementalValueProvider<CustomThemeModel> stylesheetThemeContext = customTheme
             .Select(static (t, _) => t.WithoutDiagnostics());
 
-        IncrementalValueProvider<StylesheetPublicClassCatalog> stylesheetPublicClasses = context.AdditionalTextsProvider
-            .Where(static text => !string.IsNullOrEmpty(text.Path) && text.Path.EndsWith(".ravia.css", StringComparison.OrdinalIgnoreCase))
-            .Select(static (text, ct) => new StylesheetSourceFile(
-                text.Path,
-                RaviaStylesheetGenerator.ExtractSystemName(text.Path),
-                text.GetText(ct)?.ToString() ?? string.Empty))
-            .Collect()
-            .Combine(stylesheetProjectDir.Combine(stylesheetThemeContext))
-            .Select(static (pair, _) =>
-            {
-                ImmutableArray<StylesheetSourceFile> all = pair.Left;
-                if (all.IsDefaultOrEmpty)
-                {
-                    return StylesheetPublicClassCatalog.Empty;
-                }
-
-                string? projectDir = pair.Right.Left;
-                var rootStyles = new List<StylesheetSourceFile>(all.Length);
-                for (int i = 0; i < all.Length; i++)
-                {
-                    if (RaviaStylesheetGenerator.IsProjectRootStylesheetFile(all[i].Path, projectDir))
-                    {
-                        rootStyles.Add(all[i]);
-                    }
-                }
-
-                return rootStyles.Count == 0
-                    ? StylesheetPublicClassCatalog.Empty
-                    : StylesheetPublicClassCatalog.Build(EquatableArray<StylesheetSourceFile>.FromList(rootStyles), pair.Right.Right);
-            })
-            .WithTrackingName("RaviaRazor.StylesheetPublicClasses");
+        IncrementalValueProvider<StylesheetPublicClassCatalog> stylesheetPublicClasses =
+            BuildStylesheetPublicClassesProvider(context, stylesheetProjectDir, stylesheetThemeContext);
 
         IncrementalValuesProvider<GeneratedRazorResult> generated = mergedComponentFiles
             .Combine(projectOptions

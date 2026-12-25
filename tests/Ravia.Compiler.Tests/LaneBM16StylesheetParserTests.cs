@@ -265,7 +265,7 @@ public sealed class LaneBM16StylesheetParserTests
             .btn-helper {
                 @apply px-4 hover:bg-brand disabled:opacity-50;
             }
-            Button {
+            Acme/Button {
                 @apply px-5 p-4;
                 @apply disabled:opacity-50 sm:hover:bg-brand/80;
             }
@@ -310,7 +310,7 @@ public sealed class LaneBM16StylesheetParserTests
         Assert.True(catalog.TryGetSystem("Default", out ResolvedStyleSystem sys));
 
         // 1. Utility rank inside single @apply: `@apply px-5 p-4;` -> r0 (p-4=16) then r1 (px-5=20) preserves horizontal 20px.
-        Assert.True(sys.TryGetRule("Button", null, null, null, out ResolvedStyleRule btn));
+        Assert.True(sys.TryGetRule("Acme/Button", null, null, null, out ResolvedStyleRule btn));
         Assert.True(btn.TryGetBucket(StyleConditionBucketKind.Base, StyleBreakpointBucketKind.None, out ResolvedStyleBucket btnBase));
         Assert.Equal(16f, btnBase.Patch.PaddingTop);
         Assert.Equal(16f, btnBase.Patch.PaddingBottom);

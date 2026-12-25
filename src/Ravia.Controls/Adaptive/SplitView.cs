@@ -18,8 +18,12 @@ namespace Ravia.Controls;
 /// <see cref="WindowSizeClass.Medium"/> 280 pt master cap applies to non-resizable horizontal splits only: a resizable
 /// divider is bounded by <see cref="MinMasterWidth"/>/<see cref="MaxMasterWidth"/>/<see cref="MinDetailWidth"/> instead.
 /// </remarks>
+[RaviaStyleTarget("SplitView")]
 public sealed partial class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.SplitView;
+
     private const uint HostBoxKey = 0x5350_4C56u; // 'SPLV'
     private const uint SlideAnimKey = 0x5350_4C41u; // 'SPLA'
     private const float EdgeZoneWidthPt = 20f;
@@ -88,6 +92,18 @@ public sealed partial class SplitView : RaviaComponent, IBackHandler, IEdgePanHa
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>SplitView.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>
     /// When <c>true</c>, two-pane layouts render a user-draggable divider (8 pt pointer / 44 pt touch gutter) that
@@ -305,7 +321,7 @@ public sealed partial class SplitView : RaviaComponent, IBackHandler, IEdgePanHa
             _hasSettledBox = true;
         }
 
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralRoot = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
             FlexShrink = 1f,
@@ -317,9 +333,22 @@ public sealed partial class SplitView : RaviaComponent, IBackHandler, IEdgePanHa
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
-        Style.ApplyTo(ref rootStyle);
+        StyleOverride localStyle = Style;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
 
         uint hostNodeIdx = b.OpenBox(in rootStyle, selfId.Value, HostBoxKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, hostNodeIdx, in resolved);
         if (TryGetSettledLayoutBox(out LayoutBox settled, HostBoxKey) && settled.Width > 1f)
         {
             _cachedHostBox = settled;

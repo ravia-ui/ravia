@@ -21,6 +21,7 @@
     <CompilerVisibleProperty Include="RaviaRoutesNamespace" />
     <CompilerVisibleProperty Include="RaviaValidateRouteLiterals" />
     <CompilerVisibleProperty Include="RaviaNativeModuleTarget" />
+    <CompilerVisibleProperty Include="RaviaStyleSelectorsVisibility" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationClassName" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationNamespace" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationLocale" />

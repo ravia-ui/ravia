@@ -120,7 +120,7 @@ public sealed class LaneCM16ControlInventoryTests
             }
         }
 
-        Assert.Equal(22, auditedTargets);
+        Assert.Equal(58, auditedTargets);
         Assert.Equal(12, auditedParts);
 
         // Assert zero generic arity collisions when stripping `N.
@@ -234,7 +234,7 @@ public sealed class LaneCM16ControlInventoryTests
         Assert.Equal(ControlStyleEntryPoint.NullableStyleOverride, dg.EntryPoint);
         Assert.Equal("header|row|cell", dg.PlannedParts);
         Assert.True((dg.Minima.Invariants & ControlStructuralInvariants.ForcesLtrDirection) != 0);
-        Assert.True((dg.Minima.Invariants & ControlStructuralInvariants.PreAdoptionFocusBorderOverwriteQuirk) != 0);
+        Assert.False((dg.Minima.Invariants & ControlStructuralInvariants.PreAdoptionFocusBorderOverwriteQuirk) != 0);
 
         Assert.True(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.TreeView, out ControlStyleDescriptor tv));
         Assert.Equal(ControlStyleEntryPoint.StyleOverride, tv.EntryPoint);
@@ -246,7 +246,7 @@ public sealed class LaneCM16ControlInventoryTests
         Assert.True((tv.Minima.Invariants & ControlStructuralInvariants.EnforcesZeroRowGap) != 0);
 
         Assert.True(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.ConfirmDialog, out ControlStyleDescriptor dlg));
-        Assert.Equal(ControlStyleEntryPoint.None, dlg.EntryPoint);
+        Assert.Equal(ControlStyleEntryPoint.StyleOverride, dlg.EntryPoint);
         Assert.True((dlg.Channels & ControlStyleChannelSupport.ReadsAccessibilityPreferences) != 0);
 
         Assert.True(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.InteractiveViewer, out ControlStyleDescriptor iv));
@@ -634,12 +634,18 @@ public sealed class LaneCM16ControlInventoryTests
         Assert.Equal(1.5f, focusedRoot.Style.BorderWidth);
         Assert.Equal(ColorToken.FromTheme(ThemeColorId.FocusRing), focusedRoot.Style.BorderColor);
 
-        // Apply border-0 while focused: alpha.5 overwrites focus border width to 0f (documented for C9b Safety-layer fix).
+        // Apply border-0 while focused: C9b Safety layer preserves the 1.5f FocusRing border;
+        // when unfocused, border-0 cleanly clears the default 1px border to 0f.
         scene.GridStyle = StyleOverride.Empty.WithBorderWidth(0f);
         scene.MarkDirty();
         RenderHostFrame(arena, host, rootId, 460f, 240f, in focusedGridSnap, InputModality.Pointer);
-        ref readonly ElementNode quirkRoot = ref arena.ActiveNodes[FindNodeIndex(arena, scene.GridId.Value, GridRootKey)];
-        Assert.Equal(0f, quirkRoot.Style.BorderWidth);
+        ref readonly ElementNode focusSafeRoot = ref arena.ActiveNodes[FindNodeIndex(arena, scene.GridId.Value, GridRootKey)];
+        Assert.Equal(1.5f, focusSafeRoot.Style.BorderWidth);
+        Assert.Equal(ColorToken.FromTheme(ThemeColorId.FocusRing), focusSafeRoot.Style.BorderColor);
+
+        RenderHostFrame(arena, host, rootId, 460f, 240f, in snap, InputModality.Pointer);
+        ref readonly ElementNode unfocusedClearedRoot = ref arena.ActiveNodes[FindNodeIndex(arena, scene.GridId.Value, GridRootKey)];
+        Assert.Equal(0f, unfocusedClearedRoot.Style.BorderWidth);
 
         // 3. Under px-5, horizontal padding applies cleanly and keyboard selection navigation remains preserved.
         scene.GridStyle = M16FakeStyleProviders.PaddingX(20f);
@@ -981,13 +987,15 @@ public sealed class LaneCM16ControlInventoryTests
             Assert.Equal(5, tree.FlattenedRowCount);
         }
 
-        // 3. File LOC gates on all C9a non-test files.
+        // 3. File LOC gates on all C9a/C9b styling & showcase non-test files.
         string repoRoot = FindRepoRoot();
         (string RelPath, int MaxLoc)[] filesToCheck =
         [
-            ("src/Ravia.Controls/Styling/RaviaControlStyleTargets.cs", 150),
+            ("src/Ravia.Controls/Styling/RaviaControlStyleTargets.cs", 350),
+            ("src/Ravia.Controls/Styling/ControlRootStyleHelper.cs", 350),
             ("src/Ravia.Controls/Styling/ControlStyleDescriptor.cs", 550),
             ("src/Ravia.Controls/Styling/ControlStyleInventory.cs", 550),
+            ("samples/Ravia.Samples.M16/LaneC/LaneCControlStyleProviders.cs", 400),
             ("samples/Ravia.Samples.M16/LaneC/LaneCShowcasePage.cs", 1000),
         ];
 

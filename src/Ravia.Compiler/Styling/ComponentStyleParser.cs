@@ -14,16 +14,19 @@ internal static partial class ComponentStyleParser
         var themeTokens = new List<RawNonColorTokenSnapshot>();
         var blocks = new List<ParsedStyleBlock>();
         var diagnostics = new List<StylesheetDiagnostic>();
+        var declaredScopes = new List<string>();
 
-        var parser = new ParserState(source.Path, source.Content ?? string.Empty, themeTokens, blocks, diagnostics);
+        var parser = new ParserState(source.Path, source.Content ?? string.Empty, themeTokens, blocks, diagnostics, declaredScopes);
         parser.ParseDocument();
 
+        declaredScopes.Sort(StringComparer.Ordinal);
         return new ParsedStylesheetDocument(
             source.Path,
             source.SystemName,
             EquatableArray<RawNonColorTokenSnapshot>.FromList(themeTokens),
             EquatableArray<ParsedStyleBlock>.FromList(blocks),
-            EquatableArray<StylesheetDiagnostic>.FromList(diagnostics));
+            EquatableArray<StylesheetDiagnostic>.FromList(diagnostics),
+            EquatableArray<string>.FromList(declaredScopes));
     }
 
     private struct ParserState
@@ -33,6 +36,8 @@ internal static partial class ComponentStyleParser
         private readonly List<RawNonColorTokenSnapshot> _themeTokens;
         private readonly List<ParsedStyleBlock> _blocks;
         private readonly List<StylesheetDiagnostic> _diagnostics;
+        private readonly List<string> _declaredScopes;
+        private readonly HashSet<string> _seenScopes;
         private int _pos;
         private int _line;
         private int _col;
@@ -42,13 +47,16 @@ internal static partial class ComponentStyleParser
             string src,
             List<RawNonColorTokenSnapshot> themeTokens,
             List<ParsedStyleBlock> blocks,
-            List<StylesheetDiagnostic> diagnostics)
+            List<StylesheetDiagnostic> diagnostics,
+            List<string> declaredScopes)
         {
             _filePath = filePath;
             _src = src;
             _themeTokens = themeTokens;
             _blocks = blocks;
             _diagnostics = diagnostics;
+            _declaredScopes = declaredScopes;
+            _seenScopes = new HashSet<string>(StringComparer.Ordinal);
             _pos = 0;
             _line = 1;
             _col = 1;
@@ -226,6 +234,11 @@ internal static partial class ComponentStyleParser
                 AddDiag("RAV090", new SourceSpan(nameSpan.StartOffset, Math.Max(1, scopeName.Length), nameSpan.Line, nameSpan.Column), scopeName, $"invalid '@scope' name '{scopeName}' (expected a single identifier without combinators)");
                 SkipBalancedBlockAfterOpenBrace();
                 return;
+            }
+
+            if (_seenScopes.Add(scopeName))
+            {
+                _declaredScopes.Add(scopeName);
             }
 
             while (true)

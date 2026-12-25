@@ -33,6 +33,241 @@ public sealed partial class ComponentHost
     public bool HasDiagnosticsOverrides => _diagnosticsOverrideCount > 0;
 
     /// <summary>
+    /// Resolves the declared <see cref="RaviaComponent.StyleTarget"/> of an active mounted component
+    /// for cold diagnostics inspection (zero reflection, zero steady-state overhead).
+    /// </summary>
+    public bool TryGetComponentStyleTarget(ComponentId id, out StyleTargetId target, out string? targetName)
+    {
+        if (TryGetComponent(id, out RaviaComponent? comp) && comp.StyleTarget.IsValid)
+        {
+            target = comp.StyleTarget;
+            targetName = ResolveComponentStyleTargetDisplayName(comp, target);
+            return true;
+        }
+
+        target = StyleTargetId.None;
+        targetName = null;
+        return false;
+    }
+
+    /// <inheritdoc />
+    public void RecordStyledRootNode(ComponentId ownerId, uint nodeIndex)
+    {
+        if (nodeIndex != ElementNode.NoneIndex &&
+            TryResolveSlot(ownerId, out int slot) &&
+            _entries[slot].CachedStyledRootNodeIndex == ElementNode.NoneIndex)
+        {
+            _entries[slot].CachedStyledRootNodeIndex = nodeIndex;
+        }
+    }
+
+    /// <inheritdoc />
+    public void RecordStyledRootConditions(ComponentId ownerId, StyleConditionFlags conditions)
+    {
+        if (TryResolveSlot(ownerId, out int slot) &&
+            !_entries[slot].HasCachedStyledRootConditions)
+        {
+            _entries[slot].CachedStyledRootConditions = conditions;
+            _entries[slot].HasCachedStyledRootConditions = true;
+        }
+    }
+
+    /// <summary>
+    /// Returns the <see cref="StyleConditionFlags"/> used when <paramref name="id"/> resolved its root
+    /// style on its most recent render, or <c>false</c> if none were recorded (0 B GC).
+    /// </summary>
+    public bool TryGetComponentStyledRootConditions(ComponentId id, out StyleConditionFlags conditions)
+    {
+        if (TryResolveSlot(id, out int slot) && _entries[slot].HasCachedStyledRootConditions)
+        {
+            conditions = _entries[slot].CachedStyledRootConditions;
+            return true;
+        }
+
+        conditions = StyleConditionFlags.None;
+        return false;
+    }
+
+    /// <summary>
+    /// Returns the active-arena root <see cref="ElementNode"/> index emitted by <paramref name="id"/>
+    /// on its most recent render, or <c>false</c> when the component emitted zero nodes (0 B GC).
+    /// </summary>
+    public bool TryGetComponentRootNodeIndex(ComponentId id, out uint rootNodeIndex)
+    {
+        if (TryResolveSlot(id, out int slot))
+        {
+            ref ComponentEntry entry = ref _entries[slot];
+            if (entry.CachedNodeCount > 0)
+            {
+                rootNodeIndex = entry.CachedNodeStart;
+                return true;
+            }
+        }
+
+        rootNodeIndex = ElementNode.NoneIndex;
+        return false;
+    }
+
+    /// <summary>
+    /// Returns the active-arena <see cref="ElementNode"/> index that received <paramref name="id"/>'s
+    /// resolved root style on its most recent render, falling back to its first emitted node when no
+    /// explicit styled root was recorded (0 B GC).
+    /// </summary>
+    public bool TryGetComponentStyledRootNodeIndex(ComponentId id, out uint styledRootNodeIndex)
+    {
+        if (TryResolveSlot(id, out int slot))
+        {
+            ref ComponentEntry entry = ref _entries[slot];
+            if (entry.CachedStyledRootNodeIndex != ElementNode.NoneIndex)
+            {
+                styledRootNodeIndex = entry.CachedStyledRootNodeIndex;
+                return true;
+            }
+
+            if (entry.CachedNodeCount > 0)
+            {
+                styledRootNodeIndex = entry.CachedNodeStart;
+                return true;
+            }
+        }
+
+        styledRootNodeIndex = ElementNode.NoneIndex;
+        return false;
+    }
+
+    /// <summary>
+    /// Finds the innermost active styled component whose resolved root node (or first emitted node
+    /// when no explicit styled root was recorded and the node is not owned by another component) is
+    /// <paramref name="nodeIndex"/> (cold diagnostics lookup).
+    /// </summary>
+    public bool TryFindComponentByStyledRootNode(
+        uint nodeIndex,
+        out ComponentId componentId,
+        out StyleTargetId target,
+        out string? targetName,
+        uint nodeComponentId = 0u,
+        uint activeArenaGeneration = 0u)
+    {
+        componentId = ComponentId.None;
+        target = StyleTargetId.None;
+        targetName = null;
+        if (nodeIndex == ElementNode.NoneIndex)
+        {
+            return false;
+        }
+
+        int explicitMatchSlot = 0;
+        int explicitMatchDepth = -1;
+        int fallbackMatchSlot = 0;
+        int fallbackMatchDepth = -1;
+
+        for (int slot = 1; slot <= _allocatedSlots; slot++)
+        {
+            ref readonly ComponentEntry entry = ref _entries[slot];
+            if (!entry.IsActive ||
+                entry.Instance is not { } instance ||
+                !instance.StyleTarget.IsValid)
+            {
+                continue;
+            }
+
+            // Use CachedArenaGeneration when available so nested controls inside memoized components
+            // (whose VisitedFrame is not bumped on parent memo hit, only CachedArenaGeneration) still match.
+            bool isCurrent = activeArenaGeneration != 0u
+                ? entry.CachedArenaGeneration == activeArenaGeneration
+                : (_currentFrame == 0u || entry.VisitedFrame == _currentFrame);
+            if (!isCurrent)
+            {
+                continue;
+            }
+
+            if (entry.CachedStyledRootNodeIndex == nodeIndex)
+            {
+                int depth = GetSlotDepth(slot);
+                if (depth >= explicitMatchDepth)
+                {
+                    explicitMatchDepth = depth;
+                    explicitMatchSlot = slot;
+                }
+            }
+            else if (entry.CachedStyledRootNodeIndex == ElementNode.NoneIndex &&
+                     entry.CachedNodeCount > 0 &&
+                     entry.CachedNodeStart == nodeIndex &&
+                     (nodeComponentId == 0u || nodeComponentId == entry.Id.Value) &&
+                     !HasChildStartingAt(slot, nodeIndex, activeArenaGeneration))
+            {
+                int depth = GetSlotDepth(slot);
+                if (depth >= fallbackMatchDepth)
+                {
+                    fallbackMatchDepth = depth;
+                    fallbackMatchSlot = slot;
+                }
+            }
+        }
+
+        int winnerSlot = explicitMatchSlot != 0 ? explicitMatchSlot : fallbackMatchSlot;
+        if (winnerSlot == 0)
+        {
+            return false;
+        }
+
+        ref readonly ComponentEntry winner = ref _entries[winnerSlot];
+        componentId = winner.Id;
+        target = winner.Instance!.StyleTarget;
+        targetName = ResolveComponentStyleTargetDisplayName(winner.Instance, target);
+        return true;
+    }
+
+    private bool HasChildStartingAt(int parentSlot, uint nodeIndex, uint activeArenaGeneration)
+    {
+        int child = _entries[parentSlot].FirstChildSlot;
+        while (child != 0)
+        {
+            ref readonly ComponentEntry c = ref _entries[child];
+            if (c.IsActive && c.CachedNodeCount > 0 && c.CachedNodeStart == nodeIndex)
+            {
+                bool isCurrent = activeArenaGeneration != 0u
+                    ? c.CachedArenaGeneration == activeArenaGeneration
+                    : (_currentFrame == 0u || c.VisitedFrame == _currentFrame);
+                if (isCurrent)
+                {
+                    return true;
+                }
+            }
+
+            child = c.NextSiblingSlot;
+        }
+
+        return false;
+    }
+
+    private static string? ResolveComponentStyleTargetDisplayName(RaviaComponent comp, StyleTargetId target)
+    {
+        Type type = comp.GetType();
+        string rawName = type.Name;
+        int tick = rawName.IndexOf('`');
+        string localName = tick > 0 ? rawName.Substring(0, tick) : rawName;
+
+        string? ns = type.Namespace;
+        if (!string.IsNullOrEmpty(ns))
+        {
+            string nsQualified = ns + "/" + localName;
+            if (StyleTargetId.ForQualified(nsQualified) == target)
+            {
+                return nsQualified;
+            }
+        }
+
+        string controlsQualified = "Ravia.Controls/" + localName;
+        if (StyleTargetId.ForQualified(controlsQualified) == target)
+        {
+            return controlsQualified;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Attaches or detaches an optional runtime exception sink invoked on synchronous <see cref="DispatchEvent"/>
     /// or unhandled <see cref="RaviaComponent.RunAsync"/> exceptions when <c>Ravia.Diagnostics</c> is active.
     /// </summary>

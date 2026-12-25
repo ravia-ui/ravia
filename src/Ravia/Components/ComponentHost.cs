@@ -718,6 +718,9 @@ public sealed partial class ComponentHost : IComponentHost
             CachedArenaGeneration = 0,
             CachedNodeStart = 0,
             CachedNodeCount = 0,
+            CachedStyledRootNodeIndex = ElementNode.NoneIndex,
+            CachedStyledRootConditions = StyleConditionFlags.None,
+            HasCachedStyledRootConditions = false,
             CachedUtf8Start = 0,
             CachedUtf8Length = 0,
             Generation = generation,
@@ -871,6 +874,9 @@ public sealed partial class ComponentHost : IComponentHost
         public ulong DescendantCascadingMask;
         public uint CachedNodeStart;
         public uint CachedNodeCount;
+        public uint CachedStyledRootNodeIndex;
+        public StyleConditionFlags CachedStyledRootConditions;
+        public bool HasCachedStyledRootConditions;
         public uint CachedUtf8Start;
         public uint CachedUtf8Length;
         public uint CachedStyleRebuildEpoch;

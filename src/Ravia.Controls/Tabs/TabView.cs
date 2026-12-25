@@ -7,8 +7,12 @@ namespace Ravia.Controls;
 /// and <see cref="StyleFlags.DisplayNone"/> keep-alive at rest so inactive tab children preserve scroll/form
 /// state at 0 B steady-state GC without leaking into <c>Tab</c> focus or <c>VisualLinter</c>.
 /// </summary>
+[RaviaStyleTarget("TabView")]
 public sealed class TabView : RaviaComponent, IHorizontalPanHandler
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.TabView;
+
     private const uint ViewportKey = 0x5442_5650u; // 'TBVP'
     private const uint OffsetSpringKey = 0x5442_5350u; // 'TBSP'
     private const float FlickVelocityThresholdPtPerSec = 320f;
@@ -76,6 +80,21 @@ public sealed class TabView : RaviaComponent, IHorizontalPanHandler
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>TabView.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
+    /// <summary>Internal isolation flag set when mounted privately inside composite controls (e.g., <see cref="Tabs"/>).</summary>
+    internal bool SuppressGlobalTargetStyle { get; set; }
 
     /// <summary>True while a horizontal swipe gesture is actively dragging this tab view.</summary>
     public bool IsDragging => _isDragging;
@@ -251,14 +270,26 @@ public sealed class TabView : RaviaComponent, IHorizontalPanHandler
 
         bool inMotion = _isDragging || isSpringActive || MathF.Abs(currentOffsetPx) > 0.25f;
 
-        Style vpStyle = global::Ravia.Style.Default with
+        Style structuralVp = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
-        Style.ApplyTo(ref vpStyle);
+        StyleOverride localStyle = Style;
+        Style vpStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralVp,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: SuppressGlobalTargetStyle,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
 
         uint vpIdx = b.OpenBox(
             in vpStyle,
@@ -266,6 +297,7 @@ public sealed class TabView : RaviaComponent, IHorizontalPanHandler
             ViewportKey,
             InteractionFlags.None,
             ElementNode.NoEventSlot);
+        ControlRootStyleHelper.ApplyChannels(ref b, vpIdx, in resolved);
         b.RegisterLayoutSettleWaiter(selfId, vpIdx, _settledWidth, _settledHeight, ViewportKey);
         b.SetAccessibilityRole(vpIdx, selfId.Value, ViewportKey, AccessibilityRole.Group);
         if (!string.IsNullOrEmpty(AriaLabel))

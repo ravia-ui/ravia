@@ -2,6 +2,14 @@ namespace Ravia.Controls;
 
 public sealed partial class Menu
 {
+    private static readonly StyleOverride s_surfaceVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+        .WithBorderRadius(Corners.All(10f))
+        .WithPadding(Edges.All(6f))
+        .WithShadows(new ShadowLayer(0f, 6f, 18f, 0f, ColorToken.FromTheme(ThemeColorId.Shadow)));
+
     private void RenderMenuSurface(scoped ref FrameBuilder b, ComponentId selfId)
     {
         RenderMenuLevel(ref b, selfId, depth: 0, Items, exiting: !IsOpen);
@@ -14,28 +22,56 @@ public sealed partial class Menu
         IReadOnlyList<RaviaMenuItem>? items,
         bool exiting)
     {
-        Style surfaceStyle = global::Ravia.Style.Default with
-        {
-            MinWidth = Dimension.Px(196f),
-            Direction = FlexDirection.Column,
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            BorderRadius = Corners.All(10f),
-            Padding = new Edges(6f, 6f, 6f, 6f),
-            GapRow = 2f,
-            ShadowBlur = 18f,
-            ShadowOffsetY = 6f,
-            ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
-        };
+        Style surfaceStyle;
+        StyleOverride resolvedSurface = StyleOverride.None;
+        bool highContrast = ControlAccessibilityStyle.IsHighContrast(in _a11y);
         if (depth == 0)
         {
-            Style.ApplyTo(ref surfaceStyle);
+            Style structuralSurface = global::Ravia.Style.Default with
+            {
+                MinWidth = Dimension.Px(196f),
+                Direction = FlexDirection.Column,
+                GapRow = 2f,
+            };
+            StyleOverride localStyle = Style;
+            surfaceStyle = ControlRootStyleHelper.ResolveRoot(
+                ref b,
+                in structuralSurface,
+                in s_surfaceVisualDefaults,
+                in localStyle,
+                StyleVariant,
+                PublicClass,
+                Unstyled,
+                StyleConditionFlags.None,
+                suppressGlobalRules: false,
+                attachVisualEffect: true,
+                out resolvedSurface);
+        }
+        else
+        {
+            surfaceStyle = global::Ravia.Style.Default with
+            {
+                MinWidth = Dimension.Px(196f),
+                Direction = FlexDirection.Column,
+                Background = ColorToken.FromTheme(ThemeColorId.Surface),
+                BorderWidth = 1f,
+                BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
+                BorderRadius = Corners.All(10f),
+                Padding = new Edges(6f, 6f, 6f, 6f),
+                GapRow = 2f,
+                ShadowBlur = 18f,
+                ShadowOffsetY = 6f,
+                ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
+            };
         }
 
         ControlAccessibilityStyle.ApplyHighContrastBorder(ref surfaceStyle, in _a11y);
 
-        _ = b.OpenBox(in surfaceStyle);
+        uint surfIdx = b.OpenBox(in surfaceStyle);
+        if (depth == 0)
+        {
+            ControlRootStyleHelper.ApplyChannels(ref b, surfIdx, in resolvedSurface, clearPerSideBorders: highContrast);
+        }
 
         if (items is not null)
         {

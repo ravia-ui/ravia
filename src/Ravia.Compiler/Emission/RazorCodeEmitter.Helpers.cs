@@ -108,6 +108,15 @@ internal sealed partial class RazorCodeEmitter
                         return true;
                     }
 
+                    if (childEl.TagName is "StyleScope" or "Ravia.StyleScope" or "global::Ravia.StyleScope")
+                    {
+                        EquatableArray<RazorNode> scopeKids = UnwrapSingleChildContentForTooltipScan(childEl.Children);
+                        if (HasDirectTooltipChild(scopeKids))
+                        {
+                            return true;
+                        }
+                    }
+
                     break;
 
                 case RazorIfNode ifNode:
@@ -164,11 +173,12 @@ internal sealed partial class RazorCodeEmitter
         ParsedClassAttribute parsedClass,
         bool forceHoverable = false,
         bool forceScrollable = false,
-        bool forceTextInput = false)
+        bool forceTextInput = false,
+        bool forceFocusable = false)
     {
         bool clickable = isButton || forceTextInput;
         bool hoverable = isButton || forceHoverable || forceTextInput || parsedClass.HasAnyHoverOrActive;
-        bool focusable = isButton || forceTextInput || parsedClass.HasAnyFocus;
+        bool focusable = isButton || forceFocusable || forceTextInput || parsedClass.HasAnyFocus;
         bool keyInput = forceTextInput;
         bool scrollable = forceScrollable;
         bool pointerCapture = forceTextInput;
@@ -321,11 +331,11 @@ internal sealed partial class RazorCodeEmitter
         }
     }
 
-    private void SeedInheritedStaticTextDefaults(ParsedClassAttribute parsedClass, bool seedAllUnsetBase)
+    private void SeedInheritedStaticTextDefaults(ParsedClassAttribute parsedClass, bool seedAllUnsetBase, bool usesStyleProvider = false)
     {
-        // Public-class elements seed inherited text defaults onto __pcBase before ResolveRoot
+        // Styled / public-class elements seed inherited text defaults onto __pcBase before ResolveRoot
         // so ancestor static defaults never masquerade as StyleOrigin.LocalClass overrides.
-        if (_textStyleScopes.Count == 0 || parsedClass.HasAnyPublicClass)
+        if (_textStyleScopes.Count == 0 || usesStyleProvider || parsedClass.HasAnyPublicClass)
         {
             return;
         }
@@ -613,9 +623,9 @@ internal sealed partial class RazorCodeEmitter
         }
     }
 
-    private bool PushTextStyleScope(string stylePrefix, string styleVar, ParsedClassAttribute parsedClass, bool hasDynamicStyle = false)
+    private bool PushTextStyleScope(string stylePrefix, string styleVar, ParsedClassAttribute parsedClass, bool hasDynamicStyle = false, bool usesStyleProvider = false)
     {
-        bool dynamicScope = hasDynamicStyle || parsedClass.HasAnyPublicClass;
+        bool dynamicScope = hasDynamicStyle || usesStyleProvider || parsedClass.HasAnyPublicClass;
         if (!dynamicScope &&
             !parsedClass.HasTextFontSize &&
             !parsedClass.HasTextFontWeight &&

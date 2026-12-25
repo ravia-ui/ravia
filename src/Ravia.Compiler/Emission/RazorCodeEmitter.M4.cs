@@ -234,6 +234,7 @@ internal sealed partial class RazorCodeEmitter
         string? ariaLabelExpr = null;
         string? testIdExpr = null;
         string contextIdent = "bounds";
+        PrimitiveStyleSelectorAttrs selectors = default;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -242,6 +243,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = ParseClassAttr(attr);
+            }
+            else if (TryParsePrimitiveStyleSelectorAttr(attr, "LayoutBox", ref selectors))
+            {
             }
             else if (TryParseDynamicStyleAttribute(attr, "LayoutBox", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -278,15 +282,22 @@ internal sealed partial class RazorCodeEmitter
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
+        FinalizePrimitiveStyleSelectors("LayoutBox", parsedClass, ref selectors);
+        bool usesStyleProvider = selectors.UsesStyleProvider;
         int styleId = _styleCounter++;
         string stylePrefix = "Style_N" + styleId.ToString(CultureInfo.InvariantCulture);
         uint baseKey = ++_keyCounter;
         string stableKeyExpr = BuildStableKeyExpression(baseKey, explicitKeyExpr);
         ushort eventSlotId = RegisterBoundEvents(boundEvents, el.Span);
         bool hasTooltipChild = HasDirectTooltipChild(el.Children);
-        string interactionFlagsExpr = ComputeInteractionFlagsExpr(false, boundEvents, parsedClass, forceHoverable: hasTooltipChild);
+        string interactionFlagsExpr = ComputeInteractionFlagsExpr(
+            false,
+            boundEvents,
+            parsedClass,
+            forceHoverable: hasTooltipChild || selectors.EffectiveTargetHoverOrActive,
+            forceFocusable: selectors.EffectiveTargetFocus);
 
-        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: dynamicStyleExpr is not null || parsedClass.IsMultiSegment || parsedClass.HasAnyResponsive);
+        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: dynamicStyleExpr is not null || parsedClass.IsMultiSegment || parsedClass.HasAnyResponsive, usesStyleProvider: usesStyleProvider);
 
         AppendIndent(indent);
         _renderBody.AppendLine("{");
@@ -309,7 +320,8 @@ internal sealed partial class RazorCodeEmitter
             keyVar,
             inner,
             dynamicStyleExpr,
-            dynamicStyleSpan);
+            dynamicStyleSpan,
+            selectors: selectors);
         EmitEventBindingsIfNeeded(eventSlotId, keyVar, boundEvents, inner);
 
         string lbNodeVar = "__lbNode" + styleId.ToString(CultureInfo.InvariantCulture);
@@ -322,19 +334,21 @@ internal sealed partial class RazorCodeEmitter
         AppendLineHidden(_renderBody);
 
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, lbNodeVar, keyVar, inner, testIdExpr);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, lbNodeVar, inner);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, lbNodeVar, inner, usesStyleProvider: usesStyleProvider);
 
         AppendIndent(inner);
         _renderBody.Append("global::Ravia.LayoutBox ").Append(contextIdent)
             .Append(" = b.BeginLayoutBox(selfId, ").Append(keyVar).Append(", ").Append(lbNodeVar).AppendLine(");");
 
         KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushExplicitKeyScope(keyVar) : null;
-        bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
+        bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null, usesStyleProvider: usesStyleProvider);
+        bool pushedNodeExt = PushNodeExtScope(styleId, parsedClass, dynamicStyleExpr, inner, usesStyleProvider: usesStyleProvider);
         _enclosingElementKeys.Add(keyVar);
         _scopedLocalVars.Add(contextIdent);
         EmitNodeList(el.Children, inner);
         _scopedLocalVars.RemoveAt(_scopedLocalVars.Count - 1);
         _enclosingElementKeys.RemoveAt(_enclosingElementKeys.Count - 1);
+        PopNodeExtScope(pushedNodeExt);
         if (pushedText) _textStyleScopes.RemoveAt(_textStyleScopes.Count - 1);
         if (explicitKeyExpr is not null) PopExplicitKeyScope(shadowed);
 

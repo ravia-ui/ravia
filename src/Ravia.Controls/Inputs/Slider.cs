@@ -8,8 +8,12 @@ namespace Ravia.Controls;
 /// keyboard navigation (<c>Left</c>/<c>Right</c>/<c>Up</c>/<c>Down</c>/<c>PageUp</c>/<c>PageDown</c>/<c>Home</c>/<c>End</c>),
 /// and <see cref="AccessibilityRole.Slider"/> semantics (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Slider")]
 public sealed class Slider : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Slider;
+
     private const uint TrackKey = 0x534C_4452u; // 'SLDR'
     private const uint ThumbScaleSpringKey = 0x534C_5453u; // 'SLTS'
     private const ushort TrackSlotId = 1;
@@ -78,6 +82,18 @@ public sealed class Slider : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>Slider.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
@@ -109,9 +125,22 @@ public sealed class Slider : RaviaComponent
         InteractionState interaction = Disabled ? default : b.GetInteraction(TrackKey);
         bool focused = interaction.ShowFocusRing;
         bool hovered = interaction.IsHovered;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in interaction, Disabled);
 
-        Style outerStyle = BuildOuterStructuralDefaults();
-        Style.ApplyTo(ref outerStyle);
+        Style structuralOuter = BuildOuterStructuralDefaults();
+        StyleOverride localStyle = Style;
+        Style outerStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralOuter,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
 
         if (Disabled || b.IsInteractionSuppressed)
         {
@@ -121,11 +150,11 @@ public sealed class Slider : RaviaComponent
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref outerStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref outerStyle, in resolved);
         }
 
-        _ = b.OpenBox(in outerStyle);
+        uint outerIdx = b.OpenBox(in outerStyle);
+        ControlRootStyleHelper.ApplyChannels(ref b, outerIdx, in resolved);
 
         // Unclipped hit container holding clipped 4pt pill track and unclipped sibling 20pt circular thumb.
         Style hitStyle = global::Ravia.Style.Default with
@@ -223,7 +252,9 @@ public sealed class Slider : RaviaComponent
                 Flags = StyleFlags.TextNoWrap,
                 FlexShrink = 0f,
             };
-            _ = b.Text(in valueStyle, formattedBuf[..formattedLen]);
+            ControlRootStyleHelper.ApplyTextTypography(ref valueStyle, in outerStyle, in resolved);
+            uint valIdx = b.Text(in valueStyle, formattedBuf[..formattedLen]);
+            ControlRootStyleHelper.ApplyLabelNodeExt(ref b, valIdx, in resolved);
         }
 
         b.CloseBox();

@@ -836,7 +836,7 @@ internal static partial class ComponentStyleEmitter
     private static string EscapeCSharpString(string s) =>
         s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n");
 
-    private static string EscapeXml(string s) =>
+    internal static string EscapeXml(string s) =>
         s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     private readonly record struct EmittedSystemInfo(

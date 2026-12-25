@@ -171,6 +171,13 @@ internal sealed partial class RazorCodeEmitter
             out string? composedDynamicStyleExpr,
             out ParsedClassAttribute? parsedCustomClass);
 
+        ValidateAndPrepareCustomComponentStyleSelectors(
+            el.TagName,
+            hasMetadata,
+            in desc,
+            paramAttrs,
+            out List<BoundCustomStyleParam>? styleSelectorParams);
+
         // Resolve fragment slots (implicit ChildContent or explicit named slots).
         var boundFragments = new List<BoundFragmentSlot>();
         if (!el.Children.IsEmpty)
@@ -268,7 +275,7 @@ internal sealed partial class RazorCodeEmitter
                 helperWebStyleSetup,
                 helperStyleExpr,
                 helperWebStyleExpr,
-                helperPublicClassParam,
+                CombineGenericStyleParams(helperPublicClassParam, styleSelectorParams),
                 typeArgMap ?? new Dictionary<string, string>(StringComparer.Ordinal),
                 inner);
             AppendIndent(indent);
@@ -316,28 +323,20 @@ internal sealed partial class RazorCodeEmitter
             out string? webStyleOverrideExpr,
             out (string Name, string ValueExpr)? boundPublicClassParam);
 
-        if (styleOverrideExpr is not null)
-        {
-            string styleValVar = "__p" + idSuffix + "_style";
-            AppendIndent(inner);
-            _renderBody.Append("if (global::Ravia.RaviaParameterComparer.For(")
-                .Append(childVar).Append(".Style).HasChanged(").Append(styleOverrideExpr)
-                .Append(", out var ").Append(styleValVar).AppendLine("))");
-            AppendIndent(inner);
-            _renderBody.AppendLine("{");
-            AppendIndent(inner + 4);
-            _renderBody.Append(childVar).Append(".Style = ").Append(styleValVar).AppendLine(";");
-            AppendIndent(inner + 4);
-            _renderBody.Append(changedVar).AppendLine(" = true;");
-            AppendIndent(inner);
-            _renderBody.AppendLine("}");
-        }
-
-        List<(string Name, string ValueExpr)>? recordedParams = _emitWeb ? new List<(string, string)>(paramAttrs.Count + 1) : null;
+        List<(string Name, string ValueExpr)>? recordedParams = _emitWeb ? new List<(string, string)>(paramAttrs.Count + 3) : null;
         if (boundPublicClassParam.HasValue)
         {
             recordedParams?.Add(boundPublicClassParam.Value);
         }
+
+        EmitCustomComponentStyleParamAssignments(
+            idSuffix,
+            childVar,
+            changedVar,
+            styleOverrideExpr,
+            styleSelectorParams,
+            recordedParams,
+            inner);
         for (int i = 0; i < paramAttrs.Count; i++)
         {
             RazorAttributeNode attr = paramAttrs[i];
@@ -636,6 +635,7 @@ internal sealed partial class RazorCodeEmitter
         var savedLocalVarTypes = new List<(string Name, MemberTypeDescriptor Type)>(_localVarTypes);
         int savedConditionalDepth = _conditionalDepth;
         int savedLoopDepth = _loopDepth;
+        int savedStyleScopeDepth = _styleScopeDepth;
         var savedRefTrackers = new List<(string TargetExpr, string FlagVar, SourceSpan Span)>(_conditionalRefTrackers);
         var savedRefFlagByTarget = new Dictionary<string, string>(_conditionalRefFlagByTarget, StringComparer.Ordinal);
         List<(string TargetExpr, string FlagVar, SourceSpan Span)> fragRefTrackers;
@@ -677,6 +677,7 @@ internal sealed partial class RazorCodeEmitter
             _renderBody = savedBody;
             _conditionalDepth = savedConditionalDepth;
             _loopDepth = savedLoopDepth;
+            _styleScopeDepth = savedStyleScopeDepth;
             _conditionalRefTrackers.Clear();
             _conditionalRefTrackers.AddRange(savedRefTrackers);
             _conditionalRefFlagByTarget.Clear();

@@ -547,6 +547,11 @@ internal sealed partial class RazorCodeEmitter
                 case "ShortcutScope":
                     EmitShortcutScope(el, indent);
                     break;
+                case "StyleScope":
+                case "Ravia.StyleScope":
+                case "global::Ravia.StyleScope":
+                    EmitStyleScope(el, indent);
+                    break;
                 case "Feedback":
                     EmitStandaloneFeedbackDiagnostic(el);
                     break;
@@ -580,6 +585,7 @@ internal sealed partial class RazorCodeEmitter
         string? heroKeyExpr = null;
         string? selectableExpr = null;
         string? gestureEagerExpr = null;
+        PrimitiveStyleSelectorAttrs selectors = default;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -588,6 +594,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = ParseClassAttr(attr);
+            }
+            else if (TryParsePrimitiveStyleSelectorAttr(attr, el.TagName, ref selectors))
+            {
             }
             else if (TryParseDynamicStyleAttribute(attr, el.TagName, ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -621,14 +630,16 @@ internal sealed partial class RazorCodeEmitter
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
+        FinalizePrimitiveStyleSelectors(el.TagName, parsedClass, ref selectors);
+        bool usesStyleProvider = selectors.UsesStyleProvider;
 
         bool isColumn = string.Equals(el.TagName, "Col", StringComparison.Ordinal) ||
                         string.Equals(el.TagName, "Column", StringComparison.Ordinal);
         bool isRow = string.Equals(el.TagName, "Row", StringComparison.Ordinal);
         bool preserveExplicitDirection =
             (isRow || isColumn) &&
-            (parsedClass.HasAnyDirectionOverride || parsedClass.HasAnyGridEnabled || dynamicStyleExpr is not null || parsedClass.HasAnyPublicClass);
-        if (preserveExplicitDirection && isColumn && !parsedClass.IsMultiSegment && !parsedClass.HasAnyPublicClass)
+            (parsedClass.HasAnyDirectionOverride || parsedClass.HasAnyGridEnabled || dynamicStyleExpr is not null || usesStyleProvider);
+        if (preserveExplicitDirection && isColumn && !parsedClass.IsMultiSegment && !usesStyleProvider)
         {
             if (parsedClass.Primary.Base.DisplayGrid != true)
             {
@@ -649,7 +660,12 @@ internal sealed partial class RazorCodeEmitter
         ushort eventSlotId = RegisterBoundEvents(boundEvents, el.Span);
 
         bool hasTooltipChild = HasDirectTooltipChild(el.Children);
-        string baseInteractionExpr = ComputeInteractionFlagsExpr(isButton, boundEvents, parsedClass, forceHoverable: hasTooltipChild);
+        string baseInteractionExpr = ComputeInteractionFlagsExpr(
+            isButton,
+            boundEvents,
+            parsedClass,
+            forceHoverable: hasTooltipChild || selectors.EffectiveTargetHoverOrActive,
+            forceFocusable: selectors.EffectiveTargetFocus);
         string? rippleModeExpr = null;
         string interactionFlagsExpr = isText
             ? baseInteractionExpr
@@ -659,16 +675,17 @@ internal sealed partial class RazorCodeEmitter
         {
             SeedInheritedStaticTextDefaults(
                 parsedClass,
-                seedAllUnsetBase: isText || dynamicStyleExpr is not null || parsedClass.HasAnyResponsive);
+                seedAllUnsetBase: isText || dynamicStyleExpr is not null || parsedClass.HasAnyResponsive,
+                usesStyleProvider: usesStyleProvider);
         }
 
-        bool needsTextDynamicFallback = isText && NeedsInheritedDynamicTextFallback(parsedClass);
-        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null || (isText && HasInheritedTextAlignPhysical);
+        bool needsTextDynamicFallback = isText && !usesStyleProvider && NeedsInheritedDynamicTextFallback(parsedClass);
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null || usesStyleProvider || (isText && HasInheritedTextAlignPhysical);
         bool hasGestureEvents = HasAnyGestureEvent(boundEvents);
-        bool needsNodeExt = (isText && (HasInheritedNodeExt || parsedClass.HasAnyNodeExt || dynamicStyleExpr is not null)) ||
-                            (isContainer && (parsedClass.HasAnyNodeExt || parsedClass.HasAnyTextAlignPhysical || dynamicStyleExpr is not null));
+        bool needsNodeExt = (isText && (HasInheritedNodeExt || parsedClass.HasAnyNodeExt || dynamicStyleExpr is not null || usesStyleProvider)) ||
+                            (isContainer && (parsedClass.HasAnyNodeExt || parsedClass.HasAnyTextAlignPhysical || dynamicStyleExpr is not null || usesStyleProvider));
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild || hasGestureEvents;
-        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) ||
+        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr, usesStyleProvider) ||
                           needsTextDynamicFallback || needsNodeExt || needsNodeVisuals || hasKeyVar || hasGestureEvents ||
                           ariaLabelExpr is not null || testIdExpr is not null || selectableExpr is not null || heroKeyExpr is not null;
 
@@ -704,7 +721,8 @@ internal sealed partial class RazorCodeEmitter
             innerIndent,
             dynamicStyleExpr,
             dynamicStyleSpan,
-            initialDirection: (preserveExplicitDirection && isColumn && (parsedClass.IsMultiSegment || parsedClass.HasAnyPublicClass)) ? "Column" : null);
+            initialDirection: (preserveExplicitDirection && isColumn && (parsedClass.IsMultiSegment || usesStyleProvider)) ? "Column" : null,
+            selectors: selectors);
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         if (isText)
@@ -722,7 +740,7 @@ internal sealed partial class RazorCodeEmitter
             }
 
             string? extVar;
-            if (parsedClass.HasAnyPublicClass)
+            if (usesStyleProvider)
             {
                 TryEmitInheritedNodeExtForPublicClassText(styleId, innerIndent, out extVar);
             }
@@ -731,7 +749,7 @@ internal sealed partial class RazorCodeEmitter
                 _ = TryEmitNodeExtForText(styleId, parsedClass, dynamicStyleExpr, keyArg, innerIndent, out extVar);
             }
             string? textNodeVar = EmitTextCall(styleArg, el.Children, keyArg, interactionFlagsExpr, eventSlotId, innerIndent, ariaLabelExpr, styleId, el.Span, testIdExpr, extVar, selectableExpr, forceCaptureNode: needsNodeVisuals || hasGestureEvents || heroKeyExpr is not null);
-            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, textNodeVar, innerIndent, heroKeyExpr, isTextNode: true);
+            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, textNodeVar, innerIndent, heroKeyExpr, isTextNode: true, usesStyleProvider: usesStyleProvider);
             EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, textNodeVar, keyArg, eventSlotId, innerIndent);
         }
         else if (!isContainer)
@@ -750,12 +768,12 @@ internal sealed partial class RazorCodeEmitter
             AppendLineHidden(_renderBody);
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
             EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, innerIndent);
-            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr);
+            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr, usesStyleProvider: usesStyleProvider);
             EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, nodeVar, keyArg, eventSlotId, innerIndent);
         }
         else if (isButton)
         {
-            string? focusRingArg = BuildDefaultFocusRingArg(styleId, parsedClass);
+            string? focusRingArg = BuildDefaultFocusRingArg(styleId, parsedClass, selectors.HasTargetFocusHint);
             AppendLineDirective(_renderBody, el.Span);
             AppendIndent(innerIndent);
             string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || needsNodeVisuals || hasGestureEvents || heroKeyExpr is not null);
@@ -775,12 +793,12 @@ internal sealed partial class RazorCodeEmitter
             AppendLineHidden(_renderBody);
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
             EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, innerIndent);
-            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr);
+            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr, usesStyleProvider: usesStyleProvider);
             EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, nodeVar, keyArg, eventSlotId, innerIndent);
 
             KeyScopeFrame? shadowedBtnScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
-            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
-            bool pushedNodeExtScope = PushNodeExtScope(styleId, parsedClass, dynamicStyleExpr, innerIndent);
+            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null, usesStyleProvider: usesStyleProvider);
+            bool pushedNodeExtScope = PushNodeExtScope(styleId, parsedClass, dynamicStyleExpr, innerIndent, usesStyleProvider: usesStyleProvider);
             _enclosingElementKeys.Add(keyArg);
             EmitNodeList(el.Children, innerIndent);
             _enclosingElementKeys.RemoveAt(_enclosingElementKeys.Count - 1);
@@ -833,11 +851,11 @@ internal sealed partial class RazorCodeEmitter
             AppendLineHidden(_renderBody);
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
             EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, innerIndent);
-            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr);
+            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr, usesStyleProvider: usesStyleProvider);
             EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, nodeVar, keyArg, eventSlotId, innerIndent);
             KeyScopeFrame? shadowedScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
-            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
-            bool pushedNodeExtScope = PushNodeExtScope(styleId, parsedClass, dynamicStyleExpr, innerIndent);
+            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null, usesStyleProvider: usesStyleProvider);
+            bool pushedNodeExtScope = PushNodeExtScope(styleId, parsedClass, dynamicStyleExpr, innerIndent, usesStyleProvider: usesStyleProvider);
             _enclosingElementKeys.Add(keyArg);
             EmitNodeList(el.Children, innerIndent);
             _enclosingElementKeys.RemoveAt(_enclosingElementKeys.Count - 1);
@@ -861,88 +879,5 @@ internal sealed partial class RazorCodeEmitter
             AppendIndent(indent);
             _renderBody.AppendLine("}");
         }
-    }
-
-    private string? EmitTextCall(
-        string styleArg,
-        EquatableArray<RazorNode> children,
-        string keyArg,
-        string interactionFlagsExpr,
-        ushort eventSlotId,
-        int indent,
-        string? ariaLabelExpr = null,
-        int styleId = 0,
-        SourceSpan elementSpan = default,
-        string? testIdExpr = null,
-        string? extVar = null,
-        string? selectableExpr = null,
-        bool forceCaptureNode = false)
-    {
-        SourceSpan lineSpan = elementSpan;
-        if (lineSpan.Line <= 0 && !children.IsEmpty)
-        {
-            lineSpan = children[0].Span;
-        }
-
-        if (lineSpan.Line > 0)
-        {
-            AppendLineDirective(_renderBody, lineSpan);
-        }
-
-        AppendIndent(indent);
-        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || forceCaptureNode);
-        _renderBody.Append("b.Text(").Append(styleArg).Append(", ");
-        if (extVar is not null)
-        {
-            _renderBody.Append("in ").Append(extVar).Append(", ");
-        }
-
-        if (children.IsEmpty)
-        {
-            _renderBody.Append("\"\"u8");
-        }
-        else if (children.Length == 1 && children[0] is RazorTextNode staticText)
-        {
-            _renderBody.Append('"').Append(EscapeCSharpString(staticText.Text)).Append("\"u8");
-        }
-        else if (children.Length == 1 && children[0] is RazorExpressionNode singleExpr && singleExpr.IsInterpolatedString)
-        {
-            // Unwrap top-level @($"...") directly so ArenaInterpolatedStringHandler formats with 0 GC bytes.
-            _renderBody.Append(singleExpr.Expression);
-        }
-        else
-        {
-            _renderBody.Append("$\"");
-            for (int i = 0; i < children.Length; i++)
-            {
-                if (children[i] is RazorTextNode t)
-                {
-                    _renderBody.Append(EscapeInterpolatedLiteral(t.Text));
-                }
-                else if (children[i] is RazorExpressionNode expr)
-                {
-                    // Parenthesize non-unwrapped expressions so ternaries (?:) never collide with interpolation format specifiers.
-                    _renderBody.Append("{(").Append(expr.Expression).Append(")}");
-                }
-            }
-
-            _renderBody.Append('"');
-        }
-
-        _renderBody.Append(", selfId.Value, ").Append(keyArg);
-        if (eventSlotId != 0 || !string.Equals(interactionFlagsExpr, "global::Ravia.InteractionFlags.None", StringComparison.Ordinal))
-        {
-            _renderBody.Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
-        }
-
-        _renderBody.AppendLine(");");
-        if (lineSpan.Line > 0)
-        {
-            AppendLineHidden(_renderBody);
-        }
-
-        EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, indent, testIdExpr);
-        EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, indent);
-        return nodeVar;
     }
 }

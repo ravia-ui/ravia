@@ -19,8 +19,19 @@ public readonly record struct SegmentOption(
 /// keyboard <c>Left</c>/<c>Right</c>/<c>Home</c>/<c>End</c> navigation, and <see cref="AccessibilityRole.TabList"/> /
 /// <see cref="AccessibilityRole.Tab"/> semantics (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("SegmentedControl")]
 public sealed class SegmentedControl : RaviaComponent
 {
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithPadding(Edges.All(TrackPadPt))
+        .WithBorderRadius(Corners.All(10f))
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceElevated))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.SegmentedControl;
+
     private const uint TrackKey = 0x5345_4754u; // 'SEGT'
     private const uint PillSpringKey = 0x5345_4750u; // 'SEGP'
     private const uint SegmentKeySalt = 0x5345_4749u; // 'SEGI'
@@ -77,6 +88,18 @@ public sealed class SegmentedControl : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>SegmentedControl.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>Optional sliding active pill background color override (defaults to <see cref="ThemeColorId.Surface"/>).</summary>
     [Parameter]
     public ColorToken? ThumbColor { get; set; }
@@ -117,19 +140,26 @@ public sealed class SegmentedControl : RaviaComponent
         int activeIndex = ResolveSelectedIndex(options);
 
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
-        Style trackStyle = global::Ravia.Style.Default with
+        Style structuralTrack = global::Ravia.Style.Default with
         {
             Width = FullWidth ? Dimension.Percent(100f) : Dimension.Auto,
             MinHeight = Dimension.Auto,
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Stretch,
-            Padding = new Edges(TrackPadPt, TrackPadPt, TrackPadPt, TrackPadPt),
-            BorderRadius = Corners.All(10f),
-            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
         };
-        Style.ApplyTo(ref trackStyle);
+        StyleOverride localStyle = Style;
+        Style trackStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralTrack,
+            in s_rootVisualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            Disabled ? StyleConditionFlags.Disabled : StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
 
         float explicitTrackH = trackStyle.Height.Unit == DimensionUnit.Pixels && float.IsFinite(trackStyle.Height.Value) && trackStyle.Height.Value > 0f
             ? trackStyle.Height.Value
@@ -138,6 +168,8 @@ public sealed class SegmentedControl : RaviaComponent
         {
             trackStyle.MinHeight = Dimension.Px(explicitTrackH > 0f ? explicitTrackH : minH);
         }
+
+        ControlRootStyleHelper.EnforceTouchMinSize(ref trackStyle, _viewport.InputModality, enforceMinHeight: true);
 
         float trackBorder = float.IsFinite(trackStyle.BorderWidth) && trackStyle.BorderWidth > 0f ? trackStyle.BorderWidth : 0f;
         float padTop = float.IsFinite(trackStyle.Padding.Top) && trackStyle.Padding.Top >= 0f ? trackStyle.Padding.Top : TrackPadPt;
@@ -163,11 +195,11 @@ public sealed class SegmentedControl : RaviaComponent
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref trackStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref trackStyle, in resolved);
         }
 
         uint trackIdx = b.OpenBox(in trackStyle, selfId.Value, TrackKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, trackIdx, in resolved, glassFallbackColor: ThemeColorId.SurfaceElevated);
         b.RegisterLayoutSettleWaiter(selfId, trackIdx, _settledWidth, _settledHeight, TrackKey);
         b.SetAccessibilityRole(trackIdx, selfId.Value, TrackKey, AccessibilityRole.TabList);
         b.SetAccessibilityState(trackIdx, selfId.Value, TrackKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);

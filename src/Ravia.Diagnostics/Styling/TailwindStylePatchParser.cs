@@ -29,6 +29,7 @@ public static partial class TailwindStylePatchParser
         NodeExtPatch nodeExt = default;
         GradientAccumulator grad = GradientAccumulator.Empty;
         EffectsAccumulator effects = default;
+        NodeFxPatch fxPatch = default;
 
         if (!string.IsNullOrWhiteSpace(patch.TailwindClasses))
         {
@@ -53,8 +54,25 @@ public static partial class TailwindStylePatchParser
                 }
 
                 string token = span[start..i].ToString();
-                if (!TryApplyM6cEffectToken(token, ref effects) &&
-                    !TryApplyToken(token, ref values, ref mask, ref fx, ref nodeExt, ref grad, out errorMessage))
+                if (TryApplyM13FxToken(token, ref fxPatch))
+                {
+                    continue;
+                }
+
+                if (TryApplyM6cEffectToken(token, ref effects))
+                {
+                    if ((effects.Mask & NodeEffectPatchMask.ClearBackdrop) != 0 &&
+                        (string.Equals(token, "backdrop-blur-none", StringComparison.Ordinal) ||
+                         token.StartsWith("backdrop-blur-[", StringComparison.Ordinal)))
+                    {
+                        var clearGlass = new NodeFxPatch(NodeFxPatchMask.ClearBackdropGlass);
+                        fxPatch = NodeFxPatch.Merge(in fxPatch, in clearGlass);
+                    }
+
+                    continue;
+                }
+
+                if (!TryApplyToken(token, ref values, ref mask, ref fx, ref nodeExt, ref grad, out errorMessage))
                 {
                     styleOverride = StyleOverride.Empty;
                     return false;
@@ -93,6 +111,11 @@ public static partial class TailwindStylePatchParser
         {
             NodeEffectPatch builtEffects = effects.Build();
             styleOverride = styleOverride.WithEffectPatch(in builtEffects);
+        }
+
+        if (fxPatch.HasAny)
+        {
+            styleOverride = styleOverride.WithFxPatch(in fxPatch);
         }
 
         return true;

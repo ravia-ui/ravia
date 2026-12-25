@@ -5,8 +5,12 @@ namespace Ravia.Controls;
 /// Smoothly interpolates title scale, padding, subtitle fade, and overscroll background stretch using
 /// GPU <see cref="VisualEffect"/> transforms with WCAG AA contrast-safe theme tokens (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("SliverAppBar")]
 public sealed class SliverAppBar : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.SliverAppBar;
+
     private const uint TitleKey = 0x5341_4254u; // 'SABT'
 
     private SliverHeaderMetrics _cascadedMetrics;
@@ -40,6 +44,18 @@ public sealed class SliverAppBar : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
@@ -67,7 +83,7 @@ public sealed class SliverAppBar : RaviaComponent
         float subtitleOpacity = Math.Clamp(1f - (t / 0.6f), 0f, 1f);
         float padV = 12f - (6f * t);
 
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralBase = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Height = Dimension.Percent(100f),
@@ -75,22 +91,29 @@ public sealed class SliverAppBar : RaviaComponent
             AlignItems = AlignItems.Center,
             JustifyContent = JustifyContent.SpaceBetween,
             GapColumn = 12f,
-            Padding = new Edges(padV, 16f, padV, 16f),
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
-        Style.ApplyTo(ref rootStyle);
+        StyleOverride visualDefaults = StyleOverride.Empty
+            .WithPadding(new Edges(padV, 16f, padV, 16f))
+            .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+            .WithBorderWidth(1f)
+            .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle));
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralBase,
+            in visualDefaults,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolvedRoot);
 
-        StyleOverride styleOverride = Style;
         uint rootIdx = b.OpenBox(in rootStyle);
-        if (styleOverride.HasFxPatch)
-        {
-            b.ApplyStyleOverrideFx(rootIdx, in styleOverride);
-        }
-        b.ApplyStyleOverrideLayout(rootIdx, in styleOverride);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolvedRoot);
 
         // Optional stretched background layer positioned behind foreground content.
         if (Background.HasValue)

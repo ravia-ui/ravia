@@ -5,8 +5,16 @@ namespace Ravia.Controls;
 /// smooth <see cref="ThemeColorId"/> track color transition, <see cref="InputModality"/>-aware
 /// touch hit sizing, and <see cref="AccessibilityRole.Switch"/> semantics (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Switch")]
 public sealed class Switch : RaviaComponent
 {
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithPadding(Edges.All(4f))
+        .WithBorderRadius(Corners.All(8f));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Switch;
+
     private const uint RootKey = 0x5357_5443u; // 'SWTC'
     private const uint ThumbSpringKey = 0x5357_5448u; // 'SWTH'
     private const uint TrackColorKey = 0x5357_5443u; // 'SWTC'
@@ -43,6 +51,18 @@ public sealed class Switch : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>Switch.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>Optional active ("on") track background color override (defaults to <see cref="ThemeColorId.Accent"/>).</summary>
     [Parameter]
@@ -94,23 +114,35 @@ public sealed class Switch : RaviaComponent
         float minH = MathF.Max(
             ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt),
             trackH + 8f);
-        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, RootKey);
+        InteractionState rootInteraction = Disabled ? default : b.GetInteraction(RootKey);
+        bool focused = rootInteraction.ShowFocusRing;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in rootInteraction, Disabled);
 
-        Style rowStyle = global::Ravia.Style.Default with
+        Style structuralRow = global::Ravia.Style.Default with
         {
             MinHeight = Dimension.Px(minH),
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             GapColumn = 10f,
-            Padding = new Edges(4f, 4f, 4f, 4f),
-            BorderRadius = Corners.All(8f),
         };
-        Style.ApplyTo(ref rowStyle);
+        StyleOverride localStyle = Style;
+        Style rowStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRow,
+            in s_rootVisualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
+        ControlRootStyleHelper.EnforceTouchMinSize(ref rowStyle, _viewport.InputModality, enforceMinHeight: true);
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref rowStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref rowStyle, in resolved);
         }
 
         InteractionFlags flags = Disabled
@@ -123,6 +155,7 @@ public sealed class Switch : RaviaComponent
             RootKey,
             flags,
             Disabled ? ElementNode.NoEventSlot : ToggleSlotId);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Switch);
         b.SetAccessibilityValue(rootIdx, selfId.Value, RootKey, Value ? "On"u8 : "Off"u8);
         AccessibilityStates states = Value ? AccessibilityStates.Checked : AccessibilityStates.None;
@@ -195,7 +228,9 @@ public sealed class Switch : RaviaComponent
                 TextColor = ColorToken.FromTheme(Disabled ? ThemeColorId.TextMuted : ThemeColorId.TextPrimary),
                 Flags = StyleFlags.TextNoWrap,
             };
-            _ = b.Text(in labelStyle, $"{Label}");
+            ControlRootStyleHelper.ApplyTextTypography(ref labelStyle, in rowStyle, in resolved);
+            uint lblIdx = b.Text(in labelStyle, $"{Label}");
+            ControlRootStyleHelper.ApplyLabelNodeExt(ref b, lblIdx, in resolved);
         }
 
         b.CloseBox();

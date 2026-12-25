@@ -6,8 +6,12 @@ namespace Ravia.Controls;
 /// <see cref="OnValidSubmit"/> / <see cref="OnInvalidSubmit"/> via <see cref="FormContext.RequestSubmit"/>
 /// (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Form")]
 public sealed class Form : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Form;
+
     private const uint CascadingFormCallSiteId = 1u;
     private const uint RootKey = 0x4652_4D52u; // 'FRMR'
 
@@ -34,6 +38,18 @@ public sealed class Form : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>Form.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>Optional accessible name for the form container.</summary>
     [Parameter]
@@ -68,14 +84,27 @@ public sealed class Form : RaviaComponent
         SyncContextAttachment();
         FormContext effective = ActiveContext;
 
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralRoot = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
         };
-        Style.ApplyTo(ref rootStyle);
+        StyleOverride localStyle = Style;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
 
         uint rootIdx = b.OpenBox(in rootStyle, selfId.Value, RootKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Group);
         if (!string.IsNullOrEmpty(AriaLabel))
         {

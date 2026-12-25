@@ -16,8 +16,12 @@ namespace Ravia.Controls;
 /// and allocates a boxed copy — prefer <c>enum</c> or <c>record struct</c> / <c>struct : IEquatable&lt;T&gt;</c>
 /// for zero-GC custom value types.
 /// </remarks>
+[RaviaStyleTarget("RadioGroup")]
 public sealed class RadioGroup<TValue> : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.RadioGroup;
+
     private const uint GroupKey = 0x5244_4750u; // 'RDGP'
     private const uint ScopeCascadeSite = 1u;
 
@@ -63,6 +67,18 @@ public sealed class RadioGroup<TValue> : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>RadioGroup.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>Child content containing <see cref="RadioButton{TValue}"/> items.</summary>
     [Parameter]
     public RenderFragment ChildContent { get; set; }
@@ -92,7 +108,7 @@ public sealed class RadioGroup<TValue> : RaviaComponent
         }
 
         bool isHorizontal = Orientation == Orientation.Horizontal;
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralRoot = global::Ravia.Style.Default with
         {
             Direction = isHorizontal ? FlexDirection.Row : FlexDirection.Column,
             AlignItems = isHorizontal ? AlignItems.Center : AlignItems.Stretch,
@@ -100,15 +116,27 @@ public sealed class RadioGroup<TValue> : RaviaComponent
             GapColumn = isHorizontal ? 12f : 0f,
             FlexWrap = isHorizontal ? FlexWrap.Wrap : FlexWrap.NoWrap,
         };
-        Style.ApplyTo(ref rootStyle);
+        StyleOverride localStyle = Style;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            Disabled ? StyleConditionFlags.Disabled : StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref rootStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref rootStyle, in resolved);
         }
 
         uint rootIdx = b.OpenBox(in rootStyle, selfId.Value, GroupKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
         _coordinator.SetGroupRoot(rootIdx);
         b.SetAccessibilityRole(rootIdx, selfId.Value, GroupKey, AccessibilityRole.Group);
         b.SetAccessibilityState(rootIdx, selfId.Value, GroupKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);

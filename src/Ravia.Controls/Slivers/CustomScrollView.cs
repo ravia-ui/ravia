@@ -15,8 +15,12 @@ namespace Ravia.Controls;
 /// via <see cref="FrameBuilder.RenderChild"/> MUST pass <c>forceRender: true</c> so hover/click state changes
 /// inside pinned headers or sticky bands are never skipped by subtree memoization.
 /// </remarks>
+[RaviaStyleTarget("CustomScrollView")]
 public sealed class CustomScrollView : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.CustomScrollView;
+
     private const uint ViewportKey = 0x4353_5650u; // 'CSVP'
     private const uint HeaderMetricsCascadeSite = 1u;
     private const uint ScrollContextCascadeSite = 2u;
@@ -98,6 +102,18 @@ public sealed class CustomScrollView : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>Latest resolved collapsing/stretching header metrics from the most recent render pass.</summary>
     public SliverHeaderMetrics CurrentHeaderMetrics { get; private set; }
 
@@ -114,7 +130,7 @@ public sealed class CustomScrollView : RaviaComponent
     public override void Render(scoped ref FrameBuilder b)
     {
         ComponentId selfId = b.OwnerId;
-        Style outerStyle = global::Ravia.Style.Default with
+        Style structuralOuter = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
             FlexShrink = 1f,
@@ -122,7 +138,19 @@ public sealed class CustomScrollView : RaviaComponent
             MinHeight = Dimension.Px(0f),
             Width = Dimension.Percent(100f),
         };
-        Style.ApplyTo(ref outerStyle);
+        StyleOverride visualOuter = StyleOverride.None;
+        Style outerStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralOuter,
+            in visualOuter,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolvedOuter);
 
         // Extract content padding & vertical gap so outer viewport stays tight/clipped while contentNode applies them.
         Edges contentPadding = outerStyle.Padding;
@@ -149,6 +177,7 @@ public sealed class CustomScrollView : RaviaComponent
             EndReachedThreshold,
             Controller,
             out SliverHeaderMetrics headerMetrics);
+        ControlRootStyleHelper.ApplyChannels(ref b, vp.ViewportNodeIndex, in resolvedOuter);
 
         CurrentHeaderMetrics = headerMetrics;
 

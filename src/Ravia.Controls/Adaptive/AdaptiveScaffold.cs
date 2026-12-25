@@ -9,8 +9,15 @@ namespace Ravia.Controls;
 /// Sidebar on <see cref="WindowSizeClass.Expanded"/> (<c>&gt;= 840 pt</c>), with
 /// <see cref="InputModality"/>-aware touch target sizing and zero steady-state GC allocations.
 /// </summary>
+[RaviaStyleTarget("AdaptiveScaffold")]
 public sealed partial class AdaptiveScaffold : RaviaComponent
 {
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.AppBackground));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.AdaptiveScaffold;
+
     private const uint DestKeySalt = 0x4144_5343u; // 'ADSC'
     private const uint CompactBarKey = 0x4144_5341u; // 'ADSA'
     private const uint CompactBarScrollKey = 0x4144_5342u; // 'ADSB'
@@ -89,6 +96,18 @@ public sealed partial class AdaptiveScaffold : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>AdaptiveScaffold.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override void OnInitialized()
     {
@@ -124,7 +143,7 @@ public sealed partial class AdaptiveScaffold : RaviaComponent
         SafeAreaInsets safe = _viewport.SafeArea;
         bool isCompact = sizeClass == WindowSizeClass.Compact;
 
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralRoot = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
             FlexShrink = 1f,
@@ -132,12 +151,24 @@ public sealed partial class AdaptiveScaffold : RaviaComponent
             Height = Dimension.Percent(100f),
             MinWidth = Dimension.Px(0f),
             MinHeight = Dimension.Px(0f),
-            Background = ColorToken.FromTheme(ThemeColorId.AppBackground),
             Direction = isCompact ? FlexDirection.Column : FlexDirection.Row,
         };
-        Style.ApplyTo(ref rootStyle);
+        StyleOverride localStyle = Style;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            in s_rootVisualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
 
-        _ = b.OpenBox(in rootStyle);
+        uint rootIdx = b.OpenBox(in rootStyle);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
 
         if (sizeClass == WindowSizeClass.Expanded)
         {

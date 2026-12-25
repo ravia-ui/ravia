@@ -443,8 +443,8 @@ public sealed partial class LaneBM16GeneratedProvidersTests
         string viewSrc = trees.Single(t => t.FilePath.EndsWith("RegView.ravia.g.cs", StringComparison.Ordinal)).ToString();
         // Zero stackalloc in generated render loops!
         Assert.DoesNotContain("stackalloc", viewSrc, StringComparison.Ordinal);
-        // Public-class focus: checks active provider & breakpoint at runtime via __HasActivePublicClassFocus (R3).
-        Assert.Contains("__HasActivePublicClassFocus", viewSrc, StringComparison.Ordinal);
+        // Public-class & target focus: checks active provider, target/scopes/variant, & breakpoint at runtime via __HasActiveStyleFocus (R3/B9c).
+        Assert.Contains("__HasActiveStyleFocus", viewSrc, StringComparison.Ordinal);
         Assert.Contains("applyDefaultFocusRing: !__pcHasFocus", viewSrc, StringComparison.Ordinal);
 
         byte[] bytes = EmitAssemblyBytes(comp);

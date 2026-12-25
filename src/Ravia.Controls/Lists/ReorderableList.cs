@@ -12,8 +12,12 @@ namespace Ravia.Controls;
 /// (e.g. <see cref="ReorderEvent.ApplyTo{T}(IList{T})"/>) and re-render. Provide <see cref="KeySelector"/> for stable
 /// identity (focus, springs and drag sessions follow keys rather than indexes). 0 B steady-state GC, 0% idle CPU.
 /// </remarks>
+[RaviaStyleTarget("ReorderableList")]
 public sealed partial class ReorderableList<TItem> : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.ReorderableList;
+
     private const uint ScrollKey = 0x524C_5343u; // 'RLSC'
     private const uint VirtualizeKey = 0x524C_5654u; // 'RLVT'
     private const uint ContentKey = 0x524C_434Fu; // 'RLCO'
@@ -109,6 +113,18 @@ public sealed partial class ReorderableList<TItem> : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>ReorderableList.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>True while a pointer drag is in progress.</summary>
     public bool IsDragging => _dragging;

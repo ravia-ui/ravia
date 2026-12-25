@@ -5,8 +5,12 @@ namespace Ravia.Controls;
 /// or directly inside <see cref="OverlayHost"/>. Destructive dialogs place Cancel first in focus order
 /// and style the Confirm action with <see cref="ThemeColorId.Danger"/>.
 /// </summary>
+[RaviaStyleTarget("ConfirmDialog")]
 public sealed class ConfirmDialog : RaviaModalComponent<bool>
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.ConfirmDialog;
+
     private const uint BodyKey = 0x4346_4244u; // 'CFBD'
     private const uint CancelKey = 0x4346_434Eu; // 'CFCN'
     private const uint ConfirmKey = 0x4346_4F4Bu; // 'CFOK'
@@ -23,6 +27,22 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
     /// <summary>Optional explicit <c>TestId</c> lookup key for <c>Ravia.Testing</c> and E2E drivers.</summary>
     [Parameter]
     public string? TestId { get; set; }
+
+    /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
+    [Parameter]
+    public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>ConfirmDialog.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
@@ -49,13 +69,27 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
         ConfirmDialogOptions opts = Options;
         float btnMinH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
 
-        Style bodyStyle = global::Ravia.Style.Default with
+        Style structuralBody = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Column,
             GapRow = 16f,
             Width = Dimension.Percent(100f),
         };
+        StyleOverride localStyle = Style;
+        Style bodyStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralBody,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
         uint bodyIdx = b.OpenBox(in bodyStyle, selfId.Value, BodyKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, bodyIdx, in resolved);
         b.SetAccessibilityRole(bodyIdx, selfId.Value, BodyKey, AccessibilityRole.Group);
         string? bodyLabel = !string.IsNullOrEmpty(opts.Title) ? opts.Title : opts.Message;
         if (!string.IsNullOrEmpty(bodyLabel))
@@ -70,7 +104,9 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
             FontSize = 14f,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
         };
-        _ = b.Text(in msgStyle, $"{opts.Message}");
+        ControlRootStyleHelper.ApplyTextTypography(ref msgStyle, in bodyStyle, in resolved);
+        uint msgIdx = b.Text(in msgStyle, $"{opts.Message}");
+        ControlRootStyleHelper.ApplyLabelNodeExt(ref b, msgIdx, in resolved);
 
         Style rowStyle = global::Ravia.Style.Default with
         {

@@ -1,0 +1,12 @@
+@using Acme.Controls
+@using Ravia.Controls
+
+<Col>
+    <StyleScope Name="editor">
+        <Button Variant="primary" Class="px-5" TestId="scoped-btn">Apply</Button>
+        <Acme.Controls.Button Variant="primary" Class="px-5" Label="Acme Apply" />
+        <Acme.Controls.Button Unstyled="true" Class="px-5" Label="Acme Raw" />
+        <Acme.Controls.Meter Value="0.75" />
+    </StyleScope>
+    <Chip Label="Alpha" Variant="Outlined" Class="px-5" TestId="real-chip" />
+</Col>

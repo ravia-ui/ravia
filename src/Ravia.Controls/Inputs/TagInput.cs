@@ -8,8 +8,19 @@ namespace Ravia.Controls;
 /// and optionally shows filtered <see cref="Suggestions"/> in a <c>trapFocus: false</c> anchored
 /// <see cref="StyleFlags.OverlayPortal"/> (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("TagInput")]
 public sealed class TagInput : RaviaComponent, IPopupSurfaceOwner
 {
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithPadding(new Edges(6f, 10f, 6f, 10f))
+        .WithBorderRadius(Corners.All(8f))
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.TagInput;
+
     private const uint RootKey = 0x5447_5254u; // 'TGRT'
     private const uint InputKey = 0x5447_494Eu; // 'TGIN'
     private const uint PortalKey = 0x5447_5054u; // 'TGPT'
@@ -87,6 +98,18 @@ public sealed class TagInput : RaviaComponent, IPopupSurfaceOwner
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>TagInput.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>True when the anchored suggestion popup is currently open.</summary>
     public bool IsSuggestionsOpen => _suggestionsOpen;
 
@@ -114,11 +137,13 @@ public sealed class TagInput : RaviaComponent, IPopupSurfaceOwner
     {
         ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 40f, ControlMetrics.MinTouchTargetPt);
-        bool focused = !Disabled && b.IsFocused(selfId.Value, InputKey);
+        InteractionState inputInteraction = Disabled ? default : b.GetInteraction(InputKey);
+        bool focused = inputInteraction.IsFocused;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in inputInteraction, Disabled);
         int tagCount = Tags?.Count ?? 0;
         bool atMax = MaxTags > 0 && tagCount >= MaxTags;
 
-        Style containerStyle = global::Ravia.Style.Default with
+        Style structuralContainer = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Row,
             FlexWrap = FlexWrap.Wrap,
@@ -127,13 +152,25 @@ public sealed class TagInput : RaviaComponent, IPopupSurfaceOwner
             GapRow = 6f,
             MinWidth = Dimension.Px(180f),
             MinHeight = Dimension.Px(minH),
-            Padding = new Edges(6f, 10f, 6f, 10f),
-            BorderRadius = Corners.All(8f),
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = focused ? 1.5f : 1f,
-            BorderColor = ColorToken.FromTheme(focused ? ThemeColorId.FocusRing : ThemeColorId.BorderSubtle),
         };
-        Style.ApplyTo(ref containerStyle);
+        StyleOverride localStyle = Style;
+        Style containerStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralContainer,
+            in s_rootVisualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
+        ControlRootStyleHelper.EnforceTouchMinSize(ref containerStyle, _viewport.InputModality, enforceMinHeight: true);
+        if (focused)
+        {
+            ControlRootStyleHelper.ApplyFocusRingBorder(ref containerStyle, minWidth: 1.5f);
+        }
 
         if (Disabled)
         {
@@ -142,11 +179,11 @@ public sealed class TagInput : RaviaComponent, IPopupSurfaceOwner
                 _suggestionsOpen = false;
             }
 
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref containerStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref containerStyle, in resolved);
         }
 
         uint rootIdx = b.OpenBox(in containerStyle, selfId.Value, RootKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved, clearPerSideBorders: focused);
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Group);
         b.SetAccessibilityState(rootIdx, selfId.Value, RootKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
         if (!string.IsNullOrEmpty(AriaLabel))
@@ -176,6 +213,7 @@ public sealed class TagInput : RaviaComponent, IPopupSurfaceOwner
             FontSize = 14f,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
+        ControlRootStyleHelper.ApplyTextTypography(ref inputStyle, in containerStyle, in resolved);
 
         ReadOnlySpan<byte> placeholderUtf8 = PickerThunks.ResolvePlaceholderUtf8(
             Placeholder,
@@ -193,6 +231,7 @@ public sealed class TagInput : RaviaComponent, IPopupSurfaceOwner
             componentId: selfId.Value,
             stableKey: InputKey,
             eventSlotId: Disabled ? ElementNode.NoEventSlot : InputSlotId);
+        ControlRootStyleHelper.ApplyLabelNodeExt(ref b, inputIdx, in resolved);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(inputIdx, selfId.Value, InputKey, AriaLabel);

@@ -5,8 +5,24 @@ namespace Ravia.Controls;
 /// with <see cref="AccordionCoordinator"/> across memoized frames and unregistered in
 /// <see cref="OnUnmount"/> (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("AccordionItem")]
 public sealed class AccordionItem : RaviaComponent
 {
+    private static readonly StyleOverride s_collapsedVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+        .WithBorderRadius(Corners.All(8f));
+
+    private static readonly StyleOverride s_expandedVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderStrong))
+        .WithBorderRadius(Corners.All(8f));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.AccordionItem;
+
     private const uint HeaderKey = 0x4149_4844u; // 'AIHD'
     private const uint ChevronSpringKey = 0x4149_4348u; // 'AICH'
     private const uint BodySpringKey = 0x4149_4244u; // 'AIBD'
@@ -54,6 +70,18 @@ public sealed class AccordionItem : RaviaComponent
     /// <summary>Optional compile-time style override for the outer item card bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>AccordionItem.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>Optional style override applied to the clickable header button (padding, background, border, radius, min-height).</summary>
     [Parameter]
@@ -135,34 +163,43 @@ public sealed class AccordionItem : RaviaComponent
         bool isActiveHeader = coord is not null && string.Equals(coord.ActiveHeaderKey, Key, StringComparison.Ordinal);
 
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 40f, ControlMetrics.MinTouchTargetPt);
-        bool hovered = !effectiveDisabled && b.IsHovered(selfId.Value, HeaderKey);
-        bool focused = !effectiveDisabled && b.ShouldShowFocusRing(selfId.Value, HeaderKey);
+        InteractionState headerInteraction = effectiveDisabled ? default : b.GetInteraction(HeaderKey);
+        bool hovered = headerInteraction.IsHovered;
+        bool focused = headerInteraction.ShowFocusRing;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in headerInteraction, effectiveDisabled);
 
-        Style cardStyle = global::Ravia.Style.Default with
+        Style structuralCard = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(isExpanded ? ThemeColorId.BorderStrong : ThemeColorId.BorderSubtle),
-            BorderRadius = Corners.All(8f),
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
-        if (coord is not null)
-        {
-            coord.ItemStyle.ApplyTo(ref cardStyle);
-        }
+        ref readonly StyleOverride visualDefaults = ref (isExpanded ? ref s_expandedVisualDefaults : ref s_collapsedVisualDefaults);
+        StyleOverride effectiveLocal = coord is not null && coord.ItemStyle.HasAny
+            ? StyleOverride.Merge(coord.ItemStyle, Style)
+            : Style;
 
-        Style.ApplyTo(ref cardStyle);
+        Style cardStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralCard,
+            in visualDefaults,
+            in effectiveLocal,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !effectiveDisabled,
+            out StyleOverride resolved);
 
         if (effectiveDisabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref cardStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref cardStyle, in resolved);
         }
 
         uint cardIdx = b.OpenBox(in cardStyle);
+        ControlRootStyleHelper.ApplyChannels(ref b, cardIdx, in resolved);
         coord?.Upsert(selfId, Key, effectiveDisabled, cardIdx);
 
         Style headerStyle = global::Ravia.Style.Default with

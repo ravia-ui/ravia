@@ -294,6 +294,7 @@ public sealed class M16ShowcaseScene : IRaviaScene
         }
 
         _effectiveDark = wantDark;
+        _shell.SyncEffectiveColorScheme(_effectiveDark ? SystemColorScheme.Dark : SystemColorScheme.Light);
         invalidation.SwapThemePalette(_effectiveDark ? ThemePalettes.Dark : ThemePalettes.Light);
     }
 }

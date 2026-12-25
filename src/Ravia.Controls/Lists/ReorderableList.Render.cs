@@ -6,29 +6,44 @@ public sealed partial class ReorderableList<TItem>
     private const float GripDotPt = 3f;
     private const float GripGapPt = 4f;
 
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+        .WithBorderRadius(Corners.All(8f));
+
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b)
     {
         ComponentId selfId = b.OwnerId;
         int count = Count;
 
-        Style outer = global::Ravia.Style.Default with
+        Style structuralOuter = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             MinHeight = Dimension.Px(120f),
             FlexGrow = 1f,
             FlexShrink = 1f,
             Direction = FlexDirection.Column,
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            BorderRadius = Corners.All(8f),
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
-        Style.ApplyTo(ref outer);
+        StyleOverride localStyle = Style;
+        Style outer = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralOuter,
+            in s_rootVisualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            Disabled ? StyleConditionFlags.Disabled : StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
         outer.Padding = Edges.Zero;
         uint outerIdx = b.BeginDropTarget<ReorderDragToken>(in outer, hasCanAccept: true, selfId.Value, DropKey, InteractionFlags.None, DropSlotId);
+        ControlRootStyleHelper.ApplyChannels(ref b, outerIdx, in resolved);
         b.SetTestId(outerIdx, selfId.Value, DropKey, TestId);
 
         Style scrollStyle = global::Ravia.Style.Default with

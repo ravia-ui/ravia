@@ -9,8 +9,24 @@ namespace Ravia.Controls;
 /// tracking, WCAG-safe badges, keyboard (<c>Left</c>/<c>Right</c>/<c>Home</c>/<c>End</c>) with RTL mirroring,
 /// and <see cref="AccessibilityRole.TabList"/> / <see cref="AccessibilityRole.Tab"/> semantics (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("TabBar")]
 public sealed class TabBar : RaviaComponent
 {
+    private static readonly StyleOverride s_underlineVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle));
+
+    private static readonly StyleOverride s_pillVisualDefaults = StyleOverride.Empty
+        .WithPadding(new Edges(PillPadPt, PillPadPt, PillPadPt, PillPadPt))
+        .WithBorderRadius(Corners.All(10f))
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceElevated))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.TabBar;
+
     private const uint TrackKey = 0x5441_4254u; // 'TABT'
     private const uint ScrollKey = 0x5441_4253u; // 'TABS'
     private const uint IndXSpringKey = 0x5441_4258u; // 'TABX'
@@ -87,6 +103,21 @@ public sealed class TabBar : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>TabBar.variant</c> rules (distinct from domain <see cref="Variant"/>).</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
+    /// <summary>Internal isolation flag set when mounted privately inside composite controls (e.g., <see cref="Tabs"/>).</summary>
+    internal bool SuppressGlobalTargetStyle { get; set; }
+
     /// <summary>Last resolved GPU indicator X coordinate in track or scroll-content space (for diagnostics/tests).</summary>
     public float IndicatorX { get; private set; }
 
@@ -139,25 +170,33 @@ public sealed class TabBar : RaviaComponent
             _settledTrackH = settledTrack.Height;
         }
 
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralRoot = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             MinHeight = Dimension.Px(minH),
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Stretch,
             FlexShrink = 0f,
-            Padding = isPill ? new Edges(PillPadPt, PillPadPt, PillPadPt, PillPadPt) : Edges.Zero,
-            BorderRadius = isPill ? Corners.All(10f) : Corners.Zero,
-            Background = ColorToken.FromTheme(isPill ? ThemeColorId.SurfaceElevated : ThemeColorId.Surface),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
         };
-        Style.ApplyTo(ref rootStyle);
+        ref readonly StyleOverride visualDefaults = ref (isPill ? ref s_pillVisualDefaults : ref s_underlineVisualDefaults);
+        StyleOverride localStyle = Style;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            in visualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            Disabled ? StyleConditionFlags.Disabled : StyleConditionFlags.None,
+            suppressGlobalRules: SuppressGlobalTargetStyle,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
+        ControlRootStyleHelper.EnforceTouchMinSize(ref rootStyle, _viewport.InputModality, enforceMinHeight: true);
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref rootStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref rootStyle, in resolved);
         }
 
         uint rootIdx;
@@ -188,6 +227,8 @@ public sealed class TabBar : RaviaComponent
             b.RegisterLayoutSettleWaiter(selfId, rootIdx, _settledTrackW, _settledTrackH, TrackKey);
         }
 
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
+
         uint a11yKey = Scrollable ? ScrollKey : TrackKey;
         b.SetAccessibilityRole(rootIdx, selfId.Value, a11yKey, AccessibilityRole.TabList);
         if (!string.IsNullOrEmpty(AriaLabel))
@@ -198,6 +239,8 @@ public sealed class TabBar : RaviaComponent
         b.SetTestId(rootIdx, selfId.Value, a11yKey, TestId);
 
         float trackBorder = float.IsFinite(rootStyle.BorderWidth) && rootStyle.BorderWidth > 0f ? rootStyle.BorderWidth : 0f;
+        float padTop = float.IsFinite(rootStyle.Padding.Top) && rootStyle.Padding.Top >= 0f ? rootStyle.Padding.Top : 0f;
+        float padBottom = float.IsFinite(rootStyle.Padding.Bottom) && rootStyle.Padding.Bottom >= 0f ? rootStyle.Padding.Bottom : 0f;
         float padLeft = float.IsFinite(rootStyle.Padding.Left) && rootStyle.Padding.Left >= 0f ? rootStyle.Padding.Left : 0f;
 
         // Collect settled coordinates for every tab (in true scroll content-space when Scrollable == true).
@@ -234,7 +277,7 @@ public sealed class TabBar : RaviaComponent
 
         if (isPill && hasIndicatorGeometry)
         {
-            EmitIndicator(ref b, selfId, isPill: true, liveProgress.HasValue, targetX, targetW, padLeft);
+            EmitIndicator(ref b, selfId, isPill: true, liveProgress.HasValue, targetX, targetW, padLeft, padTop, padBottom);
         }
 
         Span<byte> badgeBuf = stackalloc byte[16];
@@ -253,7 +296,7 @@ public sealed class TabBar : RaviaComponent
                 FlexShrink = Scrollable ? 0f : 1f,
                 FlexBasis = Scrollable ? Dimension.Auto : Dimension.Px(0f),
                 MinWidth = Dimension.Px(minTabW),
-                MinHeight = Dimension.Px(minH - (isPill ? PillPadPt * 2f : 0f)),
+                MinHeight = Dimension.Px(MathF.Max(0f, minH - (isPill ? padTop + padBottom : 0f))),
                 Direction = FlexDirection.Row,
                 JustifyContent = JustifyContent.Center,
                 AlignItems = AlignItems.Center,
@@ -372,7 +415,7 @@ public sealed class TabBar : RaviaComponent
 
         if (!isPill && hasIndicatorGeometry)
         {
-            EmitIndicator(ref b, selfId, isPill: false, liveProgress.HasValue, targetX, targetW, padLeft);
+            EmitIndicator(ref b, selfId, isPill: false, liveProgress.HasValue, targetX, targetW, padLeft, padTop, padBottom);
         }
 
         if (Scrollable)
@@ -441,7 +484,9 @@ public sealed class TabBar : RaviaComponent
         bool isLiveSwipe,
         float targetX,
         float targetW,
-        float padLeft)
+        float padLeft,
+        float padTop,
+        float padBottom)
     {
         float indX;
         float indW;
@@ -473,7 +518,7 @@ public sealed class TabBar : RaviaComponent
             ? global::Ravia.Style.Default with
             {
                 Position = PositionMode.Absolute,
-                Inset = new Edges(PillPadPt, float.NaN, PillPadPt, 0f),
+                Inset = new Edges(padTop, float.NaN, padBottom, 0f),
                 Width = Dimension.Px(IndicatorWidth),
                 BorderRadius = Corners.All(7f),
                 Background = ColorToken.FromTheme(ThemeColorId.Surface),

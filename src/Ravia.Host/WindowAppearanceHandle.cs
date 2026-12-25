@@ -645,6 +645,9 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
 
     internal bool IsControllerStepping => _controller is { IsSteppingFrame: true };
 
+    internal ThemePalette ResolvePalette(IStyleProvider? provider, SystemColorScheme effectiveScheme) =>
+        _owner.ResolveWindowPalette(provider, effectiveScheme, in _windowLightPalette, in _windowDarkPalette);
+
     private void ComputeDesiredLocked(
         out DesignSystemId desiredSystem,
         out IStyleProvider? desiredProvider,

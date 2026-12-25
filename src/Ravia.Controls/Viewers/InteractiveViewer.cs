@@ -17,8 +17,12 @@ namespace Ravia.Controls;
 /// A plain wheel pans only while the content can pan (otherwise it bubbles); <c>Ctrl/Cmd</c>+wheel zooms.</para>
 /// <para><b>Keys:</b> <c>=</c>/<c>-</c> zoom ×1.25, <c>0</c> resets, arrows pan 40 pt. Springs settle (0% idle CPU).</para>
 /// </remarks>
+[RaviaStyleTarget("InteractiveViewer")]
 public sealed partial class InteractiveViewer : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.InteractiveViewer;
+
     private const uint ViewportKey = 0x4956_5650u; // 'IVVP'
     private const uint ContentKey = 0x4956_434Fu; // 'IVCO'
     private const uint ContentMeasureKey = 0x4956_434Du; // 'IVCM'
@@ -114,6 +118,18 @@ public sealed partial class InteractiveViewer : RaviaComponent
     [Parameter]
     public StyleOverride? Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>InteractiveViewer.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>Transform drawn in the latest frame.</summary>
     public ViewerTransform Transform => _t;
 
@@ -194,9 +210,11 @@ public sealed partial class InteractiveViewer : RaviaComponent
         _rendering = false;
 
         bool canPan = CanPan;
-        bool focusRing = b.ShouldShowFocusRing(selfId.Value, ViewportKey);
+        InteractionState vpInteraction = b.GetInteraction(ViewportKey);
+        bool focusRing = vpInteraction.ShowFocusRing;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in vpInteraction);
 
-        Style root = global::Ravia.Style.Default with
+        Style structuralRoot = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Height = Dimension.Px(DefaultHeightPt),
@@ -206,12 +224,25 @@ public sealed partial class InteractiveViewer : RaviaComponent
             Overflow = OverflowMode.Clip,
             FlexShrink = 0f,
         };
-        Style?.ApplyTo(ref root);
+        StyleOverride localStyle = Style ?? StyleOverride.None;
+        Style root = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
         root.Overflow = OverflowMode.Clip;
 
         InteractionFlags flags = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable |
             InteractionFlags.KeyInput | InteractionFlags.Scrollable;
         uint rootIdx = b.OpenBox(in root, selfId.Value, ViewportKey, flags, ViewerSlotId);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
         b.RegisterLayoutSettleWaiter(selfId, rootIdx, _vpW, _vpH, ViewportKey);
         b.RegisterGestureTarget(selfId.Value, ViewportKey, rootIdx, ViewerSlotId, ResolveGestureCapabilities(canPan));
         if (canPan && PanEnabled && _viewport.InputModality == InputModality.Pointer)

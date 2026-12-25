@@ -48,8 +48,12 @@ public readonly record struct RaviaMenuItem(
 /// keyboard <c>Up</c>/<c>Down</c>/<c>Left</c>/<c>Right</c>/<c>Home</c>/<c>End</c>/<c>Enter</c>/<c>Escape</c>
 /// navigation with RTL mirroring, and <see cref="InputModality"/>-aware touch sizing (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Menu")]
 public sealed partial class Menu : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Menu;
+
     private const uint PortalKey = 0x4D45_4E55u; // 'MENU'
     private const uint SubmenuPortalKeySalt = 0x4D4E_5350u; // 'MNSP'
     private const uint PresenceCallSiteId = 1u;
@@ -133,6 +137,18 @@ public sealed partial class Menu : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>Menu.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>Optional explicit <c>TestId</c> lookup key attached to the open menu portal surface.</summary>
     [Parameter]

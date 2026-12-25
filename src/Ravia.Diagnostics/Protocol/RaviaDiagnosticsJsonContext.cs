@@ -37,7 +37,16 @@ namespace Ravia.Diagnostics;
         typeof(JsonStringEnumConverter<FrameStepKind>),
         typeof(JsonStringEnumConverter<RaviaRendererMode>),
         typeof(JsonStringEnumConverter<RaviaRendererBackendKind>),
-        typeof(JsonStringEnumConverter<RaviaRendererFailureStage>)
+        typeof(JsonStringEnumConverter<RaviaRendererFailureStage>),
+        typeof(JsonStringEnumConverter<StyleOrigin>),
+        typeof(JsonStringEnumConverter<StyleConditionBucket>),
+        typeof(JsonStringEnumConverter<StyleConditionFlags>),
+        typeof(JsonStringEnumConverter<StyleBreakpointBucket>),
+        typeof(JsonStringEnumConverter<StyleImpact>),
+        typeof(JsonStringEnumConverter<ColorScheme>),
+        typeof(JsonStringEnumConverter<SystemColorScheme>),
+        typeof(JsonStringEnumConverter<StyleDeclarationStatus>),
+        typeof(JsonStringEnumConverter<StyleSafetyAdjustmentKind>)
     ])]
 [JsonSerializable(typeof(JsonRpcRequestEnvelope))]
 [JsonSerializable(typeof(JsonRpcResponseEnvelope))]
@@ -138,4 +147,16 @@ namespace Ravia.Diagnostics;
 [JsonSerializable(typeof(DiagnosticsNetworkSnapshot))]
 [JsonSerializable(typeof(RpcProfilerQueryParams))]
 [JsonSerializable(typeof(RpcNetworkQueryParams))]
+[JsonSerializable(typeof(ulong[]))]
+[JsonSerializable(typeof(DiagnosticsStyleSystemInfo))]
+[JsonSerializable(typeof(DiagnosticsStyleScopeEntry))]
+[JsonSerializable(typeof(DiagnosticsStyleScopeEntry[]))]
+[JsonSerializable(typeof(DiagnosticsStyleDeclaration))]
+[JsonSerializable(typeof(DiagnosticsStyleDeclaration[]))]
+[JsonSerializable(typeof(DiagnosticsStylePropertyEntry))]
+[JsonSerializable(typeof(DiagnosticsStylePropertyEntry[]))]
+[JsonSerializable(typeof(DiagnosticsStyleSafetyAdjustment))]
+[JsonSerializable(typeof(DiagnosticsStyleSafetyAdjustment[]))]
+[JsonSerializable(typeof(DiagnosticsEffectiveStyleInspection))]
+[JsonSerializable(typeof(DiagnosticsInspectEffectiveStyleParams))]
 internal sealed partial class RaviaDiagnosticsJsonContext : JsonSerializerContext;

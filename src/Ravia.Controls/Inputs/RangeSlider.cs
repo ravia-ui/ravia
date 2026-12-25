@@ -15,8 +15,12 @@ public readonly record struct DoubleRange(double Start, double End);
 /// deadlock), keyboard active-thumb switching (<c>Space</c>/<c>Enter</c>), and exact RTL mirroring
 /// (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("RangeSlider")]
 public sealed class RangeSlider : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.RangeSlider;
+
     private const uint TrackKey = 0x5247_534Cu; // 'RGSL'
     private const uint StartThumbSpringKey = 0x5247_5354u; // 'RGST'
     private const uint EndThumbSpringKey = 0x5247_4554u; // 'RGET'
@@ -108,6 +112,18 @@ public sealed class RangeSlider : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>RangeSlider.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>True when keyboard focus/steps currently target the upper (<see cref="End"/>) thumb.</summary>
     public bool IsEndThumbActive => _activeThumb == ActiveThumb.End;
 
@@ -148,25 +164,39 @@ public sealed class RangeSlider : RaviaComponent
         float spanFrac = MathF.Max(0f, fEnd - fStart);
 
         float hitH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
-        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, TrackKey);
-        bool hovered = !Disabled && b.IsHovered(selfId.Value, TrackKey);
+        InteractionState trackInteraction = Disabled ? default : b.GetInteraction(TrackKey);
+        bool focused = trackInteraction.ShowFocusRing;
+        bool hovered = trackInteraction.IsHovered;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in trackInteraction, Disabled);
 
-        Style outerStyle = global::Ravia.Style.Default with
+        Style structuralOuter = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             GapColumn = 10f,
             MinWidth = Dimension.Px(120f),
         };
-        Style.ApplyTo(ref outerStyle);
+        StyleOverride localStyle = Style;
+        Style outerStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralOuter,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref outerStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref outerStyle, in resolved);
         }
 
-        _ = b.OpenBox(in outerStyle);
+        uint outerIdx = b.OpenBox(in outerStyle);
+        ControlRootStyleHelper.ApplyChannels(ref b, outerIdx, in resolved);
 
         Style hitStyle = global::Ravia.Style.Default with
         {
@@ -271,7 +301,9 @@ public sealed class RangeSlider : RaviaComponent
                 Flags = StyleFlags.TextNoWrap,
                 FlexShrink = 0f,
             };
-            _ = b.Text(in valueStyle, formattedBuf[..formattedLen]);
+            ControlRootStyleHelper.ApplyTextTypography(ref valueStyle, in outerStyle, in resolved);
+            uint valIdx = b.Text(in valueStyle, formattedBuf[..formattedLen]);
+            ControlRootStyleHelper.ApplyLabelNodeExt(ref b, valIdx, in resolved);
         }
 
         b.CloseBox();

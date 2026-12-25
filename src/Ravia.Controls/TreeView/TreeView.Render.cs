@@ -2,6 +2,13 @@ namespace Ravia.Controls;
 
 public sealed partial class TreeView<TItem>
 {
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+        .WithBorderRadius(Corners.All(8f))
+        .WithPadding(Edges.All(4f));
+
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b)
     {
@@ -9,22 +16,30 @@ public sealed partial class TreeView<TItem>
         EnsureFlattened();
         _lastIsRtl = b.IsRtl;
 
-        Style scrollStyle = global::Ravia.Style.Default with
+        Style structuralScroll = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             MinHeight = Dimension.Px(120f),
             Direction = FlexDirection.Column,
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            BorderRadius = Corners.All(8f),
-            Padding = new Edges(4f, 4f, 4f, 4f),
             GapRow = 0f,
         };
-        Style.ApplyTo(ref scrollStyle);
+        StyleOverride localStyle = Style;
+        Style scrollStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralScroll,
+            in s_rootVisualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
         scrollStyle.GapRow = 0f; // Always enforce GapRow = 0f for exact Fenwick virtualization extents.
 
         uint scrollIdx = b.OpenScrollView(in scrollStyle, ScrollDirection.Vertical, showScrollbar: true, selfId.Value, ScrollKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, scrollIdx, in resolved);
         b.SetAccessibilityRole(scrollIdx, selfId.Value, ScrollKey, AccessibilityRole.Group);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
@@ -236,7 +251,7 @@ public sealed partial class TreeView<TItem>
             uint spinKey = (uint)(flatIndex + 1);
             if (!b.TryGetChild(selfId, SpinnerCallSiteId, spinKey, out Spinner? spinner, out ComponentId spinnerId))
             {
-                spinner = new Spinner { Size = 14f, StrokeWidth = 2f };
+                spinner = new Spinner { Size = 14f, StrokeWidth = 2f, SuppressGlobalTargetStyle = true };
                 spinnerId = b.MountChild(selfId, SpinnerCallSiteId, spinKey, spinner);
             }
 

@@ -11,6 +11,24 @@ public sealed partial class FrameLoopController
     /// </summary>
     public IAppearanceService? Appearance => _appearanceHandle;
 
+    /// <summary>
+    /// Resolves the <see cref="ThemePalette"/> that this controller would use for
+    /// (<paramref name="provider"/>, <paramref name="effectiveScheme"/>) using the same precedence as
+    /// the host: provider override, per-window scene palette, then application palette (0 B GC).
+    /// </summary>
+    public ThemePalette ResolvePaletteFor(IStyleProvider? provider, SystemColorScheme effectiveScheme)
+    {
+        if (_appearanceHandle is not null)
+        {
+            return _appearanceHandle.ResolvePalette(provider, effectiveScheme);
+        }
+
+        ThemePalette? providerOverride = effectiveScheme == SystemColorScheme.Dark
+            ? provider?.DarkPaletteOverride
+            : provider?.LightPaletteOverride;
+        return providerOverride ?? _activePalette;
+    }
+
     internal bool IsSteppingFrame => _isSteppingFrame;
 
     internal IRaviaScene SceneForAppearance => _scene;

@@ -5,8 +5,12 @@ namespace Ravia.Controls;
 /// animated modal dialogs, tablet-adaptive draggable sheets, and non-modal <c>&lt;Snackbar&gt;</c>
 /// toasts with zero steady-state GC allocations.
 /// </summary>
+[RaviaStyleTarget("OverlayHost")]
 public sealed partial class OverlayHost : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.OverlayHost;
+
     private const uint HostBoxKey = 0x4F56_4C48u; // 'OVLH'
     private const uint CascadingOverlayCallSiteId = 1u;
     private const uint PresenceCallSiteId = 2u;
@@ -56,6 +60,18 @@ public sealed partial class OverlayHost : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>OverlayHost.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override void OnInitialized()
     {
@@ -102,7 +118,7 @@ public sealed partial class OverlayHost : RaviaComponent
     public override void Render(scoped ref FrameBuilder b)
     {
         ComponentId selfId = b.OwnerId;
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralRoot = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
             FlexShrink = 1f,
@@ -112,9 +128,22 @@ public sealed partial class OverlayHost : RaviaComponent
             MinHeight = Dimension.Px(0f),
             Direction = FlexDirection.Column,
         };
-        Style.ApplyTo(ref rootStyle);
+        StyleOverride localStyle = Style;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
 
         uint hostIdx = b.OpenBox(in rootStyle, selfId.Value, HostBoxKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, hostIdx, in resolved);
         if (TryGetSettledLayoutBox(out LayoutBox settled, HostBoxKey) && settled.Height > 1f)
         {
             _cachedHostWidth = settled.Width;

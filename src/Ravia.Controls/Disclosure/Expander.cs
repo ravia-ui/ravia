@@ -5,8 +5,18 @@ namespace Ravia.Controls;
 /// indicator, <see cref="AccessibilityStates.Expanded"/>/<see cref="AccessibilityStates.Collapsed"/> semantics,
 /// and optional <see cref="KeepContentAlive"/> via <see cref="StyleFlags.DisplayNone"/> (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Expander")]
 public sealed class Expander : RaviaComponent
 {
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+        .WithBorderRadius(Corners.All(8f));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Expander;
+
     private const uint HeaderKey = 0x4558_5048u; // 'EXPH'
     private const uint ChevronSpringKey = 0x4558_5043u; // 'EXPC'
     private const uint BodySpringKey = 0x4558_5042u; // 'EXPB'
@@ -56,6 +66,18 @@ public sealed class Expander : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>Expander.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>Optional style override applied to the clickable header button (padding, background, border, radius, min-height).</summary>
     [Parameter]
     public StyleOverride HeaderStyle { get; set; }
@@ -100,29 +122,39 @@ public sealed class Expander : RaviaComponent
     {
         ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 40f, ControlMetrics.MinTouchTargetPt);
-        bool hovered = !Disabled && b.IsHovered(selfId.Value, HeaderKey);
-        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, HeaderKey);
+        InteractionState headerInteraction = Disabled ? default : b.GetInteraction(HeaderKey);
+        bool hovered = headerInteraction.IsHovered;
+        bool focused = headerInteraction.ShowFocusRing;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in headerInteraction, Disabled);
 
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralRoot = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            BorderRadius = Corners.All(8f),
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
-        Style.ApplyTo(ref rootStyle);
+        StyleOverride localStyle = Style;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            in s_rootVisualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref rootStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref rootStyle, in resolved);
         }
 
-        _ = b.OpenBox(in rootStyle);
+        uint rootIdx = b.OpenBox(in rootStyle);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
 
         Style headerStyle = global::Ravia.Style.Default with
         {

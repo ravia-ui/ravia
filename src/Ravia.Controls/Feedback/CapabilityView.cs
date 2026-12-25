@@ -21,8 +21,30 @@ namespace Ravia.Controls;
 /// frames are never exposed through CPU readback.
 /// </para>
 /// </remarks>
+[RaviaStyleTarget("CapabilityView")]
 public sealed class CapabilityView : RaviaComponent
 {
+    private static readonly StyleOverride s_unavailableNormalVisual = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceElevated))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+        .WithBorderRadius(Corners.All(10f))
+        .WithPadding(Edges.All(12f))
+        .WithGapRow(8f)
+        .WithJustifyContent(JustifyContent.Center);
+
+    private static readonly StyleOverride s_unavailableHighContrastVisual = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+        .WithBorderRadius(Corners.All(10f))
+        .WithPadding(Edges.All(12f))
+        .WithGapRow(8f)
+        .WithJustifyContent(JustifyContent.Center);
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.CapabilityView;
+
     private const uint RootKey = 0x4341_5056u;         // 'CAPV'
     private const uint StatusBadgeKey = 0x4341_5053u;  // 'CAPS'
     private const uint PreviewImageKey = 0x4341_5049u; // 'CAPI'
@@ -83,6 +105,18 @@ public sealed class CapabilityView : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>CapabilityView.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>GPU-dependent child view mounted only while <see cref="IsAvailable(RenderCapabilities)"/> is <c>true</c>.</summary>
     [Parameter]
     public RenderFragment ChildContent { get; set; }
@@ -122,53 +156,60 @@ public sealed class CapabilityView : RaviaComponent
         bool highContrast = ControlAccessibilityStyle.IsHighContrast(in _a11y);
         StyleOverride styleOverride = Style;
 
-        Style outerStyle = global::Ravia.Style.Default with
+        Style structuralOuter = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Column,
             Overflow = OverflowMode.Clip,
         };
+        StyleOverride visualDefaults = available
+            ? StyleOverride.None
+            : (highContrast ? s_unavailableHighContrastVisual : s_unavailableNormalVisual);
 
-        if (!available)
-        {
-            ColorToken defaultSurface = ColorToken.FromTheme(
-                highContrast ? ThemeColorId.Surface : ThemeColorId.SurfaceElevated);
-            outerStyle.Background = defaultSurface;
-            outerStyle.BorderWidth = 1f;
-            outerStyle.BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle);
-            outerStyle.BorderRadius = Corners.All(10f);
-            outerStyle.Padding = Edges.All(12f);
-            outerStyle.GapRow = 8f;
-            outerStyle.JustifyContent = JustifyContent.Center;
-        }
-
-        if (styleOverride.HasAny)
-        {
-            styleOverride.ApplyTo(ref outerStyle);
-        }
+        Style outerStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralOuter,
+            in visualDefaults,
+            in styleOverride,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
 
         if (!available)
         {
             ColorToken fallbackSurface = ColorToken.FromTheme(
                 highContrast ? ThemeColorId.Surface : ThemeColorId.SurfaceElevated);
-            if (!FallbackContent.HasValue && (outerStyle.Background.IsLiteral || !outerStyle.Background.IsVisible))
+            if (!Unstyled)
             {
-                outerStyle.Background = fallbackSurface;
-            }
-            else
-            {
-                outerStyle.Background = b.ResolveFallbackFill(outerStyle.Background, fallbackSurface, fallbackSurface);
+                if (!FallbackContent.HasValue && (outerStyle.Background.IsLiteral || !outerStyle.Background.IsVisible))
+                {
+                    outerStyle.Background = fallbackSurface;
+                }
+                else
+                {
+                    outerStyle.Background = b.ResolveFallbackFill(outerStyle.Background, fallbackSurface, fallbackSurface);
+                }
             }
 
             ControlAccessibilityStyle.ApplyHighContrastBorder(ref outerStyle, in _a11y);
         }
 
-        uint rootIdx = OpenStyledOuterBox(
-            ref b,
-            ref outerStyle,
-            in styleOverride,
+        uint rootIdx = b.OpenBox(
+            in outerStyle,
             selfId.Value,
             RootKey,
-            applyFxPatch: available);
+            InteractionFlags.None,
+            ElementNode.NoEventSlot);
+        ControlRootStyleHelper.ApplyChannels(
+            ref b,
+            rootIdx,
+            in resolved,
+            glassFallbackColor: highContrast ? ThemeColorId.Surface : ThemeColorId.SurfaceElevated,
+            applyFxPatch: available,
+            clearPerSideBorders: !available && highContrast);
 
         if (rootIdx != ElementNode.NoneIndex)
         {
@@ -421,50 +462,5 @@ public sealed class CapabilityView : RaviaComponent
         _ = b.OpenBox(in actionsStyle);
         FallbackActions.Invoke(ref b);
         b.CloseBox();
-    }
-
-    private static uint OpenStyledOuterBox(
-        scoped ref FrameBuilder b,
-        ref Style style,
-        in StyleOverride styleOverride,
-        uint componentId,
-        uint stableKey,
-        bool applyFxPatch)
-    {
-        if (styleOverride.HasVisualEffect)
-        {
-            VisualEffect vfx = VisualEffect.Identity;
-            styleOverride.ApplyVisualEffectTo(ref vfx);
-            b.AttachVisualEffect(ref style, in vfx);
-        }
-
-        uint nodeIdx = b.OpenBox(
-            in style,
-            componentId,
-            stableKey,
-            InteractionFlags.None,
-            ElementNode.NoEventSlot);
-
-        if (styleOverride.HasAny && nodeIdx != ElementNode.NoneIndex)
-        {
-            if (styleOverride.HasGradient && !styleOverride.GradientCleared && styleOverride.Gradient.IsActive)
-            {
-                _ = b.TryAttachGradient(nodeIdx, in styleOverride.Gradient);
-            }
-
-            if (styleOverride.HasEffects)
-            {
-                b.ApplyStyleOverrideEffects(nodeIdx, in styleOverride);
-            }
-
-            b.ApplyStyleOverrideLayout(nodeIdx, in styleOverride);
-
-            if (applyFxPatch && styleOverride.HasFxPatch)
-            {
-                b.ApplyStyleOverrideFx(nodeIdx, in styleOverride);
-            }
-        }
-
-        return nodeIdx;
     }
 }

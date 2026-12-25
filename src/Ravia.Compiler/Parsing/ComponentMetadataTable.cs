@@ -52,6 +52,11 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
     public readonly string Name;
     public readonly bool HasStyleOverrideParameter;
     public readonly bool HasStylePublicClassParameter;
+    public readonly bool HasStyleVariantParameter;
+    public readonly bool HasVariantAsStyleVariantParameter;
+    public readonly bool HasNonStyleVariantParameter;
+    public readonly bool HasUnstyledParameter;
+    public readonly string? StyleTargetKey;
     public readonly bool HasInheritedCascadingParameters;
     public readonly bool HasCustomBaseClass;
     public readonly EquatableArray<FragmentSlotDescriptor> Fragments;
@@ -94,7 +99,12 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         string? inheritsError = null,
         string assemblyName = "",
         bool isExternAliasOnly = false,
-        bool hasStylePublicClassParameter = false)
+        bool hasStylePublicClassParameter = false,
+        bool hasStyleVariantParameter = false,
+        bool hasVariantAsStyleVariantParameter = false,
+        bool hasNonStyleVariantParameter = false,
+        bool hasUnstyledParameter = false,
+        string? styleTargetKey = null)
     {
         AssemblyName = assemblyName ?? string.Empty;
         IsExternAliasOnly = isExternAliasOnly;
@@ -102,6 +112,11 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         Name = name;
         HasStyleOverrideParameter = hasStyleOverrideParameter;
         HasStylePublicClassParameter = hasStylePublicClassParameter;
+        HasStyleVariantParameter = hasStyleVariantParameter;
+        HasVariantAsStyleVariantParameter = hasVariantAsStyleVariantParameter;
+        HasNonStyleVariantParameter = hasNonStyleVariantParameter;
+        HasUnstyledParameter = hasUnstyledParameter;
+        StyleTargetKey = styleTargetKey;
         HasInheritedCascadingParameters = hasInheritedCascadingParameters;
         HasCustomBaseClass = hasCustomBaseClass;
         Fragments = fragments;
@@ -263,6 +278,11 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         string.Equals(Name, other.Name, StringComparison.Ordinal) &&
         HasStyleOverrideParameter == other.HasStyleOverrideParameter &&
         HasStylePublicClassParameter == other.HasStylePublicClassParameter &&
+        HasStyleVariantParameter == other.HasStyleVariantParameter &&
+        HasVariantAsStyleVariantParameter == other.HasVariantAsStyleVariantParameter &&
+        HasNonStyleVariantParameter == other.HasNonStyleVariantParameter &&
+        HasUnstyledParameter == other.HasUnstyledParameter &&
+        string.Equals(StyleTargetKey, other.StyleTargetKey, StringComparison.Ordinal) &&
         HasInheritedCascadingParameters == other.HasInheritedCascadingParameters &&
         HasCustomBaseClass == other.HasCustomBaseClass &&
         Fragments.Equals(other.Fragments) &&
@@ -292,6 +312,11 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
             h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(Name);
             h = (h * 397) ^ (HasStyleOverrideParameter ? 1 : 0);
             h = (h * 397) ^ (HasStylePublicClassParameter ? 1 : 0);
+            h = (h * 397) ^ (HasStyleVariantParameter ? 1 : 0);
+            h = (h * 397) ^ (HasVariantAsStyleVariantParameter ? 1 : 0);
+            h = (h * 397) ^ (HasNonStyleVariantParameter ? 1 : 0);
+            h = (h * 397) ^ (HasUnstyledParameter ? 1 : 0);
+            h = (h * 397) ^ (StyleTargetKey is null ? 0 : StringComparer.Ordinal.GetHashCode(StyleTargetKey));
             h = (h * 397) ^ (HasInheritedCascadingParameters ? 1 : 0);
             h = (h * 397) ^ (HasCustomBaseClass ? 1 : 0);
             h = (h * 397) ^ Fragments.GetHashCode();
@@ -558,6 +583,9 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
             INamedTypeSymbol? scopedAttrSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaScopedAttribute");
             INamedTypeSymbol? iLocalizationSymbol = compilation.GetTypeByMetadataName("Ravia.ILocalization");
             INamedTypeSymbol? styleClassIdSymbol = compilation.GetTypeByMetadataName("Ravia.StyleClassId");
+            INamedTypeSymbol? styleVariantIdSymbol = compilation.GetTypeByMetadataName("Ravia.StyleVariantId");
+            INamedTypeSymbol? styleTargetAttrSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaStyleTargetAttribute");
+            INamedTypeSymbol? styleLibraryAliasAttrSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaStyleLibraryAliasAttribute");
 
             if (raviaComponentSymbol is not null && paramAttrSymbol is not null)
             {
@@ -576,7 +604,10 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                     scopedAttrSymbol,
                     iLocalizationSymbol,
                     generatedLocalizationTypes,
-                    styleClassIdSymbol);
+                    styleClassIdSymbol,
+                    styleVariantIdSymbol,
+                    styleTargetAttrSymbol,
+                    styleLibraryAliasAttrSymbol);
                 ScanCompilationAssemblies(
                     compilation,
                     in symbols,
@@ -744,6 +775,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         }
 
         ExtractDiFromTypeSymbol(type, compilation, in symbols, knownRaviaPartials, peerRaviaInjectOwners, builder);
+        ExtractStyleTargetFromTypeSymbol(type, in symbols, builder);
 
         for (INamedTypeSymbol? cur = type; cur is not null && !SymbolEqualityComparer.Default.Equals(cur, symbols.RaviaComponent); cur = cur.BaseType)
         {
@@ -818,6 +850,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                 }
 
                 string typeText = propType.ToString().Trim();
+                RecordStyleSelectorParameterFromSyntax(propName, typeText, builder);
                 if (string.Equals(propName, "Style", StringComparison.Ordinal) &&
                     IsSimpleOrQualifiedType(typeText, "StyleOverride"))
                 {

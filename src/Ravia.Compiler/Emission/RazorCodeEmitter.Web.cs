@@ -588,6 +588,11 @@ internal sealed partial class RazorCodeEmitter
             case "ShortcutScope":
                 EmitWebPassthroughContainer(el, indent);
                 break;
+            case "StyleScope":
+            case "Ravia.StyleScope":
+            case "global::Ravia.StyleScope":
+                EmitWebStyleScope(el, indent);
+                break;
             default:
                 EmitWebChildComponent(el, indent);
                 break;

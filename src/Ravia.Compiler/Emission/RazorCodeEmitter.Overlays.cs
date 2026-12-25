@@ -26,6 +26,7 @@ internal sealed partial class RazorCodeEmitter
         string? testIdExpr = null;
         string placementExpr = "global::Ravia.OverlayPlacement.TopCenter";
         string offsetExpr = "(short)6";
+        PrimitiveStyleSelectorAttrs selectors = default;
 
         for (int i = 0; i < el.Attributes.Length; i++)
         {
@@ -33,6 +34,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = ParseClassAttr(attr);
+            }
+            else if (TryParsePrimitiveStyleSelectorAttr(attr, "Tooltip", ref selectors))
+            {
             }
             else if (TryParseDynamicStyleAttribute(attr, "Tooltip", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -62,11 +66,13 @@ internal sealed partial class RazorCodeEmitter
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
+        FinalizePrimitiveStyleSelectors("Tooltip", parsedClass, ref selectors);
+        bool usesStyleProvider = selectors.UsesStyleProvider;
         int styleId = _styleCounter++;
         string stylePrefix = "Style_N" + styleId.ToString(CultureInfo.InvariantCulture);
         uint baseKey = ++_keyCounter;
         string stableKeyExpr = BuildStableKeyExpression(baseKey, explicitKeyExpr);
-        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: dynamicStyleExpr is not null || parsedClass.HasAnyResponsive);
+        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: dynamicStyleExpr is not null || parsedClass.HasAnyResponsive, usesStyleProvider: usesStyleProvider);
 
         AppendIndent(indent);
         _renderBody.Append("if (b.IsHovered(selfId.Value, ").Append(parentKeyExpr)
@@ -79,11 +85,11 @@ internal sealed partial class RazorCodeEmitter
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
         EmitElementDiagnostics(el, baseKey, explicitKeyExpr, keyArg, innerIndent);
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
-        string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton: false, isContainer: true, isText: false, forceLocalStyleVar: dynamicStyleExpr is not null, keyArg, innerIndent, dynamicStyleExpr, dynamicStyleSpan);
+        string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton: false, isContainer: true, isText: false, forceLocalStyleVar: dynamicStyleExpr is not null, keyArg, innerIndent, dynamicStyleExpr, dynamicStyleSpan, selectors: selectors);
 
         AppendLineDirective(_renderBody, el.Span);
         AppendIndent(innerIndent);
-        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null || usesStyleProvider;
         string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: needsNodeVisuals);
         _renderBody.Append("b.OpenOverlay(").Append(styleArg)
             .Append(", ").Append(placementExpr)
@@ -92,10 +98,12 @@ internal sealed partial class RazorCodeEmitter
             .AppendLine(", global::Ravia.InteractionFlags.None, 0);");
         AppendLineHidden(_renderBody);
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, usesStyleProvider: usesStyleProvider);
 
-        bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
+        bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null, usesStyleProvider: usesStyleProvider);
+        bool pushedNodeExt = PushNodeExtScope(styleId, parsedClass, dynamicStyleExpr, innerIndent, usesStyleProvider: usesStyleProvider);
         EmitNodeList(el.Children, innerIndent);
+        PopNodeExtScope(pushedNodeExt);
         if (pushedText) _textStyleScopes.RemoveAt(_textStyleScopes.Count - 1);
 
         AppendIndent(innerIndent);

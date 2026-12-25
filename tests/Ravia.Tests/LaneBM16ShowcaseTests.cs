@@ -132,6 +132,7 @@ public sealed class LaneBM16ShowcaseTests
         [
             "src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props",
             "src/Ravia.Compiler/RaviaRazorGenerator.cs",
+            "src/Ravia.Compiler/RaviaRazorGenerator.Styles.cs",
             "src/Ravia.Compiler/Parsing/ComponentMetadataTable.cs",
             "src/Ravia.Compiler/Parsing/ComponentMetadataTable.M4.cs",
             "src/Ravia.Compiler/Parsing/ComponentMetadataTable.Inherits.cs",
@@ -148,6 +149,7 @@ public sealed class LaneBM16ShowcaseTests
             "src/Ravia.Compiler/Styling/RaviaStylesheetGenerator.cs",
             "src/Ravia.Compiler/Styling/StyleManifestTable.cs",
             "src/Ravia.Compiler/Styling/StylesheetPublicClassCatalog.cs",
+            "src/Ravia.Compiler/Styling/StylesheetPublicClassCatalog.Selectors.cs",
             "src/Ravia.Compiler/Styling/TailwindParser.cs",
             "src/Ravia.Compiler/Styling/TailwindParser.Responsive.cs",
             "src/Ravia.Compiler/Styling/TailwindParser.TokenSpans.cs",
@@ -156,18 +158,23 @@ public sealed class LaneBM16ShowcaseTests
             "src/Ravia.Compiler/Styling/TailwindStyleModel.PublicClasses.cs",
             "src/Ravia.Compiler/Emission/ComponentStyleEmitter.cs",
             "src/Ravia.Compiler/Emission/ComponentStyleEmitter.Patches.cs",
+            "src/Ravia.Compiler/Emission/ComponentStyleEmitter.Selectors.cs",
             "src/Ravia.Compiler/Emission/StyleCodeEmitter.cs",
             "src/Ravia.Compiler/Emission/StyleCodeEmitter.M7b2.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.BindAndRef.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.Helpers.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.Styles.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.StyleSelectors.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.Fragments.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.Generics.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.Controls.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Scroll.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.Image.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.M4.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.M4b.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.M5a.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.M5a.NodeExt.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.M5a2.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.M5b1.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.M5b1.Dnd.cs",
@@ -178,6 +185,7 @@ public sealed class LaneBM16ShowcaseTests
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.Viewport.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.Web.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.PublicClasses.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.PublicClasses.Helpers.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.PublicClasses.Components.cs",
             "samples/Ravia.Samples.M16/LaneB/LaneBShowcasePage.cs",
         ];
@@ -189,5 +197,167 @@ public sealed class LaneBM16ShowcaseTests
             int loc = File.ReadLines(fullPath).Count();
             Assert.True(loc <= 1000, $"Non-test file '{rel}' has {loc} lines (exceeds 1,000 LOC gate).");
         }
+    }
+
+    [Fact]
+    public void B9c_ShowcaseNestedScopeRollbackAndRealChipAcmeF3EndToEnd()
+    {
+        using var arena = new FrameArena();
+        var host = new ComponentHost();
+        host.AttachStyleProvider(M16FakeStyleProviders.Glass);
+        var page = new LaneBShowcasePage();
+        ComponentId pageId = host.MountRoot(page);
+        InteractionSnapshot snap = default;
+
+        // 1. Trigger live nested-scope caught throw rollback on LaneBShowcasePage.
+        page.TriggerScopeRollbackCheck();
+        host.BeginRenderFrame();
+        FrameBuilder fbRollback = arena.BeginFrame(904f, 470f, 1f, in snap, host);
+        host.RenderRoot(ref fbRollback, pageId);
+        host.PruneUnvisitedChildren();
+
+        Assert.True(page.RollbackVerified);
+        Assert.Equal((byte)0, page.RollbackRestoredDepth);
+        string showcaseText = Encoding.UTF8.GetString(arena.ActiveUtf8Bytes);
+        Assert.Contains("Scopes: 0->1->2->1->0", showcaseText, StringComparison.Ordinal);
+        Assert.Contains("Rollback: OK (depth=0)", showcaseText, StringComparison.Ordinal);
+        Assert.Contains("RAV096", showcaseText, StringComparison.Ordinal);
+
+        // Steady-state frames after rollback remain strictly 0 B GC.
+        for (int i = 0; i < 3; i++)
+        {
+            host.BeginRenderFrame();
+            FrameBuilder fbWarm = arena.BeginFrame(904f, 470f, 1f, in snap, host);
+            host.RenderRoot(ref fbWarm, pageId);
+            host.PruneUnvisitedChildren();
+        }
+
+        long beforePage = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10; i++)
+        {
+            host.BeginRenderFrame();
+            FrameBuilder fb = arena.BeginFrame(904f, 470f, 1f, in snap, host);
+            host.RenderRoot(ref fb, pageId);
+            host.PruneUnvisitedChildren();
+        }
+
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - beforePage);
+
+        // 2. Real end-to-end F3 readiness: compiled LaneBM16F3View with real Acme.Controls.Button + real Ravia.Controls.Chip.
+        var f3Host = new ComponentHost();
+        f3Host.AttachStyleProvider(M16FakeStyleProviders.Glass);
+        var f3View = new LaneBM16F3View();
+        ComponentId f3Id = f3Host.MountRoot(f3View);
+
+        f3Host.BeginRenderFrame();
+        FrameBuilder fbF3Glass = arena.BeginFrame(800f, 600f, 1f, in snap, f3Host);
+        f3Host.RenderRoot(ref fbF3Glass, f3Id);
+        f3Host.PruneUnvisitedChildren();
+
+        bool foundScopedBtnGlass = false;
+        bool foundAcmeBtnGlass = false;
+        bool foundUnstyledAcme = false;
+        bool foundRealChip = false;
+        ReadOnlySpan<ElementNode> glassNodes = arena.ActiveNodes;
+        for (int i = 0; i < glassNodes.Length; i++)
+        {
+            if (f3Host.AccessibilityMetadata.TryGetTestIdForNode((uint)i, out string? tid))
+            {
+                if (string.Equals(tid, "scoped-btn", StringComparison.Ordinal))
+                {
+                    foundScopedBtnGlass = true;
+                    Assert.Equal(new Edges(4f, 20f, 4f, 20f), glassNodes[i].Style.Padding);
+                }
+                else if (string.Equals(tid, "real-chip", StringComparison.Ordinal))
+                {
+                    foundRealChip = true;
+                    // Chip attaches TestId to its inner body box; its parent outer wrapper carries Variant="Outlined" (1px border) & Class="px-5" (20px).
+                    int chipOuterIdx = -1;
+                    for (int p = 0; p < glassNodes.Length; p++)
+                    {
+                        if (glassNodes[p].FirstChildIndex == (uint)i)
+                        {
+                            chipOuterIdx = p;
+                            break;
+                        }
+                    }
+
+                    Assert.True(chipOuterIdx >= 0, "Expected Chip outer wrapper box.");
+                    ElementNode chipOuter = glassNodes[chipOuterIdx];
+                    ElementNode chipBody = glassNodes[i];
+                    Assert.Equal(1f, chipOuter.Style.BorderWidth);
+                    Assert.Equal(0f, chipOuter.Style.Padding.Left);
+                    Assert.Equal(0f, chipOuter.Style.Padding.Right);
+                    Assert.Equal(20f, chipBody.Style.Padding.Left);
+                    Assert.Equal(20f, chipBody.Style.Padding.Right);
+                }
+            }
+
+            if (glassNodes[i].Style.Padding == new Edges(8f, 20f, 8f, 20f) &&
+                glassNodes[i].Style.BorderWidth == 1f)
+            {
+                foundAcmeBtnGlass = true;
+            }
+
+            if (glassNodes[i].Style.Padding == new Edges(6f, 20f, 6f, 20f) &&
+                glassNodes[i].Style.BorderWidth == 0f)
+            {
+                foundUnstyledAcme = true;
+            }
+        }
+
+        Assert.True(foundScopedBtnGlass, "Expected <Button Variant='primary' Class='px-5'> inside @scope editor to resolve (4, 20, 4, 20) under Glass.");
+        Assert.True(foundAcmeBtnGlass, "Expected Acme.Controls.Button with Class='px-5' to resolve (8, 20, 8, 20) under Glass.");
+        Assert.True(foundUnstyledAcme, "Expected Unstyled Acme.Controls.Button to strip visual defaults while retaining structural V=6 and local px-5.");
+        Assert.True(foundRealChip, "Expected real Ravia.Controls.Chip to render with Variant='Outlined' and Class='px-5'.");
+
+        // Switch Glass -> Compact without remounting: scoped Button -> (2, 20, 2, 20), Acme/Button -> (4, 20, 4, 20).
+        f3Host.AttachStyleProvider(M16FakeStyleProviders.Compact);
+        f3Host.BeginRenderFrame();
+        FrameBuilder fbF3Compact = arena.BeginFrame(800f, 600f, 1f, in snap, f3Host);
+        f3Host.RenderRoot(ref fbF3Compact, f3Id);
+        f3Host.PruneUnvisitedChildren();
+
+        bool foundScopedBtnCompact = false;
+        bool foundAcmeBtnCompact = false;
+        ReadOnlySpan<ElementNode> compactNodes = arena.ActiveNodes;
+        for (int i = 0; i < compactNodes.Length; i++)
+        {
+            if (f3Host.AccessibilityMetadata.TryGetTestIdForNode((uint)i, out string? tid) &&
+                string.Equals(tid, "scoped-btn", StringComparison.Ordinal))
+            {
+                foundScopedBtnCompact = true;
+                Assert.Equal(new Edges(2f, 20f, 2f, 20f), compactNodes[i].Style.Padding);
+            }
+
+            if (compactNodes[i].Style.Padding == new Edges(4f, 20f, 4f, 20f) &&
+                !arena.TryGetNodeEffect((uint)i, out _))
+            {
+                foundAcmeBtnCompact = true;
+            }
+        }
+
+        Assert.True(foundScopedBtnCompact, "Expected scoped Button to resolve (2, 20, 2, 20) under Compact.");
+        Assert.True(foundAcmeBtnCompact, "Expected Acme.Controls.Button with px-5 to resolve (4, 20, 4, 20) and clear Glass FX under Compact.");
+
+        // Steady-state 0 B GC gate on LaneBM16F3View.
+        for (int i = 0; i < 3; i++)
+        {
+            f3Host.BeginRenderFrame();
+            FrameBuilder fbWarm = arena.BeginFrame(800f, 600f, 1f, in snap, f3Host);
+            f3Host.RenderRoot(ref fbWarm, f3Id);
+            f3Host.PruneUnvisitedChildren();
+        }
+
+        long beforeF3 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10; i++)
+        {
+            f3Host.BeginRenderFrame();
+            FrameBuilder fb = arena.BeginFrame(800f, 600f, 1f, in snap, f3Host);
+            f3Host.RenderRoot(ref fb, f3Id);
+            f3Host.PruneUnvisitedChildren();
+        }
+
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - beforeF3);
     }
 }

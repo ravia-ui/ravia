@@ -88,13 +88,104 @@ internal static partial class ComponentStyleResolver
 
         bool hasImplicitDefault = !hasDefaultSystem;
         EquatableArray<string> publicClassNames = ComputeCrossSystemPublicClasses(systems, hasImplicitDefault);
+        EquatableArray<string> publicVariantNames = ComputeCrossSystemPublicVariants(systems, hasImplicitDefault);
+        EquatableArray<string> publicScopeNames = ComputeCrossSystemPublicScopes(systems, hasImplicitDefault);
 
         return new ResolvedStylesheetCatalog(
             EquatableArray<ResolvedStyleSystem>.FromList(systems),
             HasImplicitDefault: hasImplicitDefault,
             EquatableArray<StylesheetDiagnostic>.FromList(diagnostics),
             PublicClassNames: publicClassNames,
-            RootNonColorTokens: customTheme.NonColorTokens);
+            RootNonColorTokens: customTheme.NonColorTokens,
+            PublicVariantNames: publicVariantNames,
+            PublicScopeNames: publicScopeNames);
+    }
+
+    private static EquatableArray<string> ComputeCrossSystemPublicVariants(
+        List<ResolvedStyleSystem> systems,
+        bool hasImplicitDefault)
+    {
+        // A variant name V belongs in PublicVariantNames iff there exists at least one canonical
+        // target T such that (T, V) is declared in EVERY selectable system.
+        if (hasImplicitDefault || systems.Count == 0)
+        {
+            return EquatableArray<string>.Empty;
+        }
+
+        var intersection = CollectTargetVariants(systems[0]);
+        for (int s = 1; s < systems.Count && intersection.Count > 0; s++)
+        {
+            intersection.IntersectWith(CollectTargetVariants(systems[s]));
+        }
+
+        if (intersection.Count == 0)
+        {
+            return EquatableArray<string>.Empty;
+        }
+
+        var distinctNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((string _, string variant) in intersection)
+        {
+            distinctNames.Add(variant);
+        }
+
+        var sorted = new List<string>(distinctNames);
+        sorted.Sort(StringComparer.Ordinal);
+        return EquatableArray<string>.FromList(sorted);
+    }
+
+    private static HashSet<(string CanonicalTarget, string Variant)> CollectTargetVariants(ResolvedStyleSystem sys)
+    {
+        var set = new HashSet<(string, string)>();
+        for (int i = 0; i < sys.Rules.Length; i++)
+        {
+            ResolvedStyleRule r = sys.Rules[i];
+            if (r.VariantName is not null)
+            {
+                string canonical = r.LibraryAlias is null ? "ravia/" + r.LocalTargetName : r.TargetName;
+                set.Add((canonical, r.VariantName));
+            }
+        }
+
+        return set;
+    }
+
+    private static EquatableArray<string> ComputeCrossSystemPublicScopes(
+        List<ResolvedStyleSystem> systems,
+        bool hasImplicitDefault)
+    {
+        if (hasImplicitDefault || systems.Count == 0)
+        {
+            return EquatableArray<string>.Empty;
+        }
+
+        var intersection = new HashSet<string>(StringComparer.Ordinal);
+        ResolvedStyleSystem first = systems[0];
+        for (int i = 0; i < first.DeclaredScopes.Length; i++)
+        {
+            intersection.Add(first.DeclaredScopes[i]);
+        }
+
+        for (int s = 1; s < systems.Count && intersection.Count > 0; s++)
+        {
+            var current = new HashSet<string>(StringComparer.Ordinal);
+            ResolvedStyleSystem sys = systems[s];
+            for (int i = 0; i < sys.DeclaredScopes.Length; i++)
+            {
+                current.Add(sys.DeclaredScopes[i]);
+            }
+
+            intersection.IntersectWith(current);
+        }
+
+        if (intersection.Count == 0)
+        {
+            return EquatableArray<string>.Empty;
+        }
+
+        var sorted = new List<string>(intersection);
+        sorted.Sort(StringComparer.Ordinal);
+        return EquatableArray<string>.FromList(sorted);
     }
 
     private static EquatableArray<string> ComputeCrossSystemPublicClasses(
@@ -273,12 +364,14 @@ internal static partial class ComponentStyleResolver
                     string hint = publishedParts.Length > 0
                         ? $" (published parts: {string.Join(", ", publishedParts.AsImmutableArray())})"
                         : " (target publishes no @part slots)";
+                    string? suggestion = StylesheetPublicClassCatalog.FindClosestSuggestion(part.PartName, publishedParts);
+                    string didYouMean = suggestion is not null ? $"; did you mean '{suggestion}'?" : string.Empty;
                     diagnostics.Add(new StylesheetDiagnostic(
                         "RAV095",
                         doc.FilePath,
                         part.Span,
                         part.PartName,
-                        $"unknown or unpublished '@part {part.PartName}' on target '{canonicalTarget}'{hint}"));
+                        $"unknown or unpublished '@part {part.PartName}' on target '{canonicalTarget}'{hint}{didYouMean}"));
                     continue;
                 }
 
@@ -314,11 +407,30 @@ internal static partial class ComponentStyleResolver
             ulong variantHash = group.VariantName is null ? 0UL : computeHash("variant:", group.VariantName, asciiLowercase: false);
             if (group.VariantName is not null) CheckHashCollision(variantHashes, variantHash, group.VariantName, "variant", doc.FilePath, group.FirstSpan, diagnostics);
 
-            EquatableArray<ResolvedStyleBucket> buckets = EvaluateDeclarationList(doc.FilePath, group.Declarations, classBlocks, resolvedClassMap, tokenMap, customTheme, diagnostics);
+            bool isBuiltInPrimitive = manifestTable.HasValue
+                ? group.LibraryAlias is null
+                : (group.LibraryAlias is null && StyleManifestTable.TryResolveBuiltInPrimitive(group.LocalTargetName, out _));
+            EquatableArray<ResolvedStyleBucket> buckets = EvaluateDeclarationList(
+                doc.FilePath,
+                group.Declarations,
+                classBlocks,
+                resolvedClassMap,
+                tokenMap,
+                customTheme,
+                diagnostics,
+                disallowDisabledTarget: isBuiltInPrimitive ? canonicalTargetKey : null);
             resolvedRules.Add(new ResolvedStyleRule(group.Kind, group.TargetName, group.LibraryAlias, group.LocalTargetName, group.PartName, group.ScopeName, group.VariantName, targetHash, partHash, scopeHash, variantHash, buckets, group.FirstSpan));
         }
 
-        return new ResolvedStyleSystem(doc.SystemName, normalizedName, systemHash, doc.FilePath, resolvedTokens, EquatableArray<ResolvedStyleRule>.FromList(resolvedClasses), EquatableArray<ResolvedStyleRule>.FromList(resolvedRules));
+        // Ensure even empty '@scope <name> { }' blocks participate in 64-bit hash collision checks (RAV099).
+        for (int i = 0; i < doc.DeclaredScopes.Length; i++)
+        {
+            string scopeName = doc.DeclaredScopes[i];
+            ulong scopeHash = computeHash("scope:", scopeName, asciiLowercase: false);
+            CheckHashCollision(scopeHashes, scopeHash, scopeName, "scope", doc.FilePath, new SourceSpan(0, 1, 1, 1), diagnostics);
+        }
+
+        return new ResolvedStyleSystem(doc.SystemName, normalizedName, systemHash, doc.FilePath, resolvedTokens, EquatableArray<ResolvedStyleRule>.FromList(resolvedClasses), EquatableArray<ResolvedStyleRule>.FromList(resolvedRules), doc.DeclaredScopes);
     }
 
     private static Dictionary<string, EquatableArray<ResolvedStyleBucket>> ResolveClassHelpersIterative(

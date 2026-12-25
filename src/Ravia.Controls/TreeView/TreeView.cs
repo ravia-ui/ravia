@@ -7,8 +7,12 @@ namespace Ravia.Controls;
 /// navigation, and single or key-based multi-selection (0 B steady-state GC, Hot Reload <c>ENC0021</c>-safe).
 /// </summary>
 /// <typeparam name="TItem">Tree node model type.</typeparam>
+[RaviaStyleTarget("TreeView")]
 public sealed partial class TreeView<TItem> : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.TreeView;
+
     private const int MaxTreeDepth = 64;
     private const uint ScrollKey = 0x5452_5356u; // 'TRSV'
     private const uint VirtualizeKey = 0x5452_5652u; // 'TRVR'
@@ -121,6 +125,18 @@ public sealed partial class TreeView<TItem> : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>TreeView.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>Total number of currently visible flattened rows.</summary>
     public int FlattenedRowCount

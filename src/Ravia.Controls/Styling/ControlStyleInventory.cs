@@ -1,10 +1,16 @@
 namespace Ravia.Controls;
 
 /// <summary>
-/// Complete zero-reflection, prose-free pre-adoption styling inventory covering 100% of public concrete
+/// Complete zero-reflection, prose-free styling inventory covering 100% of public concrete
 /// <see cref="RaviaComponent"/> types in <c>Ravia.Controls</c> plus core <c>Button</c> and <c>Text</c>
 /// primitive reference entries (0 B steady-state GC lookup).
 /// </summary>
+/// <remarks>
+/// <see cref="ControlStyleDescriptor.EntryPoint"/>, <see cref="ControlStyleDescriptor.RequiresStyleVariantSelector"/>,
+/// and <see cref="ControlStyleDescriptor.PlannedParts"/> reflect the live <c>C9b</c> adopted control contract,
+/// while <see cref="ControlStyleDescriptor.Minima"/> and <see cref="ControlStyleDescriptor.VisualDefaults"/>
+/// preserve the locked alpha.5 baseline snapshots used to detect visual drift.
+/// </remarks>
 internal static class ControlStyleInventory
 {
     private const ControlStyleChannelSupport StyleOnly = ControlStyleChannelSupport.StyleOnly;
@@ -39,7 +45,7 @@ internal static class ControlStyleInventory
 
         // Data (2)
         Ctrl("DataGrid", ControlStyleCategory.Data, ControlStyleEntryPoint.NullableStyleOverride, false,
-            new(36f, 36f, invariants: ControlStructuralInvariants.ForcesLtrDirection | ControlStructuralInvariants.PreAdoptionFocusBorderOverwriteQuirk | ControlStructuralInvariants.FixedDefaultRowHeight36Pt),
+            new(36f, 36f, invariants: ControlStructuralInvariants.ForcesLtrDirection | ControlStructuralInvariants.FixedDefaultRowHeight36Pt),
             new(ThemeColorId.Surface, ThemeColorId.BorderSubtle, 1f, 6f, ThemeColorId.TextPrimary, 13f, 1f, ControlFocusRingTarget.Root),
             StyleOnly, "header|row|cell"),
         Ctrl("TreeView", ControlStyleCategory.Data, ControlStyleEntryPoint.StyleOverride, false,
@@ -117,9 +123,9 @@ internal static class ControlStyleInventory
         // Overlays (4)
         Ctrl("BottomSheet", ControlStyleCategory.Overlay, ControlStyleEntryPoint.StyleOverride, false,
             new(36f, 44f), new(ThemeColorId.Surface, ThemeColorId.BorderSubtle, 1f, 14f, focusRingTarget: ControlFocusRingTarget.InteractiveChild), StyleAndA11y),
-        Ctrl("ConfirmDialog", ControlStyleCategory.Overlay, ControlStyleEntryPoint.None, false,
+        Ctrl("ConfirmDialog", ControlStyleCategory.Overlay, ControlStyleEntryPoint.StyleOverride, false,
             new(36f, 44f), new(ThemeColorId.Surface, ThemeColorId.BorderSubtle, 1f, 8f, focusRingTarget: ControlFocusRingTarget.InteractiveChild),
-            ControlStyleChannelSupport.ReadsAccessibilityPreferences),
+            StyleAndA11y),
         Ctrl("Menu", ControlStyleCategory.Overlay, ControlStyleEntryPoint.StyleOverride, false,
             new(34f, 44f), new(ThemeColorId.Surface, ThemeColorId.BorderSubtle, 1f, 10f, focusRingTarget: ControlFocusRingTarget.InteractiveChild), StyleAndA11y),
         Ctrl("OverlayHost", ControlStyleCategory.Overlay, ControlStyleEntryPoint.StyleOverride, false,

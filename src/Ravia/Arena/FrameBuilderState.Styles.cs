@@ -332,7 +332,25 @@ internal unsafe partial struct FrameBuilderState
         }
     }
 
-    internal void ApplyStyleChannels(uint nodeIndex, in StyleOverride resolved)
+    internal void RecordStyledRootNode(uint nodeIndex)
+    {
+        EnsureActive();
+        if (nodeIndex != ElementNode.NoneIndex && nodeIndex < _nodeCount && _owner.Component.IsValid)
+        {
+            _componentHost?.RecordStyledRootNode(_owner.Component, nodeIndex);
+        }
+    }
+
+    internal void RecordStyledRootConditions(StyleConditionFlags conditions)
+    {
+        EnsureActive();
+        if (_owner.Component.IsValid)
+        {
+            _componentHost?.RecordStyledRootConditions(_owner.Component, conditions);
+        }
+    }
+
+    internal void ApplyStyleChannels(uint nodeIndex, in StyleOverride resolved, bool applyFxPatch = true)
     {
         EnsureActive();
         if (nodeIndex == ElementNode.NoneIndex || nodeIndex >= _nodeCount)
@@ -393,9 +411,33 @@ internal unsafe partial struct FrameBuilderState
             ApplyNodeLayoutPatch(nodeIndex, in resolved.LayoutPatch);
         }
 
-        if (resolved.HasFxPatch)
+        if (applyFxPatch && resolved.HasFxPatch)
         {
             ApplyNodeFxPatch(nodeIndex, in resolved.FxPatch);
+        }
+    }
+
+    internal void ApplyTypographyNodeExt(uint nodeIndex, in StyleOverride resolved)
+    {
+        EnsureActive();
+        if (nodeIndex == ElementNode.NoneIndex || nodeIndex >= _nodeCount || !resolved.HasNodeExt)
+        {
+            return;
+        }
+
+        NodeExtPatch src = resolved.NodeExt;
+        NodeExtPatchMask typoMask = src.Mask & ~(NodeExtPatchMask.CustomAspectRatio | NodeExtPatchMask.CursorStyle);
+        if (typoMask == NodeExtPatchMask.None)
+        {
+            return;
+        }
+
+        var labelPatch = new NodeExtPatch(typoMask, src.FontFamilyId, src.Flags, src.LetterSpacingPx);
+        NodeExt ext = GetOrDefaultNodeExt(nodeIndex);
+        labelPatch.ApplyTo(ref ext);
+        if (!ext.IsDefault || _nodeExtIndices[nodeIndex] != 0)
+        {
+            _ = TryAttachNodeExt(nodeIndex, in ext);
         }
     }
 }

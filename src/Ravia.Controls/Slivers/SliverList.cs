@@ -7,8 +7,12 @@ namespace Ravia.Controls;
 /// and collapses completely off-screen sections to a single <c>O(1)</c> placeholder spacer (0 B steady-state GC).
 /// </summary>
 /// <typeparam name="TItem">Item element type.</typeparam>
+[RaviaStyleTarget("SliverList")]
 public sealed class SliverList<TItem> : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.SliverList;
+
     private const uint ListContainerKey = 0x534C_4C54u; // 'SLLT'
     private const uint VirtualizeSlotKey = 0x534C_5654u; // 'SLVT'
 
@@ -62,6 +66,18 @@ public sealed class SliverList<TItem> : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
@@ -82,16 +98,29 @@ public sealed class SliverList<TItem> : RaviaComponent
         int count = CountItems(items);
         float safeGap = float.IsFinite(Gap) && Gap > 0f ? Gap : 0f;
 
-        Style containerStyle = global::Ravia.Style.Default with
+        Style structuralBase = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
             GapRow = safeGap,
             FlexShrink = 0f,
         };
-        Style.ApplyTo(ref containerStyle);
+        StyleOverride visualDefaults = StyleOverride.None;
+        Style containerStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralBase,
+            in visualDefaults,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolvedRoot);
 
         uint containerIdx = b.OpenBox(in containerStyle, selfId.Value, ListContainerKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, containerIdx, in resolvedRoot);
         b.SetTestId(containerIdx, selfId.Value, ListContainerKey, TestId);
 
         if (count == 0)

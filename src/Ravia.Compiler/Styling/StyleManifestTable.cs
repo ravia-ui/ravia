@@ -85,6 +85,8 @@ internal readonly record struct StyleManifestTable(
         "LayoutBox",
     };
 
+    internal static IReadOnlyCollection<string> BuiltInPrimitiveNamesForTest => BuiltInPrimitives;
+
     public static bool TryResolveBuiltInPrimitive(string name, out string canonicalPrimitiveName)
     {
         if (string.Equals(name, "Column", StringComparison.Ordinal))

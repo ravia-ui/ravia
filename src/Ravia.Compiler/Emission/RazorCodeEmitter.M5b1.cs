@@ -179,6 +179,7 @@ internal sealed partial class RazorCodeEmitter
         string? gestureEagerExpr = null;
         string? onPaintMethod = null;
         SourceSpan onPaintSpan = default;
+        PrimitiveStyleSelectorAttrs selectors = default;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -187,6 +188,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = ParseClassAttr(attr);
+            }
+            else if (TryParsePrimitiveStyleSelectorAttr(attr, "Canvas", ref selectors))
+            {
             }
             else if (TryParseDynamicStyleAttribute(attr, "Canvas", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -256,12 +260,19 @@ internal sealed partial class RazorCodeEmitter
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
+        FinalizePrimitiveStyleSelectors("Canvas", parsedClass, ref selectors);
+        bool usesStyleProvider = selectors.UsesStyleProvider;
         int styleId = _styleCounter++;
         string stylePrefix = "Style_N" + styleId.ToString(CultureInfo.InvariantCulture);
         uint baseKey = ++_keyCounter;
         string stableKeyExpr = BuildStableKeyExpression(baseKey, explicitKeyExpr);
         ushort eventSlotId = RegisterBoundEvents(boundEvents, el.Span);
-        string interactionFlagsExpr = ComputeInteractionFlagsExpr(isButton: false, boundEvents, parsedClass);
+        string interactionFlagsExpr = ComputeInteractionFlagsExpr(
+            isButton: false,
+            boundEvents,
+            parsedClass,
+            forceHoverable: selectors.EffectiveTargetHoverOrActive,
+            forceFocusable: selectors.EffectiveTargetFocus);
 
         AppendIndent(indent);
         _renderBody.AppendLine("{");
@@ -284,7 +295,8 @@ internal sealed partial class RazorCodeEmitter
             keyArg: keyVar,
             indent: innerIndent,
             dynamicStyleExpr: dynamicStyleExpr,
-            dynamicStyleSpan: dynamicStyleSpan);
+            dynamicStyleSpan: dynamicStyleSpan,
+            selectors: selectors);
         EmitEventBindingsIfNeeded(eventSlotId, keyVar, boundEvents, innerIndent);
 
         string idStr = styleId.ToString(CultureInfo.InvariantCulture);
@@ -330,14 +342,14 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine("}");
 
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyVar, innerIndent, testIdExpr);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, innerIndent, heroKeyExpr);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, innerIndent, heroKeyExpr, usesStyleProvider: usesStyleProvider);
         EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, nodeVar, keyVar, eventSlotId, innerIndent);
 
         if (!el.Children.IsEmpty)
         {
             KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushExplicitKeyScope(keyVar) : null;
-            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
-            bool pushedNodeExtScope = PushNodeExtScope(styleId, parsedClass, dynamicStyleExpr, innerIndent);
+            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null, usesStyleProvider: usesStyleProvider);
+            bool pushedNodeExtScope = PushNodeExtScope(styleId, parsedClass, dynamicStyleExpr, innerIndent, usesStyleProvider: usesStyleProvider);
             _enclosingElementKeys.Add(keyVar);
             EmitNodeList(el.Children, innerIndent);
             _enclosingElementKeys.RemoveAt(_enclosingElementKeys.Count - 1);

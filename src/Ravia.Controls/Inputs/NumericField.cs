@@ -8,8 +8,18 @@ namespace Ravia.Controls;
 /// (<c>Shift</c> = 10×), zero-GC Frame-1 UTF-8 <c>&lt;TextInput&gt;</c> synchronization, and
 /// <see cref="AccessibilityRole.SpinButton"/> container semantics (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("NumericField")]
 public sealed class NumericField : RaviaComponent
 {
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
+        .WithBorderRadius(Corners.All(8f));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.NumericField;
+
     private const uint RootKey = 0x4E55_4D52u; // 'NUMR'
     private const uint InputKey = 0x4E55_4D49u; // 'NUMI'
     private const uint DecBtnKey = 0x4E55_4D44u; // 'NUMD'
@@ -83,6 +93,18 @@ public sealed class NumericField : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>NumericField.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
@@ -111,17 +133,31 @@ public sealed class NumericField : RaviaComponent
         int formattedLen = FormatNumberUtf8(clamped, Decimals, formattedBuf);
         ReadOnlySpan<byte> formattedSpan = formattedBuf[..formattedLen];
 
-        Style rootStyle = BuildRootStructuralDefaults(minH);
-        ApplyRootVisualDefaults(ref rootStyle);
-        Style.ApplyTo(ref rootStyle);
+        InteractionState inputInteraction = Disabled ? default : b.GetInteraction(InputKey);
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in inputInteraction, Disabled);
+        Style structuralRoot = BuildRootStructuralDefaults(minH);
+        StyleOverride localStyle = Style;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            in s_rootVisualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
+        ControlRootStyleHelper.EnforceTouchMinSize(ref rootStyle, _viewport.InputModality, enforceMinHeight: true);
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref rootStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref rootStyle, in resolved);
         }
 
         uint rootIdx = b.OpenBox(in rootStyle, selfId.Value, RootKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.SpinButton);
         b.SetAccessibilityState(rootIdx, selfId.Value, RootKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
         b.SetAccessibilityValue(rootIdx, selfId.Value, RootKey, formattedSpan);
@@ -162,6 +198,7 @@ public sealed class NumericField : RaviaComponent
             TextColor = ColorToken.FromTheme(Disabled ? ThemeColorId.TextMuted : ThemeColorId.TextPrimary),
             Background = ColorToken.Transparent,
         };
+        ControlRootStyleHelper.ApplyTextTypography(ref inputStyle, in rootStyle, in resolved);
 
         Span<byte> placeholderBuf = stackalloc byte[128];
         ReadOnlySpan<byte> placeholderSpan = EncodeShortPlaceholder(Placeholder, placeholderBuf);
@@ -184,6 +221,7 @@ public sealed class NumericField : RaviaComponent
                   InteractionFlags.PointerCapture,
             eventSlotId: Disabled ? ElementNode.NoEventSlot : InputSlotId,
             applyDefaultFocusRing: !Disabled && !b.IsInteractionSuppressed);
+        ControlRootStyleHelper.ApplyLabelNodeExt(ref b, inputIdx, in resolved);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(inputIdx, selfId.Value, InputKey, AriaLabel);
@@ -388,14 +426,6 @@ public sealed class NumericField : RaviaComponent
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
-
-    private static void ApplyRootVisualDefaults(ref Style rootStyle)
-    {
-        rootStyle.Background = ColorToken.FromTheme(ThemeColorId.Surface);
-        rootStyle.BorderWidth = 1f;
-        rootStyle.BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle);
-        rootStyle.BorderRadius = Corners.All(8f);
-    }
 
     private void RenderStepperButton(
         scoped ref FrameBuilder b,

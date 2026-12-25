@@ -83,7 +83,7 @@ internal sealed class TimePickerSheetModal : RaviaModalComponent<TimePickerSheet
 
         if (!b.TryGetChild(selfId, SelectorCallSiteId, 0u, out TimeSelector? sel, out ComponentId selId))
         {
-            sel = new TimeSelector();
+            sel = new TimeSelector { SuppressGlobalTargetStyle = true };
             selId = b.MountChild(selfId, SelectorCallSiteId, 0u, sel);
         }
 

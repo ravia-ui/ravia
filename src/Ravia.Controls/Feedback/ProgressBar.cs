@@ -8,8 +8,12 @@ namespace Ravia.Controls;
 /// with <c>0</c> <c>taffy</c> relayouts, automatic loop pruning when <see cref="Indeterminate"/> turns off
 /// (<c>0.0%</c> idle CPU), and <see cref="AccessibilityRole.ProgressBar"/> semantics (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("ProgressBar")]
 public sealed class ProgressBar : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.ProgressBar;
+
     private const uint TrackKey = 0x5052_4742u; // 'PRGB'
     private const uint ValueTweenKey = 0x5052_5457u; // 'PRTW'
     private const uint IndeterminateLoopKey = 0x5052_4C50u; // 'PRLP'
@@ -50,6 +54,18 @@ public sealed class ProgressBar : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>ProgressBar.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b) =>
         ControlAccessibilityStyle.UpdatePreferences(ref b, ref _a11y);
@@ -67,23 +83,43 @@ public sealed class ProgressBar : RaviaComponent
         float barH = float.IsFinite(Height) && Height > 0f ? Height : 6f;
         float radius = barH * 0.5f;
 
-        Style trackStyle = global::Ravia.Style.Default with
+        Style structuralTrack = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Height = Dimension.Px(barH),
-            BorderRadius = Corners.All(radius),
-            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
-        Style.ApplyTo(ref trackStyle);
-        if (ControlAccessibilityStyle.IsHighContrast(in _a11y))
+        StyleOverride visualDefaults = StyleOverride.Empty
+            .WithBorderRadius(Corners.All(radius))
+            .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
+        StyleOverride localStyle = Style;
+        Style trackStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralTrack,
+            in visualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
+        bool highContrast = ControlAccessibilityStyle.IsHighContrast(in _a11y);
+        if (highContrast)
         {
             trackStyle.BorderWidth = MathF.Max(trackStyle.BorderWidth, 1f);
             trackStyle.BorderColor = ColorToken.FromTheme(ThemeColorId.BorderStrong);
         }
 
         uint trackIdx = b.OpenBox(in trackStyle, selfId.Value, TrackKey);
+        ControlRootStyleHelper.ApplyChannels(
+            ref b,
+            trackIdx,
+            in resolved,
+            glassFallbackColor: ThemeColorId.SurfaceElevated,
+            clearPerSideBorders: highContrast);
         b.RegisterLayoutSettleWaiter(selfId, trackIdx, _settledWidth, _settledHeight, TrackKey);
         b.SetAccessibilityRole(trackIdx, selfId.Value, TrackKey, AccessibilityRole.ProgressBar);
         if (!string.IsNullOrEmpty(AriaLabel))

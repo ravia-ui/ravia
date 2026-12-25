@@ -31,6 +31,7 @@ internal sealed partial class RazorCodeEmitter
         string strokeWidthExpr = "0f";
         bool hasExplicitViewBox = false;
         bool hasExplicitStrokeWidth = false;
+        PrimitiveStyleSelectorAttrs selectors = default;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -39,6 +40,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = ParseClassAttr(attr);
+            }
+            else if (TryParsePrimitiveStyleSelectorAttr(attr, "Icon", ref selectors))
+            {
             }
             else if (TryParseDynamicStyleAttribute(attr, "Icon", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -172,20 +176,27 @@ internal sealed partial class RazorCodeEmitter
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
+        FinalizePrimitiveStyleSelectors("Icon", parsedClass, ref selectors);
+        bool usesStyleProvider = selectors.UsesStyleProvider;
         int styleId = _styleCounter++;
         string stylePrefix = "Style_N" + styleId.ToString(CultureInfo.InvariantCulture);
         uint baseKey = ++_keyCounter;
         string stableKeyExpr = BuildStableKeyExpression(baseKey, explicitKeyExpr);
         ushort eventSlotId = RegisterBoundEvents(boundEvents, el.Span);
-        string baseInteractionExpr = ComputeInteractionFlagsExpr(isButton: false, boundEvents, parsedClass);
+        string baseInteractionExpr = ComputeInteractionFlagsExpr(
+            isButton: false,
+            boundEvents,
+            parsedClass,
+            forceHoverable: selectors.EffectiveTargetHoverOrActive,
+            forceFocusable: selectors.EffectiveTargetFocus);
         string interactionFlagsExpr = BuildInteractionFlagsWithRippleExpr(styleId, baseInteractionExpr, parsedClass, out string? rippleModeExpr);
 
         // Inherit ONLY TextColor from parent text scopes (never FontSize/LineHeight/FontWeight/TextNoWrap/TextEllipsis).
-        SeedInheritedIconTextColor(parsedClass);
-        bool needsIconDynamicColor = NeedsInheritedDynamicIconTextColor(parsedClass);
-        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
+        SeedInheritedIconTextColor(parsedClass, usesStyleProvider);
+        bool needsIconDynamicColor = !usesStyleProvider && NeedsInheritedDynamicIconTextColor(parsedClass);
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null || usesStyleProvider;
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0;
-        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) ||
+        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr, usesStyleProvider) ||
                           needsIconDynamicColor || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null || needsNodeVisuals || heroKeyExpr is not null;
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
@@ -203,7 +214,8 @@ internal sealed partial class RazorCodeEmitter
             innerIndent,
             dynamicStyleExpr,
             dynamicStyleSpan,
-            inheritTextColorOnly: true);
+            inheritTextColorOnly: true,
+            selectors: selectors);
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         string? iconAssetFieldRef = null;
@@ -267,7 +279,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine(");");
         AppendLineHidden(_renderBody);
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr, usesStyleProvider: usesStyleProvider);
         EndOptionalBlock(needsBlock, indent);
     }
 
@@ -302,6 +314,7 @@ internal sealed partial class RazorCodeEmitter
         RazorAttributeNode? placeholderAttr = null;
         string rowsExpr = "4";
         string isReadOnlyExpr = "false";
+        PrimitiveStyleSelectorAttrs selectors = default;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -310,6 +323,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = ParseClassAttr(attr);
+            }
+            else if (TryParsePrimitiveStyleSelectorAttr(attr, "TextArea", ref selectors))
+            {
             }
             else if (TryParseDynamicStyleAttribute(attr, "TextArea", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -452,6 +468,8 @@ internal sealed partial class RazorCodeEmitter
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
+        FinalizePrimitiveStyleSelectors("TextArea", parsedClass, ref selectors);
+        bool usesStyleProvider = selectors.UsesStyleProvider;
         int styleId = _styleCounter++;
         string stylePrefix = "Style_N" + styleId.ToString(CultureInfo.InvariantCulture);
         uint baseKey = ++_keyCounter;
@@ -459,11 +477,11 @@ internal sealed partial class RazorCodeEmitter
         ushort eventSlotId = RegisterBoundEvents(boundEvents, el.Span);
         string interactionFlagsExpr = ComputeInteractionFlagsExpr(false, boundEvents, parsedClass, forceTextInput: true);
 
-        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: true);
-        bool needsTextDynamicFallback = NeedsInheritedDynamicTextFallback(parsedClass);
-        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
+        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: true, usesStyleProvider: usesStyleProvider);
+        bool needsTextDynamicFallback = !usesStyleProvider && NeedsInheritedDynamicTextFallback(parsedClass);
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null || usesStyleProvider;
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0;
-        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) ||
+        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr, usesStyleProvider) ||
                           needsTextDynamicFallback || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null || needsNodeVisuals;
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
@@ -480,9 +498,10 @@ internal sealed partial class RazorCodeEmitter
             keyArg,
             innerIndent,
             dynamicStyleExpr,
-            dynamicStyleSpan);
+            dynamicStyleSpan,
+            selectors: selectors);
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
-        string? focusRingArg = BuildDefaultFocusRingArg(styleId, parsedClass);
+        string? focusRingArg = BuildDefaultFocusRingArg(styleId, parsedClass, selectors.HasTargetFocusHint);
 
         AppendLineDirective(_renderBody, el.Span);
         AppendIndent(innerIndent);
@@ -528,7 +547,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine(");");
         AppendLineHidden(_renderBody);
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, usesStyleProvider: usesStyleProvider);
         EndOptionalBlock(needsBlock, indent);
     }
 
@@ -868,60 +887,5 @@ internal sealed partial class RazorCodeEmitter
         isNeverActive = false;
         isAlwaysActive = false;
         return expr;
-    }
-
-    private void SeedInheritedIconTextColor(ParsedClassAttribute parsedClass)
-    {
-        // Public-class icons seed inherited TextColor onto __pcBase before ResolveRoot.
-        if (_textStyleScopes.Count == 0 || parsedClass.HasAnyPublicClass)
-        {
-            return;
-        }
-
-        TextStyleScopeFrame parent = _textStyleScopes[_textStyleScopes.Count - 1];
-        if (parent.DynamicTextColorVar is null && parent.StaticTextColor.HasValue)
-        {
-            parsedClass.Primary.Base.TextColor ??= parent.StaticTextColor;
-            if (parsedClass.FalseBranch is not null)
-            {
-                parsedClass.FalseBranch.Base.TextColor ??= parent.StaticTextColor;
-            }
-        }
-    }
-
-    private bool NeedsInheritedDynamicIconTextColor(ParsedClassAttribute parsedClass)
-    {
-        if (_textStyleScopes.Count == 0)
-        {
-            return false;
-        }
-
-        TextStyleScopeFrame parent = _textStyleScopes[_textStyleScopes.Count - 1];
-        return parent.DynamicTextColorVar is not null &&
-               (!parsedClass.Primary.Base.TextColor.HasValue ||
-                (parsedClass.IsConditional && !parsedClass.FalseBranch!.Base.TextColor.HasValue));
-    }
-
-    private void EmitInheritedDynamicIconTextColorFallback(
-        ParsedClassAttribute parsedClass,
-        string? condVar,
-        string styleVar,
-        int indent)
-    {
-        if (_textStyleScopes.Count == 0)
-        {
-            return;
-        }
-
-        TextStyleScopeFrame parent = _textStyleScopes[_textStyleScopes.Count - 1];
-        EmitDynamicTextPropFallback(
-            propIsDynamicOnSelf: true,
-            parsedClass.Primary.Base.TextColor.HasValue,
-            parsedClass.FalseBranch?.Base.TextColor.HasValue ?? false,
-            parent.DynamicTextColorVar,
-            "TextColor",
-            condVar,
-            styleVar,
-            indent);
     }
 }

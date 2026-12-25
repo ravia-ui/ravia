@@ -113,8 +113,156 @@ internal readonly partial struct ComponentMetadataTable
         return false;
     }
 
+    private static void ExtractStyleTargetFromTypeSymbol(
+        INamedTypeSymbol type,
+        in KnownMetadataSymbols symbols,
+        ComponentBuilder builder)
+    {
+        if (symbols.StyleTargetAttr is null)
+        {
+            return;
+        }
+
+        string? rawTarget = null;
+        foreach (AttributeData attr in type.GetAttributes())
+        {
+            if (attr.AttributeClass is not null &&
+                SymbolEqualityComparer.Default.Equals(attr.AttributeClass, symbols.StyleTargetAttr) &&
+                attr.ConstructorArguments.Length >= 1 &&
+                attr.ConstructorArguments[0].Value is string targetVal)
+            {
+                rawTarget = targetVal.Trim();
+                break;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(rawTarget))
+        {
+            return;
+        }
+
+        string target = rawTarget!;
+        int slash = target.IndexOf('/');
+        if (slash >= 0)
+        {
+            if (target.IndexOf('/', slash + 1) >= 0)
+            {
+                return;
+            }
+
+            string alias = target.Substring(0, slash);
+            string local = target.Substring(slash + 1);
+            if (!string.Equals(alias, "ravia", StringComparison.OrdinalIgnoreCase) &&
+                Styling.ComponentStyleParser.IsValidLibraryAlias(alias) &&
+                Styling.ComponentStyleParser.IsValidSimpleIdentifier(local))
+            {
+                builder.StyleTargetKey = alias + "/" + local;
+            }
+
+            return;
+        }
+
+        if (!Styling.ComponentStyleParser.IsValidSimpleIdentifier(target))
+        {
+            return;
+        }
+
+        string effectiveAlias = type.ContainingAssembly.Name ?? string.Empty;
+        if (symbols.StyleLibraryAliasAttr is not null)
+        {
+            foreach (AttributeData attr in type.ContainingAssembly.GetAttributes())
+            {
+                if (attr.AttributeClass is not null &&
+                    SymbolEqualityComparer.Default.Equals(attr.AttributeClass, symbols.StyleLibraryAliasAttr) &&
+                    attr.ConstructorArguments.Length >= 1 &&
+                    attr.ConstructorArguments[0].Value is string rawAlias)
+                {
+                    string trimmedAlias = rawAlias.Trim();
+                    if (!string.Equals(trimmedAlias, "ravia", StringComparison.OrdinalIgnoreCase) &&
+                        Styling.ComponentStyleParser.IsValidLibraryAlias(trimmedAlias))
+                    {
+                        effectiveAlias = trimmedAlias;
+                    }
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(effectiveAlias) &&
+            Styling.ComponentStyleParser.IsValidLibraryAlias(effectiveAlias))
+        {
+            builder.StyleTargetKey = effectiveAlias + "/" + target;
+        }
+    }
+
+    private static void RecordStyleSelectorParameterFromSymbol(
+        string propName,
+        ITypeSymbol propType,
+        in KnownMetadataSymbols symbols,
+        ComponentBuilder builder)
+    {
+        if (string.Equals(propName, "StyleVariant", StringComparison.Ordinal) &&
+            symbols.StyleVariantId is not null &&
+            SymbolEqualityComparer.Default.Equals(propType, symbols.StyleVariantId))
+        {
+            builder.HasStyleVariantParameter = true;
+        }
+        else if (string.Equals(propName, "Variant", StringComparison.Ordinal))
+        {
+            if (symbols.StyleVariantId is not null &&
+                SymbolEqualityComparer.Default.Equals(propType, symbols.StyleVariantId))
+            {
+                builder.HasVariantAsStyleVariantParameter = true;
+            }
+            else
+            {
+                builder.HasNonStyleVariantParameter = true;
+            }
+        }
+        else if (string.Equals(propName, "Unstyled", StringComparison.Ordinal) &&
+                 propType.SpecialType == SpecialType.System_Boolean)
+        {
+            builder.HasUnstyledParameter = true;
+        }
+    }
+
+    private static void RecordStyleSelectorParameterFromSyntax(
+        string propName,
+        string typeText,
+        ComponentBuilder builder)
+    {
+        if (string.Equals(propName, "StyleVariant", StringComparison.Ordinal) &&
+            IsSimpleOrQualifiedType(typeText, "StyleVariantId"))
+        {
+            builder.HasStyleVariantParameter = true;
+        }
+        else if (string.Equals(propName, "Variant", StringComparison.Ordinal))
+        {
+            if (IsSimpleOrQualifiedType(typeText, "StyleVariantId"))
+            {
+                builder.HasVariantAsStyleVariantParameter = true;
+            }
+            else
+            {
+                builder.HasNonStyleVariantParameter = true;
+            }
+        }
+        else if (string.Equals(propName, "Unstyled", StringComparison.Ordinal) &&
+                 (string.Equals(typeText, "bool", StringComparison.Ordinal) ||
+                  string.Equals(typeText, "Boolean", StringComparison.Ordinal) ||
+                  string.Equals(typeText, "System.Boolean", StringComparison.Ordinal) ||
+                  string.Equals(typeText, "global::System.Boolean", StringComparison.Ordinal)))
+        {
+            builder.HasUnstyledParameter = true;
+        }
+    }
+
     private sealed partial class ComponentBuilder
     {
         public bool HasStylePublicClassParameter;
+        public bool HasStyleVariantParameter;
+        public bool HasVariantAsStyleVariantParameter;
+        public bool HasNonStyleVariantParameter;
+        public bool HasUnstyledParameter;
+        public string? StyleTargetKey;
     }
 }

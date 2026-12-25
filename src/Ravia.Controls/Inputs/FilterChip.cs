@@ -5,8 +5,12 @@ namespace Ravia.Controls;
 /// <see cref="AccessibilityStates.Checked"/> and <see cref="AccessibilityStates.Selected"/>
 /// plus a leading <see cref="RaviaIcon.Check"/> indicator when selected (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("FilterChip")]
 public sealed class FilterChip : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.FilterChip;
+
     private const uint RootKey = 0x4643_4850u; // 'FCHP'
     private const ushort ToggleSlotId = 1;
 
@@ -44,6 +48,18 @@ public sealed class FilterChip : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>FilterChip.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
@@ -61,37 +77,55 @@ public sealed class FilterChip : RaviaComponent
     {
         ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
-        bool hovered = !Disabled && b.IsHovered(selfId.Value, RootKey);
-        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, RootKey);
+        InteractionState rootInteraction = Disabled ? default : b.GetInteraction(RootKey);
+        bool hovered = rootInteraction.IsHovered;
+        bool focused = rootInteraction.ShowFocusRing;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in rootInteraction, Disabled);
 
         ThemeColorId bg = Selected
             ? ThemeColorId.AccentMuted
             : (hovered ? ThemeColorId.SurfaceHover : ThemeColorId.Surface);
         ThemeColorId fg = Selected ? ThemeColorId.BadgeText : ThemeColorId.TextPrimary;
-        ThemeColorId border = focused
-            ? ThemeColorId.FocusRing
-            : (Selected ? ThemeColorId.Accent : ThemeColorId.BorderSubtle);
+        ThemeColorId border = Selected ? ThemeColorId.Accent : ThemeColorId.BorderSubtle;
 
-        Style chipStyle = global::Ravia.Style.Default with
+        Style structuralChip = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             MinHeight = Dimension.Px(minH),
-            Padding = new Edges(4f, 12f, 4f, 12f),
             GapColumn = 6f,
-            BorderRadius = Corners.All(999f),
-            Background = ColorToken.FromTheme(bg),
-            BorderWidth = focused ? 1.5f : 1f,
-            BorderColor = ColorToken.FromTheme(border),
             FlexShrink = 0f,
             Flags = StyleFlags.RoleButton,
         };
-        Style.ApplyTo(ref chipStyle);
+        StyleOverride visualDefaults = StyleOverride.Empty
+            .WithPadding(new Edges(4f, 12f, 4f, 12f))
+            .WithBorderRadius(Corners.All(999f))
+            .WithBackground(ColorToken.FromTheme(bg))
+            .WithBorderWidth(1f)
+            .WithBorderColor(ColorToken.FromTheme(border));
+
+        StyleOverride localStyle = Style;
+        Style chipStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralChip,
+            in visualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
+        ControlRootStyleHelper.EnforceTouchMinSize(ref chipStyle, _viewport.InputModality, enforceMinHeight: true);
+        if (focused)
+        {
+            ControlRootStyleHelper.ApplyFocusRingBorder(ref chipStyle, minWidth: 1.5f);
+        }
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref chipStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref chipStyle, in resolved);
         }
 
         InteractionFlags flags = Disabled
@@ -99,6 +133,7 @@ public sealed class FilterChip : RaviaComponent
             : InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple;
 
         uint nodeIdx = b.OpenBox(in chipStyle, selfId.Value, RootKey, flags, Disabled ? ElementNode.NoEventSlot : ToggleSlotId);
+        ControlRootStyleHelper.ApplyChannels(ref b, nodeIdx, in resolved, clearPerSideBorders: focused);
         b.SetAccessibilityRole(nodeIdx, selfId.Value, RootKey, AccessibilityRole.CheckBox);
         string labelText = Label ?? string.Empty;
         b.SetAccessibilityLabel(nodeIdx, selfId.Value, RootKey, !string.IsNullOrEmpty(AriaLabel) ? AriaLabel : labelText);
@@ -117,13 +152,17 @@ public sealed class FilterChip : RaviaComponent
         b.SetAccessibilityState(nodeIdx, selfId.Value, RootKey, states);
         b.SetTestId(nodeIdx, selfId.Value, RootKey, TestId);
 
+        ColorToken effectiveFg = (resolved.Mask & StyleOverrideMask.TextColor) != 0
+            ? chipStyle.TextColor
+            : ColorToken.FromTheme(fg);
+
         if (Selected)
         {
             Style chkStyle = global::Ravia.Style.Default with
             {
                 Width = Dimension.Px(14f),
                 Height = Dimension.Px(14f),
-                TextColor = ColorToken.FromTheme(fg),
+                TextColor = effectiveFg,
                 FlexShrink = 0f,
             };
             _ = b.Icon(in chkStyle, RaviaIcon.Check);
@@ -134,7 +173,7 @@ public sealed class FilterChip : RaviaComponent
             {
                 Width = Dimension.Px(14f),
                 Height = Dimension.Px(14f),
-                TextColor = ColorToken.FromTheme(fg),
+                TextColor = effectiveFg,
                 FlexShrink = 0f,
             };
             _ = b.Icon(in icStyle, Icon.Value);
@@ -144,10 +183,12 @@ public sealed class FilterChip : RaviaComponent
         {
             FontSize = 13f,
             FontWeight = Selected ? (ushort)600 : (ushort)500,
-            TextColor = ColorToken.FromTheme(fg),
+            TextColor = effectiveFg,
             Flags = StyleFlags.TextNoWrap,
         };
-        _ = b.Text(in lblStyle, $"{labelText}");
+        ControlRootStyleHelper.ApplyTextTypography(ref lblStyle, in chipStyle, in resolved);
+        uint lblIdx = b.Text(in lblStyle, $"{labelText}");
+        ControlRootStyleHelper.ApplyLabelNodeExt(ref b, lblIdx, in resolved);
 
         b.CloseBox();
     }

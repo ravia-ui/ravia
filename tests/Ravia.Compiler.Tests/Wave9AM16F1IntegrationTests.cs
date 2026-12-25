@@ -276,7 +276,7 @@ public sealed class Wave9AM16F1IntegrationTests
         Assert.True(theme.Diagnostics.IsEmpty);
 
         const string css = """
-            Button {
+            Acme/Button {
               @apply ps-4 pe-2;
               background: var(--color-accent);
               @apply sm:hover:bg-[#2563eb] disabled:opacity-50;
@@ -289,7 +289,7 @@ public sealed class Wave9AM16F1IntegrationTests
         Assert.True(catalog.Diagnostics.IsEmpty);
 
         Assert.True(catalog.TryGetSystem("Default", out ResolvedStyleSystem sys));
-        Assert.True(sys.TryGetRule("Button", null, null, null, out ResolvedStyleRule btnRule));
+        Assert.True(sys.TryGetRule("Acme/Button", null, null, null, out ResolvedStyleRule btnRule));
         Assert.True(btnRule.TryGetBucket(StyleConditionBucketKind.Base, StyleBreakpointBucketKind.None, out ResolvedStyleBucket baseBucket));
 
         // Verify logical inline padding produces exact LTR and RTL peer StyleOverrides.
@@ -309,7 +309,7 @@ public sealed class Wave9AM16F1IntegrationTests
         Assert.Equal(StylePropertyImpactKind.Paint, desc.Impact);
 
         ImmutableStyleProvider provider = BuildProvider(catalog, "Default");
-        StyleTargetId buttonTarget = StyleTargetId.ForPrimitive("Button");
+        StyleTargetId buttonTarget = StyleTargetId.ForQualified("Acme/Button");
 
         // Verify sm:hover: resolves over base and disabled: resolves over sm:hover: in LVHFA order.
         StyleOverride smHover = new ComponentStyleContext(
@@ -668,10 +668,10 @@ public sealed class Wave9AM16F1IntegrationTests
             Button.r4TintClearedPersist {
               @apply shadow-inner hover:shadow-inner-none focus:shadow-inner-brand;
             }
-            Button.r4InactiveWithout {
+            Acme/Button.r4InactiveWithout {
               @apply ring-2 ring-brand hover:ring-accent sm:ring-4;
             }
-            Button.r4InactiveWithDisabled {
+            Acme/Button.r4InactiveWithDisabled {
               @apply ring-2 ring-brand hover:ring-accent disabled:ring-0 sm:ring-4;
             }
             Button.r4OuterShadowResetTint {
@@ -733,17 +733,18 @@ public sealed class Wave9AM16F1IntegrationTests
         Assert.True((innerClearedFocus.FxPatch.Mask & NodeFxPatchMask.ClearInnerShadow) != 0);
 
         // Finding 3 (Inactive-condition independence): adding inactive disabled:ring-0 MUST NOT change Sm+Hover accent ring!
+        StyleTargetId acmeBtn = StyleTargetId.ForQualified("Acme/Button");
         StyleOverride withoutDisabled = new ComponentStyleContext(
-            provider, btn, StyleVariantId.FromName("r4InactiveWithout"), false, StyleConditionFlags.Hover, StyleBreakpointBucket.Sm, StyleScopeChain.Empty)
+            provider, acmeBtn, StyleVariantId.FromName("r4InactiveWithout"), false, StyleConditionFlags.Hover, StyleBreakpointBucket.Sm, StyleScopeChain.Empty)
             .ResolveRoot(in StyleOverride.None, in StyleOverride.None);
         StyleOverride withInactiveDisabled = new ComponentStyleContext(
-            provider, btn, StyleVariantId.FromName("r4InactiveWithDisabled"), false, StyleConditionFlags.Hover, StyleBreakpointBucket.Sm, StyleScopeChain.Empty)
+            provider, acmeBtn, StyleVariantId.FromName("r4InactiveWithDisabled"), false, StyleConditionFlags.Hover, StyleBreakpointBucket.Sm, StyleScopeChain.Empty)
             .ResolveRoot(in StyleOverride.None, in StyleOverride.None);
         Assert.Equal(ColorToken.FromTheme(ThemeColorId.Accent), withoutDisabled.Effects.RingShadow.Color);
         Assert.Equal(withoutDisabled.Effects.RingShadow, withInactiveDisabled.Effects.RingShadow);
         // And when Disabled IS active alongside Hover at Sm, disabled:ring-0 overrides sm:ring-4 and hover:ring-accent (cleared!).
         StyleOverride withActiveDisabled = new ComponentStyleContext(
-            provider, btn, StyleVariantId.FromName("r4InactiveWithDisabled"), false, StyleConditionFlags.Hover | StyleConditionFlags.Disabled, StyleBreakpointBucket.Sm, StyleScopeChain.Empty)
+            provider, acmeBtn, StyleVariantId.FromName("r4InactiveWithDisabled"), false, StyleConditionFlags.Hover | StyleConditionFlags.Disabled, StyleBreakpointBucket.Sm, StyleScopeChain.Empty)
             .ResolveRoot(in StyleOverride.None, in StyleOverride.None);
         Assert.Equal(0f, withActiveDisabled.Effects.RingShadow.SpreadPx);
 

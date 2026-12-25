@@ -14,8 +14,12 @@ namespace Ravia.Controls;
 /// <see cref="SliverSection"/> via <see cref="FrameBuilder.RenderChild"/> MUST also pass <c>forceRender: true</c> so
 /// non-scroll re-renders (e.g. <c>IsRefreshing</c> toggles or header hover) never evict a clean, memoized section.
 /// </remarks>
+[RaviaStyleTarget("SliverSection")]
 public sealed class SliverSection : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.SliverSection;
+
     private const uint SectionRootKey = 0x534C_5343u; // 'SLSC'
 
     private SliverScrollContext _scrollContext;
@@ -51,6 +55,18 @@ public sealed class SliverSection : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
@@ -117,20 +133,28 @@ public sealed class SliverSection : RaviaComponent
             }
         }
 
-        Style sectionStyle = global::Ravia.Style.Default with
+        Style structuralBase = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
             FlexShrink = 0f,
         };
-        Style.ApplyTo(ref sectionStyle);
+        StyleOverride visualDefaults = StyleOverride.None;
+        Style sectionStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralBase,
+            in visualDefaults,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolvedRoot);
 
         uint sectionIdx = b.OpenBox(in sectionStyle, selfId.Value, SectionRootKey);
-        if (Style.HasFxPatch)
-        {
-            StyleOverride styleOverride = Style;
-            b.ApplyStyleOverrideFx(sectionIdx, in styleOverride);
-        }
+        ControlRootStyleHelper.ApplyChannels(ref b, sectionIdx, in resolvedRoot);
         b.RegisterLayoutSettleWaiter(selfId, sectionIdx, _settledWidth, _settledHeight, SectionRootKey);
         b.SetTestId(sectionIdx, selfId.Value, SectionRootKey, TestId);
 
@@ -186,8 +210,12 @@ public sealed class SliverSection : RaviaComponent
 /// Convenience styled section header for <see cref="SliverSection.Header"/> displaying a bold title,
 /// optional WCAG-compliant count badge, and optional trailing slot (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("SliverHeader")]
 public sealed class SliverHeader : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.SliverHeader;
+
     private const uint SectionTitleKey = 0x5348_544Cu; // 'SHTL'
 
     /// <summary>Section header title.</summary>
@@ -206,11 +234,23 @@ public sealed class SliverHeader : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b)
     {
         ComponentId selfId = b.OwnerId;
-        Style rowStyle = global::Ravia.Style.Default with
+        Style structuralBase = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Height = Dimension.Percent(100f),
@@ -218,20 +258,27 @@ public sealed class SliverHeader : RaviaComponent
             AlignItems = AlignItems.Center,
             JustifyContent = JustifyContent.SpaceBetween,
             GapColumn = 8f,
-            Padding = new Edges(4f, 12f, 4f, 12f),
-            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
         };
-        Style.ApplyTo(ref rowStyle);
+        StyleOverride visualDefaults = StyleOverride.Empty
+            .WithPadding(new Edges(4f, 12f, 4f, 12f))
+            .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceElevated))
+            .WithBorderWidth(1f)
+            .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle));
+        Style rowStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralBase,
+            in visualDefaults,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolvedRoot);
 
-        StyleOverride styleOverride = Style;
         uint rowIdx = b.OpenBox(in rowStyle);
-        if (styleOverride.HasFxPatch)
-        {
-            b.ApplyStyleOverrideFx(rowIdx, in styleOverride);
-        }
-        b.ApplyStyleOverrideLayout(rowIdx, in styleOverride);
+        ControlRootStyleHelper.ApplyChannels(ref b, rowIdx, in resolvedRoot);
 
         Style leftRow = global::Ravia.Style.Default with
         {
@@ -311,8 +358,12 @@ public sealed class SliverHeader : RaviaComponent
 /// Non-virtualized sliver adapter for placing arbitrary content blocks inside <see cref="CustomScrollView"/>
 /// while advancing the Frame-0 estimated layout cursor in <see cref="SliverScrollCoordinator"/> (0 B GC).
 /// </summary>
+[RaviaStyleTarget("SliverBox")]
 public sealed class SliverBox : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.SliverBox;
+
     private const uint BoxKey = 0x534C_4258u; // 'SLBX'
 
     private SliverScrollCoordinator? _coordinator;
@@ -330,6 +381,18 @@ public sealed class SliverBox : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
@@ -361,20 +424,28 @@ public sealed class SliverBox : RaviaComponent
             _ = _coordinator?.AdvanceEstimatedCursor(cursorExtent);
         }
 
-        Style boxStyle = global::Ravia.Style.Default with
+        Style structuralBase = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
             FlexShrink = 0f,
         };
-        Style.ApplyTo(ref boxStyle);
+        StyleOverride visualDefaults = StyleOverride.None;
+        Style boxStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralBase,
+            in visualDefaults,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolvedRoot);
 
         uint idx = b.OpenBox(in boxStyle, selfId.Value, BoxKey);
-        if (Style.HasFxPatch)
-        {
-            StyleOverride styleOverride = Style;
-            b.ApplyStyleOverrideFx(idx, in styleOverride);
-        }
+        ControlRootStyleHelper.ApplyChannels(ref b, idx, in resolvedRoot);
         b.RegisterLayoutSettleWaiter(selfId, idx, _settledWidth, _settledHeight, BoxKey);
         if (ChildContent.HasValue)
         {

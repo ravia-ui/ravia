@@ -7,8 +7,12 @@ namespace Ravia.Controls;
 /// virtualized modal bottom sheet via cascaded <see cref="IOverlayService"/> on
 /// <see cref="WindowSizeClass.Compact"/> (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Select")]
 public sealed partial class Select : RaviaComponent, IPopupSurfaceOwner, IShortcutHandler
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Select;
+
     private const uint TriggerKey = 0x5345_4C54u; // 'SELT'
     private const uint ClearBtnKey = 0x5345_4C43u; // 'SELC'
     private const uint PortalKey = 0x5345_4C50u; // 'SELP'
@@ -116,6 +120,18 @@ public sealed partial class Select : RaviaComponent, IPopupSurfaceOwner, IShortc
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>True when the dropdown popover or adaptive sheet is currently open.</summary>
     public bool IsOpen => _isOpen || _sheetOpen;
 
@@ -167,14 +183,31 @@ public sealed partial class Select : RaviaComponent, IPopupSurfaceOwner, IShortc
         bool hasSelection = MultiSelect ? _selectedSet.Count > 0 : !string.IsNullOrEmpty(Value);
         bool showClear = Clearable && !Disabled && hasSelection;
 
-        Style outerStyle = global::Ravia.Style.Default with
+        InteractionState trigInteraction = Disabled ? default : b.GetInteraction(TriggerKey);
+        bool hovered = trigInteraction.IsHovered;
+        bool focused = trigInteraction.ShowFocusRing;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in trigInteraction, Disabled);
+
+        Style structuralOuter = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             GapColumn = 4f,
             MinWidth = Dimension.Px(140f),
         };
-        Style.ApplyTo(ref outerStyle);
+        StyleOverride visualOuter = StyleOverride.None;
+        Style outerStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralOuter,
+            in visualOuter,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolvedOuter);
 
         if (Disabled)
         {
@@ -183,15 +216,13 @@ public sealed partial class Select : RaviaComponent, IPopupSurfaceOwner, IShortc
                 _isOpen = false;
             }
 
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref outerStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref outerStyle, in resolvedOuter);
         }
 
-        _ = b.OpenBox(in outerStyle);
+        uint outerIdx = b.OpenBox(in outerStyle);
+        ControlRootStyleHelper.ApplyChannels(ref b, outerIdx, in resolvedOuter);
 
         // Trigger button (AccessibilityRole.ComboBox leaf; Clear button lives as sibling below for a11y reachability).
-        bool hovered = !Disabled && b.IsHovered(selfId.Value, TriggerKey);
-        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, TriggerKey);
         Style triggerStyle = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
@@ -208,6 +239,7 @@ public sealed partial class Select : RaviaComponent, IPopupSurfaceOwner, IShortc
             BorderWidth = focused || IsOpen ? 1.5f : 1f,
             BorderColor = ColorToken.FromTheme(focused || IsOpen ? ThemeColorId.FocusRing : ThemeColorId.BorderSubtle),
         };
+        ControlRootStyleHelper.StripUnstyledTriggerChrome(ref triggerStyle, Unstyled, focused || IsOpen);
 
         InteractionFlags triggerFlags = Disabled
             ? InteractionFlags.None

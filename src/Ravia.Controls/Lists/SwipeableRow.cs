@@ -14,8 +14,12 @@ namespace Ravia.Controls;
 /// <para>Closed rows emit no action nodes. All edges are logical and mirror under RTL. 0 B steady-state GC;
 /// springs are sampled only while moving (0% idle CPU).</para>
 /// </remarks>
+[RaviaStyleTarget("SwipeableRow")]
 public sealed class SwipeableRow : RaviaComponent, IHorizontalPanHandler
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.SwipeableRow;
+
     private const uint RowKey = 0x5357_5257u; // 'SWRW'
     private const uint OffsetSpringKey = 0x5357_4F46u; // 'SWOF'
     private const uint HeightSpringKey = 0x5357_4854u; // 'SWHT'
@@ -106,6 +110,18 @@ public sealed class SwipeableRow : RaviaComponent, IHorizontalPanHandler
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>SwipeableRow.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>Current logical offset (positive = leading tray revealed). Exposed for diagnostics.</summary>
     public float CurrentOffset => _swipe.Offset;
@@ -273,8 +289,10 @@ public sealed class SwipeableRow : RaviaComponent, IHorizontalPanHandler
 
         float collapseH = _swipe.CollapseHeight;
         bool collapsing = float.IsFinite(collapseH);
-        bool focused = !Disabled && !_swipe.IsDismissing && b.ShouldShowFocusRing(selfId.Value, RowKey);
-        Style rowStyle = global::Ravia.Style.Default with
+        InteractionState rowInteraction = Disabled || _swipe.IsDismissing ? default : b.GetInteraction(RowKey);
+        bool focused = rowInteraction.ShowFocusRing;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in rowInteraction, Disabled) & ~StyleConditionFlags.Active;
+        Style structuralRow = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
@@ -283,12 +301,32 @@ public sealed class SwipeableRow : RaviaComponent, IHorizontalPanHandler
             Height = collapsing ? Dimension.Px(collapseH) : Dimension.Auto,
             FlexShrink = 0f,
         };
-        Style.ApplyTo(ref rowStyle);
+        StyleOverride localStyle = Style;
+        Style rowStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRow,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
+        if (collapsing)
+        {
+            rowStyle.Height = Dimension.Px(collapseH);
+            rowStyle.MinHeight = Dimension.Px(0f);
+            rowStyle.Padding = new Edges(0f, rowStyle.Padding.Right, 0f, rowStyle.Padding.Left);
+            rowStyle.BorderWidth = 0f;
+        }
 
         InteractionFlags rowFlags = Disabled || _swipe.IsDismissing
             ? InteractionFlags.None
-            : InteractionFlags.Focusable | InteractionFlags.KeyInput;
+            : InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.Hoverable;
         uint rowIdx = b.OpenBox(in rowStyle, selfId.Value, RowKey, rowFlags, rowFlags == InteractionFlags.None ? ElementNode.NoEventSlot : RowSlotId);
+        ControlRootStyleHelper.ApplyChannels(ref b, rowIdx, in resolved, clearPerSideBorders: collapsing);
         if (_swipe.Phase != SwipePhase.Dismissed)
         {
             b.RegisterLayoutSettleWaiter(selfId, rowIdx, _swipe.RowWidth, collapsing ? collapseH : _swipe.RowHeight, RowKey);

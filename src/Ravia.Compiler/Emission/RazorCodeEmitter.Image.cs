@@ -35,6 +35,7 @@ internal sealed partial class RazorCodeEmitter
         string? transitionMsExpr = null;
         ImageCropAttributes cropAttrs = default;
         ImageDecodeAttributes decodeAttrs = default;
+        PrimitiveStyleSelectorAttrs selectors = default;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -43,6 +44,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = ParseClassAttr(attr);
+            }
+            else if (TryParsePrimitiveStyleSelectorAttr(attr, "Image", ref selectors))
+            {
             }
             else if (TryParseDynamicStyleAttribute(attr, "Image", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -128,13 +132,20 @@ internal sealed partial class RazorCodeEmitter
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
+        FinalizePrimitiveStyleSelectors("Image", parsedClass, ref selectors);
+        bool usesStyleProvider = selectors.UsesStyleProvider;
 
         int styleId = _styleCounter++;
         string stylePrefix = "Style_N" + styleId.ToString(CultureInfo.InvariantCulture);
         uint baseKey = ++_keyCounter;
         string stableKeyExpr = BuildStableKeyExpression(baseKey, explicitKeyExpr);
         ushort eventSlotId = RegisterBoundEvents(boundEvents, el.Span);
-        string interactionFlagsExpr = ComputeInteractionFlagsExpr(isButton: false, boundEvents, parsedClass);
+        string interactionFlagsExpr = ComputeInteractionFlagsExpr(
+            isButton: false,
+            boundEvents,
+            parsedClass,
+            forceHoverable: selectors.EffectiveTargetHoverOrActive,
+            forceFocusable: selectors.EffectiveTargetFocus);
 
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0;
         int innerIndent = BeginOptionalBlock(needsBlock: true, indent);
@@ -151,7 +162,8 @@ internal sealed partial class RazorCodeEmitter
             keyArg,
             innerIndent,
             dynamicStyleExpr,
-            dynamicStyleSpan);
+            dynamicStyleSpan,
+            selectors: selectors);
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         string srcRef;
@@ -185,7 +197,7 @@ internal sealed partial class RazorCodeEmitter
 
         string? decodeVar = EmitImageDecodeConstraintIfNeeded(in decodeAttrs, styleId, innerIndent);
 
-        bool needsVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
+        bool needsVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null || usesStyleProvider;
         string? effectiveAltExpr = ariaLabelExpr ?? altExpr;
         AppendIndent(innerIndent);
         string? nodeVar = EmitAccessibilityCapturePrefix(
@@ -238,7 +250,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine(");");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
         EmitImageCropAttachmentIfNeeded(in cropAttrs, styleId, nodeVar, innerIndent);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr, usesStyleProvider: usesStyleProvider);
 
         EndOptionalBlock(needsBlock: true, indent);
     }

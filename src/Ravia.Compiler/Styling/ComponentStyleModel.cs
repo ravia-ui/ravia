@@ -148,7 +148,8 @@ internal readonly record struct ParsedStylesheetDocument(
     string SystemName,
     EquatableArray<RawNonColorTokenSnapshot> ThemeTokens,
     EquatableArray<ParsedStyleBlock> Blocks,
-    EquatableArray<StylesheetDiagnostic> Diagnostics);
+    EquatableArray<StylesheetDiagnostic> Diagnostics,
+    EquatableArray<string> DeclaredScopes = default);
 
 internal enum StyleConditionBucketKind : byte
 {
@@ -605,7 +606,8 @@ internal readonly record struct ResolvedStyleSystem(
     string FilePath,
     EquatableArray<CustomThemeTokenEntry> ResolvedTokens,
     EquatableArray<ResolvedStyleRule> Classes,
-    EquatableArray<ResolvedStyleRule> Rules)
+    EquatableArray<ResolvedStyleRule> Rules,
+    EquatableArray<string> DeclaredScopes = default)
 {
     public bool TryGetToken(ThemeTokenKind kind, string tokenName, out CustomThemeTokenEntry entry)
     {
@@ -665,14 +667,18 @@ internal readonly record struct ResolvedStylesheetCatalog(
     bool HasImplicitDefault,
     EquatableArray<StylesheetDiagnostic> Diagnostics,
     EquatableArray<string> PublicClassNames = default,
-    EquatableArray<CustomThemeTokenEntry> RootNonColorTokens = default)
+    EquatableArray<CustomThemeTokenEntry> RootNonColorTokens = default,
+    EquatableArray<string> PublicVariantNames = default,
+    EquatableArray<string> PublicScopeNames = default)
 {
     public static readonly ResolvedStylesheetCatalog Empty = new(
         EquatableArray<ResolvedStyleSystem>.Empty,
         HasImplicitDefault: false,
         EquatableArray<StylesheetDiagnostic>.Empty,
         EquatableArray<string>.Empty,
-        EquatableArray<CustomThemeTokenEntry>.Empty);
+        EquatableArray<CustomThemeTokenEntry>.Empty,
+        EquatableArray<string>.Empty,
+        EquatableArray<string>.Empty);
 
     public bool IsPublicClass(string className)
     {

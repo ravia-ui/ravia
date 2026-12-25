@@ -25,6 +25,7 @@ public sealed class M16ShowcaseShell : RaviaComponent
     private int _activeTab;
     private int _activeSystemIndex; // Default
     private int _activeSchemeIndex; // System
+    private SystemColorScheme _effectiveColorScheme = SystemColorScheme.Dark;
     private bool _hasPendingScheme;
     private ColorScheme _pendingScheme;
     private readonly RaviaRendererMode _rendererMode;
@@ -52,6 +53,16 @@ public sealed class M16ShowcaseShell : RaviaComponent
         if (_activeSchemeIndex != nextIdx)
         {
             _activeSchemeIndex = nextIdx;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Synchronizes the effective resolved light/dark scheme from the hosting scene.</summary>
+    public void SyncEffectiveColorScheme(SystemColorScheme effectiveScheme)
+    {
+        if (_effectiveColorScheme != effectiveScheme)
+        {
+            _effectiveColorScheme = effectiveScheme;
             StateHasChanged();
         }
     }
@@ -193,7 +204,19 @@ public sealed class M16ShowcaseShell : RaviaComponent
             childId = b.MountChild(b.OwnerId, childKey, childKey, mounted);
         }
 
-        b.RenderChild(mounted, childId, paramsChanged: false);
+        bool paramsChanged = false;
+        if (mounted is LaneEShowcasePage laneE)
+        {
+            ColorScheme requestedScheme = _activeSchemeIndex switch
+            {
+                1 => ColorScheme.Light,
+                2 => ColorScheme.Dark,
+                _ => ColorScheme.System,
+            };
+            paramsChanged = laneE.SyncShellAppearance(requestedScheme, _effectiveColorScheme);
+        }
+
+        b.RenderChild(mounted, childId, paramsChanged: paramsChanged);
 
         b.CloseCol();
     }

@@ -208,7 +208,8 @@ internal sealed partial class RazorCodeEmitter
         "SelectionArea" or "SelectionOptOut" or "ScrollView" or "Virtualize" or "TextInput" or
         "TextArea" or "Icon" or "Popover" or "Tooltip" or "Image" or "SvgImage" or "GpuViewport" or
         "VideoSurface" or "NativeHost" or "SystemMaterial" or "CascadingValue" or "LayoutBox" or "Canvas" or
-        "Draggable" or "DropTarget" or "ShortcutScope" or "Feedback";
+        "Draggable" or "DropTarget" or "ShortcutScope" or "Feedback" or
+        "StyleScope" or "Ravia.StyleScope" or "global::Ravia.StyleScope";
 
     private static bool HasRefAttribute(RazorElementNode el)
     {

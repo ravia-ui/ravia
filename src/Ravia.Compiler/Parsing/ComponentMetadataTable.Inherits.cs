@@ -387,6 +387,7 @@ internal readonly partial struct ComponentMetadataTable
                 propType = nullable.TypeArguments[0];
             }
 
+            RecordStyleSelectorParameterFromSymbol(prop.Name, propType, in symbols, builder);
             if (string.Equals(prop.Name, "Style", StringComparison.Ordinal) &&
                 symbols.StyleOverride is not null &&
                 SymbolEqualityComparer.Default.Equals(propType, symbols.StyleOverride))
@@ -799,6 +800,10 @@ internal readonly partial struct ComponentMetadataTable
 
         if (source.HasStyleOverrideParameter) target.HasStyleOverrideParameter = true;
         if (source.HasStylePublicClassParameter) target.HasStylePublicClassParameter = true;
+        if (source.HasStyleVariantParameter) target.HasStyleVariantParameter = true;
+        if (source.HasVariantAsStyleVariantParameter) target.HasVariantAsStyleVariantParameter = true;
+        if (source.HasNonStyleVariantParameter) target.HasNonStyleVariantParameter = true;
+        if (source.HasUnstyledParameter) target.HasUnstyledParameter = true;
         if (source.HasInheritedCascadingParameters || (sourceIsRaviaComponent && source.HasAnyCascadingParameters))
         {
             target.HasInheritedCascadingParameters = true;

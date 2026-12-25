@@ -49,9 +49,11 @@ target/
 *.apk
 *.aab
 *.xcarchive
+*.keystore
 [Dd]erived[Dd]ata/
 .gradle/
 local.properties
+Xamarin/
 
 # Temporary / Local Scratch & Parallel Agent Worktrees
 tmp/

@@ -9,8 +9,12 @@ namespace Ravia.Controls;
 /// (coexisting cleanly with enclosing vertical <c>&lt;ScrollView&gt;</c> containers), horizontal wheel
 /// paging, and keyboard <c>Left</c>/<c>Right</c>/<c>Home</c>/<c>End</c> navigation (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("PagerView")]
 public sealed class PagerView : RaviaComponent, IHorizontalPanHandler
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.PagerView;
+
     private const uint ViewportKey = 0x5047_5256u; // 'PGRV'
     private const uint OffsetSpringKey = 0x5047_5350u; // 'PGSP'
     private const ushort ViewportSlotId = 1;
@@ -70,6 +74,21 @@ public sealed class PagerView : RaviaComponent, IHorizontalPanHandler
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>PagerView.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
+    /// <summary>Internal isolation flag set when mounted privately inside composite controls (e.g., <see cref="Carousel"/>).</summary>
+    internal bool SuppressGlobalTargetStyle { get; set; }
 
     /// <summary>True while a horizontal swipe gesture is actively dragging this pager.</summary>
     public bool IsDragging => _isDragging;
@@ -236,20 +255,37 @@ public sealed class PagerView : RaviaComponent, IHorizontalPanHandler
             currentOffsetPx = b.UseSpring(selfId, OffsetSpringKey, 0f, in SnapSpring, out _);
         }
 
-        bool focused = b.ShouldShowFocusRing(selfId.Value, ViewportKey);
-        Style vpStyle = global::Ravia.Style.Default with
+        InteractionState vpInteraction = b.GetInteraction(ViewportKey);
+        bool focused = vpInteraction.ShowFocusRing;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in vpInteraction) & ~StyleConditionFlags.Active;
+        Style structuralVp = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             MinHeight = Dimension.Px(120f),
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
-            BorderWidth = focused ? 2f : 0f,
-            BorderColor = focused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
         };
-        Style.ApplyTo(ref vpStyle);
+        StyleOverride localStyle = Style;
+        Style vpStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralVp,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: SuppressGlobalTargetStyle,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
+        if (focused)
+        {
+            ControlRootStyleHelper.ApplyFocusRingBorder(ref vpStyle, minWidth: 2f);
+        }
 
-        InteractionFlags flags = InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.Scrollable;
+        InteractionFlags flags = InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.Scrollable | InteractionFlags.Hoverable;
         uint vpIdx = b.OpenBox(in vpStyle, selfId.Value, ViewportKey, flags, ViewportSlotId);
+        ControlRootStyleHelper.ApplyChannels(ref b, vpIdx, in resolved, clearPerSideBorders: focused);
         b.RegisterLayoutSettleWaiter(selfId, vpIdx, _settledWidth, _settledHeight, ViewportKey);
         b.SetAccessibilityRole(vpIdx, selfId.Value, ViewportKey, AccessibilityRole.Group);
         EmitPageAccessibilityValue(ref b, vpIdx, selfId.Value, count > 0 ? activeIndex + 1 : 0, count);

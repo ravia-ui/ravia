@@ -40,6 +40,9 @@ public sealed partial class ComponentHost
         _entries[slot].DynamicDescendantStyleDependencyIncomplete = false;
         _entries[slot].ForeignFragmentEscapeSlot = 0;
         _entries[slot].IsStyleDirty = false;
+        _entries[slot].CachedStyledRootNodeIndex = ElementNode.NoneIndex;
+        _entries[slot].CachedStyledRootConditions = StyleConditionFlags.None;
+        _entries[slot].HasCachedStyledRootConditions = false;
         _entries[slot].CascadingMask = 0UL;
 
         int prevRenderingSlot = _currentRenderingSlot;
@@ -150,6 +153,9 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedScopedDirection = TextDirection.Inherit;
                 _entries[slot].CachedStyleRebuildEpoch = 0;
                 _entries[slot].CachedStyleScopeChain = StyleScopeChain.Empty;
+                _entries[slot].CachedStyledRootNodeIndex = ElementNode.NoneIndex;
+                _entries[slot].CachedStyledRootConditions = StyleConditionFlags.None;
+                _entries[slot].HasCachedStyledRootConditions = false;
             }
         }
         finally
@@ -237,6 +243,11 @@ public sealed partial class ComponentHost
                 long utf8Delta = (long)dstUtf8Start - prevUtf8Start;
                 entry.CachedArenaGeneration = activeGen;
                 entry.CachedNodeStart = dstNodeStart;
+                if (entry.CachedStyledRootNodeIndex != ElementNode.NoneIndex)
+                {
+                    entry.CachedStyledRootNodeIndex = (uint)((long)entry.CachedStyledRootNodeIndex + nodeDelta);
+                }
+
                 entry.CachedUtf8Start = dstUtf8Start;
                 HeroRouteContext heroRoute = builder.ActiveHeroRoute;
                 RebaseControlSlotsForComponent(entry.Id, nodeDelta, in heroRoute);
@@ -296,6 +307,9 @@ public sealed partial class ComponentHost
         _entries[slot].DynamicDescendantStyleDependencyIncomplete = false;
         _entries[slot].ForeignFragmentEscapeSlot = 0;
         _entries[slot].IsStyleDirty = false;
+        _entries[slot].CachedStyledRootNodeIndex = ElementNode.NoneIndex;
+        _entries[slot].CachedStyledRootConditions = StyleConditionFlags.None;
+        _entries[slot].HasCachedStyledRootConditions = false;
         _entries[slot].CascadingMask = 0UL;
 
         int prevRenderingSlot = _currentRenderingSlot;
@@ -396,6 +410,9 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedScopedDirection = TextDirection.Inherit;
                 _entries[slot].CachedStyleRebuildEpoch = 0;
                 _entries[slot].CachedStyleScopeChain = StyleScopeChain.Empty;
+                _entries[slot].CachedStyledRootNodeIndex = ElementNode.NoneIndex;
+                _entries[slot].CachedStyledRootConditions = StyleConditionFlags.None;
+                _entries[slot].HasCachedStyledRootConditions = false;
             }
         }
         finally
@@ -765,6 +782,11 @@ public sealed partial class ComponentHost
             {
                 entry.CachedArenaGeneration = activeGen;
                 entry.CachedNodeStart = (uint)((long)entry.CachedNodeStart + nodeDelta);
+                if (entry.CachedStyledRootNodeIndex != ElementNode.NoneIndex)
+                {
+                    entry.CachedStyledRootNodeIndex = (uint)((long)entry.CachedStyledRootNodeIndex + nodeDelta);
+                }
+
                 entry.CachedUtf8Start = (uint)((long)entry.CachedUtf8Start + utf8Delta);
                 RebaseControlSlotsForComponent(entry.Id, nodeDelta, in heroRoute);
                 RebaseDescendantCaches(child, prevGen, activeGen, nodeDelta, utf8Delta, in heroRoute);

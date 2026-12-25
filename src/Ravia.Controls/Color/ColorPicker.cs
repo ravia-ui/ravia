@@ -20,8 +20,12 @@ public enum ColorPickerVariant : byte
 /// Keyboard: square ←/→ saturation, ↑/↓ value (1 %, <c>Shift</c> 10 %); strips ±1° / ±1 % (<c>Shift</c> ×10);
 /// <c>Home</c>/<c>End</c>. Each surface is an <see cref="AccessibilityRole.Slider"/>. 0 B steady-state GC.
 /// </remarks>
+[RaviaStyleTarget("ColorPicker")]
 public sealed partial class ColorPicker : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.ColorPicker;
+
     private const uint SvKey = 0x4350_5356u; // 'CPSV'
     private const uint HueKey = 0x4350_4855u; // 'CPHU'
     private const uint AlphaKey = 0x4350_414Cu; // 'CPAL'
@@ -104,6 +108,18 @@ public sealed partial class ColorPicker : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>ColorPicker.variant</c> rules (distinct from domain <see cref="Variant"/>).</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>True while the compact popover is open.</summary>
     public bool IsOpen => _open;

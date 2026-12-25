@@ -22,7 +22,7 @@ public sealed partial class ColorPicker
 
     private void RenderBody(scoped ref FrameBuilder b, ComponentId selfId, bool inPopover)
     {
-        Style body = global::Ravia.Style.Default with
+        Style structuralBody = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Column,
             GapRow = 10f,
@@ -30,20 +30,45 @@ public sealed partial class ColorPicker
             MinWidth = Dimension.Px(200f),
             MaxWidth = Dimension.Px(inPopover ? 260f : 360f),
         };
-        if (Disabled)
-        {
-            var dim = new VisualEffect(0f, 0f, 1f, 1f, 0.5f);
-            b.AttachVisualEffect(ref body, in dim);
-        }
 
+        Style body;
+        StyleOverride resolved = StyleOverride.None;
         if (!inPopover)
         {
-            Style.ApplyTo(ref body);
+            InteractionState svInteraction = Disabled ? default : b.GetInteraction(SvKey);
+            StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in svInteraction, Disabled);
+            StyleOverride localStyle = Style;
+            body = ControlRootStyleHelper.ResolveRoot(
+                ref b,
+                in structuralBody,
+                StyleOverride.None,
+                in localStyle,
+                StyleVariant,
+                PublicClass,
+                Unstyled,
+                conditions,
+                suppressGlobalRules: false,
+                attachVisualEffect: !Disabled,
+                out resolved);
+            if (Disabled)
+            {
+                ControlRootStyleHelper.AttachDisabledDim(ref b, ref body, in resolved, dimOpacity: 0.5f);
+            }
+        }
+        else
+        {
+            body = structuralBody;
+            if (Disabled)
+            {
+                var dim = new VisualEffect(0f, 0f, 1f, 1f, 0.5f);
+                b.AttachVisualEffect(ref body, in dim);
+            }
         }
 
         uint bodyIdx = b.OpenBox(in body, selfId.Value, BodyKey);
         if (!inPopover)
         {
+            ControlRootStyleHelper.ApplyChannels(ref b, bodyIdx, in resolved);
             b.SetTestId(bodyIdx, selfId.Value, BodyKey, TestId);
         }
 

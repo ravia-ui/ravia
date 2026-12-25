@@ -5,8 +5,15 @@ namespace Ravia.Controls;
 /// <see cref="AnimationPool.UseLoop(ComponentId, uint, float, float, float, in EasingCurve, LoopMode, bool)"/> (<c>0</c> <c>taffy</c> relayouts, auto-paused on unmount/background,
 /// <c>0.0%</c> idle CPU when <see cref="Active"/> is <c>false</c>, 0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Spinner")]
 public sealed class Spinner : RaviaComponent
 {
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithTextColor(ColorToken.FromTheme(ThemeColorId.Accent));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Spinner;
+
     private const uint RootKey = 0x5350_4E52u; // 'SPNR'
     private const uint SpinLoopKey = 0x5350_4C50u; // 'SPLP'
 
@@ -36,6 +43,21 @@ public sealed class Spinner : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>Spinner.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
+    /// <summary>Internal isolation flag set when mounted privately inside composite controls.</summary>
+    internal bool SuppressGlobalTargetStyle { get; set; }
+
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b)
     {
@@ -43,14 +65,25 @@ public sealed class Spinner : RaviaComponent
         float dim = float.IsFinite(Size) && Size > 0f ? Size : 24f;
         float stroke = float.IsFinite(StrokeWidth) && StrokeWidth > 0f ? StrokeWidth : 2.5f;
 
-        Style iconStyle = global::Ravia.Style.Default with
+        Style structuralIcon = global::Ravia.Style.Default with
         {
             Width = Dimension.Px(dim),
             Height = Dimension.Px(dim),
-            TextColor = ColorToken.FromTheme(ThemeColorId.Accent),
             FlexShrink = 0f,
         };
-        Style.ApplyTo(ref iconStyle);
+        StyleOverride localStyle = Style;
+        Style iconStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralIcon,
+            in s_rootVisualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: SuppressGlobalTargetStyle,
+            attachVisualEffect: false,
+            out StyleOverride resolved);
 
         if (Active)
         {
@@ -64,16 +97,25 @@ public sealed class Spinner : RaviaComponent
                 LoopMode.Repeat,
                 out _,
                 isDecorative: false);
-            var spinFx = new VisualEffect(0f, 0f, 1f, 1f, 1f, angle, originX: 0.5f, originY: 0.5f);
-            b.AttachVisualEffect(ref iconStyle, in spinFx);
+            ControlRootStyleHelper.AttachComposedVisualEffect(
+                ref b,
+                ref iconStyle,
+                in resolved,
+                addRotationRadians: angle,
+                overrideOriginX: 0.5f,
+                overrideOriginY: 0.5f);
         }
         else
         {
-            var idleFx = new VisualEffect(0f, 0f, 1f, 1f, 0.35f);
-            b.AttachVisualEffect(ref iconStyle, in idleFx);
+            ControlRootStyleHelper.AttachComposedVisualEffect(
+                ref b,
+                ref iconStyle,
+                in resolved,
+                multiplyOpacity: 0.35f);
         }
 
         uint nodeIdx = b.IconPath(in iconStyle, ArcPathUtf8, viewBox: 24f, strokeWidth: stroke, componentId: selfId.Value, stableKey: RootKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, nodeIdx, in resolved);
         b.SetAccessibilityRole(nodeIdx, selfId.Value, RootKey, AccessibilityRole.Status);
         b.SetAccessibilityValue(nodeIdx, selfId.Value, RootKey, Active ? "Loading"u8 : "Idle"u8);
         b.SetAccessibilityState(

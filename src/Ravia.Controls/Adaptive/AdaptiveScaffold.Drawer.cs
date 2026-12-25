@@ -90,9 +90,11 @@ public sealed partial class AdaptiveScaffold
 
         if (!b.TryGetChild(selfId, DrawerCallSiteId, 0u, out NavigationDrawer? drawer, out ComponentId drawerId))
         {
-            drawer = new NavigationDrawer();
+            drawer = new NavigationDrawer { SuppressGlobalTargetStyle = true };
             drawerId = b.MountChild(selfId, DrawerCallSiteId, 0u, drawer);
         }
+
+        drawer.SuppressGlobalTargetStyle = true;
 
         bool drawerOpen = EffectiveDrawerOpen;
         bool changed = false;

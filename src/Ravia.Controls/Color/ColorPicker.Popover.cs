@@ -6,10 +6,25 @@ public sealed partial class ColorPicker
     private void RenderCompact(scoped ref FrameBuilder b, ComponentId selfId)
     {
         float h = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
-        bool focus = !Disabled && b.ShouldShowFocusRing(selfId.Value, TriggerKey);
-        Style anchor = global::Ravia.Style.Default with { Direction = FlexDirection.Column, AlignItems = AlignItems.FlexStart };
-        Style.ApplyTo(ref anchor);
-        _ = b.OpenBox(in anchor);
+        InteractionState trigInteraction = Disabled ? default : b.GetInteraction(TriggerKey);
+        bool focus = trigInteraction.ShowFocusRing;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in trigInteraction, Disabled);
+        Style structuralAnchor = global::Ravia.Style.Default with { Direction = FlexDirection.Column, AlignItems = AlignItems.FlexStart };
+        StyleOverride localStyle = Style;
+        Style anchor = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralAnchor,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
+        uint anchorIdx = b.OpenBox(in anchor);
+        ControlRootStyleHelper.ApplyChannels(ref b, anchorIdx, in resolved);
 
         Style trigger = global::Ravia.Style.Default with
         {
@@ -24,6 +39,7 @@ public sealed partial class ColorPicker
             Background = ColorToken.FromTheme(ThemeColorId.Surface),
             Flags = StyleFlags.RoleButton,
         };
+        ControlRootStyleHelper.StripUnstyledTriggerChrome(ref trigger, Unstyled, focus || _open);
         if (Disabled)
         {
             var dim = new VisualEffect(0f, 0f, 1f, 1f, 0.5f);

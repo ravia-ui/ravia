@@ -182,6 +182,9 @@ internal readonly partial struct ComponentMetadataTable
         public readonly INamedTypeSymbol? ILocalization;
         public readonly EquatableArray<string> GeneratedLocalizationTypes;
         public readonly INamedTypeSymbol? StyleClassId;
+        public readonly INamedTypeSymbol? StyleVariantId;
+        public readonly INamedTypeSymbol? StyleTargetAttr;
+        public readonly INamedTypeSymbol? StyleLibraryAliasAttr;
 
         public KnownMetadataSymbols(
             INamedTypeSymbol raviaComponent,
@@ -198,7 +201,10 @@ internal readonly partial struct ComponentMetadataTable
             INamedTypeSymbol? raviaScopedAttr = null,
             INamedTypeSymbol? iLocalization = null,
             EquatableArray<string> generatedLocalizationTypes = default,
-            INamedTypeSymbol? styleClassId = null)
+            INamedTypeSymbol? styleClassId = null,
+            INamedTypeSymbol? styleVariantId = null,
+            INamedTypeSymbol? styleTargetAttr = null,
+            INamedTypeSymbol? styleLibraryAliasAttr = null)
         {
             RaviaComponent = raviaComponent;
             ParameterAttr = parameterAttr;
@@ -215,6 +221,9 @@ internal readonly partial struct ComponentMetadataTable
             ILocalization = iLocalization;
             GeneratedLocalizationTypes = generatedLocalizationTypes;
             StyleClassId = styleClassId;
+            StyleVariantId = styleVariantId;
+            StyleTargetAttr = styleTargetAttr;
+            StyleLibraryAliasAttr = styleLibraryAliasAttr;
         }
     }
 
@@ -915,7 +924,12 @@ internal readonly partial struct ComponentMetadataTable
                 InheritsError,
                 assemblyName,
                 IsExternAliasOnly,
-                HasStylePublicClassParameter);
+                HasStylePublicClassParameter,
+                HasStyleVariantParameter,
+                HasVariantAsStyleVariantParameter,
+                HasNonStyleVariantParameter,
+                HasUnstyledParameter,
+                StyleTargetKey);
         }
     }
 }

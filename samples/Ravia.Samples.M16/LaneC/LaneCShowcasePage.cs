@@ -4,10 +4,11 @@ using Ravia.Controls;
 namespace Ravia.Samples.M16.LaneC;
 
 /// <summary>
-/// Lane C <c>C9a</c> Pre-Adoption Baselines showcase budgeted for <c>M16ShowcaseShell</c>'s
-/// <c>904 × 470</c> content rect, exercising all 6 baseline controls (<c>Button</c>, <c>Text</c>,
-/// <see cref="Slider"/>, <see cref="NumericField"/>, <see cref="DataGrid"/>, <see cref="TreeView{TItem}"/>)
-/// with live <c>px-5</c> and <c>border-0</c> local override toggles and <c>0 B</c> steady-state GC.
+/// Lane C <c>C9b</c> Control Adoption showcase budgeted for <c>M16ShowcaseShell</c>'s
+/// <c>904 × 470</c> content rect, exercising live styled <c>Ravia.Controls</c> across
+/// <c>Default</c>/<c>Glass</c>/<c>Compact</c> design systems with interactive <c>px-5</c>,
+/// <c>border-0</c>, <c>glass-none</c>, and <c>Unstyled</c> toggles, preserved
+/// <see cref="Chip.Variant"/> domain enum cycling, and <c>0 B</c> steady-state GC.
 /// </summary>
 public sealed class LaneCShowcasePage : RaviaComponent
 {
@@ -17,29 +18,22 @@ public sealed class LaneCShowcasePage : RaviaComponent
     /// <summary>Stable key for the <c>border-0</c> local override toggle button.</summary>
     public const uint ToggleBorder0Key = 1002u;
 
-    private const uint HelperButtonKey = 1010u;
-    private const uint PrimitiveButtonKey = 1011u;
+    /// <summary>Stable key for the <c>backdrop-glass-none</c> local effect-clear toggle button.</summary>
+    public const uint ToggleGlassNoneKey = 1003u;
+
+    /// <summary>Stable key for the <c>Unstyled</c> mode toggle button.</summary>
+    public const uint ToggleUnstyledKey = 1004u;
 
     private static readonly StyleOverride s_px5 = M16FakeStyleProviders.PaddingX(20f);
     private static readonly StyleOverride s_border0 = StyleOverride.Empty.WithBorderWidth(0f);
-    private static readonly StyleOverride s_both = StyleOverride.Merge(in s_px5, in s_border0);
+    private static readonly StyleOverride s_glassNone = StyleOverride.Empty.ClearBackdropGlass();
 
     private static readonly StyleOverride s_gridHeight = StyleOverride.Empty.WithHeight(Dimension.Px(168f));
-    private static readonly StyleOverride s_gridPx5 = StyleOverride.Merge(in s_gridHeight, in s_px5);
-    private static readonly StyleOverride s_gridBorder0 = StyleOverride.Merge(in s_gridHeight, in s_border0);
-    private static readonly StyleOverride s_gridBoth = StyleOverride.Merge(in s_gridHeight, in s_both);
-
     private static readonly StyleOverride s_treeHeight = StyleOverride.Empty.WithHeight(Dimension.Px(150f));
-    private static readonly StyleOverride s_treePx5 = StyleOverride.Merge(in s_treeHeight, in s_px5);
-    private static readonly StyleOverride s_treeBorder0 = StyleOverride.Merge(in s_treeHeight, in s_border0);
-    private static readonly StyleOverride s_treeBoth = StyleOverride.Merge(in s_treeHeight, in s_both);
 
-    private static readonly StyleOverride s_primVisualBase = StyleOverride.Empty
-        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
-        .WithBorderWidth(1f)
-        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
-        .WithBorderRadius(Corners.All(8f))
-        .WithBackdropFallbackColor(ColorToken.FromTheme(ThemeColorId.Surface), true);
+    private static readonly StyleOverride[] s_localLut = BuildOverrideLut(StyleOverride.None);
+    private static readonly StyleOverride[] s_gridLut = BuildOverrideLut(s_gridHeight);
+    private static readonly StyleOverride[] s_treeLut = BuildOverrideLut(s_treeHeight);
 
     private static readonly float[] s_gridColWidths = [126f, 114f, 136f];
     private static readonly string[] s_gridHeaders = ["Control", "Entry", "Parts"];
@@ -61,6 +55,25 @@ public sealed class LaneCShowcasePage : RaviaComponent
         s == "Primitives" ? s_treePrimitives
         : s == "Controls" ? s_treeControls
         : null;
+
+    private static readonly RaviaCallbackDelegate s_onChipVariantCycle = static o =>
+    {
+        var self = (LaneCShowcasePage)o;
+        self._activeChipVariant = self._activeChipVariant switch
+        {
+            ChipVariant.Filled => ChipVariant.Tonal,
+            ChipVariant.Tonal => ChipVariant.Outlined,
+            _ => ChipVariant.Filled,
+        };
+        self.StateHasChanged();
+    };
+
+    private static readonly RaviaCallbackDelegate<bool> s_onSwitchChanged = static (o, v) =>
+    {
+        var self = (LaneCShowcasePage)o;
+        self._switchChecked = v;
+        self.StateHasChanged();
+    };
 
     private static readonly RaviaCallbackDelegate<double> s_onSliderChanged = static (o, v) =>
     {
@@ -129,6 +142,8 @@ public sealed class LaneCShowcasePage : RaviaComponent
             _ = fb.Text(in s, $"{text}");
         };
 
+    private readonly RaviaCallback _onChipVariantCycle;
+    private readonly RaviaCallback<bool> _onSwitchChanged;
     private readonly RaviaCallback<double> _onSliderChanged;
     private readonly RaviaCallback<double> _onNumericChanged;
     private readonly RaviaCallback<DataGridCellRange> _onSelectionChanged;
@@ -139,18 +154,23 @@ public sealed class LaneCShowcasePage : RaviaComponent
     private RenderFragment<DataGridCellContext> _cellFragment;
     private ComponentId _cachedFragmentOwner;
 
+    private ChipVariant _activeChipVariant = ChipVariant.Filled;
+    private bool _switchChecked = true;
     private double _sliderValue = 60.0;
     private double _numericValue = 36.0;
-    private int _buttonClicks;
     private bool _applyPx5;
     private bool _applyBorder0;
+    private bool _applyGlassNone;
+    private bool _applyUnstyled;
     private DataGridCellRange _gridSelection = new(new DataGridCell(0, 0), new DataGridCell(0, 0));
     private IReadOnlyList<string> _treeExpandedKeys = s_treeExpanded;
     private string _treeSelectedItem = "Button";
 
-    /// <summary>Creates the <c>C9a</c> Pre-Adoption Baselines showcase page.</summary>
+    /// <summary>Creates the <c>C9b</c> Control Adoption showcase page.</summary>
     public LaneCShowcasePage()
     {
+        _onChipVariantCycle = new RaviaCallback(this, s_onChipVariantCycle);
+        _onSwitchChanged = new RaviaCallback<bool>(this, s_onSwitchChanged);
         _onSliderChanged = new RaviaCallback<double>(this, s_onSliderChanged);
         _onNumericChanged = new RaviaCallback<double>(this, s_onNumericChanged);
         _onSelectionChanged = new RaviaCallback<DataGridCellRange>(this, s_onSelectionChanged);
@@ -164,6 +184,15 @@ public sealed class LaneCShowcasePage : RaviaComponent
     /// <summary>True when the <c>border-0</c> local border-clear toggle is active.</summary>
     public bool ApplyBorder0 => _applyBorder0;
 
+    /// <summary>True when the <c>backdrop-glass-none</c> local effect-clear toggle is active.</summary>
+    public bool ApplyGlassNone => _applyGlassNone;
+
+    /// <summary>True when the <c>Unstyled</c> mode toggle is active.</summary>
+    public bool ApplyUnstyled => _applyUnstyled;
+
+    /// <summary>Current domain <see cref="ChipVariant"/> on the interactive variant-cycle chip.</summary>
+    public ChipVariant ActiveChipVariant => _activeChipVariant;
+
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b)
     {
@@ -175,7 +204,10 @@ public sealed class LaneCShowcasePage : RaviaComponent
             _cellFragment = new RenderFragment<DataGridCellContext>(this, selfId, s_cellDelegate, scopeKey: 2u);
         }
 
-        StyleOverride localOverride = ResolveLocalOverride();
+        int lutIdx = ResolveOverrideLutIndex();
+        StyleOverride localOverride = s_localLut[lutIdx];
+        StyleClassId publicClass = _applyUnstyled ? StyleClassId.None : M16FakeStyleProviders.SurfaceClass;
+
         Style rootStyle = Ravia.Style.Default with
         {
             Direction = FlexDirection.Column,
@@ -200,8 +232,8 @@ public sealed class LaneCShowcasePage : RaviaComponent
         };
         _ = b.OpenRow(in colsRow, stableKey: 2u);
 
-        RenderLeftColumn(ref b, selfId, in localOverride);
-        RenderRightColumn(ref b, selfId);
+        RenderLeftColumn(ref b, selfId, in localOverride, publicClass);
+        RenderRightColumn(ref b, selfId, lutIdx, publicClass);
 
         b.CloseRow();
         b.CloseCol();
@@ -225,9 +257,14 @@ public sealed class LaneCShowcasePage : RaviaComponent
             _applyBorder0 = !_applyBorder0;
             StateHasChanged();
         }
-        else if (e.StableKey == HelperButtonKey || e.StableKey == PrimitiveButtonKey)
+        else if (e.StableKey == ToggleGlassNoneKey)
         {
-            _buttonClicks++;
+            _applyGlassNone = !_applyGlassNone;
+            StateHasChanged();
+        }
+        else if (e.StableKey == ToggleUnstyledKey)
+        {
+            _applyUnstyled = !_applyUnstyled;
             StateHasChanged();
         }
     }
@@ -245,6 +282,7 @@ public sealed class LaneCShowcasePage : RaviaComponent
         };
         _ = b.OpenRow(in barStyle, stableKey: 10u);
 
+        string sysName = b.ActiveStyleProvider?.Name ?? "None";
         Style titleStyle = Ravia.Style.Default with
         {
             FontSize = 14f,
@@ -252,7 +290,7 @@ public sealed class LaneCShowcasePage : RaviaComponent
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
             Flags = StyleFlags.TextNoWrap,
         };
-        _ = b.Text(in titleStyle, "C9a Pre-Adoption Baselines — 55 Controls + 2 Primitives"u8, stableKey: 11u);
+        _ = b.Text(in titleStyle, $"C9b Control Adoption · 55 Controls · System: {sysName}", stableKey: 11u);
 
         Style togglesRow = Ravia.Style.Default with
         {
@@ -265,6 +303,8 @@ public sealed class LaneCShowcasePage : RaviaComponent
 
         RenderToggleButton(ref b, selfId, TogglePx5Key, _applyPx5 ? "px-5: ON"u8 : "px-5: OFF"u8, _applyPx5);
         RenderToggleButton(ref b, selfId, ToggleBorder0Key, _applyBorder0 ? "border-0: ON"u8 : "border-0: OFF"u8, _applyBorder0);
+        RenderToggleButton(ref b, selfId, ToggleGlassNoneKey, _applyGlassNone ? "glass-none: ON"u8 : "glass-none: OFF"u8, _applyGlassNone);
+        RenderToggleButton(ref b, selfId, ToggleUnstyledKey, _applyUnstyled ? "Unstyled: ON"u8 : "Unstyled: OFF"u8, _applyUnstyled);
 
         b.CloseRow();
         b.CloseRow();
@@ -280,7 +320,7 @@ public sealed class LaneCShowcasePage : RaviaComponent
         Style btnStyle = FrameBuilder.ButtonDefaultStyle with
         {
             MinHeight = Dimension.Px(28f),
-            Padding = Edges.Symmetric(4f, 10f),
+            Padding = Edges.Symmetric(4f, 8f),
             BorderRadius = Corners.All(6f),
             BorderWidth = active ? 2f : 1f,
             BorderColor = ColorToken.FromTheme(active ? ThemeColorId.Accent : ThemeColorId.BorderSubtle),
@@ -305,7 +345,11 @@ public sealed class LaneCShowcasePage : RaviaComponent
         b.CloseButton();
     }
 
-    private void RenderLeftColumn(scoped ref FrameBuilder b, ComponentId selfId, in StyleOverride localOverride)
+    private void RenderLeftColumn(
+        scoped ref FrameBuilder b,
+        ComponentId selfId,
+        in StyleOverride localOverride,
+        StyleClassId publicClass)
     {
         Style colStyle = Ravia.Style.Default with
         {
@@ -317,45 +361,71 @@ public sealed class LaneCShowcasePage : RaviaComponent
         };
         _ = b.OpenCol(in colStyle, stableKey: 20u);
 
-        // Card 1: Button + Text oracle
-        OpenCard(ref b, 21u, "1. Button & Text Oracle"u8);
-        ComponentStyleContext txtCtx = b.GetComponentStyle(RaviaControlStyleTargets.Text);
-        Style txtStyle = b.BuildStyle(Ravia.Style.Default, txtCtx.ResolveRoot(StyleOverride.None, StyleOverride.None));
-        _ = b.Text(in txtStyle, $"Text oracle ({txtStyle.FontSize:F0}pt) · Clicks: {_buttonClicks}", stableKey: 22u);
-
-        Style btnRow = Ravia.Style.Default with
+        // Card 1: Chip.Variant preserved + Switch
+        OpenCard(ref b, 21u, "1. Chip (Variant preserved) & Switch"u8);
+        Style stripRow = Ravia.Style.Default with
         {
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             GapColumn = 8f,
         };
-        _ = b.OpenRow(in btnRow, stableKey: 23u);
-        _ = b.Button("Helper Btn"u8, key: HelperButtonKey);
+        _ = b.OpenRow(in stripRow, stableKey: 22u);
 
-        ComponentStyleContext btnCtx = b.GetComponentStyle(RaviaControlStyleTargets.Button);
-        StyleOverride resolvedPrim = btnCtx.ResolveRoot(in s_primVisualBase, in localOverride);
-        Style primStyle = b.BuildStyle(FrameBuilder.ButtonDefaultStyle, in resolvedPrim);
-        uint primIdx = b.OpenButton(
-            in primStyle,
-            selfId.Value,
-            PrimitiveButtonKey,
-            InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.Hoverable,
-            ElementNode.SimpleEventSlot);
-        b.ApplyStyleChannels(primIdx, in resolvedPrim);
-        Style primLabel = Ravia.Style.Default with
+        if (!b.TryGetChild(selfId, 23u, 1u, out Chip? primaryChip, out ComponentId primaryChipId))
         {
-            FontSize = 13f,
-            FontWeight = 600,
-            TextColor = primStyle.TextColor,
-            Flags = StyleFlags.TextNoWrap,
+            primaryChip = new Chip();
+            primaryChipId = b.MountChild(selfId, 23u, 1u, primaryChip);
+        }
+
+        primaryChip.Label = _activeChipVariant switch
+        {
+            ChipVariant.Filled => "Filled",
+            ChipVariant.Tonal => "Tonal",
+            _ => "Outlined",
         };
-        _ = b.Text(in primLabel, "Primitive Btn"u8, stableKey: 24u);
-        b.CloseButton();
+        primaryChip.Variant = _activeChipVariant;
+        primaryChip.Selected = _activeChipVariant == ChipVariant.Filled;
+        primaryChip.OnClick = _onChipVariantCycle;
+        primaryChip.AriaLabel = "Cycle chip variant";
+        primaryChip.Style = localOverride;
+        primaryChip.PublicClass = publicClass;
+        primaryChip.Unstyled = _applyUnstyled;
+        b.RenderChild(primaryChip, primaryChipId, paramsChanged: true);
+
+        if (!b.TryGetChild(selfId, 24u, 1u, out Chip? outlinedChip, out ComponentId outlinedChipId))
+        {
+            outlinedChip = new Chip();
+            outlinedChipId = b.MountChild(selfId, 24u, 1u, outlinedChip);
+        }
+
+        outlinedChip.Label = "Outlined";
+        outlinedChip.Variant = ChipVariant.Outlined;
+        outlinedChip.AriaLabel = "Outlined chip";
+        outlinedChip.Style = localOverride;
+        outlinedChip.PublicClass = publicClass;
+        outlinedChip.Unstyled = _applyUnstyled;
+        b.RenderChild(outlinedChip, outlinedChipId, paramsChanged: true);
+
+        if (!b.TryGetChild(selfId, 25u, 1u, out Switch? sw, out ComponentId swId))
+        {
+            sw = new Switch();
+            swId = b.MountChild(selfId, 25u, 1u, sw);
+        }
+
+        sw.Value = _switchChecked;
+        sw.ValueChanged = _onSwitchChanged;
+        sw.Label = "Active";
+        sw.AriaLabel = "Active toggle";
+        sw.Style = localOverride;
+        sw.PublicClass = publicClass;
+        sw.Unstyled = _applyUnstyled;
+        b.RenderChild(sw, swId, paramsChanged: true);
+
         b.CloseRow();
         b.CloseCol();
 
         // Card 2: Slider
-        OpenCard(ref b, 30u, "2. Slider (32/44pt, track|fill|thumb)"u8);
+        OpenCard(ref b, 30u, "2. Slider (32/44pt, root styling)"u8);
         if (!b.TryGetChild(selfId, 31u, 1u, out Slider? slider, out ComponentId sliderId))
         {
             slider = new Slider();
@@ -368,14 +438,16 @@ public sealed class LaneCShowcasePage : RaviaComponent
         slider.Step = 5.0;
         slider.ShowValueLabel = true;
         slider.ValueFormat = "F0";
-        slider.AriaLabel = "Baseline slider";
+        slider.AriaLabel = "Adopted slider";
         slider.ValueChanged = _onSliderChanged;
         slider.Style = localOverride;
+        slider.PublicClass = publicClass;
+        slider.Unstyled = _applyUnstyled;
         b.RenderChild(slider, sliderId, paramsChanged: true);
         b.CloseCol();
 
         // Card 3: NumericField
-        OpenCard(ref b, 40u, "3. NumericField (36/44pt, input|dec|inc)"u8);
+        OpenCard(ref b, 40u, "3. NumericField (36/44pt, root styling)"u8);
         if (!b.TryGetChild(selfId, 41u, 1u, out NumericField? numeric, out ComponentId numericId))
         {
             numeric = new NumericField();
@@ -387,16 +459,22 @@ public sealed class LaneCShowcasePage : RaviaComponent
         numeric.Max = 200.0;
         numeric.Step = 4.0;
         numeric.ShowSteppers = true;
-        numeric.AriaLabel = "Baseline numeric";
+        numeric.AriaLabel = "Adopted numeric";
         numeric.ValueChanged = _onNumericChanged;
         numeric.Style = localOverride;
+        numeric.PublicClass = publicClass;
+        numeric.Unstyled = _applyUnstyled;
         b.RenderChild(numeric, numericId, paramsChanged: true);
         b.CloseCol();
 
         b.CloseCol();
     }
 
-    private void RenderRightColumn(scoped ref FrameBuilder b, ComponentId selfId)
+    private void RenderRightColumn(
+        scoped ref FrameBuilder b,
+        ComponentId selfId,
+        int lutIdx,
+        StyleClassId publicClass)
     {
         Style colStyle = Ravia.Style.Default with
         {
@@ -409,7 +487,7 @@ public sealed class LaneCShowcasePage : RaviaComponent
         _ = b.OpenCol(in colStyle, stableKey: 50u);
 
         // Card 4: DataGrid
-        OpenCard(ref b, 51u, "4. DataGrid (LTR, 36pt rows, header|row|cell)"u8);
+        OpenCard(ref b, 51u, "4. DataGrid (LTR, 36pt rows, focus-safe)"u8);
         if (!b.TryGetChild(selfId, 52u, 1u, out DataGrid? grid, out ComponentId gridId))
         {
             grid = new DataGrid();
@@ -423,13 +501,15 @@ public sealed class LaneCShowcasePage : RaviaComponent
         grid.SelectionChanged = _onSelectionChanged;
         grid.ColumnHeaderTemplate = _headerFragment;
         grid.CellTemplate = _cellFragment;
-        grid.AriaLabel = "Baseline grid";
-        grid.Style = ResolveGridOverride();
+        grid.AriaLabel = "Adopted grid";
+        grid.Style = s_gridLut[lutIdx];
+        grid.PublicClass = publicClass;
+        grid.Unstyled = _applyUnstyled;
         b.RenderChild(grid, gridId, paramsChanged: true);
         b.CloseCol();
 
-        // Card 5: TreeView<string>
-        OpenCard(ref b, 60u, "5. TreeView<T> (GapRow=0, row|toggle|label)"u8);
+        // Card 5: TreeView<string> (preserves s_treeRoots/s_treePrimitives/s_treeControls for C9a_MF8 parity)
+        OpenCard(ref b, 60u, "5. TreeView<T> (GapRow=0, root styling)"u8);
         if (!b.TryGetChild(selfId, 61u, 1u, out TreeView<string>? tree, out ComponentId treeId))
         {
             tree = new TreeView<string>();
@@ -444,8 +524,10 @@ public sealed class LaneCShowcasePage : RaviaComponent
         tree.ExpandedKeysChanged = _onTreeExpandedChanged;
         tree.SelectedItem = _treeSelectedItem;
         tree.SelectedItemChanged = _onTreeSelectedChanged;
-        tree.AriaLabel = "Baseline tree";
-        tree.Style = ResolveTreeOverride();
+        tree.AriaLabel = "Adopted tree";
+        tree.Style = s_treeLut[lutIdx];
+        tree.PublicClass = publicClass;
+        tree.Unstyled = _applyUnstyled;
         b.RenderChild(tree, treeId, paramsChanged: true);
         b.CloseCol();
 
@@ -477,27 +559,35 @@ public sealed class LaneCShowcasePage : RaviaComponent
         _ = b.Text(in headingStyle, headingUtf8, stableKey: key + 100u);
     }
 
-    private StyleOverride ResolveLocalOverride() => (_applyPx5, _applyBorder0) switch
-    {
-        (true, true) => s_both,
-        (true, false) => s_px5,
-        (false, true) => s_border0,
-        _ => StyleOverride.None,
-    };
+    private int ResolveOverrideLutIndex() =>
+        (_applyPx5 ? 1 : 0) |
+        (_applyBorder0 ? 2 : 0) |
+        (_applyGlassNone ? 4 : 0);
 
-    private StyleOverride ResolveGridOverride() => (_applyPx5, _applyBorder0) switch
+    private static StyleOverride[] BuildOverrideLut(StyleOverride baseOverride)
     {
-        (true, true) => s_gridBoth,
-        (true, false) => s_gridPx5,
-        (false, true) => s_gridBorder0,
-        _ => s_gridHeight,
-    };
+        var lut = new StyleOverride[8];
+        for (int mask = 0; mask < 8; mask++)
+        {
+            StyleOverride acc = baseOverride;
+            if ((mask & 1) != 0)
+            {
+                acc = StyleOverride.Merge(in acc, in s_px5);
+            }
 
-    private StyleOverride ResolveTreeOverride() => (_applyPx5, _applyBorder0) switch
-    {
-        (true, true) => s_treeBoth,
-        (true, false) => s_treePx5,
-        (false, true) => s_treeBorder0,
-        _ => s_treeHeight,
-    };
+            if ((mask & 2) != 0)
+            {
+                acc = StyleOverride.Merge(in acc, in s_border0);
+            }
+
+            if ((mask & 4) != 0)
+            {
+                acc = StyleOverride.Merge(in acc, in s_glassNone);
+            }
+
+            lut[mask] = acc;
+        }
+
+        return lut;
+    }
 }

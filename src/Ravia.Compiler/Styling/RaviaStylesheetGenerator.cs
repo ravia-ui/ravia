@@ -42,9 +42,12 @@ public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
             {
                 provider.GlobalOptions.TryGetValue("build_property.ProjectDir", out string? projectDir);
                 provider.GlobalOptions.TryGetValue("build_property.RootNamespace", out string? rootNs);
+                provider.GlobalOptions.TryGetValue("build_property.RaviaStyleSelectorsVisibility", out string? selVis);
+                bool internalSelectors = string.Equals(selVis?.Trim(), "internal", StringComparison.OrdinalIgnoreCase);
                 return new StylesheetProjectOptions(
                     string.IsNullOrWhiteSpace(projectDir) ? null : projectDir!.Trim(),
-                    string.IsNullOrWhiteSpace(rootNs) ? null : rootNs!.Trim());
+                    string.IsNullOrWhiteSpace(rootNs) ? null : rootNs!.Trim(),
+                    internalSelectors);
             })
             .WithTrackingName("RaviaStylesheet.ProjectOptions");
 
@@ -183,27 +186,42 @@ public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
             })
             .WithTrackingName("RaviaStylesheet.ResolvedCatalog");
 
-        IncrementalValueProvider<((string? RootNamespace, bool HasManifestErrors) Meta, ResolvedStylesheetCatalog Catalog)> emissionInput = projectOptions
-            .Select(static (opts, _) => opts.RootNamespace)
+        IncrementalValueProvider<((((string? RootNamespace, bool InternalSelectors) Opts, bool HasManifestErrors) Meta, StyleManifestTable Manifest) Left, ResolvedStylesheetCatalog Catalog)> emissionInput = projectOptions
+            .Select(static (opts, _) => (opts.RootNamespace, opts.InternalSelectors))
             .Combine(hasManifestErrors)
+            .Combine(manifestTable)
             .Combine(resolvedCatalog)
             .WithTrackingName("RaviaStylesheet.EmissionInput");
 
-        // Emit stylesheet diagnostics and (when both stylesheet & manifest are error-free, T3) RaviaStyleProviders.g.cs.
+        // Emit stylesheet diagnostics and (when both stylesheet & manifest are error-free, T3)
+        // RaviaStyleProviders.g.cs and RaviaStyleSelectors.g.cs.
         context.RegisterSourceOutput(emissionInput, static (spc, pair) =>
         {
             ResolvedStylesheetCatalog catalog = pair.Catalog;
             ReportDiagnostics(spc, catalog.Diagnostics);
 
-            if (pair.Meta.HasManifestErrors)
+            bool hasManifestErrors = pair.Left.Meta.HasManifestErrors;
+            if (hasManifestErrors)
             {
                 return;
             }
 
-            string? providerSource = ComponentStyleEmitter.EmitProviders(pair.Meta.RootNamespace, catalog);
+            string? rootNs = pair.Left.Meta.Opts.RootNamespace;
+            string? providerSource = ComponentStyleEmitter.EmitProviders(rootNs, catalog);
             if (providerSource is not null)
             {
                 spc.AddSource(ComponentStyleEmitter.ProvidersHintName, providerSource);
+            }
+
+            string? selectorsSource = ComponentStyleEmitter.EmitSelectors(
+                rootNs,
+                pair.Left.Manifest,
+                catalog,
+                hasManifestErrors,
+                pair.Left.Meta.Opts.InternalSelectors);
+            if (selectorsSource is not null)
+            {
+                spc.AddSource(ComponentStyleEmitter.SelectorsHintName, selectorsSource);
             }
         });
     }
@@ -297,5 +315,5 @@ public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
                string.Equals(fileName, "ravia.theme.css", StringComparison.OrdinalIgnoreCase);
     }
 
-    private readonly record struct StylesheetProjectOptions(string? ProjectDir, string? RootNamespace);
+    private readonly record struct StylesheetProjectOptions(string? ProjectDir, string? RootNamespace, bool InternalSelectors);
 }

@@ -25,17 +25,23 @@ internal readonly record struct PublicClassCatalogEntry(
 /// project-root <c>Styles/*.ravia.css</c> files (suppresses all stylesheet parse diagnostics owned
 /// by <see cref="RaviaStylesheetGenerator"/>; <see cref="Empty"/> preserves the zero-style fast path).
 /// </summary>
-internal readonly record struct StylesheetPublicClassCatalog(
+internal readonly partial record struct StylesheetPublicClassCatalog(
     bool HasStylesheets,
     bool HasImplicitDefault,
     EquatableArray<string> SelectableSystemNames,
-    EquatableArray<PublicClassCatalogEntry> Classes)
+    EquatableArray<PublicClassCatalogEntry> Classes,
+    EquatableArray<TargetVariantCatalogEntry> Variants = default,
+    EquatableArray<ScopeCatalogEntry> Scopes = default,
+    EquatableArray<TargetStyleHints> TargetHints = default)
 {
     public static readonly StylesheetPublicClassCatalog Empty = new(
         HasStylesheets: false,
         HasImplicitDefault: false,
         EquatableArray<string>.Empty,
-        EquatableArray<PublicClassCatalogEntry>.Empty);
+        EquatableArray<PublicClassCatalogEntry>.Empty,
+        EquatableArray<TargetVariantCatalogEntry>.Empty,
+        EquatableArray<ScopeCatalogEntry>.Empty,
+        EquatableArray<TargetStyleHints>.Empty);
 
     public bool TryGetClass(string className, out PublicClassCatalogEntry entry)
     {
@@ -59,7 +65,13 @@ internal readonly record struct StylesheetPublicClassCatalog(
 
     public static StylesheetPublicClassCatalog Build(
         EquatableArray<StylesheetSourceFile> rawFiles,
-        CustomThemeModel customTheme)
+        CustomThemeModel customTheme) =>
+        Build(rawFiles, customTheme, StyleManifestTable.Empty);
+
+    public static StylesheetPublicClassCatalog Build(
+        EquatableArray<StylesheetSourceFile> rawFiles,
+        CustomThemeModel customTheme,
+        StyleManifestTable manifestTable)
     {
         if (rawFiles.IsEmpty)
         {
@@ -92,6 +104,7 @@ internal readonly record struct StylesheetPublicClassCatalog(
         var seenNormalizedSystems = new HashSet<string>(StringComparer.Ordinal);
         var systemNames = new List<string>(ordered.Count + 1);
         var systemClassSets = new List<(string SystemName, Dictionary<string, ParsedStyleBlock> Classes)>(ordered.Count);
+        var systemDocs = new List<(string SystemName, ParsedStylesheetDocument Doc, Dictionary<string, ParsedStyleBlock> Classes)>(ordered.Count);
         bool hasDefault = false;
 
         for (int i = 0; i < ordered.Count; i++)
@@ -128,6 +141,7 @@ internal readonly record struct StylesheetPublicClassCatalog(
 
             systemNames.Add(src.SystemName);
             systemClassSets.Add((src.SystemName, classMap));
+            systemDocs.Add((src.SystemName, doc, classMap));
         }
 
         bool hasImplicitDefault = !hasDefault;
@@ -191,11 +205,22 @@ internal readonly record struct StylesheetPublicClassCatalog(
                 hasResponsive));
         }
 
+        BuildSelectorInventories(
+            systemDocs,
+            hasImplicitDefault,
+            manifestTable,
+            out EquatableArray<TargetVariantCatalogEntry> variants,
+            out EquatableArray<ScopeCatalogEntry> scopes,
+            out EquatableArray<TargetStyleHints> targetHints);
+
         return new StylesheetPublicClassCatalog(
             HasStylesheets: true,
             HasImplicitDefault: hasImplicitDefault,
             EquatableArray<string>.FromList(systemNames),
-            EquatableArray<PublicClassCatalogEntry>.FromList(entries));
+            EquatableArray<PublicClassCatalogEntry>.FromList(entries),
+            variants,
+            scopes,
+            targetHints);
     }
 
     private static void ScanClassHintsIterative(

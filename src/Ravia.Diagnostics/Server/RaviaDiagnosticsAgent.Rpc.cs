@@ -139,6 +139,9 @@ public sealed partial class RaviaDiagnosticsAgent
             case "diagnostics.getDuplicateTarget":
                 return await HandleGetDuplicateTargetRpcAsync(ct).ConfigureAwait(false);
 
+            case "diagnostics.inspectEffectiveStyle":
+                return await HandleInspectEffectiveStyleRpcAsync(rawParams, ct).ConfigureAwait(false);
+
             case "diagnostics.setOverlay":
                 {
                     DiagnosticsOverlayOptions opts = ReadParams(rawParams, RaviaDiagnosticsJsonContext.Default.DiagnosticsOverlayOptions);
@@ -573,37 +576,8 @@ public sealed partial class RaviaDiagnosticsAgent
         out uint ownerKey,
         out ushort ownerEventSlot)
     {
-        uint fallbackComp = 0u;
-        uint fallbackKey = 0u;
-        ushort fallbackSlot = node.EventSlotId;
-
-        UiTreeNode? walk = node;
-        while (walk is not null)
-        {
-            if (walk.ComponentId != 0u)
-            {
-                if (walk.StableKey != 0u)
-                {
-                    ownerComp = walk.ComponentId;
-                    ownerKey = walk.StableKey;
-                    ownerEventSlot = walk.EventSlotId;
-                    return;
-                }
-
-                if (fallbackComp == 0u)
-                {
-                    fallbackComp = walk.ComponentId;
-                    fallbackKey = walk.StableKey;
-                    fallbackSlot = walk.EventSlotId;
-                }
-            }
-
-            walk = walk.ParentNodeIndex.HasValue ? FindNodeByIndex(tree, walk.ParentNodeIndex.Value) : null;
-        }
-
-        ownerComp = fallbackComp;
-        ownerKey = fallbackKey;
-        ownerEventSlot = fallbackSlot;
+        UiTreeNode owner = ResolveOwnerNode(tree, node, out ownerComp, out ownerKey);
+        ownerEventSlot = owner.EventSlotId;
     }
 
     private static DiagnosticsBoxModel BuildBoxModel(

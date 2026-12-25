@@ -6,8 +6,12 @@ namespace Ravia.Controls;
 /// header focus navigation (memoization-immune), and a <see cref="ComponentId"/>-persisted
 /// <see cref="AccordionCoordinator"/> for <c>Home</c>/<c>End</c> and coordinated toggling (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Accordion")]
 public sealed class Accordion : RaviaComponent, IShortcutHandler
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Accordion;
+
     private const uint GroupKey = 0x4143_4344u; // 'ACCD'
     private const uint ScopeCascadeSite = 1u;
 
@@ -69,6 +73,18 @@ public sealed class Accordion : RaviaComponent, IShortcutHandler
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>Accordion.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>
     /// Optional expand/collapse animation duration in milliseconds cascaded to descendant
@@ -158,21 +174,33 @@ public sealed class Accordion : RaviaComponent, IShortcutHandler
             _hasScope = true;
         }
 
-        Style rootStyle = global::Ravia.Style.Default with
+        Style structuralRoot = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
             GapRow = 6f,
         };
-        Style.ApplyTo(ref rootStyle);
+        StyleOverride localStyle = Style;
+        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRoot,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            Disabled ? StyleConditionFlags.Disabled : StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref rootStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref rootStyle, in resolved);
         }
 
         uint rootIdx = b.BeginShortcutScope(in rootStyle, this, !Disabled, selfId.Value, GroupKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
         _coordinator.SetGroupRoot(rootIdx);
         b.SetFocusScope(rootIdx, selfId.Value, GroupKey, FocusScopeMode.Directional2D | FocusScopeMode.Wrap);
         b.SetAccessibilityRole(rootIdx, selfId.Value, GroupKey, AccessibilityRole.Group);

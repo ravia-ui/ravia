@@ -95,7 +95,7 @@ internal sealed class DateTimePickerSheetModal : RaviaModalComponent<DateTimePic
 
         if (!b.TryGetChild(selfId, CalendarCallSiteId, 0u, out Calendar? cal, out ComponentId calId))
         {
-            cal = new Calendar();
+            cal = new Calendar { SuppressGlobalTargetStyle = true };
             calId = b.MountChild(selfId, CalendarCallSiteId, 0u, cal);
         }
 
@@ -113,7 +113,7 @@ internal sealed class DateTimePickerSheetModal : RaviaModalComponent<DateTimePic
 
         if (!b.TryGetChild(selfId, TimeCallSiteId, 0u, out TimeSelector? sel, out ComponentId selId))
         {
-            sel = new TimeSelector();
+            sel = new TimeSelector { SuppressGlobalTargetStyle = true };
             selId = b.MountChild(selfId, TimeCallSiteId, 0u, sel);
         }
 

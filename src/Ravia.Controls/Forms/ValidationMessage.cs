@@ -5,8 +5,12 @@ namespace Ravia.Controls;
 /// <see cref="FormContext"/> with <see cref="AccessibilityRole.Status"/> semantics and <c>0</c> emitted
 /// nodes when valid (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("ValidationMessage")]
 public sealed class ValidationMessage : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.ValidationMessage;
+
     private const uint RootKey = 0x564D_5347u; // 'VMSG'
 
     private FormContext? _cascadedContext;
@@ -34,6 +38,18 @@ public sealed class ValidationMessage : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional named style variant selector matched against stylesheet <c>ValidationMessage.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
 
     /// <summary>Optional explicit <c>TestId</c> lookup key for <c>Ravia.Testing</c> and E2E drivers.</summary>
     [Parameter]
@@ -86,18 +102,35 @@ public sealed class ValidationMessage : RaviaComponent
             return;
         }
 
-        Style rowStyle = global::Ravia.Style.Default with
+        Style structuralRow = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             GapColumn = 6f,
         };
-        Style.ApplyTo(ref rowStyle);
+        StyleOverride localStyle = Style;
+        Style rowStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRow,
+            StyleOverride.None,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolved);
 
         uint rootIdx = b.OpenBox(in rowStyle, selfId.Value, RootKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Status);
         b.SetAccessibilityState(rootIdx, selfId.Value, RootKey, AccessibilityStates.LiveAssertive | AccessibilityStates.Invalid);
         b.SetTestId(rootIdx, selfId.Value, RootKey, TestId);
+
+        ColorToken effectiveFg = (resolved.Mask & StyleOverrideMask.TextColor) != 0
+            ? rowStyle.TextColor
+            : ColorToken.FromTheme(ThemeColorId.Danger);
 
         if (ShowIcon)
         {
@@ -105,7 +138,7 @@ public sealed class ValidationMessage : RaviaComponent
             {
                 Width = Dimension.Px(14f),
                 Height = Dimension.Px(14f),
-                TextColor = ColorToken.FromTheme(ThemeColorId.Danger),
+                TextColor = effectiveFg,
                 FlexShrink = 0f,
             };
             _ = b.Icon(in iconStyle, RaviaIcon.Error);
@@ -115,11 +148,13 @@ public sealed class ValidationMessage : RaviaComponent
         {
             FontSize = 12f,
             FontWeight = 500,
-            TextColor = ColorToken.FromTheme(ThemeColorId.Danger),
+            TextColor = effectiveFg,
             FlexShrink = 1f,
             MinWidth = Dimension.Px(0f),
         };
-        _ = b.Text(in txtStyle, $"{error}");
+        ControlRootStyleHelper.ApplyTextTypography(ref txtStyle, in rowStyle, in resolved);
+        uint txtIdx = b.Text(in txtStyle, $"{error}");
+        ControlRootStyleHelper.ApplyLabelNodeExt(ref b, txtIdx, in resolved);
         b.CloseBox();
     }
 

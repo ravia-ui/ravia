@@ -10,8 +10,12 @@ namespace Ravia.Controls;
 /// <see cref="WindowSizeClass.Compact"/> (0 B steady-state GC, Hot Reload <c>ENC0021</c>-safe).
 /// </summary>
 /// <typeparam name="TItem">Item model type (unconstrained; supports both reference and value types without boxing).</typeparam>
+[RaviaStyleTarget("Autocomplete")]
 public sealed partial class Autocomplete<TItem> : RaviaComponent, IPopupSurfaceOwner
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Autocomplete;
+
     private const uint InputKey = 0x4143_494Eu; // 'ACIN'
     private const uint ClearBtnKey = 0x4143_434Cu; // 'ACCL'
     private const uint PortalKey = 0x4143_5054u; // 'ACPT'
@@ -147,6 +151,18 @@ public sealed partial class Autocomplete<TItem> : RaviaComponent, IPopupSurfaceO
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>True when the suggestion popup or adaptive sheet is currently open.</summary>
     public bool IsOpen => _isOpen || _sheetOpen;
 
@@ -220,14 +236,30 @@ public sealed partial class Autocomplete<TItem> : RaviaComponent, IPopupSurfaceO
         bool showClear = Clearable && !Disabled && (hasSelection || hasInputText);
         bool useSheet = ShouldUseSheet();
 
-        Style outerStyle = global::Ravia.Style.Default with
+        InteractionState inputInteraction = Disabled ? default : b.GetInteraction(InputKey);
+        bool inputFocused = inputInteraction.IsFocused;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in inputInteraction, Disabled);
+
+        Style structuralOuter = global::Ravia.Style.Default with
         {
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             GapColumn = 4f,
             MinWidth = Dimension.Px(160f),
         };
-        Style.ApplyTo(ref outerStyle);
+        StyleOverride visualOuter = StyleOverride.None;
+        Style outerStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralOuter,
+            in visualOuter,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolvedOuter);
 
         if (Disabled)
         {
@@ -242,13 +274,12 @@ public sealed partial class Autocomplete<TItem> : RaviaComponent, IPopupSurfaceO
                 _isLoading = false;
             }
 
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref outerStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref outerStyle, in resolvedOuter);
         }
 
-        _ = b.OpenBox(in outerStyle);
+        uint outerIdx = b.OpenBox(in outerStyle);
+        ControlRootStyleHelper.ApplyChannels(ref b, outerIdx, in resolvedOuter);
 
-        bool inputFocused = !Disabled && b.IsFocused(selfId.Value, InputKey);
         Style triggerWrapStyle = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
@@ -264,6 +295,7 @@ public sealed partial class Autocomplete<TItem> : RaviaComponent, IPopupSurfaceO
             BorderWidth = inputFocused || IsOpen ? 1.5f : 1f,
             BorderColor = ColorToken.FromTheme(inputFocused || IsOpen ? ThemeColorId.FocusRing : ThemeColorId.BorderSubtle),
         };
+        ControlRootStyleHelper.StripUnstyledTriggerChrome(ref triggerWrapStyle, Unstyled, inputFocused || IsOpen);
         _ = b.OpenBox(in triggerWrapStyle);
 
         Style searchIconStyle = global::Ravia.Style.Default with

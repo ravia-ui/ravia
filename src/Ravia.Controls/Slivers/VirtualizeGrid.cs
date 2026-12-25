@@ -9,8 +9,12 @@ namespace Ravia.Controls;
 /// <c>&lt;ScrollView&gt;</c> (0 B steady-state GC).
 /// </summary>
 /// <typeparam name="TItem">Item element type.</typeparam>
+[RaviaStyleTarget("VirtualizeGrid")]
 public sealed class VirtualizeGrid<TItem> : RaviaComponent
 {
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.VirtualizeGrid;
+
     private const uint GridContainerKey = 0x5647_5244u; // 'VGRD'
     private const uint VirtualizeSlotKey = 0x5647_5654u; // 'VGVT'
 
@@ -86,6 +90,18 @@ public sealed class VirtualizeGrid<TItem> : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant for global component stylesheets.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class applied after target and variant rules.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips default visual chrome and global target stylesheet rules.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <summary>Most recently resolved column count used during rendering.</summary>
     public int EffectiveColumns => _resolvedColumns;
 
@@ -114,16 +130,29 @@ public sealed class VirtualizeGrid<TItem> : RaviaComponent
         float safeRowGap = float.IsFinite(RowGap) && RowGap > 0f ? RowGap : 0f;
         float safeColGap = float.IsFinite(ColumnGap) && ColumnGap > 0f ? ColumnGap : 0f;
 
-        Style containerStyle = global::Ravia.Style.Default with
+        Style structuralBase = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
             GapRow = safeRowGap,
             FlexShrink = 0f,
         };
-        Style.ApplyTo(ref containerStyle);
+        StyleOverride visualDefaults = StyleOverride.None;
+        Style containerStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralBase,
+            in visualDefaults,
+            Style,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            StyleConditionFlags.None,
+            suppressGlobalRules: false,
+            attachVisualEffect: true,
+            out StyleOverride resolvedRoot);
 
         uint containerIdx = b.OpenBox(in containerStyle, selfId.Value, GridContainerKey);
+        ControlRootStyleHelper.ApplyChannels(ref b, containerIdx, in resolvedRoot);
         b.RegisterLayoutSettleWaiter(selfId, containerIdx, _settledWidth, _settledHeight, GridContainerKey);
         b.SetAccessibilityRole(containerIdx, selfId.Value, GridContainerKey, AccessibilityRole.Group);
         b.SetFocusScope(containerIdx, selfId.Value, GridContainerKey, FocusScopeMode.Directional2D);

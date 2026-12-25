@@ -22,6 +22,7 @@ internal sealed partial class RazorCodeEmitter
         string volumeExpr = "1f";
         string playbackRateExpr = "1f";
         string drmProtectedExpr = "false";
+        PrimitiveStyleSelectorAttrs selectors = default;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -30,6 +31,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = ParseClassAttr(attr);
+            }
+            else if (TryParsePrimitiveStyleSelectorAttr(attr, "VideoSurface", ref selectors))
+            {
             }
             else if (TryParseDynamicStyleAttribute(attr, "VideoSurface", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -101,6 +105,8 @@ internal sealed partial class RazorCodeEmitter
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
+        FinalizePrimitiveStyleSelectors("VideoSurface", parsedClass, ref selectors);
+        bool usesStyleProvider = selectors.UsesStyleProvider;
         bool hasTooltipChild = HasDirectTooltipChild(el.Children);
         int styleId = _styleCounter++;
         string stylePrefix = "Style_N" + styleId.ToString(CultureInfo.InvariantCulture);
@@ -111,9 +117,10 @@ internal sealed partial class RazorCodeEmitter
             isButton: false,
             boundEvents,
             parsedClass,
-            forceHoverable: hasTooltipChild);
+            forceHoverable: hasTooltipChild || selectors.EffectiveTargetHoverOrActive,
+            forceFocusable: selectors.EffectiveTargetFocus);
 
-        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: dynamicStyleExpr is not null || parsedClass.HasAnyResponsive);
+        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: dynamicStyleExpr is not null || parsedClass.HasAnyResponsive, usesStyleProvider: usesStyleProvider);
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
         bool needsBlock = true;
 
@@ -132,7 +139,8 @@ internal sealed partial class RazorCodeEmitter
             keyArg,
             innerIndent,
             dynamicStyleExpr,
-            dynamicStyleSpan);
+            dynamicStyleSpan,
+            selectors: selectors);
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         string propsVar = "__vp" + styleId.ToString(CultureInfo.InvariantCulture);
@@ -150,7 +158,7 @@ internal sealed partial class RazorCodeEmitter
             .AppendLine(");");
 
         AppendIndent(innerIndent);
-        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null || usesStyleProvider;
         string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr, forceCapture: needsNodeVisuals);
         if (nodeVar is null)
         {
@@ -169,17 +177,19 @@ internal sealed partial class RazorCodeEmitter
 
         _renderBody.AppendLine(");");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, usesStyleProvider: usesStyleProvider);
 
         if (!el.Children.IsEmpty)
         {
             KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
-            bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
+            bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null, usesStyleProvider: usesStyleProvider);
+            bool pushedNodeExt = PushNodeExtScope(styleId, parsedClass, dynamicStyleExpr, innerIndent, usesStyleProvider: usesStyleProvider);
             _enclosingElementKeys.Add(keyArg);
 
             EmitNodeList(el.Children, innerIndent);
 
             _enclosingElementKeys.RemoveAt(_enclosingElementKeys.Count - 1);
+            PopNodeExtScope(pushedNodeExt);
             if (pushedText)
             {
                 _textStyleScopes.RemoveAt(_textStyleScopes.Count - 1);

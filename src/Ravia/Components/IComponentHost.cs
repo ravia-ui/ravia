@@ -451,6 +451,20 @@ public interface IComponentHost
         _ = observer;
     }
 
+    /// <summary>Records the active-arena node index that received <paramref name="ownerId"/>'s resolved root style (0 B GC).</summary>
+    void RecordStyledRootNode(ComponentId ownerId, uint nodeIndex)
+    {
+        _ = ownerId;
+        _ = nodeIndex;
+    }
+
+    /// <summary>Records the <see cref="StyleConditionFlags"/> used when resolving <paramref name="ownerId"/>'s root style (0 B GC).</summary>
+    void RecordStyledRootConditions(ComponentId ownerId, StyleConditionFlags conditions)
+    {
+        _ = ownerId;
+        _ = conditions;
+    }
+
     /// <summary>
     /// Reads the most recently laid-out viewport-space <see cref="LayoutBox"/> for
     /// (<paramref name="ownerId"/>, <paramref name="stableKey"/>) using an optional <paramref name="nodeIndexHint"/>

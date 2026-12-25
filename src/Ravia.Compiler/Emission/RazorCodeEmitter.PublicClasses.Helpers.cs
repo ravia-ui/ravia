@@ -7,8 +7,34 @@ internal sealed partial class RazorCodeEmitter
 {
     private bool _emittedPublicClassFocusHelper;
     private bool _emittedPublicClassDynGradHelper;
+    private bool _emittedToStyleVariantIdHelper;
+    private bool _emittedToStyleScopeIdHelper;
 
-    private void EnsurePublicClassFocusHelper()
+    private void EnsureToStyleVariantIdHelper()
+    {
+        if (_emittedToStyleVariantIdHelper)
+        {
+            return;
+        }
+
+        _emittedToStyleVariantIdHelper = true;
+        _styleMethods.AppendLine("    private static global::Ravia.StyleVariantId __ToStyleVariantId(global::Ravia.StyleVariantId value) => value;");
+        _styleMethods.AppendLine("    private static global::Ravia.StyleVariantId __ToStyleVariantId(string? name) => string.IsNullOrWhiteSpace(name) ? global::Ravia.StyleVariantId.None : global::Ravia.StyleVariantId.FromName(name);");
+    }
+
+    private void EnsureToStyleScopeIdHelper()
+    {
+        if (_emittedToStyleScopeIdHelper)
+        {
+            return;
+        }
+
+        _emittedToStyleScopeIdHelper = true;
+        _styleMethods.AppendLine("    private static global::Ravia.StyleScopeId __ToStyleScopeId(global::Ravia.StyleScopeId value) => value;");
+        _styleMethods.AppendLine("    private static global::Ravia.StyleScopeId __ToStyleScopeId(string? name) => string.IsNullOrWhiteSpace(name) ? global::Ravia.StyleScopeId.None : global::Ravia.StyleScopeId.FromName(name);");
+    }
+
+    private void EnsureStyleFocusHelper()
     {
         if (_emittedPublicClassFocusHelper)
         {
@@ -16,44 +42,97 @@ internal sealed partial class RazorCodeEmitter
         }
 
         _emittedPublicClassFocusHelper = true;
-        _styleMethods.AppendLine("    private static bool __HasActivePublicClassFocus(");
-        _styleMethods.AppendLine("        global::Ravia.IStyleProvider? provider,");
-        _styleMethods.AppendLine("        global::Ravia.StyleClassId cls,");
-        _styleMethods.AppendLine("        global::Ravia.StyleBreakpointBucket breakpoint)");
+        _styleMethods.AppendLine("    private static bool __HasActiveStyleFocus(");
+        _styleMethods.AppendLine("        in global::Ravia.ComponentStyleContext ctx,");
+        _styleMethods.AppendLine("        global::Ravia.StyleClassId cls)");
         _styleMethods.AppendLine("    {");
-        _styleMethods.AppendLine("        if (provider is null || !cls.IsValid || !provider.HasPublicClass(cls))");
+        _styleMethods.AppendLine("        global::Ravia.IStyleProvider? provider = ctx.Provider;");
+        _styleMethods.AppendLine("        if (provider is null)");
         _styleMethods.AppendLine("        {");
         _styleMethods.AppendLine("            return false;");
         _styleMethods.AppendLine("        }");
         _styleMethods.AppendLine("        global::Ravia.StyleOverride probe = default;");
         _styleMethods.AppendLine("        global::Ravia.StyleImpact impact = default;");
-        _styleMethods.AppendLine("        int maxBp = breakpoint == global::Ravia.StyleBreakpointBucket.None");
+        _styleMethods.AppendLine("        int maxBp = ctx.Breakpoint == global::Ravia.StyleBreakpointBucket.None");
         _styleMethods.AppendLine("            ? 0");
-        _styleMethods.AppendLine("            : global::System.Math.Min((int)breakpoint, (int)global::Ravia.StyleBreakpointBucket.Xl);");
-        _styleMethods.AppendLine("        for (int bp = 0; bp <= maxBp; bp++)");
+        _styleMethods.AppendLine("            : global::System.Math.Min((int)ctx.Breakpoint, (int)global::Ravia.StyleBreakpointBucket.Xl);");
+        _styleMethods.AppendLine("        if (!ctx.IsUnstyled && ctx.Target.IsValid && provider.HasTarget(ctx.Target))");
         _styleMethods.AppendLine("        {");
-        _styleMethods.AppendLine("            if (provider.TryApplyPublicClass(cls, global::Ravia.StyleConditionBucket.Focus, (global::Ravia.StyleBreakpointBucket)bp, ref probe, ref impact))");
+        _styleMethods.AppendLine("            for (int bp = 0; bp <= maxBp; bp++)");
         _styleMethods.AppendLine("            {");
-        _styleMethods.AppendLine("                return true;");
+        _styleMethods.AppendLine("                var bpBucket = (global::Ravia.StyleBreakpointBucket)bp;");
+        _styleMethods.AppendLine("                var baseKey = new global::Ravia.StyleRuleLookupKey(ctx.Target, State: global::Ravia.StyleConditionBucket.Focus, Breakpoint: bpBucket);");
+        _styleMethods.AppendLine("                if (provider.TryApplyRule(in baseKey, ref probe, ref impact))");
+        _styleMethods.AppendLine("                {");
+        _styleMethods.AppendLine("                    return true;");
+        _styleMethods.AppendLine("                }");
+        _styleMethods.AppendLine("                for (int i = 0; i < ctx.Scopes.Count; i++)");
+        _styleMethods.AppendLine("                {");
+        _styleMethods.AppendLine("                    var scopeKey = new global::Ravia.StyleRuleLookupKey(ctx.Target, Scope: ctx.Scopes[i], State: global::Ravia.StyleConditionBucket.Focus, Breakpoint: bpBucket);");
+        _styleMethods.AppendLine("                    if (provider.TryApplyRule(in scopeKey, ref probe, ref impact))");
+        _styleMethods.AppendLine("                    {");
+        _styleMethods.AppendLine("                        return true;");
+        _styleMethods.AppendLine("                    }");
+        _styleMethods.AppendLine("                }");
+        _styleMethods.AppendLine("                if (ctx.Variant.IsValid)");
+        _styleMethods.AppendLine("                {");
+        _styleMethods.AppendLine("                    var varKey = new global::Ravia.StyleRuleLookupKey(ctx.Target, Variant: ctx.Variant, State: global::Ravia.StyleConditionBucket.Focus, Breakpoint: bpBucket);");
+        _styleMethods.AppendLine("                    if (provider.TryApplyRule(in varKey, ref probe, ref impact))");
+        _styleMethods.AppendLine("                    {");
+        _styleMethods.AppendLine("                        return true;");
+        _styleMethods.AppendLine("                    }");
+        _styleMethods.AppendLine("                    for (int i = 0; i < ctx.Scopes.Count; i++)");
+        _styleMethods.AppendLine("                    {");
+        _styleMethods.AppendLine("                        var svKey = new global::Ravia.StyleRuleLookupKey(ctx.Target, Scope: ctx.Scopes[i], Variant: ctx.Variant, State: global::Ravia.StyleConditionBucket.Focus, Breakpoint: bpBucket);");
+        _styleMethods.AppendLine("                        if (provider.TryApplyRule(in svKey, ref probe, ref impact))");
+        _styleMethods.AppendLine("                        {");
+        _styleMethods.AppendLine("                            return true;");
+        _styleMethods.AppendLine("                        }");
+        _styleMethods.AppendLine("                    }");
+        _styleMethods.AppendLine("                }");
+        _styleMethods.AppendLine("            }");
+        _styleMethods.AppendLine("        }");
+        _styleMethods.AppendLine("        if (cls.IsValid && provider.HasPublicClass(cls))");
+        _styleMethods.AppendLine("        {");
+        _styleMethods.AppendLine("            for (int bp = 0; bp <= maxBp; bp++)");
+        _styleMethods.AppendLine("            {");
+        _styleMethods.AppendLine("                if (provider.TryApplyPublicClass(cls, global::Ravia.StyleConditionBucket.Focus, (global::Ravia.StyleBreakpointBucket)bp, ref probe, ref impact))");
+        _styleMethods.AppendLine("                {");
+        _styleMethods.AppendLine("                    return true;");
+        _styleMethods.AppendLine("                }");
         _styleMethods.AppendLine("            }");
         _styleMethods.AppendLine("        }");
         _styleMethods.AppendLine("        return false;");
         _styleMethods.AppendLine("    }");
         _styleMethods.AppendLine();
-        _styleMethods.AppendLine("    private static bool __HasActivePublicClassFocus(");
-        _styleMethods.AppendLine("        global::Ravia.IStyleProvider? provider,");
-        _styleMethods.AppendLine("        scoped global::System.ReadOnlySpan<global::Ravia.StyleClassId> classes,");
-        _styleMethods.AppendLine("        global::Ravia.StyleBreakpointBucket breakpoint)");
+        _styleMethods.AppendLine("    private static bool __HasActiveStyleFocus(");
+        _styleMethods.AppendLine("        in global::Ravia.ComponentStyleContext ctx,");
+        _styleMethods.AppendLine("        scoped global::System.ReadOnlySpan<global::Ravia.StyleClassId> classes)");
         _styleMethods.AppendLine("    {");
+        _styleMethods.AppendLine("        if (__HasActiveStyleFocus(in ctx, global::Ravia.StyleClassId.None))");
+        _styleMethods.AppendLine("        {");
+        _styleMethods.AppendLine("            return true;");
+        _styleMethods.AppendLine("        }");
+        _styleMethods.AppendLine("        global::Ravia.IStyleProvider? provider = ctx.Provider;");
         _styleMethods.AppendLine("        if (provider is null)");
         _styleMethods.AppendLine("        {");
         _styleMethods.AppendLine("            return false;");
         _styleMethods.AppendLine("        }");
+        _styleMethods.AppendLine("        global::Ravia.StyleOverride probe = default;");
+        _styleMethods.AppendLine("        global::Ravia.StyleImpact impact = default;");
+        _styleMethods.AppendLine("        int maxBp = ctx.Breakpoint == global::Ravia.StyleBreakpointBucket.None");
+        _styleMethods.AppendLine("            ? 0");
+        _styleMethods.AppendLine("            : global::System.Math.Min((int)ctx.Breakpoint, (int)global::Ravia.StyleBreakpointBucket.Xl);");
         _styleMethods.AppendLine("        for (int i = 0; i < classes.Length; i++)");
         _styleMethods.AppendLine("        {");
-        _styleMethods.AppendLine("            if (__HasActivePublicClassFocus(provider, classes[i], breakpoint))");
+        _styleMethods.AppendLine("            global::Ravia.StyleClassId cls = classes[i];");
+        _styleMethods.AppendLine("            if (!cls.IsValid || !provider.HasPublicClass(cls)) continue;");
+        _styleMethods.AppendLine("            for (int bp = 0; bp <= maxBp; bp++)");
         _styleMethods.AppendLine("            {");
-        _styleMethods.AppendLine("                return true;");
+        _styleMethods.AppendLine("                if (provider.TryApplyPublicClass(cls, global::Ravia.StyleConditionBucket.Focus, (global::Ravia.StyleBreakpointBucket)bp, ref probe, ref impact))");
+        _styleMethods.AppendLine("                {");
+        _styleMethods.AppendLine("                    return true;");
+        _styleMethods.AppendLine("                }");
         _styleMethods.AppendLine("            }");
         _styleMethods.AppendLine("        }");
         _styleMethods.AppendLine("        return false;");

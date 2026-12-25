@@ -5,8 +5,16 @@ namespace Ravia.Controls;
 /// animated checkmark/minus icon scale-in, SDF tap-ripple, <see cref="InputModality"/>-aware touch target
 /// sizing, and <see cref="AccessibilityRole.CheckBox"/> semantics (0 B steady-state GC).
 /// </summary>
+[RaviaStyleTarget("Checkbox")]
 public sealed class Checkbox : RaviaComponent
 {
+    private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
+        .WithPadding(new Edges(4f, 6f, 4f, 4f))
+        .WithBorderRadius(Corners.All(8f));
+
+    /// <inheritdoc />
+    public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Checkbox;
+
     private const uint RootKey = 0x4348_4B42u; // 'CHKB'
     private const uint GlyphSpringKey = 0x4348_474Cu; // 'CHGL'
     private const uint BoxColorKey = 0x4348_4243u; // 'CHBC'
@@ -53,6 +61,18 @@ public sealed class Checkbox : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional named style variant selector matched against stylesheet <c>Checkbox.variant</c> rules.</summary>
+    [Parameter]
+    public StyleVariantId StyleVariant { get; set; }
+
+    /// <summary>Optional public stylesheet class identifier bound from <c>Class="..."</c> by <c>Ravia.Compiler</c>.</summary>
+    [Parameter]
+    public StyleClassId PublicClass { get; set; }
+
+    /// <summary>When <c>true</c>, strips visual defaults and application stylesheet rules while preserving structure, focus, semantics, and local <see cref="Style"/> overrides.</summary>
+    [Parameter]
+    public bool Unstyled { get; set; }
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
@@ -77,10 +97,12 @@ public sealed class Checkbox : RaviaComponent
         ComponentId selfId = b.OwnerId;
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
         bool standaloneTouch = string.IsNullOrEmpty(Label) && _viewport.InputModality == InputModality.Touch;
-        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, RootKey);
+        InteractionState rootInteraction = Disabled ? default : b.GetInteraction(RootKey);
+        bool focused = rootInteraction.ShowFocusRing;
         bool filled = Value || Indeterminate;
+        StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in rootInteraction, Disabled);
 
-        Style rowStyle = global::Ravia.Style.Default with
+        Style structuralRow = global::Ravia.Style.Default with
         {
             MinWidth = standaloneTouch ? Dimension.Px(ControlMetrics.MinTouchTargetPt) : Dimension.Auto,
             MinHeight = Dimension.Px(minH),
@@ -88,15 +110,29 @@ public sealed class Checkbox : RaviaComponent
             JustifyContent = standaloneTouch ? JustifyContent.Center : JustifyContent.FlexStart,
             AlignItems = AlignItems.Center,
             GapColumn = 10f,
-            Padding = new Edges(4f, 6f, 4f, 4f),
-            BorderRadius = Corners.All(8f),
         };
-        Style.ApplyTo(ref rowStyle);
+        StyleOverride localStyle = Style;
+        Style rowStyle = ControlRootStyleHelper.ResolveRoot(
+            ref b,
+            in structuralRow,
+            in s_rootVisualDefaults,
+            in localStyle,
+            StyleVariant,
+            PublicClass,
+            Unstyled,
+            conditions,
+            suppressGlobalRules: false,
+            attachVisualEffect: !Disabled,
+            out StyleOverride resolved);
+        ControlRootStyleHelper.EnforceTouchMinSize(
+            ref rowStyle,
+            _viewport.InputModality,
+            enforceMinHeight: true,
+            enforceMinWidth: standaloneTouch);
 
         if (Disabled)
         {
-            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
-            b.AttachVisualEffect(ref rowStyle, in dimFx);
+            ControlRootStyleHelper.AttachDisabledDim(ref b, ref rowStyle, in resolved);
         }
 
         InteractionFlags flags = Disabled
@@ -109,6 +145,7 @@ public sealed class Checkbox : RaviaComponent
             RootKey,
             flags,
             Disabled ? ElementNode.NoEventSlot : ToggleSlotId);
+        ControlRootStyleHelper.ApplyChannels(ref b, rootIdx, in resolved);
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.CheckBox);
         ReadOnlySpan<byte> a11yValue = Indeterminate ? "Mixed"u8 : (Value ? "Checked"u8 : "Unchecked"u8);
         b.SetAccessibilityValue(rootIdx, selfId.Value, RootKey, a11yValue);
@@ -175,7 +212,9 @@ public sealed class Checkbox : RaviaComponent
                 TextColor = ColorToken.FromTheme(Disabled ? ThemeColorId.TextMuted : ThemeColorId.TextPrimary),
                 Flags = StyleFlags.TextNoWrap,
             };
-            _ = b.Text(in labelStyle, $"{Label}");
+            ControlRootStyleHelper.ApplyTextTypography(ref labelStyle, in rowStyle, in resolved);
+            uint lblIdx = b.Text(in labelStyle, $"{Label}");
+            ControlRootStyleHelper.ApplyLabelNodeExt(ref b, lblIdx, in resolved);
         }
 
         b.CloseBox();

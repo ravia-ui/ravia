@@ -308,6 +308,385 @@ internal sealed partial class RazorCodeEmitter
         }
     }
 
+    private readonly struct BoundCustomStyleParam
+    {
+        public readonly string TypeName;
+        public readonly string ParamName;
+        public readonly string PropName;
+        public readonly string ValueExpr;
+        public readonly bool EmitExprDirective;
+        public readonly SourceSpan Span;
+
+        public BoundCustomStyleParam(
+            string typeName,
+            string paramName,
+            string propName,
+            string valueExpr,
+            bool emitExprDirective = false,
+            SourceSpan span = default)
+        {
+            TypeName = typeName;
+            ParamName = paramName;
+            PropName = propName;
+            ValueExpr = valueExpr;
+            EmitExprDirective = emitExprDirective;
+            Span = span;
+        }
+    }
+
+    private void ValidateAndPrepareCustomComponentStyleSelectors(
+        string tagName,
+        bool hasMetadata,
+        in ComponentDescriptor desc,
+        List<RazorAttributeNode> paramAttrs,
+        out List<BoundCustomStyleParam>? styleSelectorParams)
+    {
+        styleSelectorParams = null;
+
+        int variantIdx = -1;
+        int styleVariantIdx = -1;
+        int unstyledIdx = -1;
+        for (int i = 0; i < paramAttrs.Count; i++)
+        {
+            string name = paramAttrs[i].Name;
+            if (string.Equals(name, "Variant", StringComparison.Ordinal))
+            {
+                variantIdx = i;
+            }
+            else if (string.Equals(name, "StyleVariant", StringComparison.Ordinal))
+            {
+                styleVariantIdx = i;
+            }
+            else if (string.Equals(name, "Unstyled", StringComparison.Ordinal))
+            {
+                unstyledIdx = i;
+            }
+        }
+
+        if (variantIdx < 0 && styleVariantIdx < 0 && unstyledIdx < 0)
+        {
+            return;
+        }
+
+        // Gate missing-parameter RAV098 strictly on hasMetadata so unresolved tags produce CS0246, not spurious RAV098.
+        if (!hasMetadata)
+        {
+            return;
+        }
+
+        RazorAttributeNode? variantAttr = variantIdx >= 0 ? paramAttrs[variantIdx] : null;
+        RazorAttributeNode? styleVariantAttr = styleVariantIdx >= 0 ? paramAttrs[styleVariantIdx] : null;
+        RazorAttributeNode? unstyledAttr = unstyledIdx >= 0 ? paramAttrs[unstyledIdx] : null;
+
+        bool removeVariant = false;
+        bool removeStyleVariant = false;
+        bool removeUnstyled = false;
+
+        bool isUnstyledLiteralTrue = false;
+        BoundCustomStyleParam? boundUnstyled = null;
+
+        // 1. Validate and prepare Unstyled.
+        if (unstyledAttr is not null)
+        {
+            removeUnstyled = true;
+            if (!desc.HasUnstyledParameter)
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo(
+                    "RAV098",
+                    unstyledAttr.Span,
+                    tagName,
+                    $"component '<{tagName}>' does not declare '[Parameter] public bool Unstyled {{ get; set; }}'"));
+            }
+            else if (unstyledAttr.ValueKind == RazorAttributeValueKind.Literal)
+            {
+                string trimmed = unstyledAttr.Value.Trim();
+                if (string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    isUnstyledLiteralTrue = true;
+                    boundUnstyled = new BoundCustomStyleParam("bool", "__unstyled", "Unstyled", "true");
+                }
+                else if (string.Equals(trimmed, "false", StringComparison.OrdinalIgnoreCase))
+                {
+                    boundUnstyled = new BoundCustomStyleParam("bool", "__unstyled", "Unstyled", "false");
+                }
+                else
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo(
+                        "RAV098",
+                        unstyledAttr.Span,
+                        tagName,
+                        $"invalid boolean '{unstyledAttr.Value}' for 'Unstyled' on '<{tagName}>'"));
+                }
+            }
+            else
+            {
+                if (RazorLexer.ContainsForbiddenJsInterop(unstyledAttr.Value, out string jsToken, out _, out _))
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo("RAV002", unstyledAttr.Span, jsToken));
+                }
+                else
+                {
+                    boundUnstyled = new BoundCustomStyleParam(
+                        "bool",
+                        "__unstyled",
+                        "Unstyled",
+                        $"(bool)({unstyledAttr.Value})",
+                        emitExprDirective: true,
+                        span: unstyledAttr.ValueSpan.Length > 0 ? unstyledAttr.ValueSpan : unstyledAttr.Span);
+                }
+            }
+        }
+
+        // 2. Validate and prepare Variant / StyleVariant while preserving preexisting non-StyleVariantId Variant parameters (e.g. Chip.Variant).
+        RazorAttributeNode? chosenStyleVariantAttr = null;
+        string? targetStyleVariantProp = null;
+
+        if (desc.HasNonStyleVariantParameter)
+        {
+            // Domain Variant parameter stays untouched in paramAttrs; only StyleVariant is a style selector.
+            if (styleVariantAttr is not null)
+            {
+                removeStyleVariant = true;
+                if (!desc.HasStyleVariantParameter)
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo(
+                        "RAV098",
+                        styleVariantAttr.Span,
+                        tagName,
+                        $"component '<{tagName}>' does not declare '[Parameter] public StyleVariantId StyleVariant {{ get; set; }}'"));
+                }
+                else
+                {
+                    chosenStyleVariantAttr = styleVariantAttr;
+                    targetStyleVariantProp = "StyleVariant";
+                }
+            }
+        }
+        else if (variantAttr is not null && styleVariantAttr is not null)
+        {
+            removeVariant = true;
+            removeStyleVariant = true;
+            _diagnostics.Add(new RazorDiagnosticInfo(
+                "RAV098",
+                styleVariantAttr.Span,
+                tagName,
+                $"cannot specify both 'Variant' and 'StyleVariant' as style selectors on '<{tagName}>'"));
+        }
+        else if (variantAttr is not null)
+        {
+            removeVariant = true;
+            if (desc.HasVariantAsStyleVariantParameter)
+            {
+                chosenStyleVariantAttr = variantAttr;
+                targetStyleVariantProp = "Variant";
+            }
+            else if (desc.HasStyleVariantParameter)
+            {
+                chosenStyleVariantAttr = variantAttr;
+                targetStyleVariantProp = "StyleVariant";
+            }
+            else
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo(
+                    "RAV098",
+                    variantAttr.Span,
+                    tagName,
+                    $"component '<{tagName}>' does not declare '[Parameter] public StyleVariantId Variant' or 'StyleVariant'"));
+            }
+        }
+        else if (styleVariantAttr is not null)
+        {
+            removeStyleVariant = true;
+            if (desc.HasStyleVariantParameter)
+            {
+                chosenStyleVariantAttr = styleVariantAttr;
+                targetStyleVariantProp = "StyleVariant";
+            }
+            else if (desc.HasVariantAsStyleVariantParameter)
+            {
+                chosenStyleVariantAttr = styleVariantAttr;
+                targetStyleVariantProp = "Variant";
+            }
+            else
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo(
+                    "RAV098",
+                    styleVariantAttr.Span,
+                    tagName,
+                    $"component '<{tagName}>' does not declare '[Parameter] public StyleVariantId StyleVariant' or 'Variant'"));
+            }
+        }
+
+        BoundCustomStyleParam? boundVariant = null;
+        if (chosenStyleVariantAttr is not null && targetStyleVariantProp is not null)
+        {
+            if (isUnstyledLiteralTrue)
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo(
+                    "RAV098",
+                    chosenStyleVariantAttr.Span,
+                    tagName,
+                    $"cannot combine 'Unstyled=\"true\"' with named style variant '{chosenStyleVariantAttr.Name}' on '<{tagName}>'"));
+            }
+
+            if (chosenStyleVariantAttr.ValueKind == RazorAttributeValueKind.Literal)
+            {
+                string trimmed = chosenStyleVariantAttr.Value.Trim();
+                if (!ComponentStyleParser.IsValidSimpleIdentifier(trimmed))
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo(
+                        "RAV098",
+                        chosenStyleVariantAttr.Span,
+                        tagName,
+                        $"invalid style variant identifier '{chosenStyleVariantAttr.Value}' on '<{tagName}>'"));
+                }
+                else
+                {
+                    if (!string.IsNullOrEmpty(desc.StyleTargetKey))
+                    {
+                        ValidateCrossSystemVariantReference(
+                            desc.StyleTargetKey!,
+                            trimmed,
+                            chosenStyleVariantAttr.ValueSpan.Length > 0 ? chosenStyleVariantAttr.ValueSpan : chosenStyleVariantAttr.Span);
+                    }
+
+                    boundVariant = new BoundCustomStyleParam(
+                        "global::Ravia.StyleVariantId",
+                        "__styleVariant",
+                        targetStyleVariantProp,
+                        FormatStyleVariantIdLiteral(StyleIdentityHash.ForVariant(trimmed)));
+                }
+            }
+            else
+            {
+                if (RazorLexer.ContainsForbiddenJsInterop(chosenStyleVariantAttr.Value, out string jsToken, out _, out _))
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo("RAV002", chosenStyleVariantAttr.Span, jsToken));
+                }
+                else
+                {
+                    EnsureToStyleVariantIdHelper();
+                    boundVariant = new BoundCustomStyleParam(
+                        "global::Ravia.StyleVariantId",
+                        "__styleVariant",
+                        targetStyleVariantProp,
+                        $"__ToStyleVariantId({chosenStyleVariantAttr.Value})",
+                        emitExprDirective: true,
+                        span: chosenStyleVariantAttr.ValueSpan.Length > 0 ? chosenStyleVariantAttr.ValueSpan : chosenStyleVariantAttr.Span);
+                }
+            }
+        }
+
+        // Remove consumed selector attributes from paramAttrs in descending index order.
+        for (int i = paramAttrs.Count - 1; i >= 0; i--)
+        {
+            if ((removeVariant && i == variantIdx) ||
+                (removeStyleVariant && i == styleVariantIdx) ||
+                (removeUnstyled && i == unstyledIdx))
+            {
+                paramAttrs.RemoveAt(i);
+            }
+        }
+
+        if (boundVariant.HasValue || boundUnstyled.HasValue)
+        {
+            styleSelectorParams = new List<BoundCustomStyleParam>(2);
+            if (boundVariant.HasValue) styleSelectorParams.Add(boundVariant.Value);
+            if (boundUnstyled.HasValue) styleSelectorParams.Add(boundUnstyled.Value);
+        }
+    }
+
+    private void EmitCustomComponentStyleParamAssignments(
+        string idSuffix,
+        string childVar,
+        string changedVar,
+        string? styleOverrideExpr,
+        List<BoundCustomStyleParam>? styleSelectorParams,
+        List<(string Name, string ValueExpr)>? recordedParams,
+        int indent)
+    {
+        if (styleOverrideExpr is not null)
+        {
+            string styleValVar = "__p" + idSuffix + "_style";
+            AppendIndent(indent);
+            _renderBody.Append("if (global::Ravia.RaviaParameterComparer.For(")
+                .Append(childVar).Append(".Style).HasChanged(").Append(styleOverrideExpr)
+                .Append(", out var ").Append(styleValVar).AppendLine("))");
+            AppendIndent(indent);
+            _renderBody.AppendLine("{");
+            AppendIndent(indent + 4);
+            _renderBody.Append(childVar).Append(".Style = ").Append(styleValVar).AppendLine(";");
+            AppendIndent(indent + 4);
+            _renderBody.Append(changedVar).AppendLine(" = true;");
+            AppendIndent(indent);
+            _renderBody.AppendLine("}");
+        }
+
+        if (styleSelectorParams is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < styleSelectorParams.Count; i++)
+        {
+            BoundCustomStyleParam sp = styleSelectorParams[i];
+            recordedParams?.Add((sp.PropName, sp.ValueExpr));
+            string valVar = "__p" + idSuffix + "_ss" + i.ToString(CultureInfo.InvariantCulture);
+            if (sp.EmitExprDirective)
+            {
+                AppendLineDirective(_renderBody, sp.Span);
+            }
+
+            AppendIndent(indent);
+            _renderBody.Append("if (global::Ravia.RaviaParameterComparer.For(")
+                .Append(childVar).Append('.').Append(sp.PropName).Append(").HasChanged(").Append(sp.ValueExpr)
+                .Append(", out var ").Append(valVar).AppendLine("))");
+            if (sp.EmitExprDirective)
+            {
+                AppendLineHidden(_renderBody);
+            }
+
+            AppendIndent(indent);
+            _renderBody.AppendLine("{");
+            AppendIndent(indent + 4);
+            _renderBody.Append(childVar).Append('.').Append(sp.PropName).Append(" = ").Append(valVar).AppendLine(";");
+            AppendIndent(indent + 4);
+            _renderBody.Append(changedVar).AppendLine(" = true;");
+            AppendIndent(indent);
+            _renderBody.AppendLine("}");
+        }
+    }
+
+    private static List<BoundCustomStyleParam>? CombineGenericStyleParams(
+        (string Name, string ValueExpr)? boundPublicClassParam,
+        List<BoundCustomStyleParam>? styleSelectorParams)
+    {
+        if (!boundPublicClassParam.HasValue && styleSelectorParams is null)
+        {
+            return null;
+        }
+
+        var list = new List<BoundCustomStyleParam>(3);
+        if (boundPublicClassParam.HasValue)
+        {
+            list.Add(new BoundCustomStyleParam(
+                "global::Ravia.StyleClassId",
+                "__publicClass",
+                boundPublicClassParam.Value.Name,
+                boundPublicClassParam.Value.ValueExpr));
+        }
+
+        if (styleSelectorParams is not null)
+        {
+            for (int i = 0; i < styleSelectorParams.Count; i++)
+            {
+                list.Add(styleSelectorParams[i]);
+            }
+        }
+
+        return list;
+    }
+
     private static string? BuildWebLocalConditionSetup(
         ParsedClassAttribute parsed,
         string?[] condVars,

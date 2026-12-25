@@ -24,10 +24,11 @@ internal sealed partial class RazorCodeEmitter
         return parsed;
     }
 
-    private string EmitPublicClassStyleResolution(
+    private string EmitStyledPrimitiveResolution(
         int styleId,
         string prefix,
         ParsedClassAttribute parsedClass,
+        in PrimitiveStyleSelectorAttrs selectors,
         bool isButton,
         bool isContainer,
         bool isText,
@@ -91,26 +92,58 @@ internal sealed partial class RazorCodeEmitter
         }
 
         // 3. Gather active interactive flags and responsive breakpoint bucket only when needed (0 B GC).
-        string condFlagsExpr = EmitActiveConditionFlagsExpr(id, parsedClass, keyArg, indent);
-        string bpExpr = EmitActiveBreakpointExpr(id, parsedClass, indent);
+        string condFlagsExpr = EmitActiveConditionFlagsExpr(id, parsedClass, in selectors, keyArg, indent);
+        string bpExpr = EmitActiveBreakpointExpr(id, parsedClass, in selectors, indent);
+
+        string targetExpr = selectors.TargetHash != 0UL
+            ? FormatStyleTargetIdLiteral(selectors.TargetHash)
+            : "global::Ravia.StyleTargetId.None";
+        string variantExpr = selectors.VariantExpr ?? "global::Ravia.StyleVariantId.None";
+        string unstyledExpr = selectors.UnstyledExpr ?? "false";
+
+        if (selectors.VariantNeedsDirective)
+        {
+            string varLocal = "__pcVar" + id;
+            AppendLineDirective(_renderBody, selectors.VariantSpan);
+            AppendIndent(indent);
+            _renderBody.Append("global::Ravia.StyleVariantId ").Append(varLocal).Append(" = ").Append(variantExpr).AppendLine(";");
+            AppendLineHidden(_renderBody);
+            variantExpr = varLocal;
+        }
+
+        if (selectors.UnstyledNeedsDirective)
+        {
+            string unsLocal = "__pcUns" + id;
+            AppendLineDirective(_renderBody, selectors.UnstyledSpan);
+            AppendIndent(indent);
+            _renderBody.Append("bool ").Append(unsLocal).Append(" = ").Append(unstyledExpr).AppendLine(";");
+            AppendLineHidden(_renderBody);
+            unstyledExpr = unsLocal;
+        }
 
         string ctxVar = "__pcCtx" + id;
         AppendIndent(indent);
         _renderBody.Append("global::Ravia.ComponentStyleContext ").Append(ctxVar)
-            .Append(" = new global::Ravia.ComponentStyleContext(b.ActiveStyleProvider, global::Ravia.StyleTargetId.None, global::Ravia.StyleVariantId.None, isUnstyled: false, ")
-            .Append(condFlagsExpr).Append(", ").Append(bpExpr).AppendLine(", global::Ravia.StyleScopeChain.Empty);");
+            .Append(" = b.GetComponentStyle(").Append(targetExpr)
+            .Append(", ").Append(variantExpr)
+            .Append(", ").Append(unstyledExpr)
+            .Append(", ").Append(condFlagsExpr)
+            .Append(", ").Append(bpExpr).AppendLine(");");
 
         // 4. Collect active public class IDs without stackalloc (0 B GC) and resolve against local overrides/buckets.
-        string publicClassArg = EmitPublicClassArg(id, parsedClass, condVars, indent);
+        string publicClassArg = parsedClass.HasAnyPublicClass
+            ? EmitPublicClassArg(id, parsedClass, condVars, indent)
+            : "global::Ravia.StyleClassId.None";
 
-        // R3: Check active provider & breakpoint at runtime for focus rules before deciding default focus ring suppression.
-        if (parsedClass.HasAnyPublicClassFocus)
+        // R3 + Critical #3: Check active provider, target (base/scope/variant/scoped-variant), public classes, & breakpoint
+        // at runtime for focus rules before deciding default focus ring suppression.
+        if (parsedClass.HasAnyPublicClassFocus || selectors.HasTargetFocusHint)
         {
-            EnsurePublicClassFocusHelper();
+            EnsureStyleFocusHelper();
             AppendIndent(indent);
             _renderBody.Append("bool __pcHasFocus").Append(id)
-                .Append(" = __HasActivePublicClassFocus(b.ActiveStyleProvider, ").Append(publicClassArg)
-                .Append(", ").Append(bpExpr).AppendLine(");");
+                .Append(" = __HasActiveStyleFocus(in ").Append(ctxVar)
+                .Append(", ").Append(publicClassArg).AppendLine(");");
         }
 
         // 5. Merge dynamic Style="@expr" BEFORE interactive states (R4) and resolve split local gradients piecewise (R5).
@@ -365,11 +398,21 @@ internal sealed partial class RazorCodeEmitter
         return condVars;
     }
 
-    private string EmitActiveConditionFlagsExpr(string id, ParsedClassAttribute parsedClass, string keyArg, int indent)
+    private string EmitActiveConditionFlagsExpr(
+        string id,
+        ParsedClassAttribute parsedClass,
+        in PrimitiveStyleSelectorAttrs selectors,
+        string keyArg,
+        int indent)
     {
+        bool needsTargetCond = !selectors.IsUnstyledLiteralTrue &&
+            (selectors.EffectiveTargetHoverOrActive ||
+             selectors.EffectiveTargetFocus ||
+             (!_publicClasses.HasStylesheets && selectors.UsesStyleProvider));
         bool needsCond = parsedClass.HasAnyInteractiveVariant ||
                          parsedClass.HasAnyPublicClassHoverOrActive ||
-                         parsedClass.HasAnyPublicClassFocus;
+                         parsedClass.HasAnyPublicClassFocus ||
+                         needsTargetCond;
         if (!needsCond)
         {
             return "global::Ravia.StyleConditionFlags.None";
@@ -389,9 +432,29 @@ internal sealed partial class RazorCodeEmitter
 
     private string EmitActiveBreakpointExpr(string id, ParsedClassAttribute parsedClass, int indent)
     {
-        if (!parsedClass.HasAnyResponsive && !parsedClass.HasAnyPublicClassResponsive)
+        PrimitiveStyleSelectorAttrs empty = default;
+        return EmitActiveBreakpointExpr(id, parsedClass, in empty, indent);
+    }
+
+    private string EmitActiveBreakpointExpr(
+        string id,
+        ParsedClassAttribute parsedClass,
+        in PrimitiveStyleSelectorAttrs selectors,
+        int indent)
+    {
+        bool needsLocalOrPublicBp = parsedClass.HasAnyResponsive || parsedClass.HasAnyPublicClassResponsive;
+        bool needsTargetBp = !selectors.IsUnstyledLiteralTrue &&
+            (selectors.TargetHints.HasResponsive ||
+             (!_publicClasses.HasStylesheets && selectors.UsesStyleProvider));
+
+        if (!needsLocalOrPublicBp && !needsTargetBp)
         {
             return "global::Ravia.StyleBreakpointBucket.None";
+        }
+
+        if (!needsLocalOrPublicBp && !_publicClasses.HasStylesheets)
+        {
+            return "(b.ActiveStyleProvider is not null ? b.GetActiveBreakpointBucket() : global::Ravia.StyleBreakpointBucket.None)";
         }
 
         string varName = "__pcBp" + id;

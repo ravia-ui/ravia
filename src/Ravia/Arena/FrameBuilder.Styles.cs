@@ -197,12 +197,31 @@ public unsafe ref partial struct FrameBuilder
         _state.BuildStyle(in structuralBase, in resolved);
 
     /// <summary>
+    /// Records <paramref name="nodeIndex"/> as the owning component's resolved styled root node for
+    /// cold diagnostics inspection, including unkeyed or non-first control roots (0 B GC).
+    /// </summary>
+    public void MarkStyledRootNode(uint nodeIndex) => _state.RecordStyledRootNode(nodeIndex);
+
+    /// <summary>
+    /// Records <paramref name="conditions"/> as the owning component's active root style condition flags
+    /// for cold diagnostics inspection when states are sourced from inner interactive parts (0 B GC).
+    /// </summary>
+    public void MarkStyledRootConditions(StyleConditionFlags conditions) => _state.RecordStyledRootConditions(conditions);
+
+    /// <summary>
     /// Applies all non-<see cref="Style"/> channels carried by <paramref name="resolved"/>
     /// (<see cref="NodeExt"/>, <see cref="GradientSpec"/>, <see cref="NodeEffectPatch"/>,
     /// <see cref="NodeLayoutPatch"/> including <c>border-0</c> per-side border clears, and
-    /// <see cref="NodeFxPatch"/> including <c>backdrop-glass</c> / <c>shadow-inner</c>) onto
-    /// <paramref name="nodeIndex"/> (0 B GC).
+    /// optionally <see cref="NodeFxPatch"/> including <c>backdrop-glass</c> / <c>shadow-inner</c>)
+    /// onto <paramref name="nodeIndex"/> (0 B GC).
     /// </summary>
-    public void ApplyStyleChannels(uint nodeIndex, in StyleOverride resolved) =>
-        _state.ApplyStyleChannels(nodeIndex, in resolved);
+    public void ApplyStyleChannels(uint nodeIndex, in StyleOverride resolved, bool applyFxPatch = true) =>
+        _state.ApplyStyleChannels(nodeIndex, in resolved, applyFxPatch);
+
+    /// <summary>
+    /// Propagates typography-only <see cref="NodeExtPatch"/> channels (font-family, italic/underline,
+    /// letter-spacing) from <paramref name="resolved"/> onto <paramref name="nodeIndex"/> (0 B GC).
+    /// </summary>
+    public void ApplyTypographyNodeExt(uint nodeIndex, in StyleOverride resolved) =>
+        _state.ApplyTypographyNodeExt(nodeIndex, in resolved);
 }
