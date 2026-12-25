@@ -112,7 +112,7 @@ On `main` as `924bd1c`, 2026-12-24. A crash found on phones is fixed (below). Bo
 
 ## Editor and mouse capture (F3b-3)
 
-Built on `lane/f-m10d-f3b3`, 2026-12-24; on `main` uncommitted since the same day, waiting for Approval 2. `TrackballControls`, `DragControls`, `TransformControls` and `PointerLockControls`, with the *Editor* sample (route 304). Mouse capture works on macOS only.
+On `main` as `d12e887`, 2026-12-25, with both approvals. `TrackballControls`, `DragControls`, `TransformControls` and `PointerLockControls`, with the *Editor* sample (route 304). Mouse capture works on macOS only.
 
 - **Tests:** all 2,104 tests of `Ravia.Three.Tests` and all 20 of `Ravia.Host.MacOS.Tests` pass. Of the 1,588 tests of `Ravia.Tests`, 1,583 passed in the full run. The other five need the M4b sample, which had not been built in the new worktree; they passed once it was. The 13 cases added to the 3D suite after that run pass on their own.
 - **Regression tests checked:** ten fixes from the review were undone together, and the tests written for them failed; with the fixes back they pass. The same was done for the two button fixes in the macOS capture code.

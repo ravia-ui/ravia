@@ -42,7 +42,7 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
   - [x] F3b-1 camera rays, exact mesh hits and native BVH landed on main as `3879bcd` on 2026-12-16 with both approvals. Verified on macOS, iOS Simulator and Android Emulator.
   - [x] F3b-2 mesh pointer events, OrbitControls and MapControls landed on local `main` as `2ca7b82` on 2026-12-16 with both approvals. Interactive cubes (302) joins button picking (301).
   - [x] F3b-4 labels and accessibility landed on `main` as `924bd1c` on 2026-12-24 with both approvals. Checked on a Samsung and an iPhone with the final code; touch on the iPhone, VoiceOver and TalkBack were not checked. The crash when switching between two pages with input is fixed (2 MiB phone limit). See the [verification report](../../benchmarks/m10-lane-f-verification.md#labels-and-accessible-meshes-f3b-4).
-  - [ ] F3b-3 TrackballControls, DragControls, TransformControls and PointerLockControls (Editor, 304) are on `main` uncommitted with Approval 1 and wait for Approval 2. Mouse capture was checked by hand on macOS. See the [verification report](../../benchmarks/m10-lane-f-verification.md#editor-and-mouse-capture-f3b-3).
+  - [x] F3b-3 TrackballControls, DragControls, TransformControls and PointerLockControls (Editor, 304) landed on `main` as `d12e887` on 2026-12-25 with both approvals. Mouse capture was checked by hand on macOS. See the [verification report](../../benchmarks/m10-lane-f-verification.md#editor-and-mouse-capture-f3b-3).
   - [ ] F3b-5 text remains open.
 - [ ] **`F4` — `M10e` Animation, skinning & instancing at scale** (`lane/f-m10e`)
 - [ ] **`F5` — `M10f` Node materials/TSL, render targets & post-processing** (`lane/f-m10f`)
