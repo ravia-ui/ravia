@@ -347,8 +347,9 @@ impl GlyphAtlas {
             overflowed_x: metrics.overflowed_x,
             overflowed_left: metrics.overflowed_left,
             overflowed_right: metrics.overflowed_right,
+            incomplete: hit_query_cap,
         };
-        if !hit_query_cap && text.len() <= MAX_RICH_CACHE_TEXT_BYTES {
+        if !entry.incomplete && text.len() <= MAX_RICH_CACHE_TEXT_BYTES {
             self.rich_cache.entries.insert(cache_key, entry);
         }
         entry

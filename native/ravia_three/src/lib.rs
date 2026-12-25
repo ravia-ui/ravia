@@ -32,6 +32,7 @@ mod pmrem;
 mod renderer;
 mod resources;
 pub mod scene;
+pub mod sdf;
 mod shadow_abi;
 mod shadow_atlas;
 mod shadow_filter;

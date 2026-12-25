@@ -28,7 +28,8 @@ struct MaterialMaps {
     _r0: f32,
     _r1: f32,
     _r2: f32,
-    // Native-only flags of the GPU copy: bit 0 = the normal map is a two-channel (RG) texture.
+    // Native-only flags of the GPU copy: bit 0 = the normal map is a two-channel (RG) texture, bit 1 = `map` has no
+    // texture on the GPU.
     _r3: u32,
     _r4: u32,
     maps: array<MapEntry, 20>,

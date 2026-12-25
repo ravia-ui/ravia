@@ -60,6 +60,7 @@ internal sealed partial class RazorCodeEmitter
     private readonly bool _hasSelfDescriptor;
     private readonly List<PartialMethodSignature> _localMethods;
     private readonly List<RazorDiagnosticInfo> _diagnostics = new();
+    private readonly List<RazorElementNode> _shortThreeTexts = new();
     private StringBuilder _renderBody = new();
     private readonly StringBuilder _staticFields = new();
     private readonly StringBuilder _styleMethods = new();
@@ -87,7 +88,8 @@ internal sealed partial class RazorCodeEmitter
         bool emitWeb,
         StylesheetPublicClassCatalog publicClasses = default)
     {
-        _doc = doc;
+        var threeTextDiagnostics = new List<RazorDiagnosticInfo>();
+        _doc = ThreeTextRewriter.Rewrite(doc, components, threeTextDiagnostics, _shortThreeTexts);
         _assets = assets;
         _assetPackages = assetPackages;
         _customTheme = customTheme;
@@ -126,6 +128,8 @@ internal sealed partial class RazorCodeEmitter
         {
             _diagnostics.Add(doc.Diagnostics[i]);
         }
+
+        _diagnostics.AddRange(threeTextDiagnostics);
     }
 
     public static GeneratedRazorResult Emit(
@@ -155,6 +159,7 @@ internal sealed partial class RazorCodeEmitter
 
         if (_diagnostics.Count > 0)
         {
+            ThreeTextRewriter.NameTagsAsWritten(_diagnostics, _shortThreeTexts);
             return null;
         }
 

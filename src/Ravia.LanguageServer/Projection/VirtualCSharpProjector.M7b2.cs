@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Ravia.Compiler.Emission;
 using Ravia.Compiler.Parsing;
 
 namespace Ravia.LanguageServer.Projection;
@@ -104,10 +105,12 @@ internal sealed partial class VirtualCSharpProjector
         {
             AppendIndent(indent);
             _sb.Append("global::System.Type ").Append(compVar).Append("_t = typeof(");
+            string typeName = hasMetadata ? ThreeTextRewriter.TypeName(el.TagName, in compDesc) : el.TagName;
+            _sb.Append(typeName, 0, typeName.Length - el.TagName.Length);
             AppendMapped(el.TagName, tagNameSpan);
             _sb.AppendLine(");");
             AppendIndent(indent);
-            _sb.Append(el.TagName).Append(' ').Append(compVar).AppendLine(" = default!;");
+            _sb.Append(typeName).Append(' ').Append(compVar).AppendLine(" = default!;");
             return;
         }
 

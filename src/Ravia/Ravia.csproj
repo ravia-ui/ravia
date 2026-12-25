@@ -11,6 +11,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Gpu" />
     <InternalsVisibleTo Include="Ravia.Tests" />
     <InternalsVisibleTo Include="Ravia.Web" />
     <InternalsVisibleTo Include="Ravia.Three" />

@@ -96,10 +96,12 @@ internal static class NavigationAndHoverHandler
         }
 
         // 2. Ravia primitive tag hover.
+        SemanticSnapshot? snapshot = null;
         if (ctx.Kind == CursorContextKind.TagName)
         {
             string tag = ReadWholeTokenAt(document.Text, offset, stopOnQuote: false);
-            if (TailwindTokenDescriptions.TryGetPrimitive(tag, out RaviaPrimitiveMetadata prim))
+            (string? meaning, snapshot) = await ThreeTextAtCursor.ResolveAsync(document, tag, ctx.ReplaceStart, workspace, ct).ConfigureAwait(false);
+            if (TailwindTokenDescriptions.TryGetPrimitive(meaning ?? tag, out RaviaPrimitiveMetadata prim))
             {
                 return new LspHover
                 {
@@ -119,7 +121,7 @@ internal static class NavigationAndHoverHandler
         }
 
         // 3. Roslyn C# symbol hover.
-        SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
+        snapshot ??= await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
         if (snapshot is not null && snapshot.Projected.SpanMap.TryMapRaviaToProjected(offset, out int projOffset))
         {
             ISymbol? symbol = await ResolveSymbolAtProjectedOffsetAsync(snapshot, projOffset, ct).ConfigureAwait(false);

@@ -109,6 +109,10 @@
         {
             <EditorViewer />
         }
+        else if (_route == TextLabelsRoute)
+        {
+            <TextLabels />
+        }
         else if (_route == PickingRoute)
         {
             <InteractivePicking />
@@ -170,6 +174,7 @@
         "plain" => PlainRoute,
         "labels" => LabeledViewerRoute, // a phone check without touch input
         "editor" => EditorRoute,
+        "text" => TextLabelsRoute,
         _ => SeamsRoute,
     };
 
@@ -196,6 +201,11 @@
 
     /// <summary>Shows object handles, dragging and the captured mouse.</summary>
     public void ShowEditor() => Show(EditorRoute);
+
+    private const int TextLabelsRoute = 305;
+
+    /// <summary>Shows text on turning objects.</summary>
+    public void ShowTextLabels() => Show(TextLabelsRoute);
 
     private const int PickingRoute = 301;
 
@@ -262,6 +272,7 @@
         new(nameof(CubesRoute), "Interactive cubes"),
         new(nameof(LabeledViewerRoute), "Labeled viewer"),
         new(nameof(EditorRoute), "Editor"),
+        new(nameof(TextLabelsRoute), "3D text"),
     ];
 
     private static string? PageOf(int route) => route switch
@@ -283,6 +294,7 @@
         CubesRoute => nameof(CubesRoute),
         LabeledViewerRoute => nameof(LabeledViewerRoute),
         EditorRoute => nameof(EditorRoute),
+        TextLabelsRoute => nameof(TextLabelsRoute),
         _ => null,
     };
 
@@ -305,6 +317,7 @@
         nameof(CubesRoute) => CubesRoute,
         nameof(LabeledViewerRoute) => LabeledViewerRoute,
         nameof(EditorRoute) => EditorRoute,
+        nameof(TextLabelsRoute) => TextLabelsRoute,
         _ => _route,
     });
 

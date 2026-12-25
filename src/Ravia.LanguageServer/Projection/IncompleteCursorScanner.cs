@@ -22,7 +22,8 @@ internal readonly record struct CursorContext(
     string? ReceiverExpression = null,
     int ReplaceStart = 0,
     int ReplaceLength = 0,
-    bool IsPageConstraint = false);
+    bool IsPageConstraint = false,
+    int TagStart = 0);
 
 /// <summary>
 /// Lexer-tolerant cursor context detector scanning raw <c>.ravia</c> source around the active caret
@@ -181,6 +182,7 @@ internal static class IncompleteCursorScanner
                         CursorContextKind.AttributeName,
                         currentAttr,
                         TargetTagName: tagName,
+                        TagStart: tagStart,
                         ReplaceStart: attrStart,
                         ReplaceLength: pos - attrStart);
                     return true;
@@ -247,6 +249,7 @@ internal static class IncompleteCursorScanner
                 CursorContextKind.AttributeName,
                 string.Empty,
                 TargetTagName: tagName,
+                TagStart: tagStart,
                 ReplaceStart: pos,
                 ReplaceLength: 0);
             return true;

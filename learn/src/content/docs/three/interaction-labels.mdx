@@ -24,7 +24,7 @@ While the camera moves, a label is one frame behind the 3D image. A new label ap
 
 ## Reach meshes from the keyboard
 
-Give a `<Mesh>` or `<Primitive>` an `OnClick` handler and an `AccessibilityLabel`. It then behaves like a button: Tab moves to it and draws a focus ring around it, and Enter, Space or a press from VoiceOver or TalkBack calls `OnClick`. Name the whole view with `AccessibilityLabel` on `<ThreeCanvas>`.
+Give a `<Mesh>`, a `<Primitive>` or a [3D text](/three/interaction-text/) an `OnClick` handler and an `AccessibilityLabel`. It then behaves like a button: Tab moves to it and draws a focus ring around it, and Enter, Space or a press from VoiceOver or TalkBack calls `OnClick`. Name the whole view with `AccessibilityLabel` on `<ThreeCanvas>`.
 
 In the handler, `IsKeyboard` tells you that the click has no position: `HasIntersection` is `false`, and `Point`, `Face` and `Uv` are empty. The event bubbles to parent objects, and `StopPropagation()` works as usual.
 

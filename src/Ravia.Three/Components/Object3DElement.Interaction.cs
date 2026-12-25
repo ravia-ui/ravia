@@ -31,13 +31,13 @@ public abstract partial class Object3DElement
     [Parameter] public RaviaCallback<ThreePointerEvent> OnWheel { get; set; }
 
     /// <summary>
-    /// Names this object for the keyboard and for screen readers. A <c>&lt;Mesh&gt;</c> or <c>&lt;Primitive&gt;</c> with this
-    /// label and an <see cref="OnClick"/> handler becomes a button over its projected bounds: Tab focuses it, and Enter,
+    /// Names this object for the keyboard and for screen readers. A <c>&lt;Mesh&gt;</c>, a <c>&lt;Primitive&gt;</c>
+    /// or a 3D text with this label and an <see cref="OnClick"/> handler becomes a button over its projected bounds: Tab focuses it, and Enter,
     /// Space or a screen-reader press calls <see cref="OnClick"/> with <see cref="ThreePointerEvent.IsKeyboard"/> set.
     /// </summary>
     [Parameter] public string? AccessibilityLabel { get; set; }
 
-    /// <summary>Whether <see cref="AccessibilityLabel"/> makes this element a button (<c>&lt;Mesh&gt;</c> and <c>&lt;Primitive&gt;</c>).</summary>
+    /// <summary>Whether <see cref="AccessibilityLabel"/> makes this element a button (<c>&lt;Mesh&gt;</c>, <c>&lt;Primitive&gt;</c> and 3D text).</summary>
     private protected virtual bool IsAccessible => false;
 
     private void SyncInput()

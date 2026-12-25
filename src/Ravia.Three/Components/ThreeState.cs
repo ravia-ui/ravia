@@ -93,6 +93,11 @@ public sealed partial class ThreeState
     /// <summary>Number of rendered canvas frames (tests).</summary>
     internal long FrameCount { get; private set; }
 
+    /// <summary>The 3D text of this canvas; created by the first text.</summary>
+    internal SdfText.SdfTextStore? Texts { get; private set; }
+
+    internal SdfText.SdfTextStore EnsureTexts() => Texts ??= new SdfText.SdfTextStore();
+
     /// <summary>The view showing the renderer (set by the canvas).</summary>
     internal ThreeView? View { get; set; }
 
@@ -278,6 +283,8 @@ public sealed partial class ThreeState
         Overlay?.Dispose();
         Overlay = null;
         IsDisposed = true;
+        Texts?.Dispose();
+        Texts = null;
         AssetShutdown?.Invoke();
         AssetShutdown = null;
         AssetPump = null;
@@ -354,6 +361,7 @@ public sealed partial class ThreeState
 
         if (FrameLoop == FrameLoop.Never) Renderer.ManualVideoDelta = delta;
         _picking?.PublishReady();
+        if (Texts?.Update() == true) Invalidate();
         PlaceEditors();
         Renderer.Render(Scene, Camera);
         Overlay?.Update();

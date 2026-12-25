@@ -406,6 +406,7 @@ pub(crate) struct CachedRichLine {
 }
 
 #[derive(Copy, Clone, Debug)]
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct CachedRichEntry {
     pub text_start: u32,
     pub text_len: u32,
@@ -416,6 +417,8 @@ pub(crate) struct CachedRichEntry {
     pub overflowed_x: bool,
     pub overflowed_left: bool,
     pub overflowed_right: bool,
+    /// The OS fallback query limit was reached; the entry is not cached.
+    pub incomplete: bool,
 }
 
 #[derive(Copy, Clone, Debug)]

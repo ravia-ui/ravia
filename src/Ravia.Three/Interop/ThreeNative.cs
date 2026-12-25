@@ -19,6 +19,12 @@ internal enum ThreeNativeStatus : uint
     /// <summary>A required pointer or handle was null.</summary>
     NullPointer = 2,
 
+    /// <summary>The bytes are not UTF-8.</summary>
+    InvalidUtf8 = 8,
+
+    /// <summary>An image does not fit its target.</summary>
+    ImageTooLarge = 10,
+
     /// <summary>The device cannot run the renderer.</summary>
     Unsupported = 16,
 

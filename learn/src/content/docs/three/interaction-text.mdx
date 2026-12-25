@@ -1,0 +1,55 @@
+---
+title: Write text in the 3D scene
+description: Put text on 3D objects with Text, so that it moves with them, stays sharp up close and hides behind other objects.
+---
+
+Open **3D text** in the M10 sample. The words on the two boxes turn with them, and disappear when a box is in front. Tap a word to select its box.
+
+## Add text
+
+Reference `Ravia.Three.Addons` and write `<Text>` inside a `<ThreeCanvas>`. There it is an object like a `<Mesh>`: it has a position, a rotation and a scale, and it can sit inside a `<Mesh>` or `<Group>`.
+
+[!code-razor[LaneFW3bText.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneFW3bText.ravia)]
+
+| Parameter | Effect |
+|---|---|
+| `Value` | The words. A line feed starts a new line |
+| `FontSize` | Height of the font in world units, 1 by default. It must be greater than zero |
+| `FontFamily` | Name of a registered font. Without it, the default font of your app is used |
+| `Color` | Colour of the letters, white by default. Emoji keep their own colours |
+
+`Position` is the left end of the first line, on the line the letters stand on. Text grows to the right and further lines go down. Put it slightly in front of a surface, as in the example, so that the two do not overlap.
+
+The words use the same fonts as the rest of your app, including fallback fonts for other scripts and emoji. Right-to-left paragraphs are recognised, and end at the right edge of the widest line.
+
+## Which Text is it?
+
+| Where you write `<Text>` | What you get |
+|---|---|
+| Inside `<ThreeCanvas>` | 3D text, with the words in `Value` |
+| Inside `<Html>`, also in a canvas | Text of the user interface |
+| Anywhere else | Text of the user interface |
+
+Ravia decides this from the file it compiles. If a component is only *used* inside a canvas, its own file does not show that, so write the full name there: `<Ravia.Three.Addons.Components.Text Value="Pump" />`. The full name works everywhere in a scene.
+
+The same rule applies to content that you pass to a component of your own inside a canvas: `<Text>` there is 3D text, even if that component puts its content into an `<Html>`. Write such UI text in a component of its own and pass that component instead.
+
+3D text without a `Value`, or with words between its tags, is the compile error `RAV004`.
+
+## Text or Html?
+
+Use 3D text for words that belong to an object: a name on a machine, a number on a dial. Use [`<Html>`](/three/interaction-labels/) for flat labels that keep their size and hold buttons or other elements.
+
+## Make it a button
+
+With an `OnClick` handler and an `AccessibilityLabel`, text is a button for the keyboard and for screen readers, as described in [Reach meshes from the keyboard](/three/interaction-labels/#reach-meshes-from-the-keyboard). Screen readers do not read other 3D text, so put important words in the user interface too.
+
+## Limits
+
+- One text holds at most 4,096 bytes of UTF-8 and 1,024 glyphs. A longer value is not shown; the previous text stays.
+- Letters are stored in textures. All canvases together may use 2 MiB for them on phones and 8 MiB on other devices. On a phone that is room for about 450 different Latin letters, and for fewer Chinese or Japanese characters or emoji. When that is full, new text waits until other 3D text in its canvas is removed, or until another canvas shows no 3D text any more. It then appears the next time its canvas draws.
+- There is no weight, italic, alignment, outline or automatic line break yet. Text casts and receives no shadow.
+- An emoji leaves an empty space where the engine cannot read the emoji font of the device, as on current iPhones and Samsung phones. The same happens in the user interface.
+- Very small text can shimmer while it moves. The text-size setting of the operating system does not change 3D text.
+- Text is prepared when the canvas draws. With `FrameLoop="Never"`, that is your call to `Advance`.
+- `RaviaTestHost` and web apps do not draw 3D text.

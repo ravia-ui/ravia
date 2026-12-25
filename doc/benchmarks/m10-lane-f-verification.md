@@ -134,6 +134,50 @@ On `main` as `d12e887`, 2026-12-25, with both approvals. `TrackballControls`, `D
 
 **Gates on `main` (2026-12-24):** `make ci` passes with 90.14 % C# line coverage and all 2,121 tests of `Ravia.Three.Tests`. In that run the Rust coverage of the M6b sample did not compile (Xcode linker bug, E0463), which `make ci` does not report as a failure; run again on its own it passes with 97.60 %. `make docs` passes (2,108 pages). `make aot-check` had no clean run from start to end: all 15 samples pass one by one, and M2a, M2c, M3b, M10 and M16 needed a second try because of the startup time limits. `make docs` and `make aot-check` ran before the last test files were added to `tests/Ravia.Tests`.
 
+## 3D text (F3b-5)
+
+Branch `lane/f-m10d-f3b5`, 2026-12-25, on `059e777` (with Wave 9B), not landed. `<Text>` inside `<ThreeCanvas>` draws text as distance fields, with the *3D text* sample (route 305). Part A is the component `Ravia.Three.Addons.Components.Text` with its native code and letter store; Part B lets the compiler and the language server read plain `<Text>` as that component inside a canvas.
+
+- **Tests:** on the final code all 2,166 tests of `Ravia.Three.Tests` pass, 42 of them for 3D text and 3 for the sample page; so do all 457 of `Ravia.Compiler.Tests` (52 new) and all 84 of `Ravia.LanguageServer.Tests` (17 new). Rust: 166 in `ravia_three`, 300 in `ravia_native` with the `three` feature. Clippy (three variants), both format checks and `make check-rust-mobile` pass; the last one needed repairs for the Xcode linker bug (E0463) and the NDK compiler in the environment.
+- **Part B:** the tag is rewritten in the parsed document before any code is generated (`ThreeTextRewriter`), so native and web output, `@ref` and callbacks follow. Code for UI text is identical with and without `Ravia.Three.Addons`. Before the change the language server reported a false error for a correct `OnClick` on 3D text; it no longer does.
+- **Part B review:** the spec audit found two missing proofs (a label in its own file, the plan's example), now both tests. The code review found nothing critical or high, 4 medium and 5 low points, then 4 low ones; its last verdict is clear. Fixed: a fragment slot named `Text`, a misleading second error for a missing `@using`, the check of the full name, weak tests, the Learn page. The four points that needed files outside the lane's grants were fixed on `main` with the operator's approval; see below.
+- **Coverage:** 96.1 % of the lines of the changed C# files that the report lists (1,008 of 1,049); the new files reach 94.6 to 100 %.
+- **Not run yet:** `make lint`, `make ci`, `make docs` and `make aot-check`. They run when the whole slice is on `main`.
+- **Regression tests checked:** five review fixes in the letter store were undone together, and exactly the five tests written for them failed.
+- **Sample defect found on a phone:** the sample's *Turn* button moved the boxes by one frame and then stopped. The Samsung check found it; the route test had only looked at the button's label. The new test fails on the old sample and passes on the fixed one.
+- **Shader change:** 56 existing golden scenes are identical pixel by pixel before and after it.
+- **Allocation:** 0 B over 300 warm frames each for an idle text, a changing colour, a changing counter and a changing rotation. No glyph is drawn and no texture is uploaded again in any of them.
+- **Time:** a changed counter takes about 43 µs (Debug build, loaded Mac). On the iPhone 13 (Release), a text with some 450 to 490 characters that were never drawn before takes 69 to 84 ms once, on the UI thread. That many also fill the 2 MiB that phones may use for letters.
+- **Reviews:** the spec audit found two departures from the plan (now recorded there), missing test evidence and a wrong sentence in Learn. The code review found nothing critical or high, 5 medium and 9 low points over three rounds, all fixed; its last verdict is clear.
+
+| Platform | Result |
+|---|---|
+| iPhone 13 (Release, device build) | Route 305 opens; Latin, Greek, Cyrillic, Japanese, Hebrew and Arabic draw. 3 ms of CPU over 13 idle seconds (0.0 %). *Turn* and touch were not checked: the tools cannot tap. Uninstalled afterwards. |
+| Samsung SM-S936B (Release) | Route 305: a tap on a word selects its box, the counter goes up, *Turn* turns the boxes and stops, words hide behind boxes and show mirrored from behind. The same scripts draw as on the iPhone. 0 CPU ticks over 15 seconds after stopping. 204 MB PSS. Page switches were not checked. Uninstalled afterwards. |
+| macOS NativeAOT | Published without trim or AOT warnings, 16.5 MB. The smoke check passed on the first run: 0 idle frames, 0 B over 120 frames, 66 MiB idle footprint. Route 305: no CPU time over 20 idle seconds, 70 MB footprint. The page was not clicked or looked at in the window; the headless route test covers its buttons, and its picture was looked at. |
+| iOS Simulator, Android Emulator | Not run: the operator asked for the real phones instead. |
+
+**Final code, checked again on 2026-12-25:** on the Samsung a tap on each word, the counter, *Turn* and stopping work, with 0 CPU ticks over 10 seconds. The page came back correctly after more than 20 switches to other pages. Memory grew from 175 to 227 MiB over 18 round trips, almost all of it in the managed heap. It is not a leak: a headless run of 40 mounts of this page, and of *Interactive cubes*, returned to the same managed size after each collection. On the iPhone 13 the page opens and all scripts draw; touch was not checked there.
+
+**Gaps closed on `main` (2026-12-25), each with a test that failed first:**
+- A project whose own namespace has a part named `Ravia` (such as `Acme.Ravia.Viewer`) can use 3D text. The generated type now starts with `global::` for every non-generic component written with its full name. The editor had the same fault but hid the error.
+- Completion offers `Value`, `FontSize` and `OnClick` for a `<Text>` in a canvas, also while the tag is half typed, and hovering over the tag describes the 3D component.
+- Messages about a short `<Text>` name it as written.
+- The `RAV004` row in Learn lists the missing `Value` and words between the tags.
+
+The review of these fixes found that the names in messages were corrected for the editor but not for real builds, and three low points; all are fixed, and the last verdict is clear.
+
+**Fixed after the operator's review (2026-12-25):**
+- Small or slanted text no longer gets a faint box in its tint: the edge ramp in `basic.wgsl` is at most 0.5 wide on each side.
+- Two texts that both wait for room no longer wake each other every 120 canvas frames.
+- A new fallback font gives every text with missing glyphs its full number of retries, and no longer costs an extra frame.
+- Emoji pixels with an alpha of 1 or 2 of 255 count as transparent, so their rounding noise does not spread into the border.
+- Smaller ones: a full table of font faces is no longer reported as "too long", two compiler messages, and two missing assertions.
+
+**Limits that stay:** a generic component written with its full name still does not compile in such a project; the list of tag names offers one `Text`, described as UI text; the inspector shows the full component name. After an attribute with both a lambda and a generic call, such as `@(() => Find<Pump>())`, the editor offers no attributes on any component; this is older than 3D text.
+
+**Known limits, not caused by this slice:** emoji leave an empty space on both phones, in flat labels too. The Samsung's `NotoColorEmoji.ttf` uses the COLRv1 format, which the engine's rasterizer (`swash` 0.2.10) does not draw; the cause on the iPhone was not looked for. Latin text on the iPhone 13 is drawn in a pixel font, as before.
+
 ## Precompressed KTX2 (F3a-3 step 3a)
 
 Branch `lane/f-m10c-x`, 2026-12-20, not landed. Step 3a covers precompressed ASTC 4×4, BC7, ETC2 RGBA8 and RGBA8 KTX2 files, `KTX2Loader`, and glTF `KHR_texture_basisu` through `GLTFLoader.SetKTX2Loader`. Basis Universal (step 3b) is not implemented.
@@ -343,7 +387,63 @@ Same phone, signing, protocol and quality as the historical gate runs (iOS 26.6.
 - **Where the growth is.** At the end of the warm phase the app uses 8.4 MiB more than with DamagedHelmet: 4.5 of managed heap, 3.1 of malloc and 0.5 of graphics memory; the last 0.3 is not attributed. The first explanation, larger geometry, was incomplete. The geometry is only 2.95 MiB larger, but it was held three times: two managed copies (+5.9, less 1.4 of smaller texture chains, matches the heap) and the staging block, 4 MiB instead of 1 (matches malloc). Both matches are arithmetic, not a per-object measurement on the phone.
 - The pause drew 0 frames in every run. After the last unmount 45–48 MiB stays, as before. The first of the four launches was stopped by a mistake in the host script and replaced by the third row.
 
-### Samsung SM-S936B
+### Samsung SM-S936B (current, 2026-12-25)
+
+Measured again on the F3b-5 branch (`ec4f9ee` plus Part A), after the GPU allocator change `f9c745c`. Same page, model, drawable (576×1087, DPR 1.5, 4× MSAA) and phases as below; about 1,960 dumps per run, at most 0.13 s apart. MiB of TOTAL PSS, the largest dump of each phase.
+
+| Run | Max TOTAL PSS (gate) | Empty canvas | Load | Warm | Orbit | Pause | Purge | No canvas, second unmount |
+|---|---|---|---|---|---|---|---|---|
+| 1 | **239.2** | 182.7 | 234.7 | 217.2 | 230.1 | 223.5 | 239.2 | 163.8 |
+| 2 | **232.0** | 184.7 | 227.5 | 213.3 | 228.4 | 221.7 | 232.0 | 164.9 |
+| 3 | **235.0** | 181.2 | 230.7 | 215.5 | 230.1 | 223.3 | 235.0 | 167.4 |
+
+The peak is 50 to 58 MiB lower than before, warm about 47 lower. The 110 MiB gate is still missed and stays the open target.
+
+**Interim limit: 250 MiB** of TOTAL PSS at the largest dump of a run on this page and phone, set by the operator on 2026-12-25. The highest peak is 10.8 MiB below it.
+
+All runs are valid, the pause drew 0 frames and the logs have no fatal or `RenderFailed` lines.
+
+| MiB | TOTAL PSS | GL mtrack | EGL mtrack | Native heap | `.so` | Unknown | Gfx dev | Other |
+|---|---|---|---|---|---|---|---|---|
+| Plain 2D launch, 30 s (three launches: 132.8, 131.6, 131.7) | 132.8 | 5.7 | 49.2 | 14.3 | 24.2 | 32.4 | 0.4 | 6.6 |
+| 3D text page, 30 s (largest 185.3) | 175.4 | 38.2 | 49.2 | 19.6 | 25.2 | 33.1 | 1.0 | 9.1 |
+| Helmet, purge peak (run 1) | 239.2 | 67.1 | 49.2 | 43.6 | 25.6 | 40.9 | 2.5 | 10.2 |
+
+#### What the plain page is made of (2026-12-25)
+
+One launch, read 10 s after the start (132.3 MiB), next to an empty .NET for Android app with one `TextView` (58.1 MiB). Both contained the probe; without it the empty app needs 51.4 and the plain page 130.4 MiB. The regions come from `/proc/self/smaps`, read by a temporary probe in the app, and the buffers from `dumpsys gfxinfo`. MiB, rounded.
+
+| Part | Plain page | Empty app | Evidence |
+|---|---|---|---|
+| Window buffers | 49.2 | 9.8 | Five 1080×2340 images of 10,072 KiB: four in the engine's `SurfaceView` swapchain, one in the activity's own window, which lies in front of it, is see-through there and shows only the 1080×135 strip behind the navigation buttons. The engine asks for a frame latency of 1; why it gets four images is not known. |
+| Precompiled .NET code | 36.1 | about 15.2 | Held three times: the compressed store (5.6), the unpacked copy in `libxamarin-app.so`'s `.bss` (17.8), and the loaded image (12.7). The composite ReadyToRun image alone is 12.8 MiB on disk. |
+| Native heap | 13.1 | 9.3 | |
+| Graphics driver | 9.1 | 7.0 | GL mtrack, `kgsl` and the shader compiler library. |
+| .NET runtime | 8.7 | 7.6 | `libcoreclr`, `libclrjit` and the double-mapped code memory. |
+| `libravia_native.so` | 6.0 | 0 | The flavour with 3D. |
+| Android, Java, ICU, stacks | 10.1 | 9.2 | The remainder. |
+
+Managed objects are not a factor: the last collection left 0.3 MiB. The sample contains the 3D demo code, so an app without 3D should have less code; not measured.
+
+**Tried, does not help:** `AndroidEnableAssemblyCompression=false` raised the page to 144.3 MiB (three launches, 144.3 to 144.4). .NET still copies the code, now to the native heap, and maps the larger store as well.
+
+#### Trial: NativeAOT on Android (2026-12-25)
+
+The Android sample normally runs on CoreCLR with precompiled code. With `PublishAot=true` set temporarily in its own project file, `dotnet publish -c Release -r android-arm64` succeeded with .NET SDK 11.0.100 and `Microsoft.Android.Sdk` 37.2.65, without errors or trim and AOT warnings, without admin rights and without downloads. The failure noted in the known issues (`XA0009`/`XAPTP7000`) did not appear. Passing the property on the command line fails (`NETSDK1207`), because it reaches the compiler and analyzer projects. MiB of TOTAL PSS.
+
+| | CoreCLR (today) | NativeAOT |
+|---|---|---|
+| Plain page, 10 s after the start, three launches each | 130.4 to 130.5 | 89.7 to 90.1 |
+| 3D text page, settled | 175.4 | 141.0 |
+| Helmet, warm | 213.3 to 217.2 (three runs) | 171.1 (one run) |
+| Helmet, highest peak | 232.0 to 239.2 (three runs) | 194.6 (one run, during load) |
+| Activity start (`am start -W`), three launches each | 393 to 417 ms | 351 to 372 ms |
+| APK | 21.1 MB | 14.9 MB |
+| Empty .NET app, three launches each | 51.4 to 51.5 | 29.8 to 29.9 |
+
+On the 3D text page touch, the counter, *Turn*, the page menu and all scripts worked, with 0 CPU ticks over 10 idle seconds. Not tried: the other pages, video, camera, plugins, other phones and the Android emulator. The project file was restored.
+
+### Samsung SM-S936B before `f9c745c` (superseded)
 
 Three valid runs of `c88fdc8` (before F3, not repeated), same protocol as the historical run (Android 17, 576×1087, Release arm64 CoreCLR). MiB of TOTAL PSS, the largest dump of each phase. Each run has 416–417 dumps, one every 0.40 s (longest gap 0.44 s). Android has no lifetime peak for PSS, so 289.6–290.3 is a lower bound: a shorter spike between dumps would not show.
 
@@ -492,7 +592,7 @@ MiB, from the dump with the largest total in each phase:
 - **Between dumps.** 416 `dumpsys meminfo` samples, about 0.4 s apart. The app's 250 ms PSS plus the driver counter at about 5 Hz peaks at 269.2 MiB, so no larger spike was seen; one shorter than about 0.2 s could still be missed. `VmHWM` was 273.5 MiB, but that is RSS with shared pages and without graphics memory, so it only bounds the CPU side.
 - **Behaviour.** The pause drew 0 frames. The log has no fatal, `RenderFailed` or `dequeueBuffer` lines. A screenshot shows the helmet drawn correctly.
 
-**The app is over the limit before any 3D content.** With the canvas unmounted 185.9 MiB remains: 49.2 of window buffers (the size of five full-screen buffers, inferred), 29.8 of other driver memory and about 107 of CPU memory. That is measured after the 3D work, so it includes what the 3D engine keeps; the [later 2D launch](#samsung-sm-s936b) separates the two. The canvas and model add 53 MiB warm and 83 at the purge peak.
+**The app is over the limit before any 3D content.** With the canvas unmounted 185.9 MiB remains: 49.2 of window buffers (the size of five full-screen buffers, inferred), 29.8 of other driver memory and about 107 of CPU memory. That is measured after the 3D work, so it includes what the 3D engine keeps; the [later 2D launch](#samsung-sm-s936b-current-2026-12-25) separates the two. The canvas and model add 53 MiB warm and 83 at the purge peak.
 
 Options, estimated and not implemented:
 
@@ -512,4 +612,4 @@ This says nothing about the separate physical shadow (§6.1) and transparent und
 
 - **M10 performance** — Measure paused CPU (0.0%), total adoption across loading managers (≤1 ms per demand tick), first GPU upload cost and frame cadence separately.
 - **Before shipping** — Complete platform memory and decoder qualification, including the unresolved historical Android readings and reporter differences. Preserve the existing budgets.
-- **M10c and F6** — The ≤110 MiB SciFiHelmet + HDR workload **misses** on the iPhone 13 in some runs after a fresh install, with and without the review fixes (lifetime peak up to 111.8 MiB, [A/B](#iphone-13-ab-both-builds-miss-on-a-fresh-install-current)); it **misses** on the Samsung SM-S936B: at least 289.6–290.3 MiB TOTAL PSS, of which about 155 is there without any 3D ([results](#scifihelmet-acceptance-model-f3a-3-current)). Verify Android shadows and transparent underlay on hardware before F6/M10g sign-off. See the [M10 milestone](../roadmap/milestones/m10.md).
+- **M10c and F6** — The ≤110 MiB SciFiHelmet + HDR workload **misses** on the iPhone 13 in some runs after a fresh install, with and without the review fixes (lifetime peak up to 111.8 MiB, [A/B](#iphone-13-ab-both-builds-miss-on-a-fresh-install-current)); it **misses** on the Samsung SM-S936B: at least 232.0–239.2 MiB TOTAL PSS on 2026-12-25, of which about 132 is there without any 3D ([results](#samsung-sm-s936b-current-2026-12-25)). An interim limit of 250 MiB applies on the Samsung while 110 stays the target. Verify Android shadows and transparent underlay on hardware before F6/M10g sign-off. See the [M10 milestone](../roadmap/milestones/m10.md).

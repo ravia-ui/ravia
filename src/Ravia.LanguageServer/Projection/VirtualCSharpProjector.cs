@@ -1,4 +1,5 @@
 using System.Text;
+using Ravia.Compiler.Emission;
 using Ravia.Compiler.Parsing;
 
 namespace Ravia.LanguageServer.Projection;
@@ -57,7 +58,8 @@ internal sealed partial class VirtualCSharpProjector
         ComponentMetadataTable components,
         IReadOnlySet<string>? resolvedCustomConstraints)
     {
-        _doc = doc;
+        // The compiler's own diagnostics cover mistakes in 3D text; here only the meaning of the tag matters.
+        _doc = ThreeTextRewriter.Rewrite(doc, components, []);
         _rawSource = rawSource;
         _probeRaviaOffset = probeRaviaOffset;
         _probeExpression = probeExpression;
@@ -743,11 +745,21 @@ internal sealed partial class VirtualCSharpProjector
         }
     }
 
+    /// <summary>The tag as it stands in the file: a short 3D <c>&lt;Text&gt;</c> has its full name only in the document.</summary>
+    private string WrittenTagName(RazorElementNode el)
+    {
+        int start = el.Span.StartOffset + 1;
+        return string.Equals(el.TagName, ThreeTextRewriter.TextTag, StringComparison.Ordinal) &&
+            string.CompareOrdinal(_rawSource, start, el.TagName, 0, el.TagName.Length) != 0
+            ? ThreeTextRewriter.ShortTag
+            : el.TagName;
+    }
+
     private SourceSpan FindTagNameSpan(RazorElementNode el)
     {
         if (el.Span.StartOffset >= 0 && el.Span.StartOffset + 1 < _rawSource.Length && _rawSource[el.Span.StartOffset] == '<')
         {
-            return new SourceSpan(el.Span.StartOffset + 1, el.TagName.Length, el.Span.Line, el.Span.Column + 1);
+            return new SourceSpan(el.Span.StartOffset + 1, WrittenTagName(el).Length, el.Span.Line, el.Span.Column + 1);
         }
 
         return default;
@@ -783,7 +795,7 @@ internal sealed partial class VirtualCSharpProjector
 
         if (!el.IsSelfClosing && end >= 0 && end < _rawSource.Length)
         {
-            string closeTag = "</" + el.TagName + ">";
+            string closeTag = "</" + WrittenTagName(el) + ">";
             int closeIdx = _rawSource.IndexOf(closeTag, end, StringComparison.Ordinal);
             if (closeIdx >= 0)
             {
@@ -863,6 +875,12 @@ internal sealed partial class VirtualCSharpProjector
     {
         int projStart = _sb.Length;
         _sb.Append(code);
+        if (raviaSpan.Length == ThreeTextRewriter.ShortTag.Length && string.Equals(code, ThreeTextRewriter.TextTag, StringComparison.Ordinal))
+        {
+            // A short tag stands for the last part of the full name.
+            projStart += code.Length - raviaSpan.Length;
+        }
+
         if (raviaSpan.Length > 0 && raviaSpan.StartOffset >= 0)
         {
             _mappings.Add(new SpanMapping(raviaSpan.StartOffset, projStart, Math.Min(code.Length, raviaSpan.Length)));

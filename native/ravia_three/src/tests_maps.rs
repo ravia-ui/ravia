@@ -14,8 +14,8 @@ use crate::abi::{
     MAP_ROUGHNESS, MAP_SHEEN_COLOR, MAP_SHEEN_ROUGHNESS, MAP_SPECULAR, MAP_SPECULAR_COLOR,
     MAP_SPECULAR_INTENSITY, MATERIAL_BASIC, MATERIAL_DEPTH, MATERIAL_LAMBERT, MATERIAL_MATCAP,
     MATERIAL_NORMAL, MATERIAL_PHONG, MATERIAL_PHYSICAL, MATERIAL_STANDARD, MATERIAL_TOON,
-    MAT_FLAT_SHADING, MAT_WIREFRAME, RELEASE_MATERIAL, RELEASE_TEXTURE, SIDE_DOUBLE,
-    TEX_COLOR_SPACE_SRGB, TEX_R8, TEX_RG8, TEX_RGBA8, WRAP_REPEAT,
+    MAT_FLAT_SHADING, MAT_SDF, MAT_TEXT_COLOR, MAT_TRANSPARENT, MAT_WIREFRAME, RELEASE_MATERIAL,
+    RELEASE_TEXTURE, SIDE_DOUBLE, TEX_COLOR_SPACE_SRGB, TEX_R8, TEX_RG8, TEX_RGBA8, WRAP_REPEAT,
 };
 use crate::map_shader::{module_source, MeshModule};
 use crate::material_maps::MaterialMaps;
@@ -591,6 +591,77 @@ fn displacement_moves_vertices_along_the_normal() {
     assert_eq!(info.errors, 0);
     h.render().expect("render");
     assert_eq!(edge(&h)[..3], [255, 255, 255], "displaced quad");
+}
+
+/// 3D text: one pass although two-sided, colour from the tint or the page, nothing without a page on the GPU.
+#[test]
+fn text_pages_draw_once_and_vanish_without_their_texture() {
+    let (mut h, desc) = quad_harness(false);
+    let (inside, outside) = ([255u8], [0u8]);
+    let blue = [0u8, 0, 255, 255];
+    let textures = [
+        texture_record(1, 1, 1, TEX_R8, &inside),
+        texture_record(2, 1, 1, TEX_R8, &outside),
+        texture_record(3, 1, 1, TEX_RGBA8, &blue),
+    ];
+    let green = [0.0, 1.0, 0.0, 1.0];
+    let white = [1.0; 4];
+    let cases = [
+        (MAT_SDF, green, 1, [0, 255, 0, 255]),
+        (MAT_SDF, green, 2, [0, 0, 0, 255]),
+        (MAT_SDF, green, 9, [0, 0, 0, 255]),
+        (MAT_TEXT_COLOR, white, 3, [0, 0, 255, 255]),
+        (MAT_TEXT_COLOR, white, 9, [0, 0, 0, 255]),
+    ];
+    for (i, (flag, color, texture, expected)) in cases.into_iter().enumerate() {
+        let mut mat = material(1, MATERIAL_BASIC, color, MAT_TRANSPARENT | flag);
+        mat.side = SIDE_DOUBLE;
+        let new_textures: &[RaviaThreeTexture] = if i == 0 { &textures } else { &[] };
+        let info = submit_all(
+            &mut h,
+            &desc,
+            &[quad_item(1)],
+            &[mat],
+            &[],
+            &[],
+            new_textures,
+            &[maps_record(1, &[(MAP_MAP, texture)])],
+            &[],
+        );
+        assert_eq!((info.errors, info.draw_calls), (0, 1), "case {i}");
+        h.render().expect("render");
+        assert_eq!(h.centre(), expected, "case {i}");
+    }
+}
+
+/// Small text: neighbouring pixels jump from far inside to far outside, and both must stay fully drawn or empty.
+#[test]
+fn small_text_has_no_halo() {
+    let (mut h, desc) = quad_harness(false);
+    let mut mat = material(1, MATERIAL_BASIC, WHITE, MAT_TRANSPARENT | MAT_SDF);
+    mat.side = SIDE_DOUBLE;
+    for start in 0..32_usize {
+        let step: Vec<u8> = (0..32).map(|x| if x < start { 0 } else { 255 }).collect();
+        let info = submit_all(
+            &mut h,
+            &desc,
+            &[quad_item(1)],
+            &[mat],
+            &[],
+            &[],
+            &[texture_record(start as u32 + 1, 32, 1, TEX_R8, &step)],
+            &[maps_record(1, &[(MAP_MAP, start as u32 + 1)])],
+            &[],
+        );
+        assert_eq!(info.errors, 0);
+        h.render().expect("render");
+        for (i, texel) in h.pixels().chunks_exact(4).enumerate() {
+            assert!(
+                texel[0] == 0 || texel[0] == 255,
+                "step at {start}, pixel {i}: {texel:?}"
+            );
+        }
+    }
 }
 
 #[test]

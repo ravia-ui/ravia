@@ -53,6 +53,8 @@ const GROUPS_PER_MATERIAL: usize = 4;
 const MAPS_SIZE: u64 = size_of::<RaviaThreeMaterialMaps>() as u64;
 /// `RaviaThreeMaterialMaps::reserved[0]` of the GPU copy: the normal map is a two-channel texture.
 const GPU_FLAG_NORMAL_RG: u32 = 1;
+/// `RaviaThreeMaterialMaps::reserved[0]` of the GPU copy: `map` has no resident texture.
+const GPU_FLAG_MAP_MISSING: u32 = 2;
 
 const fn bits(maps: &[u32]) -> u32 {
     let mut mask = 0;
@@ -584,7 +586,8 @@ impl MaterialMaps {
 }
 
 /// The binding signature of `mask` for `record` (resident texture id + sampler state, or the D11
-/// default) and the native GPU flags (bit 0: the normal map is a two-channel texture).
+/// default) and the native GPU flags (bit 0: the normal map is a two-channel texture; bit 1: `map` has no texture
+/// on the GPU, which 3D text must not draw as the white default).
 fn signature(
     record: &RaviaThreeMaterialMaps,
     mask: u32,
@@ -603,6 +606,9 @@ fn signature(
             && resident.is_some_and(|t| t.texture.format() == wgpu::TextureFormat::Rg8Unorm)
         {
             gpu_flags |= GPU_FLAG_NORMAL_RG;
+        }
+        if map == MAP_MAP && resident.is_none() {
+            gpu_flags |= GPU_FLAG_MAP_MISSING;
         }
         sig.entries[sig.len] = resident.map_or_else(
             || BindingSig {

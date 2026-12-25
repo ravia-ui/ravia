@@ -72,6 +72,12 @@ internal static partial class ThreeAbi
     /// <summary>Material flag: <c>material.fog</c>.</summary>
     internal const uint MatFog = 1u << 7;
 
+    /// <summary><c>map</c> is a distance page of 3D text.</summary>
+    internal const uint MatSdf = 1u << 8;
+
+    /// <summary><c>map</c> is a colour page of 3D text.</summary>
+    internal const uint MatTextColor = 1u << 9;
+
     /// <summary>Light kind: <see cref="AmbientLight"/>.</summary>
     internal const uint LightAmbient = 0;
 

@@ -1,0 +1,28 @@
+@namespace Ravia.Three.Tests.Text
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+@* The example of plan m10d F3b-5 as it stands there, plus one label from its own file. *@
+<Col Class="w-full h-full">
+    <Text>@_status</Text>
+    <ThreeCanvas FrameLoop="Demand">
+        <OrbitControls />
+        <Mesh>
+            <BoxGeometry />
+            <MeshBasicMaterial />
+            <Text Value="Pump שלום" FontSize="0.2" Position="@(new THREE.Vector3(-0.5f, 0.7f, 0))"
+                  OnClick="Select" AccessibilityLabel="Pump" />
+            <Html><Text>UI text</Text></Html>
+        </Mesh>
+        <DetachedLabel @ref="Label" Words="Valve" />
+    </ThreeCanvas>
+</Col>
+
+@code {
+    public DetachedLabel? Label;
+
+    private string _status = "Click the label";
+    private void Select(THREE.ThreePointerEvent e) { _status = "Pump selected"; StateHasChanged(); }
+}

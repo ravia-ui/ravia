@@ -68,6 +68,10 @@ pub const MAT_FLAT_SHADING: u32 = 1 << 5;
 pub const MAT_VISIBLE: u32 = 1 << 6;
 /// [`RaviaThreeMaterialRecord::flags`]: `material.fog` (scene fog applies).
 pub const MAT_FOG: u32 = 1 << 7;
+/// [`RaviaThreeMaterialRecord::flags`]: `map` is a distance page of 3D text.
+pub const MAT_SDF: u32 = 1 << 8;
+/// [`RaviaThreeMaterialRecord::flags`]: `map` is a colour page of 3D text.
+pub const MAT_TEXT_COLOR: u32 = 1 << 9;
 
 /// Number of `params` floats copied into the per-draw uniform (7 × `vec4`).
 pub const MATERIAL_PARAMS_USED: usize = 28;

@@ -37,6 +37,9 @@ internal sealed class HeadlessHarness : IDisposable
             ViewportMetrics.FromLogical(width / dpi, height / dpi, dpi));
     }
 
+    /// <summary>The layout and font context, for tests that attach it as the text service like a real host.</summary>
+    public RaviaGpuContext Gpu => _gpu;
+
     public RaviaHeadlessRenderer Headless { get; }
 
     /// <summary>The component scene (tests unmount it to exercise a full host teardown).</summary>

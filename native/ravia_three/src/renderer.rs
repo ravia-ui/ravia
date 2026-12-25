@@ -412,7 +412,7 @@ impl Renderer {
                     params: [
                         material.alpha_test,
                         side as f32,
-                        if material.transparent() { 0.0 } else { 1.0 },
+                        material.blend_mode(),
                         f32::from(u8::from(material.fog())),
                     ],
                     pad: {

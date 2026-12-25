@@ -41,7 +41,7 @@ internal static class CompletionHandler
                 document.Positions.GetRange(ctx.ReplaceStart, ctx.ReplaceLength),
                 ProjectDiscovery.DiscoverForFile(document.FilePath)),
             CursorContextKind.TagName => await CompleteTagNamesAsync(document, ctx.Prefix, workspace, ct).ConfigureAwait(false),
-            CursorContextKind.AttributeName => await CompleteAttributesAsync(document, ctx.TargetTagName, ctx.Prefix, workspace, ct).ConfigureAwait(false),
+            CursorContextKind.AttributeName => await CompleteAttributesAsync(document, ctx.TargetTagName, ctx.TagStart, ctx.Prefix, workspace, ct).ConfigureAwait(false),
             CursorContextKind.CSharpMemberAccess => await CompleteCSharpMembersAsync(document, offset, ctx, workspace, ct).ConfigureAwait(false),
             CursorContextKind.CSharpExpression => await CompleteCSharpSymbolsAsync(document, offset, ctx.Prefix, workspace, ct).ConfigureAwait(false),
             CursorContextKind.Directive => await CompleteDirectivesAndCSharpAsync(document, offset, ctx, workspace, ct).ConfigureAwait(false),
@@ -386,11 +386,13 @@ internal static class CompletionHandler
     private static async Task<LspCompletionList> CompleteAttributesAsync(
         OpenDocument document,
         string? tagName,
+        int tagStart,
         string prefix,
         IRoslynWorkspace workspace,
         CancellationToken ct)
     {
         var items = new List<LspCompletionItem>(20);
+        (tagName, SemanticSnapshot? snapshot) = await ThreeTextAtCursor.ResolveAsync(document, tagName, tagStart, workspace, ct).ConfigureAwait(false);
         if (tagName is not null && TailwindTokenDescriptions.TryGetPrimitive(tagName, out RaviaPrimitiveMetadata prim))
         {
             for (int i = 0; i < prim.Attributes.Length; i++)
@@ -417,7 +419,7 @@ internal static class CompletionHandler
         // Custom component: look up `[Parameter]` properties via Roslyn.
         if (!string.IsNullOrWhiteSpace(tagName))
         {
-            SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
+            snapshot ??= await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
             if (snapshot is not null)
             {
                 string effectiveNs = snapshot.EffectiveNamespace ?? document.Parsed.Namespace;

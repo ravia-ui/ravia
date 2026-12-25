@@ -1,0 +1,94 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+@* Route 305 (plan m10d F3b-5): text that moves with its objects, next to one flat label. *@
+<Col Class="w-full h-full bg-app p-4 gap-3">
+    <Text Class="text-xl font-bold text-primary">3D text</Text>
+    <Text Class="text-sm text-secondary" TestId="text-status">@_status</Text>
+    <Text Class="text-xs text-secondary">Tap Pump or Valve. Drag to orbit: the words turn with their boxes and hide behind them.</Text>
+    <Row Class="gap-2">
+        <Button OnClick="Toggle" TestId="text-turn" Class="px-3 py-2 rounded-lg bg-accent text-primary text-xs">@(_turning ? "Stop" : "Turn")</Button>
+        <Button OnClick="Count" TestId="text-count" Class="px-3 py-2 rounded-lg bg-surface-elevated text-primary text-xs">Add one</Button>
+    </Row>
+    <ThreeCanvas @ref="Canvas" AccessibilityLabel="Machine with labels" TestId="text-canvas"
+                 Camera="@(new() { Position = (0, 0, 4.8f) })" Class="flex-1 min-h-[140px] rounded-lg overflow-hidden">
+        <OrbitControls EnableDamping="true" />
+        <AmbientLight Intensity="1" />
+        <DirectionalLight Position="@((3, 4, 5))" Intensity="3" />
+        @if (_turning)
+        {
+            @* Turn asks for each next frame, so a stopped scene costs nothing. *@
+            <Group OnFrame="Turn" />
+        }
+        <Group @ref="_machine">
+            <Mesh Position="@((-1.1f, 0, 0))">
+                <BoxGeometry Args="@(1.4f, 1.4f, 1.4f)" />
+                <MeshStandardMaterial Color="@(_selected == "Pump" ? "tomato" : "teal")" />
+                <Text Value="Pump" FontSize="0.42" Position="@((-.52f, .1f, .72f))" OnClick="SelectPump" AccessibilityLabel="Pump" />
+                <Text Value="@_count" FontSize="0.42" Color="gold" Position="@((-.52f, -.45f, .72f))" />
+            </Mesh>
+            <Mesh Position="@((1.1f, 0, 0))">
+                <BoxGeometry Args="@(1.4f, 1.4f, 1.4f)" />
+                <MeshStandardMaterial Color="@(_selected == "Valve" ? "tomato" : "royalblue")" />
+                <Text Value="Valve" FontSize="0.42" Position="@((-.52f, -.15f, .72f))" OnClick="SelectValve" AccessibilityLabel="Valve" />
+                <Html Position="@((0, 1.1f, 0))">
+                    <Text Class="px-2 py-1 rounded-md bg-surface-elevated text-xs text-primary">Flat label 🙂</Text>
+                </Html>
+            </Mesh>
+        </Group>
+        <Text Value="@Scripts" FontSize="0.34" Color="orange" Position="@((-1.7f, -1.4f, 0))" />
+    </ThreeCanvas>
+</Col>
+
+@code {
+    private const string Scripts = "Ελλάδα Київ 東京 🙂\nשלום مرحبا";
+
+    /// <summary>The canvas (tests).</summary>
+    public ThreeCanvas? Canvas;
+
+    /// <summary>The turning group (tests).</summary>
+    public Group? Machine => _machine;
+
+    private Group? _machine;
+    private string _count = "42", _status = "Nothing selected";
+    private string? _selected;
+    private int _number = 42;
+    private bool _turning;
+
+    private void SelectPump(THREE.ThreePointerEvent e) => Select("Pump", e);
+
+    private void SelectValve(THREE.ThreePointerEvent e) => Select("Valve", e);
+
+    private void Select(string name, THREE.ThreePointerEvent e)
+    {
+        e.StopPropagation();
+        _selected = name;
+        _status = name + " selected";
+        StateHasChanged();
+    }
+
+    private void Toggle()
+    {
+        _turning = !_turning;
+        StateHasChanged();
+    }
+
+    private void Turn(FrameState s)
+    {
+        if (_machine is { } machine)
+        {
+            // The first frame after a rest counts the whole rest, so limit the step.
+            machine.Object.Rotation.Y += float.Min(s.Delta, .05f) * .6f;
+            s.State.Invalidate(); // this canvas draws on demand: ask for the next frame
+        }
+    }
+
+    private void Count()
+    {
+        _count = (++_number).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        StateHasChanged();
+    }
+}

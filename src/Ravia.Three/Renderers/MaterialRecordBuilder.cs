@@ -43,6 +43,11 @@ internal static class MaterialRecordBuilder
                 record.Kind = ThreeAbi.MaterialBasic;
                 color = basic.Color;
                 flags |= basic.Wireframe ? ThreeAbi.MatWireframe : 0;
+                if (basic is SdfText.SdfTextMaterial text)
+                {
+                    flags |= text.ColorGlyphs ? ThreeAbi.MatTextColor : ThreeAbi.MatSdf;
+                }
+
                 fog = basic.Fog;
                 break;
             case MeshNormalMaterial normal:

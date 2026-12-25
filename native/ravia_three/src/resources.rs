@@ -9,8 +9,8 @@ use crate::abi::{
     ATTR_NORMAL, ATTR_POSITION, ATTR_UV, ATTR_UV1, COMPONENT_F32, COMPONENT_U16, COMPONENT_U32,
     DEPTH_PACKING_BASIC, DRAW_COUNT_ALL, MATERIAL_DEPTH, MATERIAL_MATCAP,
     MATERIAL_PARAMS_RESERVED_FROM, MATERIAL_PARAMS_USED, MAT_DEPTH_TEST, MAT_DEPTH_WRITE,
-    MAT_FLAT_SHADING, MAT_FOG, MAT_TRANSPARENT, MAT_VERTEX_COLORS, MAT_VISIBLE, MAT_WIREFRAME,
-    RELEASE_GEOMETRY, RELEASE_MATERIAL, SIDE_DOUBLE,
+    MAT_FLAT_SHADING, MAT_FOG, MAT_SDF, MAT_TEXT_COLOR, MAT_TRANSPARENT, MAT_VERTEX_COLORS,
+    MAT_VISIBLE, MAT_WIREFRAME, RELEASE_GEOMETRY, RELEASE_MATERIAL, SIDE_DOUBLE,
 };
 
 /// Highest slot id + 1 accepted for geometries and materials.
@@ -105,9 +105,23 @@ impl Material {
         self.flags & MAT_VISIBLE != 0
             && (self.kind != MATERIAL_DEPTH || self.depth_packing == DEPTH_PACKING_BASIC)
     }
-    /// r186: a transparent `DoubleSide` material draws a back pass then a front pass.
+    /// r186: a transparent `DoubleSide` material draws a back pass then a front pass. 3D text is flat: one pass.
     pub const fn double_pass(&self) -> bool {
-        self.transparent() && self.side == SIDE_DOUBLE
+        self.transparent()
+            && self.side == SIDE_DOUBLE
+            && self.flags & (MAT_SDF | MAT_TEXT_COLOR) == 0
+    }
+    /// `params.z` of the draw: 1 opaque, 0 transparent, -1 distance text, -2 colour text.
+    pub const fn blend_mode(&self) -> f32 {
+        if self.flags & MAT_SDF != 0 {
+            -1.0
+        } else if self.flags & MAT_TEXT_COLOR != 0 {
+            -2.0
+        } else if self.transparent() {
+            0.0
+        } else {
+            1.0
+        }
     }
 }
 

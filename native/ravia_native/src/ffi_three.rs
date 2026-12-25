@@ -21,6 +21,9 @@ mod dynamic;
 mod picking;
 #[cfg(test)]
 mod tests_dynamic;
+#[cfg(test)]
+mod tests_text;
+mod text;
 
 type RendererBox = Arc<ThreeRendererShared>;
 

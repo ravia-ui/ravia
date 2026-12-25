@@ -1,0 +1,11 @@
+@namespace Ravia.Three.Tests.Text
+
+@* Used inside a canvas of another file, so the full name says that this is 3D text. *@
+<Ravia.Three.Addons.Components.Text @ref="Drawn" Value="@Words" FontSize="2" Color="lime" Position="@((-4, -1, 0))" />
+
+@code {
+    public Ravia.Three.Addons.Components.Text? Drawn;
+
+    [Parameter]
+    public string? Words { get; set; }
+}

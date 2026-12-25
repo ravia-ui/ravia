@@ -57,6 +57,6 @@ Open after F3a-3 (`8c7af3d`). Measurements: [verification report](../benchmarks/
 | Item | Target | Notes |
 |---|---|---|
 | iPhone 13 misses the ≤110 MiB SciFiHelmet + HDR gate in some runs | M10c close | 6 of 10 runs after a fresh install peaked at up to 111.8 MiB, with and without the first review fixes. It seems tied to the first launch after an install; the mechanism is unknown. |
-| Samsung SM-S936B misses the same gate | M10c close, with Lanes A and D | At least 289.6–290.3 MiB TOTAL PSS, about 155 of it without any 3D, so 3D work alone cannot close it. |
+| Samsung SM-S936B misses the same gate | M10c close, with Lanes A and D | At least 232.0–239.2 MiB TOTAL PSS on 2026-12-25 (289.6–290.3 before `f9c745c`), about 132 of it without any 3D, so 3D work alone cannot close it. The operator set an interim limit of 250 MiB; 110 MiB stays the target. See [the numbers and what they are made of](../benchmarks/m10-lane-f-verification.md#samsung-sm-s936b-current-2026-12-25). |
 | The final F3a-3 fixes have not run on a phone | Before M10c close | The shared-texture and release fixes made after the iPhone A/B were checked on macOS only. |
 | Startup and footprint limits of `make aot-check` are near their margins under load | Before M10 close | M1 reached 45.11 MiB (limit 45) and M14 124.62 ms GPU setup (limit 50) and 134.87 ms first frame (limit 100) on run 1 at a load of about 50; both passed on run 2. Not investigated. |

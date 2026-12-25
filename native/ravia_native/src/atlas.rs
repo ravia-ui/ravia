@@ -780,7 +780,7 @@ impl GlyphAtlas {
         Some((sprite, false))
     }
 
-    fn rasterize_glyph_classified(
+    pub(crate) fn rasterize_glyph_classified(
         &mut self,
         cache_key: CacheKey,
         font_weight: u16,

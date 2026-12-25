@@ -1,0 +1,29 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+
+<Col Class="flex-1 gap-2">
+    <Text>UI text: @_pressure bar</Text>
+    <ThreeCanvas AccessibilityLabel="Pump" Class="flex-1">
+        <OrbitControls EnableDamping="true" />
+        <AmbientLight />
+        <DirectionalLight Position="@((3, 4, 5))" Intensity="3" />
+        <Mesh>
+            <BoxGeometry />
+            <MeshStandardMaterial Color="teal" />
+            <Text Value="@($"Pump {_pressure} bar")" FontSize="0.14" Position="@((-0.42f, 0, 0.51f))"
+                  OnClick="Raise" AccessibilityLabel="Raise the pressure" />
+            <Html Position="@((0, 0.8f, 0))"><Text>UI text again</Text></Html>
+        </Mesh>
+    </ThreeCanvas>
+</Col>
+
+@code {
+    private int _pressure = 12;
+
+    private void Raise(Ravia.Three.ThreePointerEvent e)
+    {
+        _pressure++;
+        StateHasChanged();
+    }
+}

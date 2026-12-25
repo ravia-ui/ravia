@@ -195,7 +195,7 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
-        string resolvedTagType = el.TagName;
+        string resolvedTagType = hasMetadata ? ThreeTextRewriter.TypeName(el.TagName, in desc) : el.TagName;
         Dictionary<string, string>? typeArgMap = null;
         bool usePureDataHelper = false;
         if (hasMetadata && desc.IsGeneric)

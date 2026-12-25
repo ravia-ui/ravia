@@ -12,10 +12,15 @@ internal sealed class CanvasTestRig<TPage> : IDisposable
 {
     private const float Vsync = 1f / 60f;
 
-    public CanvasTestRig(TPage page, int width = 64, int height = 48)
+    public CanvasTestRig(TPage page, int width = 64, int height = 48, bool textService = false)
     {
         Page = page;
         Harness = new HeadlessHarness(page, width, height);
+        if (textService)
+        {
+            Harness.Scene.AttachPlatformServices(Harness.Gpu, clipboard: null);
+        }
+
         _ = Harness.Controller.StepIfDirty();
     }
 

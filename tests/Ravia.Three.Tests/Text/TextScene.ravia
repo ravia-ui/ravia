@@ -1,0 +1,53 @@
+@namespace Ravia.Three.Tests.Text
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+@* 3D text next to UI text: 200 px show 10 world units at z = 0. *@
+<Col Class="w-full h-full">
+    @if (Rich != null)
+    {
+        <RichText Class="text-sm text-primary">@Rich</RichText>
+    }
+    <ThreeCanvas @ref="Canvas" FrameLoop="@Loop" Camera="@(new() { Fov = 90 })" Class="w-full h-full">
+        @if (Show)
+        {
+            <Group RenderOrder="@GroupOrder">
+            <Text @ref="Label" Value="@Value" FontSize="@Size" FontFamily="@Family" Color="@Tint" Position="@At" RenderOrder="@Order" OnClick="Clicked" AccessibilityLabel="@Name" />
+            </Group>
+        }
+        @if (Second != null)
+        {
+            <Ravia.Three.Addons.Components.Text @ref="Other" Value="@Second" Position="@((0, -3, 0))" />
+        }
+        @if (Cover)
+        {
+            <Mesh Position="@((0, 0, 1))"><PlaneGeometry Args="@((20, 20))" /><MeshBasicMaterial Color="@(0xff0000)" Transparent="true" DepthWrite="false" /></Mesh>
+        }
+        @if (Wall)
+        {
+            <Mesh Position="@((0, 0, 1))"><BoxGeometry Args="@((20, 20, 0.1f))" /><MeshBasicMaterial Color="@(0xff0000)" /></Mesh>
+        }
+    </ThreeCanvas>
+</Col>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public Ravia.Three.Addons.Components.Text? Label, Other;
+    public THREE.FrameLoop Loop = THREE.FrameLoop.Demand;
+    public bool Show = true, Wall, Cover;
+    public string? Value = "HHHH", Second, Rich, Family, Name = "Label";
+    public float Size = 2;
+    public int Order, GroupOrder;
+    public THREE.Color? Tint;
+    public THREE.Vector3 At = new(-4, -1, 0);
+    public int Clicks;
+
+    public void Set(Action<TextScene> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+
+    private void Clicked(THREE.ThreePointerEvent e) => Clicks++;
+}
