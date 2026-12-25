@@ -136,13 +136,13 @@ On `main` as `d12e887`, 2026-12-25, with both approvals. `TrackballControls`, `D
 
 ## 3D text (F3b-5)
 
-Branch `lane/f-m10d-f3b5`, 2026-12-25, on `059e777` (with Wave 9B), not landed. `<Text>` inside `<ThreeCanvas>` draws text as distance fields, with the *3D text* sample (route 305). Part A is the component `Ravia.Three.Addons.Components.Text` with its native code and letter store; Part B lets the compiler and the language server read plain `<Text>` as that component inside a canvas.
+On `main` as `c7f6948`, 2026-12-25, with both approvals. `<Text>` inside `<ThreeCanvas>` draws text as distance fields, with the *3D text* sample (route 305). Part A is the component `Ravia.Three.Addons.Components.Text` with its native code and letter store; Part B lets the compiler and the language server read plain `<Text>` as that component inside a canvas.
 
 - **Tests:** on the final code all 2,166 tests of `Ravia.Three.Tests` pass, 42 of them for 3D text and 3 for the sample page; so do all 457 of `Ravia.Compiler.Tests` (52 new) and all 84 of `Ravia.LanguageServer.Tests` (17 new). Rust: 166 in `ravia_three`, 300 in `ravia_native` with the `three` feature. Clippy (three variants), both format checks and `make check-rust-mobile` pass; the last one needed repairs for the Xcode linker bug (E0463) and the NDK compiler in the environment.
 - **Part B:** the tag is rewritten in the parsed document before any code is generated (`ThreeTextRewriter`), so native and web output, `@ref` and callbacks follow. Code for UI text is identical with and without `Ravia.Three.Addons`. Before the change the language server reported a false error for a correct `OnClick` on 3D text; it no longer does.
 - **Part B review:** the spec audit found two missing proofs (a label in its own file, the plan's example), now both tests. The code review found nothing critical or high, 4 medium and 5 low points, then 4 low ones; its last verdict is clear. Fixed: a fragment slot named `Text`, a misleading second error for a missing `@using`, the check of the full name, weak tests, the Learn page. The four points that needed files outside the lane's grants were fixed on `main` with the operator's approval; see below.
 - **Coverage:** 96.1 % of the lines of the changed C# files that the report lists (1,008 of 1,049); the new files reach 94.6 to 100 %.
-- **Not run yet:** `make lint`, `make ci`, `make docs` and `make aot-check`. They run when the whole slice is on `main`.
+- **Gates on `main`:** format check, lint, all tests (4,750 C# with 90.11 % line coverage, 725 Rust) and `make docs` pass. All 15 AOT samples pass one by one; M2a, M2b, M3a, M3b and M16 needed a second try because GPU startup took 65 to 1,016 ms (limit 50 ms). The cause is not known: M2a took 12 to 14 ms in six repeats. After the last review fixes only M10 ran again (13.6 ms). The Xcode linker bug stopped the first runs; the M6b Rust part needs its repair outside `make coverage`, which deletes that build folder.
 - **Regression tests checked:** five review fixes in the letter store were undone together, and exactly the five tests written for them failed.
 - **Sample defect found on a phone:** the sample's *Turn* button moved the boxes by one frame and then stopped. The Samsung check found it; the route test had only looked at the button's label. The new test fails on the old sample and passes on the fixed one.
 - **Shader change:** 56 existing golden scenes are identical pixel by pixel before and after it.
@@ -168,7 +168,7 @@ Branch `lane/f-m10d-f3b5`, 2026-12-25, on `059e777` (with Wave 9B), not landed. 
 The review of these fixes found that the names in messages were corrected for the editor but not for real builds, and three low points; all are fixed, and the last verdict is clear.
 
 **Fixed after the operator's review (2026-12-25):**
-- Small or slanted text no longer gets a faint box in its tint: the edge ramp in `basic.wgsl` is at most 0.5 wide on each side.
+- Small or slanted text no longer gets a faint box in its tint: the edge ramp in `basic.wgsl` is at most 0.5 wide on each side. Tested on macOS only, not on the phones.
 - Two texts that both wait for room no longer wake each other every 120 canvas frames.
 - A new fallback font gives every text with missing glyphs its full number of retries, and no longer costs an extra frame.
 - Emoji pixels with an alpha of 1 or 2 of 255 count as transparent, so their rounding noise does not spread into the border.
