@@ -101,9 +101,9 @@ Follow the planning, review and serial merge rules below. Never infer permission
 | **M9c reassessment** | ✅ Done ([Coordinator decision](../milestones/m9.md#m9c-reassessment), `584f571`) | — | — | — | D manual consumer verified (`584f571`) ✅ | E restore and capacity verified (`584f571`) ✅ |
 | **Pre-Wave 9** | ✅ Done ([M16.0 serial](../milestones/m16.md), `584f571`) | Sync frozen styling contracts, non-color `@theme`, `RAV090`–`RAV099`, `Ravia.M16.FixtureLib`, `Ravia.Samples.M16` & `0 B` GC baselines (`584f571`) ✅ | — | — | — | — |
 | **Wave 9A** | ✅ Done ([M16](../milestones/m16.md), `f218555`) | **`A9a`** Typed style runtime (`f218555`) ✅ | **`B9a`** Stylesheet parser & resolver (`f218555`) ✅ | **`C9a`** Control inventory (`f218555`) ✅ | — | — |
-| **M9c first window** | ⬜ [M9](../milestones/m9.md) *(released on verified 9A `f218555`)* | — | — | — | **`M9c.2`** external fixtures | **`M9c.1`** resolver |
-| **Wave 9B** | ⬜ [M16](../milestones/m16.md) | A9b Context and invalidation | B9b Generated providers | — | D9a Live appearance switching | — |
-| **Wave 9C** | ⬜ [M16](../milestones/m16.md) | — | B9c Variants and scopes | C9b Control adoption | — | E9a Effective style inspector |
+| **M9c first window** | ✅ Done ([M9](../milestones/m9.md), `9144cbe`) | — | — | — | **`M9c.2`** external fixtures & `Ravia.Video.Apple` (`9144cbe`) ✅ | **`M9c.1`** plugin resolver & pre-restore (`9144cbe`) ✅ |
+| **Wave 9B** | ✅ Done ([M16](../milestones/m16.md), `52ce7d8`) | **`A9b`** Context and invalidation (`52ce7d8`) ✅ | **`B9b`** Generated providers & public classes (`52ce7d8`) ✅ | — | **`D9a`** Live appearance switching (`52ce7d8`) ✅ | — |
+| **Wave 9C** | ⬜ [M16](../milestones/m16.md) *(released on verified 9B `52ce7d8`)* | — | B9c Variants and scopes | C9b Control adoption | — | E9a Effective style inspector |
 | **Wave 9D** | ⬜ [M16](../milestones/m16.md) | A9c Style performance | B9d Web cascade | C9c Composite parts | — | — |
 | **M9c integration** | ⬜ [M9](../milestones/m9.md) after verified 9D and both plugin slices | — | — | — | Support E | M9c.3 registration and CLI |
 | **Wave 9E** | ⬜ [M16](../milestones/m16.md) | — | B9e Tooling and reload | — | D9b Platform appearance | E9b Token adoption and Learn |
@@ -240,7 +240,7 @@ make aot-check
 make docs
 dotnet build-server shutdown
 
-# 3. Update doc/roadmap/progress.md snapshot if desired, push to GitHub, and remove/advance worktrees:
+# 3. Sync doc/roadmap/{progress.md,roadmap.md,lanes/README.md,milestones/m<N>.md} via session-handoff, push to GitHub, and remove/advance worktrees:
 git push origin main
 git worktree remove .worktrees/lane-c
 git branch -d lane/c-w1

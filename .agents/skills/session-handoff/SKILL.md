@@ -2,10 +2,11 @@
 name: session-handoff
 description: >-
   Close out a Ravia UI work session by syncing doc/roadmap/progress.md,
-  doc/roadmap/roadmap.md, and the active doc/roadmap/milestones/m<N>.md file
-  against live git state, checking off verified steps/slices, trimming the
-  session log, and generating a ready-to-paste prompt for the next session.
-  Use at the end of a milestone, slice, or work session before starting a fresh chat.
+  doc/roadmap/roadmap.md, doc/roadmap/lanes/README.md, and the active
+  doc/roadmap/milestones/m<N>.md file against live git state, checking off
+  verified steps/slices/waves, trimming the session log, and generating a
+  ready-to-paste prompt for the next session. Use at the end of a milestone,
+  slice, or work session before starting a fresh chat.
 ---
 
 # Session Handoff (`RaviaUi`)
@@ -17,9 +18,9 @@ Use this skill at the end of a slice, milestone, or work session to keep `doc/ro
 ```text
 Session handoff:
 - [ ] 1. Inspect live git state (`git branch --show-current`, `git log -n 5 --oneline`, `git status --short`)
-- [ ] 2. Read `doc/roadmap/progress.md`, `doc/roadmap/roadmap.md`, `doc/roadmap/milestones/README.md`, and the active `doc/roadmap/milestones/m<N>.md`
+- [ ] 2. Read `doc/roadmap/progress.md`, `doc/roadmap/roadmap.md`, `doc/roadmap/lanes/README.md`, `doc/roadmap/milestones/README.md`, and the active `doc/roadmap/milestones/m<N>.md`
 - [ ] 3. Verify what is truly complete & gate-verified vs. still in flight / uncommitted
-- [ ] 4. Update `doc/roadmap/milestones/m<N>.md`, `doc/roadmap/roadmap.md`, and `doc/roadmap/progress.md` (plus `known-issues-later.md` if needed)
+- [ ] 4. Update `doc/roadmap/milestones/m<N>.md`, `doc/roadmap/roadmap.md`, `doc/roadmap/lanes/README.md` (§1.4 Live Parallel Wave Roadmap), and `doc/roadmap/progress.md` (plus `known-issues-later.md` if needed)
 - [ ] 5. Run `make clean-temp` to reclaim disposable coverage/AOT/mobile/docs/packaging caches (keeps desktop `debug`/`release` and `native/target/three` warm; never touch active sibling-lane worktrees or `/tmp/ravia-lane-f-*`)
 - [ ] 6. Print a concise summary of changes and the copy-pasteable next-session prompt directly in chat
 ```
@@ -39,7 +40,9 @@ Session handoff:
    - **§5 Known issues and open points:** Keep only active day-to-day issues; move cross-milestone/future items to [`doc/roadmap/known-issues-later.md`](../../../doc/roadmap/known-issues-later.md) and remove resolved rows.
    - **§7 Session log:** Prepend the newest session entry on top (2–4 concise bullets with commit SHA and verified metrics). Keep **at most the last 5 entries**; drop older ones.
    - **§8 Prompt for the next session:** Regenerate a self-contained copy-paste prompt (see template below).
-5. **Sync [`doc/roadmap/roadmap.md`](../../../doc/roadmap/roadmap.md):** Update the affected milestone's `*Status: ...*` line whenever its status or commit hashes change (`⬜` → `🟡` → `✅`). If moving into a milestone that only has an outline (`M5`–`M7`), note in `Next step` and the handoff prompt that its `milestones/m<N>.md` file should be created first against the `pt_app` reference benchmark.
+5. **Sync [`doc/roadmap/roadmap.md`](../../../doc/roadmap/roadmap.md) and [`doc/roadmap/lanes/README.md`](../../../doc/roadmap/lanes/README.md):**
+   - Update the affected milestone's `*Status: ...*` line in `roadmap.md` whenever its status or commit hashes change (`⬜` → `🟡` → `✅`). If moving into a milestone that only has an outline (`M5`–`M7`), note in `Next step` and the handoff prompt that its `milestones/m<N>.md` file should be created first against the `pt_app` reference benchmark.
+   - **Always update `doc/roadmap/lanes/README.md` §1.4 Live Parallel Wave Roadmap** (and the Separate-Machine / Independent Tracks table when relevant): flip completed wave/window rows from `⬜` to `✅ Done` with their verified commit SHA and lane cell checkmarks, and mark the newly released next wave clearly so the wave table never drifts behind `progress.md`.
 6. **Keep builds lean on handoff:** Run `make clean-temp` before closing out a session after heavy gates (`make ci`, `make aot-check`, `make build-mobile`, `make docs`, `make pack`, `make verify-nuget`) so disposable `TestResults`, NativeAOT `osx-arm64` intermediates, `llvm-cov-target`, mobile cross-compile targets, `learn/_site`, and `artifacts/*` do not accumulate. Never remove another active lane's worktree, `native/target/three`, or active `/tmp/ravia-lane-*` directories.
 
 ## Next-Session Prompt Template (`progress.md` §8 & Chat Output)
@@ -62,7 +65,7 @@ Next task:
 - <Concrete step 1 — e.g., settle §0 open forks in doc/roadmap/milestones/m4.md, plan M4a with plan-critique-loop, or resume uncommitted slice>
 - <Optional concrete step 2 if conditional>
 
-Rules: follow all AGENTS.md invariants (0 B steady-state GC, NativeAOT with zero trim/AOT warnings, 0.0% idle CPU, zero Microsoft.Maui.Controls, ≤ 1,000 LOC per non-test file); do not commit or push unless I ask; use the session-handoff skill to update doc/roadmap/ when a slice or session wraps up.
+Rules: follow all AGENTS.md invariants (0 B steady-state GC, NativeAOT with zero trim/AOT warnings, 0.0% idle CPU, zero Microsoft.Maui.Controls, ≤ 1,000 LOC per non-test file); do not commit or push unless I ask; use the session-handoff skill to update doc/roadmap/{progress.md,roadmap.md,lanes/README.md,milestones/m<N>.md} when a slice, wave, or session wraps up.
 ```
 ````
 

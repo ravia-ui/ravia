@@ -507,7 +507,7 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 
 **Done when** — Switch Default, Glass and Compact without remounting. Light, dark and system preference remain independent. A local px-5 changes only horizontal padding, including on a packaged control.
 
-*Status: 🟡 **In progress** — `M16.0` (`584f571`) & **Wave 9A** (`A9a ∥ B9a ∥ C9a` + `F1`, `f218555`) complete; **`M9c.1 ∥ M9c.2`** next before Wave 9B. See [`milestones/m16.md`](milestones/m16.md).*
+*Status: 🟡 **In progress** — `M16.0` (`584f571`), **Wave 9A** (`A9a ∥ B9a ∥ C9a` + `F1`, `f218555`), **`M9c.1 ∥ M9c.2`** (`9144cbe`), & **Wave 9B** (`A9b ∥ B9b ∥ D9a` + `F2`, `52ce7d8`) complete; **Wave 9C** (`B9c ∥ C9b ∥ E9a`) next. See [`milestones/m16.md`](milestones/m16.md).*
 
 ---
 
