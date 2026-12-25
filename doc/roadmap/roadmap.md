@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | v1.24 (2026-12-24) — M0–M5, M6a–M6d, M7–M8, M11–M15 complete (`E8b` `64e0c79`); `M9.0` (`ed7869f`), `M9.1` (`26b2c00`), M9c reassessment, `M16.0` (`584f571`), and **Wave 9A (`A9a ∥ B9a ∥ C9a` + `F1`, `f218555`) shipped** — **`M9c.1 ∥ M9c.2`** (between 9A & 9B) + independent **`G-arm64` / `H-arm64`** next. M16–M19 scheduled on [Waves 9–12](lanes/README.md#waves-912-ownership). [Changelog](#changelog). |
-| **Date** | 2026-12-23 |
+| **Status** | v1.25 (2026-12-25) — M0–M5, M6a–M6d, M7–M8, M11–M15 complete (`E8b` `64e0c79`); `M9.0` (`ed7869f`), `M9.1` (`26b2c00`), M9c reassessment, `M16.0` (`584f571`), **Wave 9A** (`f218555`), **`M9c.1 ∥ M9c.2`** (`9144cbe`), **Wave 9B** (`52ce7d8`), and **Wave 9C (`B9c ∥ C9b ∥ E9a` + `F3`, `60dc35c`) shipped** — **Wave 9D (`A9c ∥ B9d ∥ C9c`)** + independent **`G-arm64` / `H-arm64`** next. M16–M19 scheduled on [Waves 9–12](lanes/README.md#waves-912-ownership). [Changelog](#changelog). |
+| **Date** | 2026-12-25 |
 | **Based on** | [Vision](../01-vision-and-motivation.md), [Architecture & Rendering](../02-architecture-and-rendering.md), [Cross-Platform & Mobile](../03-cross-platform-and-mobile.md), [Engine Checklist](../05-roadmap-and-engine-checklist.md), Flutter+Rust benchmark `~/work/perfecttimeline/code/rust/pt-app/pt_app` + `pt-engine`, Blazor+MAUI+Web benchmark `~/work/Spotgide/code/frontend/Spotgide-Blazor`, and Flutter+.NET 11 benchmark `~/work/gastro-support/code` |
 
 This roadmap turns Ravia UI's vision—**Flutter-level cross-platform compatibility, Blazor-style `.ravia` control ergonomics, ~35–45 MB NativeAOT footprint, `0 B` steady-state GC, and semantic-HTML Phase-2 Web**—into an ordered series of milestones (`M0`–`M19`). Milestones are sized relatively (**S** ≈ small, **M** ≈ medium, **L** ≈ large) rather than with fixed dates.
@@ -507,7 +507,7 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 
 **Done when** — Switch Default, Glass and Compact without remounting. Light, dark and system preference remain independent. A local px-5 changes only horizontal padding, including on a packaged control.
 
-*Status: 🟡 **In progress** — `M16.0` (`584f571`), **Wave 9A** (`A9a ∥ B9a ∥ C9a` + `F1`, `f218555`), **`M9c.1 ∥ M9c.2`** (`9144cbe`), & **Wave 9B** (`A9b ∥ B9b ∥ D9a` + `F2`, `52ce7d8`) complete; **Wave 9C** (`B9c ∥ C9b ∥ E9a`) next. See [`milestones/m16.md`](milestones/m16.md).*
+*Status: 🟡 **In progress** — `M16.0` (`584f571`), **Wave 9A** (`A9a ∥ B9a ∥ C9a` + `F1`, `f218555`), **`M9c.1 ∥ M9c.2`** (`9144cbe`), **Wave 9B** (`A9b ∥ B9b ∥ D9a` + `F2`, `52ce7d8`), & **Wave 9C** (`B9c ∥ C9b ∥ E9a` + `F3`, `60dc35c`) complete; **Wave 9D** (`A9c ∥ B9d ∥ C9c`) next. See [`milestones/m16.md`](milestones/m16.md).*
 
 ---
 
@@ -560,6 +560,7 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 
 | Version | Date | Summary |
 |---|---|---|
+| v1.25 | 2026-12-25 | Shipped **`M9c.1 ∥ M9c.2`** (`9144cbe`), **Wave 9B** (`A9b ∥ B9b ∥ D9a` + `F2`, `52ce7d8`), and **Wave 9C** (`B9c ∥ C9b ∥ E9a` + `F3`, `60dc35c`, 4-round external review clear across `R1`–`R22`) on `main`; released **Wave 9D** (`A9c ∥ B9d ∥ C9c`). |
 | v1.24 | 2026-12-24 | Shipped **Wave 9A** (`A9a ∥ B9a ∥ C9a` + `F1` integration, `f218555`) on `main` (9-round external code review clear); released **`M9c.1 (E) ∥ M9c.2 (D)`** window between 9A and 9B. |
 | v1.23 | 2026-12-23 | Recorded coordinator M9c reassessment on verified `M9.1` (`26b2c00`/`818798d`, keeping default schedule) and shipped serial `M16.0` coordinator sync (`584f571`); released **Wave 9A** (`A9a ∥ B9a ∥ C9a`) on `main`. |
 | v1.22 | 2026-12-20 | Required M9c reassessment after M9.1 and added [five M9 architecture guides](design/README.md#m9) and [M9 shared platform contracts, plugin resolution and four desktop RID checks](milestones/m9.md). Preserved Waves 8–12 and independent Lane F. |
