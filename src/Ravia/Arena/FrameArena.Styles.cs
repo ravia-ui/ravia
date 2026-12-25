@@ -18,6 +18,26 @@ public unsafe sealed partial class FrameArena
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void SetStyleScopeAt(int index, StyleScopeId scopeId) => _styleScopeStack[index] = scopeId;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ClearStyleScopesFrom(byte startIndex)
+    {
+        for (int i = startIndex; i < StyleScopeChain.MaxDepth; i++)
+        {
+            _styleScopeStack[i] = StyleScopeId.None;
+        }
+    }
+
+    internal void RestoreStyleScopeChain(in StyleScopeChain chain)
+    {
+        int count = chain.Count > StyleScopeChain.MaxDepth ? StyleScopeChain.MaxDepth : chain.Count;
+        for (int i = 0; i < count; i++)
+        {
+            _styleScopeStack[i] = chain[i];
+        }
+
+        ClearStyleScopesFrom((byte)count);
+    }
+
     internal StyleScopeChain SnapshotStyleScopeChain(byte depth, bool overflowed, ulong fingerprint)
     {
         if (depth == 0 && !overflowed)

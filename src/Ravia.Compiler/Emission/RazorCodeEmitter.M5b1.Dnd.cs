@@ -102,7 +102,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
+                parsedClass = ParseClassAttr(attr);
             }
             else if (TryParseDynamicStyleAttribute(attr, "Draggable", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -355,7 +355,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
+                parsedClass = ParseClassAttr(attr);
             }
             else if (TryParseDynamicStyleAttribute(attr, "DropTarget", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {

@@ -68,12 +68,14 @@ public unsafe ref partial struct FrameBuilder
         StyleTargetId target = component.StyleTarget;
         RenderOwner previous = _state.EnterOwner(id, 0u);
         StyleTargetId previousTarget = _state.EnterStyleTarget(target);
+        StyleScopeCheckpoint scopeCheckpoint = _state.CaptureStyleScopeCheckpoint();
         try
         {
             component.Render(ref this);
         }
         finally
         {
+            _state.RestoreStyleScopeCheckpointIfNeeded(in scopeCheckpoint);
             _state.RestoreStyleTarget(previousTarget);
             _state.RestoreOwner(previous);
         }

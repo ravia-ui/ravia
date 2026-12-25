@@ -475,20 +475,24 @@ public sealed class Wave9AM16F1IntegrationTests
         ImmutableStyleProvider provider = BuildProvider(catalog, "Default");
         StyleTargetId btn = StyleTargetId.ForPrimitive("Button");
 
-        // Finding 1a: hover:ring-0 sm:ring-2 sm:ring-brand sm:hover:ring-4 -> at (Hover, Sm), preserves brand!
+        // Finding 1a (State-outer, Breakpoint-inner): Base(None..Sm) [sm:ring-2 sm:ring-brand] -> Hover(None) [hover:ring-0 clears brand]
+        // -> Hover(Sm) [sm:hover:ring-4 restores visible FocusRing default]; and when base clears instead (ring-0 sm:ring-2 sm:ring-brand),
+        // sm:hover:ring-4 preserves brand!
         StyleOverride bpBrand = new ComponentStyleContext(
             provider, btn, StyleVariantId.FromName("bpBrand"), false, StyleConditionFlags.Hover, StyleBreakpointBucket.Sm, StyleScopeChain.Empty)
             .ResolveRoot(in StyleOverride.None, in StyleOverride.None);
         Assert.Equal(4f, bpBrand.Effects.RingShadow.SpreadPx);
         Assert.True(bpBrand.Effects.RingShadow.Color.IsVisible);
-        Assert.True(!bpBrand.Effects.RingShadow.Color.IsLiteral && bpBrand.Effects.RingShadow.Color.PaletteIndex >= 24);
+        Assert.Equal(ColorToken.FromTheme(ThemeColorId.FocusRing), bpBrand.Effects.RingShadow.Color);
 
-        // Finding 1b: hover:ring-2 hover:ring-brand sm:ring-0 sm:hover:ring-4 -> at (Hover, Sm), visible FocusRing default!
+        // Finding 1b: hover:ring-2 hover:ring-brand sm:ring-0 sm:hover:ring-4 -> at (Hover, Sm),
+        // Base(Sm) sm:ring-0 runs BEFORE Hover(None) hover:ring-2 hover:ring-brand -> Hover(Sm) sm:hover:ring-4 preserves brand!
         StyleOverride bpClear = new ComponentStyleContext(
             provider, btn, StyleVariantId.FromName("bpClear"), false, StyleConditionFlags.Hover, StyleBreakpointBucket.Sm, StyleScopeChain.Empty)
             .ResolveRoot(in StyleOverride.None, in StyleOverride.None);
         Assert.Equal(4f, bpClear.Effects.RingShadow.SpreadPx);
-        Assert.Equal(ColorToken.FromTheme(ThemeColorId.FocusRing), bpClear.Effects.RingShadow.Color);
+        Assert.True(bpClear.Effects.RingShadow.Color.IsVisible);
+        Assert.True(!bpClear.Effects.RingShadow.Color.IsLiteral && bpClear.Effects.RingShadow.Color.PaletteIndex >= 24);
 
         // Finding 2: .interactive + ring-0 -> Hover keeps visible FocusRing default!
         StyleOverride helperCleared = new ComponentStyleContext(
@@ -588,7 +592,7 @@ public sealed class Wave9AM16F1IntegrationTests
         Assert.True(hoverFocus.Effects.RingShadow.Color.IsVisible);
         Assert.Equal(ColorToken.FromTheme(ThemeColorId.FocusRing), hoverFocus.Effects.RingShadow.Color);
 
-        // Finding 1b: Sm-only preserves brand; Sm + Hover (where hover:ring-0 cleared brand) restores visible FocusRing (never invisible!).
+        // Finding 1b (State-outer, Breakpoint-inner): Sm-only preserves brand (4px); Sm + Hover applies hover:ring-0 AFTER sm:ring-4 (cleared!).
         StyleOverride smOnly = new ComponentStyleContext(
             provider, btn, StyleVariantId.FromName("crossBpHoverClear"), false, StyleConditionFlags.None, StyleBreakpointBucket.Sm, StyleScopeChain.Empty)
             .ResolveRoot(in StyleOverride.None, in StyleOverride.None);
@@ -598,9 +602,7 @@ public sealed class Wave9AM16F1IntegrationTests
         StyleOverride smHover = new ComponentStyleContext(
             provider, btn, StyleVariantId.FromName("crossBpHoverClear"), false, StyleConditionFlags.Hover, StyleBreakpointBucket.Sm, StyleScopeChain.Empty)
             .ResolveRoot(in StyleOverride.None, in StyleOverride.None);
-        Assert.Equal(4f, smHover.Effects.RingShadow.SpreadPx);
-        Assert.True(smHover.Effects.RingShadow.Color.IsVisible);
-        Assert.Equal(ColorToken.FromTheme(ThemeColorId.FocusRing), smHover.Effects.RingShadow.Color);
+        Assert.Equal(0f, smHover.Effects.RingShadow.SpreadPx);
 
         // Finding 3a & 3b: Clear -> explicit color in base -> geometry restored on hover preserves brand!
         StyleOverride ringRestored = new ComponentStyleContext(
@@ -739,12 +741,11 @@ public sealed class Wave9AM16F1IntegrationTests
             .ResolveRoot(in StyleOverride.None, in StyleOverride.None);
         Assert.Equal(ColorToken.FromTheme(ThemeColorId.Accent), withoutDisabled.Effects.RingShadow.Color);
         Assert.Equal(withoutDisabled.Effects.RingShadow, withInactiveDisabled.Effects.RingShadow);
-        // And when Disabled IS active alongside Hover at Sm, sm:ring-4 falls back to visible FocusRing (never invisible!).
+        // And when Disabled IS active alongside Hover at Sm, disabled:ring-0 overrides sm:ring-4 and hover:ring-accent (cleared!).
         StyleOverride withActiveDisabled = new ComponentStyleContext(
             provider, btn, StyleVariantId.FromName("r4InactiveWithDisabled"), false, StyleConditionFlags.Hover | StyleConditionFlags.Disabled, StyleBreakpointBucket.Sm, StyleScopeChain.Empty)
             .ResolveRoot(in StyleOverride.None, in StyleOverride.None);
-        Assert.Equal(4f, withActiveDisabled.Effects.RingShadow.SpreadPx);
-        Assert.Equal(ColorToken.FromTheme(ThemeColorId.FocusRing), withActiveDisabled.Effects.RingShadow.Color);
+        Assert.Equal(0f, withActiveDisabled.Effects.RingShadow.SpreadPx);
 
         // Finding 4: shadow-none; shadow-brand; hover:shadow-md -> visible brand outer shadow on Hover!
         StyleOverride outerRestored = new ComponentStyleContext(

@@ -649,7 +649,7 @@ internal sealed partial class ParsedClassAttribute
     public bool HasAnyNodeVisuals => AnyDelta(static d => d.HasAnyNodeVisuals);
     public bool HasAnyNodeEffects => AnyDelta(static d => d.HasAnyNodeEffects);
     public bool HasAnyLayoutTransition => AnyDelta(static d => (d.TransitionPropertyMask.GetValueOrDefault() & 0x20u) != 0);
-    public bool NeedsNodeAttachment => HasAnyNodeVisuals || HasAnyNodeEffects || HasAnyLayoutTransition || HasAnyNodeLayout || HasAnyNodeFx;
+    public bool NeedsNodeAttachment => HasAnyNodeVisuals || HasAnyNodeEffects || HasAnyLayoutTransition || HasAnyNodeLayout || HasAnyNodeFx || HasAnyPublicClass;
     public bool HasAnyMotionDirective => AnyDelta(static d => d.HasAnyMotionDirective);
     public bool HasAnyMotion => HasAnyVisualEffect || HasAnyMotionDirective;
 
@@ -733,6 +733,7 @@ internal sealed partial class ParsedClassAttribute
     {
         get
         {
+            if (HasAnyPublicClassHoverOrActive) return true;
             foreach (CompiledStyleSpec s in AllSpecs())
             {
                 if (s.HasAnyHoverOrActive) return true;
@@ -746,6 +747,7 @@ internal sealed partial class ParsedClassAttribute
     {
         get
         {
+            if (HasAnyPublicClassFocus) return true;
             foreach (CompiledStyleSpec s in AllSpecs())
             {
                 if (s.HasAnyFocus) return true;

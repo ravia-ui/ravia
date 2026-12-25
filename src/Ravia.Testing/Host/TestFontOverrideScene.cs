@@ -55,6 +55,10 @@ internal sealed class TestFontOverrideScene(
     public ComponentHost? DiagnosticsComponentHost => _inner.DiagnosticsComponentHost;
     public InteractionController? DiagnosticsInteractionController => _inner.DiagnosticsInteractionController;
     public bool HasSuppressedMobileGpuText => _inner.HasSuppressedMobileGpuText;
+    public IStyleInvalidationTarget? StyleInvalidationTarget => _inner.StyleInvalidationTarget;
+
+    public void AttachAppearanceService(IWindowAppearanceHandle? appearance) => _inner.AttachAppearanceService(appearance);
+    public void ApplyStyleProvider(IStyleProvider? provider) => _inner.ApplyStyleProvider(provider);
 
     public void OnThemePaletteSwapped() => _inner.OnThemePaletteSwapped();
     public void UnmountScene() => _inner.UnmountScene();

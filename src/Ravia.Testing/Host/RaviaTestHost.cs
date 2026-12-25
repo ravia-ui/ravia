@@ -32,6 +32,8 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
     private readonly ExternalTextureHost _externalTextures;
     private readonly List<IDisposable> _pluginDisposables = new();
     private readonly TestBridgeHostContext? _testHostContext;
+    private readonly HostAppearanceCoordinator? _appearanceCoordinator;
+    private readonly IWindowAppearanceHandle? _appearanceHandle;
 
     private readonly ConcurrentQueue<Action> _uiQueue = new();
     private readonly CancellationTokenSource _shutdownCts = new();
@@ -88,7 +90,10 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
             options.SafeArea,
             options.InputModality);
 
-        ThemePalette palette = options.InitialPalette ?? options.DarkPalette ?? ThemePalettes.Dark;
+        ThemePalette palette = options.InitialPalette
+            ?? (appConfig?.InitialColorScheme == ColorScheme.Light
+                ? (options.LightPalette ?? ThemePalettes.Light)
+                : (options.DarkPalette ?? ThemePalettes.Dark));
         _renderer = new TestFrameRenderer(
             _gpuContext,
             initialMetrics.PhysicalWidth,
@@ -131,6 +136,21 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
             var bridgeServices = new RaviaBridgeServices();
             var inMemoryDefaults = new InMemoryRaviaBridge();
             SeedTestBridgeDefaults(bridgeServices, inMemoryDefaults, _testHostContext);
+            if (appConfig.HasAppearanceConfiguration)
+            {
+                SystemColorScheme initialOsScheme = options.InitialAccessibilityPreferences?.SystemColorScheme ?? SystemColorScheme.Light;
+                _appearanceCoordinator = HostAppearanceCoordinator.FromConfiguration(
+                    appConfig,
+                    initialOsScheme: initialOsScheme,
+                    fallbackLightPalette: options.LightPalette,
+                    fallbackDarkPalette: options.DarkPalette,
+                    postToUiThread: TryEnqueueUiAction,
+                    isUiThread: () => ReferenceEquals(SynchronizationContext.Current, _syncContext),
+                    coalesceNotifications: true);
+                bridgeServices.RegisterOrUpdateDefault(_appearanceCoordinator, ownsLifetime: false);
+                bridgeServices.RegisterOrUpdateDefault<IAppearanceService>(_appearanceCoordinator, ownsLifetime: false);
+            }
+
             RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                 _testHostContext,
                 bridgeServices,
@@ -192,6 +212,12 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
             ? new TestFontOverrideScene(_scene, _arena, goldenFontId)
             : _scene;
         _controller = new FrameLoopController(controllerScene, _arena, _renderer, initialMetrics);
+        if (_appearanceCoordinator is not null)
+        {
+            _appearanceHandle = _appearanceCoordinator.AttachWindow(_controller);
+            _scene.AttachAppearanceService(_appearanceHandle);
+        }
+
         if (options.InitialAccessibilityPreferences is AccessibilityPreferences initPrefs)
         {
             _ = _controller.UpdateAccessibilityPreferences(in initPrefs, renderIfDirty: false);
@@ -836,7 +862,9 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
             d.Dispose();
         }
 
-        // 4. Dispose ExternalTextureHost (drain any queued UI-thread ClearExternalBacking before GPU teardown).
+        // 4. Dispose appearance coordinator & ExternalTextureHost (drain any queued UI-thread ClearExternalBacking before GPU teardown).
+        _appearanceHandle?.Dispose();
+        _appearanceCoordinator?.Dispose();
         _externalTextures.Dispose();
         DrainPendingUiActionsForTeardown();
         _shutdownCts.Cancel();

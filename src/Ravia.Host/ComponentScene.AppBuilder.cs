@@ -101,6 +101,8 @@ public static class ComponentSceneFactory
             ?? throw new InvalidOperationException(
                 "RaviaAppBuilder requires UseRoot<TRoot>(...) or UseScene(...) before running the host.");
 
+        ResolveSceneThemeDefaults(configuration, out bool? effectiveDarkTheme, out ThemeFollowMode effectiveFollowMode);
+
         return new ComponentScene<RaviaComponent>(
             rootFactory,
             configuration.RootIsScoped,
@@ -112,8 +114,42 @@ public static class ComponentSceneFactory
             localization: configuration.Localization,
             lightPalette: configuration.LightPalette,
             darkPalette: configuration.DarkPalette,
-            initialDarkTheme: configuration.InitialDarkTheme,
-            themeFollowMode: configuration.ThemeFollowMode);
+            initialDarkTheme: effectiveDarkTheme,
+            themeFollowMode: effectiveFollowMode);
+    }
+
+    private static void ResolveSceneThemeDefaults(
+        RaviaAppConfiguration? configuration,
+        out bool? effectiveDarkTheme,
+        out ThemeFollowMode effectiveFollowMode)
+    {
+        if (configuration is null)
+        {
+            effectiveDarkTheme = null;
+            effectiveFollowMode = ThemeFollowMode.Explicit;
+            return;
+        }
+
+        effectiveDarkTheme = configuration.InitialDarkTheme;
+        effectiveFollowMode = configuration.ThemeFollowMode;
+
+        if (configuration.InitialColorScheme is ColorScheme scheme)
+        {
+            switch (scheme)
+            {
+                case ColorScheme.Light:
+                    effectiveDarkTheme = false;
+                    effectiveFollowMode = ThemeFollowMode.Explicit;
+                    break;
+                case ColorScheme.Dark:
+                    effectiveDarkTheme = true;
+                    effectiveFollowMode = ThemeFollowMode.Explicit;
+                    break;
+                case ColorScheme.System:
+                    effectiveFollowMode = ThemeFollowMode.System;
+                    break;
+            }
+        }
     }
 
     /// <summary>Mounts the deferred root component if <paramref name="scene"/> was created via <see cref="CreateDeferred"/>.</summary>
@@ -136,6 +172,7 @@ public static class ComponentSceneFactory
         FocusRingMode? fallbackFocusRingMode = null)
     {
         ArgumentNullException.ThrowIfNull(component);
+        ResolveSceneThemeDefaults(configuration, out bool? effectiveDarkTheme, out ThemeFollowMode effectiveFollowMode);
         return new ComponentScene<RaviaComponent>(
             _ => component,
             scopedRoot: configuration?.RootIsScoped ?? false,
@@ -147,7 +184,7 @@ public static class ComponentSceneFactory
             localization: configuration?.Localization,
             lightPalette: configuration?.LightPalette,
             darkPalette: configuration?.DarkPalette,
-            initialDarkTheme: configuration?.InitialDarkTheme,
-            themeFollowMode: configuration?.ThemeFollowMode ?? ThemeFollowMode.Explicit);
+            initialDarkTheme: effectiveDarkTheme,
+            themeFollowMode: effectiveFollowMode);
     }
 }

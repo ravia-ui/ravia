@@ -26,6 +26,7 @@ internal sealed partial class DesktopWindowCoordinator : IWindowManager, IDispos
     private readonly ulong _externalTextureStagingBytes;
 
     private IRaviaBridge? _bridge;
+    private HostAppearanceCoordinator? _appearanceCoordinator;
     private ExternalTextureHost? _sharedExternalTextures;
     private IRaviaDiagnosticsSession? _diagnosticsSession;
     private RaviaCrashHookInstaller? _crashHookInstaller;
@@ -73,6 +74,8 @@ internal sealed partial class DesktopWindowCoordinator : IWindowManager, IDispos
     internal DesktopWindowSession? WakeupTargetSession => Volatile.Read(ref _wakeupTargetSession);
     internal bool IsMainThread => _hooks.EventPump.IsMainThread;
     internal ExternalTextureHost? SharedExternalTextures => _sharedExternalTextures;
+    internal HostAppearanceCoordinator? AppearanceCoordinator => _appearanceCoordinator;
+    internal bool HasExplicitAppearanceConfiguration => _appConfig is { HasAppearanceConfiguration: true };
     internal CancellationToken ShutdownToken => _shutdownToken;
     internal int MainThreadId => _mainThreadId;
     internal WindowOptions PrimaryOptions => _primaryOptions;
@@ -162,8 +165,9 @@ internal sealed partial class DesktopWindowCoordinator : IWindowManager, IDispos
 
             try
             {
-                InitializeBridgeBeforePrimaryHost(out RaviaBridgeServices? rbs);
+                InitializeBridgeBeforePrimaryHost(primaryBackend!.CurrentAccessibilityPreferences.SystemColorScheme, out RaviaBridgeServices? rbs);
 
+                bool preservePrimaryScenePalette = AppearanceHostWiring.ShouldPreservePrimaryScenePalette(_appConfig);
                 primaryHost = new DesktopWindowSession(
                     this,
                     new WindowId(_nextWindowId++),
@@ -177,7 +181,8 @@ internal sealed partial class DesktopWindowCoordinator : IWindowManager, IDispos
                     _sharedExternalTextures!,
                     primaryBackend!,
                     primaryGpuContext,
-                    primarySession!);
+                    primarySession!,
+                    preserveSceneInitialPalette: preservePrimaryScenePalette);
 
                 _mainHost = primaryHost;
                 _keyHost = primaryHost;
@@ -658,6 +663,8 @@ internal sealed partial class DesktopWindowCoordinator : IWindowManager, IDispos
         Volatile.Write(ref _wakeupTargetSession, null);
 
         RaviaApp.DisposePluginsReverse(_pluginDisposables);
+        _appearanceCoordinator?.Dispose();
+        _appearanceCoordinator = null;
         (_bridge as IDisposable)?.Dispose();
         _bridge = null;
         _sharedExternalTextures?.Dispose();

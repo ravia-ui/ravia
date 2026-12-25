@@ -181,6 +181,7 @@ internal readonly partial struct ComponentMetadataTable
         public readonly INamedTypeSymbol? RaviaScopedAttr;
         public readonly INamedTypeSymbol? ILocalization;
         public readonly EquatableArray<string> GeneratedLocalizationTypes;
+        public readonly INamedTypeSymbol? StyleClassId;
 
         public KnownMetadataSymbols(
             INamedTypeSymbol raviaComponent,
@@ -196,7 +197,8 @@ internal readonly partial struct ComponentMetadataTable
             INamedTypeSymbol? raviaActivatorAttr = null,
             INamedTypeSymbol? raviaScopedAttr = null,
             INamedTypeSymbol? iLocalization = null,
-            EquatableArray<string> generatedLocalizationTypes = default)
+            EquatableArray<string> generatedLocalizationTypes = default,
+            INamedTypeSymbol? styleClassId = null)
         {
             RaviaComponent = raviaComponent;
             ParameterAttr = parameterAttr;
@@ -212,6 +214,7 @@ internal readonly partial struct ComponentMetadataTable
             RaviaScopedAttr = raviaScopedAttr;
             ILocalization = iLocalization;
             GeneratedLocalizationTypes = generatedLocalizationTypes;
+            StyleClassId = styleClassId;
         }
     }
 
@@ -911,7 +914,8 @@ internal readonly partial struct ComponentMetadataTable
                 BuildAsyncZeroArgMethods(),
                 InheritsError,
                 assemblyName,
-                IsExternAliasOnly);
+                IsExternAliasOnly,
+                HasStylePublicClassParameter);
         }
     }
 }

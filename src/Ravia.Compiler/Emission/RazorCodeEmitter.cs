@@ -84,13 +84,15 @@ internal sealed partial class RazorCodeEmitter
         ComponentMetadataTable components,
         AssetPackageTable assetPackages,
         CustomThemeModel customTheme,
-        bool emitWeb)
+        bool emitWeb,
+        StylesheetPublicClassCatalog publicClasses = default)
     {
         _doc = doc;
         _assets = assets;
         _assetPackages = assetPackages;
         _customTheme = customTheme;
         _emitWeb = emitWeb;
+        _publicClasses = publicClasses;
         _partialMethods = partialMethods;
         _components = components;
         if (components.TryResolveSelf(doc.Namespace, doc.ComponentName, doc.TypeParams.Length, out ComponentDescriptor selfDesc))
@@ -133,9 +135,10 @@ internal sealed partial class RazorCodeEmitter
         ComponentMetadataTable components = default,
         AssetPackageTable assetPackages = default,
         CustomThemeModel customTheme = default,
-        bool emitWeb = false)
+        bool emitWeb = false,
+        StylesheetPublicClassCatalog publicClasses = default)
     {
-        var emitter = new RazorCodeEmitter(doc, assets, partialMethods, components, assetPackages, customTheme, emitWeb);
+        var emitter = new RazorCodeEmitter(doc, assets, partialMethods, components, assetPackages, customTheme, emitWeb, publicClasses);
         string? source = emitter.BuildSource();
         return new GeneratedRazorResult(
             doc.FilePath,
@@ -579,7 +582,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
+                parsedClass = ParseClassAttr(attr);
             }
             else if (TryParseDynamicStyleAttribute(attr, el.TagName, ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -619,8 +622,8 @@ internal sealed partial class RazorCodeEmitter
         bool isRow = string.Equals(el.TagName, "Row", StringComparison.Ordinal);
         bool preserveExplicitDirection =
             (isRow || isColumn) &&
-            (parsedClass.HasAnyDirectionOverride || parsedClass.HasAnyGridEnabled || dynamicStyleExpr is not null);
-        if (preserveExplicitDirection && isColumn && !parsedClass.IsMultiSegment)
+            (parsedClass.HasAnyDirectionOverride || parsedClass.HasAnyGridEnabled || dynamicStyleExpr is not null || parsedClass.HasAnyPublicClass);
+        if (preserveExplicitDirection && isColumn && !parsedClass.IsMultiSegment && !parsedClass.HasAnyPublicClass)
         {
             if (parsedClass.Primary.Base.DisplayGrid != true)
             {
@@ -696,7 +699,7 @@ internal sealed partial class RazorCodeEmitter
             innerIndent,
             dynamicStyleExpr,
             dynamicStyleSpan,
-            initialDirection: (preserveExplicitDirection && isColumn && parsedClass.IsMultiSegment) ? "Column" : null);
+            initialDirection: (preserveExplicitDirection && isColumn && (parsedClass.IsMultiSegment || parsedClass.HasAnyPublicClass)) ? "Column" : null);
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         if (isText)
@@ -713,7 +716,15 @@ internal sealed partial class RazorCodeEmitter
                 }
             }
 
-            _ = TryEmitNodeExtForText(styleId, parsedClass, dynamicStyleExpr, keyArg, innerIndent, out string? extVar);
+            string? extVar;
+            if (parsedClass.HasAnyPublicClass)
+            {
+                TryEmitInheritedNodeExtForPublicClassText(styleId, innerIndent, out extVar);
+            }
+            else
+            {
+                _ = TryEmitNodeExtForText(styleId, parsedClass, dynamicStyleExpr, keyArg, innerIndent, out extVar);
+            }
             string? textNodeVar = EmitTextCall(styleArg, el.Children, keyArg, interactionFlagsExpr, eventSlotId, innerIndent, ariaLabelExpr, styleId, el.Span, testIdExpr, extVar, selectableExpr, forceCaptureNode: needsNodeVisuals || hasGestureEvents || heroKeyExpr is not null);
             EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, textNodeVar, innerIndent, heroKeyExpr, isTextNode: true);
             EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, textNodeVar, keyArg, eventSlotId, innerIndent);

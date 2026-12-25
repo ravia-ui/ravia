@@ -663,12 +663,29 @@ internal readonly record struct ResolvedStyleSystem(
 internal readonly record struct ResolvedStylesheetCatalog(
     EquatableArray<ResolvedStyleSystem> Systems,
     bool HasImplicitDefault,
-    EquatableArray<StylesheetDiagnostic> Diagnostics)
+    EquatableArray<StylesheetDiagnostic> Diagnostics,
+    EquatableArray<string> PublicClassNames = default,
+    EquatableArray<CustomThemeTokenEntry> RootNonColorTokens = default)
 {
     public static readonly ResolvedStylesheetCatalog Empty = new(
         EquatableArray<ResolvedStyleSystem>.Empty,
         HasImplicitDefault: false,
-        EquatableArray<StylesheetDiagnostic>.Empty);
+        EquatableArray<StylesheetDiagnostic>.Empty,
+        EquatableArray<string>.Empty,
+        EquatableArray<CustomThemeTokenEntry>.Empty);
+
+    public bool IsPublicClass(string className)
+    {
+        for (int i = 0; i < PublicClassNames.Length; i++)
+        {
+            if (string.Equals(PublicClassNames[i], className, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public bool TryGetSystem(string name, out ResolvedStyleSystem system)
     {

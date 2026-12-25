@@ -14,6 +14,14 @@ public sealed partial class ComponentHost
         public readonly ulong VirtualizeTouchSeq;
         public readonly ulong ContextCommandBindSeq;
         public readonly ulong KeyedEventBindSeq;
+        public readonly int ActiveSlot;
+        public readonly bool SavedReadsStyle;
+        public readonly bool SavedReadsStyleScope;
+        public readonly bool SavedStyleDependencyIncomplete;
+        public readonly bool SavedDynamicDescendantReadsStyle;
+        public readonly bool SavedDynamicDescendantReadsStyleScope;
+        public readonly bool SavedDynamicDescendantStyleDependencyIncomplete;
+        public readonly int SavedForeignFragmentEscapeSlot;
         public readonly bool HasCheckpoint;
 
         public ErrorBoundaryTryScope(
@@ -24,7 +32,15 @@ public sealed partial class ComponentHost
             ulong animationAccessSeq,
             ulong virtualizeTouchSeq,
             ulong contextCommandBindSeq,
-            ulong keyedEventBindSeq)
+            ulong keyedEventBindSeq,
+            int activeSlot,
+            bool savedReadsStyle,
+            bool savedReadsStyleScope,
+            bool savedStyleDependencyIncomplete,
+            bool savedDynamicDescendantReadsStyle,
+            bool savedDynamicDescendantReadsStyleScope,
+            bool savedDynamicDescendantStyleDependencyIncomplete,
+            int savedForeignFragmentEscapeSlot)
         {
             PreviousDepth = previousDepth;
             ChildLogStart = childLogStart;
@@ -34,6 +50,14 @@ public sealed partial class ComponentHost
             VirtualizeTouchSeq = virtualizeTouchSeq;
             ContextCommandBindSeq = contextCommandBindSeq;
             KeyedEventBindSeq = keyedEventBindSeq;
+            ActiveSlot = activeSlot;
+            SavedReadsStyle = savedReadsStyle;
+            SavedReadsStyleScope = savedReadsStyleScope;
+            SavedStyleDependencyIncomplete = savedStyleDependencyIncomplete;
+            SavedDynamicDescendantReadsStyle = savedDynamicDescendantReadsStyle;
+            SavedDynamicDescendantReadsStyleScope = savedDynamicDescendantReadsStyleScope;
+            SavedDynamicDescendantStyleDependencyIncomplete = savedDynamicDescendantStyleDependencyIncomplete;
+            SavedForeignFragmentEscapeSlot = savedForeignFragmentEscapeSlot;
             HasCheckpoint = true;
         }
     }
@@ -78,6 +102,8 @@ public sealed partial class ComponentHost
     internal ErrorBoundaryTryScope BeginErrorBoundaryTry(uint minNodeIndex)
     {
         int prevDepth = _errorBoundaryDepth++;
+        int slot = _currentRenderingSlot;
+        bool hasSlot = slot > 0 && slot <= _allocatedSlots && _entries[slot].IsActive;
         return new ErrorBoundaryTryScope(
             prevDepth,
             _errorBoundaryChildLogCount,
@@ -86,7 +112,15 @@ public sealed partial class ComponentHost
             _animations.CurrentAccessSeq,
             _virtualizeStates.CurrentTouchSeq,
             _contextCommands.CurrentBindSeq,
-            _keyedEvents.CurrentBindSeq);
+            _keyedEvents.CurrentBindSeq,
+            hasSlot ? slot : 0,
+            hasSlot && _entries[slot].ReadsStyle,
+            hasSlot && _entries[slot].ReadsStyleScope,
+            hasSlot && _entries[slot].StyleDependencyIncomplete,
+            hasSlot && _entries[slot].DynamicDescendantReadsStyle,
+            hasSlot && _entries[slot].DynamicDescendantReadsStyleScope,
+            hasSlot && _entries[slot].DynamicDescendantStyleDependencyIncomplete,
+            hasSlot ? _entries[slot].ForeignFragmentEscapeSlot : 0);
     }
 
     /// <summary>Commits a succeeded <see cref="ErrorBoundary"/> try-scope (0 B GC).</summary>
@@ -141,6 +175,18 @@ public sealed partial class ComponentHost
         }
 
         _errorBoundaryChildLogCount = scope.ChildLogStart;
+
+        if (scope.ActiveSlot > 0 && scope.ActiveSlot <= _allocatedSlots && _entries[scope.ActiveSlot].IsActive)
+        {
+            ref ComponentEntry activeEntry = ref _entries[scope.ActiveSlot];
+            activeEntry.ReadsStyle = scope.SavedReadsStyle;
+            activeEntry.ReadsStyleScope = scope.SavedReadsStyleScope;
+            activeEntry.StyleDependencyIncomplete = scope.SavedStyleDependencyIncomplete;
+            activeEntry.DynamicDescendantReadsStyle = scope.SavedDynamicDescendantReadsStyle;
+            activeEntry.DynamicDescendantReadsStyleScope = scope.SavedDynamicDescendantReadsStyleScope;
+            activeEntry.DynamicDescendantStyleDependencyIncomplete = scope.SavedDynamicDescendantStyleDependencyIncomplete;
+            activeEntry.ForeignFragmentEscapeSlot = scope.SavedForeignFragmentEscapeSlot;
+        }
 
         if (_postPruneCallbackCount > scope.PostPruneCallbackCount)
         {

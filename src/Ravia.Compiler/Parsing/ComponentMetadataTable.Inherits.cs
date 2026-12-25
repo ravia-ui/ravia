@@ -393,6 +393,12 @@ internal readonly partial struct ComponentMetadataTable
             {
                 builder.HasStyleOverrideParameter = true;
             }
+            else if (string.Equals(prop.Name, "PublicClass", StringComparison.Ordinal) &&
+                     symbols.StyleClassId is not null &&
+                     SymbolEqualityComparer.Default.Equals(propType, symbols.StyleClassId))
+            {
+                builder.HasStylePublicClassParameter = true;
+            }
             else if (symbols.RenderFragment is not null &&
                      SymbolEqualityComparer.Default.Equals(propType, symbols.RenderFragment))
             {
@@ -792,6 +798,7 @@ internal readonly partial struct ComponentMetadataTable
         string Sub(string t) => subMap is null ? t : SubstituteTypeParameters(t, subMap);
 
         if (source.HasStyleOverrideParameter) target.HasStyleOverrideParameter = true;
+        if (source.HasStylePublicClassParameter) target.HasStylePublicClassParameter = true;
         if (source.HasInheritedCascadingParameters || (sourceIsRaviaComponent && source.HasAnyCascadingParameters))
         {
             target.HasInheritedCascadingParameters = true;

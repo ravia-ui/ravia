@@ -137,6 +137,24 @@ public interface IComponentHost
     /// <summary>Current monotonic design-system style version on this host (<c>0</c> when unstyled; 0 B GC).</summary>
     uint StyleVersion => 0u;
 
+    /// <summary>
+    /// Records that the currently rendering component read design-system styles (via <c>GetComponentStyle</c>,
+    /// <c>ActiveStyleProvider</c>, or a styled primitive) for selective invalidation and memoization (0 B GC).
+    /// </summary>
+    void NotifyStyleRead(bool dependencyIncomplete = false)
+    {
+        _ = dependencyIncomplete;
+    }
+
+    /// <summary>
+    /// Records that the currently rendering component captured the active visual placement <see cref="StyleScopeChain"/>
+    /// for scope-aware memoization (0 B GC).
+    /// </summary>
+    void NotifyStyleScopeRead(bool dependencyIncomplete = false)
+    {
+        _ = dependencyIncomplete;
+    }
+
     /// <summary>True when a <c>Ravia.Diagnostics</c> inspector session or overlay is currently attached (0 B GC fast path).</summary>
     bool IsDiagnosticsAttached => false;
 

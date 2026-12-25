@@ -211,6 +211,7 @@ public sealed class ErrorBoundary : RaviaComponent
             ComponentHost? concreteHost = b.ComponentHost as ComponentHost;
             FrameArena? arena = b.Arena;
             FrameBuilderState savedBuilder = b._state;
+            StyleScopeCheckpoint styleScopeCp = b._state.CaptureStyleScopeCheckpoint();
             ArenaOverlayCheckpoint arenaCp = arena is not null
                 ? ComponentHost.CaptureArenaCheckpoint(arena)
                 : default;
@@ -228,6 +229,7 @@ public sealed class ErrorBoundary : RaviaComponent
             catch (Exception ex)
             {
                 b._state = savedBuilder;
+                b._state.RestoreStyleScopeCheckpointForce(in styleScopeCp);
                 if (concreteHost is not null)
                 {
                     concreteHost.RollbackErrorBoundaryTry(in hostScope, arena, in arenaCp);

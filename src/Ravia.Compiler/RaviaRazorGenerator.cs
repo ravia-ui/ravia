@@ -467,23 +467,63 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 pair.Left.RootNamespace,
                 pair.Left.PackageId ?? pair.Right));
 
+        // Read-only Styles/*.ravia.css public class catalog for direct Razor Class="..." binding (zero duplicate stylesheet diagnostics).
+        IncrementalValueProvider<string?> stylesheetProjectDir = projectOptions
+            .Select(static (opts, _) => opts.ProjectDir);
+        IncrementalValueProvider<CustomThemeModel> stylesheetThemeContext = customTheme
+            .Select(static (t, _) => t.WithoutDiagnostics());
+
+        IncrementalValueProvider<StylesheetPublicClassCatalog> stylesheetPublicClasses = context.AdditionalTextsProvider
+            .Where(static text => !string.IsNullOrEmpty(text.Path) && text.Path.EndsWith(".ravia.css", StringComparison.OrdinalIgnoreCase))
+            .Select(static (text, ct) => new StylesheetSourceFile(
+                text.Path,
+                RaviaStylesheetGenerator.ExtractSystemName(text.Path),
+                text.GetText(ct)?.ToString() ?? string.Empty))
+            .Collect()
+            .Combine(stylesheetProjectDir.Combine(stylesheetThemeContext))
+            .Select(static (pair, _) =>
+            {
+                ImmutableArray<StylesheetSourceFile> all = pair.Left;
+                if (all.IsDefaultOrEmpty)
+                {
+                    return StylesheetPublicClassCatalog.Empty;
+                }
+
+                string? projectDir = pair.Right.Left;
+                var rootStyles = new List<StylesheetSourceFile>(all.Length);
+                for (int i = 0; i < all.Length; i++)
+                {
+                    if (RaviaStylesheetGenerator.IsProjectRootStylesheetFile(all[i].Path, projectDir))
+                    {
+                        rootStyles.Add(all[i]);
+                    }
+                }
+
+                return rootStyles.Count == 0
+                    ? StylesheetPublicClassCatalog.Empty
+                    : StylesheetPublicClassCatalog.Build(EquatableArray<StylesheetSourceFile>.FromList(rootStyles), pair.Right.Right);
+            })
+            .WithTrackingName("RaviaRazor.StylesheetPublicClasses");
+
         IncrementalValuesProvider<GeneratedRazorResult> generated = mergedComponentFiles
             .Combine(projectOptions
                 .Combine(partialMethods)
                 .Combine(componentMetadata)
                 .Combine(assetPackages.Combine(customTheme))
-                .Combine(webCapabilities.Combine(assemblyNameProvider)))
+                .Combine(webCapabilities.Combine(assemblyNameProvider))
+                .Combine(stylesheetPublicClasses))
             .Select(static (pair, _) =>
             {
                 RazorDocumentModel parsed = pair.Left;
-                ProjectOptionsModel opts = pair.Right.Left.Left.Left.Left;
-                EquatableArray<PartialMethodSignature> methods = pair.Right.Left.Left.Left.Right;
-                ComponentMetadataTable metadata = pair.Right.Left.Left.Right;
-                AssetPackageTable pkgs = pair.Right.Left.Right.Left;
-                CustomThemeModel theme = pair.Right.Left.Right.Right;
-                WebEmissionCapabilities caps = pair.Right.Right.Left;
-                string? effectivePkg = opts.PackageId ?? pair.Right.Right.Right;
-                return RazorCodeEmitter.Emit(parsed, opts.Assets, methods, metadata, pkgs, theme, caps, effectivePkg);
+                ProjectOptionsModel opts = pair.Right.Left.Left.Left.Left.Left;
+                EquatableArray<PartialMethodSignature> methods = pair.Right.Left.Left.Left.Left.Right;
+                ComponentMetadataTable metadata = pair.Right.Left.Left.Left.Right;
+                AssetPackageTable pkgs = pair.Right.Left.Left.Right.Left;
+                CustomThemeModel theme = pair.Right.Left.Left.Right.Right;
+                WebEmissionCapabilities caps = pair.Right.Left.Right.Left;
+                string? effectivePkg = opts.PackageId ?? pair.Right.Left.Right.Right;
+                StylesheetPublicClassCatalog pubClasses = pair.Right.Right;
+                return RazorCodeEmitter.Emit(parsed, opts.Assets, methods, metadata, pkgs, theme, caps, effectivePkg, pubClasses);
             })
             .WithTrackingName("RaviaRazorEmit");
 

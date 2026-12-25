@@ -150,14 +150,14 @@ internal static partial class StyleCodeEmitter
         if (d.HasAnyGridLayout) mask |= 1UL << 57;
         if (d.GridColSpan.HasValue) mask |= 1UL << 58;
         if (d.GridRowSpan.HasValue) mask |= 1UL << 59;
-        if (d.HasAnyNodeExt || d.CustomAspectRatio.HasValue || d.CustomAspectRatioCleared) mask |= 1UL << 60;
+        if (d.HasAnyNodeExt || d.CustomAspectRatio.HasValue || d.CustomAspectRatioCleared || d.CursorStyle is not null) mask |= 1UL << 60;
         if (d.RotationRadians.HasValue) mask |= 1UL << 61;
         if (d.HasAnyGradient) mask |= 1UL << 62;
         if (d.HasAnyNodeEffects && TryFormatStaticNodeEffectPatchExpr(d, out _)) mask |= 1UL << 63;
         return mask;
     }
 
-    public static void AppendNodeExtPatchExpr(StringBuilder sb, StyleDelta d)
+    public static void AppendNodeExtPatchExpr(StringBuilder sb, StyleDelta d, bool includeCursor = false)
     {
         ushort patchMask = 0;
         ushort flags = 0;
@@ -205,15 +205,34 @@ internal static partial class StyleCodeEmitter
             patchMask |= 1 << 9;
             if (d.CustomAspectRatio.HasValue) flags |= 1 << 9;
         }
+        bool emitCursor = includeCursor && d.CursorStyle is not null;
+        if (emitCursor)
+        {
+            patchMask |= 1 << 10;
+        }
 
         string familyIdExpr = FormatFontFamilyIdExpr(d.FontFamily);
         sb.Append("new global::Ravia.NodeExtPatch((global::Ravia.NodeExtPatchMask)0x")
             .Append(patchMask.ToString("X", CultureInfo.InvariantCulture))
             .Append("u, ")
             .Append(familyIdExpr)
-            .Append(", (global::Ravia.NodeExtFlags)0x")
-            .Append(flags.ToString("X", CultureInfo.InvariantCulture))
-            .Append("u, ")
+            .Append(", ");
+        if (emitCursor)
+        {
+            sb.Append("((global::Ravia.NodeExtFlags)0x")
+                .Append(flags.ToString("X", CultureInfo.InvariantCulture))
+                .Append("u | (global::Ravia.NodeExtFlags)(((ushort)global::Ravia.CursorStyle.")
+                .Append(d.CursorStyle)
+                .Append(" & 0b1111) << 12))");
+        }
+        else
+        {
+            sb.Append("(global::Ravia.NodeExtFlags)0x")
+                .Append(flags.ToString("X", CultureInfo.InvariantCulture))
+                .Append('u');
+        }
+
+        sb.Append(", ")
             .Append(FormatFloat(d.LetterSpacingPx ?? 0f));
         if (d.CustomAspectRatio.HasValue || d.CustomAspectRatioCleared)
         {

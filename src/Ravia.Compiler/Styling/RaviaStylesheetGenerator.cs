@@ -1,31 +1,105 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Ravia.Compiler.Diagnostics;
+using Ravia.Compiler.Emission;
 using Ravia.Compiler.Parsing;
 
 namespace Ravia.Compiler.Styling;
 
 /// <summary>
 /// Standalone Roslyn <see cref="IIncrementalGenerator"/> for project-root <c>Styles/*.ravia.css</c>
-/// design-system stylesheets. Parses, resolves, and validates stylesheets incrementally with read-only
-/// project-root <c>ravia.theme.{css,json}</c> context (suppressing duplicate theme diagnostics owned
-/// by <see cref="RaviaRazorGenerator"/>).
+/// design-system stylesheets and <c>[RaviaStyleTarget]</c> / <c>[assembly: RaviaStyleManifest]</c>
+/// library manifests. Emits NativeAOT-safe, Hot-Reload-friendly <c>RaviaStyleManifest.g.cs</c> and
+/// <c>RaviaStyleProviders.g.cs</c> with zero runtime reflection and read-only <c>ravia.theme.*</c> context.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
 {
     private const string StylesheetSuffix = ".ravia.css";
 
+    private readonly StyleHashFunc? _hashFuncOverride;
+
+    /// <summary>Creates the default <see cref="RaviaStylesheetGenerator"/> using canonical 64-bit FNV-1a hashing.</summary>
+    public RaviaStylesheetGenerator()
+        : this(hashFuncOverride: null)
+    {
+    }
+
+    /// <summary>Internal test constructor allowing deterministic <c>RAV099</c> hash collision injection.</summary>
+    internal RaviaStylesheetGenerator(StyleHashFunc? hashFuncOverride)
+    {
+        _hashFuncOverride = hashFuncOverride;
+    }
+
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        IncrementalValueProvider<string?> projectDirProvider = context.AnalyzerConfigOptionsProvider
+        StyleHashFunc? hashFunc = _hashFuncOverride;
+
+        IncrementalValueProvider<StylesheetProjectOptions> projectOptions = context.AnalyzerConfigOptionsProvider
             .Select(static (provider, _) =>
             {
                 provider.GlobalOptions.TryGetValue("build_property.ProjectDir", out string? projectDir);
-                return string.IsNullOrWhiteSpace(projectDir) ? null : projectDir!.Trim();
+                provider.GlobalOptions.TryGetValue("build_property.RootNamespace", out string? rootNs);
+                return new StylesheetProjectOptions(
+                    string.IsNullOrWhiteSpace(projectDir) ? null : projectDir!.Trim(),
+                    string.IsNullOrWhiteSpace(rootNs) ? null : rootNs!.Trim());
             })
+            .WithTrackingName("RaviaStylesheet.ProjectOptions");
+
+        IncrementalValueProvider<string?> projectDirProvider = projectOptions
+            .Select(static (opts, _) => opts.ProjectDir)
             .WithTrackingName("RaviaStylesheet.ProjectDir");
+
+        // Discover local [RaviaStyleTarget] and [RaviaStylePart] classes/records via ForAttributeWithMetadataName.
+        IncrementalValuesProvider<LocalStyleTargetCandidate> localTargets = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                fullyQualifiedMetadataName: "Ravia.RaviaStyleTargetAttribute",
+                predicate: static (node, _) => node is ClassDeclarationSyntax or RecordDeclarationSyntax,
+                transform: static (ctx, _) => StyleManifestTable.ExtractTargetCandidate(ctx))
+            .Where(static c => c.HasValue)
+            .Select(static (c, _) => c!.Value)
+            .WithTrackingName("RaviaStylesheet.LocalTargets");
+
+        IncrementalValuesProvider<LocalStyleTargetCandidate> localPartTargets = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                fullyQualifiedMetadataName: "Ravia.RaviaStylePartAttribute",
+                predicate: static (node, _) => node is ClassDeclarationSyntax or RecordDeclarationSyntax,
+                transform: static (ctx, _) => StyleManifestTable.ExtractTargetCandidate(ctx))
+            .Where(static c => c.HasValue)
+            .Select(static (c, _) => c!.Value)
+            .WithTrackingName("RaviaStylesheet.LocalParts");
+
+        // Build manifest table + diagnostics; project the span-free Table separately so unrelated C# edits stay Cached!
+        IncrementalValueProvider<StyleManifestBuildResult> manifestBuild = context.CompilationProvider
+            .Combine(localTargets.Collect().Combine(localPartTargets.Collect()))
+            .Select((pair, ct) => StyleManifestTable.Build(
+                pair.Left,
+                pair.Right.Left,
+                pair.Right.Right,
+                hashFunc,
+                ct))
+            .WithTrackingName("RaviaStylesheet.ManifestBuild");
+
+        IncrementalValueProvider<StyleManifestTable> manifestTable = manifestBuild
+            .Select(static (res, _) => res.Table)
+            .WithTrackingName("RaviaStylesheet.ManifestTable");
+
+        IncrementalValueProvider<bool> hasManifestErrors = manifestBuild
+            .Select(static (res, _) => !res.Diagnostics.IsEmpty)
+            .WithTrackingName("RaviaStylesheet.HasManifestErrors");
+
+        // Emit current-assembly manifest diagnostics and RaviaStyleManifest.g.cs (0 files when nothing to export).
+        context.RegisterSourceOutput(manifestBuild, static (spc, res) =>
+        {
+            ReportDiagnostics(spc, res.Diagnostics);
+            string? manifestSrc = ComponentStyleEmitter.EmitManifest(res.Table, hasDiagnostics: !res.Diagnostics.IsEmpty);
+            if (manifestSrc is not null)
+            {
+                spc.AddSource(ComponentStyleEmitter.ManifestHintName, manifestSrc);
+            }
+        });
 
         // Filter by filename suffix BEFORE calling GetText(ct) so unrelated .ravia/.razor edits never read stylesheet text.
         IncrementalValuesProvider<ThemeSourceFile> rawThemeFiles = context.AdditionalTextsProvider
@@ -80,8 +154,8 @@ public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
 
         IncrementalValueProvider<ResolvedStylesheetCatalog> resolvedCatalog = parsedDocuments
             .Collect()
-            .Combine(themeContext)
-            .Select(static (pair, _) =>
+            .Combine(themeContext.Combine(manifestTable))
+            .Select((pair, _) =>
             {
                 if (pair.Left.IsDefaultOrEmpty)
                 {
@@ -103,26 +177,51 @@ public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
 
                 return ComponentStyleResolver.Resolve(
                     EquatableArray<ParsedStylesheetDocument>.FromList(uniqueDocs),
-                    pair.Right);
+                    pair.Right.Left,
+                    hashFunc,
+                    pair.Right.Right);
             })
             .WithTrackingName("RaviaStylesheet.ResolvedCatalog");
 
-        // B9a emits zero .g.cs files (preserving no-style apps); B9b emits generated IStyleProvider classes.
-        context.RegisterSourceOutput(resolvedCatalog, static (spc, catalog) =>
+        IncrementalValueProvider<((string? RootNamespace, bool HasManifestErrors) Meta, ResolvedStylesheetCatalog Catalog)> emissionInput = projectOptions
+            .Select(static (opts, _) => opts.RootNamespace)
+            .Combine(hasManifestErrors)
+            .Combine(resolvedCatalog)
+            .WithTrackingName("RaviaStylesheet.EmissionInput");
+
+        // Emit stylesheet diagnostics and (when both stylesheet & manifest are error-free, T3) RaviaStyleProviders.g.cs.
+        context.RegisterSourceOutput(emissionInput, static (spc, pair) =>
         {
-            for (int i = 0; i < catalog.Diagnostics.Length; i++)
+            ResolvedStylesheetCatalog catalog = pair.Catalog;
+            ReportDiagnostics(spc, catalog.Diagnostics);
+
+            if (pair.Meta.HasManifestErrors)
             {
-                StylesheetDiagnostic d = catalog.Diagnostics[i];
-                Location loc = string.IsNullOrEmpty(d.FilePath)
-                    ? Location.None
-                    : d.Span.ToLocation(d.FilePath);
-                spc.ReportDiagnostic(Diagnostic.Create(
-                    RaviaDiagnostics.Resolve(d.DiagnosticId),
-                    loc,
-                    d.Subject,
-                    d.Message));
+                return;
+            }
+
+            string? providerSource = ComponentStyleEmitter.EmitProviders(pair.Meta.RootNamespace, catalog);
+            if (providerSource is not null)
+            {
+                spc.AddSource(ComponentStyleEmitter.ProvidersHintName, providerSource);
             }
         });
+    }
+
+    private static void ReportDiagnostics(SourceProductionContext spc, EquatableArray<StylesheetDiagnostic> diagnostics)
+    {
+        for (int i = 0; i < diagnostics.Length; i++)
+        {
+            StylesheetDiagnostic d = diagnostics[i];
+            Location loc = string.IsNullOrEmpty(d.FilePath)
+                ? Location.None
+                : d.Span.ToLocation(d.FilePath);
+            spc.ReportDiagnostic(Diagnostic.Create(
+                RaviaDiagnostics.Resolve(d.DiagnosticId),
+                loc,
+                d.Subject,
+                d.Message));
+        }
     }
 
     internal static bool IsProjectRootStylesheetFile(string path, string? projectDir)
@@ -197,4 +296,6 @@ public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
         return string.Equals(fileName, "ravia.theme.json", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(fileName, "ravia.theme.css", StringComparison.OrdinalIgnoreCase);
     }
+
+    private readonly record struct StylesheetProjectOptions(string? ProjectDir, string? RootNamespace);
 }

@@ -32,6 +32,14 @@ public sealed partial class ComponentHost
         _entries[slot].ReadsBreakpoint = false;
         _entries[slot].ReadsLocalization = false;
         _entries[slot].ReadsDirection = false;
+        _entries[slot].ReadsStyle = false;
+        _entries[slot].ReadsStyleScope = false;
+        _entries[slot].StyleDependencyIncomplete = false;
+        _entries[slot].DynamicDescendantReadsStyle = false;
+        _entries[slot].DynamicDescendantReadsStyleScope = false;
+        _entries[slot].DynamicDescendantStyleDependencyIncomplete = false;
+        _entries[slot].ForeignFragmentEscapeSlot = 0;
+        _entries[slot].IsStyleDirty = false;
         _entries[slot].CascadingMask = 0UL;
 
         int prevRenderingSlot = _currentRenderingSlot;
@@ -78,6 +86,7 @@ public sealed partial class ComponentHost
             int depthBefore = builder.Depth;
             uint nodeStart = builder.NodeCount;
             uint utf8Start = builder.Utf8ByteCount;
+            StyleScopeChain entryScopeChain = builder._state.CaptureStyleScopeChainRaw();
 
             if (builder.Arena is not null)
             {
@@ -119,6 +128,8 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedInteractionSuppressed = builder.IsInteractionSuppressed;
                 _entries[slot].CachedEffectiveRtl = builder.IsRtlRaw;
                 _entries[slot].CachedScopedDirection = builder.ScopedDirection;
+                _entries[slot].CachedStyleRebuildEpoch = _styleRebuildEpoch;
+                _entries[slot].CachedStyleScopeChain = entryScopeChain;
             }
             else
             {
@@ -137,6 +148,8 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedCascadingFingerprint = 0;
                 _entries[slot].CachedEffectiveRtl = false;
                 _entries[slot].CachedScopedDirection = TextDirection.Inherit;
+                _entries[slot].CachedStyleRebuildEpoch = 0;
+                _entries[slot].CachedStyleScopeChain = StyleScopeChain.Empty;
             }
         }
         finally
@@ -188,16 +201,19 @@ public sealed partial class ComponentHost
         if (entry.IsInitialized &&
             !entry.IsDirty &&
             !entry.HasDirtyDescendant &&
+            entry.ForeignFragmentEscapeSlot == 0 &&
+            entry.DescendantForeignFragmentEscapeSlot == 0 &&
             !paramsChanged &&
             !forceRender &&
             entry.CachedArenaGeneration != 0 &&
-            builder.Arena is not null &&
-            entry.CachedArenaGeneration == builder.Arena.PreviousGeneration &&
-            entry.CachedSafeAreaEpoch == builder.Arena.SafeAreaEpoch &&
+            builder.Arena is { } memoArena &&
+            entry.CachedArenaGeneration == memoArena.PreviousGeneration &&
+            entry.CachedSafeAreaEpoch == memoArena.SafeAreaEpoch &&
             entry.CachedInteractionSuppressed == builder.IsInteractionSuppressed &&
             entry.CachedScopedDirection == builder.ScopedDirection &&
             (!(entry.ReadsDirection || entry.DescendantReadsDirection) || entry.CachedEffectiveRtl == builder.IsRtlRaw) &&
-            IsMemoizationResponsiveAndCascadingValid(in entry, builder.Arena))
+            IsMemoizationResponsiveAndCascadingValid(in entry, memoArena) &&
+            IsMemoizationStyleValid(in entry, ref builder))
         {
             uint prevGen = entry.CachedArenaGeneration;
             uint prevNodeStart = entry.CachedNodeStart;
@@ -216,7 +232,7 @@ public sealed partial class ComponentHost
             {
                 // Mark visited for parent pruning WITHOUT updating RenderedBodyFrame so descendants remain safe.
                 entry.VisitedFrame = _currentFrame;
-                uint activeGen = builder.Arena.ActiveGeneration;
+                uint activeGen = memoArena.ActiveGeneration;
                 long nodeDelta = (long)dstNodeStart - prevNodeStart;
                 long utf8Delta = (long)dstUtf8Start - prevUtf8Start;
                 entry.CachedArenaGeneration = activeGen;
@@ -225,13 +241,40 @@ public sealed partial class ComponentHost
                 HeroRouteContext heroRoute = builder.ActiveHeroRoute;
                 RebaseControlSlotsForComponent(entry.Id, nodeDelta, in heroRoute);
                 RebaseDescendantCaches(slot, prevGen, activeGen, nodeDelta, utf8Delta, in heroRoute);
+                BubbleChildStyleDependenciesToCaller(_currentRenderingSlot, slot);
                 _memoizedSubtreeHitCount++;
+                _styleSubtreeCacheHits++;
                 _frameMemoHitCount++;
                 return;
             }
         }
 
         bool suppressSynthetic = entry.IsSyntheticAttachDirty && entry.IsDirty && !paramsChanged && !forceRender;
+        if (!suppressSynthetic)
+        {
+            _styleSubtreeRebuilds++;
+            if (entry.IsInitialized && !forceRender && !paramsChanged)
+            {
+                if ((entry.IsDirty && entry.IsStyleDirty) ||
+                    (!entry.IsDirty &&
+                     !entry.HasDirtyDescendant &&
+                     entry.CachedArenaGeneration != 0 &&
+                     IsEntryStyleSensitive(in entry) &&
+                     entry.CachedStyleRebuildEpoch != _styleRebuildEpoch))
+                {
+                    _styleVersionInvalidationMisses++;
+                }
+                else if (!entry.IsDirty &&
+                         !entry.HasDirtyDescendant &&
+                         entry.CachedArenaGeneration != 0 &&
+                         IsEntryScopeSensitive(in entry) &&
+                         !builder._state.MatchesActiveStyleScopeChain(in entry.CachedStyleScopeChain))
+                {
+                    _styleScopeInvalidationMisses++;
+                }
+            }
+        }
+
         MemoizationMissReason missReason = _isMemoProfilingEnabled && !suppressSynthetic
             ? ClassifyMemoizationMiss(in entry, ref builder, paramsChanged, forceRender)
             : MemoizationMissReason.None;
@@ -245,6 +288,14 @@ public sealed partial class ComponentHost
         _entries[slot].ReadsBreakpoint = false;
         _entries[slot].ReadsLocalization = false;
         _entries[slot].ReadsDirection = false;
+        _entries[slot].ReadsStyle = false;
+        _entries[slot].ReadsStyleScope = false;
+        _entries[slot].StyleDependencyIncomplete = false;
+        _entries[slot].DynamicDescendantReadsStyle = false;
+        _entries[slot].DynamicDescendantReadsStyleScope = false;
+        _entries[slot].DynamicDescendantStyleDependencyIncomplete = false;
+        _entries[slot].ForeignFragmentEscapeSlot = 0;
+        _entries[slot].IsStyleDirty = false;
         _entries[slot].CascadingMask = 0UL;
 
         int prevRenderingSlot = _currentRenderingSlot;
@@ -282,6 +333,7 @@ public sealed partial class ComponentHost
             int depthBefore = builder.Depth;
             uint nodeStart = builder.NodeCount;
             uint utf8Start = builder.Utf8ByteCount;
+            StyleScopeChain entryScopeChain = builder._state.CaptureStyleScopeChainRaw();
 
             builder.RenderOwned(child, childId);
             uint renderedNodeCount = builder.NodeCount - nodeStart;
@@ -322,6 +374,8 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedInteractionSuppressed = builder.IsInteractionSuppressed;
                 _entries[slot].CachedEffectiveRtl = builder.IsRtlRaw;
                 _entries[slot].CachedScopedDirection = builder.ScopedDirection;
+                _entries[slot].CachedStyleRebuildEpoch = _styleRebuildEpoch;
+                _entries[slot].CachedStyleScopeChain = entryScopeChain;
             }
             else
             {
@@ -340,6 +394,8 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedCascadingFingerprint = 0;
                 _entries[slot].CachedEffectiveRtl = false;
                 _entries[slot].CachedScopedDirection = TextDirection.Inherit;
+                _entries[slot].CachedStyleRebuildEpoch = 0;
+                _entries[slot].CachedStyleScopeChain = StyleScopeChain.Empty;
             }
         }
         finally
@@ -349,11 +405,69 @@ public sealed partial class ComponentHost
                 PopActiveServices();
             }
 
-            _currentRenderingSlot = prevRenderingSlot;
             if (slot <= _allocatedSlots && _entries[slot].IsActive)
             {
+                BubbleChildStyleDependenciesToCaller(prevRenderingSlot, slot);
                 _entries[slot].IsRendering = false;
             }
+
+            _currentRenderingSlot = prevRenderingSlot;
+        }
+    }
+
+    private bool IsMemoizationStyleValid(in ComponentEntry entry, scoped ref FrameBuilder builder)
+    {
+        bool styleSensitive = IsEntryStyleSensitive(in entry);
+        if (styleSensitive && entry.CachedStyleRebuildEpoch != _styleRebuildEpoch)
+        {
+            return false;
+        }
+
+        if (IsEntryScopeSensitive(in entry) &&
+            !builder._state.MatchesActiveStyleScopeChain(in entry.CachedStyleScopeChain))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private void BubbleChildStyleDependenciesToCaller(int callerSlot, int childSlot)
+    {
+        if (callerSlot <= 0 || callerSlot > _allocatedSlots || !_entries[callerSlot].IsActive)
+        {
+            return;
+        }
+
+        ref readonly ComponentEntry child = ref _entries[childSlot];
+        if (child.ParentSlot == callerSlot)
+        {
+            return;
+        }
+
+        ref ComponentEntry caller = ref _entries[callerSlot];
+        int directEscape = FindCommonAncestorSlot(callerSlot, child.ParentSlot);
+        int childEscape = CombineForeignEscapeSlot(child.ForeignFragmentEscapeSlot, child.DescendantForeignFragmentEscapeSlot);
+        int combinedEscape = CombineForeignEscapeSlot(directEscape, childEscape);
+        if (combinedEscape != callerSlot)
+        {
+            caller.ForeignFragmentEscapeSlot = CombineForeignEscapeSlot(caller.ForeignFragmentEscapeSlot, combinedEscape);
+        }
+        if (child.ReadsStyle || child.DescendantReadsStyle || child.DynamicDescendantReadsStyle)
+        {
+            caller.DynamicDescendantReadsStyle = true;
+        }
+
+        if (child.ReadsStyleScope || child.DescendantReadsStyleScope || child.DynamicDescendantReadsStyleScope)
+        {
+            caller.DynamicDescendantReadsStyleScope = true;
+        }
+
+        if (child.StyleDependencyIncomplete ||
+            child.DescendantStyleDependencyIncomplete ||
+            child.DynamicDescendantStyleDependencyIncomplete)
+        {
+            caller.DynamicDescendantStyleDependencyIncomplete = true;
         }
     }
 
@@ -407,6 +521,10 @@ public sealed partial class ComponentHost
         bool readsBreakpoint = false;
         bool readsLocalization = false;
         bool readsDirection = false;
+        bool readsStyle = false;
+        bool readsStyleScope = false;
+        bool styleDependencyIncomplete = false;
+        int descendantForeignEscapeSlot = 0;
         ulong cascadingMask = 0UL;
 
         int child = _entries[parentSlot].FirstChildSlot;
@@ -442,6 +560,27 @@ public sealed partial class ComponentHost
                         readsDirection = true;
                     }
 
+                    if (c.ReadsStyle || c.DescendantReadsStyle || c.DynamicDescendantReadsStyle)
+                    {
+                        readsStyle = true;
+                    }
+
+                    if (c.ReadsStyleScope || c.DescendantReadsStyleScope || c.DynamicDescendantReadsStyleScope)
+                    {
+                        readsStyleScope = true;
+                    }
+
+                    if (c.StyleDependencyIncomplete || c.DescendantStyleDependencyIncomplete || c.DynamicDescendantStyleDependencyIncomplete)
+                    {
+                        styleDependencyIncomplete = true;
+                    }
+
+                    int childForeignEscape = CombineForeignEscapeSlot(c.ForeignFragmentEscapeSlot, c.DescendantForeignFragmentEscapeSlot);
+                    if (childForeignEscape != 0 && childForeignEscape != parentSlot)
+                    {
+                        descendantForeignEscapeSlot = CombineForeignEscapeSlot(descendantForeignEscapeSlot, childForeignEscape);
+                    }
+
                     cascadingMask |= c.CascadingMask | c.DescendantCascadingMask;
                 }
             }
@@ -454,7 +593,78 @@ public sealed partial class ComponentHost
         _entries[parentSlot].DescendantReadsBreakpoint = readsBreakpoint;
         _entries[parentSlot].DescendantReadsLocalization = readsLocalization;
         _entries[parentSlot].DescendantReadsDirection = readsDirection;
+        _entries[parentSlot].DescendantReadsStyle = readsStyle;
+        _entries[parentSlot].DescendantReadsStyleScope = readsStyleScope;
+        _entries[parentSlot].DescendantStyleDependencyIncomplete = styleDependencyIncomplete;
+        _entries[parentSlot].DescendantForeignFragmentEscapeSlot = descendantForeignEscapeSlot;
         _entries[parentSlot].DescendantCascadingMask = cascadingMask;
+    }
+
+    private int GetSlotDepth(int slot)
+    {
+        int depth = 0;
+        int cur = slot;
+        int guard = _allocatedSlots + 1;
+        while (cur > 0 && cur <= _allocatedSlots && _entries[cur].IsActive && guard-- > 0)
+        {
+            cur = _entries[cur].ParentSlot;
+            depth++;
+        }
+
+        return depth;
+    }
+
+    private int FindCommonAncestorSlot(int a, int b)
+    {
+        if (a <= 0 || b <= 0 || a > _allocatedSlots || b > _allocatedSlots || !_entries[a].IsActive || !_entries[b].IsActive)
+        {
+            return -1;
+        }
+
+        int depthA = GetSlotDepth(a);
+        int depthB = GetSlotDepth(b);
+        int curA = a;
+        int curB = b;
+        while (depthA > depthB && curA > 0)
+        {
+            curA = _entries[curA].ParentSlot;
+            depthA--;
+        }
+
+        while (depthB > depthA && curB > 0)
+        {
+            curB = _entries[curB].ParentSlot;
+            depthB--;
+        }
+
+        int guard = _allocatedSlots + 1;
+        while (curA != curB && curA > 0 && curB > 0 && guard-- > 0)
+        {
+            curA = _entries[curA].ParentSlot;
+            curB = _entries[curB].ParentSlot;
+        }
+
+        return curA > 0 && curA == curB ? curA : -1;
+    }
+
+    private int CombineForeignEscapeSlot(int existing, int candidate)
+    {
+        if (candidate == 0)
+        {
+            return existing;
+        }
+
+        if (existing == 0)
+        {
+            return candidate;
+        }
+
+        if (existing < 0 || candidate < 0)
+        {
+            return -1;
+        }
+
+        return existing == candidate ? existing : FindCommonAncestorSlot(existing, candidate);
     }
 
     private void MarkComponentDirtyOnUiThread(ComponentId id)
@@ -471,6 +681,7 @@ public sealed partial class ComponentHost
     {
         _entries[slot].CachedArenaGeneration = 0;
         _entries[slot].IsSyntheticAttachDirty = false;
+        _entries[slot].IsStyleDirty = false;
         if (!_entries[slot].IsDirty)
         {
             _entries[slot].IsDirty = true;
@@ -478,6 +689,16 @@ public sealed partial class ComponentHost
         }
 
         PropagateDirtyDescendant(_entries[slot].ParentSlot);
+    }
+
+    private void MarkSlotDirtyForStyle(int slot)
+    {
+        bool wasNonStyleDirty = _entries[slot].IsDirty && !_entries[slot].IsStyleDirty;
+        MarkSlotDirty(slot);
+        if (!wasNonStyleDirty)
+        {
+            _entries[slot].IsStyleDirty = true;
+        }
     }
 
     private void PropagateDirtyDescendant(int parentSlot)

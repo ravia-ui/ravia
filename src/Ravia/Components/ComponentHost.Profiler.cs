@@ -38,6 +38,12 @@ public enum MemoizationMissReason : byte
 
     /// <summary>Previous ping-pong half-arena slice was unavailable or evicted (e.g., frame skipped or arena truncated).</summary>
     ArenaEvicted = 10,
+
+    /// <summary>Active design-system provider or style rebuild epoch invalidated this style-dependent subtree.</summary>
+    StyleVersion = 11,
+
+    /// <summary>Visual placement <see cref="StyleScopeChain"/> surrounding this subtree changed.</summary>
+    StyleScope = 12,
 }
 
 /// <summary>
@@ -258,6 +264,11 @@ public sealed partial class ComponentHost
 
         if (entry.IsDirty)
         {
+            if (entry.IsStyleDirty)
+            {
+                return MemoizationMissReason.StyleVersion;
+            }
+
             return entry.CachedThemeEpoch != _themeEpoch
                 ? MemoizationMissReason.ThemeEpoch
                 : MemoizationMissReason.DirtyState;
@@ -271,6 +282,23 @@ public sealed partial class ComponentHost
         if (entry.HasDirtyDescendant)
         {
             return MemoizationMissReason.DirtyDescendant;
+        }
+
+        if (entry.CachedArenaGeneration == 0)
+        {
+            return MemoizationMissReason.ArenaEvicted;
+        }
+
+        if (IsEntryStyleSensitive(in entry) &&
+            entry.CachedStyleRebuildEpoch != _styleRebuildEpoch)
+        {
+            return MemoizationMissReason.StyleVersion;
+        }
+
+        if (IsEntryScopeSensitive(in entry) &&
+            !builder._state.MatchesActiveStyleScopeChain(in entry.CachedStyleScopeChain))
+        {
+            return MemoizationMissReason.StyleScope;
         }
 
         if (((entry.ReadsLocalization || entry.DescendantReadsLocalization) && entry.CachedCultureEpoch != _cultureEpoch) ||

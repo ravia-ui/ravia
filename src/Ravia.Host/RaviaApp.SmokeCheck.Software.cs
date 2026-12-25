@@ -262,11 +262,24 @@ public static partial class RaviaApp
         var bridge = RaviaBridgeServices.WithClipboard(new InMemoryClipboard());
         Func<IImageFetcher>? imageFetcherFactory = options.ImageFetcherFactory;
         INativeHostBackend? nativeHostBackend = null;
+        AppearanceHostWiring? appearanceWiring = null;
 
         try
         {
             if (appConfig is not null)
             {
+                if (appConfig.HasAppearanceConfiguration)
+                {
+                    appearanceWiring = AppearanceHostWiring.AttachForSingleWindow(
+                        appConfig,
+                        bridge,
+                        scene,
+                        AccessibilityPreferences.Default.SystemColorScheme,
+                        postToUiThread: null,
+                        isUiThread: () => headlessHostContext.IsMainThread,
+                        preserveSceneInitialPalette: AppearanceHostWiring.ShouldPreservePrimaryScenePalette(appConfig));
+                }
+
                 RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                     headlessHostContext,
                     bridge,
@@ -298,7 +311,11 @@ public static partial class RaviaApp
                 remoteFetcherFactory: imageFetcherFactory);
             imageManager.SetTrimGpuCacheHandler(aggressive => software.TrimImageCache(context, aggressive));
 
-            scene.AttachBridge(bridge);
+            if (appearanceWiring is null)
+            {
+                scene.AttachBridge(bridge);
+            }
+
             scene.AttachPlatformServices(context, clipboard: null, imageManager);
             scene.AttachViewportManager(viewportManager);
             scene.AttachVideoManager(videoManager);
@@ -306,6 +323,7 @@ public static partial class RaviaApp
             ComponentSceneFactory.MountDeferredRootIfPending(scene);
 
             var controller = new FrameLoopController(scene, arena, renderer, metrics);
+            appearanceWiring?.BindController(controller);
             _ = controller.SetRenderCapabilities(RenderCapabilities.None);
             FrameStepResult firstStep = controller.StepIfDirty();
             double firstFrameMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
@@ -396,6 +414,7 @@ public static partial class RaviaApp
         }
         finally
         {
+            appearanceWiring?.Dispose();
             scene.UnmountScene();
             scene.AttachNativeHostManager(null);
             scene.AttachVideoManager(null);

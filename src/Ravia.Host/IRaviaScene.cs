@@ -191,6 +191,31 @@ public interface IRaviaScene
     ThemeFollowMode ThemeFollowMode => ThemeFollowMode.Explicit;
 
     /// <summary>
+    /// Optional <see cref="IStyleInvalidationTarget"/> exposed by this scene (for example,
+    /// <see cref="ComponentScene{TRoot}.Host"/>) so <see cref="HostAppearanceCoordinator"/> can
+    /// deliver coalesced <c>InvalidateStyles(version, impact)</c> notifications directly (0 B GC).
+    /// </summary>
+    IStyleInvalidationTarget? StyleInvalidationTarget => null;
+
+    /// <summary>
+    /// Attaches or detaches the window's per-window <see cref="IWindowAppearanceHandle"/> on this scene
+    /// (default no-op for custom non-component scenes).
+    /// </summary>
+    void AttachAppearanceService(IWindowAppearanceHandle? appearance)
+    {
+        _ = appearance;
+    }
+
+    /// <summary>
+    /// Synchronizes the active <see cref="IStyleProvider"/> onto the underlying scene host without
+    /// duplicating style invalidations (default no-op for custom non-component scenes).
+    /// </summary>
+    void ApplyStyleProvider(IStyleProvider? provider)
+    {
+        _ = provider;
+    }
+
+    /// <summary>
     /// Applies updated OS <see cref="AccessibilityPreferences"/> and <see cref="SystemColorScheme"/>
     /// to this scene, dirtying consumers and/or requesting an O(1) theme palette swap as needed.
     /// </summary>

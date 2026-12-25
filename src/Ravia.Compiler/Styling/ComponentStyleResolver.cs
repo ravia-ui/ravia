@@ -19,7 +19,8 @@ internal static partial class ComponentStyleResolver
     public static ResolvedStylesheetCatalog Resolve(
         EquatableArray<ParsedStylesheetDocument> documents,
         CustomThemeModel customTheme,
-        StyleHashFunc? hashFunc = null)
+        StyleHashFunc? hashFunc = null,
+        StyleManifestTable? manifestTable = null)
     {
         if (documents.IsEmpty)
         {
@@ -76,6 +77,7 @@ internal static partial class ComponentStyleResolver
                 sysHash,
                 customTheme,
                 computeHash,
+                manifestTable,
                 targetHashes,
                 partHashes,
                 scopeHashes,
@@ -84,10 +86,55 @@ internal static partial class ComponentStyleResolver
                 diagnostics));
         }
 
+        bool hasImplicitDefault = !hasDefaultSystem;
+        EquatableArray<string> publicClassNames = ComputeCrossSystemPublicClasses(systems, hasImplicitDefault);
+
         return new ResolvedStylesheetCatalog(
             EquatableArray<ResolvedStyleSystem>.FromList(systems),
-            HasImplicitDefault: !hasDefaultSystem,
-            EquatableArray<StylesheetDiagnostic>.FromList(diagnostics));
+            HasImplicitDefault: hasImplicitDefault,
+            EquatableArray<StylesheetDiagnostic>.FromList(diagnostics),
+            PublicClassNames: publicClassNames,
+            RootNonColorTokens: customTheme.NonColorTokens);
+    }
+
+    private static EquatableArray<string> ComputeCrossSystemPublicClasses(
+        List<ResolvedStyleSystem> systems,
+        bool hasImplicitDefault)
+    {
+        // When Styles/Default.ravia.css is omitted, built-in Default has 0 class definitions,
+        // so no .class is defined across ALL selectable systems.
+        if (hasImplicitDefault || systems.Count == 0)
+        {
+            return EquatableArray<string>.Empty;
+        }
+
+        var intersection = new HashSet<string>(StringComparer.Ordinal);
+        ResolvedStyleSystem first = systems[0];
+        for (int c = 0; c < first.Classes.Length; c++)
+        {
+            intersection.Add(first.Classes[c].TargetName);
+        }
+
+        for (int s = 1; s < systems.Count && intersection.Count > 0; s++)
+        {
+            var current = new HashSet<string>(StringComparer.Ordinal);
+            ResolvedStyleSystem sys = systems[s];
+            for (int c = 0; c < sys.Classes.Length; c++)
+            {
+                current.Add(sys.Classes[c].TargetName);
+            }
+
+            intersection.IntersectWith(current);
+        }
+
+        if (intersection.Count == 0)
+        {
+            return EquatableArray<string>.Empty;
+        }
+
+        var sorted = new List<string>(intersection);
+        sorted.Sort(StringComparer.Ordinal);
+        return EquatableArray<string>.FromList(sorted);
     }
 
     private static string ExtractFileName(string path)
@@ -104,6 +151,7 @@ internal static partial class ComponentStyleResolver
         ulong systemHash,
         CustomThemeModel customTheme,
         StyleHashFunc computeHash,
+        StyleManifestTable? manifestTable,
         Dictionary<ulong, string> targetHashes,
         Dictionary<ulong, string> partHashes,
         Dictionary<ulong, string> scopeHashes,
@@ -167,7 +215,7 @@ internal static partial class ComponentStyleResolver
         }
 
         // 4. Merge repeated Target / @scope / @part blocks in exact source order using canonical target identity
-        //    so unqualified 'Button' and qualified 'ravia/Button' merge instead of colliding on StyleRuleLookupKey.
+        //    so unqualified 'Button' + 'ravia/Button' (or bare 'Panel' + 'Acme/Panel') merge cleanly.
         var targetGroups = new Dictionary<TargetRuleKey, TargetRuleGroup>();
         var targetOrder = new List<TargetRuleKey>();
         for (int i = 0; i < doc.Blocks.Length; i++)
@@ -175,11 +223,42 @@ internal static partial class ComponentStyleResolver
             ParsedStyleBlock blk = doc.Blocks[i];
             if (blk.Kind == ParsedStyleRuleKind.ClassHelper) continue;
 
-            string canonicalTarget = blk.LibraryAlias is null ? "ravia/" + blk.TargetLocalName : blk.Name;
+            string canonicalTarget;
+            string? resolvedAlias;
+            string resolvedLocal;
+            EquatableArray<string> publishedParts = EquatableArray<string>.Empty;
+            bool validateParts = manifestTable.HasValue;
+
+            if (manifestTable.HasValue)
+            {
+                if (!manifestTable.Value.TryResolveTarget(
+                    blk.LibraryAlias,
+                    blk.TargetLocalName,
+                    out canonicalTarget,
+                    out bool isPrim,
+                    out publishedParts,
+                    out string? targetErr))
+                {
+                    diagnostics.Add(new StylesheetDiagnostic("RAV094", doc.FilePath, blk.Span, blk.Name, targetErr ?? $"unknown style target '{blk.Name}'"));
+                    continue;
+                }
+
+                int slashIdx = canonicalTarget.IndexOf('/');
+                resolvedAlias = isPrim ? null : canonicalTarget.Substring(0, slashIdx);
+                resolvedLocal = canonicalTarget.Substring(slashIdx + 1);
+            }
+            else
+            {
+                canonicalTarget = blk.LibraryAlias is null ? "ravia/" + blk.TargetLocalName : blk.Name;
+                resolvedAlias = blk.LibraryAlias;
+                resolvedLocal = blk.TargetLocalName;
+            }
+
+            string resolvedTargetDisplay = resolvedAlias is null ? resolvedLocal : canonicalTarget;
             var rootKey = new TargetRuleKey(blk.ScopeName, canonicalTarget, blk.VariantName, PartName: null);
             if (!targetGroups.TryGetValue(rootKey, out TargetRuleGroup? group))
             {
-                group = new TargetRuleGroup(blk.Kind, blk.Name, blk.LibraryAlias, blk.TargetLocalName, blk.ScopeName, blk.VariantName, partName: null, blk.Span);
+                group = new TargetRuleGroup(blk.Kind, resolvedTargetDisplay, resolvedAlias, resolvedLocal, blk.ScopeName, blk.VariantName, partName: null, blk.Span);
                 targetGroups[rootKey] = group;
                 targetOrder.Add(rootKey);
             }
@@ -189,10 +268,24 @@ internal static partial class ComponentStyleResolver
             for (int p = 0; p < blk.Parts.Length; p++)
             {
                 ParsedPartBlock part = blk.Parts[p];
+                if (validateParts && !StyleManifestTable.HasPublishedPart(publishedParts, part.PartName))
+                {
+                    string hint = publishedParts.Length > 0
+                        ? $" (published parts: {string.Join(", ", publishedParts.AsImmutableArray())})"
+                        : " (target publishes no @part slots)";
+                    diagnostics.Add(new StylesheetDiagnostic(
+                        "RAV095",
+                        doc.FilePath,
+                        part.Span,
+                        part.PartName,
+                        $"unknown or unpublished '@part {part.PartName}' on target '{canonicalTarget}'{hint}"));
+                    continue;
+                }
+
                 var partKey = new TargetRuleKey(blk.ScopeName, canonicalTarget, blk.VariantName, part.PartName);
                 if (!targetGroups.TryGetValue(partKey, out TargetRuleGroup? partGroup))
                 {
-                    partGroup = new TargetRuleGroup(blk.Kind, blk.Name, blk.LibraryAlias, blk.TargetLocalName, blk.ScopeName, blk.VariantName, part.PartName, part.Span);
+                    partGroup = new TargetRuleGroup(blk.Kind, resolvedTargetDisplay, resolvedAlias, resolvedLocal, blk.ScopeName, blk.VariantName, part.PartName, part.Span);
                     targetGroups[partKey] = partGroup;
                     targetOrder.Add(partKey);
                 }

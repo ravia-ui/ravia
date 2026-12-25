@@ -51,6 +51,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
     public readonly string Namespace;
     public readonly string Name;
     public readonly bool HasStyleOverrideParameter;
+    public readonly bool HasStylePublicClassParameter;
     public readonly bool HasInheritedCascadingParameters;
     public readonly bool HasCustomBaseClass;
     public readonly EquatableArray<FragmentSlotDescriptor> Fragments;
@@ -92,13 +93,15 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         EquatableArray<string> asyncZeroArgMethods = default,
         string? inheritsError = null,
         string assemblyName = "",
-        bool isExternAliasOnly = false)
+        bool isExternAliasOnly = false,
+        bool hasStylePublicClassParameter = false)
     {
         AssemblyName = assemblyName ?? string.Empty;
         IsExternAliasOnly = isExternAliasOnly;
         Namespace = @namespace;
         Name = name;
         HasStyleOverrideParameter = hasStyleOverrideParameter;
+        HasStylePublicClassParameter = hasStylePublicClassParameter;
         HasInheritedCascadingParameters = hasInheritedCascadingParameters;
         HasCustomBaseClass = hasCustomBaseClass;
         Fragments = fragments;
@@ -259,6 +262,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         string.Equals(Namespace, other.Namespace, StringComparison.Ordinal) &&
         string.Equals(Name, other.Name, StringComparison.Ordinal) &&
         HasStyleOverrideParameter == other.HasStyleOverrideParameter &&
+        HasStylePublicClassParameter == other.HasStylePublicClassParameter &&
         HasInheritedCascadingParameters == other.HasInheritedCascadingParameters &&
         HasCustomBaseClass == other.HasCustomBaseClass &&
         Fragments.Equals(other.Fragments) &&
@@ -287,6 +291,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
             h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(Namespace);
             h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(Name);
             h = (h * 397) ^ (HasStyleOverrideParameter ? 1 : 0);
+            h = (h * 397) ^ (HasStylePublicClassParameter ? 1 : 0);
             h = (h * 397) ^ (HasInheritedCascadingParameters ? 1 : 0);
             h = (h * 397) ^ (HasCustomBaseClass ? 1 : 0);
             h = (h * 397) ^ Fragments.GetHashCode();
@@ -552,6 +557,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
             INamedTypeSymbol? activatorAttrSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaActivatorAttribute");
             INamedTypeSymbol? scopedAttrSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaScopedAttribute");
             INamedTypeSymbol? iLocalizationSymbol = compilation.GetTypeByMetadataName("Ravia.ILocalization");
+            INamedTypeSymbol? styleClassIdSymbol = compilation.GetTypeByMetadataName("Ravia.StyleClassId");
 
             if (raviaComponentSymbol is not null && paramAttrSymbol is not null)
             {
@@ -569,7 +575,8 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                     activatorAttrSymbol,
                     scopedAttrSymbol,
                     iLocalizationSymbol,
-                    generatedLocalizationTypes);
+                    generatedLocalizationTypes,
+                    styleClassIdSymbol);
                 ScanCompilationAssemblies(
                     compilation,
                     in symbols,
@@ -816,6 +823,11 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                 {
                     builder.HasStyleOverrideParameter = true;
                 }
+                else if (string.Equals(propName, "PublicClass", StringComparison.Ordinal) &&
+                         IsSimpleOrQualifiedType(typeText, "StyleClassId"))
+                {
+                    builder.HasStylePublicClassParameter = true;
+                }
                 else if (IsSimpleOrQualifiedType(typeText, "RenderFragment"))
                 {
                     builder.AddFragment(new FragmentSlotDescriptor(propName, isTyped: false, contextTypeName: null), preferExisting: true);
@@ -835,117 +847,6 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                 }
             }
         }
-    }
-
-    private static string ResolveContextTypeName(
-        string rawTypeName,
-        RazorDocumentModel doc,
-        Compilation? compilation,
-        EquatableArray<string> generatedLocalizationTypes = default)
-    {
-        if (IsDeclaredTypeParameter(rawTypeName, doc))
-        {
-            return rawTypeName.Trim();
-        }
-
-        if (Ravia.Compiler.Localization.GeneratedLocalizationTypeResolver.TryResolveTypeName(
-            rawTypeName, doc, generatedLocalizationTypes, out string generatedFqn))
-        {
-            return generatedFqn;
-        }
-
-        if (compilation is null || rawTypeName.StartsWith("global::", StringComparison.Ordinal))
-        {
-            return rawTypeName;
-        }
-
-        INamedTypeSymbol? sym = compilation.GetTypeByMetadataName(rawTypeName);
-        if (sym is not null)
-        {
-            return sym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        }
-
-        // Probe current namespace and enclosing namespaces.
-        string nsProbe = doc.Namespace;
-        while (!string.IsNullOrEmpty(nsProbe))
-        {
-            sym = compilation.GetTypeByMetadataName(nsProbe + "." + rawTypeName);
-            if (sym is not null)
-            {
-                return sym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            }
-
-            int dot = nsProbe.LastIndexOf('.');
-            nsProbe = dot > 0 ? nsProbe.Substring(0, dot) : string.Empty;
-        }
-
-        // Probe explicit @using directives.
-        for (int i = 0; i < doc.Usings.Length; i++)
-        {
-            string u = doc.Usings[i];
-            if (u.StartsWith("global::", StringComparison.Ordinal))
-            {
-                u = u.Substring("global::".Length);
-            }
-
-            sym = compilation.GetTypeByMetadataName(u + "." + rawTypeName);
-            if (sym is not null)
-            {
-                return sym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            }
-        }
-
-        // Probe implicit Ravia namespace.
-        sym = compilation.GetTypeByMetadataName("Ravia." + rawTypeName);
-        return sym is not null ? sym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) : rawTypeName;
-    }
-
-    private static bool HasParameterAttributeSyntax(PropertyDeclarationSyntax prop)
-    {
-        for (int i = 0; i < prop.AttributeLists.Count; i++)
-        {
-            SeparatedSyntaxList<AttributeSyntax> attrs = prop.AttributeLists[i].Attributes;
-            for (int j = 0; j < attrs.Count; j++)
-            {
-                string name = attrs[j].Name.ToString();
-                if (string.Equals(name, "Parameter", StringComparison.Ordinal) ||
-                    string.Equals(name, "ParameterAttribute", StringComparison.Ordinal) ||
-                    name.EndsWith(".Parameter", StringComparison.Ordinal) ||
-                    name.EndsWith(".ParameterAttribute", StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    private static bool IsSimpleOrQualifiedType(string typeText, string targetName) =>
-        string.Equals(typeText, targetName, StringComparison.Ordinal) ||
-        string.Equals(typeText, "Ravia." + targetName, StringComparison.Ordinal) ||
-        string.Equals(typeText, "global::Ravia." + targetName, StringComparison.Ordinal);
-
-    private static bool TryExtractGenericRenderFragmentArg(TypeSyntax typeSyntax, out TypeSyntax? argType)
-    {
-        GenericNameSyntax? generic = typeSyntax switch
-        {
-            GenericNameSyntax g => g,
-            QualifiedNameSyntax { Right: GenericNameSyntax g } => g,
-            AliasQualifiedNameSyntax { Name: GenericNameSyntax g } => g,
-            _ => null,
-        };
-
-        if (generic is not null &&
-            string.Equals(generic.Identifier.ValueText, "RenderFragment", StringComparison.Ordinal) &&
-            generic.TypeArgumentList.Arguments.Count == 1)
-        {
-            argType = generic.TypeArgumentList.Arguments[0];
-            return true;
-        }
-
-        argType = null;
-        return false;
     }
 
     private static ComponentBuilder GetOrCreate(

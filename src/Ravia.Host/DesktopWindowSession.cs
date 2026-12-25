@@ -11,7 +11,7 @@ namespace Ravia.Host;
 /// <see cref="FrameLoopController"/>, per-window <see cref="HostContext"/>, and deterministic 5-step
 /// reverse teardown (<c>M9.1D</c>).
 /// </summary>
-internal sealed class DesktopWindowSession : IRaviaWindow, IDisposable
+internal sealed partial class DesktopWindowSession : IRaviaWindow, IDisposable
 {
     private readonly DesktopWindowCoordinator _coordinator;
     private readonly INativeWindowBackend _backend;
@@ -55,9 +55,11 @@ internal sealed class DesktopWindowSession : IRaviaWindow, IDisposable
         ExternalTextureHost sharedExternalTextures,
         INativeWindowBackend backend,
         RaviaGpuContext? gpuContext,
-        IDesktopWindowRendererSession session)
+        IDesktopWindowRendererSession session,
+        bool preserveSceneInitialPalette = false)
     {
         _coordinator = coordinator;
+        _preserveSceneInitialPalette = preserveSceneInitialPalette;
         _closedToken = _closedCts.Token;
         Id = id;
         IsMainWindow = isMainWindow;
@@ -90,91 +92,96 @@ internal sealed class DesktopWindowSession : IRaviaWindow, IDisposable
 
         _nativeHostManager = new NativeHostManager(customNativeHostBackend ?? _backend.NativeHostBackend);
 
-        if (_gpuContext is not null)
+        try
         {
-            _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
-            if (_session.IsBuiltInCpu)
+            _scene.AttachBridge(InitSessionAppearance(sharedBridge));
+            if (_gpuContext is not null)
             {
-                _imageManager.SetTrimGpuCacheHandler(aggressive => _session.CpuRenderer?.TrimImageCache(aggressive));
+                _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
+                if (_session.IsBuiltInCpu)
+                {
+                    _imageManager.SetTrimGpuCacheHandler(aggressive => _session.CpuRenderer?.TrimImageCache(aggressive));
+                }
+                else if (_session.GpuSurface is not null)
+                {
+                    RaviaGpuSurface surface = _session.GpuSurface;
+                    RaviaGpuContext capturedCtx = _gpuContext;
+                    _imageManager.SetTrimGpuCacheHandler(aggressive => surface.TrimImageCache(capturedCtx, aggressive));
+                }
+
+                _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
             }
-            else if (_session.GpuSurface is not null)
+
+            if (_viewportManager is not null)
             {
-                RaviaGpuSurface surface = _session.GpuSurface;
-                RaviaGpuContext capturedCtx = _gpuContext;
-                _imageManager.SetTrimGpuCacheHandler(aggressive => surface.TrimImageCache(capturedCtx, aggressive));
+                _scene.AttachViewportManager(_viewportManager);
             }
 
-            _scene.AttachBridge(sharedBridge);
-            _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
-        }
-        else
-        {
-            _scene.AttachBridge(sharedBridge);
-        }
-
-        if (_viewportManager is not null)
-        {
-            _scene.AttachViewportManager(_viewportManager);
-        }
-
-        if (_videoManager is not null)
-        {
-            _scene.AttachVideoManager(_videoManager);
-        }
-
-        _scene.AttachNativeHostManager(_nativeHostManager);
-        _scene.AttachSystemMaterialProvider(_backend.SystemMaterialProvider);
-        (_scene as IRelativePointerScene)?.AttachRelativePointer(_backend as IRelativePointer);
-        ComponentSceneFactory.MountDeferredRootIfPending(_scene);
-
-        _controller = new FrameLoopController(_scene, _arena, _session.FrameRenderer, initialMetrics)
-        {
-            HostNativeHosts = _nativeHostManager,
-        };
-        _controller.Recovery.Bind(
-            (_, _) => _backend.PostWakeup(),
-            static () => { },
-            () => !ShouldClose && _controller.SurfaceEligible);
-
-        AccessibilityPreferences initialPrefs = _backend.CurrentAccessibilityPreferences;
-        _ = _controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
-        _controller.SetWindowMaterialTransparentBackdropRequested(!_session.IsBuiltInCpu && _backend.IsWindowMaterialActive);
-        SyncEffectiveRenderCapabilities();
-        _controller.SetRenderCapabilitiesChangedHandler(OnControllerRenderCapabilitiesChanged);
-
-        _controller.IsolationChanged += _backend.ResetPointerButtons;
-        _backend.SetImeTarget(_controller);
-        _backend.SetAccessibilityTarget(_controller);
-        _controller.SetDiscardImeHandler(_backend.DiscardImeMarkedText);
-        _controller.SetCursorChangedHandler(_backend.SetCursor);
-        if (customNativeHostBackend is null)
-        {
-            _backend.AttachNativeOverlayController(_controller);
-        }
-
-        _backend.SetAccessibilityPreferencesCallback(prefs => _ = _controller.UpdateAccessibilityPreferences(in prefs));
-        _backend.SetSystemMaterialAvailabilityChangedCallback(OnBackendSystemMaterialAvailabilityChanged);
-        _backend.SetEdrHeadroomChangedCallback(OnBackendEdrHeadroomChanged);
-        _backend.SetFileDropCallback(evt => FileDropped?.Invoke(evt));
-        _backend.SetWindowLifecycleCallbacks(
-            onCloseRequested: RequestGuardedCloseFromUser,
-            onStateChanged: next =>
+            if (_videoManager is not null)
             {
-                _controller.SetSurfaceHidden(next == WindowState.Minimized);
-                StateChanged?.Invoke(next);
-            },
-            onBecameKey: () => _coordinator.NotifyWindowBecameKey(this),
-            onPointerCancel: () => _ = _controller.HandlePointerCancel(),
-            onExpose: OnBackendExpose);
-        _controller.SetSurfaceHidden(_backend.WindowState == WindowState.Minimized);
-        _backend.SetQuitAndHitTestCallbacks(
-            onQuitRequested: _coordinator.RequestGuardedQuitFromUser,
-            isInteractiveHitTest: _controller.HasInteractiveHitAt);
+                _scene.AttachVideoManager(_videoManager);
+            }
 
-        _lastResizeAnimTicks = Stopwatch.GetTimestamp();
-        _lastAnimTicks = _lastResizeAnimTicks;
-        WireInputCallbacks();
-        _scene.AttachWakeup(_backend.PostWakeup);
+            _scene.AttachNativeHostManager(_nativeHostManager);
+            _scene.AttachSystemMaterialProvider(_backend.SystemMaterialProvider);
+            (_scene as IRelativePointerScene)?.AttachRelativePointer(_backend as IRelativePointer);
+            ComponentSceneFactory.MountDeferredRootIfPending(_scene);
+
+            _controller = new FrameLoopController(_scene, _arena, _session.FrameRenderer, initialMetrics)
+            {
+                HostNativeHosts = _nativeHostManager,
+            };
+            BindSessionAppearanceController();
+            _controller.Recovery.Bind(
+                (_, _) => _backend.PostWakeup(),
+                static () => { },
+                () => !ShouldClose && _controller.SurfaceEligible);
+
+            AccessibilityPreferences initialPrefs = _backend.CurrentAccessibilityPreferences;
+            _ = _controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
+            _controller.SetWindowMaterialTransparentBackdropRequested(!_session.IsBuiltInCpu && _backend.IsWindowMaterialActive);
+            SyncEffectiveRenderCapabilities();
+            _controller.SetRenderCapabilitiesChangedHandler(OnControllerRenderCapabilitiesChanged);
+
+            _controller.IsolationChanged += _backend.ResetPointerButtons;
+            _backend.SetImeTarget(_controller);
+            _backend.SetAccessibilityTarget(_controller);
+            _controller.SetDiscardImeHandler(_backend.DiscardImeMarkedText);
+            _controller.SetCursorChangedHandler(_backend.SetCursor);
+            if (customNativeHostBackend is null)
+            {
+                _backend.AttachNativeOverlayController(_controller);
+            }
+
+            _backend.SetAccessibilityPreferencesCallback(prefs => _ = _controller.UpdateAccessibilityPreferences(in prefs));
+            _backend.SetSystemMaterialAvailabilityChangedCallback(OnBackendSystemMaterialAvailabilityChanged);
+            _backend.SetEdrHeadroomChangedCallback(OnBackendEdrHeadroomChanged);
+            _backend.SetFileDropCallback(evt => FileDropped?.Invoke(evt));
+            _backend.SetWindowLifecycleCallbacks(
+                onCloseRequested: RequestGuardedCloseFromUser,
+                onStateChanged: next =>
+                {
+                    _controller.SetSurfaceHidden(next == WindowState.Minimized);
+                    StateChanged?.Invoke(next);
+                },
+                onBecameKey: () => _coordinator.NotifyWindowBecameKey(this),
+                onPointerCancel: () => _ = _controller.HandlePointerCancel(),
+                onExpose: OnBackendExpose);
+            _controller.SetSurfaceHidden(_backend.WindowState == WindowState.Minimized);
+            _backend.SetQuitAndHitTestCallbacks(
+                onQuitRequested: _coordinator.RequestGuardedQuitFromUser,
+                isInteractiveHitTest: _controller.HasInteractiveHitAt);
+
+            _lastResizeAnimTicks = Stopwatch.GetTimestamp();
+            _lastAnimTicks = _lastResizeAnimTicks;
+            WireInputCallbacks();
+            _scene.AttachWakeup(_backend.PostWakeup);
+        }
+        catch
+        {
+            DisposeSessionAppearance();
+            throw;
+        }
     }
 
     internal INativeWindowBackend Backend => _backend;
@@ -596,6 +603,7 @@ internal sealed class DesktopWindowSession : IRaviaWindow, IDisposable
         _isClosed = true;
         try
         {
+            DisposeSessionAppearance();
             _backend.BeginClosing();
         }
         finally
@@ -631,6 +639,8 @@ internal sealed class DesktopWindowSession : IRaviaWindow, IDisposable
 
         // Step 1: Reject new posts, cancel per-window ShutdownToken, and fire Closing while handles remain live.
         _isClosed = true;
+        try { DisposeSessionAppearance(); }
+        catch (Exception ex) { firstError ??= ex; }
         try { _backend.BeginClosing(); }
         catch (Exception ex) { firstError ??= ex; }
         TryCancelClosedToken();

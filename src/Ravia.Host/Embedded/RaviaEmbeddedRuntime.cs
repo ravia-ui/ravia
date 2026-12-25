@@ -48,6 +48,7 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
     private readonly RaviaUiSynchronizationContext? _installedSyncContext;
     private readonly SynchronizationContext? _previousSyncContext;
     private RaviaCrashHookInstaller? _crashHookInstaller;
+    private AppearanceHostWiring? _appearanceWiring;
     private RaviaEmbeddedState _state = RaviaEmbeddedState.Created;
     private bool _hasSurface;
     private bool _isVisible = true;
@@ -138,9 +139,11 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
             _nativeHostManager = new NativeHostManager(effectiveNativeHost);
         }
 
+        bool preservePrebuiltScenePalette = false;
         if (appConfig.TryGetHostExtension<IRaviaScene>(out IRaviaScene? explicitScene))
         {
             _scene = explicitScene;
+            preservePrebuiltScenePalette = AppearanceHostWiring.ShouldPreserveSceneInitialPalette(explicitScene);
         }
         else if (appConfig.RootFactory is not null)
         {
@@ -162,7 +165,21 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
             _scene.SetScrollPhysicsProfile(profile);
         }
 
-        _scene.AttachBridge(_bridge);
+        if (appConfig.HasAppearanceConfiguration)
+        {
+            _appearanceWiring = AppearanceHostWiring.AttachForSingleWindow(
+                appConfig,
+                _bridge,
+                _scene,
+                initialOsScheme: SystemColorScheme.Light,
+                postToUiThread: hostContext.TryPostMainThreadAction,
+                isUiThread: () => hostContext.IsMainThread,
+                preserveSceneInitialPalette: preservePrebuiltScenePalette);
+        }
+        else
+        {
+            _scene.AttachBridge(_bridge);
+        }
         if (_gpuContext is not null)
         {
             _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
@@ -193,6 +210,7 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
             : new ViewportMetrics(0f, 0f, 1f, 0u, 0u);
         _requested = metrics;
         _controller = new FrameLoopController(_scene, _arena, renderer, metrics) { HostNativeHosts = _nativeHostManager };
+        _appearanceWiring?.BindController(_controller);
         // Brownfield embedded views do not own top-level NSWindow/Activity chrome or EDR surfaces by default.
         _ = _controller.SetRenderCapabilities(RenderCapabilities.StandardGpu);
         if (initialRenderer is null)
@@ -228,6 +246,9 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
 
     /// <summary>Active <see cref="IRaviaBridge"/> bound to this embedded view.</summary>
     public IRaviaBridge Bridge => _bridge;
+
+    /// <summary>Active per-window <see cref="IAppearanceService"/> when configured, or <c>null</c>.</summary>
+    public IAppearanceService? Appearance => _appearanceWiring?.Handle;
 
     /// <summary>Host-owned external GPU texture registry.</summary>
     public IExternalTextureHost ExternalTextures => _externalTextures;
@@ -471,6 +492,8 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
         }
 
         // Stage 1: Unmount scene and detach crash hooks while plugins & GPU remain live.
+        _appearanceWiring?.Dispose();
+        _appearanceWiring = null;
         _crashHookInstaller?.Dispose();
         _crashHookInstaller = null;
         if (_installedSyncContext is not null && ReferenceEquals(SynchronizationContext.Current, _installedSyncContext))

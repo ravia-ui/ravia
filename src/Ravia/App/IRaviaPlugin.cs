@@ -84,7 +84,7 @@ public interface IRaviaPlugin
 /// Strictly references <c>Ravia</c> and <c>Ravia.Bridge</c> types (host-specific options travel via
 /// <see cref="TryGetHostExtension{TExtension}"/> so optional plugin packages never depend on <c>Ravia.Host</c>).
 /// </summary>
-public sealed class RaviaAppConfiguration
+public sealed partial class RaviaAppConfiguration
 {
     private readonly Dictionary<Type, object>? _hostExtensions;
 
@@ -124,7 +124,10 @@ public sealed class RaviaAppConfiguration
         string[]? backgroundTaskIds = null,
         Func<IBridgeHostContext, IRaviaCrashReporter>? crashReporterFactory = null,
         CrashHookOptions? crashHookOptions = null,
-        RaviaRendererMode rendererMode = RaviaRendererMode.Auto)
+        RaviaRendererMode rendererMode = RaviaRendererMode.Auto,
+        IStyleProvider[]? styleProviders = null,
+        DesignSystemId initialDesignSystemId = default,
+        ColorScheme? initialColorScheme = null)
     {
         Title = title;
         LogicalWidth = logicalWidth;
@@ -162,6 +165,54 @@ public sealed class RaviaAppConfiguration
         CrashReporterFactory = crashReporterFactory;
         CrashHookOptions = crashHookOptions ?? new CrashHookOptions();
         RendererMode = rendererMode;
+        StyleProviders = styleProviders ?? Array.Empty<IStyleProvider>();
+        InitialDesignSystemId = initialDesignSystemId;
+        InitialColorScheme = initialColorScheme;
+    }
+
+    /// <summary>Registered immutable design-system <see cref="IStyleProvider"/> instances (empty when unstyled).</summary>
+    public IReadOnlyList<IStyleProvider> StyleProviders { get; }
+
+    /// <summary>Initial application default <see cref="DesignSystemId"/> (<see cref="DesignSystemId.None"/> when unstyled).</summary>
+    public DesignSystemId InitialDesignSystemId { get; }
+
+    /// <summary>Optional explicit initial application default <see cref="ColorScheme"/> configured via <see cref="RaviaAppBuilder.UseColorScheme"/> or <see cref="RaviaAppBuilder.UseAppearance"/>.</summary>
+    public ColorScheme? InitialColorScheme { get; }
+
+    /// <summary>True when at least one <see cref="IStyleProvider"/> or an explicit <see cref="InitialColorScheme"/> was configured.</summary>
+    public bool HasAppearanceConfiguration => StyleProviders.Count > 0 || InitialColorScheme.HasValue;
+
+    /// <summary>
+    /// Resolves the initial application default <see cref="ColorScheme"/> honoring explicit
+    /// <see cref="InitialColorScheme"/>, <see cref="ThemeFollowMode"/>, <see cref="InitialDarkTheme"/>,
+    /// <see cref="InitialPalette"/>, and the legacy dark desktop default (0 B GC).
+    /// </summary>
+    public ColorScheme ResolveInitialColorScheme()
+    {
+        if (InitialColorScheme.HasValue)
+        {
+            return InitialColorScheme.Value;
+        }
+
+        if (ThemeFollowMode == ThemeFollowMode.System)
+        {
+            return ColorScheme.System;
+        }
+
+        if (InitialDarkTheme.HasValue)
+        {
+            return InitialDarkTheme.Value ? ColorScheme.Dark : ColorScheme.Light;
+        }
+
+        if (InitialPalette.HasValue)
+        {
+            ThemePalette light = LightPalette ?? ThemePalettes.Light;
+            return InitialPalette.Value.GetColor(ThemeColorId.AppBackground) == light.GetColor(ThemeColorId.AppBackground)
+                ? ColorScheme.Light
+                : ColorScheme.Dark;
+        }
+
+        return ColorScheme.Dark;
     }
 
     /// <summary>Requested desktop/headless renderer selection mode (<c>M14</c> <c>SW1</c>).</summary>

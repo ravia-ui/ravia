@@ -93,7 +93,20 @@ public readonly struct RenderFragment : IEquatable<RenderFragment>
         {
             uint effectiveScope = itemKey == 0u ? _scopeKey : RaviaKeys.Combine(_scopeKey, itemKey);
             using RenderOwnerScope scope = b.EnterFragmentOwnerScope(_ownerId, effectiveScope);
-            _render(_owner, ref b, _ownerId, effectiveScope);
+            StyleTargetId ownerTarget = _owner is RaviaComponent ownerComponent
+                ? ownerComponent.StyleTarget
+                : StyleTargetId.None;
+            StyleTargetId previousTarget = b._state.EnterStyleTarget(ownerTarget);
+            StyleScopeCheckpoint scopeCheckpoint = b._state.CaptureStyleScopeCheckpoint();
+            try
+            {
+                _render(_owner, ref b, _ownerId, effectiveScope);
+            }
+            finally
+            {
+                b._state.RestoreStyleScopeCheckpointIfNeeded(in scopeCheckpoint);
+                b._state.RestoreStyleTarget(previousTarget);
+            }
         }
     }
 
@@ -179,7 +192,20 @@ public readonly struct RenderFragment<TContext> : IEquatable<RenderFragment<TCon
         {
             uint effectiveScope = itemKey == 0u ? _scopeKey : RaviaKeys.Combine(_scopeKey, itemKey);
             using RenderOwnerScope scope = b.EnterFragmentOwnerScope(_ownerId, effectiveScope);
-            _render(_owner, ref b, _ownerId, effectiveScope, in context);
+            StyleTargetId ownerTarget = _owner is RaviaComponent ownerComponent
+                ? ownerComponent.StyleTarget
+                : StyleTargetId.None;
+            StyleTargetId previousTarget = b._state.EnterStyleTarget(ownerTarget);
+            StyleScopeCheckpoint scopeCheckpoint = b._state.CaptureStyleScopeCheckpoint();
+            try
+            {
+                _render(_owner, ref b, _ownerId, effectiveScope, in context);
+            }
+            finally
+            {
+                b._state.RestoreStyleScopeCheckpointIfNeeded(in scopeCheckpoint);
+                b._state.RestoreStyleTarget(previousTarget);
+            }
         }
     }
 

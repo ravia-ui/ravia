@@ -90,9 +90,10 @@ internal sealed partial class RazorCodeEmitter
         AssetPackageTable assetPackages,
         CustomThemeModel customTheme,
         WebEmissionCapabilities webCapabilities,
-        string? defaultPackageId = null)
+        string? defaultPackageId = null,
+        StylesheetPublicClassCatalog publicClasses = default)
     {
-        var emitter = new RazorCodeEmitter(doc, assets, partialMethods, components, assetPackages, customTheme, webCapabilities.EmitWeb)
+        var emitter = new RazorCodeEmitter(doc, assets, partialMethods, components, assetPackages, customTheme, webCapabilities.EmitWeb, publicClasses)
         {
             _webCapabilities = webCapabilities,
             _webDefaultPackageId = defaultPackageId,

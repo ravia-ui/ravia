@@ -73,6 +73,11 @@ internal sealed partial class RazorCodeEmitter
         string? dynamicStyleExpr,
         int indent)
     {
+        if (parsedClass.HasAnyPublicClass)
+        {
+            return PushPublicClassNodeExtScope(styleId, indent);
+        }
+
         bool hasSelf = parsedClass.HasAnyNodeExt || parsedClass.HasAnyTextAlignPhysical || dynamicStyleExpr is not null;
         if (!hasSelf)
         {
@@ -116,6 +121,11 @@ internal sealed partial class RazorCodeEmitter
             varSuffix: "_ScopeExt");
         AppendIndent(indent);
         _renderBody.Append(extVar).AppendLine(".SetCustomAspectRatio(null);");
+        if (dynamicStyleExpr is not null)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(extVar).AppendLine(".CursorStyle = global::Ravia.CursorStyle.Auto;");
+        }
         string? physVar = EmitDynamicTextAlignPhysicalScopeLocal(styleId, parsedClass, dynamicStyleExpr, indent);
         _nodeExtScopes.Add(new NodeExtScopeFrame(extVar, null, null, null, null, null, null, null, null, null, physVar));
         return true;
@@ -389,7 +399,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
+                parsedClass = ParseClassAttr(attr);
             }
             else if (TryParseDynamicStyleAttribute(attr, "RichText", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -457,9 +467,12 @@ internal sealed partial class RazorCodeEmitter
         EmitEventBindingsIfNeeded(eventSlotId, keyVar, boundEvents, inner);
 
         string extArg = "default";
-        if (TryEmitNodeExtForText(styleId, parsedClass, dynamicStyleExpr, keyVar, inner, out string? extVar))
+        if ((parsedClass.HasAnyPublicClass
+                ? TryEmitInheritedNodeExtForPublicClassText(styleId, inner, out string? extVar)
+                : TryEmitNodeExtForText(styleId, parsedClass, dynamicStyleExpr, keyVar, inner, out extVar)) &&
+            extVar is not null)
         {
-            extArg = "in " + extVar!;
+            extArg = "in " + extVar;
         }
 
         AppendLineDirective(_renderBody, el.Span);
@@ -556,7 +569,16 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
+                parsedClass = ParseClassAttr(attr);
+                if (parsedClass.HasAnyPublicClass)
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo(
+                        "RAV036",
+                        attr.Span,
+                        attr.Value,
+                        "'<Span>' inside '<RichText>' does not support public stylesheet classes; apply public classes to the enclosing '<RichText>' or '<Box>' instead."));
+                }
+
                 if (parsedClass.HasAnyNonSpanLayoutTokens)
                 {
                     _diagnostics.Add(new RazorDiagnosticInfo(
@@ -891,7 +913,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
+                parsedClass = ParseClassAttr(attr);
             }
             else if (TryParseDynamicStyleAttribute(attr, tagName, ref dynamicStyleExpr, ref dynamicStyleSpan))
             {

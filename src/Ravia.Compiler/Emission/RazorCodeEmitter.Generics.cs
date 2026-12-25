@@ -452,6 +452,8 @@ internal sealed partial class RazorCodeEmitter
         List<BoundFragmentSlot> boundFragments,
         string? styleSetupCode,
         string? styleOverrideExpr,
+        string? webStyleOverrideExpr,
+        (string Name, string ValueExpr)? boundPublicClassParam,
         Dictionary<string, string> partialTypeArgMap,
         int innerIndent)
     {
@@ -519,6 +521,11 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append(", ").Append(styleOverrideExpr);
         }
 
+        if (boundPublicClassParam.HasValue)
+        {
+            _renderBody.Append(", ").Append(boundPublicClassParam.Value.ValueExpr);
+        }
+
         for (int i = 0; i < helperParams.Count; i++)
         {
             _renderBody.Append(", ").Append(helperParams[i].CallExpr);
@@ -539,6 +546,11 @@ internal sealed partial class RazorCodeEmitter
         if (styleOverrideExpr is not null)
         {
             _genericChildHelpers.Append(", global::Ravia.StyleOverride __styleOverride");
+        }
+
+        if (boundPublicClassParam.HasValue)
+        {
+            _genericChildHelpers.Append(", global::Ravia.StyleClassId __publicClass");
         }
 
         for (int i = 0; i < helperParams.Count; i++)
@@ -583,6 +595,15 @@ internal sealed partial class RazorCodeEmitter
             _genericChildHelpers.AppendLine("        if (global::Ravia.RaviaParameterComparer.For(__child.Style).HasChanged(__styleOverride, out var __pStyle))");
             _genericChildHelpers.AppendLine("        {");
             _genericChildHelpers.AppendLine("            __child.Style = __pStyle;");
+            _genericChildHelpers.AppendLine("            __childChanged = true;");
+            _genericChildHelpers.AppendLine("        }");
+        }
+
+        if (boundPublicClassParam.HasValue)
+        {
+            _genericChildHelpers.AppendLine("        if (global::Ravia.RaviaParameterComparer.For(__child.PublicClass).HasChanged(__publicClass, out var __pPubCls))");
+            _genericChildHelpers.AppendLine("        {");
+            _genericChildHelpers.AppendLine("            __child.PublicClass = __pPubCls;");
             _genericChildHelpers.AppendLine("            __childChanged = true;");
             _genericChildHelpers.AppendLine("        }");
         }
@@ -657,7 +678,17 @@ internal sealed partial class RazorCodeEmitter
 
         if (_emitWeb)
         {
-            var webHelperParams = new List<(string TypeName, string ParamName, string CallExpr, string PropName)>(helperParams.Count);
+            var webHelperParams = new List<(string TypeName, string ParamName, string CallExpr, string PropName)>(
+                helperParams.Count + (boundPublicClassParam.HasValue ? 1 : 0));
+            if (boundPublicClassParam.HasValue)
+            {
+                webHelperParams.Add((
+                    "global::Ravia.StyleClassId",
+                    "__publicClass",
+                    boundPublicClassParam.Value.ValueExpr,
+                    boundPublicClassParam.Value.Name));
+            }
+
             for (int i = 0; i < helperParams.Count; i++)
             {
                 var hp = helperParams[i];
@@ -665,7 +696,7 @@ internal sealed partial class RazorCodeEmitter
             }
 
             RecordWebPureDataGenericChild(
-                el, callSiteId, explicitKeyExpr, in desc, styleSetupCode, styleOverrideExpr,
+                el, callSiteId, explicitKeyExpr, in desc, styleSetupCode, webStyleOverrideExpr,
                 helperId, closedTag, helperTypeParams, webHelperParams, fullMap, webBinds, webFragments, forceRender);
         }
     }

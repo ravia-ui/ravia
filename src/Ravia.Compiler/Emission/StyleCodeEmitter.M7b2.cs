@@ -146,22 +146,30 @@ internal static partial class StyleCodeEmitter
         StringBuilder sb,
         string methodName,
         StyleDelta ltrDelta,
-        StyleDelta? rtlDelta)
+        StyleDelta? rtlDelta,
+        bool omitGradient = false)
     {
-        EmitStyleOverrideMethod(sb, methodName, ltrDelta);
+        EmitStyleOverrideMethod(sb, methodName, ltrDelta, omitGradient);
         if (rtlDelta is not null)
         {
-            EmitStyleOverrideMethod(sb, methodName + "_Rtl", rtlDelta);
+            EmitStyleOverrideMethod(sb, methodName + "_Rtl", rtlDelta, omitGradient);
         }
     }
 
     public static void EmitStyleOverrideMethod(
         StringBuilder sb,
         string methodName,
-        StyleDelta delta)
+        StyleDelta delta,
+        bool omitGradient = false)
     {
         string paramList = delta.HasAnySafePadding ? "in global::Ravia.SafeAreaInsets safe" : string.Empty;
         ulong mask = ComputeStyleOverrideMask(delta);
+        if (omitGradient)
+        {
+            mask &= ~(1UL << 62);
+        }
+
+        bool includeGradient = !omitGradient && delta.HasAnyGradient;
         string layoutPatchExpr = string.Empty;
         bool hasLayoutPatch = delta.HasAnyNodeLayout && TryFormatStaticNodeLayoutPatchExpr(delta, includeDirection: true, out layoutPatchExpr);
         string fxPatchExpr = string.Empty;
@@ -191,10 +199,10 @@ internal static partial class StyleCodeEmitter
                 .Append("UL");
         }
 
-        bool hasNodeExtOrCustomAr = delta.HasAnyNodeExt || delta.CustomAspectRatio.HasValue || delta.CustomAspectRatioCleared;
+        bool hasNodeExtOrCustomAr = delta.HasAnyNodeExt || delta.CustomAspectRatio.HasValue || delta.CustomAspectRatioCleared || delta.CursorStyle is not null;
         string effectsExpr = string.Empty;
         bool hasEffects = delta.HasAnyNodeEffects && TryFormatStaticNodeEffectPatchExpr(delta, out effectsExpr);
-        if (delta.HasAnyVisualEffect || hasNodeExtOrCustomAr || delta.HasAnyGradient || hasEffects || hasLayoutPatch || hasFxPatch)
+        if (delta.HasAnyVisualEffect || hasNodeExtOrCustomAr || includeGradient || hasEffects || hasLayoutPatch || hasFxPatch)
         {
             sb.AppendLine(",");
             sb.Append("        new global::Ravia.VisualEffect(")
@@ -207,27 +215,27 @@ internal static partial class StyleCodeEmitter
                 .Append(FormatFloat(delta.OriginX ?? 0.5f)).Append(", ")
                 .Append(FormatFloat(delta.OriginY ?? 0.5f)).Append(')');
 
-            if (hasNodeExtOrCustomAr || delta.HasAnyGradient || hasEffects || hasLayoutPatch || hasFxPatch)
+            if (hasNodeExtOrCustomAr || includeGradient || hasEffects || hasLayoutPatch || hasFxPatch)
             {
                 sb.AppendLine(",");
                 sb.Append("        ");
                 if (hasNodeExtOrCustomAr)
                 {
-                    AppendNodeExtPatchExpr(sb, delta);
+                    AppendNodeExtPatchExpr(sb, delta, includeCursor: true);
                 }
                 else
                 {
                     sb.Append("default(global::Ravia.NodeExtPatch)");
                 }
 
-                if (delta.HasAnyGradient || hasEffects || hasLayoutPatch || hasFxPatch)
+                if (includeGradient || hasEffects || hasLayoutPatch || hasFxPatch)
                 {
                     sb.AppendLine(",");
                     sb.Append("        ");
                     string gradExpr = string.Empty;
-                    bool hasGrad = delta.HasAnyGradient && TryFormatGradientSpecExpr(delta, out gradExpr);
+                    bool hasGrad = includeGradient && TryFormatGradientSpecExpr(delta, out gradExpr);
                     sb.Append(hasGrad ? gradExpr : "global::Ravia.GradientSpec.None");
-                    sb.Append(", ").Append(delta.HasAnyGradient && delta.GradientCleared ? "true" : "false");
+                    sb.Append(", ").Append(includeGradient && delta.GradientCleared ? "true" : "false");
                     if (hasEffects)
                     {
                         sb.AppendLine(",");

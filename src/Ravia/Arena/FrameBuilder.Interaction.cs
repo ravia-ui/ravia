@@ -600,6 +600,11 @@ public unsafe ref partial struct FrameBuilder
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="key"/> is <c>0</c>.</exception>
     public uint Button(scoped ReadOnlySpan<byte> label, uint key = 1u)
     {
+        if (_state.ActiveStyleProviderRaw is not null)
+        {
+            return EmitStyledButtonSpan(label, key, StyleOverride.None, StyleVariantId.None, StyleClassId.None, unstyled: false);
+        }
+
         _state.EnsureActive();
         uint effectiveKey = _state.RequireOwnerAndResolveKey(key, out ComponentId owner);
 
@@ -632,6 +637,31 @@ public unsafe ref partial struct FrameBuilder
     }
 
     /// <summary>
+    /// Emits a style-resolved accessible button with a UTF-8 <paramref name="label"/> and explicit
+    /// <paramref name="localOverride"/> targeting <see cref="PrimitiveStyleTargets.Button"/> (<c>0 B</c> GC).
+    /// </summary>
+    public uint Button(
+        scoped ReadOnlySpan<byte> label,
+        uint key,
+        in StyleOverride localOverride,
+        StyleVariantId variant = default,
+        StyleClassId publicClass = default,
+        bool unstyled = false) =>
+        EmitStyledButtonSpan(label, key, in localOverride, variant, publicClass, unstyled);
+
+    /// <summary>
+    /// Emits a style-resolved accessible button with a UTF-8 <paramref name="label"/> and named
+    /// <paramref name="variant"/> targeting <see cref="PrimitiveStyleTargets.Button"/> (<c>0 B</c> GC).
+    /// </summary>
+    public uint Button(
+        scoped ReadOnlySpan<byte> label,
+        uint key,
+        StyleVariantId variant,
+        StyleClassId publicClass = default,
+        bool unstyled = false) =>
+        EmitStyledButtonSpan(label, key, StyleOverride.None, variant, publicClass, unstyled);
+
+    /// <summary>
     /// Emits a self-contained accessible button with a zero-GC interpolated UTF-8 <paramref name="label"/>
     /// owned by the active <see cref="OwnerId"/> and resolved local <paramref name="key"/>, routing activation to
     /// <see cref="RaviaComponent.OnEvent(in UiEvent)"/> via <see cref="ElementNode.SimpleEventSlot"/> (<c>0 B</c> GC).
@@ -650,6 +680,11 @@ public unsafe ref partial struct FrameBuilder
         [InterpolatedStringHandlerArgument("")] scoped ArenaInterpolatedStringHandler label,
         uint key = 1u)
     {
+        if (_state.ActiveStyleProviderRaw is not null)
+        {
+            return EmitStyledButtonHandler(label, key, StyleOverride.None, StyleVariantId.None, StyleClassId.None, unstyled: false);
+        }
+
         _state.EnsureActive();
         uint effectiveKey = _state.RequireOwnerAndResolveKey(key, out ComponentId owner);
 
@@ -683,6 +718,31 @@ public unsafe ref partial struct FrameBuilder
 
         return buttonIndex;
     }
+
+    /// <summary>
+    /// Emits a style-resolved accessible button with an interpolated UTF-8 <paramref name="label"/> and
+    /// explicit <paramref name="localOverride"/> targeting <see cref="PrimitiveStyleTargets.Button"/> (<c>0 B</c> GC).
+    /// </summary>
+    public uint Button(
+        [InterpolatedStringHandlerArgument("")] scoped ArenaInterpolatedStringHandler label,
+        uint key,
+        in StyleOverride localOverride,
+        StyleVariantId variant = default,
+        StyleClassId publicClass = default,
+        bool unstyled = false) =>
+        EmitStyledButtonHandler(label, key, in localOverride, variant, publicClass, unstyled);
+
+    /// <summary>
+    /// Emits a style-resolved accessible button with an interpolated UTF-8 <paramref name="label"/> and
+    /// named <paramref name="variant"/> targeting <see cref="PrimitiveStyleTargets.Button"/> (<c>0 B</c> GC).
+    /// </summary>
+    public uint Button(
+        [InterpolatedStringHandlerArgument("")] scoped ArenaInterpolatedStringHandler label,
+        uint key,
+        StyleVariantId variant,
+        StyleClassId publicClass = default,
+        bool unstyled = false) =>
+        EmitStyledButtonHandler(label, key, StyleOverride.None, variant, publicClass, unstyled);
 
     /// <summary>
     /// Builds the structural layout and touch-target defaults for simple <see cref="Button(ReadOnlySpan{byte}, uint)"/>

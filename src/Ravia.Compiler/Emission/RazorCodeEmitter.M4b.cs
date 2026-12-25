@@ -38,7 +38,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
+                parsedClass = ParseClassAttr(attr);
             }
             else if (TryParseDynamicStyleAttribute(attr, "Icon", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -309,7 +309,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
+                parsedClass = ParseClassAttr(attr);
             }
             else if (TryParseDynamicStyleAttribute(attr, "TextArea", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -872,7 +872,8 @@ internal sealed partial class RazorCodeEmitter
 
     private void SeedInheritedIconTextColor(ParsedClassAttribute parsedClass)
     {
-        if (_textStyleScopes.Count == 0)
+        // Public-class icons seed inherited TextColor onto __pcBase before ResolveRoot.
+        if (_textStyleScopes.Count == 0 || parsedClass.HasAnyPublicClass)
         {
             return;
         }

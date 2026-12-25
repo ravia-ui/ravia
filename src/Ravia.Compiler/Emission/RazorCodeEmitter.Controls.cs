@@ -30,7 +30,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
+                parsedClass = ParseClassAttr(attr);
             }
             else if (TryParseDynamicStyleAttribute(attr, "ScrollView", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -361,7 +361,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
+                parsedClass = ParseClassAttr(attr);
             }
             else if (TryParseDynamicStyleAttribute(attr, "TextInput", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -602,7 +602,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
+                parsedClass = ParseClassAttr(attr);
             }
             else if (TryParseDynamicStyleAttribute(attr, "Popover", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {

@@ -653,6 +653,7 @@ public sealed partial class ComponentHost : IComponentHost
         _activeServiceStackDepth = 0;
         Volatile.Write(ref _hasPendingLocalizationDirty, false);
         _hasPendingSelectionRedraw = false;
+        ResetPendingStyleStateOnClear();
         ResetErrorBoundaryTracking();
         ClearControlStates();
         ClearDiagnosticsTables();
@@ -784,51 +785,11 @@ public sealed partial class ComponentHost : IComponentHost
         catch (Exception ex) { failure ??= ex; }
         ReleaseDiagnosticsForComponent(departingId);
 
-        entry.Instance = null;
-        entry.OwnedScope = default;
-        entry.Id = ComponentId.None;
-        entry.ParentSlot = 0;
-        entry.FirstChildSlot = 0;
-        entry.LastChildSlot = 0;
-        entry.NextSiblingSlot = 0;
-        entry.CallSiteId = 0;
-        entry.StableKey = 0;
-        entry.VisitedFrame = 0;
-        entry.RenderedBodyFrame = 0;
-        entry.CachedArenaGeneration = 0;
-        entry.CachedSafeAreaEpoch = 0;
-        entry.CachedViewportEpoch = 0;
-        entry.CachedBreakpointEpoch = 0;
-        entry.CachedCultureEpoch = 0;
-        entry.CachedCapabilitiesEpoch = 0;
-        entry.CachedSystemMaterialProviderEpoch = 0;
-        entry.CachedDegradeGlass = false;
-        entry.CachedLowPowerMode = false;
-        entry.CachedCascadingFingerprint = 0;
-        entry.CascadingMask = 0;
-        entry.DescendantCascadingMask = 0;
-        entry.CachedNodeStart = 0;
-        entry.CachedNodeCount = 0;
-        entry.CachedUtf8Start = 0;
-        entry.CachedUtf8Length = 0;
-        entry.IsDirty = false;
-        entry.IsActive = false;
-        entry.IsInitialized = false;
-        entry.IsRendering = false;
-        entry.HasDirtyDescendant = false;
-        entry.ReadsViewportSize = false;
-        entry.DescendantReadsViewportSize = false;
-        entry.ReadsBreakpoint = false;
-        entry.DescendantReadsBreakpoint = false;
-        entry.ReadsLocalization = false;
-        entry.DescendantReadsLocalization = false;
-        entry.ReadsDirection = false;
-        entry.DescendantReadsDirection = false;
-        entry.CachedInteractionSuppressed = false;
-        entry.CachedEffectiveRtl = false;
-        entry.CachedScopedDirection = TextDirection.Inherit;
-        entry.Generation = gen;
-        entry.NextFreeSlot = _freeListHead;
+        entry = new ComponentEntry
+        {
+            Generation = gen,
+            NextFreeSlot = _freeListHead,
+        };
         _freeListHead = slot;
         _activeCount--;
 
@@ -912,8 +873,11 @@ public sealed partial class ComponentHost : IComponentHost
         public uint CachedNodeCount;
         public uint CachedUtf8Start;
         public uint CachedUtf8Length;
+        public uint CachedStyleRebuildEpoch;
+        public StyleScopeChain CachedStyleScopeChain;
         public ushort Generation;
         public bool IsDirty;
+        public bool IsStyleDirty;
         public bool IsActive;
         public bool IsInitialized;
         public bool IsRendering;
@@ -926,6 +890,17 @@ public sealed partial class ComponentHost : IComponentHost
         public bool DescendantReadsLocalization;
         public bool ReadsDirection;
         public bool DescendantReadsDirection;
+        public bool ReadsStyle;
+        public bool DescendantReadsStyle;
+        public bool DynamicDescendantReadsStyle;
+        public bool ReadsStyleScope;
+        public bool DescendantReadsStyleScope;
+        public bool DynamicDescendantReadsStyleScope;
+        public bool StyleDependencyIncomplete;
+        public bool DescendantStyleDependencyIncomplete;
+        public bool DynamicDescendantStyleDependencyIncomplete;
+        public int ForeignFragmentEscapeSlot;
+        public int DescendantForeignFragmentEscapeSlot;
         public bool CachedInteractionSuppressed;
         public bool CachedEffectiveRtl;
         public bool CachedDegradeGlass;

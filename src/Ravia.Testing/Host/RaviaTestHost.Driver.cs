@@ -253,6 +253,25 @@ public partial class RaviaTestHost
     public Task SetThemeAsync(RaviaThemeMode mode, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        if (_appearanceHandle is not null)
+        {
+            _ = _appearanceHandle.SetColorScheme(mode == RaviaThemeMode.Light ? ColorScheme.Light : ColorScheme.Dark);
+            _ = Pump();
+            if (_appearanceCoordinator is not null)
+            {
+                ThemePalette resolved = _appearanceCoordinator.ResolvePalette(
+                    _appearanceHandle.ActiveProvider,
+                    _appearanceHandle.Current.EffectiveColorScheme);
+                ThemePalette current = _controller.ActivePalette;
+                if (!HostAppearanceCoordinator.ThemePalettesEqual(in current, in resolved))
+                {
+                    _ = SetTheme(in resolved);
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
         ThemePalette palette = mode == RaviaThemeMode.Light
             ? (_options.LightPalette ?? ThemePalettes.Light)
             : (_options.DarkPalette ?? ThemePalettes.Dark);

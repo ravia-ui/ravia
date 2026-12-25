@@ -10,7 +10,7 @@ namespace Ravia;
 /// so higher condition/breakpoint buckets (e.g., global <c>hover:</c>) naturally override lower local base declarations
 /// while matching local conditional declarations win within their own bucket.
 /// </summary>
-public readonly struct ComponentStyleContext
+public readonly partial struct ComponentStyleContext
 {
     /// <summary>Active design-system provider, or <c>null</c> on the zero-overhead unstyled fast path.</summary>
     public readonly IStyleProvider? Provider;
@@ -226,297 +226,10 @@ public readonly struct ComponentStyleContext
         return acc;
     }
 
-    private void ApplyRootBucketsSingleClass<TLocal>(
-        IStyleProvider? provider,
-        bool applyTarget,
-        StyleClassId publicClass,
-        ref TLocal localBuckets,
-        ref StyleOverride acc,
-        ref StyleImpact impact)
-        where TLocal : struct, ILocalStyleBuckets
-    {
-        ApplyRootViewportLevelSingleClass(provider, applyTarget, publicClass, StyleBreakpointBucket.None, ref localBuckets, ref acc, ref impact);
-
-        if (Breakpoint != StyleBreakpointBucket.None)
-        {
-            int maxBp = Math.Min((int)Breakpoint, (int)StyleBreakpointBucket.Xl);
-            for (int bp = (int)StyleBreakpointBucket.Sm; bp <= maxBp; bp++)
-            {
-                ApplyRootViewportLevelSingleClass(provider, applyTarget, publicClass, (StyleBreakpointBucket)bp, ref localBuckets, ref acc, ref impact);
-            }
-        }
-    }
-
-    private void ApplyRootViewportLevelSingleClass<TLocal>(
-        IStyleProvider? provider,
-        bool applyTarget,
-        StyleClassId publicClass,
-        StyleBreakpointBucket breakpoint,
-        ref TLocal localBuckets,
-        ref StyleOverride acc,
-        ref StyleImpact impact)
-        where TLocal : struct, ILocalStyleBuckets
-    {
-        ApplyRootBucketSingleClass(provider, applyTarget, publicClass, StyleConditionBucket.Base, breakpoint, ref localBuckets, ref acc, ref impact);
-        StyleConditionFlags cond = ActiveConditions;
-        if (cond == StyleConditionFlags.None)
-        {
-            return;
-        }
-
-        if ((cond & StyleConditionFlags.Hover) != 0)
-        {
-            ApplyRootBucketSingleClass(provider, applyTarget, publicClass, StyleConditionBucket.Hover, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-
-        if ((cond & StyleConditionFlags.Focus) != 0)
-        {
-            ApplyRootBucketSingleClass(provider, applyTarget, publicClass, StyleConditionBucket.Focus, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-
-        if ((cond & StyleConditionFlags.Active) != 0)
-        {
-            ApplyRootBucketSingleClass(provider, applyTarget, publicClass, StyleConditionBucket.Active, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-
-        if ((cond & StyleConditionFlags.Disabled) != 0)
-        {
-            ApplyRootBucketSingleClass(provider, applyTarget, publicClass, StyleConditionBucket.Disabled, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-    }
-
-    private void ApplyRootBucketSingleClass<TLocal>(
-        IStyleProvider? provider,
-        bool applyTarget,
-        StyleClassId publicClass,
-        StyleConditionBucket state,
-        StyleBreakpointBucket breakpoint,
-        ref TLocal localBuckets,
-        ref StyleOverride acc,
-        ref StyleImpact impact)
-        where TLocal : struct, ILocalStyleBuckets
-    {
-        if (provider is not null)
-        {
-            if (applyTarget)
-            {
-                ApplyOriginLayers(provider, StylePartId.None, state, breakpoint, ref acc, ref impact);
-            }
-
-            if (publicClass.IsValid)
-            {
-                _ = provider.TryApplyPublicClass(publicClass, state, breakpoint, ref acc, ref impact);
-            }
-        }
-
-        localBuckets.ApplyLocalBucket(state, breakpoint, ref acc);
-    }
-
-    private void ApplyRootBucketsMultiClass<TLocal>(
-        IStyleProvider? provider,
-        bool applyTarget,
-        scoped ReadOnlySpan<StyleClassId> publicClasses,
-        ref TLocal localBuckets,
-        ref StyleOverride acc,
-        ref StyleImpact impact)
-        where TLocal : struct, ILocalStyleBuckets
-    {
-        ApplyRootViewportLevelMultiClass(provider, applyTarget, publicClasses, StyleBreakpointBucket.None, ref localBuckets, ref acc, ref impact);
-
-        if (Breakpoint != StyleBreakpointBucket.None)
-        {
-            int maxBp = Math.Min((int)Breakpoint, (int)StyleBreakpointBucket.Xl);
-            for (int bp = (int)StyleBreakpointBucket.Sm; bp <= maxBp; bp++)
-            {
-                ApplyRootViewportLevelMultiClass(provider, applyTarget, publicClasses, (StyleBreakpointBucket)bp, ref localBuckets, ref acc, ref impact);
-            }
-        }
-    }
-
-    private void ApplyRootViewportLevelMultiClass<TLocal>(
-        IStyleProvider? provider,
-        bool applyTarget,
-        scoped ReadOnlySpan<StyleClassId> publicClasses,
-        StyleBreakpointBucket breakpoint,
-        ref TLocal localBuckets,
-        ref StyleOverride acc,
-        ref StyleImpact impact)
-        where TLocal : struct, ILocalStyleBuckets
-    {
-        ApplyRootBucketMultiClass(provider, applyTarget, publicClasses, StyleConditionBucket.Base, breakpoint, ref localBuckets, ref acc, ref impact);
-        StyleConditionFlags cond = ActiveConditions;
-        if (cond == StyleConditionFlags.None)
-        {
-            return;
-        }
-
-        if ((cond & StyleConditionFlags.Hover) != 0)
-        {
-            ApplyRootBucketMultiClass(provider, applyTarget, publicClasses, StyleConditionBucket.Hover, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-
-        if ((cond & StyleConditionFlags.Focus) != 0)
-        {
-            ApplyRootBucketMultiClass(provider, applyTarget, publicClasses, StyleConditionBucket.Focus, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-
-        if ((cond & StyleConditionFlags.Active) != 0)
-        {
-            ApplyRootBucketMultiClass(provider, applyTarget, publicClasses, StyleConditionBucket.Active, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-
-        if ((cond & StyleConditionFlags.Disabled) != 0)
-        {
-            ApplyRootBucketMultiClass(provider, applyTarget, publicClasses, StyleConditionBucket.Disabled, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-    }
-
-    private void ApplyRootBucketMultiClass<TLocal>(
-        IStyleProvider? provider,
-        bool applyTarget,
-        scoped ReadOnlySpan<StyleClassId> publicClasses,
-        StyleConditionBucket state,
-        StyleBreakpointBucket breakpoint,
-        ref TLocal localBuckets,
-        ref StyleOverride acc,
-        ref StyleImpact impact)
-        where TLocal : struct, ILocalStyleBuckets
-    {
-        if (provider is not null)
-        {
-            if (applyTarget)
-            {
-                ApplyOriginLayers(provider, StylePartId.None, state, breakpoint, ref acc, ref impact);
-            }
-
-            for (int i = 0; i < publicClasses.Length; i++)
-            {
-                StyleClassId cls = publicClasses[i];
-                if (cls.IsValid && provider.HasPublicClass(cls))
-                {
-                    _ = provider.TryApplyPublicClass(cls, state, breakpoint, ref acc, ref impact);
-                }
-            }
-        }
-
-        localBuckets.ApplyLocalBucket(state, breakpoint, ref acc);
-    }
-
-    private void ApplyPartBuckets<TLocal>(
-        IStyleProvider? provider,
-        bool applyTarget,
-        StylePartId part,
-        ref TLocal localBuckets,
-        ref StyleOverride acc,
-        ref StyleImpact impact)
-        where TLocal : struct, ILocalStyleBuckets
-    {
-        ApplyPartViewportLevel(provider, applyTarget, part, StyleBreakpointBucket.None, ref localBuckets, ref acc, ref impact);
-
-        if (Breakpoint != StyleBreakpointBucket.None)
-        {
-            int maxBp = Math.Min((int)Breakpoint, (int)StyleBreakpointBucket.Xl);
-            for (int bp = (int)StyleBreakpointBucket.Sm; bp <= maxBp; bp++)
-            {
-                ApplyPartViewportLevel(provider, applyTarget, part, (StyleBreakpointBucket)bp, ref localBuckets, ref acc, ref impact);
-            }
-        }
-    }
-
-    private void ApplyPartViewportLevel<TLocal>(
-        IStyleProvider? provider,
-        bool applyTarget,
-        StylePartId part,
-        StyleBreakpointBucket breakpoint,
-        ref TLocal localBuckets,
-        ref StyleOverride acc,
-        ref StyleImpact impact)
-        where TLocal : struct, ILocalStyleBuckets
-    {
-        ApplyPartBucket(provider, applyTarget, part, StyleConditionBucket.Base, breakpoint, ref localBuckets, ref acc, ref impact);
-        StyleConditionFlags cond = ActiveConditions;
-        if (cond == StyleConditionFlags.None)
-        {
-            return;
-        }
-
-        if ((cond & StyleConditionFlags.Hover) != 0)
-        {
-            ApplyPartBucket(provider, applyTarget, part, StyleConditionBucket.Hover, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-
-        if ((cond & StyleConditionFlags.Focus) != 0)
-        {
-            ApplyPartBucket(provider, applyTarget, part, StyleConditionBucket.Focus, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-
-        if ((cond & StyleConditionFlags.Active) != 0)
-        {
-            ApplyPartBucket(provider, applyTarget, part, StyleConditionBucket.Active, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-
-        if ((cond & StyleConditionFlags.Disabled) != 0)
-        {
-            ApplyPartBucket(provider, applyTarget, part, StyleConditionBucket.Disabled, breakpoint, ref localBuckets, ref acc, ref impact);
-        }
-    }
-
-    private void ApplyPartBucket<TLocal>(
-        IStyleProvider? provider,
-        bool applyTarget,
-        StylePartId part,
-        StyleConditionBucket state,
-        StyleBreakpointBucket breakpoint,
-        ref TLocal localBuckets,
-        ref StyleOverride acc,
-        ref StyleImpact impact)
-        where TLocal : struct, ILocalStyleBuckets
-    {
-        if (provider is not null && applyTarget)
-        {
-            ApplyOriginLayers(provider, part, state, breakpoint, ref acc, ref impact);
-        }
-
-        localBuckets.ApplyLocalBucket(state, breakpoint, ref acc);
-    }
-
-    private void ApplyOriginLayers(
-        IStyleProvider provider,
-        StylePartId part,
-        StyleConditionBucket state,
-        StyleBreakpointBucket breakpoint,
-        ref StyleOverride acc,
-        ref StyleImpact impact)
-    {
-        // 1. Global base rule.
-        var baseKey = new StyleRuleLookupKey(Target, part, StyleScopeId.None, StyleVariantId.None, state, breakpoint);
-        _ = provider.TryApplyRule(in baseKey, ref acc, ref impact);
-
-        // 2. Scopes outer-to-inner.
-        for (int i = 0; i < Scopes.Count; i++)
-        {
-            StyleScopeId scopeId = Scopes[i];
-            var scopeKey = new StyleRuleLookupKey(Target, part, scopeId, StyleVariantId.None, state, breakpoint);
-            _ = provider.TryApplyRule(in scopeKey, ref acc, ref impact);
-        }
-
-        // 3. Selected variant (unscoped, then scoped outer-to-inner).
-        if (Variant.IsValid)
-        {
-            var variantKey = new StyleRuleLookupKey(Target, part, StyleScopeId.None, Variant, state, breakpoint);
-            _ = provider.TryApplyRule(in variantKey, ref acc, ref impact);
-            for (int i = 0; i < Scopes.Count; i++)
-            {
-                var scopedVariantKey = new StyleRuleLookupKey(Target, part, Scopes[i], Variant, state, breakpoint);
-                _ = provider.TryApplyRule(in scopedVariantKey, ref acc, ref impact);
-            }
-        }
-    }
-
     /// <summary>Maximum cascade (<see cref="StyleConditionBucket"/>, <see cref="StyleBreakpointBucket"/>) buckets (<c>5 × 5 = 25</c>).</summary>
     internal const int MaxCascadeBuckets = 25;
 
-    /// <summary>Fills <paramref name="destination"/> with the exact mobile-first breakpoint × LVHFA condition cascade sequence (0 B GC).</summary>
+    /// <summary>Fills <paramref name="destination"/> with the exact LVHFA state × mobile-first breakpoint cascade sequence (0 B GC).</summary>
     internal static int FillCascadeBuckets(
         StyleConditionFlags activeConditions,
         StyleBreakpointBucket breakpoint,
@@ -524,16 +237,20 @@ public readonly struct ComponentStyleContext
     {
         int count = 0;
         int maxBp = breakpoint == StyleBreakpointBucket.None ? 0 : Math.Min((int)breakpoint, (int)StyleBreakpointBucket.Xl);
-        byte condBits = (byte)activeConditions;
         for (int bp = 0; bp <= maxBp; bp++)
         {
-            var bucketBp = (StyleBreakpointBucket)bp;
-            destination[count++] = (StyleConditionBucket.Base, bucketBp);
-            for (int bit = 0; bit < 4; bit++)
+            destination[count++] = (StyleConditionBucket.Base, (StyleBreakpointBucket)bp);
+        }
+
+        byte condBits = (byte)activeConditions;
+        for (int bit = 0; bit < 4; bit++)
+        {
+            if ((condBits & (1 << bit)) != 0)
             {
-                if ((condBits & (1 << bit)) != 0)
+                var state = (StyleConditionBucket)(bit + 1);
+                for (int bp = 0; bp <= maxBp; bp++)
                 {
-                    destination[count++] = ((StyleConditionBucket)(bit + 1), bucketBp);
+                    destination[count++] = (state, (StyleBreakpointBucket)bp);
                 }
             }
         }

@@ -13,17 +13,19 @@ internal static partial class TailwindParser
         string rawValue,
         SourceSpan attrSpan,
         List<RazorDiagnosticInfo> diagnostics,
-        CustomThemeModel customTheme = default) =>
-        ParseClassAttributeSegmented(rawValue, attrSpan, diagnostics, customTheme);
+        CustomThemeModel customTheme = default,
+        StylesheetPublicClassCatalog publicClasses = default) =>
+        ParseClassAttributeSegmented(rawValue, attrSpan, diagnostics, customTheme, publicClasses);
 
     public static CompiledStyleSpec ParseTokenList(
         string tokenList,
         SourceSpan attrSpan,
         List<RazorDiagnosticInfo> diagnostics,
-        CustomThemeModel customTheme = default)
+        CustomThemeModel customTheme = default,
+        StylesheetPublicClassCatalog publicClasses = default)
     {
         var spec = new CompiledStyleSpec();
-        ApplyTokenListWithSpans(tokenList, spec, attrSpan, 0, tokenList, diagnostics, customTheme, resolveLogicalAsRtl: false);
+        ApplyTokenListWithSpans(tokenList, spec, attrSpan, 0, tokenList, diagnostics, customTheme, resolveLogicalAsRtl: false, publicClasses);
         FinalizeShadowColors(spec);
         ReplayRtlPeerIfLogical(spec, tokenList, attrSpan, 0, tokenList, customTheme);
         return spec;
@@ -98,9 +100,10 @@ internal static partial class TailwindParser
         SourceSpan attrSpan,
         List<RazorDiagnosticInfo>? diagnostics,
         CustomThemeModel customTheme = default,
-        bool resolveLogicalAsRtl = false)
+        bool resolveLogicalAsRtl = false,
+        StylesheetPublicClassCatalog publicClasses = default)
     {
-        if (!TryResolveTokenTarget(fullToken, spec, attrSpan, diagnostics, out StyleDelta target, out string token, out bool isVariant))
+        if (!TryResolveTokenTarget(fullToken, spec, attrSpan, diagnostics, out StyleDelta target, out string token, out bool isVariant, publicClasses))
         {
             return;
         }
@@ -207,6 +210,12 @@ internal static partial class TailwindParser
         if (malformedReason is not null)
         {
             diagnostics?.Add(new RazorDiagnosticInfo("RAV012", attrSpan, fullToken, malformedReason));
+            return;
+        }
+
+        if (!resolveLogicalAsRtl &&
+            TryResolvePublicClassToken(fullToken, token, isPrefixed, spec, attrSpan, diagnostics, publicClasses))
+        {
             return;
         }
 

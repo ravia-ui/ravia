@@ -46,7 +46,7 @@ internal static partial class ComponentStyleResolver
         if (buckets.Count == 0) return EquatableArray<ResolvedStyleBucket>.Empty;
 
         var orderedKeys = new List<(StyleBreakpointBucketKind Bp, StyleConditionBucketKind Cond)>(buckets.Keys);
-        orderedKeys.Sort(static (a, b) => a.Bp != b.Bp ? a.Bp.CompareTo(b.Bp) : a.Cond.CompareTo(b.Cond));
+        orderedKeys.Sort(static (a, b) => a.Cond != b.Cond ? a.Cond.CompareTo(b.Cond) : a.Bp.CompareTo(b.Bp));
 
         var result = new List<ResolvedStyleBucket>(orderedKeys.Count);
         for (int i = 0; i < orderedKeys.Count; i++)

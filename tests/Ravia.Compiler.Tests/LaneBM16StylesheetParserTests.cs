@@ -70,10 +70,12 @@ public sealed class LaneBM16StylesheetParserTests
     private static (ImmutableArray<SyntaxTree> Trees, ImmutableArray<Diagnostic> Diagnostics, GeneratorDriverRunResult RunResult) RunStylesheetGenerator(
         (string Path, string Content)[] files,
         string? projectDir = "/app",
-        bool includeRazorGenerator = false)
+        bool includeRazorGenerator = false,
+        string? extraCSharpSource = null)
     {
         CSharpParseOptions parseOpts = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
-        CSharpCompilation compilation = RazorParserTests.CreateBaseCompilation([]);
+        SyntaxTree[] csTrees = extraCSharpSource is null ? [] : [CSharpSyntaxTree.ParseText(extraCSharpSource, parseOpts)];
+        CSharpCompilation compilation = RazorParserTests.CreateBaseCompilation(csTrees);
         ISourceGenerator[] generators = includeRazorGenerator
             ? [new RaviaRazorGenerator().AsSourceGenerator(), new RaviaStylesheetGenerator().AsSourceGenerator()]
             : [new RaviaStylesheetGenerator().AsSourceGenerator()];
@@ -140,15 +142,22 @@ public sealed class LaneBM16StylesheetParserTests
         string glassCss = File.ReadAllText(Path.Combine(fixturesRoot, "Styles", "Glass.ravia.css"));
         string compactCss = File.ReadAllText(Path.Combine(fixturesRoot, "Styles", "Compact.ravia.css"));
 
-        // 1. End-to-end RaviaStylesheetGenerator produces 0 diagnostics and 0 emitted .g.cs trees in B9a.
-        (ImmutableArray<SyntaxTree> trees, ImmutableArray<Diagnostic> diags, _) = RunStylesheetGenerator([
-            ("/app/ravia.theme.css", themeCss),
-            ("/app/Styles/Default.ravia.css", defaultCss),
-            ("/app/Styles/Glass.ravia.css", glassCss),
-            ("/app/Styles/Compact.ravia.css", compactCss),
-        ]);
+        // 1. End-to-end RaviaStylesheetGenerator with manifest targets produces 0 diagnostics and emits RaviaStyleProviders.g.cs in B9b.
+        const string fixtureManifests = """
+            [assembly: global::Ravia.RaviaStyleManifest("Acme/Panel")]
+            [assembly: global::Ravia.RaviaStyleManifest("Acme/Toolbar")]
+            [assembly: global::Ravia.RaviaStyleManifest("Ravia.Controls/Slider", parts: "thumb")]
+            """;
+        (ImmutableArray<SyntaxTree> trees, ImmutableArray<Diagnostic> diags, _) = RunStylesheetGenerator(
+            [
+                ("/app/ravia.theme.css", themeCss),
+                ("/app/Styles/Default.ravia.css", defaultCss),
+                ("/app/Styles/Glass.ravia.css", glassCss),
+                ("/app/Styles/Compact.ravia.css", compactCss),
+            ],
+            extraCSharpSource: fixtureManifests);
         Assert.Empty(diags);
-        Assert.Empty(trees);
+        Assert.Contains(trees, t => t.FilePath.EndsWith("RaviaStyleProviders.g.cs", StringComparison.Ordinal));
 
         // 2. Direct parser + resolver IR matches TailwindParser + CustomThemeModel exactly.
         ResolvedStylesheetCatalog catalog = ParseAndResolve(

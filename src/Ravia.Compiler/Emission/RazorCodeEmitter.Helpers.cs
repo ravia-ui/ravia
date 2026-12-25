@@ -323,7 +323,9 @@ internal sealed partial class RazorCodeEmitter
 
     private void SeedInheritedStaticTextDefaults(ParsedClassAttribute parsedClass, bool seedAllUnsetBase)
     {
-        if (_textStyleScopes.Count == 0)
+        // Public-class elements seed inherited text defaults onto __pcBase before ResolveRoot
+        // so ancestor static defaults never masquerade as StyleOrigin.LocalClass overrides.
+        if (_textStyleScopes.Count == 0 || parsedClass.HasAnyPublicClass)
         {
             return;
         }
@@ -613,7 +615,8 @@ internal sealed partial class RazorCodeEmitter
 
     private bool PushTextStyleScope(string stylePrefix, string styleVar, ParsedClassAttribute parsedClass, bool hasDynamicStyle = false)
     {
-        if (!hasDynamicStyle &&
+        bool dynamicScope = hasDynamicStyle || parsedClass.HasAnyPublicClass;
+        if (!dynamicScope &&
             !parsedClass.HasTextFontSize &&
             !parsedClass.HasTextFontWeight &&
             !parsedClass.HasTextLineHeight &&
@@ -624,7 +627,7 @@ internal sealed partial class RazorCodeEmitter
             return false;
         }
 
-        if (hasDynamicStyle)
+        if (dynamicScope)
         {
             _textStyleScopes.Add(new TextStyleScopeFrame(
                 stylePrefix + "_Text",

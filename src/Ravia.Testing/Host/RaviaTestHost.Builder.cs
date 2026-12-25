@@ -9,6 +9,9 @@ public partial class RaviaTestHost
     /// <summary>Host-owned external GPU texture registry attached to this test host.</summary>
     public IExternalTextureHost ExternalTextures => _externalTextures;
 
+    /// <summary>Active per-window <see cref="IAppearanceService"/> when configured on <see cref="RaviaAppBuilder"/>, or <c>null</c>.</summary>
+    public IAppearanceService? Appearance => _appearanceHandle;
+
     /// <summary>Underlying <see cref="GpuViewportManager"/> (exposed for device-loss / remount tests).</summary>
     public GpuViewportManager ViewportManager => _viewportManager;
 

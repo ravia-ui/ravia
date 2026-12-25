@@ -93,6 +93,9 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
             !initialPalette.HasValue ||
             initialPalette.Value.GetColor(ThemeColorId.AppBackground) != _lightPalette.GetColor(ThemeColorId.AppBackground));
         _initialPalette = initialPalette ?? (_darkTheme ? _darkPalette : _lightPalette);
+        _explicitInitialPalette = initialPalette;
+        _explicitLightPalette = lightPalette;
+        _explicitDarkPalette = darkPalette;
         _enableThemeToggleKey = enableThemeToggleKey;
     }
 
@@ -259,7 +262,8 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
             invalidation.MarkDirty();
         }
 
-        if (_themeFollowMode == ThemeFollowMode.System &&
+        if (_appearanceHandle is null &&
+            _themeFollowMode == ThemeFollowMode.System &&
             (!_hasAppliedOsScheme || preferences.SystemColorScheme != _lastAppliedOsScheme))
         {
             _hasAppliedOsScheme = true;
@@ -499,6 +503,11 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
     {
         if (_enableThemeToggleKey && key == KeyCode.T)
         {
+            if (_appearanceHandle is not null)
+            {
+                return TryToggleAppearanceColorScheme();
+            }
+
             _darkTheme = !_darkTheme;
             invalidation.SwapThemePalette(_darkTheme ? _darkPalette : _lightPalette);
             return true;
@@ -944,6 +953,10 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
         IMobileTextInputRegistry mobileImeRegistry = this;
         using CascadingValueScope<IMobileTextInputRegistry> imeScope =
             _host.PushCascadingValue(ComponentId.None, 0u, 99u, in mobileImeRegistry, name: null, isFixed: true);
+        IAppearanceService? cascadedAppearance = ResolveCascadedAppearance();
+        using CascadingValueScope<IAppearanceService> appearanceScope = cascadedAppearance is not null
+            ? _host.PushCascadingValue(ComponentId.None, 0u, 100u, in cascadedAppearance, name: null, isFixed: true)
+            : default;
         _host.RenderRoot(ref b, _rootId);
         _host.PruneUnvisitedChildren();
     }

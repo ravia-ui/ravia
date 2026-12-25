@@ -1,3 +1,4 @@
+using System.Text;
 using Acme.Controls;
 using Ravia.Samples.M16.LaneB;
 using Ravia.Samples.M16.Shared;
@@ -6,9 +7,10 @@ using Xunit;
 namespace Ravia.Tests;
 
 /// <summary>
-/// Wave <c>9A</c> Slice <c>B9a</c> showcase &amp; modularity gate tests (<c>B9a-MF8</c>):
+/// Wave <c>9A</c>/<c>9B</c> Slice <c>B9a</c>/<c>B9b</c> showcase &amp; modularity gate tests:
 /// verifies <see cref="LaneBShowcasePage"/> renders inside <see cref="M16ShowcaseShell"/> with
-/// <c>0 B</c> steady-state GC allocation and all touched Lane B non-test source files stay <c>&lt;= 1,000</c> LOC.
+/// <c>0 B</c> steady-state GC allocation, Glass -&gt; Compact public-class effect clearing while
+/// preserving local <c>rounded-xl</c>, and all touched Lane B non-test source files stay <c>&lt;= 1,000</c> LOC.
 /// </summary>
 public sealed class LaneBM16ShowcaseTests
 {
@@ -83,7 +85,24 @@ public sealed class LaneBM16ShowcaseTests
         Assert.True(lastNodeCount >= 10u, $"Expected rich LaneBShowcasePage tree, got {lastNodeCount} nodes.");
         Assert.False(anyTruncated);
 
-        // Standalone no-provider check (Finding 12): labels must reflect absent provider instead of pretending Glass is active.
+        // Verify Glass -> Compact switch clears Glass FX while preserving local rounded-xl (14px).
+        directHost.AttachStyleProvider(M16FakeStyleProviders.Glass);
+        directHost.BeginRenderFrame();
+        FrameBuilder fbGlass = arena.BeginFrame(904f, 470f, 1f, in snap, directHost);
+        directHost.RenderRoot(ref fbGlass, pageId);
+        directHost.PruneUnvisitedChildren();
+        string glassText = Encoding.UTF8.GetString(arena.ActiveUtf8Bytes);
+        Assert.Contains("Glass=ON  Inner=ON  Radius=14px  Border=1px", glassText, StringComparison.Ordinal);
+
+        directHost.AttachStyleProvider(M16FakeStyleProviders.Compact);
+        directHost.BeginRenderFrame();
+        FrameBuilder fbCompact = arena.BeginFrame(904f, 470f, 1f, in snap, directHost);
+        directHost.RenderRoot(ref fbCompact, pageId);
+        directHost.PruneUnvisitedChildren();
+        string compactText = Encoding.UTF8.GetString(arena.ActiveUtf8Bytes);
+        Assert.Contains("Glass=OFF  Inner=OFF  Radius=14px  Border=0px", compactText, StringComparison.Ordinal);
+
+        // Standalone no-provider check: labels must reflect absent provider instead of pretending Glass is active.
         var unstyledHost = new ComponentHost();
         var unstyledPage = new LaneBShowcasePage();
         ComponentId unstyledPageId = unstyledHost.MountRoot(unstyledPage);
@@ -102,7 +121,7 @@ public sealed class LaneBM16ShowcaseTests
         unstyledHost.PruneUnvisitedChildren();
         long unstyledAlloc = GC.GetAllocatedBytesForCurrentThread() - unstyledBefore;
         Assert.Equal(0L, unstyledAlloc);
-        string renderedUtf8 = System.Text.Encoding.UTF8.GetString(arena.ActiveUtf8Bytes);
+        string renderedUtf8 = Encoding.UTF8.GetString(arena.ActiveUtf8Bytes);
         Assert.Contains("System: None (Unstyled)", renderedUtf8, StringComparison.Ordinal);
         Assert.Contains("No Active Provider", renderedUtf8, StringComparison.Ordinal);
         Assert.DoesNotContain("System: Glass", renderedUtf8, StringComparison.Ordinal);
@@ -112,6 +131,11 @@ public sealed class LaneBM16ShowcaseTests
         string[] laneBFiles =
         [
             "src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props",
+            "src/Ravia.Compiler/RaviaRazorGenerator.cs",
+            "src/Ravia.Compiler/Parsing/ComponentMetadataTable.cs",
+            "src/Ravia.Compiler/Parsing/ComponentMetadataTable.M4.cs",
+            "src/Ravia.Compiler/Parsing/ComponentMetadataTable.Inherits.cs",
+            "src/Ravia.Compiler/Parsing/ComponentMetadataTable.Styles.cs",
             "src/Ravia.Compiler/Styling/CustomThemeModel.cs",
             "src/Ravia.Compiler/Styling/CustomThemeParser.NonColorTokens.cs",
             "src/Ravia.Compiler/Styling/CustomThemeParser.cs",
@@ -122,6 +146,39 @@ public sealed class LaneBM16ShowcaseTests
             "src/Ravia.Compiler/Styling/ComponentStyleResolver.Apply.cs",
             "src/Ravia.Compiler/Styling/ComponentStyleResolver.Effects.cs",
             "src/Ravia.Compiler/Styling/RaviaStylesheetGenerator.cs",
+            "src/Ravia.Compiler/Styling/StyleManifestTable.cs",
+            "src/Ravia.Compiler/Styling/StylesheetPublicClassCatalog.cs",
+            "src/Ravia.Compiler/Styling/TailwindParser.cs",
+            "src/Ravia.Compiler/Styling/TailwindParser.Responsive.cs",
+            "src/Ravia.Compiler/Styling/TailwindParser.TokenSpans.cs",
+            "src/Ravia.Compiler/Styling/TailwindParser.PublicClasses.cs",
+            "src/Ravia.Compiler/Styling/TailwindStyleModel.cs",
+            "src/Ravia.Compiler/Styling/TailwindStyleModel.PublicClasses.cs",
+            "src/Ravia.Compiler/Emission/ComponentStyleEmitter.cs",
+            "src/Ravia.Compiler/Emission/ComponentStyleEmitter.Patches.cs",
+            "src/Ravia.Compiler/Emission/StyleCodeEmitter.cs",
+            "src/Ravia.Compiler/Emission/StyleCodeEmitter.M7b2.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Helpers.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Styles.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Fragments.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Generics.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Controls.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Image.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.M4.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.M4b.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.M5a.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.M5a2.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.M5b1.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.M5b1.Dnd.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.NativeHost.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Overlays.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.SystemMaterial.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Video.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Viewport.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Web.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.PublicClasses.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.PublicClasses.Components.cs",
             "samples/Ravia.Samples.M16/LaneB/LaneBShowcasePage.cs",
         ];
 

@@ -12,7 +12,8 @@ internal static partial class TailwindParser
         string fullRawValue,
         List<RazorDiagnosticInfo>? diagnostics,
         CustomThemeModel customTheme = default,
-        bool resolveLogicalAsRtl = false)
+        bool resolveLogicalAsRtl = false,
+        StylesheetPublicClassCatalog publicClasses = default)
     {
         if (string.IsNullOrWhiteSpace(tokenList))
         {
@@ -41,7 +42,7 @@ internal static partial class TailwindParser
 
             string token = tokenList.Substring(tokStart, i - tokStart);
             SourceSpan tokenSpan = ComputeSubSpan(valueSpan, fullRawValue, baseCharOffsetInValue + tokStart, token.Length);
-            ParseSingleToken(token, spec, tokenSpan, diagnostics, customTheme, resolveLogicalAsRtl);
+            ParseSingleToken(token, spec, tokenSpan, diagnostics, customTheme, resolveLogicalAsRtl, publicClasses);
         }
     }
 

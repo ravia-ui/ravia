@@ -43,16 +43,36 @@ internal sealed partial class DesktopWindowCoordinator
             out session,
             out selection);
 
-    private void InitializeBridgeBeforePrimaryHost(out RaviaBridgeServices? raviaBridgeServices)
+    private void InitializeBridgeBeforePrimaryHost(
+        SystemColorScheme initialOsScheme,
+        out RaviaBridgeServices? raviaBridgeServices)
     {
         ExternalTextureHost sharedTextures = _sharedExternalTextures
             ??= new ExternalTextureHost(TryPostManagerAction, _externalTextureStagingBytes);
+
+        if (_appConfig is { HasAppearanceConfiguration: true })
+        {
+            _appearanceCoordinator ??= HostAppearanceCoordinator.FromConfiguration(
+                _appConfig,
+                initialOsScheme: initialOsScheme,
+                fallbackLightPalette: null,
+                fallbackDarkPalette: null,
+                postToUiThread: TryPostManagerAction,
+                isUiThread: () => _hooks.EventPump.IsMainThread,
+                coalesceNotifications: true);
+        }
 
         if (_appConfig is not null)
         {
             var bridgeServices = new RaviaBridgeServices();
             bridgeServices.RegisterOrUpdateDefault<IWindowManager>(this, ownsLifetime: false);
             bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(sharedTextures, ownsLifetime: false);
+            if (_appearanceCoordinator is not null)
+            {
+                bridgeServices.RegisterOrUpdateDefault(_appearanceCoordinator, ownsLifetime: false);
+                bridgeServices.RegisterOrUpdateDefault<IAppearanceService>(_appearanceCoordinator, ownsLifetime: false);
+            }
+
             _hooks.ConfigureDefaultBridgeServices?.Invoke(bridgeServices, _appHostContext);
             RaviaPluginContext pluginContext = _appConfig.ApplyToHost(
                 _appHostContext,
@@ -275,7 +295,8 @@ internal sealed partial class DesktopWindowCoordinator
                 _sharedExternalTextures!,
                 secondaryBackend,
                 secondaryGpuContext,
-                secondarySession);
+                secondarySession,
+                preserveSceneInitialPalette: rawContent is IRaviaScene rawScene && AppearanceHostWiring.ShouldPreserveSceneInitialPalette(rawScene));
         }
         catch
         {

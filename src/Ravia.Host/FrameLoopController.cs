@@ -236,6 +236,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
         _accessibilityPreferences = preferences;
         _hasSyncedInitialAccessibilityPreferences = true;
         _arena.SetAccessibilityPreferences(in preferences);
+        NotifyAppearanceOsColorSchemeChanged(preferences.SystemColorScheme);
 
         SceneInvalidation invalidation = default;
         _scene.OnAccessibilityPreferencesChanged(in preferences, ref invalidation);
@@ -311,7 +312,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     public bool IsDirty =>
         !_hidden && !_zeroSize && (!_isolated || _freshBudget) && _surfaceAttached &&
         _lifecycleState != AppLifecycleState.Background &&
-        (!_hasRenderedInitialFrame || _layoutDirty || _themeDirty || _scene.HasPendingUpdates || _scene.HasPendingViewportRedraws || _scene.HasPendingVideoRedraws);
+        (!_hasRenderedInitialFrame || _layoutDirty || _themeDirty || (_appearanceHandle is { HasPendingVisualWork: true }) || _scene.HasPendingUpdates || _scene.HasPendingViewportRedraws || _scene.HasPendingVideoRedraws);
 
     /// <summary>True while at least one spring, scroll, viewport animation, or video playback is active and the host is foregrounded with an attached surface.</summary>
     public bool HasActiveAnimations =>
@@ -640,6 +641,20 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             return new FrameStepResult(FrameStepKind.Idle, default);
         }
 
+        FlushPendingAppearanceBeforeStep();
+        _isSteppingFrame = true;
+        try
+        {
+            return StepCoreBody();
+        }
+        finally
+        {
+            _isSteppingFrame = false;
+        }
+    }
+
+    private FrameStepResult StepCoreBody()
+    {
         long frameStartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
         if (RaviaDiagnosticsRegistry.IsSupported &&
             _diagnosticsSession is { IsOverlayActive: true } &&
@@ -718,6 +733,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
                     : 0L;
                 _themeDirty = false;
                 CachedRedrawCount++;
+                CompleteAppearanceCachedRedraw();
                 if (hadViewportDirty && _scene is IViewScene viewScene) viewScene.Refresh(_arena);
                 FrameStepKind stepKind = hadViewportDirty
                     ? FrameStepKind.CachedViewportRedraw
@@ -868,6 +884,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
         _viewportOrSafeAreaChanged = false;
         _hasRenderedInitialFrame = true;
         FullRenderCount++;
+        CompleteAppearanceFullRender();
         NotifyDiagnosticsAfterFrame(in stats, diagFrameAllocBytes);
         BumpAccessibilityVersion();
         if (_a11yNotify is not null)

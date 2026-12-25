@@ -776,7 +776,7 @@ internal static partial class ComponentStyleParser
         {
             if (rest.IndexOf('/', slashIdx + 1) >= 0) return false;
             string aliasPart = rest.Substring(0, slashIdx);
-            if (!IsValidSimpleIdentifier(aliasPart)) return false;
+            if (!IsValidLibraryAlias(aliasPart)) return false;
             libraryAlias = aliasPart;
             rest = rest.Substring(slashIdx + 1);
         }
@@ -792,6 +792,23 @@ internal static partial class ComponentStyleParser
 
         localTarget = rest;
         return IsValidSimpleIdentifier(localTarget);
+    }
+
+    internal static bool IsValidLibraryAlias(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+        int start = 0;
+        while (start < text.Length)
+        {
+            int dot = text.IndexOf('.', start);
+            string segment = dot < 0 ? text.Substring(start) : text.Substring(start, dot - start);
+            if (!IsValidSimpleIdentifier(segment)) return false;
+            if (dot < 0) return true;
+            start = dot + 1;
+            if (start == text.Length) return false;
+        }
+
+        return true;
     }
 
     internal static bool IsValidSimpleIdentifier(string text)

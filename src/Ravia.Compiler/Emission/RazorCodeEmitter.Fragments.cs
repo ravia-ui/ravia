@@ -160,38 +160,16 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
-        bool composeClassWithStyle = false;
-        string? composedDynamicStyleExpr = null;
-        if (classAttr is not null)
-        {
-            if (hasMetadata && !desc.HasStyleOverrideParameter)
-            {
-                _diagnostics.Add(new RazorDiagnosticInfo("RAV026", classAttr.Span, el.TagName));
-                classAttr = null;
-            }
-            else if (styleAttr is not null)
-            {
-                if (styleAttr.ValueKind == RazorAttributeValueKind.Expression && !string.IsNullOrWhiteSpace(styleAttr.Value))
-                {
-                    composeClassWithStyle = true;
-                    composedDynamicStyleExpr = styleAttr.Value;
-                    for (int i = paramAttrs.Count - 1; i >= 0; i--)
-                    {
-                        if (string.Equals(paramAttrs[i].Name, "Style", StringComparison.Ordinal))
-                        {
-                            paramAttrs.RemoveAt(i);
-                        }
-                    }
-                }
-                else
-                {
-                    _diagnostics.Add(new RazorDiagnosticInfo(
-                        "RAV004",
-                        styleAttr.Span,
-                        $"'Style' attribute on '<{el.TagName}>' must be a C# expression of type 'StyleOverride' when combined with 'Class'."));
-                }
-            }
-        }
+        ValidateAndPrepareCustomComponentClass(
+            el.TagName,
+            hasMetadata,
+            in desc,
+            ref classAttr,
+            styleAttr,
+            paramAttrs,
+            out bool composeClassWithStyle,
+            out string? composedDynamicStyleExpr,
+            out ParsedClassAttribute? parsedCustomClass);
 
         // Resolve fragment slots (implicit ChildContent or explicit named slots).
         var boundFragments = new List<BoundFragmentSlot>();
@@ -261,20 +239,21 @@ internal sealed partial class RazorCodeEmitter
 
         if (usePureDataHelper)
         {
-            string? helperStyleExpr = null;
-            string? helperStyleSetup = null;
-            if (classAttr is not null)
-            {
-                int setupStart = _renderBody.Length;
-                EmitCustomComponentClassAndStyle(
-                    el.TagName,
-                    classAttr,
-                    composeClassWithStyle ? composedDynamicStyleExpr : null,
-                    inner,
-                    out helperStyleExpr);
-                if (_emitWeb && _renderBody.Length > setupStart)
-                    helperStyleSetup = _renderBody.ToString(setupStart, _renderBody.Length - setupStart);
-            }
+            EmitCustomComponentClassAndPublicClass(
+                el.TagName,
+                hasMetadata: true,
+                in desc,
+                classAttr,
+                parsedCustomClass,
+                composeClassWithStyle ? composedDynamicStyleExpr : null,
+                idSuffix,
+                childVar: null,
+                changedVar: null,
+                inner,
+                out string? helperStyleExpr,
+                out string? helperWebStyleSetup,
+                out string? helperWebStyleExpr,
+                out (string Name, string ValueExpr)? helperPublicClassParam);
 
             EmitPureDataGenericChildHelper(
                 el,
@@ -286,8 +265,10 @@ internal sealed partial class RazorCodeEmitter
                 paramAttrs,
                 bindParams,
                 boundFragments,
-                helperStyleSetup,
+                helperWebStyleSetup,
                 helperStyleExpr,
+                helperWebStyleExpr,
+                helperPublicClassParam,
                 typeArgMap ?? new Dictionary<string, string>(StringComparer.Ordinal),
                 inner);
             AppendIndent(indent);
@@ -319,20 +300,21 @@ internal sealed partial class RazorCodeEmitter
         AppendIndent(inner);
         _renderBody.Append("bool ").Append(changedVar).AppendLine(" = false;");
 
-        string? styleOverrideExpr = null;
-        string? styleSetupCode = null;
-        if (classAttr is not null)
-        {
-            int setupStart = _renderBody.Length;
-            EmitCustomComponentClassAndStyle(
-                el.TagName,
-                classAttr,
-                composeClassWithStyle ? composedDynamicStyleExpr : null,
-                inner,
-                out styleOverrideExpr);
-            if (_emitWeb && _renderBody.Length > setupStart)
-                styleSetupCode = _renderBody.ToString(setupStart, _renderBody.Length - setupStart);
-        }
+        EmitCustomComponentClassAndPublicClass(
+            el.TagName,
+            hasMetadata,
+            in desc,
+            classAttr,
+            parsedCustomClass,
+            composeClassWithStyle ? composedDynamicStyleExpr : null,
+            idSuffix,
+            childVar,
+            changedVar,
+            inner,
+            out string? styleOverrideExpr,
+            out string? styleSetupCode,
+            out string? webStyleOverrideExpr,
+            out (string Name, string ValueExpr)? boundPublicClassParam);
 
         if (styleOverrideExpr is not null)
         {
@@ -351,7 +333,11 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.AppendLine("}");
         }
 
-        List<(string Name, string ValueExpr)>? recordedParams = _emitWeb ? new List<(string, string)>(paramAttrs.Count) : null;
+        List<(string Name, string ValueExpr)>? recordedParams = _emitWeb ? new List<(string, string)>(paramAttrs.Count + 1) : null;
+        if (boundPublicClassParam.HasValue)
+        {
+            recordedParams?.Add(boundPublicClassParam.Value);
+        }
         for (int i = 0; i < paramAttrs.Count; i++)
         {
             RazorAttributeNode attr = paramAttrs[i];
@@ -471,7 +457,7 @@ internal sealed partial class RazorCodeEmitter
         {
             RecordWebChildComponent(
                 el, callSiteId, resolvedTagType, explicitKeyExpr, hasMetadata, in desc,
-                recordedParams, styleSetupCode, styleOverrideExpr, recordedBinds,
+                recordedParams, styleSetupCode, webStyleOverrideExpr, recordedBinds,
                 recordedFragments, refValid ? refAttr : null, forceRender, typeArgMap);
         }
 

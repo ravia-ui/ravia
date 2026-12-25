@@ -7,7 +7,7 @@ namespace Ravia;
 /// macOS, iOS, Android, and headless <c>RaviaTestHost</c> runners. Unused plugins and platform
 /// bridge adapters are never referenced and trim to <c>0 B</c> under <c>PublishAot=true</c>.
 /// </summary>
-public sealed class RaviaAppBuilder
+public sealed partial class RaviaAppBuilder
 {
     private readonly List<Action<RaviaBridgeServices, IBridgeHostContext>> _bridgeConfigurators = new();
     private readonly List<IRaviaPlugin> _plugins = new();
@@ -385,8 +385,14 @@ public sealed class RaviaAppBuilder
     }
 
     /// <summary>Snapshots the builder into an immutable <see cref="RaviaAppConfiguration"/>.</summary>
-    public RaviaAppConfiguration BuildConfiguration() =>
-        new(
+    public RaviaAppConfiguration BuildConfiguration()
+    {
+        BuildAppearanceConfiguration(
+            out IStyleProvider[] styleProviders,
+            out DesignSystemId initialDesignSystemId,
+            out ColorScheme? initialColorScheme);
+
+        return new RaviaAppConfiguration(
             title: _title,
             logicalWidth: _logicalWidth,
             logicalHeight: _logicalHeight,
@@ -422,7 +428,11 @@ public sealed class RaviaAppBuilder
             backgroundTaskIds: _backgroundTaskIds is null ? Array.Empty<string>() : _backgroundTaskIds.ToArray(),
             crashReporterFactory: _crashReporterFactory,
             crashHookOptions: _crashHookOptions ?? new CrashHookOptions(),
-            rendererMode: _rendererMode);
+            rendererMode: _rendererMode,
+            styleProviders: styleProviders,
+            initialDesignSystemId: initialDesignSystemId,
+            initialColorScheme: initialColorScheme);
+    }
 
     private sealed class RecordingBackgroundTaskRegistry(List<string> recordedIds) : IBackgroundTaskRegistry
     {

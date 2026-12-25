@@ -17,12 +17,13 @@ internal static partial class TailwindParser
         string rawValue,
         SourceSpan attrSpan,
         List<RazorDiagnosticInfo> diagnostics,
-        CustomThemeModel customTheme = default)
+        CustomThemeModel customTheme = default,
+        StylesheetPublicClassCatalog publicClasses = default)
     {
         int firstAt = rawValue.IndexOf('@');
         if (firstAt < 0)
         {
-            CompiledStyleSpec spec = ParseTokenList(rawValue, attrSpan, diagnostics, customTheme);
+            CompiledStyleSpec spec = ParseTokenList(rawValue, attrSpan, diagnostics, customTheme, publicClasses);
             return new ParsedClassAttribute(spec);
         }
 
@@ -131,15 +132,15 @@ internal static partial class TailwindParser
                 RawClassChunk ch = rawChunks[i];
                 if (!ch.IsConditional)
                 {
-                    ApplyTokenListWithSpans(ch.StaticTokens!, trueSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics, customTheme);
-                    ApplyTokenListWithSpans(ch.StaticTokens!, falseSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics: null, customTheme);
+                    ApplyTokenListWithSpans(ch.StaticTokens!, trueSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics, customTheme, resolveLogicalAsRtl: false, publicClasses);
+                    ApplyTokenListWithSpans(ch.StaticTokens!, falseSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics: null, customTheme, resolveLogicalAsRtl: false, publicClasses);
                 }
                 else
                 {
                     condExpr = ch.ConditionExpr!;
                     condSpan = ch.ConditionSpan;
-                    ApplyTokenListWithSpans(ch.TrueTokens!, trueSpec, attrSpan, ch.TrueOffset, rawValue, diagnostics, customTheme);
-                    ApplyTokenListWithSpans(ch.FalseTokens!, falseSpec, attrSpan, ch.FalseOffset, rawValue, diagnostics, customTheme);
+                    ApplyTokenListWithSpans(ch.TrueTokens!, trueSpec, attrSpan, ch.TrueOffset, rawValue, diagnostics, customTheme, resolveLogicalAsRtl: false, publicClasses);
+                    ApplyTokenListWithSpans(ch.FalseTokens!, falseSpec, attrSpan, ch.FalseOffset, rawValue, diagnostics, customTheme, resolveLogicalAsRtl: false, publicClasses);
                 }
             }
 
@@ -198,7 +199,7 @@ internal static partial class TailwindParser
             if (!ch.IsConditional)
             {
                 var staticSpec = new CompiledStyleSpec();
-                ApplyTokenListWithSpans(ch.StaticTokens!, staticSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics, customTheme);
+                ApplyTokenListWithSpans(ch.StaticTokens!, staticSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics, customTheme, resolveLogicalAsRtl: false, publicClasses);
                 ReplayRtlPeerIfLogical(staticSpec, ch.StaticTokens!, attrSpan, ch.StaticOffset, rawValue, customTheme);
                 segments.Add(new ClassSegment(staticSpec));
             }
@@ -206,8 +207,8 @@ internal static partial class TailwindParser
             {
                 var tSpec = new CompiledStyleSpec();
                 var fSpec = new CompiledStyleSpec();
-                ApplyTokenListWithSpans(ch.TrueTokens!, tSpec, attrSpan, ch.TrueOffset, rawValue, diagnostics, customTheme);
-                ApplyTokenListWithSpans(ch.FalseTokens!, fSpec, attrSpan, ch.FalseOffset, rawValue, diagnostics, customTheme);
+                ApplyTokenListWithSpans(ch.TrueTokens!, tSpec, attrSpan, ch.TrueOffset, rawValue, diagnostics, customTheme, resolveLogicalAsRtl: false, publicClasses);
+                ApplyTokenListWithSpans(ch.FalseTokens!, fSpec, attrSpan, ch.FalseOffset, rawValue, diagnostics, customTheme, resolveLogicalAsRtl: false, publicClasses);
                 ReplayRtlPeerIfLogical(tSpec, ch.TrueTokens!, attrSpan, ch.TrueOffset, rawValue, customTheme);
                 ReplayRtlPeerIfLogical(fSpec, ch.FalseTokens!, attrSpan, ch.FalseOffset, rawValue, customTheme);
                 segments.Add(new ClassSegment(ch.ConditionExpr!, tSpec, fSpec, ch.ConditionSpan));
@@ -226,7 +227,8 @@ internal static partial class TailwindParser
         List<RazorDiagnosticInfo>? diagnostics,
         out StyleDelta target,
         out string utilityToken,
-        out bool isVariant)
+        out bool isVariant,
+        StylesheetPublicClassCatalog publicClasses = default)
     {
         target = spec.Base;
         utilityToken = fullToken;
@@ -259,6 +261,11 @@ internal static partial class TailwindParser
                 return true;
             }
 
+            if (TryInterceptUnsupportedPrefixedPublicClass(fullToken, attrSpan, diagnostics, publicClasses))
+            {
+                return false;
+            }
+
             diagnostics?.Add(new RazorDiagnosticInfo("RAV011", attrSpan, p1));
             return false;
         }
@@ -267,6 +274,11 @@ internal static partial class TailwindParser
         string rem2 = rem1.Substring(secondColon + 1);
         if (rem2.IndexOf(':') >= 0)
         {
+            if (TryInterceptUnsupportedPrefixedPublicClass(fullToken, attrSpan, diagnostics, publicClasses))
+            {
+                return false;
+            }
+
             diagnostics?.Add(new RazorDiagnosticInfo("RAV011", attrSpan, fullToken.Substring(0, fullToken.LastIndexOf(':'))));
             return false;
         }
@@ -274,6 +286,11 @@ internal static partial class TailwindParser
         // Combined prefix MUST be [sm|md|lg|xl]:[hover|focus|active]:utility (never reversed/duplicate).
         if (!TryParseBreakpointPrefix(p1, out TailwindBreakpoint combinedBp))
         {
+            if (TryInterceptUnsupportedPrefixedPublicClass(fullToken, attrSpan, diagnostics, publicClasses))
+            {
+                return false;
+            }
+
             diagnostics?.Add(new RazorDiagnosticInfo("RAV011", attrSpan, p1 + ":" + p2));
             return false;
         }
@@ -281,6 +298,11 @@ internal static partial class TailwindParser
         ResponsiveBucket bucket = spec.GetOrCreateBreakpoint(combinedBp);
         if (!TrySelectStateDelta(p2, bucket.Hover, bucket.Focus, bucket.Active, out target))
         {
+            if (TryInterceptUnsupportedPrefixedPublicClass(fullToken, attrSpan, diagnostics, publicClasses))
+            {
+                return false;
+            }
+
             diagnostics?.Add(new RazorDiagnosticInfo("RAV011", attrSpan, p1 + ":" + p2));
             return false;
         }

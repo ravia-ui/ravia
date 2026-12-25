@@ -117,6 +117,7 @@ public static partial class RaviaApp
         VideoManager? videoManager = null;
         NativeHostManager? nativeHostManager = null;
         ImageCacheManager? imageManager = null;
+        AppearanceHostWiring? appearanceWiring = null;
         bool attachedExternalToBackend = false;
         try
         {
@@ -149,6 +150,18 @@ public static partial class RaviaApp
             {
                 var bridgeServices = new RaviaBridgeServices();
                 bridge = bridgeServices;
+                if (appConfig.HasAppearanceConfiguration)
+                {
+                    appearanceWiring = AppearanceHostWiring.AttachForSingleWindow(
+                        appConfig,
+                        bridgeServices,
+                        scene,
+                        backend.CurrentAccessibilityPreferences.SystemColorScheme,
+                        postToUiThread: null,
+                        isUiThread: () => hostContext.IsMainThread,
+                        preserveSceneInitialPalette: AppearanceHostWiring.ShouldPreservePrimaryScenePalette(appConfig));
+                }
+
                 RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                     hostContext,
                     bridgeServices,
@@ -198,7 +211,11 @@ public static partial class RaviaApp
 
                 if (bridge is not null)
                 {
-                    scene.AttachBridge(bridge);
+                    if (appearanceWiring is null)
+                    {
+                        scene.AttachBridge(bridge);
+                    }
+
                     scene.AttachPlatformServices(context, clipboard: null, imageManager);
                 }
                 else
@@ -206,7 +223,7 @@ public static partial class RaviaApp
                     scene.AttachPlatformServices(context, new InMemoryClipboard(), imageManager);
                 }
             }
-            else if (bridge is not null)
+            else if (bridge is not null && appearanceWiring is null)
             {
                 scene.AttachBridge(bridge);
             }
@@ -227,6 +244,7 @@ public static partial class RaviaApp
             scene.AttachWakeup(backend.PostWakeup);
 
             var controller = new FrameLoopController(scene, arena, session.FrameRenderer, metrics);
+            appearanceWiring?.BindController(controller);
             AccessibilityPreferences initialPrefs = backend.CurrentAccessibilityPreferences;
             _ = controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
             if (session.IsBuiltInCpu)
@@ -410,6 +428,7 @@ public static partial class RaviaApp
         finally
         {
             Exception? firstTeardownError = null;
+            RunTeardownStep(() => appearanceWiring?.Dispose(), ref firstTeardownError);
             RunTeardownStep(scene.UnmountScene, ref firstTeardownError);
             RunTeardownStep(scene.DetachWakeup, ref firstTeardownError);
             RunTeardownStep(() => backend.SetAccessibilityTarget(null), ref firstTeardownError);

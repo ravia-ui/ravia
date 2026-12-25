@@ -63,6 +63,14 @@ public sealed partial class ComponentHost
         _entries[slot].ReadsBreakpoint = false;
         _entries[slot].ReadsLocalization = false;
         _entries[slot].ReadsDirection = false;
+        _entries[slot].ReadsStyle = false;
+        _entries[slot].ReadsStyleScope = false;
+        _entries[slot].StyleDependencyIncomplete = false;
+        _entries[slot].DynamicDescendantReadsStyle = false;
+        _entries[slot].DynamicDescendantReadsStyleScope = false;
+        _entries[slot].DynamicDescendantStyleDependencyIncomplete = false;
+        _entries[slot].ForeignFragmentEscapeSlot = 0;
+        _entries[slot].IsStyleDirty = false;
         _entries[slot].CascadingMask = 0UL;
 
         int prevRenderingSlot = _currentRenderingSlot;
@@ -179,6 +187,14 @@ public sealed partial class ComponentHost
         _entries[slot].ReadsBreakpoint = false;
         _entries[slot].ReadsLocalization = false;
         _entries[slot].ReadsDirection = false;
+        _entries[slot].ReadsStyle = false;
+        _entries[slot].ReadsStyleScope = false;
+        _entries[slot].StyleDependencyIncomplete = false;
+        _entries[slot].DynamicDescendantReadsStyle = false;
+        _entries[slot].DynamicDescendantReadsStyleScope = false;
+        _entries[slot].DynamicDescendantStyleDependencyIncomplete = false;
+        _entries[slot].ForeignFragmentEscapeSlot = 0;
+        _entries[slot].IsStyleDirty = false;
         _entries[slot].CascadingMask = 0UL;
 
         int prevRenderingSlot = _currentRenderingSlot;
@@ -233,10 +249,12 @@ public sealed partial class ComponentHost
             PopActiveServices();
         }
 
-        _currentRenderingSlot = scope.PrevRenderingSlot;
         if (scope.Slot > 0 && scope.Slot <= _allocatedSlots && _entries[scope.Slot].IsActive)
         {
+            BubbleChildStyleDependenciesToCaller(scope.PrevRenderingSlot, scope.Slot);
             _entries[scope.Slot].IsRendering = false;
         }
+
+        _currentRenderingSlot = scope.PrevRenderingSlot;
     }
 }

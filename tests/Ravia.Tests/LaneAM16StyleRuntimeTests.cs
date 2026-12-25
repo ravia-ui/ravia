@@ -204,6 +204,9 @@ public sealed class LaneAM16StyleRuntimeTests
         Assert.Equal(1, page.SelectedProviderIndex);
         Assert.True(page.SimulateHover);
         Assert.True(page.SimulateFocus);
+
+        pageHost.Clear();
+        shellHost.Clear();
     }
 
     private static void RunHotRuntimeOps(
