@@ -117,7 +117,7 @@ internal static class RunDeviceSelector
                     return (null, FormatNonOnlineAndroidError(all[0]), 1);
                 }
 
-                return (null, "No online Android device or emulator found. Start a hardware-accelerated Vulkan emulator via 'make android-emu' (never '-gpu swiftshader') or connect a USB device with debugging enabled.", 1);
+                return (null, "No online Android device or emulator found. Connect a phone with USB debugging enabled, or start a virtual device with hardware graphics in Android Studio's Device Manager.", 1);
             }
 
             chosen = online[0];
@@ -147,7 +147,7 @@ internal static class RunDeviceSelector
 
         if (string.Equals(dev.State, "offline", StringComparison.OrdinalIgnoreCase))
         {
-            return $"Android device '{dev.Serial}' is 'offline'. Reconnect USB or restart the emulator via 'make android-emu'.";
+            return $"Android device '{dev.Serial}' is 'offline'. Reconnect USB or restart the emulator.";
         }
 
         return $"Android device '{dev.Serial}' is in state '{dev.State}' (expected 'device').";

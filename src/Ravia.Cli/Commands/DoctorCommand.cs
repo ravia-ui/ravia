@@ -5,7 +5,7 @@ using Ravia.Diagnostics;
 namespace Ravia.Cli.Commands;
 
 /// <summary>
-/// Implements <c>ravia doctor [--target all|portable|desktop|macos|windows|linux|ios|android|rust] [--native-mode managed-only|prebuilt|source] [--json] [--strict] [--timeout N]</c>
+/// Implements <c>ravia doctor [--target all|portable|desktop|macos|windows|linux|ios|android|web|rust] [--native-mode managed-only|prebuilt|source] [--json] [--strict] [--timeout N]</c>
 /// to validate .NET 11, Xcode/iOS/macOS, Android SDK/NDK/JDK/Vulkan AVD, and optional Rust/UniFFI prerequisites.
 /// </summary>
 internal static class DoctorCommand
@@ -46,14 +46,14 @@ internal static class DoctorCommand
                 case "-t":
                     if (i + 1 >= args.Count)
                     {
-                        await stderr.WriteLineAsync($"Option '{args[i]}' requires a value (all|portable|desktop|macos|windows|linux|ios|android|rust).").ConfigureAwait(false);
+                        await stderr.WriteLineAsync($"Option '{args[i]}' requires a value (all|portable|desktop|macos|windows|linux|ios|android|web|rust).").ConfigureAwait(false);
                         return 2;
                     }
 
                     string rawTarget = args[++i].Trim().ToLowerInvariant();
-                    if (rawTarget is not ("all" or "portable" or "desktop" or "macos" or "windows" or "linux" or "ios" or "android" or "rust"))
+                    if (rawTarget is not ("all" or "portable" or "desktop" or "macos" or "windows" or "linux" or "ios" or "android" or "web" or "rust"))
                     {
-                        await stderr.WriteLineAsync($"Unknown --target value '{rawTarget}' (expected all, portable, desktop, macos, windows, linux, ios, android, or rust).").ConfigureAwait(false);
+                        await stderr.WriteLineAsync($"Unknown --target value '{rawTarget}' (expected all, portable, desktop, macos, windows, linux, ios, android, web, or rust).").ConfigureAwait(false);
                         return 2;
                     }
 
@@ -198,8 +198,10 @@ internal static class DoctorCommand
         stdout.WriteLine();
         stdout.WriteLine("Validate .NET 11, Xcode/iOS/macOS, Android SDK/NDK/JDK/Vulkan AVD, and optional Rust/UniFFI prerequisites.");
         stdout.WriteLine();
+        stdout.WriteLine("Changes nothing. To install what is missing, run 'ravia setup'.");
+        stdout.WriteLine();
         stdout.WriteLine("Options:");
-        stdout.WriteLine("  -t, --target <target>         Scope required checks: all (default), portable, desktop, macos, windows, linux, ios, android, rust");
+        stdout.WriteLine("  -t, --target <target>         Scope required checks: all (default), portable, desktop, macos, windows, linux, ios, android, web, rust");
         stdout.WriteLine("  --native-mode <mode>          Scope native/Rust checks: managed-only, prebuilt, source");
         stdout.WriteLine("  --json                  Emit machine-readable JSON report (camelCase, lowercase status enums)");
         stdout.WriteLine("  --strict                Treat warnings as exit code 1");

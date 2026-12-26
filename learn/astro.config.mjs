@@ -131,6 +131,7 @@ export default defineConfig({
         {
           label: 'Fundamentals',
           items: [
+            { label: 'Set up your computer', slug: 'fundamentals/set-up-your-computer' },
             { label: 'Startup & hosting', slug: 'fundamentals/startup-and-hosting' },
             { label: 'Software Rendering Fallback (Built-In CPU)', slug: 'guides/software-rendering-fallback' },
             { label: 'Mobile hosts (iOS & Android)', slug: 'fundamentals/mobile-hosts' },

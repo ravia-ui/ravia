@@ -13,6 +13,7 @@ internal static partial class DoctorProbes
 {
     internal const string ExpectedUniffiPinnedTag = "v0.12.1+v0.32.2";
     internal const string ExpectedUniffiSemVer = "0.12.1";
+    internal const string WorkloadUpdateFix = "dotnet workload update";
     internal const string DefaultFastAvdName = "Ravia_Fast_API35";
 
     private static readonly string[] RequiredRustMobileTargets =
@@ -42,7 +43,7 @@ internal static partial class DoctorProbes
     {
         Task<DoctorCheckResult> sdkTask = ProbeDotNetSdkAsync(runner, timeout, ct);
         if (target is "portable" or "windows" or "linux" ||
-            (string.Equals(nativeMode, "managed-only", StringComparison.Ordinal) && target is not ("ios" or "android")))
+            (string.Equals(nativeMode, "managed-only", StringComparison.Ordinal) && target is not ("ios" or "android" or "web")))
         {
             await sdkTask.ConfigureAwait(false);
             string reason = target == "portable"
@@ -55,7 +56,7 @@ internal static partial class DoctorProbes
             ];
         }
 
-        Task<DoctorCheckResult> workloadsTask = ProbeDotNetWorkloadsAsync(runner, target, timeout, ct);
+        Task<DoctorCheckResult> workloadsTask = ProbeDotNetWorkloadsAsync(env, runner, target, timeout, ct);
         await Task.WhenAll(sdkTask, workloadsTask).ConfigureAwait(false);
         return [sdkTask.Result, workloadsTask.Result];
     }
@@ -68,7 +69,7 @@ internal static partial class DoctorProbes
         TimeSpan timeout,
         CancellationToken ct)
     {
-        if (target is "portable" or "windows" or "linux" ||
+        if (target is "portable" or "windows" or "linux" or "web" ||
             (string.Equals(nativeMode, "managed-only", StringComparison.Ordinal) && target is not ("macos" or "ios")))
         {
             string reason = $"Skipped for --target {target}{(nativeMode is not null ? $" --native-mode {nativeMode}" : string.Empty)}";
@@ -105,7 +106,7 @@ internal static partial class DoctorProbes
 
     public static DoctorCheckResult ProbeSoftwareRenderer(IDoctorEnvironment env, string target, string? nativeMode = null)
     {
-        if (target is "ios" or "android" or "rust" or "portable" ||
+        if (target is "ios" or "android" or "web" or "rust" or "portable" ||
             string.Equals(nativeMode, "managed-only", StringComparison.Ordinal))
         {
             string reason = string.Equals(nativeMode, "managed-only", StringComparison.Ordinal)
@@ -236,16 +237,20 @@ internal static partial class DoctorProbes
     }
 
     private static async Task<DoctorCheckResult> ProbeDotNetWorkloadsAsync(
+        IDoctorEnvironment env,
         IProcessCommandRunner runner,
         string target,
         TimeSpan timeout,
         CancellationToken ct)
     {
-        bool requireIos = target == "ios";
-        bool requireAndroid = target == "android";
-        bool required = requireIos || requireAndroid;
-        const string fix = "dotnet workload install maui-mobile";
-        const string name = ".NET Mobile Workloads";
+        bool needsWeb = target == "web";
+        bool needsIos = target == "ios" || (!needsWeb && target != "android" && !env.IsLinux); // Linux has no iOS workload.
+        bool needsAndroid = !needsWeb && target != "ios";
+        bool required = target is "ios" or "android" or "web";
+        string name = needsWeb ? ".NET WebAssembly Workload" : ".NET Mobile Workloads";
+        string fix = required
+            ? $"ravia setup --target {target}"
+            : "dotnet workload install " + string.Join(' ', GetWorkloadIdsToInstall(env, mobile: true, web: false));
 
         ProbeOutcome outcome = await DoctorProbeRunner.RunProbeAsync(runner, "dotnet", ["workload", "list"], timeout, ct).ConfigureAwait(false);
         if (outcome.Kind == ProbeOutcomeKind.NotFound)
@@ -264,28 +269,13 @@ internal static partial class DoctorProbes
         }
 
         HashSet<string> workloads = ParseInstalledWorkloads(outcome.Result.StandardOutput);
-        bool hasMaui = workloads.Contains("maui-mobile") || workloads.Contains("maui");
-        bool hasIos = hasMaui || workloads.Contains("ios");
-        bool hasAndroid = hasMaui || workloads.Contains("android");
-
-        bool satisfied = requireIos ? hasIos : requireAndroid ? hasAndroid : (hasIos && hasAndroid);
-        if (satisfied)
+        List<string> missing = FindMissingWorkloads(workloads, needsAndroid, needsIos, needsWeb);
+        if (missing.Count == 0)
         {
-            string summary = hasMaui
+            string summary = !needsWeb && (workloads.Contains("maui-mobile") || workloads.Contains("maui"))
                 ? "maui-mobile workload installed (covers iOS & Android)"
                 : $"Installed workloads: {string.Join(", ", workloads.OrderBy(static w => w, StringComparer.Ordinal))}";
             return new DoctorCheckResult("dotnet.workloads", "dotnet", name, DoctorCheckStatus.Pass, required, summary);
-        }
-
-        var missing = new List<string>(2);
-        if ((requireIos || !requireAndroid) && !hasIos)
-        {
-            missing.Add("ios");
-        }
-
-        if ((requireAndroid || !requireIos) && !hasAndroid)
-        {
-            missing.Add("android");
         }
 
         return new DoctorCheckResult(
@@ -294,8 +284,90 @@ internal static partial class DoctorProbes
             name,
             StatusForMissing(required),
             required,
-            $"Missing .NET mobile workload(s): {string.Join(", ", missing)}",
+            $"Missing .NET workload(s): {string.Join(", ", missing)}",
             FixCommand: fix);
+    }
+
+    /// <summary>Returns the platforms (<c>ios</c>, <c>android</c>, <c>wasm-tools</c>) that no installed workload covers.</summary>
+    internal static List<string> FindMissingWorkloads(HashSet<string> installed, bool android, bool ios, bool web)
+    {
+        bool hasMaui = installed.Contains("maui-mobile") || installed.Contains("maui");
+        var missing = new List<string>(3);
+        if (ios && !hasMaui && !installed.Contains("maui-ios") && !installed.Contains("ios"))
+        {
+            missing.Add("ios");
+        }
+
+        if (android && !hasMaui && !installed.Contains("maui-android") && !installed.Contains("android"))
+        {
+            missing.Add("android");
+        }
+
+        if (web && !installed.Contains("wasm-tools"))
+        {
+            missing.Add("wasm-tools");
+        }
+
+        return missing;
+    }
+
+    /// <summary>Workload ids for <c>dotnet workload install</c>. Linux has no iOS workload, so <c>maui-mobile</c> does not apply there.</summary>
+    internal static List<string> GetWorkloadIdsToInstall(IDoctorEnvironment env, bool mobile, bool web)
+    {
+        var ids = new List<string>(2);
+        if (mobile)
+        {
+            ids.Add(env.IsLinux ? "maui-android" : "maui-mobile");
+        }
+
+        if (web)
+        {
+            ids.Add("wasm-tools");
+        }
+
+        return ids;
+    }
+
+    /// <summary>Returns the folder that holds <c>sdk/</c>, <c>packs/</c> and the workloads, from <c>dotnet --list-sdks</c>.</summary>
+    internal static async Task<string?> FindDotNetRootAsync(IProcessCommandRunner runner, TimeSpan timeout, CancellationToken ct)
+    {
+        ProbeOutcome outcome = await DoctorProbeRunner.RunProbeAsync(runner, "dotnet", ["--list-sdks"], timeout, ct).ConfigureAwait(false);
+        if (outcome.Kind != ProbeOutcomeKind.Exited || outcome.Result.ExitCode != 0)
+        {
+            return null;
+        }
+
+        // "11.0.100 [/usr/local/share/dotnet/sdk]"
+        string line = ParseHighestDotNetSdk(outcome.Result.StandardOutput).BestLine ?? string.Empty;
+        int open = line.IndexOf('[', StringComparison.Ordinal);
+        int close = line.LastIndexOf(']');
+        return open >= 0 && close > open + 1 ? Path.GetDirectoryName(line[(open + 1)..close]) : null;
+    }
+
+    /// <summary>
+    /// The Xcode version that the installed iOS workload for .NET 11 was built for, from pack folders such as
+    /// <c>Microsoft.iOS.Sdk.net11.0_27.2</c>; <see langword="null"/> without an iOS workload.
+    /// </summary>
+    internal static Version? FindExpectedXcodeVersion(IDoctorEnvironment env, string? dotnetRoot)
+    {
+        const string prefix = "Microsoft.iOS.Sdk.net";
+        Version? best = null;
+        foreach (string folder in dotnetRoot is null ? [] : env.EnumerateDirectories(Path.Combine(dotnetRoot, "packs")))
+        {
+            string pack = Path.GetFileName(folder);
+            int separator = pack.IndexOf('_', StringComparison.Ordinal);
+            if (separator > prefix.Length &&
+                pack.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                Version.TryParse(pack[prefix.Length..separator], out Version? net) &&
+                net.Major == 11 &&
+                Version.TryParse(pack[(separator + 1)..], out Version? xcode) &&
+                (best is null || xcode > best))
+            {
+                best = xcode;
+            }
+        }
+
+        return best;
     }
 
     private static async Task<DoctorCheckResult> ProbeXcodeAsync(
@@ -337,6 +409,25 @@ internal static partial class DoctorProbes
         {
             string? firstLine = FirstNonEmptyLine(verOutcome.Result.StandardOutput, string.Empty);
             string summary = string.IsNullOrEmpty(firstLine) ? $"Xcode configured ({devDir})" : $"{firstLine} ({devDir})";
+            if (target is "ios" or "all" &&
+                TryParseLeadingVersion((firstLine ?? string.Empty).Replace("Xcode", string.Empty, StringComparison.OrdinalIgnoreCase), out Version? xcode) &&
+                FindExpectedXcodeVersion(env, await FindDotNetRootAsync(runner, timeout, ct).ConfigureAwait(false)) is { } expected &&
+                (xcode!.Major, xcode.Minor) != (expected.Major, expected.Minor))
+            {
+                // The iOS SDK compares major.minor and stops the build with E0191.
+                return new DoctorCheckResult(
+                    "apple.xcode",
+                    "macos",
+                    name,
+                    StatusForMissing(required),
+                    required,
+                    $"{firstLine} is selected, but the installed .NET iOS workload needs Xcode {expected.Major}.{expected.Minor}",
+                    Detail: devDir,
+                    FixCommand: xcode < expected
+                        ? $"Install Xcode {expected.Major}.{expected.Minor} and select it with 'sudo xcode-select -s <Xcode.app>/Contents/Developer'"
+                        : WorkloadUpdateFix);
+            }
+
             return new DoctorCheckResult("apple.xcode", "macos", name, DoctorCheckStatus.Pass, required, summary, Detail: verOutcome.Result.StandardOutput.Trim());
         }
 

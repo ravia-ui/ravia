@@ -1,16 +1,18 @@
 ---
 title: "Environment Preflight (`ravia doctor`) & macOS Bundling (`ravia package macos`)"
-description: "Verify .NET 11, Xcode, Android Vulkan AVD, and Rust/UniFFI prerequisites with `ravia doctor`, and assemble signed, notarized macOS `.app`, `.dmg`, and `.pkg` distributions with `ravia package macos`."
+description: "Verify .NET 11, Xcode, Android SDK and JDK, and Rust/UniFFI prerequisites with `ravia doctor`, and assemble signed, notarized macOS `.app`, `.dmg`, and `.pkg` distributions with `ravia package macos`."
 ---
 
 Ravia UI's unified CLI (`ravia`) ships two production-readiness commands for environment verification and macOS app distribution:
 
-1. **`ravia doctor`** — runs parallel, timeout-bounded environment checks across `.NET 11`, Xcode & iOS Simulators, macOS signing/packaging tools, Android SDK/NDK/JDK 17+/Vulkan AVD, and optional Rust/`uniffi-bindgen-cs`.
+1. **`ravia doctor`** — runs parallel, timeout-bounded environment checks across `.NET 11`, Xcode & iOS Simulators, macOS signing/packaging tools, Android SDK, JDK 21 to 25 and emulator, and optional Rust/`uniffi-bindgen-cs`.
 2. **`ravia package macos`** — wraps a NativeAOT (or pre-published) macOS executable into a valid, atomic **`<AppName>.app`** bundle with `AppIcon.icns`, `Contents/Frameworks/` native libraries & `.xcframework` slices, Mach-O rpath/install-name rewriting, inside-out `codesign`, zero-`argv`-secret Apple notarization (`xcrun notarytool` + `stapler`), and optional `.dmg` / non-relocatable `.pkg` archives.
 
 ---
 
 ## 1. Environment Preflight (`ravia doctor`)
+
+`ravia doctor` only reports. To install what is missing, use [`ravia setup`](/fundamentals/set-up-your-computer/).
 
 Run `ravia doctor` before your first build or inside CI pipelines to catch missing workloads, misconfigured `xcode-select` paths, macOS `/usr/bin/java` stubs, or software-GPU Android AVDs before they fail mid-compile:
 
@@ -18,7 +20,7 @@ Run `ravia doctor` before your first build or inside CI pipelines to catch missi
 # Full environment report across all toolchains
 ravia doctor
 
-# Machine-readable JSON report scoped to Android CI (exits 1 if SDK, NDK, JDK 17+, adb, or Vulkan AVD is missing)
+# Machine-readable JSON report scoped to Android CI (exits 1 if the workload, SDK, JDK or adb is missing)
 ravia doctor --target android --json
 
 # Fail on any warning (ideal for strict CI runners)
@@ -31,8 +33,9 @@ ravia doctor --strict --timeout 10
 |---|---|
 | `--target all` *(default)* | `.NET 11+` SDK (`dotnet --list-sdks`) is required (`fail` → exit `1`). Mobile workloads, Xcode, Android, and optional Rust checks report `pass`, `warn`, or `skipped` so desktop-only developers stay green. |
 | `--target desktop` | Requires `.NET 11+` SDK; missing mobile or Rust tools never fail the command. |
-| `--target macos` / `--target ios` | Promotes Xcode (`*.app/Contents/Developer`), macOS packaging tools, iOS Simulator runtimes, and `ios`/`maui-mobile` workloads to required. On Linux/Windows hosts, explicit `--target ios` or `--target macos` exits `1` (`macOS host required for target '...'`). |
-| `--target android` | Promotes Android SDK, NDK, JDK 17+, `adb`, `android`/`maui-mobile` workload, and hardware Vulkan AVD (`hw.gpu.mode=host`, `hw.ramSize >= 3072`) to required. Software-GPU (`swiftshader*`/`software`) AVDs fail with `make android-emu-create`. |
+| `--target macos` / `--target ios` | Both require Xcode (`*.app/Contents/Developer`). `macos` also requires the macOS packaging tools. `ios` also requires an iOS Simulator runtime, the `ios`/`maui-mobile` workload, and the Xcode version of that workload, for example 27.2; another version stops the build with `E0191`. On Linux/Windows hosts, explicit `--target ios` or `--target macos` exits `1` (`macOS host required for target '...'`). |
+| `--target android` | Promotes the Android SDK (`platform-tools`, `build-tools`, and the platform of the installed workload), a JDK 21 to 25, `adb` and the `android`/`maui-mobile` workload to required. A missing emulator, or one with a software GPU (`swiftshader*`/`software`), is a warning, because a phone works too. The NDK is required only with `--native-mode source`. |
+| `--target web` | Promotes the `wasm-tools` workload to required. |
 | `--target rust` | Promotes `cargo`/`rustc`, mobile `rustup` targets, and pinned `uniffi-bindgen-cs` (`v0.12.1+v0.32.2`, honoring `RAVIA_UNIFFI_BINDGEN_CS`) to required. |
 | `--strict` | Promotes any `warn` check to exit code `1`. |
 | `--json` | Emits camelCase JSON (`DoctorReport`) with lowercase string status enums (`"pass"`, `"warn"`, `"fail"`, `"skipped"`). |

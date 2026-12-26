@@ -136,6 +136,19 @@ RaviaUi/
 
 ---
 
+## Quick Start (Building an App)
+
+```bash
+dotnet tool install -g Ravia.Cli --version 0.1.0-alpha.6
+dotnet new install Ravia.Templates::0.1.0-alpha.6
+ravia setup                    # installs what is missing for the platforms you choose, after asking
+dotnet new ravia -n MyApp
+```
+
+You need only the .NET 11 SDK to start; Rust and the Android NDK are not needed. On Windows and Linux you can build Android and web apps; see [Set up your computer](learn/src/content/docs/fundamentals/set-up-your-computer.md).
+
+---
+
 ## Quick Start (Building from Source)
 
 ### Prerequisites

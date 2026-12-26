@@ -40,6 +40,7 @@ Ravia UI never references `Microsoft.Maui.Controls` or WinUI 3 in its core or de
 ## Next Steps
 
 - [Architecture & Rendering Pipeline](/overview/architecture/) — Understand how `.ravia` compiles to a zero-GC `FrameArena` and single-pass GPU shaders.
+- [Set up your computer](/fundamentals/set-up-your-computer/) — Install what you need for Android, iPhone, desktop and web.
 - [Build your first Ravia UI app](/tutorials/first-app/) — Create and run a NativeAOT desktop app in 5 minutes.
 - [IDE Tooling (`.ravia`, Rider & VS Code)](/fundamentals/ide-tooling/) — Install the Rider plugin or VS Code extension backed by `Ravia.LanguageServer`.
 - [What's New & Roadmap](/overview/whats-new/) — See everything shipped through Milestone `M2c` and what comes next.

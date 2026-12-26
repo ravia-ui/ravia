@@ -7,7 +7,7 @@ Ravia UI's Web workflow follows the same zero-Node.js, zero-`Platforms/` Continu
 
 ## 1. Prerequisites
 
-Install the .NET 11 `wasm-tools` workload once per machine:
+Install the .NET 11 `wasm-tools` workload once per machine, with [`ravia setup --target web`](/fundamentals/set-up-your-computer/) or by hand:
 
 ```bash
 dotnet workload install wasm-tools

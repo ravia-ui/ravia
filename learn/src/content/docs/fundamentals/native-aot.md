@@ -62,7 +62,7 @@ dotnet publish FieldNotes/FieldNotes.csproj -f net11.0-ios -c Release -r ios-arm
 
 **Android builds `arm64` only** in Release, because the Ravia engine exists for `arm64` only. To choose the ABIs yourself, set `<RuntimeIdentifiers>` in the project file or pass one with `-r`. Do not pass a list with `-p:RuntimeIdentifiers=` on the command line: it reaches every referenced project and the build fails.
 
-**The first Release build downloads a runtime pack** of about 28 MB per phone platform from NuGet, for example `Microsoft.NETCore.App.Runtime.NativeAOT.ios-arm64`. If you use a private feed, mirror these packs and the compiler, `Microsoft.DotNet.ILCompiler` and `runtime.<your computer>.Microsoft.DotNet.ILCompiler`.
+**The first Release build downloads a runtime pack** of about 28 MB per phone platform from NuGet, for example `Microsoft.NETCore.App.Runtime.NativeAOT.ios-arm64`. If you use a private feed, mirror these packs and the compiler, `Microsoft.DotNet.ILCompiler` and `runtime.<your computer>.Microsoft.DotNet.ILCompiler`. To download them earlier, together with everything else you need, run [`ravia setup`](/fundamentals/set-up-your-computer/). NativeAOT needs no Android NDK.
 
 :::caution
 When you switch an app between CoreCLR and NativeAOT, delete its `bin/Release` and `obj/Release` folders first. A mix of both can crash at startup.

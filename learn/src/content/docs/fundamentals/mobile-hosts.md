@@ -55,7 +55,7 @@ All desktop, `net11.0-ios`, and `net11.0-android` projects live in the single un
 make check-rust-mobile   # aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-linux-android
 ```
 
-With the `.NET 11` mobile workload (`dotnet workload install maui-mobile`) and platform SDKs installed, build the full solution or individual Release mobile heads with:
+With the `.NET 11` mobile workload and platform SDKs installed ([`ravia setup`](/fundamentals/set-up-your-computer/) does it), build the full solution or individual Release mobile heads with:
 
 ```bash
 dotnet build RaviaUi.slnx

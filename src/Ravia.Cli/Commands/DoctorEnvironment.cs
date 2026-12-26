@@ -36,6 +36,9 @@ internal interface IDoctorEnvironment
     string? TryReadAllText(string path);
     string? FindExecutableOnPath(string toolName);
 
+    /// <summary>True when the folder exists and holds nothing at all.</summary>
+    bool IsEmptyDirectory(string path) => DirectoryExists(path) && EnumerateDirectories(path).Count == 0;
+
     /// <summary>
     /// Queries native renderer capabilities compiled into <c>ravia_native</c> (injectable for deterministic unit tests).
     /// </summary>
@@ -98,6 +101,18 @@ internal sealed class SystemDoctorEnvironment : IDoctorEnvironment
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Array.Empty<string>();
+        }
+    }
+
+    public bool IsEmptyDirectory(string path)
+    {
+        try
+        {
+            return Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

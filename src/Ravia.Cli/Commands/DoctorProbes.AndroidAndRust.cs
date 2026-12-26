@@ -1,20 +1,30 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Xml;
+using System.Xml.Linq;
 using Ravia.Diagnostics;
 
 namespace Ravia.Cli.Commands;
 
 internal static partial class DoctorProbes
 {
+    // MinimumSupportedJavaVersion and LatestSupportedJavaVersion in the .NET Android SDK (Xamarin.Android.Common.props).
+    internal const int MinAndroidJdkMajor = 21;
+    internal const int MaxAndroidJdkMajor = 25;
+    internal const string AndroidJdkCheckName = "JDK 21-25 (Android)";
+    internal const string AndroidJdkTimedOut = "A JDK was found, but 'java -version' did not answer in time";
+    private const string AndroidSetupFix = "ravia setup --target android";
+
     public static async Task<IReadOnlyList<DoctorCheckResult>> ProbeAndroidAsync(
         IDoctorEnvironment env,
         IProcessCommandRunner runner,
         string target,
         string? nativeMode,
         TimeSpan timeout,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? dotnetRoot = null)
     {
-        if (target is "portable" or "windows" or "linux" ||
+        if (target is "portable" or "windows" or "linux" or "web" ||
             (string.Equals(nativeMode, "managed-only", StringComparison.Ordinal) && target != "android"))
         {
             string reason = $"Skipped for --target {target}{(nativeMode is not null ? $" --native-mode {nativeMode}" : string.Empty)}";
@@ -22,7 +32,7 @@ internal static partial class DoctorProbes
             [
                 new DoctorCheckResult("android.sdk", "android", "Android SDK", DoctorCheckStatus.Skipped, false, reason),
                 new DoctorCheckResult("android.ndk", "android", "Android NDK", DoctorCheckStatus.Skipped, false, reason),
-                new DoctorCheckResult("android.jdk", "android", "JDK 17+ (Android)", DoctorCheckStatus.Skipped, false, reason),
+                new DoctorCheckResult("android.jdk", "android", AndroidJdkCheckName, DoctorCheckStatus.Skipped, false, reason),
                 new DoctorCheckResult("android.adb", "android", "Android Debug Bridge (adb)", DoctorCheckStatus.Skipped, false, reason),
                 new DoctorCheckResult("android.avd", "android", "Android Vulkan AVD", DoctorCheckStatus.Skipped, false, reason),
             ];
@@ -30,12 +40,13 @@ internal static partial class DoctorProbes
 
         bool required = target == "android";
         string? sdkRoot = ResolveAndroidSdkRoot(env);
-        DoctorCheckResult sdkResult = EvaluateAndroidSdk(env, sdkRoot, required);
-        DoctorCheckResult ndkResult = EvaluateAndroidNdk(env, sdkRoot, required);
+        int? apiLevel = FindAndroidApiLevel(env, dotnetRoot ?? await FindDotNetRootAsync(runner, timeout, ct).ConfigureAwait(false));
+        DoctorCheckResult sdkResult = EvaluateAndroidSdk(env, sdkRoot, apiLevel, required);
+        DoctorCheckResult ndkResult = EvaluateAndroidNdk(env, sdkRoot, target, nativeMode);
 
         Task<DoctorCheckResult> jdkTask = ProbeAndroidJdkAsync(env, runner, required, timeout, ct);
         Task<DoctorCheckResult> adbTask = ProbeAndroidAdbAsync(env, runner, sdkRoot, required, timeout, ct);
-        Task<DoctorCheckResult> avdTask = ProbeAndroidAvdAsync(env, runner, sdkRoot, required, timeout, ct);
+        Task<DoctorCheckResult> avdTask = ProbeAndroidAvdAsync(env, runner, sdkRoot, timeout, ct);
         await Task.WhenAll(jdkTask, adbTask, avdTask).ConfigureAwait(false);
         return [sdkResult, ndkResult, jdkTask.Result, adbTask.Result, avdTask.Result];
     }
@@ -48,12 +59,13 @@ internal static partial class DoctorProbes
         TimeSpan timeout,
         CancellationToken ct)
     {
-        if (target == "portable" ||
+        if (target is "portable" or "web" ||
+            (target is "ios" or "android" && nativeMode != "source") ||
             (nativeMode is "managed-only" or "prebuilt" && target != "rust"))
         {
             string reason = nativeMode is not null
                 ? $"Skipped for --native-mode {nativeMode} (Rust toolchain not required)"
-                : "Skipped for --target portable (Rust toolchain not required)";
+                : $"Skipped for --target {target} (Rust toolchain not required)";
             return
             [
                 new DoctorCheckResult("rust.cargo", "rust", "Rust / Cargo", DoctorCheckStatus.Skipped, false, reason),
@@ -77,61 +89,148 @@ internal static partial class DoctorProbes
         return [cargoTask.Result, targetsTask.Result, uniffiTask.Result];
     }
 
-    private static string? ResolveAndroidSdkRoot(IDoctorEnvironment env)
+    /// <summary>
+    /// Finds the Android SDK that a build uses. <c>Ravia.App.props</c> selects the macOS default folder when <c>ANDROID_HOME</c>
+    /// is empty. Otherwise the .NET Android SDK searches its own configuration file, then the variables, then known folders,
+    /// and takes the first folder with <c>adb</c>. (Its Windows registry entries are not read here.)
+    /// </summary>
+    internal static string? ResolveAndroidSdkRoot(IDoctorEnvironment env)
     {
+        string? androidHome = env.GetEnvironmentVariable("ANDROID_HOME");
         string?[] candidates =
         [
+            env.IsMacOS && string.IsNullOrEmpty(androidHome) ? GetDefaultAndroidSdkRoot(env) : null,
+            ReadAndroidConfigPath(env, "android-sdk"),
+            androidHome,
             env.GetEnvironmentVariable("ANDROID_SDK_ROOT"),
-            env.GetEnvironmentVariable("ANDROID_HOME"),
-            Path.Combine(env.HomeDirectory, "Library", "Android", "sdk"),
-            Path.Combine(env.HomeDirectory, "Android", "Sdk"),
+            env.IsWindows ? JoinIfSet(env.GetEnvironmentVariable("ProgramFiles(x86)"), "Android", "android-sdk") : null,
+            env.IsWindows ? JoinIfSet(env.GetEnvironmentVariable("ProgramFiles"), "Android", "android-sdk") : null,
+            GetDefaultAndroidSdkRoot(env),
         ];
 
-        for (int i = 0; i < candidates.Length; i++)
+        string[] existing = [.. candidates.Where(c => !string.IsNullOrWhiteSpace(c) && env.DirectoryExists(c)).Select(static c => c!)];
+        return existing.FirstOrDefault(c => HasAdb(env, c)) ?? existing.FirstOrDefault();
+    }
+
+    private static bool HasAdb(IDoctorEnvironment env, string sdkRoot) =>
+        env.FileExists(Path.Combine(sdkRoot, "platform-tools", env.IsWindows ? "adb.exe" : "adb"));
+
+    private static string? JoinIfSet(string? root, params string[] parts) =>
+        string.IsNullOrWhiteSpace(root) ? null : Path.Combine([root, .. parts]);
+
+    /// <summary>Reads a folder from the .NET Android SDK's own configuration file. It wins over the environment variables.</summary>
+    private static string? ReadAndroidConfigPath(IDoctorEnvironment env, string element)
+    {
+        string? text = env.IsWindows ? null : env.TryReadAllText(Path.Combine(env.HomeDirectory, ".config", "xbuild", "monodroid-config.xml"));
+        if (string.IsNullOrWhiteSpace(text))
         {
-            string? c = candidates[i];
-            if (!string.IsNullOrWhiteSpace(c) && env.DirectoryExists(c))
+            return null;
+        }
+
+        try
+        {
+            return XDocument.Parse(text).Root?.Element(element)?.Attribute("path")?.Value;
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The folder that Android Studio and Microsoft's installer use when nothing else is configured.</summary>
+    internal static string GetDefaultAndroidSdkRoot(IDoctorEnvironment env) =>
+        env.IsMacOS ? Path.Combine(env.HomeDirectory, "Library", "Android", "sdk")
+        : env.IsWindows ? Path.Combine(GetLocalAppData(env), "Android", "Sdk")
+        : Path.Combine(env.HomeDirectory, "Android", "Sdk");
+
+    /// <summary>The folder for a new JDK. The Android build searches it on macOS and Windows; Linux needs <c>JAVA_HOME</c>.</summary>
+    internal static string GetDefaultAndroidJdkRoot(IDoctorEnvironment env) =>
+        env.IsMacOS ? Path.Combine(env.HomeDirectory, "Library", "Android", "microsoft-21.jdk")
+        : env.IsWindows ? Path.Combine(GetLocalAppData(env), "Android", "jdk-21")
+        : Path.Combine(env.HomeDirectory, "Android", "jdk-21");
+
+    private static string GetLocalAppData(IDoctorEnvironment env) =>
+        env.GetEnvironmentVariable("LOCALAPPDATA") is { Length: > 0 } local
+            ? local
+            : Path.Combine(env.HomeDirectory, "AppData", "Local");
+
+    /// <summary>
+    /// The API level that <c>net11.0-android</c> compiles for. The Android workload has the same major version, for example
+    /// <c>sdk-manifests/11.0.100/microsoft.net.sdk.android/37.2.65</c>.
+    /// </summary>
+    internal static int? FindAndroidApiLevel(IDoctorEnvironment env, string? dotnetRoot)
+    {
+        int? highest = null;
+        foreach (string band in dotnetRoot is null ? [] : env.EnumerateDirectories(Path.Combine(dotnetRoot, "sdk-manifests")))
+        {
+            if (!Path.GetFileName(band).StartsWith("11.0.", StringComparison.Ordinal))
             {
-                return c;
+                continue;
+            }
+
+            foreach (string manifest in env.EnumerateDirectories(Path.Combine(band, "microsoft.net.sdk.android")))
+            {
+                if (TryParseLeadingVersion(Path.GetFileName(manifest), out Version? version) && (highest is null || version!.Major > highest))
+                {
+                    highest = version!.Major;
+                }
             }
         }
 
-        return null;
+        return highest;
     }
 
-    private static DoctorCheckResult EvaluateAndroidSdk(IDoctorEnvironment env, string? sdkRoot, bool required)
+    private static DoctorCheckResult EvaluateAndroidSdk(IDoctorEnvironment env, string? sdkRoot, int? apiLevel, bool required)
     {
         const string name = "Android SDK";
-        const string fix = "Set ANDROID_SDK_ROOT / ANDROID_HOME to your Android SDK directory";
         if (sdkRoot is null)
         {
-            return new DoctorCheckResult("android.sdk", "android", name, StatusForMissing(required), required, "Android SDK directory not found", FixCommand: fix);
+            return new DoctorCheckResult("android.sdk", "android", name, StatusForMissing(required), required, "Android SDK directory not found", FixCommand: AndroidSetupFix);
         }
 
-        bool hasPlatformTools = env.DirectoryExists(Path.Combine(sdkRoot, "platform-tools"));
-        bool hasEmulator = env.DirectoryExists(Path.Combine(sdkRoot, "emulator"));
-        if (hasPlatformTools && hasEmulator)
+        var missing = new List<string>(3);
+        if (!HasAdb(env, sdkRoot))
         {
-            return new DoctorCheckResult("android.sdk", "android", name, DoctorCheckStatus.Pass, required, $"Android SDK detected at {sdkRoot}");
+            missing.Add("platform-tools");
         }
 
-        var missing = new List<string>(2);
-        if (!hasPlatformTools) missing.Add("platform-tools");
-        if (!hasEmulator) missing.Add("emulator");
-        return new DoctorCheckResult(
-            "android.sdk",
-            "android",
-            name,
-            StatusForMissing(required),
-            required,
-            $"Android SDK at {sdkRoot} is missing: {string.Join(", ", missing)}",
-            FixCommand: "sdkmanager \"platform-tools\" \"emulator\"");
+        if (env.EnumerateDirectories(Path.Combine(sdkRoot, "build-tools")).Count == 0)
+        {
+            missing.Add("build-tools");
+        }
+
+        // Folder names are "android-37" or, since API 36.1, "android-37.0".
+        string platform = apiLevel is null ? "android-" : string.Create(CultureInfo.InvariantCulture, $"android-{apiLevel}");
+        bool hasPlatform = env.EnumerateDirectories(Path.Combine(sdkRoot, "platforms")).Any(folder =>
+            Path.GetFileName(folder) is { } folderName &&
+            (apiLevel is null
+                ? folderName.StartsWith(platform, StringComparison.Ordinal)
+                : folderName == platform || folderName == platform + ".0"));
+        if (!hasPlatform)
+        {
+            missing.Add(apiLevel is null ? "platforms" : "platforms/" + platform);
+        }
+
+        return missing.Count == 0
+            ? new DoctorCheckResult("android.sdk", "android", name, DoctorCheckStatus.Pass, required, $"Android SDK detected at {sdkRoot}")
+            : new DoctorCheckResult(
+                "android.sdk",
+                "android",
+                name,
+                StatusForMissing(required),
+                required,
+                $"Android SDK at {sdkRoot} is missing: {string.Join(", ", missing)}",
+                FixCommand: AndroidSetupFix);
     }
 
-    private static DoctorCheckResult EvaluateAndroidNdk(IDoctorEnvironment env, string? sdkRoot, bool required)
+    private static DoctorCheckResult EvaluateAndroidNdk(IDoctorEnvironment env, string? sdkRoot, string target, string? nativeMode)
     {
         const string name = "Android NDK";
         const string fix = "sdkmanager \"ndk;27.2.12479018\"";
+
+        // Apps link with the .NET Android workload's own linker; only Rust code built from source needs the NDK.
+        bool buildsRust = target == "rust" || string.Equals(nativeMode, "source", StringComparison.Ordinal);
+        bool required = target == "android" && buildsRust;
 
         string? ndkDir = env.GetEnvironmentVariable("ANDROID_NDK_HOME");
         if (string.IsNullOrWhiteSpace(ndkDir) || !env.DirectoryExists(ndkDir))
@@ -148,6 +247,11 @@ internal static partial class DoctorProbes
                 IReadOnlyList<string> versions = env.EnumerateDirectories(ndkRoot);
                 ndkDir = PickHighestVersionDirectory(versions);
             }
+        }
+
+        if (ndkDir is null && !buildsRust)
+        {
+            return new DoctorCheckResult("android.ndk", "android", name, DoctorCheckStatus.Skipped, false, "Not installed, and not needed: only building Rust code for Android uses it");
         }
 
         if (ndkDir is null)
@@ -183,11 +287,12 @@ internal static partial class DoctorProbes
         TimeSpan timeout,
         CancellationToken ct)
     {
-        const string name = "JDK 17+ (Android)";
-        const string fix = "Install JDK 17+ (e.g. brew install --cask temurin@21) and set JAVA_HOME";
+        const string name = AndroidJdkCheckName;
         string javaExe = env.IsWindows ? "java.exe" : "java";
+        string javacExe = env.IsWindows ? "javac.exe" : "javac";
 
-        var candidates = new List<string>(5);
+        // The .NET Android SDK does not search the JDKs inside Android Studio or Rider, so they do not count here either.
+        var candidates = new List<string>(8);
         void AddIfExists(string? p)
         {
             if (!string.IsNullOrWhiteSpace(p) && env.FileExists(p) && !candidates.Contains(p, StringComparer.OrdinalIgnoreCase))
@@ -196,41 +301,69 @@ internal static partial class DoctorProbes
             }
         }
 
-        string? javaHome = env.GetEnvironmentVariable("JAVA_HOME");
-        if (!string.IsNullOrWhiteSpace(javaHome))
+        void AddHome(string? home)
         {
-            AddIfExists(Path.Combine(javaHome, "bin", javaExe));
+            if (!string.IsNullOrWhiteSpace(home))
+            {
+                AddIfExists(Path.Combine(home, "bin", javaExe));
+            }
         }
 
-        if (env.IsMacOS && env.FileExists("/usr/libexec/java_home"))
+        void AddHomesIn(string? parent, string nameContains)
         {
-            ProbeOutcome jhOutcome = await DoctorProbeRunner.RunProbeAsync(runner, "/usr/libexec/java_home", Array.Empty<string>(), timeout, ct).ConfigureAwait(false);
-            if (jhOutcome.Kind == ProbeOutcomeKind.Exited && jhOutcome.Result.ExitCode == 0)
+            foreach (string folder in string.IsNullOrWhiteSpace(parent) ? [] : env.EnumerateDirectories(parent))
             {
-                string? resolvedHome = FirstNonEmptyLine(jhOutcome.Result.StandardOutput, string.Empty);
-                if (!string.IsNullOrWhiteSpace(resolvedHome))
+                if (Path.GetFileName(folder).Contains(nameContains, StringComparison.OrdinalIgnoreCase))
                 {
-                    AddIfExists(Path.Combine(resolvedHome, "bin", javaExe));
+                    AddHome(folder);
+                    AddHome(Path.Combine(folder, "Contents", "Home"));
                 }
             }
         }
 
+        AddHome(ReadAndroidConfigPath(env, "java-sdk"));
+        AddHome(env.GetEnvironmentVariable("JI_JAVA_HOME"));
+        AddHome(env.GetEnvironmentVariable("JAVA_HOME"));
+        if (env.IsWindows)
+        {
+            string? programFiles = env.GetEnvironmentVariable("ProgramFiles");
+            AddHomesIn(Path.Combine(GetLocalAppData(env), "Android"), "jdk");
+            AddHomesIn(JoinIfSet(programFiles, "Microsoft"), "jdk-");
+            AddHomesIn(JoinIfSet(programFiles, "Android", "openjdk"), "jdk-");
+            AddHomesIn(JoinIfSet(programFiles, "Eclipse Foundation"), "jdk-");
+            AddHomesIn(JoinIfSet(programFiles, "AdoptOpenJDK"), "jdk-");
+            AddHomesIn(JoinIfSet(programFiles, "Zulu"), "zulu-");
+        }
+
         if (env.IsMacOS)
         {
-            AddIfExists("/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java");
-            AddIfExists("/Applications/Rider.app/Contents/jbr/Contents/Home/bin/java");
+            if (env.FileExists("/usr/libexec/java_home"))
+            {
+                ProbeOutcome jhOutcome = await DoctorProbeRunner.RunProbeAsync(runner, "/usr/libexec/java_home", Array.Empty<string>(), timeout, ct).ConfigureAwait(false);
+                if (jhOutcome.Kind == ProbeOutcomeKind.Exited && jhOutcome.Result.ExitCode == 0)
+                {
+                    AddHome(FirstNonEmptyLine(jhOutcome.Result.StandardOutput, string.Empty));
+                }
+            }
+
+            AddHomesIn(Path.Combine(env.HomeDirectory, "Library", "Android"), "jdk");
+            AddHomesIn(Path.Combine(env.HomeDirectory, "Library", "Developer", "Xamarin", "jdk"), string.Empty);
+            AddHomesIn("/Library/Java/JavaVirtualMachines", string.Empty);
+            AddHomesIn(Path.Combine(env.HomeDirectory, "Library", "Java", "JavaVirtualMachines"), string.Empty);
         }
 
         AddIfExists(env.FindExecutableOnPath("java"));
 
         string? lastFailureDetail = null;
         int? highestMajorFound = null;
+        bool timedOut = false;
         for (int i = 0; i < candidates.Count; i++)
         {
             string candidate = candidates[i];
             ProbeOutcome outcome = await DoctorProbeRunner.RunProbeAsync(runner, candidate, ["-version"], timeout, ct).ConfigureAwait(false);
             if (outcome.Kind == ProbeOutcomeKind.TimedOut)
             {
+                timedOut = true;
                 lastFailureDetail = $"Timed out running '{candidate} -version'";
                 continue;
             }
@@ -249,7 +382,14 @@ internal static partial class DoctorProbes
 
             if (TryParseJavaMajorVersion(combined, out int major, out string? versionLine))
             {
-                if (major >= 17)
+                bool hasCompiler = env.FileExists(Path.Combine(Path.GetDirectoryName(candidate)!, javacExe));
+                if (major is >= MinAndroidJdkMajor and <= MaxAndroidJdkMajor && !hasCompiler)
+                {
+                    lastFailureDetail = $"{candidate} is a runtime without the Java compiler";
+                    continue;
+                }
+
+                if (major is >= MinAndroidJdkMajor and <= MaxAndroidJdkMajor)
                 {
                     return new DoctorCheckResult("android.jdk", "android", name, DoctorCheckStatus.Pass, required, $"JDK {major} detected ({candidate})", Detail: versionLine);
                 }
@@ -259,10 +399,12 @@ internal static partial class DoctorProbes
             }
         }
 
-        string summary = highestMajorFound is not null
-            ? $"JDK {highestMajorFound} detected, but JDK 17+ is required"
-            : "No working JDK 17+ runtime detected";
-        return new DoctorCheckResult("android.jdk", "android", name, StatusForMissing(required), required, summary, Detail: lastFailureDetail, FixCommand: fix);
+        string summary = timedOut
+            ? AndroidJdkTimedOut
+            : highestMajorFound is not null
+            ? $"JDK {highestMajorFound} detected, but the Android build needs JDK {MinAndroidJdkMajor} to {MaxAndroidJdkMajor}"
+            : $"No working JDK {MinAndroidJdkMajor} to {MaxAndroidJdkMajor} detected";
+        return new DoctorCheckResult("android.jdk", "android", name, StatusForMissing(required), required, summary, Detail: lastFailureDetail, FixCommand: AndroidSetupFix);
     }
 
     private static async Task<DoctorCheckResult> ProbeAndroidAdbAsync(
@@ -274,7 +416,7 @@ internal static partial class DoctorProbes
         CancellationToken ct)
     {
         const string name = "Android Debug Bridge (adb)";
-        const string fix = "sdkmanager \"platform-tools\"";
+        const string fix = AndroidSetupFix;
         string adbExe = env.IsWindows ? "adb.exe" : "adb";
 
         string? adbPath = env.FindExecutableOnPath("adb");
@@ -307,16 +449,18 @@ internal static partial class DoctorProbes
         return new DoctorCheckResult("android.adb", "android", name, DoctorCheckStatus.Pass, required, ver ?? $"adb available ({adbPath})", Detail: adbPath);
     }
 
+    /// <summary>Never required: an app developer can use a phone instead of an emulator.</summary>
     private static async Task<DoctorCheckResult> ProbeAndroidAvdAsync(
         IDoctorEnvironment env,
         IProcessCommandRunner runner,
         string? sdkRoot,
-        bool required,
         TimeSpan timeout,
         CancellationToken ct)
     {
         const string name = $"Android Vulkan AVD ({DefaultFastAvdName})";
-        const string fix = "make android-emu-create";
+        string fix = env.FileExists(Path.Combine("tools", "android-emu.sh"))
+            ? "make android-emu-create"
+            : "Connect a phone, or create a virtual device with hardware graphics in Android Studio's Device Manager";
         string emuExe = env.IsWindows ? "emulator.exe" : "emulator";
 
         string? emuPath = null;
@@ -332,24 +476,24 @@ internal static partial class DoctorProbes
         emuPath ??= env.FindExecutableOnPath("emulator");
         if (emuPath is null)
         {
-            return new DoctorCheckResult("android.avd", "android", name, StatusForMissing(required), required, "Android emulator binary not found", FixCommand: fix);
+            return new DoctorCheckResult("android.avd", "android", name, DoctorCheckStatus.Warn, false, "Android emulator binary not found", FixCommand: fix);
         }
 
         ProbeOutcome outcome = await DoctorProbeRunner.RunProbeAsync(runner, emuPath, ["-list-avds"], timeout, ct).ConfigureAwait(false);
         if (outcome.Kind == ProbeOutcomeKind.TimedOut)
         {
-            return new DoctorCheckResult("android.avd", "android", name, StatusForMissing(required), required, "Timed out running 'emulator -list-avds'", FixCommand: fix);
+            return new DoctorCheckResult("android.avd", "android", name, DoctorCheckStatus.Warn, false, "Timed out running 'emulator -list-avds'", FixCommand: fix);
         }
 
         if (outcome.Kind != ProbeOutcomeKind.Exited || outcome.Result.ExitCode != 0)
         {
-            return new DoctorCheckResult("android.avd", "android", name, StatusForMissing(required), required, "'emulator -list-avds' failed", FixCommand: fix);
+            return new DoctorCheckResult("android.avd", "android", name, DoctorCheckStatus.Warn, false, "'emulator -list-avds' failed", FixCommand: fix);
         }
 
         List<string> avds = ParseAvdList(outcome.Result.StandardOutput);
         if (avds.Count == 0)
         {
-            return new DoctorCheckResult("android.avd", "android", name, StatusForMissing(required), required, "No Android AVDs configured", FixCommand: fix);
+            return new DoctorCheckResult("android.avd", "android", name, DoctorCheckStatus.Warn, false, "No Android AVDs configured", FixCommand: fix);
         }
 
         string avdHome = env.GetEnvironmentVariable("ANDROID_AVD_HOME") is { Length: > 0 } customHome
@@ -357,7 +501,7 @@ internal static partial class DoctorProbes
             : Path.Combine(env.HomeDirectory, ".android", "avd");
         string preferredAbi = env.ProcessArchitecture == Architecture.Arm64 ? "arm64-v8a" : "x86_64";
 
-        return EvaluateAvdConfigs(env, avds, avdHome, preferredAbi, required, name, fix);
+        return EvaluateAvdConfigs(env, avds, avdHome, preferredAbi, name, fix);
     }
 
     private static DoctorCheckResult EvaluateAvdConfigs(
@@ -365,7 +509,6 @@ internal static partial class DoctorProbes
         List<string> avds,
         string avdHome,
         string preferredAbi,
-        bool required,
         string name,
         string fix)
     {
@@ -430,7 +573,7 @@ internal static partial class DoctorProbes
 
         if (compliantAvd is not null)
         {
-            return new DoctorCheckResult("android.avd", "android", name, DoctorCheckStatus.Pass, required, $"Hardware Vulkan AVD '{compliantAvd}' configured (hw.gpu.mode=host)");
+            return new DoctorCheckResult("android.avd", "android", name, DoctorCheckStatus.Pass, false, $"Hardware Vulkan AVD '{compliantAvd}' configured (hw.gpu.mode=host)");
         }
 
         if (autoAvd is not null)
@@ -440,14 +583,14 @@ internal static partial class DoctorProbes
                 "android",
                 name,
                 DoctorCheckStatus.Warn,
-                required,
+                false,
                 $"AVD '{autoAvd}' uses hw.gpu.mode=auto; recommend hw.gpu.mode=host for Vulkan",
                 FixCommand: fix);
         }
 
         if (warnAvdReason is not null)
         {
-            return new DoctorCheckResult("android.avd", "android", name, DoctorCheckStatus.Warn, required, warnAvdReason, FixCommand: fix);
+            return new DoctorCheckResult("android.avd", "android", name, DoctorCheckStatus.Warn, false, warnAvdReason, FixCommand: fix);
         }
 
         string swSummary;
@@ -464,7 +607,7 @@ internal static partial class DoctorProbes
                 : $"AVD '{DefaultFastAvdName}' uses software GPU mode '{firstSoftwareMode ?? "unknown"}' instead of hw.gpu.mode=host";
         }
 
-        return new DoctorCheckResult("android.avd", "android", name, StatusForMissing(required), required, swSummary, FixCommand: fix);
+        return new DoctorCheckResult("android.avd", "android", name, DoctorCheckStatus.Warn, false, swSummary, FixCommand: fix);
     }
 
     private static async Task<DoctorCheckResult> ProbeRustCargoAsync(

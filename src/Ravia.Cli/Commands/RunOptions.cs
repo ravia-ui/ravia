@@ -70,7 +70,8 @@ internal sealed record RunCommandDependencies(
     string? WorkingDirectory = null,
     ILanAddressProvider? LanAddressProvider = null,
     Action<string>? BrowserLauncher = null,
-    Func<int, IWebDiagnosticsRelay>? WebDiagnosticsRelayFactory = null);
+    Func<int, IWebDiagnosticsRelay>? WebDiagnosticsRelayFactory = null,
+    TextReader? InteractiveInput = null);
 
 /// <summary>Planned external subprocess invocation serialized in <see cref="RunExecutionPlanReport"/>.</summary>
 internal sealed record RunPlannedCommand(

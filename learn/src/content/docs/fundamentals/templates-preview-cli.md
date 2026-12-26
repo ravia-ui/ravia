@@ -13,6 +13,9 @@ Install the template pack from NuGet (or locally after running `make pack`):
 dotnet new install Ravia.Templates::0.1.0-alpha.6
 dotnet tool install -g Ravia.Cli --version 0.1.0-alpha.6
 
+# Install what is missing to build for Android, iPhone, desktop or web (asks first)
+ravia setup
+
 # Default MAUI-style single multi-targeted project (net11.0;net11.0-ios;net11.0-android + Platforms/)
 dotnet new ravia -n FieldNotes
 
@@ -45,6 +48,7 @@ Install `Ravia.Cli` as a .NET tool (`PackAsTool=true`, command `ravia`) or run d
 
 | Command | Purpose |
 |---|---|
+| `ravia setup [--target android\|ios\|desktop\|web]` | Installs the workloads, Android SDK, JDK and NativeAOT packages that are missing, after asking. See [Set up your computer](/fundamentals/set-up-your-computer/). |
 | `ravia preview --project <csproj>` | Builds with `-p:EnableRaviaPreview=true`, loads target + referenced local assemblies in a collectible `PreviewAssemblyLoadContext` (works for single-project `Exe`, `--split` `Exe` heads, and `Library` projects), auto-discovers project-generated `RaviaThemeTokens` (overridable via `--theme-type <FullTypeName>`), and renders `<slug>.png`, annotated `<slug>.redline.png`, `<slug>.layout.json`, `<slug>.lint.json`, and `index.json` across `phone`/`tablet`/`desktop` or custom `WxH[@scale][:touch|pointer]` viewports and `light`/`dark` themes (`--fail-on-lint` for CI). |
 | `ravia schema [--format json\|markdown] [--project <path>]` | Dumps the single-source-of-truth Tailwind utility tokens, scales, semantic colors, breakpoints, built-in primitives, `Ravia.Controls` / `Ravia.Navigation` / `Ravia.Video` components, and optional `--project` custom `.ravia`/C# components for AI agents. |
 | `ravia mcp [--url ws://127.0.0.1:5921/] [--token <bearer>]` | Starts the BOM-free stdio MCP server (`RaviaDiagnosticsMcpServer`) bridged to a live `Ravia.Diagnostics` endpoint. |

@@ -121,7 +121,7 @@ public sealed class LaneEW2DoctorTests
         // 2. Localized workload headers + post-table notice mentioning maui-mobile must NOT cause false positive
         //    CommandLineTools-only xcode-select must discover /Applications/Xcode-27.2.0.app for FixCommand
         //    macOS /usr/bin/java stub exiting non-zero must NOT pass falsely
-        //    Software-GPU AVD (swiftshader_indirect) emits make android-emu-create
+        //    Software-GPU AVD (swiftshader_indirect) warns; the make target is offered only inside this repository
         {
             var env = FakeDoctorEnvironment.CreateMinimalMacOsArm64();
             env.Directories.Add("/Applications");
@@ -194,7 +194,7 @@ public sealed class LaneEW2DoctorTests
                 Assert.Equal("warn", FindCheck(desktopDoc, "android.jdk").GetProperty("status").GetString());
                 JsonElement avd = FindCheck(desktopDoc, "android.avd");
                 Assert.Equal("warn", avd.GetProperty("status").GetString());
-                Assert.Equal("make android-emu-create", avd.GetProperty("fixCommand").GetString());
+                Assert.Contains("Device Manager", avd.GetProperty("fixCommand").GetString(), StringComparison.Ordinal);
             }
 
             // Under --strict, warnings exit 1
@@ -204,12 +204,12 @@ public sealed class LaneEW2DoctorTests
                 Assert.Equal(1, strictCode);
             }
 
-            // Under --target android, software GPU AVD + missing JDK/NDK/adb/workload exit 1
+            // Under --target android, a missing JDK/adb/workload exits 1; an emulator is optional because a phone works too
             (int androidCode, JsonDocument androidDoc) = await RunDoctorJsonAsync(["doctor", "--target", "android", "--json"], env, runner);
             using (androidDoc)
             {
                 Assert.Equal(1, androidCode);
-                Assert.Equal("fail", FindCheck(androidDoc, "android.avd").GetProperty("status").GetString());
+                Assert.Equal("warn", FindCheck(androidDoc, "android.avd").GetProperty("status").GetString());
                 Assert.Equal("fail", FindCheck(androidDoc, "android.jdk").GetProperty("status").GetString());
                 Assert.Equal("fail", FindCheck(androidDoc, "dotnet.workloads").GetProperty("status").GetString());
             }
@@ -224,6 +224,7 @@ public sealed class LaneEW2DoctorTests
                 Assert.Equal("fail", FindCheck(rustDoc, "rust.uniffi").GetProperty("status").GetString());
             }
 
+            env.Files.Add(Path.Combine("tools", "android-emu.sh"));
             // hw.gpu.mode=auto emits Warn + make android-emu-create
             env.FileContents["/Users/dev/.android/avd/Pixel_Slow.avd/config.ini"] =
                 "hw.gpu.enabled=yes\nhw.gpu.mode=auto\nhw.ramSize=4G\nabi.type=arm64-v8a\nPlayStore.enabled=false\n";
@@ -424,6 +425,214 @@ public sealed class LaneEW2DoctorTests
         Assert.Equal(2, await RaviaCliApp.RunAsync(["doctor", "--unknown-flag"], new StringWriter(), stderr));
     }
 
+    // ── What an app developer needs (not what this repository needs) ──────────────────────────────
+
+    [Fact]
+    public async Task DoctorCommand_TargetAndroid_NeedsNeitherNdkNorEmulatorUnlessRustIsBuilt()
+    {
+        var env = FakeDoctorEnvironment.CreateHealthyMacOsArm64();
+        const string sdk = "/Users/dev/Library/Android/sdk";
+        env.SubDirectories.Remove(sdk + "/ndk");
+        env.Files.Remove(sdk + "/emulator/emulator");
+        IProcessCommandRunner runner = CreateHealthyMacOsRunner(env);
+
+        (int code, JsonDocument doc) = await RunDoctorJsonAsync(["doctor", "--target", "android", "--json"], env, runner);
+        using (doc)
+        {
+            Assert.Equal(0, code);
+            Assert.Equal("skipped", FindCheck(doc, "android.ndk").GetProperty("status").GetString());
+            Assert.Equal("skipped", FindCheck(doc, "rust.cargo").GetProperty("status").GetString());
+            Assert.Equal("warn", FindCheck(doc, "android.avd").GetProperty("status").GetString());
+        }
+
+        (int sourceCode, JsonDocument sourceDoc) = await RunDoctorJsonAsync(["doctor", "--target", "android", "--native-mode", "source", "--json"], env, runner);
+        using (sourceDoc)
+        {
+            Assert.Equal(1, sourceCode);
+            Assert.Equal("fail", FindCheck(sourceDoc, "android.ndk").GetProperty("status").GetString());
+        }
+
+        (_, JsonDocument rustDoc) = await RunDoctorJsonAsync(["doctor", "--target", "rust", "--json"], env, runner);
+        using (rustDoc)
+        {
+            Assert.Equal("warn", FindCheck(rustDoc, "android.ndk").GetProperty("status").GetString());
+        }
+    }
+
+    [Theory]
+    [InlineData(17, true, false)]
+    [InlineData(21, true, true)]
+    [InlineData(25, true, true)]
+    [InlineData(26, true, false)]
+    [InlineData(21, false, false)] // A runtime without javac cannot build an app.
+    public async Task DoctorCommand_AndroidJdk_AcceptsWhatTheAndroidBuildAccepts(int major, bool hasCompiler, bool expected)
+    {
+        var env = FakeDoctorEnvironment.CreateHealthyMacOsArm64();
+        if (!hasCompiler)
+        {
+            env.Files.Remove("/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home/bin/javac");
+        }
+
+        // The build does not search inside Android Studio, so this JDK must not count.
+        env.Files.Add("/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java");
+        env.Files.Add("/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/javac");
+        IProcessCommandRunner healthy = CreateHealthyMacOsRunner(env);
+        var runner = new DelegateProcessRunner((file, args, ct) => file.EndsWith("/bin/java", StringComparison.Ordinal)
+            ? Task.FromResult(new ProcessCommandResult(0, "", $"openjdk version \"{(file.Contains("Studio", StringComparison.Ordinal) ? 21 : major)}.0.1\" 2026-01-01\n"))
+            : healthy.RunAsync(file, args, ct));
+
+        (int code, JsonDocument doc) = await RunDoctorJsonAsync(["doctor", "--target", "android", "--json"], env, runner);
+        using (doc)
+        {
+            Assert.Equal(expected ? 0 : 1, code);
+            JsonElement jdk = FindCheck(doc, "android.jdk");
+            Assert.Equal(expected ? "pass" : "fail", jdk.GetProperty("status").GetString());
+            if (!expected)
+            {
+                Assert.Equal("ravia setup --target android", jdk.GetProperty("fixCommand").GetString());
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("android-37.0", true)]
+    [InlineData("android-37", true)]
+    [InlineData("android-36", false)]
+    [InlineData("android-370", false)]
+    public async Task DoctorCommand_AndroidSdk_NeedsThePlatformOfTheInstalledWorkload(string platform, bool expected)
+    {
+        var env = FakeDoctorEnvironment.CreateHealthyMacOsArm64();
+        const string manifests = "/usr/local/share/dotnet/sdk-manifests";
+        env.SubDirectories[manifests] = [manifests + "/10.0.100", manifests + "/11.0.100", manifests + "/12.0.100-preview.1"];
+        env.SubDirectories[manifests + "/11.0.100/microsoft.net.sdk.android"] = [manifests + "/11.0.100/microsoft.net.sdk.android/37.2.65"];
+        env.SubDirectories[manifests + "/12.0.100-preview.1/microsoft.net.sdk.android"] = [manifests + "/12.0.100-preview.1/microsoft.net.sdk.android/38.0.1"];
+        const string sdk = "/Users/dev/Library/Android/sdk";
+        env.SubDirectories[sdk + "/platforms"] = [sdk + "/platforms/" + platform];
+
+        (_, JsonDocument doc) = await RunDoctorJsonAsync(["doctor", "--target", "android", "--json"], env, CreateHealthyMacOsRunner(env));
+        using (doc)
+        {
+            JsonElement check = FindCheck(doc, "android.sdk");
+            Assert.Equal(expected ? "pass" : "fail", check.GetProperty("status").GetString());
+            if (!expected)
+            {
+                Assert.Contains("platforms/android-37", check.GetProperty("summary").GetString(), StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("27.2", "ios", "pass", null)]
+    [InlineData("27.2.1", "ios", "pass", null)] // Only major.minor counts, as in the iOS SDK.
+    [InlineData("26.4", "ios", "fail", "Install Xcode 27.2")]
+    [InlineData("28.0", "ios", "fail", "dotnet workload update")]
+    [InlineData("26.4", "all", "warn", "Install Xcode 27.2")]
+    [InlineData("26.4", "macos", "pass", null)] // Desktop apps do not use the iOS workload.
+    public async Task DoctorCommand_Xcode_IsComparedWithTheInstalledIosWorkload(string xcode, string target, string expected, string? fix)
+    {
+        var env = FakeDoctorEnvironment.CreateHealthyMacOsArm64();
+        const string packs = "/usr/local/share/dotnet/packs";
+        env.SubDirectories[packs] = [packs + "/Microsoft.iOS.Sdk", packs + "/Microsoft.iOS.Sdk.net11.0_27.2", packs + "/Microsoft.iOS.Sdk.net9.0_28.5", packs + "/Microsoft.iOS.Sdk.net12.0_28.5"];
+        IProcessCommandRunner healthy = CreateHealthyMacOsRunner(env);
+        var runner = new DelegateProcessRunner((file, args, ct) => file == "xcodebuild"
+            ? Task.FromResult(new ProcessCommandResult(0, $"Xcode {xcode}\nBuild version 1\n", ""))
+            : healthy.RunAsync(file, args, ct));
+
+        (_, JsonDocument doc) = await RunDoctorJsonAsync(["doctor", "--target", target, "--json"], env, runner);
+        using (doc)
+        {
+            JsonElement check = FindCheck(doc, "apple.xcode");
+            Assert.Equal(expected, check.GetProperty("status").GetString());
+            if (fix is not null)
+            {
+                Assert.StartsWith(fix, check.GetProperty("fixCommand").GetString(), StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task DoctorCommand_TargetWeb_ChecksOnlyTheSdkAndTheWebAssemblyWorkload()
+    {
+        var env = FakeDoctorEnvironment.CreateHealthyMacOsArm64();
+        (int code, JsonDocument doc) = await RunDoctorJsonAsync(["doctor", "--target", "web", "--json"], env, CreateHealthyMacOsRunner(env));
+        using (doc)
+        {
+            Assert.Equal(1, code);
+            JsonElement workload = FindCheck(doc, "dotnet.workloads");
+            Assert.Equal("fail", workload.GetProperty("status").GetString());
+            Assert.Equal("ravia setup --target web", workload.GetProperty("fixCommand").GetString());
+            Assert.All(
+                doc.RootElement.GetProperty("checks").EnumerateArray().Where(static c => !c.GetProperty("id").GetString()!.StartsWith("dotnet.", StringComparison.Ordinal)),
+                static c => Assert.Equal("skipped", c.GetProperty("status").GetString()));
+        }
+    }
+
+    [Fact]
+    public void ResolveAndroidSdkRoot_UsesTheOrderOfTheBuild()
+    {
+        const string standard = "/Users/dev/Library/Android/sdk";
+        var env = FakeDoctorEnvironment.CreateMinimalMacOsArm64();
+        void Add(string sdk)
+        {
+            env.Directories.Add(sdk);
+            env.Files.Add(sdk + "/platform-tools/adb");
+        }
+
+        Assert.Null(DoctorProbes.ResolveAndroidSdkRoot(env));
+        env.EnvVars["ANDROID_SDK_ROOT"] = "/from-sdk-root";
+        Add("/from-sdk-root");
+        Assert.Equal("/from-sdk-root", DoctorProbes.ResolveAndroidSdkRoot(env));
+        env.FileContents["/Users/dev/.config/xbuild/monodroid-config.xml"] = "<monodroid><android-sdk path=\"/from-config\" /></monodroid>";
+        Add("/from-config");
+        Assert.Equal("/from-config", DoctorProbes.ResolveAndroidSdkRoot(env));
+
+        // Ravia.App.props selects the standard folder, but only while ANDROID_HOME is empty.
+        Add(standard);
+        Assert.Equal(standard, DoctorProbes.ResolveAndroidSdkRoot(env));
+        env.EnvVars["ANDROID_HOME"] = "/from-home";
+        Add("/from-home");
+        Assert.Equal("/from-config", DoctorProbes.ResolveAndroidSdkRoot(env));
+        env.FileContents["/Users/dev/.config/xbuild/monodroid-config.xml"] = "not xml";
+        Assert.Equal("/from-home", DoctorProbes.ResolveAndroidSdkRoot(env));
+
+        // A folder without adb is only used when there is no complete one.
+        env.Files.Remove("/from-home/platform-tools/adb");
+        Assert.Equal("/from-sdk-root", DoctorProbes.ResolveAndroidSdkRoot(env));
+
+        var windows = new FakeDoctorEnvironment { IsWindows = true, HomeDirectory = "/c/dev" };
+        windows.EnvVars["ProgramFiles(x86)"] = "/c/x86";
+        windows.EnvVars["LOCALAPPDATA"] = "/c/local";
+        windows.Directories.UnionWith(["/c/x86/Android/android-sdk", "/c/local/Android/Sdk"]);
+        windows.Files.UnionWith(["/c/x86/Android/android-sdk/platform-tools/adb.exe", "/c/local/Android/Sdk/platform-tools/adb.exe"]);
+        Assert.Equal("/c/x86/Android/android-sdk", DoctorProbes.ResolveAndroidSdkRoot(windows));
+    }
+
+    [Theory]
+    [InlineData("macOS", "/Users/dev/Library/Java/JavaVirtualMachines", "temurin-21.jdk/Contents/Home")]
+    [InlineData("macOS", "/Users/dev/Library/Android", "openjdk-21")]
+    [InlineData("macOS", "/Users/dev/Library/Developer/Xamarin/jdk", "microsoft_dist_openjdk_21")]
+    [InlineData("Windows", "/c/pf/Microsoft", "jdk-21.0.5")]
+    [InlineData("Windows", "/c/pf/Android/openjdk", "jdk-21.0.5")]
+    [InlineData("Windows", "/c/pf/Eclipse Foundation", "jdk-21.0.5")]
+    public async Task DoctorCommand_AndroidJdk_IsFoundWhereTheAndroidBuildSearches(string os, string parent, string jdk)
+    {
+        bool windows = os == "Windows";
+        var env = new FakeDoctorEnvironment { IsWindows = windows, IsMacOS = !windows, OsDisplayName = os, HomeDirectory = windows ? "/c/dev" : "/Users/dev" };
+        env.EnvVars["ProgramFiles"] = "/c/pf";
+        string exe = windows ? ".exe" : string.Empty;
+        env.SubDirectories[parent] = [$"{parent}/{jdk.Split('/')[0]}"];
+        env.Files.UnionWith([$"{parent}/{jdk}/bin/java{exe}", $"{parent}/{jdk}/bin/javac{exe}"]);
+        var runner = new DelegateProcessRunner((file, _, _) => file.StartsWith(parent, StringComparison.Ordinal)
+            ? Task.FromResult(new ProcessCommandResult(0, "", "openjdk version \"21.0.5\" 2024-10-15\n"))
+            : throw new Win32Exception("not found"));
+
+        (_, JsonDocument doc) = await RunDoctorJsonAsync(["doctor", "--target", "android", "--json"], env, runner);
+        using (doc)
+        {
+            Assert.Equal("pass", FindCheck(doc, "android.jdk").GetProperty("status").GetString());
+        }
+    }
+
     private static async Task<(int ExitCode, JsonDocument Document)> RunDoctorJsonAsync(
         IReadOnlyList<string> args,
         IDoctorEnvironment env,
@@ -448,7 +657,7 @@ public sealed class LaneEW2DoctorTests
         throw new Xunit.Sdk.XunitException($"Check '{id}' not found in DoctorReport JSON.");
     }
 
-    private static IProcessCommandRunner CreateHealthyMacOsRunner(FakeDoctorEnvironment env) =>
+    internal static IProcessCommandRunner CreateHealthyMacOsRunner(FakeDoctorEnvironment env) =>
         new DelegateProcessRunner((file, args, _) =>
         {
             if (file == "dotnet" && args.Count > 0 && args[0] == "--list-sdks")
@@ -606,6 +815,8 @@ public sealed class LaneEW2DoctorTests
             string sdk = "/Users/dev/Library/Android/sdk";
             e.Directories.Add(sdk);
             e.Directories.Add(sdk + "/platform-tools");
+            e.SubDirectories[sdk + "/platforms"] = [sdk + "/platforms/android-37.0"];
+            e.SubDirectories[sdk + "/build-tools"] = [sdk + "/build-tools/36.1.0"];
             e.Directories.Add(sdk + "/emulator");
             e.Directories.Add(sdk + "/ndk");
             string ndk = sdk + "/ndk/27.2.12479018";
@@ -619,6 +830,7 @@ public sealed class LaneEW2DoctorTests
 
             e.Files.Add("/usr/libexec/java_home");
             e.Files.Add("/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home/bin/java");
+            e.Files.Add("/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home/bin/javac");
             e.Files.Add(sdk + "/platform-tools/adb");
             e.Files.Add(sdk + "/emulator/emulator");
             e.FileContents["/Users/dev/.android/avd/Ravia_Fast_API35.avd/config.ini"] =

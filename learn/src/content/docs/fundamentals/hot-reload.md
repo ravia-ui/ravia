@@ -25,7 +25,7 @@ dotnet watch --project MyApp/MyApp.csproj -f net11.0-ios
 
 ### Android Emulator (`net11.0-android`)
 
-Start a hardware-accelerated Vulkan emulator (`make android-emu` or Android Studio Device Manager), then launch in `Debug` with standard `.NET 11` Android FastDeploy / Hot Reload defaults:
+Connect a phone, or start an emulator with hardware graphics from Android Studio's Device Manager, then launch in `Debug` with standard `.NET 11` Android FastDeploy / Hot Reload defaults:
 
 ```bash
 dotnet watch --project MyApp/MyApp.csproj -f net11.0-android

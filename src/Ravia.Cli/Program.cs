@@ -32,7 +32,7 @@ internal static class Program
 }
 
 /// <summary>
-/// Testable entrypoint router for the unified <c>ravia</c> CLI tool (<c>doctor</c>, <c>run</c>, <c>package</c>,
+/// Testable entrypoint router for the unified <c>ravia</c> CLI tool (<c>doctor</c>, <c>setup</c>, <c>run</c>, <c>package</c>,
 /// <c>preview</c>, <c>assets</c>, <c>schema</c>, <c>mcp</c>, and <c>devices</c>).
 /// </summary>
 internal static class RaviaCliApp
@@ -132,6 +132,7 @@ internal static class RaviaCliApp
         {
             "add" => await AddCommand.RunAsync(rest, stdout, stderr, runDependencies?.WorkingDirectory, ct).ConfigureAwait(false),
             "doctor" => await DoctorCommand.RunAsync(rest, stdout, stderr, effectiveRunner, doctorEnvironment, ct).ConfigureAwait(false),
+            "setup" => await SetupCommand.RunAsync(rest, stdout, stderr, effectiveRunner, doctorEnvironment, runDependencies, ct).ConfigureAwait(false),
             "run" => await RunCommand.RunAsync(rest, stdout, stderr, effectiveRunner, doctorEnvironment, runDependencies, ct).ConfigureAwait(false),
             "package" => await PackageCommand.RunAsync(rest, stdout, stderr, effectiveRunner, doctorEnvironment, rasterizerFactory, ct).ConfigureAwait(false),
             "routes" => await RoutesCommand.RunAsync(rest, stdout, stderr, effectiveRunner, doctorEnvironment, runDependencies?.WorkingDirectory, ct).ConfigureAwait(false),
@@ -279,6 +280,7 @@ internal static class RaviaCliApp
         stdout.WriteLine("Commands:");
         stdout.WriteLine("  add           Add optional Ravia.* packages, platform adapters, <RaviaPermission> items, and App.cs wiring");
         stdout.WriteLine("  doctor        Validate .NET 11, Xcode/iOS/macOS, Android SDK/NDK/JDK/Vulkan AVD, and Rust/UniFFI prerequisites");
+        stdout.WriteLine("  setup         Install what is missing to build for Android, iPhone, desktop or web, after asking");
         stdout.WriteLine("  run           Build, deploy, tunnel diagnostics, stream logs, LAN QR pair, and Hot Reload across targets");
         stdout.WriteLine("  package       Bundle apps into platform packages (ravia package macos|ios|android|web)");
         stdout.WriteLine("  routes        Inspect @page routes and export Apple AASA & Android assetlinks.json well-known manifests");
