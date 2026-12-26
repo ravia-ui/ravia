@@ -39,11 +39,11 @@ ravia run samples/Ravia.Samples.M3a -t macos --watch --dry-run --json
 |---|---|---|
 | `macos` | `dotnet watch --non-interactive run` (`--watch`) or `dotnet run` | Direct loopback `127.0.0.1:<hostPort>` (`RAVIA_DIAGNOSTICS_PORT`) |
 | `ios` (Simulator) | `dotnet build -r iossimulator-<arm64\|x64>` → `simctl boot` + `bootstatus -b` → `simctl install` → `simctl launch --terminate-running-process` | Loopback `127.0.0.1:<hostPort>` (`SIMCTL_CHILD_RAVIA_DIAGNOSTICS_PORT`) |
-| `ios` (Physical USB) | `dotnet build -r ios-arm64` → `devicectl device install app` → `devicectl device process launch --terminate-existing` | `iproxy <hostPort>:5921 -u <udid>` (`DEVICECTL_CHILD_RAVIA_DIAGNOSTICS_PORT=5921`) |
+| `ios` (Physical USB) | `dotnet build -r ios-arm64` (with `-c Release`: `dotnet publish`, so the app is NativeAOT) → `devicectl device install app` → `devicectl device process launch --terminate-existing` | `iproxy <hostPort>:5921 -u <udid>` (`DEVICECTL_CHILD_RAVIA_DIAGNOSTICS_PORT=5921`) |
 | `android` | `dotnet build -t:Install -p:AdbTarget=-s <serial>` → `adb shell monkey` → `adb logcat -T 1` | `adb -s <serial> forward tcp:<hostPort> tcp:5921` (always removed in `finally`) |
 | `web` | `dotnet watch --non-interactive run` or `dotnet run` on the WASM project | `none` (`diagnosticsPort: null`) |
 
-> **Port Collision Protection:** When `--port` is omitted, `ravia run` probes `127.0.0.1:5921..5930` to pick an open host port so concurrent desktop and mobile sessions never collide. Passing `-c Release` automatically implies `--no-tunnel` so Release NativeAOT binaries remain 100% production-identical.
+> **Port Collision Protection:** When `--port` is omitted, `ravia run` probes `127.0.0.1:5921..5930` to pick an open host port so concurrent desktop and mobile sessions never collide. Passing `-c Release` automatically implies `--no-tunnel` so Release NativeAOT binaries remain 100% production-identical. The iOS Simulator is the exception: the SDK cannot publish for it, so a Release run there uses CoreCLR.
 
 ---
 

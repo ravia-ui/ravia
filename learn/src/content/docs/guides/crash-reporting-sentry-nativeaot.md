@@ -37,11 +37,10 @@ Because Ravia UI compiles C# and Rust (`ravia_native`) ahead-of-time to native m
 
 ### macOS & iOS (`.dSYM` Bundles)
 
-Enable native debug symbols in Release builds (stripped from the shipped binary while emitted into `.dSYM`):
+Enable native debug symbols in Release builds (stripped from the shipped binary while emitted into `.dSYM`). New apps already use NativeAOT; for an older one, see [Add it to an existing app](/fundamentals/native-aot/#add-it-to-an-existing-app):
 
 ```xml
 <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-  <PublishAot>true</PublishAot>
   <StripSymbols>true</StripSymbols>
   <NativeDebugSymbols>true</NativeDebugSymbols>
 </PropertyGroup>
@@ -59,14 +58,14 @@ sentry-cli debug-files upload \
 
 ### Android Native `.so` + ProGuard/R8 `mapping.txt`
 
-For Android Release builds (`net11.0-android`), upload both the unstripped native `.so` libraries (`libravia_native.so`, Mono/NativeAOT runtime libraries) and the R8/ProGuard `mapping.txt`:
+For Android Release builds (`net11.0-android`), upload both the debug symbols of the app library (`lib<App>.dbg.so`, written next to the stripped `lib<App>.so`) and the R8/ProGuard `mapping.txt`:
 
 ```bash
-# 1. Native C/Rust/AOT debug symbols (.so)
+# 1. NativeAOT debug symbols (lib<App>.dbg.so)
 sentry-cli debug-files upload \
   --org "$SENTRY_ORG" \
   --project "$SENTRY_PROJECT" \
-  ./obj/Release/net11.0-android/android-arm64/linked/
+  ./bin/Release/net11.0-android/android-arm64/native/
 
 # 2. Java/Kotlin interop R8 mapping.txt (if AndroidLinkTool=r8 is enabled)
 sentry-cli proguard upload \
@@ -74,6 +73,8 @@ sentry-cli proguard upload \
   --project "$SENTRY_PROJECT" \
   ./obj/Release/net11.0-android/proguard/mapping.txt
 ```
+
+Frames in your own `.cs` and `.ravia` files show the file and line. Frames inside Ravia's packages and the prebuilt Rust engine show function names only.
 
 ### Verifying Crash Hooks in CI
 

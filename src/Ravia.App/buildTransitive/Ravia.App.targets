@@ -19,7 +19,7 @@
     <!-- Release NativeAOT defaults for desktop App targets (overridable via -p:PublishAot=false; skipped in ManagedOnly).
          Preserve ICU globalization by default so CultureInfo date/number formatting works out of the box;
          size-constrained apps or minimal Linux containers without libicu may opt in via <InvariantGlobalization>true</InvariantGlobalization>. -->
-    <PublishAot Condition="'$(PublishAot)' == '' and '$(RaviaAppRole)' == 'App' and '$(Configuration)' == 'Release' and '$(TargetFramework)' != '' and '$(_RaviaEffectiveTargetPlatform)' == '' and '$(RaviaNativeMode)' != 'ManagedOnly'">true</PublishAot>
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(RaviaAppRole)' == 'App' and '$(Configuration)' == 'Release' and '$(TargetFramework)' != '' and '$(_RaviaEffectiveTargetPlatform)' == '' and '$(RaviaNativeMode)' != 'ManagedOnly' and !$(RuntimeIdentifier.StartsWith('ios')) and !$(RuntimeIdentifier.StartsWith('android'))">true</PublishAot>
     <InvariantGlobalization Condition="'$(InvariantGlobalization)' == '' and '$(RaviaAppRole)' == 'App' and '$(_RaviaEffectiveTargetPlatform)' == ''">false</InvariantGlobalization>
     <OptimizationPreference Condition="'$(OptimizationPreference)' == '' and '$(PublishAot)' == 'true'">Size</OptimizationPreference>
     <EventSourceSupport Condition="'$(EventSourceSupport)' == '' and '$(PublishAot)' == 'true'">false</EventSourceSupport>
@@ -39,6 +39,87 @@
   <!-- Unified native-mode (ManagedOnly | Prebuilt | Source), validation, coalesced Source build, dirty-cache invalidation, and staging. -->
   <Import Project="$(MSBuildThisFileDirectory)Ravia.App.Native.targets"
           Condition="Exists('$(MSBuildThisFileDirectory)Ravia.App.Native.targets')" />
+
+  <PropertyGroup>
+    <_RaviaIphonePublishHelp>This iPhone package would ship with CoreCLR: only the command 'dotnet publish' uses NativeAOT. Use 'dotnet publish -c Release -r ios-arm64' or 'ravia package ios', or set PublishAot=false.</_RaviaIphonePublishHelp>
+  </PropertyGroup>
+
+  <!-- Phone apps set PublishAot in their own project file: here it would be too late, because the phone SDKs have already
+       chosen the runtime. So this file does not set it, but reports a phone build that ends up on CoreCLR. The conditions
+       repeat the SDKs' own: Android uses NativeAOT when optimizing or publishing, iPhone only when publishing. -->
+  <Target Name="_ValidateRaviaPhoneNativeAot"
+          BeforeTargets="BeforeBuild;Publish"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(RaviaAppRole)' == 'App' and ('$(RaviaTargetPlatform)' == 'ios' or '$(RaviaTargetPlatform)' == 'android')">
+    <PropertyGroup>
+      <_RaviaPhoneAotIgnored Condition="'$(PublishAot)' == 'true' and '$(RaviaTargetPlatform)' == 'android' and ('$(Optimize)' == 'true' or '$(_IsPublishing)' == 'true') and '$(_AndroidRuntime)' != '' and '$(_AndroidRuntime)' != 'NativeAOT'">true</_RaviaPhoneAotIgnored>
+      <_RaviaPhoneAotIgnored Condition="'$(PublishAot)' == 'true' and '$(RaviaTargetPlatform)' == 'ios' and '$(_IsPublishing)' == 'true' and '$(_UseNativeAot)' != 'true'">true</_RaviaPhoneAotIgnored>
+    </PropertyGroup>
+    <Error Condition="'$(_RaviaPhoneAotIgnored)' == 'true'"
+           Code="RAVIA_PHONE_AOT"
+           Text="PublishAot=true was set too late and this app would ship with CoreCLR. Set it in the app's project file (.csproj) or in Directory.Build.props, not in a .targets file." />
+    <Error Condition="'$(PublishAot)' == 'true' and '$(RaviaTargetPlatform)' == 'ios' and '$(_IsPublishing)' != 'true' and '$(SdkIsDevice)' == 'true' and '$(Optimize)' == 'true' and ('$(ArchiveOnBuild)' == 'true' or '$(BuildIpa)' == 'true')"
+           Code="RAVIA_PHONE_AOT"
+           Text="$(_RaviaIphonePublishHelp)" />
+    <Message Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release'"
+             Importance="high"
+             Text="$(MSBuildProjectName): this Release phone app uses CoreCLR. How to switch to NativeAOT: https://ravia-ui.github.io/ravia/fundamentals/native-aot/#add-it-to-an-existing-app. To keep CoreCLR without this message, set PublishAot=false." />
+  </Target>
+
+  <!-- The Publish target reached without the `dotnet publish` command (`dotnet build -t:Publish`) would package a CoreCLR app. -->
+  <Target Name="_ValidateRaviaIphonePublish"
+          BeforeTargets="_PrePublish;Publish"
+          Condition="'$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'ios' and '$(PublishAot)' == 'true' and '$(_IsPublishing)' != 'true' and '$(SdkIsDevice)' == 'true' and '$(Optimize)' == 'true'">
+    <Error Code="RAVIA_PHONE_AOT" Text="$(_RaviaIphonePublishHelp)" />
+  </Target>
+
+  <!-- `dotnet build` (CoreCLR) and `dotnet publish` (NativeAOT) fill the same .app folder, and the iOS SDK never removes
+       old files from it. Without this, publishing after a build ships CoreCLR and every .dll next to the native code.
+       The SDK's strip and codesign stamps go too: otherwise it would skip both steps for the files it copies again.
+       So do CoreCLR's .dSYM folders next to the app, which would be published with it.
+       A project with RuntimeIdentifiers (plural) packages an outer app, whose build runs no BeforeBuild. -->
+  <Target Name="_RaviaCleanCoreClrFromAppBundle"
+          BeforeTargets="BeforeBuild;BuildOnlySettings"
+          DependsOnTargets="_GenerateBundleName"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'ios' and '$(_UseNativeAot)' == 'true'">
+    <ItemGroup Condition="'$(AppBundleDir)' != ''">
+      <_RaviaCoreClrFile Include="$(AppBundleDir)/**/*.dll;$(AppBundleDir)/Frameworks/libcoreclr.framework/**;$(AppBundleDir)/Frameworks/*.r2r.framework/**" />
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_RaviaCoreClrFile)' != ''">
+      <_RaviaIphoneOutputDir>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(AppBundleDir)', '..'))</_RaviaIphoneOutputDir>
+    </PropertyGroup>
+    <ItemGroup Condition="'@(_RaviaCoreClrFile)' != ''">
+      <_RaviaCoreClrSymbols Include="$([System.IO.Directory]::GetDirectories('$(_RaviaIphoneOutputDir)', 'libcoreclr.framework.dSYM'))" />
+      <_RaviaCoreClrSymbols Include="$([System.IO.Directory]::GetDirectories('$(_RaviaIphoneOutputDir)', 'libSystem.*.framework.dSYM'))" />
+      <_RaviaCoreClrSymbols Include="$([System.IO.Directory]::GetDirectories('$(_RaviaIphoneOutputDir)', '*.r2r.framework.dSYM'))" />
+    </ItemGroup>
+    <RemoveDir Condition="'@(_RaviaCoreClrFile)' != ''" Directories="$(AppBundleDir);@(_RaviaCoreClrSymbols)" />
+    <RemoveDir Condition="'@(_RaviaCoreClrFile)' != '' and '$(DeviceSpecificIntermediateOutputPath)' != ''"
+               Directories="$(DeviceSpecificIntermediateOutputPath)codesign;$(DeviceSpecificIntermediateOutputPath)strip" />
+  </Target>
+
+  <!-- The iOS SDK copies the assemblies for the NativeAOT compiler, but misses the .pdb of each one it has rewritten. Without
+       it, crash reports show no file or line for the app's own code. A later CoreCLR build trims the assemblies in the same
+       folder and stops at a .pdb that does not match, so every build first deletes
+       the copies listed by the last publish.
+       Samples do not import this file and repeat the target. -->
+  <Target Name="_RaviaCopyIphoneSymbolsForIlc"
+          AfterTargets="_PopulateLinkDirWhenSkippingILLink"
+          BeforeTargets="_RunILLink"
+          Condition="'$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'ios'">
+    <PropertyGroup>
+      <_RaviaIlcSymbolsList>$(IntermediateOutputPath)ravia-ilc-symbols.txt</_RaviaIlcSymbolsList>
+      <_RaviaCompilesWithIlcOnly Condition="'$(_UseNativeAot)' == 'true' and '$(_SkipILLink)' != 'false'">true</_RaviaCompilesWithIlcOnly>
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(_RaviaIlcSymbolsList)">
+      <Output TaskParameter="Lines" ItemName="_RaviaOldIlcSymbols" />
+    </ReadLinesFromFile>
+    <Delete Files="@(_RaviaOldIlcSymbols);$(_RaviaIlcSymbolsList)" />
+    <ItemGroup Condition="'$(_RaviaCompilesWithIlcOnly)' == 'true'">
+      <_RaviaIlcSymbols Include="@(ManagedAssemblyToLink->'%(RootDir)%(Directory)%(Filename).pdb')" Condition="Exists('%(RootDir)%(Directory)%(Filename).pdb')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_RaviaIlcSymbolsList)" Lines="@(_RaviaIlcSymbols->'$(IntermediateLinkDir)%(Filename).pdb')" Overwrite="true" WriteOnlyWhenDifferent="true" Condition="'$(_RaviaCompilesWithIlcOnly)' == 'true'" />
+    <Copy SourceFiles="@(_RaviaIlcSymbols)" DestinationFolder="$(IntermediateLinkDir)" SkipUnchangedFiles="true" />
+  </Target>
 
   <!-- Feature switch stripping for Ravia.Diagnostics in Release builds (0 B overhead under NativeAOT & mobile trimming). -->
   <ItemGroup Condition="'$(Configuration)' == 'Release' and '$(EnableRaviaDiagnostics)' != 'true'">

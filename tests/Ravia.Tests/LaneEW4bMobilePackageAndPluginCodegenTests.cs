@@ -259,6 +259,7 @@ public sealed class LaneEW4bMobilePackageAndPluginCodegenTests
             if (file == "dotnet" && args.Count > 0 && args[0] == "publish")
             {
                 Assert.Contains("-p:BuildIpa=true", args);
+                Assert.Contains("-p:RaviaTargets=ios", args);
                 Assert.Contains("-p:CodesignKey=Apple Distribution: Acme Inc (ABCDE12345)", args);
                 Assert.Contains("-p:CodesignProvision=Acme AppStore", args);
                 Assert.DoesNotContain(args, a => a.Contains("ArchiveOnBuild", StringComparison.OrdinalIgnoreCase));

@@ -252,15 +252,7 @@ internal static partial class RunTargetAdapters
         string rid = isSim ? (plan.SimulatorRid ?? "iossimulator-arm64") : "ios-arm64";
         string tfm = plan.Project.TargetFramework ?? "net11.0-ios";
 
-        var buildArgs = new List<string>
-        {
-            "build",
-            plan.Project.ProjectPath,
-            "-f", tfm,
-            "-c", plan.Options.Configuration,
-            "-r", rid,
-        };
-        DesktopTargetResolver.AppendPlannedBuildProperties(buildArgs, plan.Project, plan.Options);
+        List<string> buildArgs = CreateIosBuildArguments(plan.Project, plan.Options, tfm, rid, isSim);
 
         await stdout.WriteLineAsync($"[ravia run] Building iOS ({rid}, {plan.Options.Configuration})...").ConfigureAwait(false);
         ProcessCommandResult buildRes = await runner.RunAsync("dotnet", buildArgs, ct).ConfigureAwait(false);
@@ -453,6 +445,28 @@ internal static partial class RunTargetAdapters
             FileName: "adb",
             Arguments: ["-s", device.DeviceId, "logcat", "-T", "1"],
             RedirectStandardInput: true);
+
+    /// <summary>
+    /// Arguments of the <c>dotnet</c> command that produces the iOS app. Release on a physical iPhone publishes, because
+    /// <c>dotnet build</c> never uses NativeAOT there; the SDK cannot publish for the Simulator.
+    /// </summary>
+    private static List<string> CreateIosBuildArguments(
+        ResolvedRunProject project,
+        RunCommandOptions options,
+        string tfm,
+        string rid,
+        bool isSimulator)
+    {
+        bool publish = !isSimulator && string.Equals(options.Configuration, "Release", StringComparison.OrdinalIgnoreCase);
+        var args = new List<string> { publish ? "publish" : "build", project.ProjectPath, "-f", tfm, "-c", options.Configuration, "-r", rid };
+        if (publish)
+        {
+            args.Add("-p:BuildIpa=false");
+        }
+
+        DesktopTargetResolver.AppendPlannedBuildProperties(args, project, options);
+        return args;
+    }
 
     internal static string? ResolveBuiltIosAppBundle(
         ResolvedRunProject project,
@@ -779,9 +793,7 @@ internal static partial class RunTargetAdapters
                     string bundlePath = BuildDefaultIosAppBundlePath(project, options.Configuration, tfm, rid);
                     string bundleId = appId ?? project.AssemblyName;
 
-                    var iosSimBuildArgs = new List<string> { "build", project.ProjectPath, "-f", tfm, "-c", options.Configuration, "-r", rid };
-                    DesktopTargetResolver.AppendPlannedBuildProperties(iosSimBuildArgs, project, options);
-                    cmds.Add(new RunPlannedCommand("dotnet", iosSimBuildArgs));
+                    cmds.Add(new RunPlannedCommand("dotnet", CreateIosBuildArguments(project, options, tfm, rid, isSimulator: true)));
                     if (device.NeedsSimulatorBoot)
                     {
                         cmds.Add(new RunPlannedCommand("xcrun", ["simctl", "boot", device.DeviceId]));
@@ -824,9 +836,7 @@ internal static partial class RunTargetAdapters
                     string bundlePath = BuildDefaultIosAppBundlePath(project, options.Configuration, tfm, "ios-arm64");
                     string bundleId = appId ?? project.AssemblyName;
 
-                    var iosUsbBuildArgs = new List<string> { "build", project.ProjectPath, "-f", tfm, "-c", options.Configuration, "-r", "ios-arm64" };
-                    DesktopTargetResolver.AppendPlannedBuildProperties(iosUsbBuildArgs, project, options);
-                    cmds.Add(new RunPlannedCommand("dotnet", iosUsbBuildArgs));
+                    cmds.Add(new RunPlannedCommand("dotnet", CreateIosBuildArguments(project, options, tfm, "ios-arm64", isSimulator: false)));
                     cmds.Add(new RunPlannedCommand("xcrun", ["devicectl", "device", "install", "app", "--device", device.DeviceId, bundlePath]));
 
                     if (string.Equals(tunnelMode, "iproxy", StringComparison.OrdinalIgnoreCase) &&

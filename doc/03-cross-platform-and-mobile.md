@@ -71,7 +71,7 @@ If a greenfield app boots `MauiApp` (`Microsoft.Maui.Controls`) just to display 
 
 1. **Ultra-Thin Custom Window Hosts (~150–300 LOC per platform):**
    * **Desktop (`Windows`, `macOS`, `Linux`):** Target standard `net11.0` with `PublishAot=true` using **SDL3** (or raw Win32 `HWND` + Cocoa `NSWindow` + Wayland). Skipping WinUI 3 on Windows saves ~60 MB of RAM and opens the window in **< 30 ms**.
-   * **Mobile (`iOS`, `Android`):** Target `net11.0-ios` and `net11.0-android` directly using a bare `UIApplicationDelegate` (`CAMetalLayer`) and bare `Activity` (`SurfaceView`).
+   * **Mobile (`iOS`, `Android`):** Target `net11.0-ios` and `net11.0-android` directly using a bare `UIApplicationDelegate` (`CAMetalLayer`) and bare `Activity` (`SurfaceView`). Release builds are NativeAOT on both, as on desktop; `Debug` stays on CoreCLR for Hot Reload. Measured on 2026-12-25 with a plain page of the M10 sample, which carries the 3D engine: 24.5 MiB on an iPhone 13 and 91 MiB on a Samsung SM-S936B, where graphics buffers and the driver take most of it ([numbers](benchmarks/m10-lane-f-verification.md#nativeaot-is-the-release-default-on-both-phones-2026-12-25)). `make aot-check-mobile` checks that the packages stay free of CoreCLR.
 2. **AOT-Safe `Ravia.Bridge` Abstractions:**
    * Define clean, reflection-free C# interfaces (`IClipboard`, `IFileDialog`, `ISecureStore`, `IShare`, `IHaptics`, `INotifications`, `ITrayIcon`, `IMenuBar`).
    * **Mobile Implementation:** Delegate internally to standalone `<UseMauiEssentials>true</UseMauiEssentials>` + raw `UIKit`/`Android.*` bindings. Under `PublishAot=true`, unused `Essentials` classes are trimmed away completely—giving battle-tested mobile Keychain/Keystore, permissions, and sensors for kilobytes of binary size.

@@ -23,7 +23,7 @@
     <_RaviaIsWebTarget Condition="'$(RaviaTargetPlatform)' == 'browser' or '$(RuntimeIdentifier)' == 'browser-wasm' or '$(UsingMicrosoftNETSdkWebAssembly)' == 'true'">true</_RaviaIsWebTarget>
     <_RaviaIsWebTarget Condition="'$(_RaviaIsWebTarget)' == ''">false</_RaviaIsWebTarget>
     <!-- Set PublishAot before Sdk.targets for NuGet-mode multi-TFM desktop Release inner builds so RuntimeIdentifierInference and ILCompiler run cleanly. -->
-    <PublishAot Condition="'$(PublishAot)' == '' and '$(RaviaRepoRoot)' == '' and '$(Configuration)' == 'Release' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and '$(_RaviaIsWebTarget)' != 'true' and '$(IsTestProject)' != 'true' and '$(RaviaNativeMode)' != 'ManagedOnly'">true</PublishAot>
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(RaviaRepoRoot)' == '' and '$(Configuration)' == 'Release' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and '$(_RaviaIsWebTarget)' != 'true' and '$(IsTestProject)' != 'true' and '$(RaviaNativeMode)' != 'ManagedOnly' and !$(RuntimeIdentifier.StartsWith('ios')) and !$(RuntimeIdentifier.StartsWith('android'))">true</PublishAot>
 
     <!-- Early Continuous Native Generation (CNG) defaults. -->
     <RaviaValidatePermissions Condition="'$(RaviaValidatePermissions)' == ''">true</RaviaValidatePermissions>

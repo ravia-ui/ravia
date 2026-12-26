@@ -287,6 +287,14 @@ for app in apps:
 PY
 }
 
+# verify_android_native_aot <project folder> <assembly name>
+verify_android_native_aot() {
+  local package
+  for package in "$1"/bin/Release/net11.0-android/*-Signed.apk; do
+    "${REPO_ROOT}/tools/aot-check-mobile.sh" --verify-apk "${package}" --app "$2"
+  done
+}
+
 if [ "${SKIP_MOBILE}" -eq 0 ]; then
   echo "=== 3. Validating SingleApp iOS & Android Release builds (Must-Fail #3) ==="
   dotnet build "${SINGLE_DIR}/SingleApp/SingleApp.csproj" -f net11.0-ios -c Release -nr:false -p:NuGetAudit=false
@@ -333,6 +341,17 @@ for arc in archives:
 assert found_so, f"Expected lib/arm64-v8a/libravia_native.so inside Android archive(s): {[a.name for a in archives]}"
 print("Verified SingleApp iOS & Android Release: 0 Ravia.Native.osx-arm64 in assets, 0 .dylib leaks, arm64-v8a libravia_native.so packaged in archive")
 PY
+  verify_android_native_aot "${SINGLE_DIR}/SingleApp" SingleApp
+  # `dotnet build` never uses NativeAOT for iPhone, so publish once for a device. Keep this after verify_ios_exports:
+  # that check reads every .app below bin, and a NativeAOT app does not need to export the engine.
+  # The CoreCLR build before it proves that publishing removes the files that build leaves in the same .app folder.
+  IPHONE_ARGS=(-f net11.0-ios -c Release -r ios-arm64 -nr:false -p:NuGetAudit=false -p:EnableCodeSigning=false -p:_RequireCodeSigning=false)
+  dotnet build "${SINGLE_DIR}/SingleApp/SingleApp.csproj" "${IPHONE_ARGS[@]}"
+  dotnet publish "${SINGLE_DIR}/SingleApp/SingleApp.csproj" "${IPHONE_ARGS[@]}" -p:BuildIpa=false -p:TrimmerSingleWarn=false
+  SINGLE_IPHONE="${SINGLE_DIR}/SingleApp/bin/Release/net11.0-ios/ios-arm64/SingleApp.app"
+  "${REPO_ROOT}/tools/aot-check-mobile.sh" --verify-app "${SINGLE_IPHONE}" --symbols "${SINGLE_IPHONE}.dSYM" --source App.cs
+  # A CoreCLR build must still work on what publishing left in obj.
+  dotnet build "${SINGLE_DIR}/SingleApp/SingleApp.csproj" "${IPHONE_ARGS[@]}"
 fi
 
 echo "=== 4. Validating '--split' app template in pure NuGet mode ==="
@@ -358,6 +377,7 @@ for p in map(Path, sys.argv[1:]):
     assert not dylibs, f"macOS dylib leaked into {p.name}: {dylibs}"
 print("Verified SplitApp iOS & Android Release: 0 Ravia.Native.osx-arm64 in assets, 0 .dylib leaks")
 PY
+  verify_android_native_aot "${SPLIT_DIR}/SplitApp.Android" SplitApp.Android
 fi
 
 if [ "${SKIP_WEB}" -eq 0 ]; then

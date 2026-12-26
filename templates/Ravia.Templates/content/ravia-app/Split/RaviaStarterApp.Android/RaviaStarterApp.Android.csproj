@@ -8,6 +8,10 @@
     <ApplicationId>com.companyname.raviastarterapp</ApplicationId>
     <RaviaAppRole>App</RaviaAppRole>
     <RaviaSingleProject>false</RaviaSingleProject>
+    <!-- Release phone builds are NativeAOT; opt out with PublishAot=false. Must be set here: the SDK picks the runtime before package .targets run. -->
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release'">true</PublishAot>
+    <!-- The native engine exists for arm64 only. -->
+    <RuntimeIdentifiers Condition="'$(RuntimeIdentifiers)' == '' and '$(RuntimeIdentifier)' == '' and '$(Configuration)' == 'Release'">android-arm64</RuntimeIdentifiers>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
   </PropertyGroup>

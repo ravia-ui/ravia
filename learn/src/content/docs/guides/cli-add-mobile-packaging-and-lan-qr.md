@@ -23,6 +23,8 @@ ravia add --list --json
 
 ## 2. Signed Mobile Packaging (`ravia package ios` & `ravia package android`)
 
+Release packages are NativeAOT by default: machine code only, without CoreCLR or `.dll` files. See [Phone apps](/fundamentals/native-aot/#phone-apps-android--iphone) for the opt-out and for apps created before this default.
+
 Both mobile packagers reject raw password flags (`--keystore-pass`, `--key-pass`, `--password`, `--apple-password`) with exit code `2` so signing credentials never appear in `ps aux` or shell logs.
 
 ### Android `.aab` / `.apk`

@@ -54,7 +54,7 @@ Certain C# patterns cause .NET Edit-and-Continue "rude edits" that force an app 
 - **Live `EventSlotId` tracking:** Controls such as `<Image>` and `<TextInput>` update their `EventSlotId` in-place during `Render` so renumbering handlers during Hot Reload never dispatches events to the wrong slot.
 
 :::caution[Important]
-Hot Reload is a development-time JIT/interpreter workflow (`Debug` configuration). `Release` builds compile ahead-of-time (`PublishAot=true` on desktop, full AOT on iOS) with `MetadataUpdater.IsSupported == false` and zero Hot Reload overhead.
+Hot Reload is a development-time JIT/interpreter workflow (`Debug` configuration). `Release` builds compile ahead-of-time (`PublishAot=true` on desktop, Android and iPhone; `dotnet build` for iPhone and the Simulator stays on CoreCLR) with `MetadataUpdater.IsSupported == false` and zero Hot Reload overhead.
 :::
 
 ## Next Steps

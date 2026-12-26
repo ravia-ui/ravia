@@ -77,7 +77,8 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
     protected virtual bool EnableEdr => false;
 
     /// <inheritdoc />
-    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IosRaviaSceneDelegate))]
+    // Not `All`: that keeps the nested enums of NSObject and with them Enum.GetValues(Type), which NativeAOT refuses (IL3050).
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicMethods, typeof(IosRaviaSceneDelegate))]
     public override bool FinishedLaunching(UIApplication application, NSDictionary? launchOptions)
     {
         _shutdownCts ??= new CancellationTokenSource();

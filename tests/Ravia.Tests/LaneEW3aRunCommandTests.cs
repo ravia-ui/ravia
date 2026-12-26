@@ -273,6 +273,22 @@ public sealed class LaneEW3aRunCommandTests
         Assert.Equal("none", webNoTunnelDoc.RootElement.GetProperty("tunnelMode").GetString());
         Assert.Equal(JsonValueKind.Null, webNoTunnelDoc.RootElement.GetProperty("diagnosticsPort").ValueKind);
 
+        // iPhone NativeAOT needs `dotnet publish`: a physical iPhone in Release publishes, everything else builds.
+        Assert.Contains("-p:BuildIpa=false", await PlannedDotNetAsync("usb", "Release", "publish"));
+        Assert.DoesNotContain("-p:BuildIpa=false", await PlannedDotNetAsync("usb", "Debug", "build"));
+        Assert.DoesNotContain("-p:BuildIpa=false", await PlannedDotNetAsync("iPhone 16 Pro", "Release", "build"));
+
+        async Task<string[]> PlannedDotNetAsync(string device, string configuration, string verb)
+        {
+            using JsonDocument doc = await RunDryJsonAsync(["run", multiCsproj, "-t", "ios", "--device", device, "-c", configuration, "--dry-run", "--json"], runner, env, deps);
+            JsonElement dotnet = Assert.Single(
+                doc.RootElement.GetProperty("commands").EnumerateArray(),
+                static c => c.GetProperty("fileName").GetString() == "dotnet");
+            string[] args = [.. dotnet.GetProperty("arguments").EnumerateArray().Select(static a => a.GetString()!)];
+            Assert.Equal(verb, args[0]);
+            return args;
+        }
+
         // Zero streaming build/launch processes spawned in --dry-run!
         Assert.Empty(streaming.Started);
         Assert.DoesNotContain(runner.Invocations, static c => c.FileName == "dotnet");
@@ -611,6 +627,20 @@ public sealed class LaneEW3aRunCommandTests
         Assert.Contains("--terminate-existing", usbLaunch.Arguments);
         Assert.Contains("--console", usbLaunch.Arguments);
         Assert.Equal("5921", usbLaunch.Environment!["DEVICECTL_CHILD_RAVIA_DIAGNOSTICS_PORT"]);
+        Assert.Equal("build", usbBuild.Arguments[0]);
+
+        // 4. Release on a physical iPhone publishes, because `dotnet build` never uses NativeAOT there.
+        var releaseRunner = CreateMobileDiscoveryRunner();
+        int releaseExit = await RaviaCliApp.RunAsync(
+            ["run", csproj, "-t", "ios", "--device", "usb", "-c", "Release", "--non-interactive"],
+            usbOut, usbErr, null, null, releaseRunner, armMacEnv, null, CancellationToken.None,
+            new RunCommandDependencies(StreamingRunner: new FakeStreamingProcessRunner(exitCode: 0), PortProbe: new FakePortProbe(busyPorts: [])));
+        Assert.Equal(0, releaseExit);
+        RecordedInvocation release = Assert.Single(releaseRunner.Invocations, static c => c.FileName == "dotnet");
+        Assert.Equal("publish", release.Arguments[0]);
+        Assert.Contains("-p:BuildIpa=false", release.Arguments);
+        Assert.Contains("-p:RaviaTargets=ios", release.Arguments);
+        Assert.DoesNotContain("-p:EnableCodeSigning=false", release.Arguments);
     }
 
     // -----------------------------------------------------------------------

@@ -427,11 +427,39 @@ Managed objects are not a factor: the last collection left 0.3 MiB. The sample c
 
 **Tried, does not help:** `AndroidEnableAssemblyCompression=false` raised the page to 144.3 MiB (three launches, 144.3 to 144.4). .NET still copies the code, now to the native heap, and maps the larger store as well.
 
-#### Trial: NativeAOT on Android (2026-12-25)
+#### NativeAOT is the Release default on both phones (2026-12-25)
 
-The Android sample normally runs on CoreCLR with precompiled code. With `PublishAot=true` set temporarily in its own project file, `dotnet publish -c Release -r android-arm64` succeeded with .NET SDK 11.0.100 and `Microsoft.Android.Sdk` 37.2.65, without errors or trim and AOT warnings, without admin rights and without downloads. The failure noted in the known issues (`XA0009`/`XAPTP7000`) did not appear. Passing the property on the command line fails (`NETSDK1207`), because it reaches the compiler and analyzer projects. MiB of TOTAL PSS.
+Release builds of the M10 and M2c phone apps are NativeAOT now; the tables above were measured with CoreCLR. Both runtimes were built from the same source (`683565a` plus the NativeAOT change) with clean output and the same engine, and measured on the same day. Three runs or more per value, except the M2c memory.
 
-| | CoreCLR (today) | NativeAOT |
+| Samsung SM-S936B, Android 17 | CoreCLR | NativeAOT |
+|---|---|---|
+| M10 start (`am start -W`), six cold starts | 411 to 420 ms | 366 to 373 ms |
+| M10 plain page after 10 s, TOTAL PSS | 128.9 to 129.2 MiB | 90.5 to 90.7 MiB |
+| M10 helmet, warm | 212.6 to 213.2 MiB | 171.7 to 173.6 MiB |
+| M10 helmet, highest sampled peak | 234.3, 234.4, 235.9 MiB | 189.8, 190.8, 191.3 MiB |
+| M2c start, six cold starts | 435 to 449 ms | 377 to 395 ms |
+| M2c first page after about 8 s, one reading | 179.0 MiB | 132.6 MiB |
+| APK, M10 / M2c | 21.1 / 20.3 MB | 14.9 / 11.0 MB |
+
+| iPhone 13, signed Release build | CoreCLR | NativeAOT |
+|---|---|---|
+| M10 process start to `Main`, six launches | 49 to 69 ms | 22 to 40 ms |
+| M10 process start to the third display frame | 298 to 311 ms | 304 to 312 ms |
+| M10 plain page after 10 s, `phys_footprint` | 29.0 to 29.2 MiB | 24.4 to 24.5 MiB |
+| M10 helmet, warm | 85.7 to 86.0 MiB | 79.0 to 79.4 MiB |
+| M10 helmet, lifetime peak (gate 110 MiB) | 106.2, 106.5, 106.2 MiB | 102.5, 98.9, 99.6 MiB |
+| `.app` (`du`), M10 / M2c | 39.2 / 28.9 MB | 26.6 / 16.2 MB |
+
+- **Samsung:** about 39 MiB less without 3D and 44 MiB less at the helmet peak. The 250 MiB interim limit holds with room; the 110 MiB target is still missed.
+- **iPhone:** the helmet gate passes in all three native runs. The first picture does not come sooner, because the GPU setup after `Main` takes most of the time.
+- **Pages:** all 18 M10 pages and the M2c pages open on both phones as native code, with video, text input with the on-screen keyboard, going to the background and back, and rotation. Taps covered the WebView bridge, native controls and SQLite on both phones, and also audio and the store list on the Samsung. The M2c camera page shows its preview on the iPhone; on the Samsung it fails with both runtimes (see the known issues). Not tried: photos, recordings, purchases, push messages and biometrics.
+- **How:** the iPhone values and page checks come from builds with a temporary test driver (scripted touches, a start-time and footprint log), which is not in the repository.
+
+#### Trial: NativeAOT on Android (2026-12-25, before the change)
+
+At that time the Android sample ran on CoreCLR with precompiled code. With `PublishAot=true` set temporarily in its own project file, `dotnet publish -c Release -r android-arm64` succeeded with .NET SDK 11.0.100 and `Microsoft.Android.Sdk` 37.2.65, without errors or trim and AOT warnings, without admin rights and without downloads. The failure noted in the known issues (`XA0009`/`XAPTP7000`) did not appear. Passing the property on the command line fails (`NETSDK1207`), because it reaches the compiler and analyzer projects. MiB of TOTAL PSS.
+
+| | CoreCLR | NativeAOT |
 |---|---|---|
 | Plain page, 10 s after the start, three launches each | 130.4 to 130.5 | 89.7 to 90.1 |
 | 3D text page, settled | 175.4 | 141.0 |

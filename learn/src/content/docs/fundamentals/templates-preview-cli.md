@@ -28,7 +28,7 @@ dotnet new ravia -n FieldNotes --desktop-only
 `Ravia.App.targets` handles platform scoping automatically without `Microsoft.Maui.Controls`:
 
 - **`Platforms/Desktop/`**, **`Platforms/iOS/`** (`Info.plist` mapped via `Link="Info.plist"`), and **`Platforms/Android/`** (`AndroidManifest.xml`) are scoped automatically by `RaviaTargetPlatform`.
-- **Release NativeAOT defaults:** Desktop `Release` builds enable `PublishAot=true`, `System.GC.ConserveMemory=9`, `DirectPInvoke` (`ravia_native`), and Apple framework linker arguments while stripping `Ravia.Diagnostics` and `RaviaPreviewRegistry.g.cs` to `0 B`.
+- **Release NativeAOT defaults:** Desktop, Android and iPhone `Release` builds enable `PublishAot=true` (on iPhone with `dotnet publish`; see [Phone apps](/fundamentals/native-aot/#phone-apps-android--iphone)). Desktop builds also enable `System.GC.ConserveMemory=9`, `DirectPInvoke` (`ravia_native`), and Apple framework linker arguments while stripping `Ravia.Diagnostics` and `RaviaPreviewRegistry.g.cs` to `0 B`.
 - **Starter quality gate:** Every scaffolded solution includes a paired `MyApp.Tests` project verifying multi-screen navigation, `<Form>` editing, `VisualLinter`, and `ZeroGcAssert` (`0 B` steady-state GC).
 
 ## Reflection-Free `[RaviaPreview]` & `@attribute`

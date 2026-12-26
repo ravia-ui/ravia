@@ -133,6 +133,11 @@ internal static class PackageIosCommand
                 "-p:BuildIpa=true",
                 $"-p:IpaPackageDir={tempIpaDir}",
             };
+            if (resolved.IsMultiTargetSingleProject)
+            {
+                // Without the filter the desktop target is restored for ios-arm64 too, which fails with NativeAOT.
+                publishArgs.Add("-p:RaviaTargets=ios");
+            }
 
             if (signed)
             {

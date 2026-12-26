@@ -2,6 +2,10 @@
   <PropertyGroup>
     <TargetFramework>net11.0-android</TargetFramework>
     <OutputType>Exe</OutputType>
+    <!-- Release phone builds are NativeAOT; opt out with PublishAot=false. Must be set here: the SDK picks the runtime before package .targets run. -->
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release'">true</PublishAot>
+    <!-- The native engine exists for arm64 only. -->
+    <RuntimeIdentifiers Condition="'$(RuntimeIdentifiers)' == '' and '$(RuntimeIdentifier)' == '' and '$(Configuration)' == 'Release'">android-arm64</RuntimeIdentifiers>
     <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
     <AssemblyName>Ravia.Samples.M10.Android</AssemblyName>
     <RootNamespace>Ravia.Samples.M10.Android</RootNamespace>

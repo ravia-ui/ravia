@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net11.0-ios</TargetFramework>
     <OutputType>Exe</OutputType>
+    <!-- Release phone builds are NativeAOT; opt out with PublishAot=false. Must be set here: the SDK picks the runtime before package .targets run. -->
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release'">true</PublishAot>
     <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
     <AssemblyName>Ravia.Samples.M2c.iOS</AssemblyName>
     <RootNamespace>Ravia.Samples.M2c.iOS</RootNamespace>
@@ -27,4 +29,21 @@
     <ProjectReference Include="../../src/Ravia.Billing.Apple/Ravia.Billing.Apple.csproj" />
     <ProjectReference Include="../../src/Ravia.PushNotifications.Apple/Ravia.PushNotifications.Apple.csproj" />
   </ItemGroup>
+
+  <!-- Same as in Ravia.App.targets: source lines for the app's own code in NativeAOT crash reports. -->
+  <Target Name="_RaviaCopyIphoneSymbolsForIlc" AfterTargets="_PopulateLinkDirWhenSkippingILLink" BeforeTargets="_RunILLink">
+    <PropertyGroup>
+      <_RaviaIlcSymbolsList>$(IntermediateOutputPath)ravia-ilc-symbols.txt</_RaviaIlcSymbolsList>
+      <_RaviaCompilesWithIlcOnly Condition="'$(_UseNativeAot)' == 'true' and '$(_SkipILLink)' != 'false'">true</_RaviaCompilesWithIlcOnly>
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(_RaviaIlcSymbolsList)">
+      <Output TaskParameter="Lines" ItemName="_RaviaOldIlcSymbols" />
+    </ReadLinesFromFile>
+    <Delete Files="@(_RaviaOldIlcSymbols);$(_RaviaIlcSymbolsList)" />
+    <ItemGroup Condition="'$(_RaviaCompilesWithIlcOnly)' == 'true'">
+      <_RaviaIlcSymbols Include="@(ManagedAssemblyToLink->'%(RootDir)%(Directory)%(Filename).pdb')" Condition="Exists('%(RootDir)%(Directory)%(Filename).pdb')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_RaviaIlcSymbolsList)" Lines="@(_RaviaIlcSymbols->'$(IntermediateLinkDir)%(Filename).pdb')" Overwrite="true" WriteOnlyWhenDifferent="true" Condition="'$(_RaviaCompilesWithIlcOnly)' == 'true'" />
+    <Copy SourceFiles="@(_RaviaIlcSymbols)" DestinationFolder="$(IntermediateLinkDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

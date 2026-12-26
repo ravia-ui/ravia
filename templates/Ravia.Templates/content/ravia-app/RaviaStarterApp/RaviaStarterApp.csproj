@@ -28,12 +28,19 @@
     <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
     <RaviaAppRole>App</RaviaAppRole>
-    <PublishAot Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release' and '$(TargetFramework)' == 'net11.0' and '$(RaviaNativeMode)' != 'ManagedOnly'">true</PublishAot>
+    <!-- `dotnet publish -r <phone RID>` also restores the desktop target, so desktop settings skip phone RIDs. -->
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release' and '$(TargetFramework)' == 'net11.0' and '$(RaviaNativeMode)' != 'ManagedOnly' and !$(RuntimeIdentifier.StartsWith('ios')) and !$(RuntimeIdentifier.StartsWith('android'))">true</PublishAot>
+<!--#if (!desktop-only)-->
+    <!-- Release phone builds are NativeAOT; opt out with PublishAot=false. Must be set here: the SDK picks the runtime before package .targets run. -->
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release' and ('$(TargetFramework)' == 'net11.0-ios' or '$(TargetFramework)' == 'net11.0-android')">true</PublishAot>
+    <!-- The native engine exists for arm64 only. -->
+    <RuntimeIdentifiers Condition="'$(RuntimeIdentifiers)' == '' and '$(RuntimeIdentifier)' == '' and '$(Configuration)' == 'Release' and '$(TargetFramework)' == 'net11.0-android'">android-arm64</RuntimeIdentifiers>
+<!--#endif-->
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
 
     <!-- Pre-restore desktop RID resolution for explicit desktop native package selection. -->
-    <_RaviaDesktopRid Condition="'$(TargetFramework)' == 'net11.0' and '$(RuntimeIdentifier)' != ''">$([System.String]::Copy('$(RuntimeIdentifier)').ToLowerInvariant())</_RaviaDesktopRid>
+    <_RaviaDesktopRid Condition="'$(TargetFramework)' == 'net11.0' and '$(RuntimeIdentifier)' != '' and !$(RuntimeIdentifier.StartsWith('ios')) and !$(RuntimeIdentifier.StartsWith('android'))">$([System.String]::Copy('$(RuntimeIdentifier)').ToLowerInvariant())</_RaviaDesktopRid>
     <_RaviaDesktopRid Condition="'$(_RaviaDesktopRid)' == '' and '$(TargetFramework)' == 'net11.0' and '$(NETCoreSdkPortableRuntimeIdentifier)' != ''">$([System.String]::Copy('$(NETCoreSdkPortableRuntimeIdentifier)').ToLowerInvariant())</_RaviaDesktopRid>
     <_RaviaDesktopRid Condition="'$(_RaviaDesktopRid)' == '' and '$(TargetFramework)' == 'net11.0' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">osx-arm64</_RaviaDesktopRid>
     <_RaviaDesktopRid Condition="'$(_RaviaDesktopRid)' == '' and '$(TargetFramework)' == 'net11.0' and $([MSBuild]::IsOSPlatform('Windows')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">win-arm64</_RaviaDesktopRid>

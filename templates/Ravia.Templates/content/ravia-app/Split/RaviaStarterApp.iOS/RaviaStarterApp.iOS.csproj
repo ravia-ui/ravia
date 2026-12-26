@@ -8,6 +8,8 @@
     <ApplicationId>com.companyname.raviastarterapp</ApplicationId>
     <RaviaAppRole>App</RaviaAppRole>
     <RaviaSingleProject>false</RaviaSingleProject>
+    <!-- Release phone builds are NativeAOT; opt out with PublishAot=false. Must be set here: the SDK picks the runtime before package .targets run. -->
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release'">true</PublishAot>
     <UseInterpreter Condition="'$(UseMonoRuntime)' == 'true' and ('$(Configuration)' == '' or '$(Configuration)' == 'Debug')">true</UseInterpreter>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>

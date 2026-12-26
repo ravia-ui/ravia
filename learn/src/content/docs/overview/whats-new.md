@@ -7,6 +7,12 @@ Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every f
 
 ## Shipped Milestones
 
+### Release `0.1.0-alpha.6` — NativeAOT phone apps
+- **Release builds of Android and iPhone apps are NativeAOT by default** in new apps from `dotnet new ravia` and in the samples. The apps contain no CoreCLR and no `.dll` files. `Debug` and Hot Reload are unchanged, and `<PublishAot>false</PublishAot>` opts out.
+- **Existing apps need the new packages and a few lines in their project files.** After the package update, a Release build prints a message for as long as it still uses CoreCLR. See [Add it to an existing app](/fundamentals/native-aot/#add-it-to-an-existing-app).
+- **Fixed:** the single-project starter can be published for iPhone in Release, also with `ravia package ios`. It failed with `NETSDK1203`. Existing single-project apps need the new project file lines for this too.
+- `ravia run -c Release` on a physical iPhone now publishes, so it runs the same native code that you ship. Android Release packages contain `arm64` only.
+
 ### Release `0.1.0-alpha.6` — Milestone M15 (Component-Aware Rendering, 1-Arg `RaviaComponent.Render` & Guarded `CanvasScope`)
 - **Single 1-Arg `Render(scoped ref FrameBuilder b)` Contract:** Handwritten C# controls and `.ravia`-generated components now share one `Render(scoped ref FrameBuilder b)` contract with stack-only builder-local ownership (`FrameBuilder.OwnerId`), automatic lexical owner/scope restoration across `ComponentHost.RenderRoot`/`RenderChild`, `RenderFragment`/`RenderFragment<TContext>`, `ErrorBoundary` rollback, `RaviaWebHost`/`RaviaWebGpuHost`, and `WebCameraAdapterRegistry`. See [Custom Controls & 1-Arg `Render` Migration](/components/custom-controls-and-migration/).
 - **Zero-GC Authoring Helpers & Simple Dispatch:** Added `InteractionState`, `FrameBuilder.GetInteraction(uint key = 1)`, `InteractionPresets`, zero-GC `FrameBuilder.Button(ReadOnlySpan<byte> / ArenaInterpolatedStringHandler, uint key = 1)`, `RaviaComponent.OnEvent(in UiEvent)` routed via reserved `ElementNode.SimpleEventSlot` (`65535`; compiler slots capped at `65534` with `RAV003`), and `DuplicateTargetDiagnostics.TryFind` (`0 B` GC).
