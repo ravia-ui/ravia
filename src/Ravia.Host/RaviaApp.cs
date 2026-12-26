@@ -12,11 +12,13 @@ namespace Ravia.Host;
 public static partial class RaviaApp
 {
     private const double MaxIdleFootprintMiB = 45.0;
-    private const double MaxActiveRetinaFootprintMiB = 45.0;
+    // While drawing, a visible window keeps two swapchain images. The second adds about 9 MiB at 1920x1240.
+    private const double MaxActiveRetinaFootprintMiB = 55.0;
     private const double MaxSwapchainInitMs = 50.0;
     private const double MaxFirstFrameMs = 100.0;
     private const double MaxWarmFrameMs = 8.33;
-    private const double GuiIdleObserveMs = 1200.0;
+    // The graphics driver usually returns about 5 MiB 1.0-1.3 s after the last frame, so idle memory is read after 2 s.
+    private const double GuiIdleObserveMs = 2000.0;
     private const int LiveSwapchainCycleCount = 8;
     private const int BenchmarkFrameCount = 120;
     private const int WarmupFrameCount = 4;

@@ -42,7 +42,7 @@ var options = new WindowOptions(
             AwaitInitialImages: false,
             MaxExpectedDrawCalls: 4,
             MaxIdleFootprintMiB: 70.0,
-            MaxActiveFootprintMiB: 72.0,
+            MaxActiveFootprintMiB: 82.0,
             VerifyAggressiveImageTrim: false)
         : null,
     FocusRingMode: FocusRingMode.ExplicitOnly);

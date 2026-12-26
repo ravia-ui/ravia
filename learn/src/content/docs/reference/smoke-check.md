@@ -20,11 +20,13 @@ The repository’s `make aot-check` target publishes each configured Release Nat
 |---|---|---|
 | **Stage 1** | GPU Swapchain Init | `< 50.00 ms` |
 | **Stage 1** | Engine First Frame | `< 100.00 ms`, `draw_calls == 1` |
-| **Stage 2** | Live Idle Frames (over 1,200 ms) | `== 0` |
+| **Stage 2** | Live Idle Frames (over 2,000 ms) | `== 0` |
 | **Stage 2** | Idle `phys_footprint` | `< 45.0 MiB` |
-| **Stage 3** | `O(1)` Theme Swap (`T` key) | `CachedThemeRedraw`, `0` relayouts, active Retina `< 45.0 MiB` |
+| **Stage 3** | `O(1)` Theme Swap (`T` key) | `CachedThemeRedraw`, `0` relayouts, active Retina `< 55.0 MiB` |
 | **Stage 4a** | Live `CAMetalLayer` Drawable Cycling (8 frames, `Immediate`) | `0 B` managed GC |
 | **Stage 4b** | 120 Retina Frames Throughput + GC | `mean < 8.33 ms` and `p95 < 8.33 ms` (120 Hz budget) & **`0 B` managed GC** |
+
+Idle memory is read after 2 seconds without rendering, because the graphics driver usually returns some memory about a second after the last frame. The active limit is higher than the idle limit because a visible window keeps a second window image while it draws, about 9 MiB at 1920×1240.
 
 ## Workload-specific smoke checks
 

@@ -67,7 +67,7 @@ Ravia renders on demand. The table compares our performance targets with measure
 
 | Metric | Target | Measured in `M0` (macOS Apple Silicon NativeAOT) |
 | :--- | :--- | :--- |
-| **Idle Resident RAM (`phys_footprint`)** | **~35–40 MB** | **33.7 MB** idle · **36.6 MB** active Retina (`1920 × 1240`) |
+| **Idle Resident RAM (`phys_footprint`)** | **~35–40 MB** | **38 MiB** idle · **52 MiB** while drawing (`M0`, Retina `1920 × 1240`) |
 | **Cold Start to First GPU Frame** | **< 100 ms** | **6.3 ms** swapchain init · **18.9 ms** first rendered frame |
 | **Frame Throughput** | **120 Hz** (`< 8.33 ms`) | **2.00 ms** mean · **3.02 ms** p95 (`1` draw call, `260` instances) |
 | **Managed GC Allocations / Frame** | **0 bytes** | **0 B** across steady-state layout, UTF-8 text, and GPU submit |

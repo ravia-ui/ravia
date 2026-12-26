@@ -102,16 +102,16 @@ In the Ravia repository, `make aot-check-mobile` publishes the phone samples and
 
 ## Memory budgets (macOS arm64 Retina)
 
-The approximate readings below are historical examples. The limits in parentheses apply to each sample’s NativeAOT smoke check. The idle reading follows 1.2 seconds without rendering. The active reading follows a cached theme redraw.
+The approximate readings below are historical examples. The limits in parentheses apply to each sample’s NativeAOT smoke check. The idle reading follows 2 seconds without rendering. The active reading follows a cached theme redraw. The historical active readings of M0, M1 and M2a do not include the second window image that a visible window keeps while it draws, which adds about 9 MiB at 1920×1240.
 
 | Sample | Idle `phys_footprint` | Active Retina `phys_footprint` | Notes |
 |---|---|---|---|
-| `Ravia.Samples.M0` | **~33.3 MiB** (`< 45 MiB`) | **~36.1 MiB** (`< 45 MiB`) | Base engine + 2×4 MB `FrameArena` + glyph atlas |
-| `Ravia.Samples.M1` | **~33.6 MiB** (`< 45 MiB`) | **~36.4 MiB** (`< 45 MiB`) | `.ravia` / `.razor` components + springs + Hot Reload hooks |
+| `Ravia.Samples.M0` | **~33.3 MiB** (`< 45 MiB`) | **~36.1 MiB** (`< 55 MiB`) | Base engine + 2×4 MB `FrameArena` + glyph atlas |
+| `Ravia.Samples.M1` | **~33.6 MiB** (`< 45 MiB`) | **~36.4 MiB** (`< 55 MiB`) | `.ravia` / `.razor` components + springs + Hot Reload hooks |
 | `Ravia.Samples.M2a` | **~33.4 MiB** (`< 50 MiB`) | **~36.3 MiB** (`< 60 MiB`) | 5,000-row `<Virtualize>` + `<TextInput>` + `<Popover>` |
 | `Ravia.Samples.M2a2` | **~75.6 MiB** (`< 86 MiB`) | **~75.0 MiB** (`< 91 MiB`) | `2240×1520` Retina + `16.5 MiB` resident GPU textures + `HttpImageFetcher` |
 
-M2a targets 45 MiB idle and allows extra headroom for interactive controls. Its smoke check still requires one draw call. The default limits for minimal applications remain unchanged.
+M2a targets 45 MiB idle and allows extra headroom for interactive controls. Its smoke check still requires one draw call. Minimal applications use the default limits: 45 MiB idle and 55 MiB active.
 
 `make aot-check` warms the shader cache before starting a fresh process for the smoke check. GPU initialization must take less than 50 ms and the engine’s first frame less than 100 ms. Measure first use with an unprimed cache separately.
 
