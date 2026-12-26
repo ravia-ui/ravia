@@ -214,7 +214,9 @@ public sealed partial class RaviaRazorGenerator : IIncrementalGenerator
                 pair.Left,
                 pair.Right.PackageId,
                 pair.Right.Assets,
-                ct));
+                ct))
+            .Combine(resolverManifest)
+            .Select(static (pair, _) => pair.Left with { ModelResolverMissing = pair.Right is null });
 
         IncrementalValuesProvider<RazorSourceFile> razorFiles = context.AdditionalTextsProvider
             .Where(static text => IsRaviaMarkupFile(text.Path))

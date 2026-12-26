@@ -167,6 +167,9 @@ public sealed class KTX2Loader
         return new Ktx2LoadException(code, location, pointer);
     }
 
+    /// <summary>The renderer of <see cref="DetectSupport"/>, while it lives.</summary>
+    internal WebGPURenderer? Renderer => _renderer?.TryGetTarget(out WebGPURenderer? renderer) == true ? renderer : null;
+
     /// <summary>The loader's manager (owner-thread delivery of re-opens and retargets).</summary>
     internal LoadingManager Manager => _manager;
 

@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Ravia.Three.Loaders;
 
 namespace Ravia.Three.Addons.Loaders;
@@ -48,31 +49,58 @@ public sealed partial class GLTFLoader : Loader
 
     /// <summary>Returns a disposable validated document, without creating scene or GPU objects.</summary>
     public Task<GltfDocument> ParseAsync(string src, CancellationToken cancellationToken = default) =>
-        (Task<GltfDocument>)Subscribe(src, cancellationToken, scene: false);
+        (Task<GltfDocument>)(Subscribe(src, cancellationToken, scene: false) ?? Limit(scene: false));
 
-    private Task Subscribe(string src, CancellationToken cancellationToken, bool scene)
+    /// <summary>
+    /// Loads a scene for <paramref name="receiver"/>, which hears the end exactly once if this returns
+    /// <see langword="true"/>. It returns <see langword="false"/> while every place is taken: join
+    /// <see cref="GltfLoadQueue"/> first, then a place freed in between is not missed.
+    /// </summary>
+    /// <exception cref="GltfLoadException"><paramref name="src"/> is not a valid source.</exception>
+    internal bool TryReceive(string src, GltfReceiver receiver, CancellationToken cancellationToken) =>
+        Subscribe(src, cancellationToken, scene: true, receiver) is not null;
+
+    internal LoadingManager Manager => _manager;
+
+    internal KTX2Loader? Ktx2 => _ktx2;
+
+    /// <summary>Returns a place to the process-wide limit and wakes the models that wait for one.</summary>
+    private static void ReleaseRequest()
+    {
+        AssetWorker.Requests.Release();
+        GltfLoadQueue.Signal();
+    }
+
+    /// <summary>The task of the result, or <see langword="null"/> while the limits leave no place.</summary>
+    private Task? Subscribe(string src, CancellationToken cancellationToken, bool scene, GltfReceiver? receiver = null)
     {
         _manager.CheckOwner();
         ArgumentException.ThrowIfNullOrEmpty(src);
+        if (cancellationToken.IsCancellationRequested && receiver is not null)
+        {
+            receiver.Cancelled();
+            return Task.CompletedTask;
+        }
+
         if (cancellationToken.IsCancellationRequested) return scene ? Task.FromCanceled<GltfAsset>(cancellationToken) : Task.FromCanceled<GltfDocument>(cancellationToken);
         if (src.StartsWith('/') || src.StartsWith('\\')) throw new GltfLoadException("InvalidSource", "model");
         string source = src.Contains("://", StringComparison.Ordinal) || Path.Length == 0
             ? src : Path.TrimEnd('/') + "/" + src;
         var address = ModelAddress.Resolve(source);
         Request request;
-        Task task;
+        Task? task;
         lock (_gate)
         {
             if (_inFlight.TryGetValue(address, out Request? existing))
             {
                 if (!existing.IsCurrent) existing.Abandon();
-                else if (!scene || !existing.DocumentOnly) return existing.Subscribe(cancellationToken, scene);
+                else if (!scene || !existing.DocumentOnly) return existing.Subscribe(cancellationToken, scene, receiver);
             }
 
-            if (!AssetWorker.Requests.Wait(0)) return Limit(scene);
+            if (!AssetWorker.Requests.Wait(0)) return null;
             request = new Request(this, address);
             _inFlight[address] = request;
-            task = request.Subscribe(cancellationToken, scene);
+            task = request.Subscribe(cancellationToken, scene, receiver);
         }
 
         request.Start();
@@ -107,20 +135,20 @@ public sealed partial class GLTFLoader : Loader
 
         internal override bool Abandoned => Volatile.Read(ref _ended);
 
-        internal Task Subscribe(CancellationToken token, bool scene)
+        internal Task? Subscribe(CancellationToken token, bool scene, GltfReceiver? receiver)
         {
-            if (_waiters.Count == 8) return Limit(scene);
-            var waiter = new Waiter(this, token, scene) { Document = _joinableDocument?.Share() };
+            if (_waiters.Count == 8) return null;
+            var waiter = new Waiter(this, token, scene, receiver) { Document = _joinableDocument?.Share() };
             _waiters.Add(waiter);
             waiter.Arm();
-            return waiter.Scene is { } result ? result.Task : waiter.Source!.Task;
+            return waiter.Task;
         }
 
         internal void Start()
         {
             if (Abandoned)
             {
-                AssetWorker.Requests.Release();
+                ReleaseRequest();
                 return;
             }
 
@@ -218,7 +246,7 @@ public sealed partial class GLTFLoader : Loader
                 if (_ended)
                 {
                     document?.Dispose();
-                    AssetWorker.Requests.Release();
+                    ReleaseRequest();
                     return;
                 }
 
@@ -308,10 +336,15 @@ public sealed partial class GLTFLoader : Loader
                 waiter.Disarm();
                 waiter.Release();
                 _waiters.Remove(waiter);
-                if (waiter.Scene is not null && _sceneStop is not null &&
-                    !_waiters.Exists(static w => w.Scene is not null && !w.IsCancelled))
+                if (waiter.WantsScene && _sceneStop is not null &&
+                    !_waiters.Exists(static w => w.WantsScene && !w.IsCancelled))
                     _sceneStop.Cancel();
-                if (_waiters.Count != 0) return;
+                if (_waiters.Count != 0)
+                {
+                    GltfLoadQueue.Signal(); // A full request has room again.
+                    return;
+                }
+
                 End(true);
             }
 
@@ -355,6 +388,7 @@ public sealed partial class GLTFLoader : Loader
                 return;
             }
 
+            List<Waiter>? receivers = null;
             lock (loader._gate)
             {
                 if (_ended) return;
@@ -365,13 +399,47 @@ public sealed partial class GLTFLoader : Loader
                 }
 
                 if (_ended) return;
-                bool scenes = _waiters.Exists(static waiter => waiter.Scene is not null);
+                bool scenes = _waiters.Exists(static waiter => waiter.WantsScene);
                 if (!scenes) _sceneFailure = null;
                 if (scenes && _failure is null && _sceneFailure is null) _images?.Publish();
+                for (int i = 0; i < _waiters.Count; i++)
+                {
+                    if (_waiters[i].Receiver is null) continue;
+                    _waiters[i].Disarm();
+                    (receivers ??= new(_waiters.Count)).Add(_waiters[i]);
+                    _waiters.RemoveAt(i--);
+                }
+
                 End(false);
             }
 
-            _manager.Notify(Snapshot(_failure is null && _sceneFailure is null ? LoadStage.Completed : LoadStage.Failed));
+            GltfLoadException? failure = _failure ?? _sceneFailure;
+            ExceptionDispatchInfo? thrown = receivers is null ? null : Hand(receivers, failure);
+            _manager.Notify(Snapshot(failure is null ? LoadStage.Completed : LoadStage.Failed));
+            thrown?.Throw();
+        }
+
+        /// <summary>
+        /// Calls the receivers outside every lock: they run app code, which may start, cancel or end loads. One that throws
+        /// does not keep the others from their model.
+        /// </summary>
+        private static ExceptionDispatchInfo? Hand(List<Waiter> receivers, GltfLoadException? failure)
+        {
+            ExceptionDispatchInfo? thrown = null;
+            foreach (Waiter waiter in receivers)
+            {
+                if (failure is not null) waiter.Release();
+                try
+                {
+                    waiter.Receiver!.Receive(failure is null ? waiter.Asset : null, failure);
+                }
+                catch (Exception error)
+                {
+                    thrown ??= ExceptionDispatchInfo.Capture(error);
+                }
+            }
+
+            return thrown;
         }
 
         private void End(bool cancelled)
@@ -395,7 +463,7 @@ public sealed partial class GLTFLoader : Loader
             foreach (var waiter in _waiters)
             {
                 waiter.Disarm();
-                var failure = _failure ?? (waiter.Scene is null ? null : _sceneFailure);
+                var failure = _failure ?? (waiter.WantsScene ? _sceneFailure : null);
                 if (cancelled || failure is not null) waiter.Release();
                 if (cancelled) waiter.TryCancel();
                 else if (waiter.Scene is { } scene)
@@ -408,15 +476,30 @@ public sealed partial class GLTFLoader : Loader
             }
 
             _document?.Dispose();
-            if (_ready) AssetWorker.Requests.Release();
+            if (_ready) ReleaseRequest();
         }
 
-        private sealed class Waiter(Request request, CancellationToken token, bool scene)
+        private sealed class Waiter(Request request, CancellationToken token, bool scene, GltfReceiver? receiver)
         {
+            // One of the three gets the result.
             internal readonly TaskCompletionSource<GltfDocument>? Source = scene ? null : new(TaskCreationOptions.RunContinuationsAsynchronously);
-            internal readonly TaskCompletionSource<GltfAsset>? Scene = scene ? new(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+            internal readonly TaskCompletionSource<GltfAsset>? Scene = scene && receiver is null ? new(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+            internal readonly GltfReceiver? Receiver = receiver;
+            internal bool WantsScene => scene;
+            internal Task Task => Scene?.Task ?? Source?.Task ?? Task.CompletedTask;
             internal GltfAsset? Asset;
-            internal bool TryCancel() => Scene?.TrySetCanceled() ?? Source!.TrySetCanceled();
+            private bool _cancelled;
+
+            /// <summary>Called under the loader's gate.</summary>
+            internal bool TryCancel()
+            {
+                if (Receiver is null) return Scene?.TrySetCanceled() ?? Source!.TrySetCanceled();
+                if (_cancelled) return false;
+                _cancelled = true;
+                Receiver.Cancelled();
+                return true;
+            }
+
             internal void Release()
             {
                 Document?.Dispose();

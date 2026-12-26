@@ -24,6 +24,19 @@ public sealed partial class ThreeState
     internal Loaders.AssetPump? AssetPump { get; set; }
     internal event Action? AssetShutdown;
 
+    /// <summary>
+    /// Raised by the first frame that finds the device ready while someone listens. The native renderer knows its device only
+    /// after it drew once, which is later than the callbacks of that frame. Handlers remove themselves and do not start work
+    /// inline: they run inside a frame.
+    /// </summary>
+    internal event Action? DeviceBecameReady;
+
+    /// <summary>Called by the frame after it read the native state.</summary>
+    internal void ReportDevice()
+    {
+        if (DeviceBecameReady is { } ready && Renderer.DeviceReady) ready();
+    }
+
     private static readonly Action<ThreeState, double> s_loop = static (state, timeMs) => state.RunFrame(timeMs);
 
     private readonly Camera _defaultCamera;
@@ -287,6 +300,7 @@ public sealed partial class ThreeState
         Texts = null;
         AssetShutdown?.Invoke();
         AssetShutdown = null;
+        DeviceBecameReady = null;
         AssetPump = null;
         _armed = false;
         Renderer.ClearAnimationLoopQuiet();
@@ -364,6 +378,7 @@ public sealed partial class ThreeState
         if (Texts?.Update() == true) Invalidate();
         PlaceEditors();
         Renderer.Render(Scene, Camera);
+        ReportDevice();
         Overlay?.Update();
     }
 

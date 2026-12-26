@@ -106,6 +106,7 @@ internal sealed class DecodedImageHandle : SafeHandle
         else if (!_storage.Release(handle, _transient - Loaders.GltfImageStorage.OwnerBytes))
         {
             ReleaseFailed = true;
+            DecodeScheduler.SignalRoom(); // Models that wait for this memory would wait for ever.
             return false;
         }
         _ = Interlocked.Decrement(ref s_live);

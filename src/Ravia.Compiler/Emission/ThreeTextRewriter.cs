@@ -1,3 +1,4 @@
+using Ravia.Compiler.Assets;
 using Ravia.Compiler.Parsing;
 
 namespace Ravia.Compiler.Emission;
@@ -5,7 +6,8 @@ namespace Ravia.Compiler.Emission;
 /// <summary>
 /// Gives <c>&lt;Text&gt;</c> its meaning inside a <c>&lt;ThreeCanvas&gt;</c>: there it is the 3D text component of
 /// <c>Ravia.Three.Addons</c>, and inside <c>&lt;Html&gt;</c> it is UI text again. It runs on the parsed document, so the
-/// rest of the emitter sees an ordinary component tag. Without <c>Ravia.Three.Addons</c> nothing changes.
+/// rest of the emitter sees an ordinary component tag. The same walk hands every tag to <see cref="ThreeGltfSources"/>.
+/// Without <c>Ravia.Three.Addons</c> nothing changes.
 /// </summary>
 internal sealed class ThreeTextRewriter
 {
@@ -22,17 +24,20 @@ internal sealed class ThreeTextRewriter
     private readonly ComponentMetadataTable _components;
     private readonly List<RazorDiagnosticInfo> _diagnostics;
     private readonly List<RazorElementNode>? _shortTexts;
+    private readonly AssetPackageTable? _assets;
 
     private ThreeTextRewriter(
         RazorDocumentModel doc,
         ComponentMetadataTable components,
         List<RazorDiagnosticInfo> diagnostics,
-        List<RazorElementNode>? shortTexts)
+        List<RazorElementNode>? shortTexts,
+        AssetPackageTable? assets)
     {
         _doc = doc;
         _components = components;
         _diagnostics = diagnostics;
         _shortTexts = shortTexts;
+        _assets = assets;
     }
 
     /// <summary>
@@ -78,12 +83,16 @@ internal sealed class ThreeTextRewriter
         return span.StartOffset >= element.Span.StartOffset && span.StartOffset < last.StartOffset + last.Length;
     }
 
-    /// <summary>Returns <paramref name="doc"/> itself if it has no short 3D text. Spans and attributes are kept.</summary>
+    /// <summary>
+    /// Returns <paramref name="doc"/> itself if it has no short 3D text and no model to connect. Spans are kept. Without
+    /// <paramref name="assets"/> models are left alone.
+    /// </summary>
     public static RazorDocumentModel Rewrite(
         RazorDocumentModel doc,
         ComponentMetadataTable components,
         List<RazorDiagnosticInfo> diagnostics,
-        List<RazorElementNode>? shortTexts = null)
+        List<RazorElementNode>? shortTexts = null,
+        AssetPackageTable? assets = null)
     {
         if (!components.TryResolveComponent(TextTag, doc.Namespace, doc.Usings, out _))
         {
@@ -91,7 +100,7 @@ internal sealed class ThreeTextRewriter
         }
 
         EquatableArray<RazorNode> nodes = doc.RootNodes;
-        return new ThreeTextRewriter(doc, components, diagnostics, shortTexts).RewriteList(ref nodes, inScene: false)
+        return new ThreeTextRewriter(doc, components, diagnostics, shortTexts, assets).RewriteList(ref nodes, inScene: false)
             ? doc with { RootNodes = nodes }
             : doc;
     }
@@ -198,6 +207,11 @@ internal sealed class ThreeTextRewriter
         if (isShortText)
         {
             _shortTexts?.Add(element);
+        }
+
+        if (_assets is { } assets && !IsSlot(element, parent))
+        {
+            element = ThreeGltfSources.Rewrite(element, _doc, _components, assets, _diagnostics);
         }
 
         EquatableArray<RazorNode> children = element.Children;

@@ -47,10 +47,17 @@ internal sealed class AssetFailure(int status, string diagnostic) : Exception(di
     internal bool Transient { get; private init; }
 
     /// <summary>
+    /// Not <see langword="null"/>: other work takes the room now, and the same request can succeed once
+    /// <see cref="DecodeScheduler.HasRoom"/> is true for this many bytes of pixels.
+    /// </summary>
+    internal long? Awaits { get; init; }
+
+    /// <summary>
     /// An admission refusal (status 5) of <paramref name="bytes"/> from a partition of <paramref name="limit"/> bytes:
     /// transient unless the request is larger than the whole partition.
     /// </summary>
-    internal static AssetFailure Refused(long bytes, long limit) => new(5, string.Empty) { Transient = bytes <= limit };
+    internal static AssetFailure Refused(long bytes, long limit, bool awaitRoom = false) =>
+        new(5, string.Empty) { Transient = bytes <= limit, Awaits = awaitRoom && bytes <= limit && !GltfImageStorage.Current.Faulted ? 0 : null };
 }
 
 /// <summary>Owns the sole native job until cancellation registrations and synchronous calls drain.</summary>
@@ -62,9 +69,10 @@ internal sealed class AssetWorker : IDisposable
 
     internal static void ReserveTransient(long bytes)
     {
-        if (!Transient.TryReserve(bytes)) throw AssetFailure.Refused(bytes, Transient.Limit);
+        if (!Transient.TryReserve(bytes)) throw AssetFailure.Refused(bytes, Transient.Limit, awaitRoom: true);
         if (F3Admission.Assets.TryReserve(bytes)) return;
         Transient.Release(bytes);
+        if (Transient.Used == 0) DecodeScheduler.SignalRoom();
         throw AssetFailure.Refused(bytes, F3Admission.Assets.Limit);
     }
 
@@ -72,6 +80,7 @@ internal sealed class AssetWorker : IDisposable
     {
         F3Admission.Assets.Release(bytes);
         Transient.Release(bytes);
+        if (bytes != 0 && Transient.Used == 0) DecodeScheduler.SignalRoom();
     }
 
     internal static readonly F3Admission.Partition Retained = new(32, 128);

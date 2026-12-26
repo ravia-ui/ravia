@@ -43,10 +43,16 @@ internal sealed class LabelRig : IDisposable
         Settle();
     }
 
+    /// <summary>A pick tree is built on another thread and wakes the canvas once when it is done, perhaps right after the last step.</summary>
     internal void Settle()
     {
-        Rig.RunUntilIdle();
-        Assert.True(Rig.IsIdle);
+        for (int i = 0; i < 3; i++)
+        {
+            Rig.RunUntilIdle();
+            if (Rig.IsIdle) return;
+        }
+
+        Assert.Fail("The canvas did not become idle.");
     }
 
     internal int Node(string testId)

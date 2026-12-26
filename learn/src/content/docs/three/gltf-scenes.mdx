@@ -3,7 +3,7 @@ title: Display a glTF scene
 description: Load a packaged scene, position a copy and release it when the view closes.
 ---
 
-Use `GLTFLoader.LoadAsync` when you want to display a model. Start with the [package and resolver setup](/three/gltf-loading/), include `models/panel.glb` and create the loader on the canvas owner thread. Keep its loading manager alive while the view uses the model. In the M10 sample, open *Inspect glTF* and load the scene to try removing either copy.
+To show a model from markup, use [`<Gltf>`](/three/gltf-component/). Use `GLTFLoader.LoadAsync` when you want to load and place it in code. Start with the [package and resolver setup](/three/gltf-loading/), include `models/panel.glb` and create the loader on the canvas owner thread. Keep its loading manager alive while the view uses the model. In the M10 sample, open *Inspect glTF* and load the scene to try removing either copy.
 
 ## Keep a copy on screen
 

@@ -66,6 +66,9 @@ internal readonly struct AssetPackageTable : IEquatable<AssetPackageTable>
     public readonly EquatableArray<string> LocalAssets;
     public readonly EquatableArray<AssetPackageEntry> Packages;
 
+    /// <summary>The project does not generate <c>ModelAssets</c>. False if it does or if nobody asked.</summary>
+    public bool ModelResolverMissing { get; init; }
+
     public AssetPackageTable(
         EquatableArray<string> localAssets,
         EquatableArray<AssetPackageEntry> packages)
@@ -330,7 +333,8 @@ internal readonly struct AssetPackageTable : IEquatable<AssetPackageTable>
 
     public bool Equals(AssetPackageTable other) =>
         LocalAssets.Equals(other.LocalAssets) &&
-        Packages.Equals(other.Packages);
+        Packages.Equals(other.Packages) &&
+        ModelResolverMissing == other.ModelResolverMissing;
 
     public override bool Equals(object? obj) => obj is AssetPackageTable other && Equals(other);
 
@@ -338,7 +342,7 @@ internal readonly struct AssetPackageTable : IEquatable<AssetPackageTable>
     {
         unchecked
         {
-            return (LocalAssets.GetHashCode() * 397) ^ Packages.GetHashCode();
+            return (((LocalAssets.GetHashCode() * 397) ^ Packages.GetHashCode()) * 397) ^ (ModelResolverMissing ? 1 : 0);
         }
     }
 }

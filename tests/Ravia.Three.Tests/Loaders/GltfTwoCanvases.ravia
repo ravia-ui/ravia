@@ -1,0 +1,35 @@
+@namespace Ravia.Three.Tests.Loaders
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+@* M10c F3a-4: models of two canvases compete for the same places. The first source is a literal of this project. *@
+<Row Class="w-full h-full">
+    @if (ShowLeft)
+    {
+        <ThreeCanvas Class="flex-1">
+            <Gltf @ref="Left" Src="@LeftSrc" Assets="@Open" />
+        </ThreeCanvas>
+    }
+    <ThreeCanvas Class="flex-1">
+        <Gltf @ref="Right" Src="@RightSrc" Assets="@Open" />
+        <Gltf @ref="Literal" Src="Loaders/Fixtures/scene.glb" />
+    </ThreeCanvas>
+</Row>
+
+@code {
+    public Gltf? Left;
+    public Gltf? Right;
+    public Gltf? Literal;
+    public bool ShowLeft { get; set; } = true;
+    public string? LeftSrc { get; set; }
+    public string? RightSrc { get; set; }
+    public THREE.ModelAssetOpen? Open { get; set; }
+
+    public void Set(Action<GltfTwoCanvases> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+}

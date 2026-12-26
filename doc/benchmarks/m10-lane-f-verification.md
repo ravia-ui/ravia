@@ -178,6 +178,25 @@ The review of these fixes found that the names in messages were corrected for th
 
 **Known limits, not caused by this slice:** emoji leave an empty space on both phones, in flat labels too. The Samsung's `NotoColorEmoji.ttf` uses the COLRv1 format, which the engine's rasterizer (`swash` 0.2.10) does not draw; the cause on the iPhone was not looked for. Latin text on the iPhone 13 is drawn in a pixel font, as before.
 
+## Declarative glTF (F3a-4 part 1)
+
+On `main`, 2026-12-26. `<Gltf Src>` and `UseGltf` load a model inside `<ThreeCanvas>`, show a placeholder while it loads or after it failed, and give everything back when the tag leaves. A wrong literal `Src` is a build error (RAV021). The *Inspect glTF* sample (route 31) has buttons for it, and `RAVIA_M10_BENCH=gltf` opens that page at start. The build-time optimizer and the gallery are not part of this.
+
+- **Tests on `main`:** 5,077 C# tests with 90.18 % line coverage, and 725 Rust tests (92.3, 91.2 and 97.6 % for the three parts). 2,262 of the C# tests are in `Ravia.Three.Tests`, 515 in `Ravia.Compiler.Tests`. New and changed C# lines: 97.6 % (645 of 661).
+- **Two retries, one test each:** `M4cZeroGcAndTestIdTests.SteadyStateZeroGc_PassesOnGpuEnabledAndPostResizePaths_AndDetectsAllocations` saw 6,216 B in the first coverage run. It allows no warm-up frame, and its project does not load `Ravia.Three`. It passed in every later run; the cause is not known. `ShadowRecordFlowTests.PendingReplacementDropsOldPixelsAndRetainsOrdinal` failed once in the last run. It expects a full texture budget, but the process-wide budget reclaims a texture that an earlier test left behind; a probe that left one made it fail the same way. The test is older than this slice and was not changed.
+- **Test race fixed:** `LabelRig.Settle` checked twice whether the canvas was idle, and a pick tree finished on another thread in between. A pause of 30 ms made the test fail every time; the new version passes with the same pause.
+- **Gates on `main`, on the final code:** format check, lint, `make docs`, all 15 AOT samples and `make aot-check-mobile` pass. The parts of `make ci` ran separately: the Xcode linker bug (E0463) had stopped it in lint, and the C# tests ran in parts with their coverage merged. The startup limits were checked one sample at a time. M10 missed the limit for the first frame once (102 ms, limit 100) and M15 the one for GPU startup (77 ms, limit 50); both passed on the second try. Under load any sample can miss them. After the five low fixes only the checks they can affect ran again, and passed: format, lint, all of `Ravia.Three.Tests`, `make docs`, M10 and the phone packages.
+- **Reviews:** two rounds with two reviewers and the spec audit, then a check of the last fixes. Two high findings, both about models that share decoding memory: one failed for good with `Limit`, and two visible images kept pushing each other out. Both are fixed with tests. The last verdict is clear.
+- **Review by a second model** (Gemini Neon, three rounds, on `main`): 3 high, 2 medium and 5 low findings, all fixed; the last verdict is clear with nothing open. Each high and medium fix has a test that fails without it. A model could stay in the loading state for good after a refused post, three callbacks did not check that they run on the UI thread, and an old timer could drop pixels too early or end the timer that followed it.
+- **Tests checked:** every new mechanism was switched off once, and each time a test failed. The wake-up after a failed native release has no test of its own.
+
+| Platform | Result |
+|---|---|
+| macOS | The loaded, failed and removed states were rendered without a window at 960×540 and 390×844 and looked at. The window itself was not opened. |
+| iOS Simulator (iPhone 17 Pro, Debug) | Load, fail, repair, reload and remove work, driven by a temporary script because taps were not possible. 0.00 s of CPU over 10 idle seconds. |
+| Android Emulator (host GPU) | The same steps with real taps, and a return from the background. 0 CPU ticks over 10 idle seconds. No crash in the log. |
+| iPhone 13, Samsung SM-S936B | Not run yet. |
+
 ## Precompressed KTX2 (F3a-3 step 3a)
 
 Branch `lane/f-m10c-x`, 2026-12-20, not landed. Step 3a covers precompressed ASTC 4×4, BC7, ETC2 RGBA8 and RGBA8 KTX2 files, `KTX2Loader`, and glTF `KHR_texture_basisu` through `GLTFLoader.SetKTX2Loader`. Basis Universal (step 3b) is not implemented.

@@ -8,7 +8,7 @@ internal sealed class GltfImageDecode(ReadOnlyMemory<byte> encoded, int index) :
     private readonly ReadOnlyMemory<byte> _bytes = encoded;
     private readonly int _index = index;
     // Capture once, before admission. Recovery uses a different worker without ExecutionContext.
-    internal GltfImageStorage Storage { get; } = GltfImageStorage.OverrideForTests.Value ?? GltfImageStorage.Shared;
+    internal GltfImageStorage Storage { get; } = GltfImageStorage.Current;
     private int _width;
     private int _height;
     private uint _quote;
@@ -31,22 +31,26 @@ internal sealed class GltfImageDecode(ReadOnlyMemory<byte> encoded, int index) :
         int unit = GltfImageStorage.Granularity;
         if (unit == 0) throw new AssetFailure(4, string.Empty);
         long remaining = AssetWorker.Transient.Limit - AssetWorker.Transient.Used;
-        if (remaining < GltfImageStorage.Allowance) throw new AssetFailure(5, string.Empty);
+        if (remaining < GltfImageStorage.Allowance) throw new AssetFailure(5, string.Empty) { Awaits = 0 };
         AssetWorker.ReserveTransient(remaining);
         bool batch = false, heavy = false, success = false;
         // A prior reader may fault concurrently. Only this batch's failed cleanup overrides cancellation.
         bool cleanupFailed = false;
         int status = 0;
+        long? awaits = null;
         GltfImageDecode? current = null;
         try
         {
             F3Admission.Heavy.Wait(token);
             heavy = true;
             status = InspectBatch(images, token, unit, remaining, ref current, out long total, out long workspace);
+            // With the whole partition the same images may fit.
+            if (status == 5 && current is null && remaining < AssetWorker.Transient.Limit) awaits = 0;
             if (status == 0 && !token.IsCancellationRequested)
             {
                 status = DecodeScheduler.BeginBatch(total, recovery, storage);
                 batch = status == 0;
+                if (status == 5 && total <= DecodeScheduler.PendingBytesCap) awaits = total;
             }
 
             if (batch && !token.IsCancellationRequested)
@@ -100,6 +104,7 @@ internal sealed class GltfImageDecode(ReadOnlyMemory<byte> encoded, int index) :
         if (success) return;
         if (cleanupFailed) throw current?.Error(7) ?? new AssetFailure(7, string.Empty);
         token.ThrowIfCancellationRequested();
+        if (awaits is not null) throw new AssetFailure(status, string.Empty) { Awaits = awaits };
         throw current?.Error(status) ?? new AssetFailure(status, string.Empty);
     }
 
@@ -236,7 +241,7 @@ internal sealed class GltfImageOrigin : IDisposable
     private readonly TextureImage _metadata;
     private readonly IDisposable _retained;
     private readonly LoadingManager _manager;
-    private readonly long _generation = RaviaHotReloadRegistry.UpdateCount;
+    private long _generation = RaviaHotReloadRegistry.UpdateCount; // Of the recovery that runs, which a hot reload ends.
     private readonly CancellationTokenSource _stop;
     private readonly CancellationTokenRegistration _shutdown;
     private static readonly Lock s_retryGate = new();
@@ -247,6 +252,12 @@ internal sealed class GltfImageOrigin : IDisposable
     private bool _closing;
     private bool _running;
     private bool _failed;
+    // Not null: the last recovery failed only because other pixels take the room.
+    private long? _awaits;
+    private static readonly LinkedList<WeakReference<GltfImageOrigin>> s_crowded = new();
+    private static int s_crowdedCount;
+    private readonly LinkedListNode<WeakReference<GltfImageOrigin>> _crowded;
+    private readonly RoomPatience _patience;
     internal TextureSource Source { get; }
     internal LinkedListNode<GltfImageOrigin> Ticket { get; }
 
@@ -266,6 +277,8 @@ internal sealed class GltfImageOrigin : IDisposable
                 DecodeGeneration = 1
             };
             _retry = new(new WeakReference<GltfImageOrigin>(this));
+            _crowded = new(_retry.Value);
+            _patience = new RoomPatience(() => manager, RetryCrowded);
             _shutdown = manager.Lifetime.UnsafeRegister(static value => ((GltfImageOrigin)value!).Reject(), this);
             _wait = image.Storage.RegisterRecovery(_signal,
                 static (state, _) => ((GltfImageOrigin)state!).Recover(), this);
@@ -315,6 +328,7 @@ internal sealed class GltfImageOrigin : IDisposable
             }
 
             _running = true;
+            _generation = RaviaHotReloadRegistry.UpdateCount;
             Source.LoadState = TextureLoadState.Reloading;
             DecodeScheduler.QueueRecovery(this);
         }
@@ -374,8 +388,7 @@ internal sealed class GltfImageOrigin : IDisposable
     {
         lock (s_retryGate)
         {
-            if (!_image.Storage.Faulted && !_stop.IsCancellationRequested &&
-                _generation == RaviaHotReloadRegistry.UpdateCount && _retry.List is null)
+            if (CanRecover && _retry.List is null)
                 s_retry.AddLast(_retry);
             Source.LoadState = TextureLoadState.Failed;
         }
@@ -399,9 +412,8 @@ internal sealed class GltfImageOrigin : IDisposable
             if (!weak.TryGetTarget(out var origin)) continue;
             lock (origin._gate)
             {
-                if (origin._closing || origin._image.Storage.Faulted || origin._stop.IsCancellationRequested ||
-                    origin._generation != RaviaHotReloadRegistry.UpdateCount ||
-                    origin.Source.LoadState != TextureLoadState.Failed) continue;
+                if (origin._closing || !origin.CanRecover || origin.Source.LoadState != TextureLoadState.Failed) continue;
+                origin.LeaveCrowded();
                 origin.Source.LoadState = TextureLoadState.Unloaded;
             }
 
@@ -427,8 +439,9 @@ internal sealed class GltfImageOrigin : IDisposable
             GltfImageDecode.Decode([_image], _stop.Token, this);
             _failed = false;
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            _awaits = (error as AssetFailure)?.Awaits;
             _failed = true;
         }
         finally
@@ -479,16 +492,91 @@ internal sealed class GltfImageOrigin : IDisposable
             if (_failed)
             {
                 Fail();
+                if (_awaits is null) return;
+                lock (s_retryGate)
+                {
+                    if (_crowded.List is null) s_crowded.AddLast(_crowded);
+                    Volatile.Write(ref s_crowdedCount, s_crowded.Count);
+                }
+            }
+            else
+            {
+                RestoreMetadata();
+                Source.DecodedImage = _image.Take();
+                Source.LoadState = TextureLoadState.Ready;
+                Source.UploadedOnce = false;
+            }
+        }
+
+        if (!_failed)
+        {
+            DecodeScheduler.PublishImported(Source);
+            return;
+        }
+
+        // Other pixels take its room. They leave when they are drawn, which wakes this image.
+        WakeCrowded();
+    }
+
+    /// <summary>Whether dropped pixels can be decoded again.</summary>
+    internal bool CanRecover => !_stop.IsCancellationRequested && !_image.Storage.Faulted;
+
+    /// <summary>
+    /// Lets the images whose recovery found no room try again (<see cref="DecodeScheduler.RoomChanged"/>, any thread). The
+    /// thread pool does it, because a dispatcher may run a post at once.
+    /// </summary>
+    internal static void WakeCrowded()
+    {
+        if (Volatile.Read(ref s_crowdedCount) == 0) return;
+        ThreadPool.UnsafeQueueUserWorkItem(static _ =>
+        {
+            List<GltfImageOrigin> crowded = [];
+            lock (s_retryGate)
+            {
+                for (var node = s_crowded.First; node is not null;)
+                {
+                    var next = node.Next;
+                    if (node.Value.TryGetTarget(out var origin)) crowded.Add(origin);
+                    else s_crowded.Remove(node);
+                    node = next;
+                }
+
+                Volatile.Write(ref s_crowdedCount, s_crowded.Count);
+            }
+
+            foreach (var origin in crowded) _ = origin._manager.Post(origin.RetryCrowded);
+        }, null);
+    }
+
+    private void RetryCrowded()
+    {
+        if (!_manager.IsOwner) return; // A dispatcher of another thread. The image keeps waiting.
+        lock (_gate)
+        {
+            if (_closing || _awaits is not { } bytes || Source.LoadState != TextureLoadState.Failed) return;
+            if (!DecodeScheduler.HasRoom(bytes))
+            {
+                _patience.Start(bytes);
                 return;
             }
 
-            RestoreMetadata();
-            Source.DecodedImage = _image.Take();
-            Source.LoadState = TextureLoadState.Ready;
-            Source.UploadedOnce = false;
+            LeaveCrowded();
+            Source.LoadState = TextureLoadState.Unloaded;
         }
 
-        DecodeScheduler.PublishImported(Source);
+        NotifyWaiters(redraw: true);
+    }
+
+    /// <summary>Owner thread.</summary>
+    private void LeaveCrowded()
+    {
+        _awaits = null;
+        _patience.Stop();
+        lock (s_retryGate)
+        {
+            _crowded.List?.Remove(_crowded);
+            Volatile.Write(ref s_crowdedCount, s_crowded.Count);
+        }
     }
 
     public void Dispose()
@@ -500,6 +588,7 @@ internal sealed class GltfImageOrigin : IDisposable
             _stop.Cancel();
             _pending = false;
             _shutdown.Unregister();
+            LeaveCrowded();
             lock (s_retryGate)
             {
                 _retry.List?.Remove(_retry);

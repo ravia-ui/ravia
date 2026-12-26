@@ -7,7 +7,7 @@ public sealed partial class GLTFLoader
 {
     /// <summary>Loads a complete scene asset on a bounded worker and publishes it on the manager's owner.</summary>
     public Task<GltfAsset> LoadAsync(string src, CancellationToken cancellationToken = default) =>
-        (Task<GltfAsset>)Subscribe(src, cancellationToken, scene: true);
+        (Task<GltfAsset>)(Subscribe(src, cancellationToken, scene: true) ?? Limit(scene: true));
 
     private sealed partial class Request
     {
@@ -28,11 +28,11 @@ public sealed partial class GLTFLoader
                 if (_ended) return;
                 batch = _waiters.ToArray();
                 foreach (var waiter in batch)
-                    if (waiter.Scene is null) waiter.Document = document.Share();
+                    if (!waiter.WantsScene) waiter.Document = document.Share();
 
                 // Only construction freezes the batch. Document subscribers can otherwise
                 // keep joining until owner delivery, but a late scene needs a fresh worker.
-                if (!Array.Exists(batch, static waiter => waiter.Scene is not null))
+                if (!Array.Exists(batch, static waiter => waiter.WantsScene))
                 {
                     _joinableDocument = document;
                     return;
@@ -40,7 +40,7 @@ public sealed partial class GLTFLoader
 
                 if (owner._inFlight.TryGetValue(key, out var current) && ReferenceEquals(current, this))
                     owner._inFlight.Remove(key);
-                if (!Array.Exists(batch, static waiter => waiter.Scene is not null && !waiter.IsCancelled)) return;
+                if (!Array.Exists(batch, static waiter => waiter.WantsScene && !waiter.IsCancelled)) return;
                 _sceneStop = construction = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             }
 
@@ -59,7 +59,7 @@ public sealed partial class GLTFLoader
                 _images = resources.Images;
                 foreach (var waiter in batch)
                 {
-                    if (waiter.Scene is null || waiter.IsCancelled) continue;
+                    if (!waiter.WantsScene || waiter.IsCancelled) continue;
                     construction.Token.ThrowIfCancellationRequested();
                     GltfAsset asset = builder.Build();
                     lock (owner._gate)
@@ -71,7 +71,7 @@ public sealed partial class GLTFLoader
 
                 // Construction is over: geometry, animation and re-openable KTX2 bytes leave CPU memory (plan F3a-3
                 // K12, §11). A document subscriber of this batch keeps every section.
-                if (!Array.Exists(batch, static waiter => waiter.Scene is null)) resources.Images?.ReleaseSections();
+                if (!Array.Exists(batch, static waiter => !waiter.WantsScene)) resources.Images?.ReleaseSections();
             }
             catch (OperationCanceledException) when (_stop.IsCancellationRequested)
             {
@@ -108,7 +108,7 @@ public sealed partial class GLTFLoader
         {
             var info = error.Message.Length == 0 ? null : JsonSerializer.Deserialize(error.Message, AssetJson.Default.AssetDiagnostic);
             string code = error.Status switch { 3 => "Malformed", 4 => "Unsupported", 5 => "Limit", _ => "NativeFailure" };
-            return new GltfLoadException(code, location, info?.Pointer ?? "", info?.Resource ?? -1);
+            return new GltfLoadException(code, location, info?.Pointer ?? "", info?.Resource ?? -1) { Awaits = error.Awaits };
         }
     }
 }

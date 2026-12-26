@@ -175,6 +175,7 @@
         "labels" => LabeledViewerRoute, // a phone check without touch input
         "editor" => EditorRoute,
         "text" => TextLabelsRoute,
+        "gltf" => LoaderInspectRoute,
         _ => SeamsRoute,
     };
 

@@ -1,0 +1,44 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using Ravia.Three.Addons.Loaders
+
+<Col Class="flex-1 gap-2">
+    <Text>@_status</Text>
+    <Button OnClick="Retry">Load again</Button>
+    <ThreeCanvas Class="flex-1">
+        <AmbientLight />
+        <DirectionalLight Position="@((3, 4, 5))" Intensity="3" />
+        <Gltf @ref="_pump" Src="@Model" Position="@((0, -1, 0))" CastShadow="true" OnLoad="Loaded" OnError="Failed">
+            <Fallback>
+                <Mesh><BoxGeometry /><MeshBasicMaterial Color="gray" /></Mesh>
+            </Fallback>
+        </Gltf>
+    </ThreeCanvas>
+</Col>
+
+@code {
+    private Gltf? _pump;
+    private string _status = "Loading";
+
+    [Parameter] public string Model { get; set; } = "asset://Gallery/models/pump.glb";
+
+    private void Loaded(GltfAsset asset)
+    {
+        _status = $"{asset.Materials.Count} materials";
+        StateHasChanged();
+    }
+
+    private void Failed(GltfLoadException error)
+    {
+        _status = error.Code;
+        StateHasChanged();
+    }
+
+    private void Retry()
+    {
+        _status = "Loading";
+        _pump?.Reload();
+        StateHasChanged();
+    }
+}

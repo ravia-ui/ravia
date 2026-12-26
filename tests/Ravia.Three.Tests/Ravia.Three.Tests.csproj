@@ -5,6 +5,7 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <!-- Load the three-flavour engine (native/target/three/<profile>/) instead of the default one. -->
     <RaviaNativeFlavor>three</RaviaNativeFlavor>
+    <RaviaModelResolver>true</RaviaModelResolver>
   </PropertyGroup>
 
   <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
@@ -26,6 +27,7 @@
     <None Include="Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Goldens/**/*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../samples/Ravia.Samples.M10.Shared/Assets/SciFiHelmet-astc.glb" Link="SciFiHelmet-astc.glb" CopyToOutputDirectory="PreserveNewest" />
+    <RaviaAsset Include="Loaders/Fixtures/scene.glb" />
     <EmbeddedResource Include="Goldens/three-r186/textures/uv_grid.png" LogicalName="textures/uv_grid.png" />
   </ItemGroup>
 

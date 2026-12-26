@@ -1,0 +1,74 @@
+---
+title: Show a model with Gltf
+description: Load a glTF or GLB model with one tag, with a placeholder, error handling and cleanup.
+---
+
+`<Gltf>` loads a model in the background and shows it when it is ready. It cancels the load and frees the model when it leaves the page.
+
+## Add a model
+
+Reference `Ravia.Three.Addons`, list the model as an asset and turn on the model resolver in the project file.
+
+```xml
+<PropertyGroup>
+  <PackageId>Gallery</PackageId>
+  <RaviaModelResolver>true</RaviaModelResolver>
+</PropertyGroup>
+<ItemGroup>
+  <RaviaAsset Include="models/pump.glb" />
+</ItemGroup>
+```
+
+Then write the tag inside a `<ThreeCanvas>`:
+
+```razor
+<Gltf Src="models/pump.glb" />
+```
+
+The compiler checks a source that you write as plain text, unless you pass your own `Loader` or `Assets`. A file that is not in the project or in a referenced package is the error `RAV021`. Without the resolver you get `RAV004`, and also for a file name with one of `% : ? #`. List the `.bin` and image files of a `.gltf` as assets too.
+
+## Show progress and errors
+
+[!code-razor[LaneFW3a4Gltf.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneFW3a4Gltf.ravia)]
+
+| Parameter | Effect |
+|---|---|
+| `Src` | `asset://package/path`. Plain text may also be a path of this project, if you pass neither `Loader` nor `Assets`. Without a source nothing is loaded and `Fallback` stays |
+| `Fallback` | 3D elements shown while there is no model, also after an error |
+| `OnLoad` | Runs once per model, before it is drawn. Change its materials here |
+| `OnError` | Runs once per failed load. The error has a `Code`, a `Location` and a `Pointer` into the file |
+| `Loader` | Your own `GLTFLoader`, see below |
+| `Assets` | Your own function that opens assets, in place of the project's resolver |
+
+`Position`, `Rotation`, `Scale`, `OnClick` and `AccessibilityLabel` work as on a `<Mesh>`. A click also counts on the placeholder, and then `Asset` is `null`. `CastShadow` and `ReceiveShadow` apply to every mesh of the model. Elements between the tags stay attached to the model's group, also while it loads. If you use `<Fallback>` as well, put them into `<ChildContent>`.
+
+With `@ref` you can read `Asset`, `Error` and `IsLoading`, use `Object`, the group around the model, and call `Reload()`.
+
+## Change the model
+
+A new `Src` frees the old model first and then loads the new one, so the two are never in memory together. The placeholder is shown in between. A finished load is not kept: the next element with the same source reads the file again.
+
+For many copies of one model, load it once and call `asset.Scene.Clone()` for each copy, as in [Display a glTF scene](/three/gltf-scenes/).
+
+Many `<Gltf>` can start together. They wait for each other when the limits of the loader are reached.
+
+## Load from the web
+
+Pass a `GLTFLoader` that has an `HttpClient`, set up as described in [Load over HTTP](/three/gltf-loading/#load-over-http). Create it once, for example in the canvas's `OnCreated`, and keep it: a different loader loads the model again. The same goes for `Assets`, so pass a method and not a lambda that uses local variables: each new one also keeps a loader until the canvas closes. An element without a loader and without assets waits.
+
+`file://` sources do not work here, although the message of `RAV021` mentions them for images.
+
+## Use the hook
+
+`GltfHooks.UseGltf` does the same in a component that you write in C#. It needs a slot, which holds the model. Dispose the slot in `OnUnmount`.
+
+[!code-csharp[LaneFW3a4Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3a4Snippets.cs#UseGltf)]
+
+## Good to know
+
+- The first model of a canvas starts after the canvas has drawn once, because the format of KTX2 textures depends on the device. A canvas that is never drawn loads nothing.
+- Reading a model needs memory that the PNG and JPEG images of other models use until they are drawn. If another model stays hidden, the next one waits about a second. A model with PNG or JPEG images also waits while other textures are fetched or decoded, so a slow download of a texture delays it.
+- With `FrameLoop="Never"`, models arrive when you call `Advance`. Models that are ready but not collected keep their places, and other canvases wait for them.
+- If `OnLoad` throws, the model is still shown and your app's error handler gets the exception.
+- With a loader of your own, `LoadingManager.Progress` can report a failed attempt before the one that succeeds, when the model had to wait for memory.
+- Hot reload restarts loads that are running. Models on screen stay.

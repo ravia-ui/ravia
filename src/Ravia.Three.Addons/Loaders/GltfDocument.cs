@@ -24,6 +24,9 @@ public sealed class GltfLoadException : Exception
     public string Pointer { get; }
     /// <summary>Offending table index or -1.</summary>
     public int ResourceIndex { get; }
+
+    /// <summary>A Limit only because other models or textures take the room now (<see cref="AssetFailure.Awaits"/>).</summary>
+    internal long? Awaits { get; init; }
 }
 
 internal sealed record AssetDiagnostic(string Pointer, int Resource);

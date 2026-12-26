@@ -3,6 +3,7 @@
     <AssemblyName>Ravia.Learn.Snippets</AssemblyName>
     <RootNamespace>Ravia.Learn.Snippets</RootNamespace>
     <IsPackable>false</IsPackable>
+    <RaviaModelResolver>true</RaviaModelResolver>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 

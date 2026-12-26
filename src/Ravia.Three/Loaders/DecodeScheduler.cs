@@ -18,7 +18,7 @@ namespace Ravia.Three;
 /// <see cref="TextureBudget.IdleRenders"/> renders, on an over-budget skip, and at memory pressure when unclaimed.
 /// Everything except the worker body runs on the UI thread.
 /// </remarks>
-internal static class DecodeScheduler
+internal static partial class DecodeScheduler
 {
     /// <summary>Most decodes running at once in the process.</summary>
     internal const int MaxInFlight = 2;
@@ -67,6 +67,7 @@ internal static class DecodeScheduler
         }
 
         StartQueued();
+        SignalRoom();
     }
 
     internal static void PublishImported(TextureSource source)
@@ -84,6 +85,8 @@ internal static class DecodeScheduler
         {
             s_decoded.Add(new WeakReference<TextureSource>(source));
         }
+
+        SignalRoom();
     }
 
     internal static int BeginBatch(long bytes, Loaders.GltfImageOrigin? recovery, Loaders.GltfImageStorage storage)
@@ -91,7 +94,7 @@ internal static class DecodeScheduler
         lock (s_lock)
         {
             if (storage.Faulted) return 7;
-            if (!ReferenceEquals(recovery, s_recovery) || s_inFlight != 0 || bytes > PendingBytesCap - DecodedImageHandle.LiveBytes - RadiancePixels.LiveBytes)
+            if (!ReferenceEquals(recovery, s_recovery) || s_inFlight != 0 || !FitsPending(bytes))
                 return 5;
             s_inFlight = 1;
             s_peakInFlight = Math.Max(1, s_peakInFlight);
@@ -122,11 +125,16 @@ internal static class DecodeScheduler
         }
 
         StartQueued();
+        SignalRoom();
     }
 
     private static int s_pumpRequested;
 
-    static DecodeScheduler() => DecodedImageHandle.Released = static () => StartQueued();
+    static DecodeScheduler() => DecodedImageHandle.Released = static () =>
+    {
+        StartQueued();
+        SignalRoom();
+    };
 
     /// <summary>Live decoded bytes above which a decode waits (64 MiB desktop, 32 MiB mobile).</summary>
     internal static long PendingBytesCap { get; set; } = (WebGPURenderer.IsMobilePlatform ? 32 : 64) * MiB;
@@ -485,6 +493,7 @@ internal static class DecodeScheduler
             }
 
             StartQueued();
+            SignalRoom();
             Complete(job);
         }
     }

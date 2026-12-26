@@ -63,6 +63,35 @@ public sealed class AllocationTests
         }
     }
 
+    [MacOsGoldenFact]
+    public void AShownModelCostsNothingPerFrameAndNothingPerRender()
+    {
+        using var files = new GltfFiles();
+        var page = new GltfPage { Src = GltfFiles.Scene, Open = files.Open, Cast = true, Loop = FrameLoop.Always };
+        using var rig = new GltfRig<GltfPage>(page);
+        rig.Until(() => page.Model!.Asset is not null);
+        for (int i = 0; i < 60; i++) _ = rig.Canvas.Frame();
+        long frames = page.Canvas!.State!.FrameCount;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 300; i++) _ = rig.Canvas.Frame();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(frames + 300, page.Canvas.State.FrameCount);
+
+        // The page renders again with the same parameters.
+        for (int i = 0; i < 20; i++) Render();
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) Render();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(1, files.Opens);
+        rig.AssertClean();
+
+        void Render()
+        {
+            page.Refresh();
+            _ = rig.Canvas.Frame();
+        }
+    }
+
     [Fact]
     public void RepeatedRecoveryRequestsReuseRendererWaiters()
     {

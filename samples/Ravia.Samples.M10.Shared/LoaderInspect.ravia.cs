@@ -1,4 +1,5 @@
 using Ravia.Three;
+using Ravia.Three.Addons.Components;
 using Ravia.Three.Addons.Loaders;
 using Ravia.Three.Components;
 
@@ -14,6 +15,10 @@ public partial class LoaderInspect
     private GLTFLoader? _loader;
     private CancellationTokenSource? _pending;
     private string _result = "Opening the packaged model…";
+    private Gltf? _tag;
+    private bool _showTag;
+    private bool _broken;
+    private string _tagResult = "";
 
     private void Created(ThreeState state)
     {
@@ -59,6 +64,44 @@ public partial class LoaderInspect
         state.Invalidate();
         if (_pending is not null) return;
         _result = status;
+        StateHasChanged();
+    }
+
+    private string TagSource => _broken
+        ? "asset://Ravia.Samples.M10.Shared/Assets/missing.glb"
+        : "asset://Ravia.Samples.M10.Shared/Assets/scene.glb";
+
+    private void ToggleTag()
+    {
+        _showTag = !_showTag;
+        _tagResult = _showTag ? "Loading…" : "";
+        StateHasChanged();
+    }
+
+    private void ReloadTag()
+    {
+        if (!_showTag || _tag is null) return;
+        _tagResult = "Loading…";
+        _tag.Reload();
+        StateHasChanged();
+    }
+
+    private void BreakTag()
+    {
+        _broken = !_broken;
+        if (_showTag) _tagResult = "Loading…";
+        StateHasChanged();
+    }
+
+    private void TagLoaded(GltfAsset asset)
+    {
+        _tagResult = $"Loaded · Materials {asset.Materials.Count}";
+        StateHasChanged();
+    }
+
+    private void TagFailed(GltfLoadException error)
+    {
+        _tagResult = $"Failed · {error.Code}";
         StateHasChanged();
     }
 

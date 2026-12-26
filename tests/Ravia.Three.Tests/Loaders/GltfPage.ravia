@@ -1,0 +1,85 @@
+@namespace Ravia.Three.Tests.Loaders
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using Ravia.Three.Addons.Loaders
+@using THREE = Ravia.Three
+
+@* M10c F3a-4: one model with a placeholder and a child, one with its own loader, and a row of models. *@
+<ThreeCanvas @ref="Canvas" FrameLoop="@Loop">
+    <AmbientLight />
+    @if (Show)
+    {
+        <Gltf @ref="Model" Src="@Src" Assets="@Open" OnLoad="Loaded" OnError="Failed" CastShadow="@Cast" ReceiveShadow="@Receive">
+            <Fallback><Mesh Name="placeholder"><BoxGeometry /></Mesh></Fallback>
+            <ChildContent><Group Name="child" OnFrame="Check" /></ChildContent>
+        </Gltf>
+    }
+    @if (Own is not null || ShowOwn)
+    {
+        <Gltf @ref="OwnModel" Src="@Src" Loader="@Own" />
+    }
+    @for (int i = 0; i < Many.Length; i++)
+    {
+        <Gltf Src="@Many[i]" Assets="@Open" OnLoad="ManyLoaded" OnError="ManyFailed" />
+    }
+</ThreeCanvas>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public Gltf? Model;
+    public Gltf? OwnModel;
+    public THREE.FrameLoop Loop { get; set; } = THREE.FrameLoop.Demand;
+    public bool Show { get; set; } = true;
+    public bool ShowOwn { get; set; }
+    public string? Src { get; set; }
+    public bool? Cast { get; set; }
+    public bool? Receive { get; set; }
+    public GLTFLoader? Own { get; set; }
+    public THREE.ModelAssetOpen? Open { get; set; }
+    public string[] Many { get; set; } = [];
+    public readonly List<GltfAsset> Models = [];
+    public readonly List<GltfLoadException> Errors = [];
+    public readonly List<GltfAsset> ManyModels = [];
+    public readonly List<string> ManyErrors = [];
+    public Action<GltfAsset>? WhenLoaded;
+    public Action<GltfAsset>? WhenManyLoaded;
+    public int BadFrames;
+
+    public void Set(Action<GltfPage> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+
+    public void Refresh() => StateHasChanged();
+
+    public static bool ShowsOne(Gltf model)
+    {
+        int shown = 0;
+        foreach (THREE.Object3D child in model.Object.Children)
+        {
+            shown += child is GltfScene || child.Name == "placeholder" ? 1 : 0;
+        }
+
+        return shown == 1;
+    }
+
+    // Runs in every drawn frame: the model or its placeholder, never both and never neither.
+    private void Check(FrameState state) => BadFrames += ShowsOne(Model!) ? 0 : 1;
+
+    private void Loaded(GltfAsset asset)
+    {
+        Models.Add(asset);
+        WhenLoaded?.Invoke(asset);
+    }
+
+    private void Failed(GltfLoadException error) => Errors.Add(error);
+    private void ManyLoaded(GltfAsset asset)
+    {
+        ManyModels.Add(asset);
+        WhenManyLoaded?.Invoke(asset);
+    }
+
+    private void ManyFailed(GltfLoadException error) => ManyErrors.Add(error.Code);
+}

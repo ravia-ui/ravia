@@ -11,6 +11,7 @@ internal partial class GltfImageStorage
     internal static readonly GltfImageStorage Shared = new();
     // Scoped to the initiating execution context. Never replace or reset the process fault latch.
     internal static readonly AsyncLocal<GltfImageStorage?> OverrideForTests = new();
+    internal static GltfImageStorage Current => OverrideForTests.Value ?? Shared;
     private int _faulted;
     internal bool Faulted => Volatile.Read(ref _faulted) != 0;
 

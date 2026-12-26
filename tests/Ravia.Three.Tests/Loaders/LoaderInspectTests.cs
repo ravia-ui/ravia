@@ -8,6 +8,56 @@ namespace Ravia.Three.Tests.Loaders;
 
 public sealed class LoaderInspectTests
 {
+    [Fact]
+    public async Task TheTagLoadsFailsRecoversAndLeavesNothing()
+    {
+        using var host = RaviaTestHost.Create(new M10Routes(), new RaviaTestHostOptions
+        {
+            LogicalWidth = 960,
+            LogicalHeight = 540,
+            EnableGpuRendering = true
+        });
+        await host.ShowPageAsync("loader-inspect");
+        async Task Expect(string? text, string key = "loader-tag-result")
+        {
+            long until = Environment.TickCount64 + 5000;
+            string? actual;
+            do
+            {
+                _ = host.AdvanceTime(1f / 60);
+                actual = (await host.FindByKeyAsync(key))?.Text;
+                if (actual == text) return;
+                Thread.Sleep(2);
+            }
+            while (Environment.TickCount64 < until);
+            Assert.Equal(text, actual);
+        }
+
+        await Expect("Validated · Scenes 1 · Nodes 3 · Warnings 0", "loader-result");
+        long retained = AssetWorker.Retained.Used;
+        await host.TapAsync(UiTarget.ByKey("loader-tag"));
+        await Expect("Loaded · Materials 2");
+        await host.TapAsync(UiTarget.ByKey("loader-tag-break"));
+        await Expect("Failed · MissingAsset");
+        await host.TapAsync(UiTarget.ByKey("loader-tag-break"));
+        await Expect("Loaded · Materials 2");
+        AssetWorker.Worker.Wait(); // The reload cannot end before its text was seen.
+        try
+        {
+            await host.TapAsync(UiTarget.ByKey("loader-tag-reload"));
+            await Expect("Loading…");
+        }
+        finally
+        {
+            AssetWorker.Worker.Release();
+        }
+
+        await Expect("Loaded · Materials 2");
+        await host.TapAsync(UiTarget.ByKey("loader-tag"));
+        await Expect(null);
+        Assert.Equal(retained, AssetWorker.Retained.Used);
+    }
+
     [Theory]
     [InlineData(true, "Clone on the right")]
     [InlineData(false, "Original on the left")]

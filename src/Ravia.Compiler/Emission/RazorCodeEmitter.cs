@@ -89,7 +89,7 @@ internal sealed partial class RazorCodeEmitter
         StylesheetPublicClassCatalog publicClasses = default)
     {
         var threeTextDiagnostics = new List<RazorDiagnosticInfo>();
-        _doc = ThreeTextRewriter.Rewrite(doc, components, threeTextDiagnostics, _shortThreeTexts);
+        _doc = ThreeTextRewriter.Rewrite(doc, components, threeTextDiagnostics, _shortThreeTexts, assetPackages);
         _assets = assets;
         _assetPackages = assetPackages;
         _customTheme = customTheme;

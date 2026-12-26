@@ -290,6 +290,7 @@ public sealed partial class ThreeView : RaviaComponent, IViewTarget, IViewLifeti
         }
 
         _ = renderer.SyncNativeState();
+        OwnerState?.ReportDevice();
         bool resynced = renderer.ResyncEpoch != _lastResyncEpoch;
         _lastResyncEpoch = renderer.ResyncEpoch;
         _invalidated |= Interlocked.Exchange(ref _remoteInvalidated, 0) != 0;

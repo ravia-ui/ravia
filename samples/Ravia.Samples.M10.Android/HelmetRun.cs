@@ -7,7 +7,7 @@ namespace Ravia.Samples.M10.Android;
 
 /// <summary>
 /// Starts the route-33 memory run without taps: <c>am start -n … --es bench helmet --es run 1 --es commit abc --ei period 250</c>,
-/// a plain 2D page with <c>--es bench plain</c>, or the 3D text page with <c>--es bench text</c>. The probe reads the process's own
+/// a plain 2D page with <c>--es bench plain</c>, the 3D text page with <c>--es bench text</c>, or the glTF page with <c>--es bench gltf</c>. The probe reads the process's own
 /// proportional memory and its resident high-water mark; graphics memory is not in <c>/proc/self</c>, so the gate value
 /// comes from <c>dumpsys meminfo</c> on the host.
 /// </summary>
@@ -20,7 +20,7 @@ internal static class HelmetRun
     public static void Prepare(Activity activity)
     {
         string? bench = activity.Intent?.GetStringExtra("bench");
-        if (bench is not ("helmet" or "plain" or "text")) return;
+        if (bench is not ("helmet" or "plain" or "text" or "gltf")) return;
         System.Environment.SetEnvironmentVariable("RAVIA_M10_BENCH", bench);
         activity.Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
         if (bench != "helmet") return;

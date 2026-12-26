@@ -28,10 +28,14 @@ public sealed class DocumentTests
 
         internal volatile bool RejectPosts;
 
+        /// <summary>Runs posts on another thread, as a wrong dispatcher does.</summary>
+        internal volatile bool PostElsewhere;
+
         private bool Post(Action action)
         {
             if (RejectPosts) return false;
-            _posts.Enqueue(action);
+            if (PostElsewhere) _ = Task.Run(action);
+            else _posts.Enqueue(action);
             return true;
         }
 

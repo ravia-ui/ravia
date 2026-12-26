@@ -1,0 +1,28 @@
+@namespace Ravia.Three.Tests.Loaders
+@using Ravia
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+@using THREE = Ravia.Three
+
+@* M10c F3a-4: a model that is a button. *@
+<ThreeCanvas>
+    <Gltf @ref="Model" Src="@Src" Assets="@Open" OnClick="Clicked" AccessibilityLabel="@Label">
+        <Fallback><Mesh><BoxGeometry /></Mesh></Fallback>
+    </Gltf>
+</ThreeCanvas>
+
+@code {
+    public Gltf? Model;
+    public string? Src { get; set; }
+    public string? Label { get; set; }
+    public THREE.ModelAssetOpen? Open { get; set; }
+    public readonly List<bool> Clicks = [];
+
+    public void Set(Action<GltfButton> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+
+    private void Clicked(THREE.ThreePointerEvent e) => Clicks.Add(Model!.Asset is not null && e.EventObject == Model.Object);
+}

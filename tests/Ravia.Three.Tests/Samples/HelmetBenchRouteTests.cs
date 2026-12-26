@@ -20,6 +20,7 @@ public sealed class HelmetBenchRouteTests
     [InlineData("plain", "plain-2d")]
     [InlineData("helmet", "bench-status")]
     [InlineData("labels", "labels-status")]
+    [InlineData("gltf", "loader-result")]
     public async Task TheOptInStartsOnItsPage(string bench, string key)
     {
         Environment.SetEnvironmentVariable("RAVIA_M10_BENCH", bench);
@@ -27,7 +28,7 @@ public sealed class HelmetBenchRouteTests
         {
             using var host = RaviaTestHost.Create(new M10Routes(), new RaviaTestHostOptions { LogicalWidth = 480, LogicalHeight = 320 });
             Assert.NotNull(await host.FindByKeyAsync(key));
-            Assert.Equal(bench == "labels", await host.FindByKeyAsync("m10-page") is not null);
+            Assert.Equal(bench is "labels" or "gltf", await host.FindByKeyAsync("m10-page") is not null);
         }
         finally
         {
@@ -103,6 +104,8 @@ public sealed class HelmetBenchRouteTests
     {
         double scale = HelmetBench.TimeScale;
         int reads = 0;
+        // A decode of an earlier test may still fill the partition; then this test would hold nothing.
+        Assert.True(SpinWait.SpinUntil(static () => AssetWorker.Transient.Used < AssetWorker.Transient.Limit, 5000));
         long held = AssetWorker.Transient.Limit - AssetWorker.Transient.Used;
         Assert.True(AssetWorker.Transient.TryReserve(held));
         HelmetBench.TimeScale = 0.01;

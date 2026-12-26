@@ -65,6 +65,10 @@ public sealed class LoadingManager : IDisposable
     public event Action<LoadProgress>? Progress;
 
     internal CancellationToken Lifetime { get; }
+
+    /// <summary>The canvas of this manager; <see langword="null"/> for a standalone scheduler.</summary>
+    internal ThreeState? State => _state;
+
     internal AssetPump Pump { get; }
 
     internal void CheckOwner()
