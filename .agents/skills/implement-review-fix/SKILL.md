@@ -17,6 +17,8 @@ Close the gap between "it compiles" and "the plan, zero-GC/NativeAOT invariants,
 | `full` | First close-out for a feature/plan | Entire `git diff HEAD` + untracked product files |
 | `delta` | Follow-up edits after a previous review | Only the diff since the last clean review |
 
+For a review by a different model after the work is on `main`, use [cross-model-review](../cross-model-review/SKILL.md). It does not replace this close-out.
+
 ## Checklist
 
 ```text

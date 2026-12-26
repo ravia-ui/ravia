@@ -13,6 +13,10 @@ Read first:
 
 Do not reopen `Accepted` decisions (flag contradictions as "regression vs Accepted decision"). Do not re-report items listed under "Closed / already fixed" unless reading `path:line` proves a regression.
 
+## Tests and gates
+
+The implementer runs the quality gates; the gates in `AGENTS.md` are not the reviewer's to run. Settle findings by reading. When reading is not enough, run only the affected tests (`make test-lane PROJECT=... FILTER=...`), unless the brief forbids running tests. Never run `make ci`, `make test`, `make coverage`, `make lint`, `make aot-check` or an unfiltered test project. List every command you ran under **Verification**.
+
 ## Checklists
 
 1. **Zero GC allocations in hot paths (non-negotiable):**

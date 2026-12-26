@@ -53,6 +53,7 @@ This repository uses the structured planning and fresh-context review workflow u
   * `ravia-rust` + on-demand `rust-skills` — Rust rules for the optional Path-A `native/ravia_native` (`wgpu` + `taffy` + glyph atlas) backend
   * `implement-review-fix` — post-implementation close-out (`ravia-code-review` + `spec-auditor` + `make ci`)
   * `fresh-context-review` / `fresh-context-review-loop` — independent read-only swarm review(s) with delta re-verification until `verdict: clear`
+  * `cross-model-review` — once finished work is uncommitted on `main`: a reviewer model you name (`reviewer: opus | neon | astra`) reviews it in its own Orca session, this session fixes, and both repeat until no critical, high or medium finding is open
   * `session-handoff` — end-of-session roadmap close-out: verify live git state, tick verified checkboxes/waves in `doc/roadmap/progress.md`, `roadmap.md`, `lanes/README.md`, and `milestones/m<N>.md`, trim the session log, and output a copy-pasteable next-session prompt
   * `process-reflection` — proposal-only workflow retrospective
 * **Roles (`.agents/roles/`):** `plan-creator`, `plan-critic`, `ravia-code-review`, `spec-auditor`
