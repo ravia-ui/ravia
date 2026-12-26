@@ -259,7 +259,26 @@ public static partial class RaviaApp
         headlessHostContext.AttachExternalTextureHost(externalTextures);
 
         var pluginDisposables = new List<IDisposable>();
-        var bridge = RaviaBridgeServices.WithClipboard(new InMemoryClipboard());
+        IRaviaBridge bridge;
+        RaviaBridgeServices? bridgeServices = null;
+        if (appConfig is not null)
+        {
+            bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(options.BridgeFactory, headlessHostContext);
+            bridgeServices.RegisterDefaultIfMissing<IClipboard>(static () => new InMemoryClipboard());
+            bridge = bridgeServices;
+        }
+        else if (options.BridgeFactory is not null)
+        {
+            bridge = options.BridgeFactory(headlessHostContext);
+            bridgeServices = bridge as RaviaBridgeServices;
+            bridgeServices?.RegisterDefaultIfMissing<IClipboard>(static () => new InMemoryClipboard());
+        }
+        else
+        {
+            bridgeServices = RaviaBridgeServices.WithClipboard(new InMemoryClipboard());
+            bridge = bridgeServices;
+        }
+
         Func<IImageFetcher>? imageFetcherFactory = options.ImageFetcherFactory;
         INativeHostBackend? nativeHostBackend = null;
         AppearanceHostWiring? appearanceWiring = null;
@@ -272,7 +291,7 @@ public static partial class RaviaApp
                 {
                     appearanceWiring = AppearanceHostWiring.AttachForSingleWindow(
                         appConfig,
-                        bridge,
+                        bridgeServices!,
                         scene,
                         AccessibilityPreferences.Default.SystemColorScheme,
                         postToUiThread: null,
@@ -282,15 +301,17 @@ public static partial class RaviaApp
 
                 RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                     headlessHostContext,
-                    bridge,
+                    bridgeServices!,
                     externalTextures,
-                    pluginDisposables);
-                imageFetcherFactory = pluginContext.ImageFetcherFactory;
+                    pluginDisposables,
+                    imageFetcherFactory,
+                    hostVideoPlayerFactory: null);
+                imageFetcherFactory = pluginContext.ImageFetcherFactory ?? imageFetcherFactory;
                 nativeHostBackend = pluginContext.NativeHostBackend;
             }
             else
             {
-                bridge.RegisterOrUpdateDefault<IExternalTextureHost>(externalTextures, ownsLifetime: false);
+                bridgeServices?.RegisterOrUpdateDefault<IExternalTextureHost>(externalTextures, ownsLifetime: false);
             }
 
             using var videoManager = new VideoManager(backend: null, playerFactory: null);
@@ -421,7 +442,7 @@ public static partial class RaviaApp
             scene.AttachViewportManager(null);
             scene.AttachBridge(null);
             DisposePluginsReverse(pluginDisposables);
-            bridge.Dispose();
+            (bridge as IDisposable)?.Dispose();
             headlessHostContext.AttachExternalTextureHost(null);
         }
     }

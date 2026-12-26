@@ -14,12 +14,23 @@ public static class PluginIdentExtensions
         IPluginIdentService? service = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.UsePlugin(new DefaultPlugin(service ?? UnsupportedPluginIdentService.Instance));
+        return builder.UsePlugin(new DefaultPlugin(
+            service ?? UnsupportedPluginIdentService.Instance,
+            isDefaultFallback: service is null));
     }
 
-    private sealed class DefaultPlugin(IPluginIdentService service) : IRaviaPlugin
+    private sealed class DefaultPlugin(IPluginIdentService service, bool isDefaultFallback) : IRaviaPlugin
     {
-        public void Register(RaviaPluginContext context) =>
-            context.Bridge.RegisterOrUpdateDefault<IPluginIdentService>(service, ownsLifetime: false);
+        public void Register(RaviaPluginContext context)
+        {
+            if (isDefaultFallback)
+            {
+                context.Bridge.RegisterDefaultIfMissing<IPluginIdentService>(service, ownsLifetime: false);
+            }
+            else
+            {
+                context.Bridge.RegisterOrUpdateDefault<IPluginIdentService>(service, ownsLifetime: false);
+            }
+        }
     }
 }

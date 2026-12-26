@@ -159,4 +159,7 @@ namespace Ravia.Diagnostics;
 [JsonSerializable(typeof(DiagnosticsStyleSafetyAdjustment[]))]
 [JsonSerializable(typeof(DiagnosticsEffectiveStyleInspection))]
 [JsonSerializable(typeof(DiagnosticsInspectEffectiveStyleParams))]
+[JsonSerializable(typeof(DiagnosticsPluginInfo))]
+[JsonSerializable(typeof(DiagnosticsPluginInfo[]))]
+[JsonSerializable(typeof(DiagnosticsPluginsSnapshot))]
 internal sealed partial class RaviaDiagnosticsJsonContext : JsonSerializerContext;

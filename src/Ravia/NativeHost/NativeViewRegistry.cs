@@ -66,6 +66,15 @@ public sealed class NativeViewRegistry : INativeViewRegistry
 {
     private readonly Lock _lock = new();
     private readonly Dictionary<NativeViewRegistrationKey, Func<object>> _factories = new();
+    private RaviaBridgeServices? _ownerBridge;
+
+    internal void AttachOwnerBridge(RaviaBridgeServices bridge)
+    {
+        lock (_lock)
+        {
+            _ownerBridge ??= bridge;
+        }
+    }
 
     /// <summary>Total number of registered <c>(PropsType, ViewKey)</c> adapter factories.</summary>
     public int Count
@@ -86,6 +95,14 @@ public sealed class NativeViewRegistry : INativeViewRegistry
         ArgumentException.ThrowIfNullOrWhiteSpace(viewKey);
         ArgumentNullException.ThrowIfNull(factory);
 
+        RaviaBridgeServices? ownerBridge;
+        lock (_lock)
+        {
+            ownerBridge = _ownerBridge;
+        }
+
+        ownerBridge?.NotifyNativeViewKeyClaimed(typeof(TProps), viewKey);
+
         var key = new NativeViewRegistrationKey(typeof(TProps), viewKey);
         lock (_lock)
         {
@@ -103,6 +120,14 @@ public sealed class NativeViewRegistry : INativeViewRegistry
         ArgumentException.ThrowIfNullOrWhiteSpace(viewKey);
         ArgumentNullException.ThrowIfNull(hostContext);
         ArgumentNullException.ThrowIfNull(factory);
+
+        RaviaBridgeServices? ownerBridge;
+        lock (_lock)
+        {
+            ownerBridge = _ownerBridge;
+        }
+
+        ownerBridge?.NotifyNativeViewKeyClaimed(typeof(TProps), viewKey);
 
         var key = new NativeViewRegistrationKey(typeof(TProps), viewKey);
         lock (_lock)
@@ -243,6 +268,7 @@ public static class NativeViewRegistryExtensions
         {
             if (existing is NativeViewRegistry concrete)
             {
+                concrete.AttachOwnerBridge(services);
                 return concrete;
             }
 
@@ -251,7 +277,8 @@ public static class NativeViewRegistryExtensions
         }
 
         var created = new NativeViewRegistry();
-        services.RegisterOrUpdateDefault<INativeViewRegistry>(created, ownsLifetime: false);
+        created.AttachOwnerBridge(services);
+        services.RegisterInfrastructureDefault<INativeViewRegistry>(created, ownsLifetime: false);
         return created;
     }
 }

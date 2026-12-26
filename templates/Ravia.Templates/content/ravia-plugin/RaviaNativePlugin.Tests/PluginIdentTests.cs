@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Ravia;
 using Ravia.Testing;
 using Xunit;
@@ -37,5 +38,17 @@ public sealed class PluginIdentTests
             warmupIterations: 3,
             measuredIterations: 15,
             label: "PluginIdentSteadyState");
+    }
+
+    [Fact]
+    public void PluginManifest_ExistsAndDeclaresSchemaVersion1()
+    {
+        string manifestPath = Path.GetFullPath(
+            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "RaviaNativePlugin.Abstractions", "ravia", "ravia.plugin.json"));
+        Assert.True(File.Exists(manifestPath), $"Missing plugin manifest: {manifestPath}");
+
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        Assert.Equal(1, doc.RootElement.GetProperty("schemaVersion").GetInt32());
+        Assert.False(string.IsNullOrWhiteSpace(doc.RootElement.GetProperty("id").GetString()));
     }
 }

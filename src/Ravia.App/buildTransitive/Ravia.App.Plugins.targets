@@ -1,4 +1,8 @@
 <Project>
+  <UsingTask TaskName="Ravia.App.Cng.GenerateRaviaPluginRegistrationTask"
+             AssemblyFile="$(_RaviaAppTaskAssembly)"
+             Condition="'$(_RaviaAppTaskAssembly)' != ''" />
+
   <!--
     Belt-and-suspenders plugin drift check (M9c.1): emits RAVPLG005 when ravia.plugins.json exists in the
     workspace but ravia.plugins.generated.props was deleted or not imported. Guarded by IsTestProject != 'true'
@@ -10,5 +14,42 @@
     <Error Condition="Exists('$(MSBuildProjectDirectory)/ravia.plugins.json') or Exists('$(MSBuildProjectDirectory)/../ravia.plugins.json')"
            Code="RAVPLG005"
            Text="Found ravia.plugins.json but ravia.plugins.generated.props is missing or not imported. Run 'ravia plugin restore'." />
+  </Target>
+
+  <!--
+    Static CNG plugin registration (M9c.3): validates @(RaviaPluginRegistration) against @(ReferencePath)
+    metadata (RAVPLG003 / RAVPLG006) and synthesizes deterministic $(IntermediateOutputPath)ravia-cng/RaviaPlugins.g.cs
+    with automatic stale-file pruning when plugins are removed or switched to manualRegistration.
+  -->
+  <Target Name="_RaviaGeneratePluginRegistration"
+          BeforeTargets="BeforeCompile;CoreCompile;CoreResGen"
+          DependsOnTargets="ResolveReferences;_RaviaEnsureAppTasksBuilt"
+          Condition="'$(_RaviaPluginsRegistrationGenerated)' != 'true' and '$(RaviaAppRole)' == 'App' and '$(TargetFramework)' != '' and '$(_RaviaAppTaskAssembly)' != '' and ('$(DesignTimeBuild)' != 'true' or Exists('$(_RaviaAppTaskAssembly)'))">
+    <PropertyGroup>
+      <_RaviaPluginsRegistrationGenerated>true</_RaviaPluginsRegistrationGenerated>
+      <_RaviaPluginsCngOutputDir>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'ravia-cng'))))</_RaviaPluginsCngOutputDir>
+      <_RaviaShouldRunPluginRegistrationTask Condition="'@(RaviaPluginRegistration)' != '' or Exists('$(_RaviaPluginsCngOutputDir)/RaviaPlugins.g.cs')">true</_RaviaShouldRunPluginRegistrationTask>
+      <_RaviaEmitPluginModuleInitializer Condition="'$(IsTestProject)' != 'true' and '$(RaviaDisableAutoPluginRegistration)' != 'true'">true</_RaviaEmitPluginModuleInitializer>
+      <_RaviaEmitPluginModuleInitializer Condition="'$(_RaviaEmitPluginModuleInitializer)' == ''">false</_RaviaEmitPluginModuleInitializer>
+      <_RaviaValidatePluginMetadata Condition="'$(DesignTimeBuild)' != 'true'">true</_RaviaValidatePluginMetadata>
+      <_RaviaValidatePluginMetadata Condition="'$(_RaviaValidatePluginMetadata)' == ''">false</_RaviaValidatePluginMetadata>
+    </PropertyGroup>
+    <GenerateRaviaPluginRegistrationTask Condition="'$(_RaviaShouldRunPluginRegistrationTask)' == 'true'"
+                                         ProjectFile="$(MSBuildProjectFullPath)"
+                                         OutputDirectory="$(_RaviaPluginsCngOutputDir)"
+                                         RootNamespace="$(RootNamespace)"
+                                         AssemblyName="$(AssemblyName)"
+                                         PluginRegistrations="@(RaviaPluginRegistration)"
+                                         ReferenceAssemblies="@(ReferencePath)"
+                                         EmitModuleInitializer="$(_RaviaEmitPluginModuleInitializer)"
+                                         ValidateMetadata="$(_RaviaValidatePluginMetadata)">
+      <Output TaskParameter="GeneratedCompileItems" ItemName="_RaviaPluginRegCompile" />
+      <Output TaskParameter="GeneratedFileWrites" ItemName="_RaviaPluginRegFileWrites" />
+    </GenerateRaviaPluginRegistrationTask>
+    <ItemGroup Condition="'$(_RaviaShouldRunPluginRegistrationTask)' == 'true'">
+      <Compile Remove="@(_RaviaPluginRegCompile)" />
+      <Compile Include="@(_RaviaPluginRegCompile)" />
+      <FileWrites Include="@(_RaviaPluginRegFileWrites)" />
+    </ItemGroup>
   </Target>
 </Project>

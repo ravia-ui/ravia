@@ -148,7 +148,7 @@ public static partial class RaviaApp
 
             if (appConfig is not null)
             {
-                var bridgeServices = new RaviaBridgeServices();
+                RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(options.BridgeFactory, hostContext);
                 bridge = bridgeServices;
                 if (appConfig.HasAppearanceConfiguration)
                 {
@@ -166,9 +166,11 @@ public static partial class RaviaApp
                     hostContext,
                     bridgeServices,
                     externalTextures,
-                    pluginDisposables);
-                imageFetcherFactory = pluginContext.ImageFetcherFactory;
-                videoPlayerFactory = pluginContext.VideoPlayerFactory;
+                    pluginDisposables,
+                    imageFetcherFactory,
+                    videoPlayerFactory);
+                imageFetcherFactory = pluginContext.ImageFetcherFactory ?? imageFetcherFactory;
+                videoPlayerFactory = pluginContext.VideoPlayerFactory ?? videoPlayerFactory;
                 if (pluginContext.NativeHostBackend is not null)
                 {
                     nativeHostBackend = pluginContext.NativeHostBackend;

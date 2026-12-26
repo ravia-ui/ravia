@@ -15,6 +15,7 @@ internal static partial class PluginCommand
         "--rid",
         "--version",
         "--source",
+        "--feed",
         "--offline",
         "--dry-run",
         "--json",
@@ -39,6 +40,7 @@ internal static partial class PluginCommand
         string? platform = null;
         string? rid = null;
         string? version = null;
+        string? feedDir = null;
         string? positional = null;
         bool offline = false;
         bool dryRun = false;
@@ -111,6 +113,15 @@ internal static partial class PluginCommand
                     sources ??= new List<string>();
                     sources.Add(args[++i]);
                     break;
+                case "--feed":
+                    if (IsMissingOptionValue(args, i, KnownManageOptions))
+                    {
+                        await stderr.WriteLineAsync("Missing value for '--feed'.").ConfigureAwait(false);
+                        return 2;
+                    }
+
+                    feedDir = args[++i];
+                    break;
                 default:
                     if (arg.StartsWith("-", StringComparison.Ordinal))
                     {
@@ -144,6 +155,12 @@ internal static partial class PluginCommand
         if (version is not null && !string.Equals(subcommand, "update", StringComparison.Ordinal))
         {
             await stderr.WriteLineAsync($"Option '--version' is not supported by 'ravia plugin {subcommand}'.").ConfigureAwait(false);
+            return 2;
+        }
+
+        if (feedDir is not null && !string.Equals(subcommand, "verify", StringComparison.Ordinal))
+        {
+            await stderr.WriteLineAsync($"Option '--feed' is not supported by 'ravia plugin {subcommand}'.").ConfigureAwait(false);
             return 2;
         }
 
@@ -237,7 +254,7 @@ internal static partial class PluginCommand
                         return 2;
                     }
 
-                    RaviaPluginVerifyReport report = PluginWorkflowService.VerifyPackageOrManifest(positional, baseDir);
+                    RaviaPluginVerifyReport report = PluginWorkflowService.VerifyPackageOrManifest(positional, baseDir, feedDir);
                     await WriteVerifyReportAsync(report, asJson, stdout, stderr).ConfigureAwait(false);
                     return report.ExitCode;
                 }
@@ -386,6 +403,14 @@ internal static partial class PluginCommand
             await stderr.WriteLineAsync($"error {d.Code} ({d.FieldPath}): {d.Message}").ConfigureAwait(false);
         }
 
+        if (report.Notes is { Count: > 0 })
+        {
+            for (int i = 0; i < report.Notes.Count; i++)
+            {
+                await stdout.WriteLineAsync($"note: {report.Notes[i]}").ConfigureAwait(false);
+            }
+        }
+
         if (report.Succeeded)
         {
             await stdout.WriteLineAsync(
@@ -404,6 +429,7 @@ internal static partial class PluginCommand
         stdout.WriteLine("  --rid <rid>              Optional exact RID filter (e.g., win-arm64, iossimulator-arm64)");
         stdout.WriteLine("  --version <semver>       Optional exact version (for update)");
         stdout.WriteLine("  --source <path|url|name> Explicit NuGet feed source (repeatable)");
+        stdout.WriteLine("  --feed <dir>             Local .nupkg directory for binary entryPoint verification (for verify)");
         stdout.WriteLine("  --offline                Resolve strictly from local sources and NuGet global cache");
         stdout.WriteLine("  --dry-run                Preview changes without writing files");
         stdout.WriteLine("  --json                   Emit camelCase JSON report");

@@ -29,6 +29,32 @@ public sealed class ApplePluginIdentService : IPluginIdentService
     }
 }
 
+/// <summary>
+/// Public parameterless <see cref="IRaviaPlugin"/> entrypoint for CNG static registration on macOS and iOS.
+/// </summary>
+public sealed class ApplePluginIdentPlugin : IRaviaPlugin
+{
+    /// <summary>Creates an <see cref="ApplePluginIdentPlugin"/>.</summary>
+    public ApplePluginIdentPlugin()
+    {
+    }
+
+    /// <inheritdoc />
+    public void Register(RaviaPluginContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        context.Bridge.RegisterOrUpdateDefault<IPluginIdentService>(
+            new ApplePluginIdentService(),
+            ownsLifetime: false);
+//#if (includeNativeView)
+        // TODO: Register a real Apple NSView/UIView NativeViewAdapter<PluginIdentPreviewProps> for PluginIdentPreview.ViewKey:
+        // context.Bridge.RegisterNativeView<PluginIdentPreviewProps>(
+        //     PluginIdentPreview.ViewKey,
+        //     static () => new ApplePluginIdentPreviewAdapter());
+//#endif
+    }
+}
+
 /// <summary>Trim-safe <see cref="RaviaAppBuilder"/> extension registering <see cref="ApplePluginIdentService"/>.</summary>
 public static class ApplePluginIdentExtensions
 {
@@ -36,14 +62,6 @@ public static class ApplePluginIdentExtensions
     public static RaviaAppBuilder UseApplePluginIdent(this RaviaAppBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.UsePlugin(new ApplePlugin());
-    }
-
-    private sealed class ApplePlugin : IRaviaPlugin
-    {
-        public void Register(RaviaPluginContext context) =>
-            context.Bridge.RegisterOrUpdateDefault<IPluginIdentService>(
-                new ApplePluginIdentService(),
-                ownsLifetime: false);
+        return builder.UsePlugin(new ApplePluginIdentPlugin());
     }
 }

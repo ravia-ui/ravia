@@ -738,3 +738,21 @@ internal sealed class McpExportE2eArgs
     public string? RootComponentType { get; init; }
     public ExportedE2eStep[]? Steps { get; init; }
 }
+
+/// <summary>
+/// Cold-path diagnostics description of a single activated <see cref="IRaviaPlugin"/> returned by
+/// <c>diagnostics.getPlugins</c> and MCP <c>get_plugins</c>.
+/// </summary>
+public sealed record DiagnosticsPluginInfo(
+    string PluginId,
+    string EntryPointType,
+    string Origin,
+    string[] RegisteredServices,
+    string[] RegisteredViewKeys);
+
+/// <summary>
+/// Cold-path snapshot of all plugins activated during host startup returned by
+/// <c>diagnostics.getPlugins</c> and MCP <c>get_plugins</c>.
+/// </summary>
+public sealed record DiagnosticsPluginsSnapshot(
+    DiagnosticsPluginInfo[] Plugins);

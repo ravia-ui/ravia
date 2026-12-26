@@ -142,6 +142,9 @@ public sealed partial class RaviaDiagnosticsAgent
             case "diagnostics.inspectEffectiveStyle":
                 return await HandleInspectEffectiveStyleRpcAsync(rawParams, ct).ConfigureAwait(false);
 
+            case "diagnostics.getPlugins":
+                return await HandleGetPluginsRpcAsync(ct).ConfigureAwait(false);
+
             case "diagnostics.setOverlay":
                 {
                     DiagnosticsOverlayOptions opts = ReadParams(rawParams, RaviaDiagnosticsJsonContext.Default.DiagnosticsOverlayOptions);

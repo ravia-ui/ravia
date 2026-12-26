@@ -43,7 +43,7 @@ internal sealed partial class DesktopWindowCoordinator
             out session,
             out selection);
 
-    private void InitializeBridgeBeforePrimaryHost(
+    internal void InitializeBridgeBeforePrimaryHost(
         SystemColorScheme initialOsScheme,
         out RaviaBridgeServices? raviaBridgeServices)
     {
@@ -64,21 +64,37 @@ internal sealed partial class DesktopWindowCoordinator
 
         if (_appConfig is not null)
         {
-            var bridgeServices = new RaviaBridgeServices();
-            bridgeServices.RegisterOrUpdateDefault<IWindowManager>(this, ownsLifetime: false);
-            bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(sharedTextures, ownsLifetime: false);
+            bool hasCustomBridgeFactory = _primaryOptions.BridgeFactory is not null;
+            RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(_primaryOptions.BridgeFactory, _appHostContext);
+            if (hasCustomBridgeFactory)
+            {
+                bridgeServices.RegisterDefaultIfMissing<IWindowManager>(this, ownsLifetime: false);
+                bridgeServices.RegisterDefaultIfMissing<IExternalTextureHost>(sharedTextures, ownsLifetime: false);
+            }
+            else
+            {
+                bridgeServices.RegisterOrUpdateDefault<IWindowManager>(this, ownsLifetime: false);
+                bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(sharedTextures, ownsLifetime: false);
+            }
+
             if (_appearanceCoordinator is not null)
             {
                 bridgeServices.RegisterOrUpdateDefault(_appearanceCoordinator, ownsLifetime: false);
                 bridgeServices.RegisterOrUpdateDefault<IAppearanceService>(_appearanceCoordinator, ownsLifetime: false);
             }
 
-            _hooks.ConfigureDefaultBridgeServices?.Invoke(bridgeServices, _appHostContext);
+            if (!hasCustomBridgeFactory)
+            {
+                _hooks.ConfigureDefaultBridgeServices?.Invoke(bridgeServices, _appHostContext);
+            }
+
             RaviaPluginContext pluginContext = _appConfig.ApplyToHost(
                 _appHostContext,
                 bridgeServices,
                 sharedTextures,
-                _pluginDisposables);
+                _pluginDisposables,
+                _imageFetcherFactory,
+                _videoPlayerFactory);
             _imageFetcherFactory = pluginContext.ImageFetcherFactory ?? _imageFetcherFactory;
             _videoPlayerFactory = pluginContext.VideoPlayerFactory ?? _videoPlayerFactory;
             _customNativeHostBackend = pluginContext.NativeHostBackend;

@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "__RAVIA_PACKAGE_ID__.Abstractions",
+  "version": "__RAVIA_VERSION__",
+  "kind": "portable",
+  "raviaVersionRange": ">=__RAVIA_VERSION__ <1.0.0"
+}

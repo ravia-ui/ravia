@@ -79,6 +79,13 @@ public static partial class RaviaApp
         RaviaAppConfiguration? appConfig,
         IDesktopHostProvider? explicitProvider = null)
     {
+        appConfig ??= RaviaAppConfiguration.TryCreateDefaultGeneratedPluginsConfiguration(
+            imageFetcherFactory: options.ImageFetcherFactory,
+            videoPlayerFactory: options.VideoPlayerFactory,
+            maxImageCacheBytes: options.MaxImageCacheBytes,
+            maxViewportBytes: options.MaxViewportBytes,
+            maxVideoBytes: options.MaxVideoBytes);
+
         IDesktopHostProvider? activeProvider = ResolveDesktopHostProvider(explicitProvider, appConfig);
         try
         {

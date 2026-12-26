@@ -13,15 +13,59 @@ Ravia UI keeps its core engine small and free of browser engines or `Microsoft.M
 
 ## Scaffolding a Plugin with `dotnet new raviaplugin`
 
-Install `Ravia.Templates` and scaffold a complete 4-project federated plugin solution (Abstractions, Apple Swift `.xcframework`, Android Kotlin `.aar`, and `Ravia.Testing` starter tests):
+Install `Ravia.Templates` and scaffold a federated plugin solution with a schema-v1 `ravia/ravia.plugin.json` manifest, top-level public parameterless `IRaviaPlugin` entry points, and `0 B` GC `Ravia.Testing` starter tests:
 
 ```bash
+# Default: Swift (.xcframework) + Kotlin (.aar) native service plugin
 dotnet new raviaplugin -n Contoso.Scanner --package-id com.contoso.scanner
+
+# Native service + typed <NativeView TProps="..." /> preview control
+dotnet new raviaplugin -n Contoso.Scanner --kind native-view
+
+# Pure portable net11.0 Ravia control library (kind=portable, zero OS adapter projects)
+dotnet new raviaplugin -n Contoso.Sparkline --kind portable
 ```
 
-The generated template wires:
+Validate packed `.nupkg` manifests and compiled `entryPoint` contracts across all `lib/` TFMs (`RAVPLG002` / `RAVPLG006`) before publishing:
+
+```bash
+ravia plugin verify ./artifacts/com.contoso.scanner.Abstractions.0.1.0-alpha.6.nupkg --feed ./artifacts --json
+```
+
+The generated native template wires:
+- `RaviaNativePlugin.Abstractions/ravia/ravia.plugin.json` — schema v1 manifest declaring exact target RIDs, simulator RIDs, native asset kinds, and public `IRaviaPlugin` entry points.
 - `tools/build-apple-xcframework.sh` — compiles Swift Package slices (`macos-arm64`, `ios-arm64`, `ios-arm64-simulator`, or `--macos-only`), creates real `.framework` bundles with `Info.plist` and `@rpath/<Name>.framework/<Name>` install names, and packages `<Name>.xcframework` via `xcodebuild -create-xcframework`.
 - `tools/build-android-aar.sh` — builds a release Kotlin `.aar` via Gradle and binds it through `buildTransitive/*.targets` (`<AndroidLibrary>` + optional `<AndroidMavenLibrary>`).
+
+---
+
+## Installing Plugins by One Public ID & Static CNG Registration
+
+Applications declare third-party or first-party plugins once at the workspace root in `ravia.plugins.json`. `ravia add` / `ravia plugin restore` resolves target adapters deterministically into `ravia.plugins.lock.json` and pre-restore `ravia.plugins.generated.props` (plus `ravia.plugins.versions.props` under Central Package Management):
+
+```bash
+ravia add Acme.BarcodeScanner --dry-run --json
+ravia add Acme.BarcodeScanner
+ravia plugin check --platform linux --json
+ravia plugin remove Acme.BarcodeScanner
+```
+
+At build time, `Ravia.App` validates every auto-registered `entryPoint` against compiled reference metadata (`RAVPLG006`) and synthesizes a reflection-free, NativeAOT-trim-safe `RaviaPlugins.g.cs` ordered topologically by inter-plugin `.nuspec` dependencies (`RAVPLG003` on cycles, duplicate activation, or unrelated service/view-key collisions). Set `"manualRegistration": true` in `ravia.plugins.json` to keep package selection while opting out of generated registration for a plugin.
+
+Explicit `ReplaceBridgeService<T>` overrides always win after generated plugins and before eager root Constructor DI, and portable fallback calls (`UseCamera()`, `UseVideo()`) use `RegisterDefaultIfMissing` so existing apps migrate cleanly:
+
+```csharp snippet="LaneEM9c3PluginSnippets.cs#m9c3-app-override-precedence"
+```
+
+Headless unit tests can opt a builder out of head-level generated plugins cleanly:
+
+```csharp snippet="LaneEM9c3PluginSnippets.cs#m9c3-disable-generated-plugins"
+```
+
+In `Debug` or `EnableRaviaDiagnostics=true` builds (trimmed to `0 B` in standard Release NativeAOT), query active generated and manual plugins via `diagnostics.getPlugins` or the MCP `get_plugins` tool:
+
+```csharp snippet="LaneEM9c3PluginSnippets.cs#m9c3-diagnostics-get-plugins"
+```
 
 ---
 

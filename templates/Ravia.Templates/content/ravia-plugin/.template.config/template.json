@@ -9,7 +9,7 @@
     "NativeAOT"
   ],
   "identity": "Ravia.NativePlugin.CSharp",
-  "name": "Ravia UI Federated Native Plugin (Swift + Kotlin)",
+  "name": "Ravia UI Federated Native Plugin (Swift + Kotlin / NativeView / Portable)",
   "shortName": "raviaplugin",
   "sourceName": "RaviaNativePlugin",
   "preferNameDirectory": true,
@@ -61,6 +61,38 @@
       "replaces": "plugin_ident",
       "fileRename": "plugin_ident"
     },
+    "kind": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "native-service",
+      "description": "Plugin archetype: native-service (default Swift+Kotlin service), native-view (service + <NativeView> preview control), or portable (pure net11.0 control library).",
+      "choices": [
+        {
+          "choice": "native-service",
+          "description": "Federated native service plugin with Apple Swift (.xcframework) and Android Kotlin (.aar) adapters."
+        },
+        {
+          "choice": "native-view",
+          "description": "Federated native service + typed NativeView<TProps> preview control plugin."
+        },
+        {
+          "choice": "portable",
+          "description": "Pure portable net11.0 Ravia control plugin (kind=portable, zero OS adapter projects)."
+        }
+      ]
+    },
+    "isPortable": {
+      "type": "computed",
+      "value": "(kind == \"portable\")"
+    },
+    "isNative": {
+      "type": "computed",
+      "value": "(kind != \"portable\")"
+    },
+    "includeNativeView": {
+      "type": "computed",
+      "value": "(kind == \"native-view\")"
+    },
     "package-id": {
       "type": "parameter",
       "datatype": "string",
@@ -102,6 +134,39 @@
       ],
       "exclude": [
         ".template.config/**"
+      ],
+      "modifiers": [
+        {
+          "condition": "(!isNative)",
+          "exclude": [
+            "RaviaNativePlugin.Apple/**",
+            "RaviaNativePlugin.Android/**",
+            "RaviaNativePlugin.Abstractions/ravia/ravia.plugin.json"
+          ],
+          "rename": {
+            "RaviaNativePlugin.Abstractions/ravia/ravia.plugin.portable.json": "RaviaNativePlugin.Abstractions/ravia/ravia.plugin.json"
+          }
+        },
+        {
+          "condition": "(isNative)",
+          "exclude": [
+            "RaviaNativePlugin.Abstractions/ravia/ravia.plugin.portable.json"
+          ]
+        },
+        {
+          "condition": "(!includeNativeView)",
+          "exclude": [
+            "RaviaNativePlugin.Abstractions/PluginIdentPreview.cs",
+            "RaviaNativePlugin.Tests/PluginIdentPreviewTests.cs"
+          ]
+        },
+        {
+          "condition": "(!isPortable)",
+          "exclude": [
+            "RaviaNativePlugin.Abstractions/PluginIdentControl.cs",
+            "RaviaNativePlugin.Tests/PluginIdentControlTests.cs"
+          ]
+        }
       ]
     }
   ]

@@ -39,6 +39,34 @@ public sealed class AndroidPluginIdentService : IPluginIdentService
     }
 }
 
+/// <summary>
+/// Public parameterless <see cref="IRaviaPlugin"/> entrypoint for CNG static registration on Android.
+/// </summary>
+[ExcludeFromCodeCoverage]
+public sealed class AndroidPluginIdentPlugin : IRaviaPlugin
+{
+    /// <summary>Creates an <see cref="AndroidPluginIdentPlugin"/>.</summary>
+    public AndroidPluginIdentPlugin()
+    {
+    }
+
+    /// <inheritdoc />
+    public void Register(RaviaPluginContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        _ = context.HostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
+        context.Bridge.RegisterOrUpdateDefault<IPluginIdentService>(
+            new AndroidPluginIdentService(hooks),
+            ownsLifetime: false);
+//#if (includeNativeView)
+        // TODO: Register a real Android View NativeViewAdapter<PluginIdentPreviewProps> for PluginIdentPreview.ViewKey:
+        // context.Bridge.RegisterNativeView<PluginIdentPreviewProps>(
+        //     PluginIdentPreview.ViewKey,
+        //     static () => new AndroidPluginIdentPreviewAdapter());
+//#endif
+    }
+}
+
 /// <summary>Trim-safe <see cref="RaviaAppBuilder"/> extension registering <see cref="AndroidPluginIdentService"/>.</summary>
 public static class AndroidPluginIdentExtensions
 {
@@ -46,17 +74,6 @@ public static class AndroidPluginIdentExtensions
     public static RaviaAppBuilder UseAndroidPluginIdent(this RaviaAppBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.UsePlugin(new AndroidPlugin());
-    }
-
-    private sealed class AndroidPlugin : IRaviaPlugin
-    {
-        public void Register(RaviaPluginContext context)
-        {
-            _ = context.HostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
-            context.Bridge.RegisterOrUpdateDefault<IPluginIdentService>(
-                new AndroidPluginIdentService(hooks),
-                ownsLifetime: false);
-        }
+        return builder.UsePlugin(new AndroidPluginIdentPlugin());
     }
 }

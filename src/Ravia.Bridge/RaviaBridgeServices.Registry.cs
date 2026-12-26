@@ -28,6 +28,44 @@ public sealed partial class RaviaBridgeServices
     private SlotMeta[] _metas = Array.Empty<SlotMeta>();
     private int _nextRegistrationOrder;
     private bool _disposed;
+    private IPluginClaimObserver? _activePluginClaimObserver;
+
+    /// <summary>
+    /// Startup-only internal observer notified during <c>RaviaAppConfiguration.ApplyToHost</c>
+    /// plugin registration so unrelated service and native-view key collisions fail with <c>RAVPLG003</c>.
+    /// </summary>
+    internal interface IPluginClaimObserver
+    {
+        void OnServiceClaimed(Type serviceType, bool isFallbackOnly);
+
+        void OnNativeViewKeyClaimed(Type propsType, string viewKey);
+    }
+
+    internal void SetPluginClaimObserver(IPluginClaimObserver? observer)
+    {
+        lock (_initLock)
+        {
+            _activePluginClaimObserver = observer;
+        }
+    }
+
+    internal void RegisterInfrastructureDefault<TService>(TService instance, bool ownsLifetime = false)
+        where TService : class
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        SetSlot(ServiceSlot<TService>.Index, typeof(TService), instance, factory: null, ownsLifetime, mode: RegistrationMode.DefaultLayer, notifyObserver: false);
+    }
+
+    internal void NotifyNativeViewKeyClaimed(Type propsType, string viewKey)
+    {
+        IPluginClaimObserver? observer;
+        lock (_initLock)
+        {
+            observer = _activePluginClaimObserver;
+        }
+
+        observer?.OnNativeViewKeyClaimed(propsType, viewKey);
+    }
 
     /// <summary>
     /// Registers a concrete singleton <paramref name="instance"/> for <typeparamref name="TService"/>.
@@ -433,8 +471,26 @@ public sealed partial class RaviaBridgeServices
         object? instance,
         Func<object?>? factory,
         bool ownsLifetime,
-        RegistrationMode mode)
+        RegistrationMode mode,
+        bool notifyObserver = true)
     {
+        IPluginClaimObserver? observer = null;
+        if (notifyObserver)
+        {
+            lock (_initLock)
+            {
+                observer = _activePluginClaimObserver;
+            }
+
+            // Validate plugin ownership conflict BEFORE mutating the slot so a rejected plugin
+            // leaves previously registered services intact. Fallback-only registrations are reported
+            // only if they actually populate an empty slot below.
+            if (mode != RegistrationMode.DefaultIfMissing)
+            {
+                observer?.OnServiceClaimed(serviceType, isFallbackOnly: false);
+            }
+        }
+
         object? previousOwned = null;
 
         lock (_initLock)
@@ -480,6 +536,11 @@ public sealed partial class RaviaBridgeServices
                 IsOverride = mode == RegistrationMode.ExplicitOverride,
             };
             _typeToSlot[serviceType] = idx;
+        }
+
+        if (mode == RegistrationMode.DefaultIfMissing && observer is not null)
+        {
+            observer.OnServiceClaimed(serviceType, isFallbackOnly: true);
         }
 
         if (previousOwned is not null)

@@ -12,7 +12,7 @@ public static class RaviaWebViewPluginExtensions
     public static RaviaAppBuilder UseWebView(this RaviaAppBuilder builder, IWebViewService? defaultService = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.UsePlugin(new RaviaWebViewPlugin(defaultService ?? UnsupportedWebViewService.Instance));
+        return builder.UsePlugin(new RaviaWebViewPlugin(defaultService ?? UnsupportedWebViewService.Instance, isDefaultFallback: defaultService is null));
     }
 
     /// <summary>Resolves the registered <see cref="IWebViewService"/>, or <see cref="UnsupportedWebViewService.Instance"/>.</summary>
@@ -22,9 +22,18 @@ public static class RaviaWebViewPluginExtensions
         return bridge.TryGetService<IWebViewService>(out IWebViewService? service) ? service : UnsupportedWebViewService.Instance;
     }
 
-    private sealed class RaviaWebViewPlugin(IWebViewService service) : IRaviaPlugin
+    private sealed class RaviaWebViewPlugin(IWebViewService service, bool isDefaultFallback) : IRaviaPlugin
     {
-        public void Register(RaviaPluginContext context) =>
-            context.Bridge.RegisterOrUpdateDefault<IWebViewService>(service, ownsLifetime: false);
+        public void Register(RaviaPluginContext context)
+        {
+            if (isDefaultFallback)
+            {
+                context.Bridge.RegisterDefaultIfMissing<IWebViewService>(service, ownsLifetime: false);
+            }
+            else
+            {
+                context.Bridge.RegisterOrUpdateDefault<IWebViewService>(service, ownsLifetime: false);
+            }
+        }
     }
 }

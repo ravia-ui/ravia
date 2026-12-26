@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Text.Json;
+using Ravia.Cli.Cng;
 
 namespace Ravia.Cli.Plugins;
 
@@ -414,12 +416,37 @@ public sealed partial class PluginWorkflowService
             commit.Error);
     }
 
-    /// <summary>Verifies a <c>.nupkg</c> package archive or standalone <c>ravia.plugin.json</c> manifest file.</summary>
-    public static RaviaPluginVerifyReport VerifyPackageOrManifest(string targetPath, string baseDirectory)
+    /// <summary>
+    /// Verifies a <c>.nupkg</c> package archive or standalone <c>ravia.plugin.json</c> manifest file,
+    /// optionally auditing compiled adapter <c>.dll</c> entry points across all <c>lib/</c> TFMs using
+    /// <see cref="RaviaPluginMetadataIndex"/> (<c>RAVPLG006</c>).
+    /// </summary>
+    public static RaviaPluginVerifyReport VerifyPackageOrManifest(
+        string targetPath,
+        string baseDirectory,
+        string? feedDirectory = null)
     {
         string fullPath = Path.IsPathRooted(targetPath)
             ? Path.GetFullPath(targetPath)
             : Path.GetFullPath(Path.Combine(baseDirectory, targetPath));
+
+        string? resolvedFeedDir = null;
+        if (!string.IsNullOrWhiteSpace(feedDirectory))
+        {
+            resolvedFeedDir = Path.IsPathRooted(feedDirectory)
+                ? Path.GetFullPath(feedDirectory)
+                : Path.GetFullPath(Path.Combine(baseDirectory, feedDirectory));
+            if (!Directory.Exists(resolvedFeedDir))
+            {
+                return BuildVerifyReport(
+                    fullPath,
+                    null,
+                    null,
+                    null,
+                    null,
+                    [new RaviaPluginDiagnostic(RaviaPluginDiagnosticCode.InvalidMetadataOrSchema, "--feed", $"Feed directory '{resolvedFeedDir}' does not exist.")]);
+            }
+        }
 
         if (!File.Exists(fullPath))
         {
@@ -497,7 +524,13 @@ public sealed partial class PluginWorkflowService
                 }
             }
 
-            return BuildVerifyReport(fullPath, pkg.Manifest.Id, pkg.Manifest.Version, pkg.Manifest.Kind, pkg.ContentHash, diagnostics);
+            var notes = new List<string>();
+            if (diagnostics.Count == 0 && pkg.Manifest.Platforms is { Count: > 0 })
+            {
+                VerifyCompiledEntryPointsInPackages(fullPath, pkg.Id, pkg.Version, pkg.Manifest, resolvedFeedDir, diagnostics, notes);
+            }
+
+            return BuildVerifyReport(fullPath, pkg.Manifest.Id, pkg.Manifest.Version, pkg.Manifest.Kind, pkg.ContentHash, diagnostics, notes);
         }
 
         // Standalone manifest JSON file.
@@ -527,7 +560,20 @@ public sealed partial class PluginWorkflowService
             }
 
             diagnostics.AddRange(RaviaPluginManifestValidator.ValidateManifest(manifest).Diagnostics);
-            return BuildVerifyReport(fullPath, manifest.Id, manifest.Version, manifest.Kind, null, diagnostics);
+            var standaloneNotes = new List<string>();
+            if (diagnostics.Count == 0 && manifest.Platforms is { Count: > 0 } && resolvedFeedDir is not null)
+            {
+                VerifyCompiledEntryPointsInPackages(
+                    primaryNupkgPath: null,
+                    primaryPackageId: manifest.Id,
+                    primaryPackageVersion: manifest.Version,
+                    manifest: manifest,
+                    feedDirectory: resolvedFeedDir,
+                    diagnostics: diagnostics,
+                    notes: standaloneNotes);
+            }
+
+            return BuildVerifyReport(fullPath, manifest.Id, manifest.Version, manifest.Kind, null, diagnostics, standaloneNotes);
         }
         catch (JsonException ex)
         {
@@ -537,6 +583,231 @@ public sealed partial class PluginWorkflowService
                 $"Invalid JSON in manifest: {PluginCredentialRedactor.RedactSecrets(ex.Message)}"));
             return BuildVerifyReport(fullPath, null, null, null, null, diagnostics);
         }
+    }
+
+    private static void VerifyCompiledEntryPointsInPackages(
+        string? primaryNupkgPath,
+        string? primaryPackageId,
+        string? primaryPackageVersion,
+        RaviaPluginManifestV1 manifest,
+        string? feedDirectory,
+        List<RaviaPluginDiagnostic> diagnostics,
+        List<string> notes)
+    {
+        if (manifest.Platforms is null || manifest.Platforms.Count == 0)
+        {
+            return;
+        }
+
+        // Collect auxiliary dependency .nupkg DLLs tagged by package ID + path so each adapter TFM
+        // audit can resolve cross-assembly base IRaviaPlugin classes WITHOUT allowing another TFM or
+        // another version of the adapter package itself to mask a missing entry point.
+        var auxiliaryPackages = new List<(string PackageId, string FullPath, List<(string Label, byte[] Bytes)> Dlls)>();
+        string? normalizedPrimaryPath = primaryNupkgPath is not null ? Path.GetFullPath(primaryNupkgPath) : null;
+        if (primaryNupkgPath is not null && !string.IsNullOrWhiteSpace(primaryPackageId))
+        {
+            var primaryDlls = new List<(string Label, byte[] Bytes)>();
+            try
+            {
+                CollectNupkgLibDlls(primaryNupkgPath, primaryDlls);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException)
+            {
+                diagnostics.Add(new RaviaPluginDiagnostic(
+                    RaviaPluginDiagnosticCode.InvalidMetadataOrSchema,
+                    "$",
+                    $"Failed to read .nupkg archive: {ex.Message}"));
+                return;
+            }
+
+            auxiliaryPackages.Add((primaryPackageId, normalizedPrimaryPath!, primaryDlls));
+        }
+
+        var feedNupkgsByKey = new Dictionary<(string Id, string Version), string>(new PackageVersionKeyComparer());
+        if (feedDirectory is not null)
+        {
+            foreach (string candidatePath in Directory.EnumerateFiles(feedDirectory, "*.nupkg", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    RaviaPluginResolvedPackage inspected = LocalAndHttpPluginFeedClient.InspectNupkgFile(candidatePath, "feed", candidatePath);
+                    if (string.IsNullOrWhiteSpace(inspected.Id))
+                    {
+                        string reason = string.IsNullOrWhiteSpace(inspected.ManifestParseError)
+                            ? "missing or invalid .nuspec metadata"
+                            : inspected.ManifestParseError;
+                        notes.Add($"Skipped unreadable package '{Path.GetFileName(candidatePath)}' in --feed: {reason}");
+                        continue;
+                    }
+
+                    string normalizedCandidate = Path.GetFullPath(candidatePath);
+                    var candidateDlls = new List<(string Label, byte[] Bytes)>();
+                    CollectNupkgLibDlls(candidatePath, candidateDlls);
+
+                    feedNupkgsByKey[(inspected.Id, inspected.Version)] = candidatePath;
+                    if (normalizedPrimaryPath is null ||
+                        !string.Equals(normalizedCandidate, normalizedPrimaryPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        auxiliaryPackages.Add((inspected.Id, normalizedCandidate, candidateDlls));
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or FormatException or InvalidOperationException)
+                {
+                    notes.Add($"Skipped unreadable package '{Path.GetFileName(candidatePath)}' in --feed: {ex.Message}");
+                }
+            }
+        }
+
+        foreach (KeyValuePair<string, RaviaPluginPlatformSpecV1> plat in manifest.Platforms.OrderBy(static k => k.Key, StringComparer.Ordinal))
+        {
+            RaviaPluginPlatformSpecV1? spec = plat.Value;
+            if (spec is null || string.IsNullOrWhiteSpace(spec.EntryPoint))
+            {
+                continue;
+            }
+
+            string? adapterNupkgPath = null;
+            if (primaryNupkgPath is not null &&
+                string.Equals(spec.Package, primaryPackageId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(spec.Version, primaryPackageVersion, StringComparison.Ordinal))
+            {
+                adapterNupkgPath = primaryNupkgPath;
+            }
+            else if (feedDirectory is not null &&
+                     feedNupkgsByKey.TryGetValue((spec.Package, spec.Version), out string? foundAdapter))
+            {
+                adapterNupkgPath = foundAdapter;
+            }
+            else if (feedDirectory is null)
+            {
+                notes.Add($"Skipped binary entryPoint check for platforms.{plat.Key} ('{spec.Package}@{spec.Version}'): pass --feed <dir> containing adapter .nupkg files to verify '{spec.EntryPoint}'.");
+                continue;
+            }
+            else
+            {
+                diagnostics.Add(new RaviaPluginDiagnostic(
+                    RaviaPluginDiagnosticCode.InvalidProvider,
+                    $"platforms.{plat.Key}.package",
+                    $"Adapter package '{spec.Package}@{spec.Version}' was not found in --feed directory '{feedDirectory}' while verifying entryPoint '{spec.EntryPoint}'."));
+                continue;
+            }
+
+            Dictionary<string, List<(string Label, byte[] Bytes)>> byTfm;
+            try
+            {
+                byTfm = ExtractNupkgDllsByTfm(adapterNupkgPath);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException)
+            {
+                diagnostics.Add(new RaviaPluginDiagnostic(
+                    RaviaPluginDiagnosticCode.InvalidMetadataOrSchema,
+                    $"platforms.{plat.Key}.package",
+                    $"Failed to read .nupkg archive '{Path.GetFileName(adapterNupkgPath)}': {ex.Message}"));
+                continue;
+            }
+            if (byTfm.Count == 0)
+            {
+                diagnostics.Add(new RaviaPluginDiagnostic(
+                    RaviaPluginDiagnosticCode.InvalidProvider,
+                    $"platforms.{plat.Key}.entryPoint",
+                    $"Adapter package '{spec.Package}@{spec.Version}' contains no compiled assemblies under lib/ to satisfy entryPoint '{spec.EntryPoint}'."));
+                continue;
+            }
+
+            string normalizedAdapterPath = Path.GetFullPath(adapterNupkgPath);
+            foreach (KeyValuePair<string, List<(string Label, byte[] Bytes)>> tfmGroup in byTfm.OrderBy(static k => k.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                using var index = new RaviaPluginMetadataIndex();
+                for (int i = 0; i < tfmGroup.Value.Count; i++)
+                {
+                    index.TryAddAssemblyBytes(tfmGroup.Value[i].Bytes, tfmGroup.Value[i].Label, isAuxiliary: false);
+                }
+
+                for (int p = 0; p < auxiliaryPackages.Count; p++)
+                {
+                    (string auxPkgId, string auxPath, List<(string Label, byte[] Bytes)> auxDlls) = auxiliaryPackages[p];
+                    // Exclude the adapter package itself (all TFMs) and any other version of the same adapter package ID.
+                    if (string.Equals(auxPath, normalizedAdapterPath, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(auxPkgId, spec.Package, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    for (int i = 0; i < auxDlls.Count; i++)
+                    {
+                        index.TryAddAssemblyBytes(auxDlls[i].Bytes, auxDlls[i].Label, isAuxiliary: true);
+                    }
+                }
+
+                RaviaPluginMetadataCheckResult check = index.VerifyEntryPoint(spec.Package, spec.EntryPoint, requireInPrimary: true);
+                if (!check.IsValid)
+                {
+                    if (!string.IsNullOrWhiteSpace(check.UnresolvedDependencyAssembly))
+                    {
+                        notes.Add($"[{tfmGroup.Key}] {check.ErrorMessage}");
+                    }
+                    else
+                    {
+                        diagnostics.Add(new RaviaPluginDiagnostic(
+                            RaviaPluginDiagnosticCode.InvalidProvider,
+                            $"platforms.{plat.Key}.entryPoint",
+                            $"[{tfmGroup.Key}] {check.ErrorMessage}"));
+                    }
+                }
+            }
+        }
+    }
+
+    private static void CollectNupkgLibDlls(string nupkgPath, List<(string Label, byte[] Bytes)> target)
+    {
+        Dictionary<string, List<(string Label, byte[] Bytes)>> byTfm = ExtractNupkgDllsByTfm(nupkgPath);
+        foreach (List<(string Label, byte[] Bytes)> list in byTfm.Values)
+        {
+            target.AddRange(list);
+        }
+    }
+
+    private static Dictionary<string, List<(string Label, byte[] Bytes)>> ExtractNupkgDllsByTfm(string nupkgPath)
+    {
+        var result = new Dictionary<string, List<(string Label, byte[] Bytes)>>(StringComparer.OrdinalIgnoreCase);
+        using FileStream fs = File.OpenRead(nupkgPath);
+        using var zip = new ZipArchive(fs, ZipArchiveMode.Read, leaveOpen: false);
+        foreach (ZipArchiveEntry entry in zip.Entries)
+        {
+            string normalized = entry.FullName.Replace('\\', '/');
+            if (!normalized.StartsWith("lib/", StringComparison.OrdinalIgnoreCase) ||
+                !normalized.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string[] segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            string tfm = segments.Length >= 3 ? segments[1] : "lib";
+            using Stream s = entry.Open();
+            using var ms = new MemoryStream((int)Math.Min(entry.Length, 4 * 1024 * 1024));
+            s.CopyTo(ms);
+            if (!result.TryGetValue(tfm, out List<(string Label, byte[] Bytes)>? list))
+            {
+                list = new List<(string Label, byte[] Bytes)>();
+                result[tfm] = list;
+            }
+
+            list.Add(($"{Path.GetFileName(nupkgPath)}!{normalized}", ms.ToArray()));
+        }
+
+        return result;
+    }
+
+    private sealed class PackageVersionKeyComparer : IEqualityComparer<(string Id, string Version)>
+    {
+        public bool Equals((string Id, string Version) x, (string Id, string Version) y) =>
+            string.Equals(x.Id, y.Id, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(x.Version, y.Version, StringComparison.Ordinal);
+
+        public int GetHashCode((string Id, string Version) obj) =>
+            HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Id),
+                StringComparer.Ordinal.GetHashCode(obj.Version));
     }
 
     internal static bool ValidateTargetSelectors(string? platform, string? rid, out string? error)

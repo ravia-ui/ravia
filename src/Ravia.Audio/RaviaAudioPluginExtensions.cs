@@ -12,7 +12,7 @@ public static class RaviaAudioPluginExtensions
     public static RaviaAppBuilder UseAudio(this RaviaAppBuilder builder, IAudioService? defaultService = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.UsePlugin(new RaviaAudioPlugin(defaultService ?? UnsupportedAudioService.Instance));
+        return builder.UsePlugin(new RaviaAudioPlugin(defaultService ?? UnsupportedAudioService.Instance, isDefaultFallback: defaultService is null));
     }
 
     /// <summary>Resolves the registered <see cref="IAudioService"/>, or <see cref="UnsupportedAudioService.Instance"/>.</summary>
@@ -22,9 +22,18 @@ public static class RaviaAudioPluginExtensions
         return bridge.TryGetService<IAudioService>(out IAudioService? service) ? service : UnsupportedAudioService.Instance;
     }
 
-    private sealed class RaviaAudioPlugin(IAudioService service) : IRaviaPlugin
+    private sealed class RaviaAudioPlugin(IAudioService service, bool isDefaultFallback) : IRaviaPlugin
     {
-        public void Register(RaviaPluginContext context) =>
-            context.Bridge.RegisterOrUpdateDefault<IAudioService>(service, ownsLifetime: false);
+        public void Register(RaviaPluginContext context)
+        {
+            if (isDefaultFallback)
+            {
+                context.Bridge.RegisterDefaultIfMissing<IAudioService>(service, ownsLifetime: false);
+            }
+            else
+            {
+                context.Bridge.RegisterOrUpdateDefault<IAudioService>(service, ownsLifetime: false);
+            }
+        }
     }
 }

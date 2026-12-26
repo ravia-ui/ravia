@@ -155,10 +155,11 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
                 _testHostContext,
                 bridgeServices,
                 _externalTextures,
-                _pluginDisposables);
+                _pluginDisposables,
+                hostImageFetcherFactory: options.ImageFetcherFactory);
             _bridge = bridgeServices;
             _ownsBridge = true;
-            imageFetcherFactory = pluginContext.ImageFetcherFactory ?? imageFetcherFactory;
+            imageFetcherFactory ??= pluginContext.ImageFetcherFactory;
             videoPlayerFactory ??= pluginContext.VideoPlayerFactory?.Invoke();
             nativeHostBackend = pluginContext.NativeHostBackend ?? nativeHostBackend;
         }

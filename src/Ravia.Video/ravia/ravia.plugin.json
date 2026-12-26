@@ -25,6 +25,15 @@
       "entryPoint": "Ravia.Video.Apple.AppleVideoPlugin",
       "requiredCapabilities": ["video.playback"],
       "optionalCapabilities": ["video.drm-underlay"]
+    },
+    "web": {
+      "package": "Ravia.Video.Web",
+      "version": "0.1.0-alpha.6",
+      "rids": ["browser-wasm"],
+      "nativeAssetKinds": ["js"],
+      "entryPoint": "Ravia.Video.Web.WebVideoPlugin",
+      "requiredCapabilities": ["video.playback"],
+      "optionalCapabilities": ["video.pip", "video.hls"]
     }
   }
 }

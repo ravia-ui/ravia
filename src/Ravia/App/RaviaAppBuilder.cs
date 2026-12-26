@@ -10,9 +10,12 @@ namespace Ravia;
 public sealed partial class RaviaAppBuilder
 {
     private readonly List<Action<RaviaBridgeServices, IBridgeHostContext>> _bridgeConfigurators = new();
-    private readonly List<IRaviaPlugin> _plugins = new();
+    private readonly List<RaviaPluginRegistrationEntry> _pluginEntries = new();
     private readonly List<Action<RaviaBridgeServices, IBridgeHostContext>> _postPluginOverrides = new();
     private Dictionary<Type, object>? _hostExtensions;
+    private Dictionary<string, (string PluginId, string[] DependsOn)>? _manualPluginAliasesByType;
+    private Dictionary<string, string[]>? _manualPluginDepsById;
+    private bool _useGeneratedPlugins = true;
 
     private string _title = "Ravia UI";
     private float _logicalWidth = 960f;
@@ -285,9 +288,113 @@ public sealed partial class RaviaAppBuilder
     public RaviaAppBuilder UsePlugin(IRaviaPlugin plugin)
     {
         ArgumentNullException.ThrowIfNull(plugin);
-        _plugins.Add(plugin);
+        _pluginEntries.Add(new RaviaPluginRegistrationEntry(
+            PluginId: plugin.GetType().FullName ?? plugin.GetType().Name,
+            Plugin: plugin,
+            Origin: RaviaPluginRegistrationOrigin.Manual,
+            DependsOnPluginIds: Array.Empty<string>(),
+            IsAnonymousManual: true));
         _isConfigured = true;
         return this;
+    }
+
+    /// <summary>
+    /// Registers a named manual <see cref="IRaviaPlugin"/> with optional inter-plugin dependency IDs
+    /// participating in <c>RAVPLG003</c> conflict checks and diagnostics reporting.
+    /// </summary>
+    public RaviaAppBuilder UsePlugin(string pluginId, IRaviaPlugin plugin, params string[] dependsOnPluginIds)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
+        ArgumentNullException.ThrowIfNull(plugin);
+        _pluginEntries.Add(new RaviaPluginRegistrationEntry(
+            PluginId: pluginId.Trim(),
+            Plugin: plugin,
+            Origin: RaviaPluginRegistrationOrigin.Manual,
+            DependsOnPluginIds: NormalizeDependencies(dependsOnPluginIds),
+            IsAnonymousManual: false));
+        _isConfigured = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a CNG-generated <see cref="IRaviaPlugin"/> entry emitted from <c>ravia.plugins.generated.props</c>.
+    /// Participates in deterministic topological ordering, <c>RAVPLG003</c> duplicate/conflict detection,
+    /// and cold-path diagnostics reporting.
+    /// </summary>
+    public RaviaAppBuilder UseGeneratedPlugin(string pluginId, IRaviaPlugin plugin, params string[] dependsOnPluginIds)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
+        ArgumentNullException.ThrowIfNull(plugin);
+        _pluginEntries.Add(new RaviaPluginRegistrationEntry(
+            PluginId: pluginId.Trim(),
+            Plugin: plugin,
+            Origin: RaviaPluginRegistrationOrigin.Generated,
+            DependsOnPluginIds: NormalizeDependencies(dependsOnPluginIds),
+            IsAnonymousManual: false));
+        _isConfigured = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Records a trim-safe mapping from a <c>manualRegistration: true</c> plugin's CLR entry-point type
+    /// name to its canonical <paramref name="pluginId"/> (and optional manifest dependencies) so anonymous
+    /// or explicit <see cref="UsePlugin(IRaviaPlugin)"/> calls participate in dependency ordering and
+    /// <c>RAVPLG003</c> conflict checks without rooting the type.
+    /// </summary>
+    public RaviaAppBuilder RegisterManualPluginAlias(
+        string pluginId,
+        string entryPointFullName,
+        params string[] dependsOnPluginIds)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(entryPointFullName);
+        string normalizedId = pluginId.Trim();
+        string normalizedType = entryPointFullName.Trim();
+        if (normalizedType.StartsWith("global::", StringComparison.Ordinal))
+        {
+            normalizedType = normalizedType["global::".Length..];
+        }
+
+        string[] normalizedDeps = NormalizeDependencies(dependsOnPluginIds);
+        _manualPluginAliasesByType ??= new Dictionary<string, (string PluginId, string[] DependsOn)>(StringComparer.Ordinal);
+        _manualPluginAliasesByType[normalizedType] = (normalizedId, normalizedDeps);
+        if (normalizedDeps.Length > 0)
+        {
+            _manualPluginDepsById ??= new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+            _manualPluginDepsById[normalizedId] = normalizedDeps;
+        }
+
+        return this;
+    }
+
+    /// <summary>
+    /// Enables or disables automatic application of head-level CNG-generated plugins registered in
+    /// <see cref="RaviaGeneratedPluginRegistry"/> when <see cref="BuildConfiguration"/> runs (default <c>true</c>).
+    /// </summary>
+    public RaviaAppBuilder UseGeneratedPlugins(bool enabled = true)
+    {
+        _useGeneratedPlugins = enabled;
+        _isConfigured = true;
+        return this;
+    }
+
+    private static string[] NormalizeDependencies(string[]? deps)
+    {
+        if (deps is null || deps.Length == 0)
+        {
+            return Array.Empty<string>();
+        }
+
+        var list = new List<string>(deps.Length);
+        for (int i = 0; i < deps.Length; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(deps[i]))
+            {
+                list.Add(deps[i].Trim());
+            }
+        }
+
+        return list.Count == 0 ? Array.Empty<string>() : list.ToArray();
     }
 
     /// <summary>Configures a parameterless root <see cref="RaviaComponent"/> mounted after plugins and overrides wire up.</summary>
@@ -384,13 +491,20 @@ public sealed partial class RaviaAppBuilder
         return this;
     }
 
-    /// <summary>Snapshots the builder into an immutable <see cref="RaviaAppConfiguration"/>.</summary>
+    /// <summary>Snapshots the builder into an immutable <see cref="RaviaAppConfiguration"/> (pure and side-effect-free).</summary>
     public RaviaAppConfiguration BuildConfiguration()
     {
         BuildAppearanceConfiguration(
             out IStyleProvider[] styleProviders,
             out DesignSystemId initialDesignSystemId,
             out ColorScheme? initialColorScheme);
+
+        RaviaPluginRegistrationEntry[] combinedEntries = BuildCombinedPluginEntries();
+        IRaviaPlugin[] plugins = new IRaviaPlugin[combinedEntries.Length];
+        for (int i = 0; i < combinedEntries.Length; i++)
+        {
+            plugins[i] = combinedEntries[i].Plugin;
+        }
 
         return new RaviaAppConfiguration(
             title: _title,
@@ -420,10 +534,10 @@ public sealed partial class RaviaAppBuilder
             rootFactory: _rootFactory,
             rootIsScoped: _rootIsScoped,
             bridgeConfigurators: _bridgeConfigurators.ToArray(),
-            plugins: _plugins.ToArray(),
+            plugins: plugins,
             postPluginOverrides: _postPluginOverrides.ToArray(),
             hostExtensions: _hostExtensions is null ? null : new Dictionary<Type, object>(_hostExtensions),
-            isConfigured: _isConfigured,
+            isConfigured: _isConfigured || combinedEntries.Length > 0,
             restorationOptions: _restorationOptions,
             backgroundTaskIds: _backgroundTaskIds is null ? Array.Empty<string>() : _backgroundTaskIds.ToArray(),
             crashReporterFactory: _crashReporterFactory,
@@ -431,7 +545,237 @@ public sealed partial class RaviaAppBuilder
             rendererMode: _rendererMode,
             styleProviders: styleProviders,
             initialDesignSystemId: initialDesignSystemId,
-            initialColorScheme: initialColorScheme);
+            initialColorScheme: initialColorScheme,
+            pluginEntries: combinedEntries);
+    }
+
+    private RaviaPluginRegistrationEntry[] BuildCombinedPluginEntries()
+    {
+        List<RaviaPluginRegistrationEntry>? autoEntries = null;
+        Dictionary<string, (string PluginId, string[] DependsOn)>? aliasesByType = _manualPluginAliasesByType is null
+            ? null
+            : new Dictionary<string, (string PluginId, string[] DependsOn)>(_manualPluginAliasesByType, StringComparer.Ordinal);
+        Dictionary<string, string[]>? depsById = _manualPluginDepsById is null
+            ? null
+            : new Dictionary<string, string[]>(_manualPluginDepsById, StringComparer.OrdinalIgnoreCase);
+
+        if (_useGeneratedPlugins &&
+            RaviaGeneratedPluginRegistry.TryGetDefaultRegistrar(out Action<RaviaAppBuilder>? registrar))
+        {
+            var collector = new RaviaAppBuilder { _useGeneratedPlugins = false };
+            registrar(collector);
+            if (collector._pluginEntries.Count > 0)
+            {
+                autoEntries = collector._pluginEntries;
+            }
+
+            if (collector._manualPluginAliasesByType is { Count: > 0 })
+            {
+                aliasesByType ??= new Dictionary<string, (string PluginId, string[] DependsOn)>(StringComparer.Ordinal);
+                foreach (KeyValuePair<string, (string PluginId, string[] DependsOn)> kvp in collector._manualPluginAliasesByType)
+                {
+                    aliasesByType.TryAdd(kvp.Key, kvp.Value);
+                }
+            }
+
+            if (collector._manualPluginDepsById is { Count: > 0 })
+            {
+                depsById ??= new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+                foreach (KeyValuePair<string, string[]> kvp in collector._manualPluginDepsById)
+                {
+                    depsById.TryAdd(kvp.Key, kvp.Value);
+                }
+            }
+        }
+
+        int totalCount = (autoEntries?.Count ?? 0) + _pluginEntries.Count;
+        if (totalCount == 0)
+        {
+            return Array.Empty<RaviaPluginRegistrationEntry>();
+        }
+
+        var combined = new List<RaviaPluginRegistrationEntry>(totalCount);
+        if (autoEntries is not null)
+        {
+            combined.AddRange(autoEntries);
+        }
+
+        for (int i = 0; i < _pluginEntries.Count; i++)
+        {
+            RaviaPluginRegistrationEntry entry = _pluginEntries[i];
+            if (entry.IsAnonymousManual && aliasesByType is not null)
+            {
+                string typeName = entry.Plugin.GetType().FullName ?? entry.Plugin.GetType().Name;
+                if (aliasesByType.TryGetValue(typeName, out (string PluginId, string[] DependsOn) alias))
+                {
+                    entry = entry with
+                    {
+                        PluginId = alias.PluginId,
+                        DependsOnPluginIds = MergeDependencies(entry.DependsOnPluginIds, alias.DependsOn),
+                    };
+                }
+            }
+            else if (!entry.IsAnonymousManual &&
+                     depsById is not null &&
+                     depsById.TryGetValue(entry.PluginId, out string[]? aliasDeps))
+            {
+                entry = entry with
+                {
+                    DependsOnPluginIds = MergeDependencies(entry.DependsOnPluginIds, aliasDeps),
+                };
+            }
+
+            combined.Add(entry);
+        }
+
+        return OrderCombinedPluginEntries(combined);
+    }
+
+    private static string[] MergeDependencies(string[] existing, string[] additional)
+    {
+        if (additional.Length == 0)
+        {
+            return existing;
+        }
+
+        if (existing.Length == 0)
+        {
+            return additional;
+        }
+
+        var merged = new List<string>(existing.Length + additional.Length);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < existing.Length; i++)
+        {
+            if (seen.Add(existing[i]))
+            {
+                merged.Add(existing[i]);
+            }
+        }
+
+        for (int i = 0; i < additional.Length; i++)
+        {
+            if (seen.Add(additional[i]))
+            {
+                merged.Add(additional[i]);
+            }
+        }
+
+        return merged.ToArray();
+    }
+
+    private static RaviaPluginRegistrationEntry[] OrderCombinedPluginEntries(List<RaviaPluginRegistrationEntry> entries)
+    {
+        int count = entries.Count;
+        if (count <= 1)
+        {
+            return entries.ToArray();
+        }
+
+        bool hasAnyDependency = false;
+        for (int i = 0; i < count; i++)
+        {
+            if (entries[i].DependsOnPluginIds.Length > 0)
+            {
+                hasAnyDependency = true;
+                break;
+            }
+        }
+
+        if (!hasAnyDependency)
+        {
+            return entries.ToArray();
+        }
+
+        var indicesByPluginId = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < count; i++)
+        {
+            string id = entries[i].PluginId;
+            if (!indicesByPluginId.TryGetValue(id, out List<int>? list))
+            {
+                list = new List<int>(1);
+                indicesByPluginId[id] = list;
+            }
+
+            list.Add(i);
+        }
+
+        var inDegree = new int[count];
+        var dependents = new List<int>[count];
+        for (int i = 0; i < count; i++)
+        {
+            dependents[i] = new List<int>();
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            IReadOnlyList<string> deps = entries[i].DependsOnPluginIds;
+            if (deps.Count == 0)
+            {
+                continue;
+            }
+
+            var seenDepIndices = new HashSet<int>();
+            for (int d = 0; d < deps.Count; d++)
+            {
+                if (!indicesByPluginId.TryGetValue(deps[d], out List<int>? providerIndices))
+                {
+                    continue;
+                }
+
+                for (int p = 0; p < providerIndices.Count; p++)
+                {
+                    int depIndex = providerIndices[p];
+                    if (depIndex != i && seenDepIndices.Add(depIndex))
+                    {
+                        dependents[depIndex].Add(i);
+                        inDegree[i]++;
+                    }
+                }
+            }
+        }
+
+        var ready = new SortedSet<int>();
+        for (int i = 0; i < count; i++)
+        {
+            if (inDegree[i] == 0)
+            {
+                ready.Add(i);
+            }
+        }
+
+        var ordered = new RaviaPluginRegistrationEntry[count];
+        int outPos = 0;
+        while (ready.Count > 0)
+        {
+            int next = ready.Min;
+            _ = ready.Remove(next);
+            ordered[outPos++] = entries[next];
+
+            List<int> children = dependents[next];
+            for (int c = 0; c < children.Count; c++)
+            {
+                int child = children[c];
+                if (--inDegree[child] == 0)
+                {
+                    ready.Add(child);
+                }
+            }
+        }
+
+        if (outPos < count)
+        {
+            // Preserve any remaining cyclic entries in original order so startup checks still see them.
+            for (int i = 0; i < count; i++)
+            {
+                if (inDegree[i] > 0)
+                {
+                    ordered[outPos++] = entries[i];
+                }
+            }
+        }
+
+        return ordered;
     }
 
     private sealed class RecordingBackgroundTaskRegistry(List<string> recordedIds) : IBackgroundTaskRegistry

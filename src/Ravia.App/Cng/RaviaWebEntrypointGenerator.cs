@@ -187,8 +187,19 @@ public static class RaviaWebEntrypointGenerator
         sb.AppendLine("        var pluginDisposables = new global::System.Collections.Generic.List<global::System.IDisposable>();");
         sb.AppendLine("        var rootScopes = new global::System.Collections.Generic.List<global::Ravia.RaviaServiceScopeHandle>();");
         sb.AppendLine("        var externalTextures = new global::Ravia.ExternalTextureHost(maxStagingBytes: config.MaxExternalTextureStagingBytes);");
-        sb.AppendLine("        var hostContext = new BrowserBridgeHostContext(s_applicationTitle);");
-        sb.AppendLine("        _ = config.ApplyToHost(hostContext, bridges, externalTextures, pluginDisposables);");
+        bool eagerHtmlHost = renderer is RendererHtml or RendererBoth;
+        if (eagerHtmlHost)
+        {
+            AppendHtmlHostCreate(sb, indent: "        ");
+            sb.AppendLine("        var hostContext = new BrowserBridgeHostContext(s_applicationTitle, webHost);");
+            sb.AppendLine("        _ = config.ApplyToHost(hostContext, bridges, externalTextures, pluginDisposables);");
+            sb.AppendLine("        webHost.RebindBridgeNavigationHooks();");
+        }
+        else
+        {
+            sb.AppendLine("        var hostContext = new BrowserBridgeHostContext(s_applicationTitle);");
+            sb.AppendLine("        _ = config.ApplyToHost(hostContext, bridges, externalTextures, pluginDisposables);");
+        }
         sb.AppendLine();
         sb.AppendLine("        static global::Ravia.RaviaComponent CreateRoot(");
         sb.AppendLine("            global::Ravia.RaviaAppConfiguration config,");
@@ -208,7 +219,7 @@ public static class RaviaWebEntrypointGenerator
 
         if (renderer == RendererHtml)
         {
-            AppendHtmlHostMount(sb, rootElementId, indent: "        ");
+            AppendHtmlHostMountExisting(sb, rootElementId, indent: "        ");
             sb.AppendLine("        s_activeRenderer = \"html\";");
         }
         else if (renderer == RendererWebGpu)
@@ -233,7 +244,8 @@ public static class RaviaWebEntrypointGenerator
                 sb.AppendLine("        {");
                 sb.AppendLine("            gpuRootScope?.Dispose();");
                 sb.AppendLine("            gpuHost.Dispose();");
-                AppendHtmlHostMount(sb, rootElementId, indent: "            ");
+                AppendHtmlHostCreate(sb, indent: "            ");
+                AppendHtmlHostMountExisting(sb, rootElementId, indent: "            ");
                 sb.AppendLine("            s_activeRenderer = \"html-fallback\";");
                 sb.AppendLine("        }");
             }
@@ -249,7 +261,7 @@ public static class RaviaWebEntrypointGenerator
         }
         else // both
         {
-            AppendHtmlHostMount(sb, rootElementId, indent: "        ");
+            AppendHtmlHostMountExisting(sb, rootElementId, indent: "        ");
             sb.AppendLine();
             AppendWebGpuHostInit(sb, canvasElementId, indent: "        ");
             sb.AppendLine("        if (gpuReady)");
@@ -478,6 +490,8 @@ public static class RaviaWebEntrypointGenerator
         sb.AppendLine("            {");
         sb.AppendLine("                case \"diagnostics.getServerInfo\":");
         sb.AppendLine("                    return BuildServerInfoReply(root);");
+        sb.AppendLine("                case \"diagnostics.getPlugins\":");
+        sb.AppendLine("                    return BuildPluginsReply(root);");
         sb.AppendLine("                case \"driver.getFrameMetrics\":");
         sb.AppendLine("                case \"diagnostics.getFrameMetrics\":");
         sb.AppendLine("                    return BuildFrameMetricsReply(root);");
@@ -666,6 +680,45 @@ public static class RaviaWebEntrypointGenerator
         sb.AppendLine("        });");
         sb.AppendLine("    }");
         sb.AppendLine();
+        sb.AppendLine("    private static byte[] BuildPluginsReply(global::System.Text.Json.JsonElement root)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        return BuildReply(root, writer =>");
+        sb.AppendLine("        {");
+        sb.AppendLine("            writer.WriteStartObject();");
+        sb.AppendLine("            writer.WritePropertyName(\"plugins\");");
+        sb.AppendLine("            writer.WriteStartArray();");
+        sb.AppendLine("            if (s_bridges is not null &&");
+        sb.AppendLine("                s_bridges.TryGetService<global::Ravia.IRaviaPluginDiagnosticsSnapshot>(out global::Ravia.IRaviaPluginDiagnosticsSnapshot? snapshot))");
+        sb.AppendLine("            {");
+        sb.AppendLine("                for (int i = 0; i < snapshot.Plugins.Count; i++)");
+        sb.AppendLine("                {");
+        sb.AppendLine("                    global::Ravia.RaviaRegisteredPluginRecord p = snapshot.Plugins[i];");
+        sb.AppendLine("                    writer.WriteStartObject();");
+        sb.AppendLine("                    writer.WriteString(\"pluginId\", p.PluginId);");
+        sb.AppendLine("                    writer.WriteString(\"entryPointType\", p.EntryPointType);");
+        sb.AppendLine("                    writer.WriteString(\"origin\", p.Origin == global::Ravia.RaviaPluginRegistrationOrigin.Generated ? \"Generated\" : \"Manual\");");
+        sb.AppendLine("                    writer.WritePropertyName(\"registeredServices\");");
+        sb.AppendLine("                    writer.WriteStartArray();");
+        sb.AppendLine("                    for (int s = 0; s < p.RegisteredServices.Count; s++)");
+        sb.AppendLine("                    {");
+        sb.AppendLine("                        writer.WriteStringValue(p.RegisteredServices[s]);");
+        sb.AppendLine("                    }");
+        sb.AppendLine("                    writer.WriteEndArray();");
+        sb.AppendLine("                    writer.WritePropertyName(\"registeredViewKeys\");");
+        sb.AppendLine("                    writer.WriteStartArray();");
+        sb.AppendLine("                    for (int v = 0; v < p.RegisteredViewKeys.Count; v++)");
+        sb.AppendLine("                    {");
+        sb.AppendLine("                        writer.WriteStringValue(p.RegisteredViewKeys[v]);");
+        sb.AppendLine("                    }");
+        sb.AppendLine("                    writer.WriteEndArray();");
+        sb.AppendLine("                    writer.WriteEndObject();");
+        sb.AppendLine("                }");
+        sb.AppendLine("            }");
+        sb.AppendLine("            writer.WriteEndArray();");
+        sb.AppendLine("            writer.WriteEndObject();");
+        sb.AppendLine("        });");
+        sb.AppendLine("    }");
+        sb.AppendLine();
         sb.AppendLine("    private static byte[] BuildReply(global::System.Text.Json.JsonElement root, global::System.Action<global::System.Text.Json.Utf8JsonWriter> writeResult)");
         sb.AppendLine("    {");
         sb.AppendLine("        using var ms = new global::System.IO.MemoryStream(256);");
@@ -716,7 +769,13 @@ public static class RaviaWebEntrypointGenerator
         return sb.ToString();
     }
 
-    private static void AppendHtmlHostMount(StringBuilder sb, string rootElementId, string indent)
+    private static void AppendHtmlHostCreate(StringBuilder sb, string indent)
+    {
+        sb.Append(indent).AppendLine("var domBackend = new global::Ravia.Web.BrowserWebDomBackend();");
+        sb.Append(indent).AppendLine("var webHost = new global::Ravia.Web.RaviaWebHost(domBackend, bridges, services: config.Services);");
+    }
+
+    private static void AppendHtmlHostMountExisting(StringBuilder sb, string rootElementId, string indent)
     {
         sb.Append(indent).AppendLine("global::Ravia.RaviaServiceScopeHandle? htmlRootScope = null;");
         sb.Append(indent).AppendLine("if (config.RootIsScoped && config.ServiceScopeFactory is not null)");
@@ -725,8 +784,6 @@ public static class RaviaWebEntrypointGenerator
         sb.Append(indent).AppendLine("    rootScopes.Add(htmlRootScope.Value);");
         sb.Append(indent).AppendLine("}");
         sb.Append(indent).AppendLine("global::System.IServiceProvider? htmlEffectiveServices = htmlRootScope?.Services ?? config.Services;");
-        sb.Append(indent).AppendLine("var domBackend = new global::Ravia.Web.BrowserWebDomBackend();");
-        sb.Append(indent).AppendLine("var webHost = new global::Ravia.Web.RaviaWebHost(domBackend, bridges, services: config.Services);");
         sb.Append(indent).AppendLine("if (htmlEffectiveServices is not null || config.ServiceScopeFactory is not null)");
         sb.Append(indent).AppendLine("{");
         sb.Append(indent).AppendLine("    webHost.Components.ConfigureServices(htmlEffectiveServices, config.ServiceScopeFactory);");
@@ -789,8 +846,21 @@ public static class RaviaWebEntrypointGenerator
         sb.AppendLine("    private sealed class BrowserBridgeHostContext : global::Ravia.Bridge.IBridgeHostContext");
         sb.AppendLine("    {");
         sb.AppendLine("        private readonly string _title;");
-        sb.AppendLine();
-        sb.AppendLine("        public BrowserBridgeHostContext(string title) => _title = title;");
+        if (usesHtml)
+        {
+            sb.AppendLine("        private readonly global::Ravia.Web.RaviaWebHost? _webHost;");
+            sb.AppendLine();
+            sb.AppendLine("        public BrowserBridgeHostContext(string title, global::Ravia.Web.RaviaWebHost? webHost = null)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            _title = title;");
+            sb.AppendLine("            _webHost = webHost;");
+            sb.AppendLine("        }");
+        }
+        else
+        {
+            sb.AppendLine();
+            sb.AppendLine("        public BrowserBridgeHostContext(string title) => _title = title;");
+        }
         sb.AppendLine("        public nint WindowHandle => nint.Zero;");
         sb.AppendLine("        public nint ViewHandle => nint.Zero;");
         sb.AppendLine("        public nint ApplicationHandle => nint.Zero;");
@@ -798,6 +868,22 @@ public static class RaviaWebEntrypointGenerator
         sb.AppendLine("        public bool IsMainThread => true;");
         sb.AppendLine("        public void PostMainThreadAction(global::System.Action action) => action();");
         sb.AppendLine("        public void RequestClose() { }");
+        if (usesHtml)
+        {
+            sb.AppendLine("        public bool TryGetHostExtension<TExtension>([global::System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out TExtension extension)");
+            sb.AppendLine("            where TExtension : class");
+            sb.AppendLine("        {");
+            sb.AppendLine("            global::Ravia.Web.RaviaWebHost? host = _webHost ?? s_webHost;");
+            sb.AppendLine("            if (host is TExtension typed)");
+            sb.AppendLine("            {");
+            sb.AppendLine("                extension = typed;");
+            sb.AppendLine("                return true;");
+            sb.AppendLine("            }");
+            sb.AppendLine();
+            sb.AppendLine("            extension = null;");
+            sb.AppendLine("            return false;");
+            sb.AppendLine("        }");
+        }
         sb.AppendLine("        public void GetLogicalContentSize(out float width, out float height)");
         sb.AppendLine("        {");
         if (usesHtml)

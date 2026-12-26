@@ -32,8 +32,20 @@ public sealed class RaviaVideoPlugin : IRaviaPlugin
         Func<IVideoPlayerFactory> factory = _syntheticOnly
             ? RaviaVideo.CreateSyntheticFactory
             : RaviaVideo.CreateDefaultFactory;
-        context.SetVideoPlayerFactory(factory);
-        context.Bridge.RegisterOrUpdateDefault<IVideoPlayerFactory>(factory, ownsLifetime: false);
+        if (_syntheticOnly)
+        {
+            context.SetVideoPlayerFactory(factory);
+            context.Bridge.RegisterOrUpdateDefault<IVideoPlayerFactory>(factory, ownsLifetime: false);
+        }
+        else
+        {
+            if (context.VideoPlayerFactory is null)
+            {
+                context.SetVideoPlayerFactory(factory);
+            }
+
+            context.Bridge.RegisterDefaultIfMissing<IVideoPlayerFactory>(context.VideoPlayerFactory ?? factory, ownsLifetime: false);
+        }
     }
 }
 

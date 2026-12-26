@@ -220,6 +220,7 @@ public static partial class RaviaPluginResolver
         string? filterRid = options.SelectedRid?.Trim().ToLowerInvariant();
 
         var lockEntries = new List<RaviaPluginLockEntryV1>();
+        var declaredPluginIds = new HashSet<string>(appConfig.Plugins.Keys, StringComparer.OrdinalIgnoreCase);
         var overridePackageCache = new Dictionary<(string Package, string Version), RaviaPluginResolvedPackage?>(new PackageKeyComparer());
 
         try
@@ -374,12 +375,20 @@ public static partial class RaviaPluginResolver
                     })
                     .ToList();
 
+                List<string>? interPluginDeps = publicPkg.NuspecDependencyIds
+                    .Where(dep => !string.Equals(dep, manifest.Id, StringComparison.OrdinalIgnoreCase) && declaredPluginIds.Contains(dep))
+                    .Select(dep => appConfig.Plugins.Keys.FirstOrDefault(k => string.Equals(k, dep, StringComparison.OrdinalIgnoreCase)) ?? dep)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(static d => d, StringComparer.Ordinal)
+                    .ToList();
+
                 lockEntries.Add(new RaviaPluginLockEntryV1
                 {
                     Id = manifest.Id,
                     Version = manifest.Version,
                     ContentHash = publicPkg.ContentHash,
                     ManualRegistration = selection.ManualRegistration,
+                    Dependencies = interPluginDeps.Count > 0 ? interPluginDeps : null,
                     Adapters = finalAdapters,
                 });
             }
@@ -397,8 +406,9 @@ public static partial class RaviaPluginResolver
                 FeedError: ex.Message);
         }
 
-        // Global conflict checks: duplicate manual ownership, cross-plugin/cross-target version skew, duplicate entryPoint.
+        // Global conflict checks: duplicate manual ownership, cross-plugin/cross-target version skew, duplicate entryPoint, and dependency cycles.
         ValidateGlobalOwnershipAndConsistency(workspace, lockEntries, diagnostics);
+        ValidatePluginDependencyAcyclicity(lockEntries, diagnostics);
 
         if (diagnostics.Count > 0)
         {
@@ -422,6 +432,25 @@ public static partial class RaviaPluginResolver
         }
 
         return new RaviaPluginResolutionResult(true, inputDigest, lockFile, sources, targetStatuses, diagnostics, candidates);
+    }
+
+    private static void ValidatePluginDependencyAcyclicity(
+        List<RaviaPluginLockEntryV1> lockEntries,
+        List<RaviaPluginDiagnostic> diagnostics)
+    {
+        if (lockEntries.Count <= 1)
+        {
+            return;
+        }
+
+        if (!PluginPropsGenerator.TryComputeTopologicalOrder(lockEntries, out _, out List<string>? cycleNodes) &&
+            cycleNodes is { Count: > 0 })
+        {
+            diagnostics.Add(new RaviaPluginDiagnostic(
+                RaviaPluginDiagnosticCode.DependencyConflict,
+                "plugins",
+                $"Plugin dependency cycle detected involving: {string.Join(", ", cycleNodes)}. Break the cycle between public plugin .nuspec dependencies."));
+        }
     }
 
     private static bool ValidateResolvedPublicPackage(

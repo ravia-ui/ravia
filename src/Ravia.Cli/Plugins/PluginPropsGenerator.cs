@@ -71,6 +71,8 @@ public static class PluginPropsGenerator
             ? new List<RaviaPluginLockEntryV1>()
             : lockFile.Plugins.OrderBy(static p => p.Id, StringComparer.Ordinal).ToList();
 
+        Dictionary<string, int> registrationOrderByPluginId = ComputeRegistrationOrderMap(plugins);
+
         string managedPackages = plugins.Count == 0
             ? string.Empty
             : ";" + string.Join(';', plugins.Select(static p => p.Id).Distinct(StringComparer.OrdinalIgnoreCase)) + ";";
@@ -104,7 +106,7 @@ public static class PluginPropsGenerator
             HashSet<string>? appAlreadyEmittedPackages = string.Equals(publicRole, "App", StringComparison.Ordinal)
                 ? emittedPublicPackages
                 : null;
-            AppendTargetConditionalAdaptersAndPermissions(sb, plugins, cpmEnabled, appAlreadyEmittedPackages);
+            AppendTargetConditionalAdaptersAndPermissions(sb, plugins, registrationOrderByPluginId, cpmEnabled, appAlreadyEmittedPackages);
             sb.Append('\n');
             AppendLegacyPermissionPruneTarget(sb);
         }
@@ -113,6 +115,202 @@ public static class PluginPropsGenerator
         AppendDriftValidationTarget(sb, cpmEnabled);
         sb.Append("</Project>\n");
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Computes deterministic Kahn topological order over <paramref name="plugins"/> using their
+    /// <see cref="RaviaPluginLockEntryV1.Dependencies"/> (breaking ties canonically by ordinal <c>Id</c>).
+    /// Returns <c>false</c> with the remaining cycle participants if a cycle exists.
+    /// </summary>
+    public static bool TryComputeTopologicalOrder(
+        IReadOnlyList<RaviaPluginLockEntryV1> plugins,
+        out List<RaviaPluginLockEntryV1> ordered,
+        out List<string>? cycleNodes)
+    {
+        ordered = new List<RaviaPluginLockEntryV1>(plugins.Count);
+        cycleNodes = null;
+        if (plugins.Count == 0)
+        {
+            return true;
+        }
+
+        var byId = new Dictionary<string, RaviaPluginLockEntryV1>(StringComparer.OrdinalIgnoreCase);
+        var canonicalIds = new List<string>(plugins.Count);
+        for (int i = 0; i < plugins.Count; i++)
+        {
+            RaviaPluginLockEntryV1 p = plugins[i];
+            if (p is not null && !string.IsNullOrWhiteSpace(p.Id) && byId.TryAdd(p.Id, p))
+            {
+                canonicalIds.Add(p.Id);
+            }
+        }
+
+        canonicalIds.Sort(StringComparer.Ordinal);
+        var inDegree = new Dictionary<string, int>(StringComparer.Ordinal);
+        var dependents = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        for (int i = 0; i < canonicalIds.Count; i++)
+        {
+            inDegree[canonicalIds[i]] = 0;
+            dependents[canonicalIds[i]] = new List<string>();
+        }
+
+        for (int i = 0; i < canonicalIds.Count; i++)
+        {
+            string id = canonicalIds[i];
+            RaviaPluginLockEntryV1 entry = byId[id];
+            if (entry.Dependencies is null || entry.Dependencies.Count == 0)
+            {
+                continue;
+            }
+
+            var uniqueDeps = new HashSet<string>(StringComparer.Ordinal);
+            for (int d = 0; d < entry.Dependencies.Count; d++)
+            {
+                string rawDep = entry.Dependencies[d];
+                if (!byId.TryGetValue(rawDep, out RaviaPluginLockEntryV1? depEntry))
+                {
+                    continue;
+                }
+
+                string depId = depEntry.Id;
+                if (string.Equals(depId, id, StringComparison.Ordinal))
+                {
+                    cycleNodes = [id];
+                    return false;
+                }
+
+                if (uniqueDeps.Add(depId))
+                {
+                    dependents[depId].Add(id);
+                    inDegree[id]++;
+                }
+            }
+        }
+
+        var ready = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (KeyValuePair<string, int> kvp in inDegree)
+        {
+            if (kvp.Value == 0)
+            {
+                ready.Add(kvp.Key);
+            }
+        }
+
+        while (ready.Count > 0)
+        {
+            string nextId = ready.Min!;
+            _ = ready.Remove(nextId);
+            ordered.Add(byId[nextId]);
+
+            List<string> children = dependents[nextId];
+            for (int i = 0; i < children.Count; i++)
+            {
+                string child = children[i];
+                int nextDegree = inDegree[child] - 1;
+                inDegree[child] = nextDegree;
+                if (nextDegree == 0)
+                {
+                    ready.Add(child);
+                }
+            }
+        }
+
+        if (ordered.Count < canonicalIds.Count)
+        {
+            cycleNodes = inDegree
+                .Where(static kvp => kvp.Value > 0)
+                .Select(static kvp => kvp.Key)
+                .OrderBy(static id => id, StringComparer.Ordinal)
+                .ToList();
+            return false;
+        }
+
+        return true;
+    }
+
+    private static Dictionary<string, int> ComputeRegistrationOrderMap(List<RaviaPluginLockEntryV1> plugins)
+    {
+        var orderMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (TryComputeTopologicalOrder(plugins, out List<RaviaPluginLockEntryV1> ordered, out _))
+        {
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                orderMap[ordered[i].Id] = i;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < plugins.Count; i++)
+            {
+                orderMap[plugins[i].Id] = i;
+            }
+        }
+
+        return orderMap;
+    }
+
+    private static Dictionary<string, List<string>> ComputeTransitiveDependencyMap(List<RaviaPluginLockEntryV1> plugins)
+    {
+        var byId = new Dictionary<string, RaviaPluginLockEntryV1>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < plugins.Count; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(plugins[i].Id))
+            {
+                byId[plugins[i].Id] = plugins[i];
+            }
+        }
+
+        var result = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < plugins.Count; i++)
+        {
+            RaviaPluginLockEntryV1 plugin = plugins[i];
+            if (string.IsNullOrWhiteSpace(plugin.Id))
+            {
+                continue;
+            }
+
+            var closure = new SortedSet<string>(StringComparer.Ordinal);
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { plugin.Id };
+            var queue = new Queue<string>();
+            if (plugin.Dependencies is not null)
+            {
+                for (int d = 0; d < plugin.Dependencies.Count; d++)
+                {
+                    string dep = plugin.Dependencies[d];
+                    if (!string.IsNullOrWhiteSpace(dep) && visited.Add(dep))
+                    {
+                        string canonical = byId.TryGetValue(dep, out RaviaPluginLockEntryV1? depEntry) ? depEntry.Id : dep;
+                        closure.Add(canonical);
+                        queue.Enqueue(canonical);
+                    }
+                }
+            }
+
+            while (queue.Count > 0)
+            {
+                string current = queue.Dequeue();
+                if (!byId.TryGetValue(current, out RaviaPluginLockEntryV1? currentEntry) ||
+                    currentEntry.Dependencies is null)
+                {
+                    continue;
+                }
+
+                for (int d = 0; d < currentEntry.Dependencies.Count; d++)
+                {
+                    string nextDep = currentEntry.Dependencies[d];
+                    if (!string.IsNullOrWhiteSpace(nextDep) && visited.Add(nextDep))
+                    {
+                        string canonical = byId.TryGetValue(nextDep, out RaviaPluginLockEntryV1? depEntry) ? depEntry.Id : nextDep;
+                        closure.Add(canonical);
+                        queue.Enqueue(canonical);
+                    }
+                }
+            }
+
+            result[plugin.Id] = closure.ToList();
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -235,6 +433,7 @@ public static class PluginPropsGenerator
     private static void AppendTargetConditionalAdaptersAndPermissions(
         StringBuilder sb,
         List<RaviaPluginLockEntryV1> plugins,
+        Dictionary<string, int> registrationOrderByPluginId,
         bool cpmEnabled,
         HashSet<string>? appAlreadyEmittedPackages)
     {
@@ -244,6 +443,9 @@ public static class PluginPropsGenerator
         var adapterPkgByTarget = new Dictionary<(string Os, string Rid, string PackageKey), (string Package, string Version)>();
         // Track permission owners per (Os, Rid, Permission) so shared permissions across multiple plugins are deduplicated accurately.
         var permOwnersByTarget = new Dictionary<(string Os, string Rid, string Permission), SortedSet<string>>();
+        // Track static CNG plugin registrations per (Os, Rid, PluginId) for M9c.3 RaviaPlugins.g.cs codegen.
+        var regsByTarget = new Dictionary<(string Os, string Rid, string PluginId), PluginRegistrationItem>();
+        Dictionary<string, List<string>> transitiveDepsByPluginId = ComputeTransitiveDependencyMap(plugins);
 
         for (int p = 0; p < plugins.Count; p++)
         {
@@ -252,6 +454,11 @@ public static class PluginPropsGenerator
             {
                 continue;
             }
+
+            int order = registrationOrderByPluginId.TryGetValue(plugin.Id, out int resolvedOrder) ? resolvedOrder : p;
+            string deps = transitiveDepsByPluginId.TryGetValue(plugin.Id, out List<string>? transitiveDeps) && transitiveDeps.Count > 0
+                ? string.Join(',', transitiveDeps)
+                : string.Empty;
 
             for (int a = 0; a < plugin.Adapters.Count; a++)
             {
@@ -276,6 +483,25 @@ public static class PluginPropsGenerator
                         if (!adapterPkgByTarget.ContainsKey(targetPkgKey))
                         {
                             adapterPkgByTarget[targetPkgKey] = (adapter.Package, adapter.Version);
+                        }
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(adapter.EntryPoint))
+                {
+                    for (int r = 0; r < rids.Count; r++)
+                    {
+                        (string Os, string Rid, string PluginId) regKey = (adapter.Os, rids[r], plugin.Id);
+                        if (!regsByTarget.ContainsKey(regKey))
+                        {
+                            regsByTarget[regKey] = new PluginRegistrationItem(
+                                plugin.Id,
+                                adapter.EntryPoint,
+                                adapter.Package,
+                                adapter.Version,
+                                plugin.ManualRegistration,
+                                order,
+                                deps);
                         }
                     }
                 }
@@ -343,6 +569,27 @@ public static class PluginPropsGenerator
             permMap[grp.Key.Permission] = grp.Key.Owners;
         }
 
+        // Collapse plugin registrations that share identical (Os, RegistrationItem) across multiple RIDs.
+        var regsByCondition = new SortedDictionary<(string Os, string RidKey), List<PluginRegistrationItem>>(ConditionKeyComparer.Instance);
+        foreach (IGrouping<(string Os, PluginRegistrationItem Item), KeyValuePair<(string Os, string Rid, string PluginId), PluginRegistrationItem>> grp in
+            regsByTarget.GroupBy(static kvp => (kvp.Key.Os, kvp.Value)))
+        {
+            List<string> rids = grp
+                .Select(static g => g.Key.Rid)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(static r => r, StringComparer.Ordinal)
+                .ToList();
+            string ridKey = string.Join(';', rids);
+            (string Os, string RidKey) condKey = (grp.Key.Os, ridKey);
+            if (!regsByCondition.TryGetValue(condKey, out List<PluginRegistrationItem>? list))
+            {
+                list = new List<PluginRegistrationItem>();
+                regsByCondition[condKey] = list;
+            }
+
+            list.Add(grp.Key.Item);
+        }
+
         var allKeys = new SortedSet<(string Os, string RidKey)>(ConditionKeyComparer.Instance);
         foreach ((string Os, string RidKey) k in adaptersByCondition.Keys)
         {
@@ -350,6 +597,11 @@ public static class PluginPropsGenerator
         }
 
         foreach ((string Os, string RidKey) k in permsByCondition.Keys)
+        {
+            allKeys.Add(k);
+        }
+
+        foreach ((string Os, string RidKey) k in regsByCondition.Keys)
         {
             allKeys.Add(k);
         }
@@ -379,9 +631,35 @@ public static class PluginPropsGenerator
                 }
             }
 
+            if (regsByCondition.TryGetValue((os, ridKey), out List<PluginRegistrationItem>? regList))
+            {
+                regList.Sort(static (a, b) =>
+                {
+                    int cmp = a.Order.CompareTo(b.Order);
+                    return cmp != 0 ? cmp : string.CompareOrdinal(a.PluginId, b.PluginId);
+                });
+
+                for (int rIdx = 0; rIdx < regList.Count; rIdx++)
+                {
+                    PluginRegistrationItem reg = regList[rIdx];
+                    string manualVal = reg.ManualRegistration ? "true" : "false";
+                    sb.Append(
+                        $"    <RaviaPluginRegistration Include=\"{EscapeXml(reg.EntryPoint)}\" PluginId=\"{EscapeXml(reg.PluginId)}\" Package=\"{EscapeXml(reg.Package)}\" Version=\"{EscapeXml(reg.Version)}\" ManualRegistration=\"{manualVal}\" Order=\"{reg.Order}\" Dependencies=\"{EscapeXml(reg.Dependencies)}\" />\n");
+                }
+            }
+
             sb.Append("  </ItemGroup>\n");
         }
     }
+
+    private readonly record struct PluginRegistrationItem(
+        string PluginId,
+        string EntryPoint,
+        string Package,
+        string Version,
+        bool ManualRegistration,
+        int Order,
+        string Dependencies);
 
     private static string BuildTargetCondition(string os, string[] rids)
     {

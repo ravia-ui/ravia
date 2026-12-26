@@ -782,6 +782,14 @@ public sealed class RaviaPluginLockEntryV1
     [JsonPropertyName("manualRegistration")]
     public bool ManualRegistration { get; set; }
 
+    /// <summary>
+    /// Optional sorted list of declared workspace plugin IDs that this plugin depends on via its public
+    /// package <c>.nuspec</c> (used for deterministic Kahn topological registration ordering; omitted when empty).
+    /// </summary>
+    [JsonPropertyName("dependencies")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Dependencies { get; set; }
+
     /// <summary>Resolved target-specific adapters (portable metadata only for inactive targets).</summary>
     [JsonPropertyName("adapters")]
     public List<RaviaPluginLockAdapterV1> Adapters { get; set; } = new();

@@ -99,7 +99,8 @@ public sealed record RaviaPluginVerifyReport(
     string? Kind,
     string? ContentHash,
     IReadOnlyList<RaviaPluginDiagnosticReport> Diagnostics,
-    string? Error = null);
+    string? Error = null,
+    IReadOnlyList<string>? Notes = null);
 
 /// <summary>
 /// Reflection-free, NativeAOT-safe source-generated JSON serialization context for all <c>M9c.1</c>

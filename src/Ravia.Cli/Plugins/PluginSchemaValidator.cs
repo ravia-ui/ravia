@@ -444,6 +444,21 @@ public static partial class RaviaPluginManifestValidator
                     $"Lock entry for '{safeEntryId}' must specify a valid sha256:<64-hex> contentHash."));
             }
 
+            if (entry.Dependencies is not null)
+            {
+                for (int d = 0; d < entry.Dependencies.Count; d++)
+                {
+                    string? dep = entry.Dependencies[d];
+                    if (ContainsForbiddenLocalPathOrSecret(dep) || !IsValidPackageId(dep))
+                    {
+                        diagnostics.Add(new RaviaPluginDiagnostic(
+                            RaviaPluginDiagnosticCode.InvalidMetadataOrSchema,
+                            $"{entryPrefix}.dependencies[{d}]",
+                            $"Lock entry for '{safeEntryId}' contains invalid dependency package ID '{FormatValueForDiagnostic(dep)}'."));
+                    }
+                }
+            }
+
             if (entry.Adapters is null)
             {
                 diagnostics.Add(new RaviaPluginDiagnostic(

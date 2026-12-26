@@ -5,6 +5,7 @@ using Ravia.Audio.Web;
 using Ravia.Bridge;
 using Ravia.Camera;
 using Ravia.Camera.Web;
+using Ravia.Video.Web;
 using Xunit;
 
 namespace Ravia.Web.Tests;
@@ -227,6 +228,148 @@ public sealed class LaneDM9c2WebPluginEntryPointsTests
             using var binder = new NowPlayingBinder(audio.NowPlaying, player, new NowPlayingInfo("Fallback Track"));
             interop.SimulateRemoteCommand(RemoteCommands.Play);
             Assert.True(wakeupCount >= 1);
+        }
+    }
+
+    [Fact]
+    public void H7_WebVideoPlugin_PublicParameterlessCtor_WithAndWithoutRaviaWebHost()
+    {
+        Type videoPluginType = typeof(WebVideoPlugin);
+        Assert.True(videoPluginType.IsPublic);
+        Assert.False(videoPluginType.IsAbstract);
+        Assert.True(typeof(IRaviaPlugin).IsAssignableFrom(videoPluginType));
+        Assert.NotNull(videoPluginType.GetConstructor(BindingFlags.Public | BindingFlags.Instance, Type.EmptyTypes));
+
+        // 1. With RaviaWebHost exposed via IBridgeHostContext.TryGetHostExtension<RaviaWebHost>.
+        var backend = new InMemoryWebDomBackend();
+        using (var interop = new InMemoryWebVideoInterop())
+        using (var bridge = new RaviaBridgeServices())
+        using (var extTex = new ExternalTextureHost())
+        using (var webHost = new RaviaWebHost(backend, bridge))
+        {
+            RaviaAppConfiguration cfg = RaviaAppBuilder.Create()
+                .UsePlugin(new WebVideoPlugin(WebVideoOptions.Default, interop))
+                .BuildConfiguration();
+
+            var hostCtx = new WebHostExtensionContext(webHost);
+            var disposables = new List<IDisposable>();
+            _ = cfg.ApplyToHost(hostCtx, bridge, extTex, disposables);
+
+            Assert.True(bridge.TryGetService<IWebVideoInterop>(out IWebVideoInterop? resolvedInterop));
+            Assert.Same(interop, resolvedInterop);
+            Assert.True(bridge.TryGetService<IWebVideoControllerService>(out IWebVideoControllerService? controller));
+            Assert.NotNull(controller);
+        }
+
+        // 2. Bridge-less RaviaWebHost still registers IWebVideoInterop & IWebVideoControllerService on context.Bridge.
+        using (var bridgeLessBackend = new InMemoryWebDomBackend())
+        using (var interop = new InMemoryWebVideoInterop())
+        using (var bridge = new RaviaBridgeServices())
+        using (var extTex = new ExternalTextureHost())
+        using (var webHost = new RaviaWebHost(bridgeLessBackend))
+        {
+            RaviaAppConfiguration cfg = RaviaAppBuilder.Create()
+                .UsePlugin(new WebVideoPlugin(WebVideoOptions.Default, interop))
+                .BuildConfiguration();
+
+            var hostCtx = new WebHostExtensionContext(webHost);
+            var disposables = new List<IDisposable>();
+            _ = cfg.ApplyToHost(hostCtx, bridge, extTex, disposables);
+
+            Assert.True(bridge.TryGetService<IWebVideoInterop>(out IWebVideoInterop? resolvedInterop));
+            Assert.Same(interop, resolvedInterop);
+            Assert.True(bridge.TryGetService<IWebVideoControllerService>(out IWebVideoControllerService? controller));
+            Assert.NotNull(controller);
+        }
+
+        // 3. Graceful bridge-only fallback when RaviaWebHost is absent.
+        using (var interop = new InMemoryWebVideoInterop())
+        using (var bridge = new RaviaBridgeServices())
+        using (var extTex = new ExternalTextureHost())
+        {
+            RaviaAppConfiguration cfg = RaviaAppBuilder.Create()
+                .UseWebVideo(WebVideoOptions.Default, interop)
+                .BuildConfiguration();
+
+            var hostCtx = new WebHostExtensionContext(webHost: null);
+            var disposables = new List<IDisposable>();
+            _ = cfg.ApplyToHost(hostCtx, bridge, extTex, disposables);
+
+            Assert.True(bridge.TryGetService<IWebVideoInterop>(out IWebVideoInterop? resolvedInterop));
+            Assert.Same(interop, resolvedInterop);
+            Assert.False(bridge.TryGetService<IWebVideoControllerService>(out IWebVideoControllerService? unusedController));
+            Assert.Null(unusedController);
+        }
+    }
+
+    [Fact]
+    public void M9c3_RaviaWebHost_RebindBridgeNavigationHooks_UpdatesHistoryAndGuard_AndIgnoresDisposedHost()
+    {
+        using var backend = new InMemoryWebDomBackend();
+        using var bridge = new RaviaBridgeServices();
+        var history1 = new TestBrowserHistory("/initial");
+        var history2 = new TestBrowserHistory("/rebound");
+        bridge.RegisterOrUpdateDefault<Ravia.Web.Bridges.IBrowserHistory>(history1, ownsLifetime: false);
+
+        var webHost = new RaviaWebHost(backend, bridge);
+        Assert.Equal(1, history1.SubscriberCount);
+
+        var guard = new Ravia.Web.Bridges.BeforeUnloadGuardBridge(new Ravia.Web.Bridges.InMemoryBrowserInteropBridge());
+        bridge.ReplaceService<Ravia.Web.Bridges.BeforeUnloadGuardBridge>(guard, ownsLifetime: false);
+        bridge.ReplaceService<Ravia.Web.Bridges.IBrowserHistory>(history2, ownsLifetime: false);
+
+        webHost.RebindBridgeNavigationHooks();
+        Assert.Equal(0, history1.SubscriberCount);
+        Assert.Equal(1, history2.SubscriberCount);
+
+        // Pushing on old history1 must no longer wake or mutate host; history2 is bound cleanly.
+        history1.PushState("/stale");
+        history2.PushState("/next");
+        webHost.Dispose();
+        Assert.Equal(0, history2.SubscriberCount);
+
+        // Calling RebindBridgeNavigationHooks after Dispose must be a safe no-op (no re-subscription leak).
+        var history3 = new TestBrowserHistory("/after-dispose");
+        bridge.ReplaceService<Ravia.Web.Bridges.IBrowserHistory>(history3, ownsLifetime: false);
+        webHost.RebindBridgeNavigationHooks();
+        Assert.Equal(0, history3.SubscriberCount);
+    }
+
+    private sealed class TestBrowserHistory(string initialUrl) : Ravia.Web.Bridges.IBrowserHistory
+    {
+        private Action<string>? _locationChanged;
+
+        public string CurrentUrl { get; private set; } = initialUrl;
+
+        public int CurrentIndex { get; private set; }
+
+        public int SubscriberCount => _locationChanged?.GetInvocationList().Length ?? 0;
+
+        public event Action<string>? LocationChanged
+        {
+            add => _locationChanged += value;
+            remove => _locationChanged -= value;
+        }
+
+        public void PushState(string url, string? title = null)
+        {
+            CurrentUrl = url;
+            CurrentIndex++;
+            _locationChanged?.Invoke(url);
+        }
+
+        public void ReplaceState(string url, string? title = null)
+        {
+            CurrentUrl = url;
+            _locationChanged?.Invoke(url);
+        }
+
+        public void Back()
+        {
+            if (CurrentIndex > 0)
+            {
+                CurrentIndex--;
+            }
         }
     }
 }

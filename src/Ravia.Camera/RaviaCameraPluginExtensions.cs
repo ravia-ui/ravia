@@ -17,12 +17,21 @@ public static class RaviaCameraPluginExtensions
         ICameraService? defaultService = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.UsePlugin(new RaviaCameraPlugin(defaultService ?? UnsupportedCameraService.Instance));
+        return builder.UsePlugin(new RaviaCameraPlugin(defaultService ?? UnsupportedCameraService.Instance, isDefaultFallback: defaultService is null));
     }
 
-    private sealed class RaviaCameraPlugin(ICameraService service) : IRaviaPlugin
+    private sealed class RaviaCameraPlugin(ICameraService service, bool isDefaultFallback) : IRaviaPlugin
     {
-        public void Register(RaviaPluginContext context) =>
-            context.Bridge.RegisterOrUpdateDefault<ICameraService>(service, ownsLifetime: false);
+        public void Register(RaviaPluginContext context)
+        {
+            if (isDefaultFallback)
+            {
+                context.Bridge.RegisterDefaultIfMissing<ICameraService>(service, ownsLifetime: false);
+            }
+            else
+            {
+                context.Bridge.RegisterOrUpdateDefault<ICameraService>(service, ownsLifetime: false);
+            }
+        }
     }
 }

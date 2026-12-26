@@ -158,6 +158,8 @@ public abstract partial class AndroidRaviaActivity : Activity
         Func<IVideoPlayerFactory>? videoPlayerFactory = VideoPlayerFactory;
         INativeHostBackend? nativeHostBackend = null;
 
+        appConfig ??= RaviaAppConfiguration.TryCreateDefaultGeneratedPluginsConfiguration(imageFetcherFactory, videoPlayerFactory);
+
         if (appConfig is not null)
         {
             RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
@@ -168,7 +170,9 @@ public abstract partial class AndroidRaviaActivity : Activity
                 hostContext,
                 bridgeServices,
                 _externalTextures,
-                _pluginDisposables);
+                _pluginDisposables,
+                imageFetcherFactory,
+                videoPlayerFactory);
             _bridge = bridgeServices;
             imageFetcherFactory = pluginContext.ImageFetcherFactory ?? imageFetcherFactory;
             videoPlayerFactory = pluginContext.VideoPlayerFactory ?? videoPlayerFactory;

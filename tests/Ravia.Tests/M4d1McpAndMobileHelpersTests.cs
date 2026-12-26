@@ -73,12 +73,13 @@ public sealed class M4d1McpAndMobileHelpersTests
             Assert.Equal("2.0", doc.RootElement.GetProperty("jsonrpc").GetString());
         }
 
-        // Verify tools/list (response index 2 -> id 3) exposes all 7 tools AND complete inputSchema properties.
+        // Verify tools/list (response index 2 -> id 3) exposes all 8 tools (including M9c.3 get_plugins) AND complete inputSchema properties.
         using (JsonDocument toolsDoc = JsonDocument.Parse(lines[2]))
         {
             JsonElement toolsArr = toolsDoc.RootElement.GetProperty("result").GetProperty("tools");
-            Assert.Equal(7, toolsArr.GetArrayLength());
+            Assert.Equal(8, toolsArr.GetArrayLength());
             string rawToolsJson = toolsArr.GetRawText();
+            Assert.Contains("\"get_plugins\"", rawToolsJson, StringComparison.Ordinal);
             Assert.Contains("\"keyCode\"", rawToolsJson, StringComparison.Ordinal);
             Assert.Contains("\"modifiers\"", rawToolsJson, StringComparison.Ordinal);
             Assert.Contains("\"theme\"", rawToolsJson, StringComparison.Ordinal);

@@ -454,17 +454,29 @@ public static class AndroidAppBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
         return builder.UsePlugin(new AndroidVideoPlugin());
     }
+}
 
-    private sealed class AndroidVideoPlugin : IRaviaPlugin
+/// <summary>
+/// Public parameterless <see cref="IRaviaPlugin"/> entrypoint registering Android hardware
+/// <see cref="IVideoPlayerFactory"/> (<see cref="AndroidRaviaVideo.CreateDefaultFactory"/>) when
+/// <see cref="IAndroidHostHooks"/> is available on the host context.
+/// </summary>
+public sealed class AndroidVideoPlugin : IRaviaPlugin
+{
+    /// <summary>Creates an <see cref="AndroidVideoPlugin"/>.</summary>
+    public AndroidVideoPlugin()
     {
-        public void Register(RaviaPluginContext context)
+    }
+
+    /// <inheritdoc />
+    public void Register(RaviaPluginContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.HostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks))
         {
-            if (context.HostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks))
-            {
-                Func<IVideoPlayerFactory> factory = () => AndroidRaviaVideo.CreateDefaultFactory(hooks.CurrentActivity);
-                context.SetVideoPlayerFactory(factory);
-                context.Bridge.RegisterOrUpdateDefault<IVideoPlayerFactory>(factory, ownsLifetime: false);
-            }
+            Func<IVideoPlayerFactory> factory = () => AndroidRaviaVideo.CreateDefaultFactory(hooks.CurrentActivity);
+            context.SetVideoPlayerFactory(factory);
+            context.Bridge.RegisterOrUpdateDefault<IVideoPlayerFactory>(factory, ownsLifetime: false);
         }
     }
 }

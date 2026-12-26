@@ -12,9 +12,10 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>__RAVIA_PACKAGE_ID__.Apple</PackageId>
-    <Version>0.1.0-alpha.6</Version>
-    <Description>Apple (macOS/iOS) Swift @_cdecl .xcframework adapter for RaviaNativePlugin.</Description>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
+    <Version Condition="'$(RaviaVersion)' == ''">0.1.0-alpha.6</Version>
+    <Version Condition="'$(RaviaVersion)' != ''">$(RaviaVersion)</Version>
+    <Description>Apple (macOS/iOS) Swift @_cdecl .xcframework adapter for RaviaNativePlugin.</Description>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
     <RaviaNativeModuleTarget>Apple</RaviaNativeModuleTarget>
   </PropertyGroup>

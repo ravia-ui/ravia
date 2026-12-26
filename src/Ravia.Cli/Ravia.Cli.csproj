@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <Compile Include="../Ravia.App/Cng/RaviaPermissionCatalog.cs" Link="Cng/RaviaPermissionCatalog.cs" />
+    <Compile Include="../Ravia.App/Cng/RaviaPluginMetadataVerifier.cs" Link="Cng/RaviaPluginMetadataVerifier.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "__RAVIA_PACKAGE_ID__.Abstractions",
+  "version": "__RAVIA_VERSION__",
+  "kind": "native",
+  "raviaVersionRange": ">=__RAVIA_VERSION__ <1.0.0",
+  "platforms": {
+    "macos": {
+      "package": "__RAVIA_PACKAGE_ID__.Apple",
+      "version": "__RAVIA_VERSION__",
+      "rids": ["osx-arm64"],
+      "minOsVersion": "13.0",
+      "nativeAssetKinds": ["xcframework"],
+      "entryPoint": "RaviaNativePlugin.Apple.ApplePluginIdentPlugin",
+      "requiredCapabilities": ["plugin_ident.service"]
+    },
+    "ios": {
+      "package": "__RAVIA_PACKAGE_ID__.Apple",
+      "version": "__RAVIA_VERSION__",
+      "rids": ["ios-arm64"],
+      "simulatorRids": ["iossimulator-arm64"],
+      "minOsVersion": "16.0",
+      "nativeAssetKinds": ["xcframework"],
+      "entryPoint": "RaviaNativePlugin.Apple.ApplePluginIdentPlugin",
+      "requiredCapabilities": ["plugin_ident.service"]
+    },
+    "android": {
+      "package": "__RAVIA_PACKAGE_ID__.Android",
+      "version": "__RAVIA_VERSION__",
+      "rids": ["android-arm64"],
+      "minOsVersion": "28.0",
+      "nativeAssetKinds": ["aar"],
+      "entryPoint": "RaviaNativePlugin.Android.AndroidPluginIdentPlugin",
+      "requiredCapabilities": ["plugin_ident.service"]
+    }
+  }
+}

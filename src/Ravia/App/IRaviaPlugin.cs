@@ -69,7 +69,7 @@ public sealed class RaviaPluginContext
 }
 
 /// <summary>
-/// Explicit, NativeAOT-trim-safe plugin contract registered via <see cref="RaviaAppBuilder.UsePlugin"/>.
+/// Explicit, NativeAOT-trim-safe plugin contract registered via <see cref="RaviaAppBuilder.UsePlugin(IRaviaPlugin)"/>.
 /// Plugins that also implement <see cref="IDisposable"/> are disposed deterministically in reverse
 /// registration order after <c>ComponentHost.Clear()</c> and before bridge/GPU teardown.
 /// </summary>
@@ -87,6 +87,7 @@ public interface IRaviaPlugin
 public sealed partial class RaviaAppConfiguration
 {
     private readonly Dictionary<Type, object>? _hostExtensions;
+    private readonly RaviaPluginRegistrationEntry[] _pluginEntries;
 
     internal RaviaAppConfiguration(
         string title,
@@ -127,7 +128,8 @@ public sealed partial class RaviaAppConfiguration
         RaviaRendererMode rendererMode = RaviaRendererMode.Auto,
         IStyleProvider[]? styleProviders = null,
         DesignSystemId initialDesignSystemId = default,
-        ColorScheme? initialColorScheme = null)
+        ColorScheme? initialColorScheme = null,
+        RaviaPluginRegistrationEntry[]? pluginEntries = null)
     {
         Title = title;
         LogicalWidth = logicalWidth;
@@ -168,6 +170,68 @@ public sealed partial class RaviaAppConfiguration
         StyleProviders = styleProviders ?? Array.Empty<IStyleProvider>();
         InitialDesignSystemId = initialDesignSystemId;
         InitialColorScheme = initialColorScheme;
+        _pluginEntries = pluginEntries ?? BuildFallbackEntries(plugins);
+    }
+
+    private static RaviaPluginRegistrationEntry[] BuildFallbackEntries(IRaviaPlugin[] plugins)
+    {
+        if (plugins.Length == 0)
+        {
+            return Array.Empty<RaviaPluginRegistrationEntry>();
+        }
+
+        var entries = new RaviaPluginRegistrationEntry[plugins.Length];
+        for (int i = 0; i < plugins.Length; i++)
+        {
+            IRaviaPlugin p = plugins[i];
+            entries[i] = new RaviaPluginRegistrationEntry(
+                PluginId: p.GetType().FullName ?? p.GetType().Name,
+                Plugin: p,
+                Origin: RaviaPluginRegistrationOrigin.Manual,
+                DependsOnPluginIds: Array.Empty<string>(),
+                IsAnonymousManual: true);
+        }
+
+        return entries;
+    }
+
+    /// <summary>
+    /// Creates a minimal <see cref="RaviaAppConfiguration"/> carrying head-level CNG-generated plugins
+    /// when direct <c>RaviaApp.Run(WindowOptions, IRaviaScene)</c> or ejected mobile <c>CreateScene()</c>
+    /// heads launch without an explicit <see cref="RaviaAppBuilder"/>. Returns <c>null</c> when no
+    /// generated plugin registrar is registered.
+    /// </summary>
+    public static RaviaAppConfiguration? TryCreateDefaultGeneratedPluginsConfiguration(
+        Func<IImageFetcher>? imageFetcherFactory = null,
+        Func<IVideoPlayerFactory>? videoPlayerFactory = null,
+        ulong maxImageCacheBytes = 0,
+        ulong maxViewportBytes = 0,
+        ulong maxVideoBytes = 0,
+        ulong maxExternalTextureStagingBytes = 0)
+    {
+        if (!RaviaGeneratedPluginRegistry.HasDefaultRegistrar)
+        {
+            return null;
+        }
+
+        RaviaAppBuilder builder = RaviaAppBuilder.Create();
+        if (imageFetcherFactory is not null)
+        {
+            builder.UseImageFetcher(imageFetcherFactory);
+        }
+
+        if (videoPlayerFactory is not null)
+        {
+            builder.UseVideoPlayerFactory(videoPlayerFactory);
+        }
+
+        if (maxImageCacheBytes > 0 || maxViewportBytes > 0 || maxVideoBytes > 0 || maxExternalTextureStagingBytes > 0)
+        {
+            builder.UseBudgets(maxImageCacheBytes, maxViewportBytes, maxVideoBytes, maxExternalTextureStagingBytes);
+        }
+
+        RaviaAppConfiguration config = builder.BuildConfiguration();
+        return config.Plugins.Count > 0 ? config : null;
     }
 
     /// <summary>Registered immutable design-system <see cref="IStyleProvider"/> instances (empty when unstyled).</summary>
@@ -370,13 +434,17 @@ public sealed partial class RaviaAppConfiguration
     /// Executes the locked startup registration pipeline onto <paramref name="bridge"/>:
     /// (1) register <paramref name="externalTextures"/> default, (2) run <see cref="BridgeConfigurators"/>,
     /// (3) run <see cref="Plugins"/>, and (4) apply <see cref="PostPluginOverrides"/> so explicit E2E
-    /// fakes always win regardless of builder call order.
+    /// fakes always win regardless of builder call order. Optional <paramref name="hostImageFetcherFactory"/>
+    /// and <paramref name="hostVideoPlayerFactory"/> carry host-level property/<c>WindowOptions</c> overrides
+    /// so CNG-generated plugins never clobber explicit app factories even when <c>ConfigureApp</c> is used.
     /// </summary>
     public RaviaPluginContext ApplyToHost(
         IBridgeHostContext hostContext,
         RaviaBridgeServices bridge,
         IExternalTextureHost externalTextures,
-        List<IDisposable> registeredPluginDisposables)
+        List<IDisposable> registeredPluginDisposables,
+        Func<IImageFetcher>? hostImageFetcherFactory = null,
+        Func<IVideoPlayerFactory>? hostVideoPlayerFactory = null)
     {
         ArgumentNullException.ThrowIfNull(hostContext);
         ArgumentNullException.ThrowIfNull(bridge);
@@ -391,13 +459,146 @@ public sealed partial class RaviaAppConfiguration
         }
 
         var pluginContext = new RaviaPluginContext(hostContext, bridge, externalTextures, this);
-        for (int i = 0; i < Plugins.Count; i++)
+        if (pluginContext.ImageFetcherFactory is null && hostImageFetcherFactory is not null)
         {
-            IRaviaPlugin plugin = Plugins[i];
-            plugin.Register(pluginContext);
-            if (plugin is IDisposable disposable)
+            pluginContext.SetImageFetcherFactory(hostImageFetcherFactory);
+        }
+
+        if (pluginContext.VideoPlayerFactory is null && hostVideoPlayerFactory is not null)
+        {
+            pluginContext.SetVideoPlayerFactory(hostVideoPlayerFactory);
+        }
+
+        if (_pluginEntries.Length > 0)
+        {
+            Func<IVideoPlayerFactory>? explicitAppVideoFactory = VideoPlayerFactory ?? hostVideoPlayerFactory;
+            Func<IImageFetcher>? explicitAppImageFactory = ImageFetcherFactory ?? hostImageFetcherFactory;
+            bool captureDiagnostics = RaviaPluginDiagnosticsSwitch.IsSupported;
+            List<RaviaRegisteredPluginRecord>? diagnosticRecords = captureDiagnostics
+                ? new List<RaviaRegisteredPluginRecord>(_pluginEntries.Length)
+                : null;
+
+            var seenGeneratedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenPluginTypes = new Dictionary<Type, (string PluginId, bool IsGenerated)>();
+            var serviceOwners = new Dictionary<Type, PluginClaimOwner>();
+            var viewKeyOwners = new Dictionary<(Type PropsType, string ViewKey), PluginClaimOwner>();
+            Dictionary<string, HashSet<string>> transitiveDeps = BuildTransitiveDependencyLookup(_pluginEntries);
+
+            var observer = new StartupPluginClaimObserver(serviceOwners, viewKeyOwners, transitiveDeps, captureDiagnostics);
+            try
             {
-                registeredPluginDisposables.Add(disposable);
+                for (int i = 0; i < _pluginEntries.Length; i++)
+                {
+                    RaviaPluginRegistrationEntry entry = _pluginEntries[i];
+                    IRaviaPlugin plugin = entry.Plugin;
+                    Type pluginType = plugin.GetType();
+                    string entryPointName = pluginType.FullName ?? pluginType.Name;
+
+                    if (entry.IsGenerated)
+                    {
+                        if (!seenGeneratedIds.Add(entry.PluginId))
+                        {
+                            throw new RaviaPluginConflictException(
+                                "RAVPLG003",
+                                entry.PluginId,
+                                entry.PluginId,
+                                entryPointName,
+                                $"RAVPLG003: Generated plugin '{entry.PluginId}' ({entryPointName}) was registered more than once.");
+                        }
+
+                        if (seenPluginTypes.TryGetValue(pluginType, out (string PluginId, bool IsGenerated) existingType))
+                        {
+                            throw new RaviaPluginConflictException(
+                                "RAVPLG003",
+                                entry.PluginId,
+                                existingType.PluginId,
+                                entryPointName,
+                                $"RAVPLG003: Duplicate plugin activation for '{entryPointName}' between '{existingType.PluginId}' and generated plugin '{entry.PluginId}'. " +
+                                "Remove the manual UsePlugin(...) call or set \"manualRegistration\": true in ravia.plugins.json.");
+                        }
+
+                        seenPluginTypes[pluginType] = (entry.PluginId, true);
+                    }
+                    else
+                    {
+                        if (seenPluginTypes.TryGetValue(pluginType, out (string PluginId, bool IsGenerated) existingType) && existingType.IsGenerated)
+                        {
+                            throw new RaviaPluginConflictException(
+                                "RAVPLG003",
+                                entry.PluginId,
+                                existingType.PluginId,
+                                entryPointName,
+                                $"RAVPLG003: Plugin '{existingType.PluginId}' ({entryPointName}) is already activated by Ravia CNG generated registration. " +
+                                "Remove the redundant manual UsePlugin(...) call or set \"manualRegistration\": true in ravia.plugins.json.");
+                        }
+
+                        if (!seenPluginTypes.ContainsKey(pluginType))
+                        {
+                            seenPluginTypes[pluginType] = (entry.PluginId, false);
+                        }
+                    }
+
+                    Func<IVideoPlayerFactory>? videoBeforeGenerated = entry.IsGenerated ? pluginContext.VideoPlayerFactory : null;
+                    Func<IImageFetcher>? imageBeforeGenerated = entry.IsGenerated ? pluginContext.ImageFetcherFactory : null;
+
+                    observer.BeginPlugin(entry);
+                    bridge.SetPluginClaimObserver(observer);
+                    try
+                    {
+                        plugin.Register(pluginContext);
+                    }
+                    finally
+                    {
+                        bridge.SetPluginClaimObserver(null);
+                    }
+
+                    // Explicit app-configured video/image factories (builder.UseVideoPlayerFactory,
+                    // WindowOptions.VideoPlayerFactory, or mobile VideoPlayerFactory/ImageFetcherFactory
+                    // property overrides) must win over CNG-generated plugins while preserving any earlier
+                    // manual plugin's choice and manual UseVideo() -> UseAppleVideo() layering.
+                    if (entry.IsGenerated)
+                    {
+                        if (explicitAppVideoFactory is not null &&
+                            !ReferenceEquals(pluginContext.VideoPlayerFactory, videoBeforeGenerated))
+                        {
+                            Func<IVideoPlayerFactory> effectiveVideo = videoBeforeGenerated ?? explicitAppVideoFactory;
+                            pluginContext.SetVideoPlayerFactory(effectiveVideo);
+                            bridge.RegisterOrUpdateDefault<IVideoPlayerFactory>(effectiveVideo, ownsLifetime: false);
+                        }
+
+                        if (explicitAppImageFactory is not null &&
+                            !ReferenceEquals(pluginContext.ImageFetcherFactory, imageBeforeGenerated))
+                        {
+                            pluginContext.SetImageFetcherFactory(imageBeforeGenerated ?? explicitAppImageFactory);
+                        }
+                    }
+
+                    if (plugin is IDisposable disposable)
+                    {
+                        registeredPluginDisposables.Add(disposable);
+                    }
+
+                    if (diagnosticRecords is not null)
+                    {
+                        diagnosticRecords.Add(new RaviaRegisteredPluginRecord(
+                            PluginId: entry.PluginId,
+                            EntryPointType: entryPointName,
+                            Origin: entry.Origin,
+                            RegisteredServices: observer.TakeCapturedServices(),
+                            RegisteredViewKeys: observer.TakeCapturedViewKeys()));
+                    }
+                }
+            }
+            finally
+            {
+                bridge.SetPluginClaimObserver(null);
+            }
+
+            if (diagnosticRecords is not null)
+            {
+                bridge.RegisterInfrastructureDefault<IRaviaPluginDiagnosticsSnapshot>(
+                    new RaviaPluginDiagnosticsSnapshot(diagnosticRecords.ToArray()),
+                    ownsLifetime: false);
             }
         }
 
@@ -407,5 +608,177 @@ public sealed partial class RaviaAppConfiguration
         }
 
         return pluginContext;
+    }
+
+    private static Dictionary<string, HashSet<string>> BuildTransitiveDependencyLookup(
+        RaviaPluginRegistrationEntry[] entries)
+    {
+        var direct = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < entries.Length; i++)
+        {
+            RaviaPluginRegistrationEntry entry = entries[i];
+            if (!direct.TryGetValue(entry.PluginId, out HashSet<string>? set))
+            {
+                set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                direct[entry.PluginId] = set;
+            }
+
+            for (int d = 0; d < entry.DependsOnPluginIds.Length; d++)
+            {
+                string dep = entry.DependsOnPluginIds[d];
+                if (!string.IsNullOrWhiteSpace(dep))
+                {
+                    set.Add(dep);
+                }
+            }
+        }
+
+        var transitive = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, HashSet<string>> kvp in direct)
+        {
+            var closure = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var queue = new Queue<string>();
+            foreach (string dep in kvp.Value)
+            {
+                if (!string.Equals(dep, kvp.Key, StringComparison.OrdinalIgnoreCase) && closure.Add(dep))
+                {
+                    queue.Enqueue(dep);
+                }
+            }
+
+            while (queue.Count > 0)
+            {
+                string cur = queue.Dequeue();
+                if (!direct.TryGetValue(cur, out HashSet<string>? nextDeps))
+                {
+                    continue;
+                }
+
+                foreach (string next in nextDeps)
+                {
+                    if (!string.Equals(next, kvp.Key, StringComparison.OrdinalIgnoreCase) && closure.Add(next))
+                    {
+                        queue.Enqueue(next);
+                    }
+                }
+            }
+
+            transitive[kvp.Key] = closure;
+        }
+
+        return transitive;
+    }
+
+    private readonly record struct PluginClaimOwner(string PluginId, bool IsGenerated, bool IsAnonymousManual);
+
+    private sealed class StartupPluginClaimObserver(
+        Dictionary<Type, PluginClaimOwner> serviceOwners,
+        Dictionary<(Type PropsType, string ViewKey), PluginClaimOwner> viewKeyOwners,
+        Dictionary<string, HashSet<string>> transitiveDeps,
+        bool captureDiagnostics) : RaviaBridgeServices.IPluginClaimObserver
+    {
+        private RaviaPluginRegistrationEntry _current;
+        private List<string>? _capturedServices;
+        private List<string>? _capturedViewKeys;
+
+        public void BeginPlugin(RaviaPluginRegistrationEntry entry)
+        {
+            _current = entry;
+            _capturedServices = captureDiagnostics ? new List<string>() : null;
+            _capturedViewKeys = captureDiagnostics ? new List<string>() : null;
+        }
+
+        public IReadOnlyList<string> TakeCapturedServices() =>
+            _capturedServices is null || _capturedServices.Count == 0
+                ? Array.Empty<string>()
+                : _capturedServices.ToArray();
+
+        public IReadOnlyList<string> TakeCapturedViewKeys() =>
+            _capturedViewKeys is null || _capturedViewKeys.Count == 0
+                ? Array.Empty<string>()
+                : _capturedViewKeys.ToArray();
+
+        public void OnServiceClaimed(Type serviceType, bool isFallbackOnly)
+        {
+            if (isFallbackOnly)
+            {
+                if (_capturedServices is not null)
+                {
+                    string fallbackSvcName = serviceType.FullName ?? serviceType.Name;
+                    if (!_capturedServices.Contains(fallbackSvcName, StringComparer.Ordinal))
+                    {
+                        _capturedServices.Add(fallbackSvcName);
+                    }
+                }
+
+                return;
+            }
+
+            if (serviceOwners.TryGetValue(serviceType, out PluginClaimOwner existing) &&
+                IsUnrelatedConflict(existing, _current))
+            {
+                string svcName = serviceType.FullName ?? serviceType.Name;
+                throw new RaviaPluginConflictException(
+                    "RAVPLG003",
+                    _current.PluginId,
+                    existing.PluginId,
+                    svcName,
+                    $"RAVPLG003: Unrelated plugins '{existing.PluginId}' and '{_current.PluginId}' both claim bridge service '{svcName}'. " +
+                    "Declare a package dependency, disable one plugin, set \"manualRegistration\": true, or use ReplaceBridgeService<T> for an explicit app override.");
+            }
+
+            serviceOwners[serviceType] = new PluginClaimOwner(_current.PluginId, _current.IsGenerated, _current.IsAnonymousManual);
+            if (_capturedServices is not null)
+            {
+                string svcName = serviceType.FullName ?? serviceType.Name;
+                if (!_capturedServices.Contains(svcName, StringComparer.Ordinal))
+                {
+                    _capturedServices.Add(svcName);
+                }
+            }
+        }
+
+        public void OnNativeViewKeyClaimed(Type propsType, string viewKey)
+        {
+            (Type PropsType, string ViewKey) key = (propsType, viewKey);
+            if (viewKeyOwners.TryGetValue(key, out PluginClaimOwner existing) &&
+                IsUnrelatedConflict(existing, _current))
+            {
+                throw new RaviaPluginConflictException(
+                    "RAVPLG003",
+                    _current.PluginId,
+                    existing.PluginId,
+                    viewKey,
+                    $"RAVPLG003: Unrelated plugins '{existing.PluginId}' and '{_current.PluginId}' both claim NativeView key '{viewKey}' ({propsType.FullName ?? propsType.Name}). " +
+                    "Declare a package dependency, disable one plugin, or set \"manualRegistration\": true.");
+            }
+
+            viewKeyOwners[key] = new PluginClaimOwner(_current.PluginId, _current.IsGenerated, _current.IsAnonymousManual);
+            if (_capturedViewKeys is not null && !_capturedViewKeys.Contains(viewKey, StringComparer.Ordinal))
+            {
+                _capturedViewKeys.Add(viewKey);
+            }
+        }
+
+        private bool IsUnrelatedConflict(PluginClaimOwner existing, RaviaPluginRegistrationEntry current)
+        {
+            if (string.Equals(existing.PluginId, current.PluginId, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (DependsOnTransitively(current.PluginId, existing.PluginId) ||
+                DependsOnTransitively(existing.PluginId, current.PluginId))
+            {
+                return false;
+            }
+
+            // Enforce strict unrelated-plugin conflict when at least one provider is CNG-generated
+            // or when both plugins were registered with explicit distinct plugin IDs.
+            return existing.IsGenerated || current.IsGenerated || (!existing.IsAnonymousManual && !current.IsAnonymousManual);
+        }
+
+        private bool DependsOnTransitively(string dependentId, string targetId) =>
+            transitiveDeps.TryGetValue(dependentId, out HashSet<string>? deps) && deps.Contains(targetId);
     }
 }

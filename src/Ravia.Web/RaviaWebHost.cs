@@ -101,8 +101,8 @@ public sealed partial class RaviaWebHost : IDisposable
     private readonly WebCanvas2DEncoder _canvasEncoder = new();
     private readonly Dictionary<Type, IAdapterSlot> _adapters = new();
     private readonly NavigationController? _navigationController;
-    private readonly BeforeUnloadGuardBridge? _beforeUnloadGuard;
-    private readonly IBrowserHistory? _browserHistory;
+    private BeforeUnloadGuardBridge? _beforeUnloadGuard;
+    private IBrowserHistory? _browserHistory;
     private readonly WebNavigationObserver _navigationObserver;
 
     private ObservedNavigatorEntry[] _observedNavigators = new ObservedNavigatorEntry[4];
@@ -950,7 +950,10 @@ public sealed partial class RaviaWebHost : IDisposable
         if (_browserHistory is not null)
         {
             _browserHistory.LocationChanged -= OnBrowserLocationChanged;
+            _browserHistory = null;
         }
+
+        _beforeUnloadGuard = null;
 
         for (int i = 0; i < _observedNavigatorCount; i++)
         {

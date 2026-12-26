@@ -455,14 +455,45 @@ public sealed partial class PluginWorkflowService
                 continue;
             }
 
-            if (!string.Equals(locked.Version, entry.Version, StringComparison.Ordinal) ||
-                !string.Equals(locked.ContentHash, entry.ContentHash, StringComparison.Ordinal) ||
-                locked.ManualRegistration != entry.ManualRegistration)
+            string expectedDeps = entry.Dependencies is { Count: > 0 }
+                ? string.Join(',', entry.Dependencies.OrderBy(static d => d, StringComparer.Ordinal))
+                : string.Empty;
+            string lockedDeps = locked.Dependencies is { Count: > 0 }
+                ? string.Join(',', locked.Dependencies.OrderBy(static d => d, StringComparer.Ordinal))
+                : string.Empty;
+
+            bool versionDiff = !string.Equals(locked.Version, entry.Version, StringComparison.Ordinal);
+            bool hashDiff = !string.Equals(locked.ContentHash, entry.ContentHash, StringComparison.Ordinal);
+            bool manualDiff = locked.ManualRegistration != entry.ManualRegistration;
+            bool depsDiff = !string.Equals(lockedDeps, expectedDeps, StringComparison.Ordinal);
+
+            if (versionDiff || hashDiff || manualDiff || depsDiff)
             {
+                var diffFields = new List<string>(4);
+                if (versionDiff)
+                {
+                    diffFields.Add($"version (resolved={entry.Version}, locked={locked.Version})");
+                }
+
+                if (hashDiff)
+                {
+                    diffFields.Add($"contentHash (resolved={entry.ContentHash}, locked={locked.ContentHash})");
+                }
+
+                if (manualDiff)
+                {
+                    diffFields.Add($"manualRegistration (resolved={entry.ManualRegistration}, locked={locked.ManualRegistration})");
+                }
+
+                if (depsDiff)
+                {
+                    diffFields.Add($"dependencies (resolved=[{expectedDeps}], locked=[{lockedDeps}])");
+                }
+
                 diagnostics.Add(new RaviaPluginDiagnostic(
                     RaviaPluginDiagnosticCode.StaleMapping,
                     $"plugins.{entry.Id}",
-                    $"Resolved package '{entry.Id}@{entry.Version}' metadata/hash ({entry.ContentHash}) does not match ravia.plugins.lock.json ({locked.Version}, {locked.ContentHash}). Run 'ravia plugin restore'."));
+                    $"Resolved package '{entry.Id}@{entry.Version}' does not match ravia.plugins.lock.json: {string.Join("; ", diffFields)}. Run 'ravia plugin restore'."));
                 continue;
             }
 
@@ -774,7 +805,8 @@ public sealed partial class PluginWorkflowService
         string? version,
         string? kind,
         string? contentHash,
-        List<RaviaPluginDiagnostic> diagnostics)
+        List<RaviaPluginDiagnostic> diagnostics,
+        List<string>? notes = null)
     {
         bool ok = diagnostics.Count == 0;
         List<RaviaPluginDiagnosticReport> diagReports = diagnostics
@@ -790,7 +822,8 @@ public sealed partial class PluginWorkflowService
             kind,
             contentHash,
             diagReports,
-            ok ? null : diagReports[0].Message);
+            ok ? null : diagReports[0].Message,
+            notes is { Count: > 0 } ? notes : null);
     }
 
     private static RaviaPluginCommandReport FailureReport(

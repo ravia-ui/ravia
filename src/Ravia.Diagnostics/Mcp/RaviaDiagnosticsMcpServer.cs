@@ -353,6 +353,13 @@ public static class RaviaDiagnosticsMcpServer
                     return TextResult(json);
                 }
 
+            case "get_plugins":
+                {
+                    DiagnosticsPluginsSnapshot plugins = await driver.GetPluginsAsync(ct).ConfigureAwait(false);
+                    string json = JsonSerializer.Serialize(plugins, RaviaDiagnosticsJsonContext.Default.DiagnosticsPluginsSnapshot);
+                    return TextResult(json);
+                }
+
             default:
                 return ErrorToolResult($"Unknown tool '{toolName}'.");
         }
@@ -879,6 +886,10 @@ public static class RaviaDiagnosticsMcpServer
         new(
             "get_runtime_errors",
             "Returns unhandled synchronous and asynchronous component/UI exceptions captured since app startup.",
+            ParseSchema("""{"type":"object","properties":{}}""")),
+        new(
+            "get_plugins",
+            "Returns the startup snapshot of CNG-generated and manual IRaviaPlugin registrations, including claimed bridge services and NativeView keys.",
             ParseSchema("""{"type":"object","properties":{}}""")),
         new(
             "export_e2e_test",
