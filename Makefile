@@ -190,7 +190,7 @@ fmt-check: ## Verify C# and Rust formatting without modifying files
 	fi
 
 lint: ## Run strict analyzers / clippy (warnings are errors)
-	@if [ -n "$(RUST_MANIFEST)" ]; then \
+	@set -e; if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo clippy --manifest-path $(RUST_MANIFEST) --workspace --all-targets -- -D warnings; \
 		env CARGO_TARGET_DIR=$(RUST_NOSW_TARGET) cargo clippy --manifest-path $(RUST_MANIFEST) -p ravia_native --no-default-features --all-targets -- -D warnings; \
 		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo clippy --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --all-targets -- -D warnings; \
@@ -261,12 +261,12 @@ worktree-remove: ## Remove a completed parallel agent worktree (LANE=a..e)
 	git worktree remove ".worktrees/lane-$(LANE)"
 
 coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
-	@if [ -n "$(RUST_MANIFEST)" ]; then \
+	@set -e; if [ -n "$(RUST_MANIFEST)" ]; then \
 		command -v cargo-llvm-cov >/dev/null 2>&1 || { echo "error: cargo-llvm-cov not installed (run: cargo install cargo-llvm-cov --locked)"; exit 1; }; \
 		cargo llvm-cov --manifest-path $(RUST_MANIFEST) --workspace --summary-only --fail-under-lines $(COVERAGE_MIN); \
 		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo llvm-cov --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --summary-only --fail-under-lines $(COVERAGE_MIN); \
 	fi
-	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
+	@set -e; if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
 		env -u CARGO_TARGET_DIR cargo llvm-cov --manifest-path $(M6B_RUST_MANIFEST) --summary-only --fail-under-lines $(COVERAGE_MIN); \
 		rm -rf samples/Ravia.Samples.M6b/rust/target/llvm-cov-target; \
 	fi
