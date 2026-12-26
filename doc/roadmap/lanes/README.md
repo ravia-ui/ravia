@@ -104,8 +104,8 @@ Follow the planning, review and serial merge rules below. Never infer permission
 | **M9c first window** | ✅ Done ([M9](../milestones/m9.md), `9144cbe`) | — | — | — | **`M9c.2`** external fixtures & `Ravia.Video.Apple` (`9144cbe`) ✅ | **`M9c.1`** plugin resolver & pre-restore (`9144cbe`) ✅ |
 | **Wave 9B** | ✅ Done ([M16](../milestones/m16.md), `52ce7d8`) | **`A9b`** Context and invalidation (`52ce7d8`) ✅ | **`B9b`** Generated providers & public classes (`52ce7d8`) ✅ | — | **`D9a`** Live appearance switching (`52ce7d8`) ✅ | — |
 | **Wave 9C** | ✅ Done ([M16](../milestones/m16.md), `60dc35c`) | — | **`B9c`** Variants and scopes (`60dc35c`) ✅ | **`C9b`** Control adoption (`60dc35c`) ✅ | — | **`E9a`** Effective style inspector (`60dc35c`) ✅ |
-| **Wave 9D** | ⬜ [M16](../milestones/m16.md) *(released on verified 9C `60dc35c`)* | A9c Style performance | B9d Web cascade | C9c Composite parts | — | — |
-| **M9c integration** | ⬜ [M9](../milestones/m9.md) after verified 9D and both plugin slices | — | — | — | Support E | M9c.3 registration and CLI |
+| **Wave 9D** | ✅ Done ([M16](../milestones/m16.md), `d2e3e6f`) | **`A9c`** Style performance (`d2e3e6f`) ✅ | **`B9d`** Web cascade (`d2e3e6f`) ✅ | **`C9c`** Composite parts (`d2e3e6f`) ✅ | — | — |
+| **M9c integration** | ⬜ [M9](../milestones/m9.md) *(released on verified 9D `d2e3e6f`)* | — | — | — | Support E | M9c.3 registration and CLI |
 | **Wave 9E** | ⬜ [M16](../milestones/m16.md) | — | B9e Tooling and reload | — | D9b Platform appearance | E9b Token adoption and Learn |
 | **Serial close-out** | ⬜ [M16](../milestones/m16.md) | — | — | — | — | E9c Package and certify styles |
 | **Pre-Wave 10** | ⬜ [M17.0 serial](../milestones/m17.md) | — | — | — | — | — |

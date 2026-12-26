@@ -507,7 +507,7 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 
 **Done when** — Switch Default, Glass and Compact without remounting. Light, dark and system preference remain independent. A local px-5 changes only horizontal padding, including on a packaged control.
 
-*Status: 🟡 **In progress** — `M16.0` (`584f571`), **Wave 9A** (`A9a ∥ B9a ∥ C9a` + `F1`, `f218555`), **`M9c.1 ∥ M9c.2`** (`9144cbe`), **Wave 9B** (`A9b ∥ B9b ∥ D9a` + `F2`, `52ce7d8`), & **Wave 9C** (`B9c ∥ C9b ∥ E9a` + `F3`, `60dc35c`) complete; **Wave 9D** (`A9c ∥ B9d ∥ C9c`) next. See [`milestones/m16.md`](milestones/m16.md).*
+*Status: 🟡 **In progress** — `M16.0` (`584f571`), **Wave 9A** (`A9a ∥ B9a ∥ C9a` + `F1`, `f218555`), **`M9c.1 ∥ M9c.2`** (`9144cbe`), **Wave 9B** (`A9b ∥ B9b ∥ D9a` + `F2`, `52ce7d8`), **Wave 9C** (`B9c ∥ C9b ∥ E9a` + `F3`, `60dc35c`), & **Wave 9D** (`A9c ∥ B9d ∥ C9c` + `F4`, `d2e3e6f`) complete; **`M9c.3`** next → **Wave 9E** (`B9e ∥ D9b ∥ E9b`) → `E9c`. See [`milestones/m16.md`](milestones/m16.md).*
 
 ---
 
@@ -560,6 +560,7 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 
 | Version | Date | Summary |
 |---|---|---|
+| v1.26 | 2026-12-26 | Shipped **Wave 9D** (`A9c ∥ B9d ∥ C9c` + `F4`, `d2e3e6f`, 6-round `claude-opus-5-6` cross-model review clear across `M1`–`M10` & `L1`–`L19`, `4,951/4,951` C# tests at `90.16%` merged coverage, Release NativeAOT `Ravia.Samples.M16` GPU/CPU `0 B` GC & `0` idle, `make docs` `2,133` pages) on `main`; released **`M9c.3`** integration window between 9D and 9E. |
 | v1.25 | 2026-12-25 | Shipped **`M9c.1 ∥ M9c.2`** (`9144cbe`), **Wave 9B** (`A9b ∥ B9b ∥ D9a` + `F2`, `52ce7d8`), and **Wave 9C** (`B9c ∥ C9b ∥ E9a` + `F3`, `60dc35c`, 4-round external review clear across `R1`–`R22`) on `main`; released **Wave 9D** (`A9c ∥ B9d ∥ C9c`). |
 | v1.24 | 2026-12-24 | Shipped **Wave 9A** (`A9a ∥ B9a ∥ C9a` + `F1` integration, `f218555`) on `main` (9-round external code review clear); released **`M9c.1 (E) ∥ M9c.2 (D)`** window between 9A and 9B. |
 | v1.23 | 2026-12-23 | Recorded coordinator M9c reassessment on verified `M9.1` (`26b2c00`/`818798d`, keeping default schedule) and shipped serial `M16.0` coordinator sync (`584f571`); released **Wave 9A** (`A9a ∥ B9a ∥ C9a`) on `main`. |
