@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | v1.25 (2026-12-25) — M0–M5, M6a–M6d, M7–M8, M11–M15 complete (`E8b` `64e0c79`); `M9.0` (`ed7869f`), `M9.1` (`26b2c00`), M9c reassessment, `M16.0` (`584f571`), **Wave 9A** (`f218555`), **`M9c.1 ∥ M9c.2`** (`9144cbe`), **Wave 9B** (`52ce7d8`), and **Wave 9C (`B9c ∥ C9b ∥ E9a` + `F3`, `60dc35c`) shipped** — **Wave 9D (`A9c ∥ B9d ∥ C9c`)** + independent **`G-arm64` / `H-arm64`** next. M16–M19 scheduled on [Waves 9–12](lanes/README.md#waves-912-ownership). [Changelog](#changelog). |
-| **Date** | 2026-12-25 |
+| **Status** | v1.27 (2026-12-27) — M0–M5, M6a–M6d, M7–M8, M11–M15 complete (`E8b` `64e0c79`); `M9.0` (`ed7869f`), `M9.1` (`26b2c00`), M9c reassessment, `M16.0` (`584f571`), **Wave 9A** (`f218555`), **`M9c.1 ∥ M9c.2`** (`9144cbe`), **Wave 9B** (`52ce7d8`), **Wave 9C** (`60dc35c`), **Wave 9D** (`d2e3e6f`), and **`M9c.3`** (`954060b5`) shipped — **Wave 9E (`B9e ∥ D9b ∥ E9b`)** + independent **`G-arm64` / `H-arm64`** next. M16–M19 scheduled on [Waves 9–12](lanes/README.md#waves-912-ownership). [Changelog](#changelog). |
+| **Date** | 2026-12-27 |
 | **Based on** | [Vision](../01-vision-and-motivation.md), [Architecture & Rendering](../02-architecture-and-rendering.md), [Cross-Platform & Mobile](../03-cross-platform-and-mobile.md), [Engine Checklist](../05-roadmap-and-engine-checklist.md), Flutter+Rust benchmark `~/work/perfecttimeline/code/rust/pt-app/pt_app` + `pt-engine`, Blazor+MAUI+Web benchmark `~/work/Spotgide/code/frontend/Spotgide-Blazor`, and Flutter+.NET 11 benchmark `~/work/gastro-support/code` |
 
 This roadmap turns Ravia UI's vision—**Flutter-level cross-platform compatibility, Blazor-style `.ravia` control ergonomics, ~35–45 MB NativeAOT footprint, `0 B` steady-state GC, and semantic-HTML Phase-2 Web**—into an ordered series of milestones (`M0`–`M19`). Milestones are sized relatively (**S** ≈ small, **M** ≈ medium, **L** ≈ large) rather than with fixed dates.
@@ -352,7 +352,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when** a developer can build just the portable libraries or one selected host, add a native plugin by one ID and run the same shared app on the supported targets. Verify Windows and Linux packages on x64 and ARM64, including hardware, available system software, forced CPU rendering and recovery. Preserve macOS, iOS, Android and both Web backends.
 
-*Status: 🟡 **In progress** (`M9.0` `ed7869f` ✅, `M9.1` `26b2c00` ✅, M9c reassessment recorded, **`M9c.1 ∥ M9c.2` `9144cbe` ✅**; Wave `9B` released; `G-arm64` & `H-arm64` released on `26b2c00`; [`milestones/m9.md`](milestones/m9.md)). x64 queues await hardware.*
+*Status: 🟡 **In progress** (`M9.0` `ed7869f` ✅, `M9.1` `26b2c00` ✅, M9c reassessment recorded, `M9c.1 ∥ M9c.2` `9144cbe` ✅, **`M9c.3` `954060b5` ✅**; Wave `9E` released; `G-arm64` & `H-arm64` released on `26b2c00`; `M9d` awaits `G5 + H4` across all four RIDs; [`milestones/m9.md`](milestones/m9.md)). x64 queues await hardware.*
 
 ---
 
@@ -507,7 +507,7 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 
 **Done when** — Switch Default, Glass and Compact without remounting. Light, dark and system preference remain independent. A local px-5 changes only horizontal padding, including on a packaged control.
 
-*Status: 🟡 **In progress** — `M16.0` (`584f571`), **Wave 9A** (`A9a ∥ B9a ∥ C9a` + `F1`, `f218555`), **`M9c.1 ∥ M9c.2`** (`9144cbe`), **Wave 9B** (`A9b ∥ B9b ∥ D9a` + `F2`, `52ce7d8`), **Wave 9C** (`B9c ∥ C9b ∥ E9a` + `F3`, `60dc35c`), & **Wave 9D** (`A9c ∥ B9d ∥ C9c` + `F4`, `d2e3e6f`) complete; **`M9c.3`** next → **Wave 9E** (`B9e ∥ D9b ∥ E9b`) → `E9c`. See [`milestones/m16.md`](milestones/m16.md).*
+*Status: 🟡 **In progress** — `M16.0` (`584f571`), **Wave 9A** (`A9a ∥ B9a ∥ C9a` + `F1`, `f218555`), **`M9c.1 ∥ M9c.2`** (`9144cbe`), **Wave 9B** (`A9b ∥ B9b ∥ D9a` + `F2`, `52ce7d8`), **Wave 9C** (`B9c ∥ C9b ∥ E9a` + `F3`, `60dc35c`), **Wave 9D** (`A9c ∥ B9d ∥ C9c` + `F4`, `d2e3e6f`), & **`M9c.3`** (`954060b5`) complete; **Wave 9E** (`B9e ∥ D9b ∥ E9b`) next → `E9c`. See [`milestones/m16.md`](milestones/m16.md).*
 
 ---
 
@@ -560,6 +560,7 @@ Preserve the [M16 compatibility gate](milestones/m15.md#m16-compatibility-gate) 
 
 | Version | Date | Summary |
 |---|---|---|
+| v1.27 | 2026-12-27 | Shipped **`M9c.3`** (`954060b5` — generated CNG static plugin registration, pure-BCL `System.Reflection.Metadata` binary audit, transitive dependency & manual-override ordering, explicit host factory preservation across all 6 desktop/mobile hosts, `diagnostics.getPlugins`/MCP `get_plugins`, 3-kind `raviaplugin` archetypes, clean-feed Release NativeAOT `CleanApp.MacOS` consumer proof, 6-round `claude-opus-5-6` cross-model review `28/28` clear, `5,103/5,103` C# tests at `90.05%` merged coverage, `make docs` `2,145` pages) on `main`; released **Wave 9E** (`B9e ∥ D9b ∥ E9b`). |
 | v1.26 | 2026-12-26 | Shipped **Wave 9D** (`A9c ∥ B9d ∥ C9c` + `F4`, `d2e3e6f`, 6-round `claude-opus-5-6` cross-model review clear across `M1`–`M10` & `L1`–`L19`, `4,951/4,951` C# tests at `90.16%` merged coverage, Release NativeAOT `Ravia.Samples.M16` GPU/CPU `0 B` GC & `0` idle, `make docs` `2,133` pages) on `main`; released **`M9c.3`** integration window between 9D and 9E. |
 | v1.25 | 2026-12-25 | Shipped **`M9c.1 ∥ M9c.2`** (`9144cbe`), **Wave 9B** (`A9b ∥ B9b ∥ D9a` + `F2`, `52ce7d8`), and **Wave 9C** (`B9c ∥ C9b ∥ E9a` + `F3`, `60dc35c`, 4-round external review clear across `R1`–`R22`) on `main`; released **Wave 9D** (`A9c ∥ B9d ∥ C9c`). |
 | v1.24 | 2026-12-24 | Shipped **Wave 9A** (`A9a ∥ B9a ∥ C9a` + `F1` integration, `f218555`) on `main` (9-round external code review clear); released **`M9c.1 (E) ∥ M9c.2 (D)`** window between 9A and 9B. |

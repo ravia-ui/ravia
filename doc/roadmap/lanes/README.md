@@ -105,8 +105,8 @@ Follow the planning, review and serial merge rules below. Never infer permission
 | **Wave 9B** | ✅ Done ([M16](../milestones/m16.md), `52ce7d8`) | **`A9b`** Context and invalidation (`52ce7d8`) ✅ | **`B9b`** Generated providers & public classes (`52ce7d8`) ✅ | — | **`D9a`** Live appearance switching (`52ce7d8`) ✅ | — |
 | **Wave 9C** | ✅ Done ([M16](../milestones/m16.md), `60dc35c`) | — | **`B9c`** Variants and scopes (`60dc35c`) ✅ | **`C9b`** Control adoption (`60dc35c`) ✅ | — | **`E9a`** Effective style inspector (`60dc35c`) ✅ |
 | **Wave 9D** | ✅ Done ([M16](../milestones/m16.md), `d2e3e6f`) | **`A9c`** Style performance (`d2e3e6f`) ✅ | **`B9d`** Web cascade (`d2e3e6f`) ✅ | **`C9c`** Composite parts (`d2e3e6f`) ✅ | — | — |
-| **M9c integration** | ⬜ [M9](../milestones/m9.md) *(released on verified 9D `d2e3e6f`)* | — | — | — | Support E | M9c.3 registration and CLI |
-| **Wave 9E** | ⬜ [M16](../milestones/m16.md) | — | B9e Tooling and reload | — | D9b Platform appearance | E9b Token adoption and Learn |
+| **M9c integration** | ✅ Done ([M9](../milestones/m9.md), `954060b5`) | — | — | — | Support E (`954060b5`) ✅ | **`M9c.3`** registration, audit, diagnostics & templates (`954060b5`) ✅ |
+| **Wave 9E** | ⬜ [M16](../milestones/m16.md) *(released on verified `M9c.3` `954060b5`)* | — | B9e Tooling and reload | — | D9b Platform appearance | E9b Token adoption and Learn |
 | **Serial close-out** | ⬜ [M16](../milestones/m16.md) | — | — | — | — | E9c Package and certify styles |
 | **Pre-Wave 10** | ⬜ [M17.0 serial](../milestones/m17.md) | — | — | — | — | — |
 | **Wave 10A** | ⬜ [M17](../milestones/m17.md) | A10a Geometry kernel | — | C10a Manipulation lifecycle | — | E10a Bounded edit history |
