@@ -212,7 +212,7 @@ public static class RaviaControlStyleTargets
     /// <summary>Canonical target identifier for <see cref="Controls.InteractiveViewer"/> (<c>Ravia.Controls/InteractiveViewer</c>).</summary>
     public static readonly StyleTargetId InteractiveViewer = StyleTargetId.ForQualified("Ravia.Controls/InteractiveViewer");
 
-    // Published / Provisional Composite Parts (12 — activated in Wave 9D C9c)
+    // Published Composite Parts (12 — published in Wave 9D C9c)
 
     /// <summary>Published <c>@part track</c> identifier for <see cref="Controls.Slider"/>.</summary>
     public static readonly StylePartId SliderTrack = StylePartId.FromName("track");
@@ -241,12 +241,12 @@ public static class RaviaControlStyleTargets
     /// <summary>Published <c>@part cell</c> identifier for <see cref="Controls.DataGrid"/>.</summary>
     public static readonly StylePartId DataGridCell = StylePartId.FromName("cell");
 
-    /// <summary>Provisional <c>@part row</c> identifier for <see cref="TreeView{TItem}"/>.</summary>
+    /// <summary>Published <c>@part row</c> identifier for <see cref="TreeView{TItem}"/>.</summary>
     public static readonly StylePartId TreeViewRow = StylePartId.FromName("row");
 
-    /// <summary>Provisional <c>@part toggle</c> identifier for <see cref="TreeView{TItem}"/>.</summary>
+    /// <summary>Published <c>@part toggle</c> identifier for <see cref="TreeView{TItem}"/>.</summary>
     public static readonly StylePartId TreeViewToggle = StylePartId.FromName("toggle");
 
-    /// <summary>Provisional <c>@part label</c> identifier for <see cref="TreeView{TItem}"/>.</summary>
+    /// <summary>Published <c>@part label</c> identifier for <see cref="TreeView{TItem}"/>.</summary>
     public static readonly StylePartId TreeViewLabel = StylePartId.FromName("label");
 }

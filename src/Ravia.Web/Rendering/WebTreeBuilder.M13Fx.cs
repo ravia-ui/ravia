@@ -144,7 +144,7 @@ public ref partial struct WebTreeBuilder
     }
 
     /// <summary>Closes the active <see cref="OpenSystemMaterial(WindowMaterial, ReadOnlySpan{byte}, uint, uint, ReadOnlySpan{byte}, ushort, InteractionFlags, string?, string?)"/> container.</summary>
-    public void CloseSystemMaterial() => _tree.PopParent();
+    public void CloseSystemMaterial() => PopParentElement();
 
     private readonly bool IsSystemMaterialDegraded(WindowMaterial material) =>
         material == WindowMaterial.None ||

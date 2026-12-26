@@ -43,6 +43,11 @@ public sealed partial class RaviaWebHost
         _isDarkTheme = isDark;
         _themeDirty = true;
         _envPrefsDirty = true;
+        if (_frameRenderedTier3Nodes)
+        {
+            _forceNextFrame = true;
+        }
+
         if (_hasMountedRoot)
         {
             NotifyWakeup();
@@ -155,7 +160,8 @@ public sealed partial class RaviaWebHost
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        bool prefsChanged = !_environmentPrefs.Equals(preferences);
+        AccessibilityPreferences prevPrefs = _environmentPrefs;
+        bool prefsChanged = !prevPrefs.Equals(preferences);
         _environmentPrefs = preferences;
 
         bool themeChanged = false;
@@ -176,6 +182,14 @@ public sealed partial class RaviaWebHost
             return false;
         }
 
+        if (_frameRenderedTier3Nodes &&
+            (themeChanged ||
+             prevPrefs.ShouldDegradeGlass != preferences.ShouldDegradeGlass ||
+             prevPrefs.PrefersReducedMotion != preferences.PrefersReducedMotion))
+        {
+            _forceNextFrame = true;
+        }
+
         _envPrefsDirty = true;
         if (_hasMountedRoot)
         {
@@ -184,6 +198,11 @@ public sealed partial class RaviaWebHost
 
         return true;
     }
+
+    private TextDirection ResolveEffectiveRootDirection() =>
+        _componentHost.ResolveEffectiveRootRtl(_scratchArena.DefaultRtl)
+            ? TextDirection.Rtl
+            : TextDirection.Ltr;
 
     private void SyncThemeFromSystemSchemeIfFollowing()
     {
@@ -201,6 +220,11 @@ public sealed partial class RaviaWebHost
         _isDarkTheme = nextDark;
         _themeDirty = true;
         _envPrefsDirty = true;
+        if (_frameRenderedTier3Nodes)
+        {
+            _forceNextFrame = true;
+        }
+
         if (_hasMountedRoot)
         {
             NotifyWakeup();

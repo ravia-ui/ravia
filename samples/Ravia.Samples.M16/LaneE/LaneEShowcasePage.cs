@@ -214,7 +214,7 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
 
         Ravia.Style title = Ravia.Style.Default with
         {
-            FontSize = 13f,
+            FontSize = 14f,
             FontWeight = 600,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
@@ -251,22 +251,25 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
 
     private void RenderPreviewAndInspector(ref FrameBuilder b)
     {
+        bool isGlassPreview = _selectedSystemIndex == 1 && !_simulateReducedTransparencyCpu && Shared.M16ShowcaseShell.IsGlassVisuallyEnabled(ref b);
         Ravia.Style previewCard = Ravia.Style.Default with
         {
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             JustifyContent = JustifyContent.SpaceBetween,
-            Padding = Edges.Symmetric(6f, 10f),
+            Padding = Edges.Symmetric(8f, 10f),
             BorderRadius = Corners.All(8f),
             BorderWidth = 1f,
             BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            Background = ColorToken.FromTheme(ThemeColorId.AppBackground),
+            Background = isGlassPreview
+                ? ColorToken.FromThemeOpacity(ThemeColorId.Surface, 34)
+                : ColorToken.FromTheme(ThemeColorId.AppBackground),
         };
         _ = b.OpenRow(in previewCard, stableKey: 20u);
 
         Ravia.Style previewLabel = Ravia.Style.Default with
         {
-            FontSize = 11f,
+            FontSize = 13f,
             FontWeight = 600,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
         };
@@ -292,7 +295,7 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
         Ravia.Style btnStyle = b.BuildStyle(FrameBuilder.ButtonDefaultStyle, in resolved);
         uint previewIdx = b.OpenButton(in btnStyle, componentId: b.OwnerId.Value, stableKey: 300u);
         b.ApplyStyleChannels(previewIdx, in resolved);
-        Ravia.Style btnTxt = Ravia.Style.Default with { FontSize = 12f, TextColor = btnStyle.TextColor };
+        Ravia.Style btnTxt = Ravia.Style.Default with { FontSize = 14f, TextColor = btnStyle.TextColor };
         _ = b.Text(in btnTxt, "Inspected Button"u8, stableKey: 301u);
         b.CloseButton();
         b.CloseRow();
@@ -305,18 +308,20 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
             BorderRadius = Corners.All(8f),
             BorderWidth = 1f,
             BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            Background = ColorToken.FromTheme(ThemeColorId.AppBackground),
+            Background = isGlassPreview
+                ? ColorToken.FromThemeOpacity(ThemeColorId.Surface, 58)
+                : ColorToken.FromTheme(ThemeColorId.AppBackground),
         };
         _ = b.OpenCol(in inspectorCard, stableKey: 30u);
 
         Ravia.Style primaryLineStyle = Ravia.Style.Default with
         {
-            FontSize = 11f,
+            FontSize = 12.5f,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
         Ravia.Style secondaryLineStyle = Ravia.Style.Default with
         {
-            FontSize = 10.5f,
+            FontSize = 12f,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
         };
 
@@ -364,7 +369,7 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
 
         Ravia.Style txt = Ravia.Style.Default with
         {
-            FontSize = 11f,
+            FontSize = 12.5f,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
         _ = b.Text(in txt, labelUtf8, stableKey: txtKey);

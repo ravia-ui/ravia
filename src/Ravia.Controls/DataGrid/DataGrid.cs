@@ -8,7 +8,19 @@ namespace Ravia.Controls;
 /// (<see cref="RowHeaderWidth"/>), rectangular cell range selection, keyboard navigation,
 /// <c>Cmd/Ctrl+C</c> TSV clipboard copy, demand-driven edge auto-scroll, and right-click context menus.
 /// </summary>
+/// <remarks>
+/// Named style parts (<c>@part header</c>, <c>@part row</c>, <c>@part cell</c>) are resolved once per frame
+/// in the idle condition for O(1) virtualized grid performance: interactive state selectors (<c>hover:</c>,
+/// <c>focus:</c>, <c>active:</c>) on these parts are intentionally not evaluated per cell. Typography
+/// utilities (<c>text-*</c>, <c>font-*</c>) on <c>@part header</c> and <c>@part cell</c> are ignored because
+/// caller-supplied <see cref="ColumnHeaderTemplate"/>, <see cref="RowHeaderTemplate"/>, and
+/// <see cref="CellTemplate"/> fragments own text rendering. Horizontal borders on <c>@part row</c> are
+/// neutralized so body cells stay aligned with sticky column headers.
+/// </remarks>
 [RaviaStyleTarget("DataGrid")]
+[RaviaStylePart("header")]
+[RaviaStylePart("row")]
+[RaviaStylePart("cell")]
 public sealed partial class DataGrid : RaviaComponent, IShortcutHandler
 {
     /// <inheritdoc />

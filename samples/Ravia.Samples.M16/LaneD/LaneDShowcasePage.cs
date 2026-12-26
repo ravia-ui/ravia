@@ -104,7 +104,7 @@ public sealed class LaneDShowcasePage : RaviaComponent
 
         Ravia.Style title = Ravia.Style.Default with
         {
-            FontSize = 14f,
+            FontSize = 15f,
             FontWeight = 600,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
@@ -127,7 +127,7 @@ public sealed class LaneDShowcasePage : RaviaComponent
         Ravia.Style row = Ravia.Style.Default with { Direction = FlexDirection.Row, AlignItems = AlignItems.Center, GapColumn = 6f };
         _ = b.OpenRow(in row, stableKey: 20u);
 
-        Ravia.Style lbl = Ravia.Style.Default with { FontSize = 12f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
+        Ravia.Style lbl = Ravia.Style.Default with { FontSize = 13f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
         _ = b.Text(in lbl, "App:"u8, stableKey: 21u);
 
         RenderChip(ref b, "Default"u8, app.EffectiveSystemId == M16FakeStyleProviders.DefaultId, AppSystemKeyBase + 0u, 150u);
@@ -148,7 +148,7 @@ public sealed class LaneDShowcasePage : RaviaComponent
         Ravia.Style row = Ravia.Style.Default with { Direction = FlexDirection.Row, AlignItems = AlignItems.Center, GapColumn = 6f };
         _ = b.OpenRow(in row, stableKey: 30u);
 
-        Ravia.Style lbl = Ravia.Style.Default with { FontSize = 12f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
+        Ravia.Style lbl = Ravia.Style.Default with { FontSize = 13f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
         _ = b.Text(in lbl, "Win B / C:"u8, stableKey: 31u);
 
         RenderChip(ref b, "B: Pin Glass (=)"u8, !snapB.InheritsSystem && snapB.EffectiveSystemId == M16FakeStyleProviders.GlassId, WinBPinGlassKey, 250u);
@@ -189,8 +189,8 @@ public sealed class LaneDShowcasePage : RaviaComponent
         };
         _ = b.OpenCol(in card, stableKey: cardKey);
 
-        Ravia.Style head = Ravia.Style.Default with { FontSize = 13f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
-        Ravia.Style body = Ravia.Style.Default with { FontSize = 12f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
+        Ravia.Style head = Ravia.Style.Default with { FontSize = 14f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
+        Ravia.Style body = Ravia.Style.Default with { FontSize = 13f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
         _ = b.Text(in head, titleUtf8, stableKey: cardKey + 1u);
         _ = b.Text(in body, $"System: {FormatSystemName(snap.EffectiveSystemId)} ({(snap.InheritsSystem ? "inh" : "pin")})", stableKey: cardKey + 2u);
         _ = b.Text(in body, $"Scheme: {FormatScheme(snap.RequestedColorScheme)} -> {FormatEffective(snap.EffectiveColorScheme)} ({(snap.InheritsColorScheme ? "inh" : "pin")})", stableKey: cardKey + 3u);
@@ -221,8 +221,8 @@ public sealed class LaneDShowcasePage : RaviaComponent
         };
         _ = b.OpenCol(in card, stableKey: cardKey);
 
-        Ravia.Style head = Ravia.Style.Default with { FontSize = 13f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
-        Ravia.Style body = Ravia.Style.Default with { FontSize = 12f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
+        Ravia.Style head = Ravia.Style.Default with { FontSize = 14f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
+        Ravia.Style body = Ravia.Style.Default with { FontSize = 13f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
         _ = b.Text(in head, "Window C (Late / Disposed)"u8, stableKey: cardKey + 1u);
         if (_lastWinCTarget is null)
         {
@@ -239,7 +239,7 @@ public sealed class LaneDShowcasePage : RaviaComponent
 
     private void RenderStatusFooter(ref FrameBuilder b)
     {
-        Ravia.Style foot = Ravia.Style.Default with { FontSize = 12f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
+        Ravia.Style foot = Ravia.Style.Default with { FontSize = 13f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
         _ = b.Text(
             in foot,
             $"6-Step: {(SixStepExperimentPassed ? "PASS" : "idle")} | Batch delta: inv={_lastBatchInvalidationDelta}, frames={_lastBatchFrameDelta} | Unknown rejected: {(_unknownRejected ? "yes" : "no")} | Active windows: {_coordinator.ActiveWindowCount}",
@@ -266,7 +266,7 @@ public sealed class LaneDShowcasePage : RaviaComponent
             interaction: InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.Hoverable,
             eventSlotId: ElementNode.SimpleEventSlot);
 
-        Ravia.Style txt = Ravia.Style.Default with { FontSize = 11f, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
+        Ravia.Style txt = Ravia.Style.Default with { FontSize = 12.5f, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
         _ = b.Text(in txt, labelUtf8, stableKey: textKey);
         b.CloseButton();
     }

@@ -253,6 +253,11 @@ public ref partial struct WebTreeBuilder
         _currentChildClassHint = _nextChildClassHint;
         _nextChildClassHint = WebUtf8Slice.Empty;
 
+        TextDirection childExplicitDir = _tree.ActiveChildExplicitDirection;
+        _tree.ActiveChildExplicitDirection = TextDirection.Inherit;
+        int nodeCountBeforeChild = _tree.NodeCount;
+        int parentBeforeChild = _tree.CurrentParentIndex;
+
         _componentHost.BeginCustomRenderChild(child, childId, paramsChanged, ref _scratchFrameBuilder, out ComponentHost.CustomRenderChildScope scope);
         try
         {
@@ -274,10 +279,23 @@ public ref partial struct WebTreeBuilder
                     WebFrameArenaTranslator.TranslateRange(arena, nodeStart, _scratchFrameBuilder.NodeCount, ref this);
                 }
             }
+
+            if (childExplicitDir is TextDirection.Ltr or TextDirection.Rtl)
+            {
+                Span<WebNode> nodes = _tree.NodesMutable;
+                for (int i = nodeCountBeforeChild; i < nodes.Length; i++)
+                {
+                    if (nodes[i].ParentIndex == parentBeforeChild && nodes[i].TextDirection == TextDirection.Inherit)
+                    {
+                        nodes[i].TextDirection = childExplicitDir;
+                    }
+                }
+            }
         }
         finally
         {
             _componentHost.EndCustomRenderChild(in scope);
+            _tree.ActiveChildExplicitDirection = childExplicitDir;
             _currentChildClassHint = prevCurrentHint;
         }
     }

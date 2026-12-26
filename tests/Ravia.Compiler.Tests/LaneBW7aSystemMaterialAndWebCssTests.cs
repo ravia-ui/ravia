@@ -160,12 +160,12 @@ public sealed class LaneBW7aSystemMaterialAndWebCssTests
     [Fact]
     public void WebCss_ComposableLayersReducedMediaQueriesAndBackdropReset_DeterministicAndCspSafe()
     {
-        // 1. Non-FX component MUST NOT emit @keyframes ravia-shimmer or @layer ravia-a11y.
+        // 1. Non-FX component MUST NOT emit @keyframes ravia-shimmer or an @layer ravia-a11y { ... } rule block.
         var (_, plainDiags, plainUpdated) = RunWebGenerator([("/app/Plain.ravia", "<Box Class=\"p-4 bg-surface\"><Text>Plain</Text></Box>")]);
         Assert.Empty(plainDiags);
         string plainCss = ReadGeneratedStylesheet(plainUpdated);
         Assert.DoesNotContain("@keyframes ravia-shimmer", plainCss, StringComparison.Ordinal);
-        Assert.DoesNotContain("@layer ravia-a11y", plainCss, StringComparison.Ordinal);
+        Assert.DoesNotContain("@layer ravia-a11y {", plainCss, StringComparison.Ordinal);
 
         // 2. Full visual-FX component -> verify 4-layer background-image, 5-channel box-shadow, rank ordering, CSP safety, and @layer ravia-a11y.
         const string fxRavia = """
@@ -181,10 +181,11 @@ public sealed class LaneBW7aSystemMaterialAndWebCssTests
         // Strict CSP: zero data: URIs anywhere in generated CSS.
         Assert.DoesNotContain("data:", css, StringComparison.OrdinalIgnoreCase);
 
-        // Layer order declares trailing @layer ravia-a11y; strictly after ravia-xl.
-        int xlIdx = css.IndexOf(", ravia-xl;", StringComparison.Ordinal);
-        int a11yDeclIdx = css.IndexOf("@layer ravia-a11y;", StringComparison.Ordinal);
-        Assert.True(xlIdx >= 0 && a11yDeclIdx > xlIdx, "@layer ravia-a11y; must be declared strictly after ravia-xl.");
+        // Unified state-outer/breakpoint-inner layer order declares ravia-a11y strictly last after ravia-disabled.
+        int xlIdx = css.IndexOf("ravia-xl", StringComparison.Ordinal);
+        int disabledIdx = css.IndexOf("ravia-disabled", StringComparison.Ordinal);
+        int a11yDeclIdx = css.IndexOf(", ravia-a11y;", StringComparison.Ordinal);
+        Assert.True(xlIdx >= 0 && disabledIdx > xlIdx && a11yDeclIdx > disabledIdx, "ravia-a11y must be declared strictly last after ravia-disabled.");
 
         // 4-layer background-image composition (strictly 4 entries; grain uses single repeating-radial-gradient).
         Assert.Contains("background-image: var(--ravia-bg-shimmer), var(--ravia-bg-grain), var(--ravia-bg-fluted), var(--ravia-bg-grad);", css, StringComparison.Ordinal);
@@ -205,8 +206,8 @@ public sealed class LaneBW7aSystemMaterialAndWebCssTests
         // animate-none clears --ravia-bg-shimmer alongside animation: none.
         Assert.Contains(".animate-none { --ravia-bg-shimmer: linear-gradient(transparent, transparent); --ravia-bg-shimmer-size: auto; animation: none;", css, StringComparison.Ordinal);
 
-        // Hue-preserving --ravia-bg-solid emitted on bg-surface/60 and bg-accent, with zero !important in @layer ravia-a11y.
-        Assert.Contains("--ravia-bg-solid: var(--ravia-surface);", css, StringComparison.Ordinal);
+        // Opaque bg-accent emits --ravia-bg-solid: var(--ravia-accent); translucent bg-surface/60 emits --ravia-bg-solid: initial; (FxFallbackPolicy parity), with zero !important in @layer ravia-a11y.
+        Assert.Contains(".bg-surface\\/60 { background-color: color-mix(in srgb, var(--ravia-surface) 60%, transparent); --ravia-bg-current: color-mix(in srgb, var(--ravia-surface) 60%, transparent); --ravia-bg-solid: initial; }", css, StringComparison.Ordinal);
         Assert.Contains("--ravia-bg-solid: var(--ravia-accent);", css, StringComparison.Ordinal);
         Assert.Contains("@layer ravia-a11y {", css, StringComparison.Ordinal);
         Assert.Contains("@media (prefers-reduced-motion: reduce)", css, StringComparison.Ordinal);
@@ -232,16 +233,19 @@ public sealed class LaneBW7aSystemMaterialAndWebCssTests
     [Fact]
     public void Round1Regressions_GradientClearSafety_SystemMaterialBgSolid_DitherRank_AndGestureRegistration()
     {
-        // 1. Gradient + animate-none / backdrop-blur-none / backdrop-glass-none without fluted/grain/shimmer must NOT emit background-image on clear rules.
+        // 1. Gradient + animate-none / backdrop-blur-none / backdrop-glass-none ALWAYS use the composed 4-layer
+        //    background-image contract so clear rules reset only their own layer while preserving --ravia-bg-grad
+        //    (and composing cleanly with M16 stylesheets and precompiled Razor libraries).
         const string gradClearRavia = """
             <Col Class="bg-gradient-to-r from-accent to-surface animate-none backdrop-blur-none backdrop-glass-none bg-dither bg-dither-none" />
             """;
         var (_, gradDiags, gradUpdated) = RunWebGenerator([("/app/GradClear.ravia", gradClearRavia)]);
         Assert.Empty(gradDiags);
         string gradCss = ReadGeneratedStylesheet(gradUpdated);
-        Assert.Contains(".bg-gradient-to-r { background-image: linear-gradient(90deg,", gradCss, StringComparison.Ordinal);
-        Assert.Contains(".animate-none { --ravia-bg-shimmer: linear-gradient(transparent, transparent); --ravia-bg-shimmer-size: auto; animation: none; }", gradCss, StringComparison.Ordinal);
-        Assert.DoesNotContain(".backdrop-blur-none { --ravia-bd-blur: 0px; --ravia-bd-sat: 1; --ravia-bd-contrast: 1; --ravia-glass-rim-val: 0 0 #0000; --ravia-bg-fluted: linear-gradient(transparent, transparent); --ravia-glass-fallback-bg: initial; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: var(--ravia-ring-val, 0 0 #0000), var(--ravia-ring-glow-val, 0 0 #0000), var(--ravia-shadow-val, 0 0 #0000), var(--ravia-inner-shadow-val, 0 0 #0000), var(--ravia-glass-rim-val, 0 0 #0000); background-image:", gradCss, StringComparison.Ordinal);
+        Assert.Contains(".bg-gradient-to-r { --ravia-bg-grad: linear-gradient(90deg,", gradCss, StringComparison.Ordinal);
+        Assert.Contains("background-image: var(--ravia-bg-shimmer), var(--ravia-bg-grain), var(--ravia-bg-fluted), var(--ravia-bg-grad);", gradCss, StringComparison.Ordinal);
+        Assert.Contains(".animate-none { --ravia-bg-shimmer: linear-gradient(transparent, transparent); --ravia-bg-shimmer-size: auto; animation: none; background-image: var(--ravia-bg-shimmer), var(--ravia-bg-grain), var(--ravia-bg-fluted), var(--ravia-bg-grad);", gradCss, StringComparison.Ordinal);
+        Assert.Contains(".backdrop-blur-none { --ravia-bd-blur: 0px; --ravia-bd-sat: 1; --ravia-bd-contrast: 1; --ravia-glass-rim-val: 0 0 #0000; --ravia-bg-fluted: linear-gradient(transparent, transparent); --ravia-glass-fallback-bg: initial; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: var(--ravia-ring-val, 0 0 #0000), var(--ravia-ring-glow-val, 0 0 #0000), var(--ravia-shadow-val, 0 0 #0000), var(--ravia-inner-shadow-val, 0 0 #0000), var(--ravia-glass-rim-val, 0 0 #0000); background-image: var(--ravia-bg-shimmer), var(--ravia-bg-grain), var(--ravia-bg-fluted), var(--ravia-bg-grad);", gradCss, StringComparison.Ordinal);
 
         // bg-dither-none must be in ravia-r1 (strictly after bg-dither in ravia-r0).
         int r1Idx = gradCss.IndexOf("@layer ravia-r1 {", StringComparison.Ordinal);

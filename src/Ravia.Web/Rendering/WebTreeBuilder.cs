@@ -165,7 +165,7 @@ public ref partial struct WebTreeBuilder
     }
 
     /// <summary>Closes the currently open container element.</summary>
-    public void CloseElement() => _tree.PopParent();
+    public void CloseElement() => PopParentElement();
 
     /// <summary>Emits a leaf <c>&lt;span&gt;</c> text element with UTF-8 literal content.</summary>
     public void Text(
@@ -576,7 +576,7 @@ public ref partial struct WebTreeBuilder
     }
 
     /// <summary>Closes the currently open overlay node.</summary>
-    public void CloseOverlay() => _tree.PopParent();
+    public void CloseOverlay() => PopParentElement();
 
     /// <summary>Emits a semantic <c>&lt;img&gt;</c> element (resolving <c>asset://</c> URIs with 0 B steady-state GC).</summary>
     public void Image(

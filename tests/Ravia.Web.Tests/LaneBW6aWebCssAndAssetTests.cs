@@ -177,7 +177,7 @@ public sealed class LaneBW6aWebCssAndAssetTests
             RaviaWebCssRegistry.RegisterProvider("A.DesignSystem", static () => ".ds-base{display:flex;}");
 
             string combined = RaviaWebCssRegistry.GetCombinedStylesheet();
-            Assert.StartsWith("@layer ravia-reset, ravia-fallback, ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-hover, ravia-focus, ravia-active, ravia-disabled, ravia-sm, ravia-md, ravia-lg, ravia-xl;", combined, StringComparison.Ordinal);
+            Assert.StartsWith(RaviaWebCssRegistry.M16LayerOrderDeclaration, combined, StringComparison.Ordinal);
             int dsIdx = combined.IndexOf(".ds-base{display:flex;}", StringComparison.Ordinal);
             int appIdx = combined.IndexOf(".demo-v1{color:red;}", StringComparison.Ordinal);
             Assert.True(dsIdx >= 0 && appIdx > dsIdx, "Providers must compose deterministically in ordinal AssemblyKey order.");
@@ -204,21 +204,22 @@ public sealed class LaneBW6aWebCssAndAssetTests
             Assert.Contains(".demo-v2{color:blue;}", backend.GeneratedCss, StringComparison.Ordinal);
             Assert.True(backend.GeneratedCssUpdateCount > initialCssUpdates);
 
-            // Round 2 Regression (Fix #1 & #2): verify ravia-web.css layer order & zero unlayered primitive defaults.
+            // Round 2 Regression (Fix #1 & #2): verify ravia-web.css unified layer order & nested .ravia-link-disabled.
             string raviaWebCssPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Ravia.Web", "wwwroot", "ravia-web.css"));
             if (File.Exists(raviaWebCssPath))
             {
                 string webCss = File.ReadAllText(raviaWebCssPath);
-                Assert.Contains("@layer ravia-reset, ravia-fallback, ravia-r0,", webCss, StringComparison.Ordinal);
+                Assert.Contains(RaviaWebCssRegistry.M16LayerOrderDeclaration, webCss, StringComparison.Ordinal);
                 int fallbackStart = webCss.IndexOf("@layer ravia-fallback {", StringComparison.Ordinal);
                 int iconMaskIdx = webCss.IndexOf(".ravia-icon-mask {", StringComparison.Ordinal);
                 int wFullIdx = webCss.IndexOf(".w-full {", StringComparison.Ordinal);
+                int origDefaultIdx = webCss.IndexOf("@layer ravia-orig-default {", StringComparison.Ordinal);
                 int r3Idx = webCss.IndexOf("@layer ravia-r3 {", StringComparison.Ordinal);
                 int activeIdx = webCss.IndexOf(".ravia-link-active {", StringComparison.Ordinal);
                 int disabledLayerIdx = webCss.IndexOf("@layer ravia-disabled {", StringComparison.Ordinal);
                 int disabledIdx = webCss.IndexOf(".ravia-link-disabled {", StringComparison.Ordinal);
                 Assert.True(fallbackStart >= 0 && iconMaskIdx > fallbackStart && wFullIdx > iconMaskIdx, ".ravia-icon-mask must live in @layer ravia-fallback before utility classes.");
-                Assert.True(r3Idx > wFullIdx && activeIdx > r3Idx, ".ravia-link-active must live inside @layer ravia-r3.");
+                Assert.True(origDefaultIdx > wFullIdx && r3Idx > origDefaultIdx && activeIdx > r3Idx, ".ravia-link-active must live inside @layer ravia-r3 after @layer ravia-orig-default.");
                 Assert.True(disabledLayerIdx > activeIdx && disabledIdx > disabledLayerIdx, ".ravia-link-disabled must live inside @layer ravia-disabled.");
             }
         }

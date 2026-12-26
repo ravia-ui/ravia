@@ -384,6 +384,72 @@ public static class StyleResolver
         IStyleProvider? provider = context.Provider;
         bool applyTarget = provider is not null && !context.IsUnstyled && context.Target.IsValid && provider.HasTarget(context.Target);
 
+        // Align multi-class trace order with provider stylesheet declaration order when exposed (CSS parity).
+        StyleClassId[]? orderedClassesArr = null;
+        ReadOnlySpan<StyleClassId> orderedClasses = publicClasses;
+        if (provider is not null && publicClasses.Length > 1)
+        {
+            bool anyOrdered = false;
+            for (int i = 0; i < publicClasses.Length; i++)
+            {
+                if (publicClasses[i].IsValid && provider.TryGetPublicClassDeclarationOrder(publicClasses[i], out _))
+                {
+                    anyOrdered = true;
+                    break;
+                }
+            }
+
+            if (anyOrdered)
+            {
+                orderedClassesArr = new StyleClassId[publicClasses.Length];
+                int[] ranks = new int[publicClasses.Length];
+                bool[] unordered = new bool[publicClasses.Length];
+                int count = 0;
+                for (int i = 0; i < publicClasses.Length; i++)
+                {
+                    StyleClassId cls = publicClasses[i];
+                    if (!cls.IsValid || !provider.HasPublicClass(cls))
+                    {
+                        continue;
+                    }
+
+                    bool dup = false;
+                    for (int j = 0; j < count; j++)
+                    {
+                        if (orderedClassesArr[j] == cls)
+                        {
+                            dup = true;
+                            break;
+                        }
+                    }
+
+                    if (dup)
+                    {
+                        continue;
+                    }
+
+                    bool isUnordered = !provider.TryGetPublicClassDeclarationOrder(cls, out int declOrder);
+                    int insertAt = count;
+                    while (insertAt > 0 &&
+                           ((unordered[insertAt - 1] && !isUnordered) ||
+                            (unordered[insertAt - 1] == isUnordered && ranks[insertAt - 1] > declOrder)))
+                    {
+                        orderedClassesArr[insertAt] = orderedClassesArr[insertAt - 1];
+                        ranks[insertAt] = ranks[insertAt - 1];
+                        unordered[insertAt] = unordered[insertAt - 1];
+                        insertAt--;
+                    }
+
+                    orderedClassesArr[insertAt] = cls;
+                    ranks[insertAt] = declOrder;
+                    unordered[insertAt] = isUnordered;
+                    count++;
+                }
+
+                orderedClasses = orderedClassesArr.AsSpan(0, count);
+            }
+        }
+
         Span<(StyleConditionBucket State, StyleBreakpointBucket Breakpoint)> buckets = stackalloc (StyleConditionBucket, StyleBreakpointBucket)[ComponentStyleContext.MaxCascadeBuckets];
         int bucketCount = ComponentStyleContext.FillCascadeBuckets(context.ActiveConditions, context.Breakpoint, buckets);
 
@@ -399,13 +465,16 @@ public static class StyleResolver
                     TraceOriginLayers(provider, in context, StylePartId.None, state, bp, ref acc, ref impact, origins);
                 }
 
-                for (int i = 0; i < publicClasses.Length; i++)
+                for (int i = 0; i < orderedClasses.Length; i++)
                 {
-                    StyleClassId cls = publicClasses[i];
+                    StyleClassId cls = orderedClasses[i];
                     if (cls.IsValid && provider.HasPublicClass(cls))
                     {
                         StyleOverride step = StyleOverride.None;
-                        if (provider.TryApplyPublicClass(cls, state, bp, ref step, ref impact))
+                        bool matched = provider is ImmutableStyleProvider immCls
+                            ? immCls.TryApplyPublicClass(cls, state, bp, context.IsRtl, ref step, ref impact)
+                            : provider.TryApplyPublicClass(cls, state, bp, ref step, ref impact);
+                        if (matched)
                         {
                             acc = StyleOverride.Merge(in acc, in step);
                             StyleRuleDebugInfo? clsDbg = null;
@@ -540,26 +609,26 @@ public static class StyleResolver
     {
         // 1. Global base rule.
         var baseKey = new StyleRuleLookupKey(context.Target, part, StyleScopeId.None, StyleVariantId.None, state, bp);
-        ApplyAndRecordRule(provider, in baseKey, StyleOrigin.GlobalBase, StyleScopeId.None, StyleVariantId.None, ref acc, ref impact, origins);
+        ApplyAndRecordRule(provider, in baseKey, context.IsRtl, StyleOrigin.GlobalBase, StyleScopeId.None, StyleVariantId.None, ref acc, ref impact, origins);
 
         // 2. Scopes outer-to-inner.
         for (int i = 0; i < context.Scopes.Count; i++)
         {
             StyleScopeId scopeId = context.Scopes[i];
             var scopeKey = new StyleRuleLookupKey(context.Target, part, scopeId, StyleVariantId.None, state, bp);
-            ApplyAndRecordRule(provider, in scopeKey, StyleOrigin.Scope, scopeId, StyleVariantId.None, ref acc, ref impact, origins);
+            ApplyAndRecordRule(provider, in scopeKey, context.IsRtl, StyleOrigin.Scope, scopeId, StyleVariantId.None, ref acc, ref impact, origins);
         }
 
         // 3. Variant (unscoped, then scoped outer-to-inner).
         if (context.Variant.IsValid)
         {
             var variantKey = new StyleRuleLookupKey(context.Target, part, StyleScopeId.None, context.Variant, state, bp);
-            ApplyAndRecordRule(provider, in variantKey, StyleOrigin.Variant, StyleScopeId.None, context.Variant, ref acc, ref impact, origins);
+            ApplyAndRecordRule(provider, in variantKey, context.IsRtl, StyleOrigin.Variant, StyleScopeId.None, context.Variant, ref acc, ref impact, origins);
             for (int i = 0; i < context.Scopes.Count; i++)
             {
                 StyleScopeId scopeId = context.Scopes[i];
                 var scopedVariantKey = new StyleRuleLookupKey(context.Target, part, scopeId, context.Variant, state, bp);
-                ApplyAndRecordRule(provider, in scopedVariantKey, StyleOrigin.Variant, scopeId, context.Variant, ref acc, ref impact, origins);
+                ApplyAndRecordRule(provider, in scopedVariantKey, context.IsRtl, StyleOrigin.Variant, scopeId, context.Variant, ref acc, ref impact, origins);
             }
         }
     }
@@ -567,6 +636,7 @@ public static class StyleResolver
     private static void ApplyAndRecordRule(
         IStyleProvider provider,
         in StyleRuleLookupKey key,
+        bool isRtl,
         StyleOrigin origin,
         StyleScopeId scopeId,
         StyleVariantId variantId,
@@ -575,7 +645,10 @@ public static class StyleResolver
         Dictionary<string, StylePropertyOriginRecord> origins)
     {
         StyleOverride step = StyleOverride.None;
-        if (!provider.TryApplyRule(in key, ref step, ref impact))
+        bool matched = provider is ImmutableStyleProvider imm
+            ? imm.TryApplyRule(in key, isRtl, ref step, ref impact)
+            : provider.TryApplyRule(in key, ref step, ref impact);
+        if (!matched)
         {
             return;
         }

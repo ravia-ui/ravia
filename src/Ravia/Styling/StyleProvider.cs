@@ -427,6 +427,19 @@ public interface IStyleProvider
         return false;
     }
 
+    /// <summary>
+    /// Optional stylesheet declaration order index for <paramref name="classId"/> (<c>0</c>-based,
+    /// ascending in stylesheet source order) so multi-class resolution matches CSS source-order precedence
+    /// across custom and wrapper <see cref="IStyleProvider"/> implementations (0 B GC).
+    /// Implementations returning <c>false</c> fall back to attribute order.
+    /// </summary>
+    bool TryGetPublicClassDeclarationOrder(StyleClassId classId, out int declarationOrder)
+    {
+        _ = classId;
+        declarationOrder = int.MaxValue;
+        return false;
+    }
+
     /// <summary>Optional system-specific Light <see cref="ThemePalette"/> override (or <c>null</c> to keep app Light palette).</summary>
     ThemePalette? LightPaletteOverride => null;
 

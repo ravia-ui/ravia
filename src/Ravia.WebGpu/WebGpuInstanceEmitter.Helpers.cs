@@ -89,39 +89,58 @@ public sealed unsafe partial class WebGpuInstanceEmitter
 
     /// <summary>
     /// Resolves O(1) theme-palette-preserving degraded background when a <c>BackdropFilter</c>
-    /// degrades under <see cref="FramePacketFlags.ReducedTransparency"/> or
-    /// <see cref="NodeEffectFlags.BackdropFallbackSolid"/> (matches <c>emit_m6c.rs</c>).
+    /// degrades under <see cref="FramePacketFlags.ReducedTransparency"/>,
+    /// <see cref="FramePacketFlags.HighContrast"/>, or <see cref="NodeEffectFlags.BackdropFallbackSolid"/>
+    /// (matches <c>emit_m6c.rs</c> under reduced transparency and <c>software/effects.rs</c> 100% opaque boost under high contrast).
     /// </summary>
     internal static ColorToken ResolveDegradedBackdropBackground(
         in NodeEffectExt fx,
         ColorToken baseBg,
-        bool useSurfaceFallback = false)
+        bool useSurfaceFallback = false,
+        bool highContrast = false)
     {
+        ColorToken resolved;
         if (fx.BackdropFallbackColor.IsVisible)
         {
-            return fx.BackdropFallbackColor;
+            resolved = fx.BackdropFallbackColor;
         }
-
-        if (!baseBg.IsVisible)
+        else if (!baseBg.IsVisible)
         {
-            return ColorToken.FromTheme(useSurfaceFallback ? ThemeColorId.Surface : ThemeColorId.SurfaceElevated);
+            resolved = ColorToken.FromTheme(useSurfaceFallback ? ThemeColorId.Surface : ThemeColorId.SurfaceElevated);
         }
-
-        if (baseBg.IsLiteral)
+        else if (baseBg.IsLiteral)
         {
             uint curA = baseBg.LiteralRgba8 & 0xFFu;
             uint boostedA = Math.Max(curA, ReducedTransparencyMinAlphaU8);
-            return ColorToken.FromHexRgba((baseBg.LiteralRgba8 & 0xFFFF_FF00u) | boostedA);
+            resolved = ColorToken.FromHexRgba((baseBg.LiteralRgba8 & 0xFFFF_FF00u) | boostedA);
         }
-
-        if ((baseBg.LiteralRgba8 & 0x100u) != 0u)
+        else if ((baseBg.LiteralRgba8 & ColorToken.ThemeAlphaScaleFlag) != 0u)
         {
-            uint curA = baseBg.LiteralRgba8 & 0xFFu;
+            uint curA = baseBg.LiteralRgba8 & ColorToken.ThemeAlphaMask;
             byte boostedA = (byte)Math.Max(curA, ReducedTransparencyMinAlphaU8);
-            return ColorToken.FromThemeSlot(baseBg.PaletteIndex, boostedA);
+            resolved = ColorToken.FromThemeSlot(baseBg.PaletteIndex, boostedA);
+        }
+        else
+        {
+            resolved = baseBg;
         }
 
-        return baseBg;
+        return highContrast ? ForceTokenOpaque(resolved) : resolved;
+    }
+
+    private static ColorToken ForceTokenOpaque(ColorToken token)
+    {
+        if (token.IsLiteral)
+        {
+            return ColorToken.FromHexRgba((token.LiteralRgba8 & 0xFFFF_FF00u) | 0xFFu);
+        }
+
+        if ((token.LiteralRgba8 & ColorToken.ThemeAlphaScaleFlag) != 0u)
+        {
+            return ColorToken.FromThemeSlot(token.PaletteIndex, 255);
+        }
+
+        return token;
     }
 
     private static void ResolveBordersPx(

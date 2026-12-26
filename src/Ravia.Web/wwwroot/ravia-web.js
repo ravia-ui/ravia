@@ -36,6 +36,7 @@ import {
     createMapRegistry,
     tryForwardCustomTextKey,
     preserveFocusOnNonFocusableButton,
+    applyEnvironmentPrefs,
 } from './ravia-web-parity.js';
 import {
     syncHtmlCanvas2D,
@@ -520,20 +521,6 @@ function insertOrdered(parent, el, beforeDomId) {
     }
 }
 
-function applyEnvironmentPrefs(flags, themeText) {
-    if (!rootEl) return;
-    rootEl.dataset.raviaTheme = (flags & 1) !== 0 || themeText === 'dark' ? 'dark' : 'light';
-    setOrDeleteDatasetFlag(rootEl, 'raviaReducedMotion', (flags & 2) !== 0);
-    setOrDeleteDatasetFlag(rootEl, 'raviaReducedTransparency', (flags & 4) !== 0);
-    setOrDeleteDatasetFlag(rootEl, 'raviaHighContrast', (flags & 8) !== 0);
-    setOrDeleteDatasetFlag(rootEl, 'raviaInvertColors', (flags & 16) !== 0);
-}
-
-function setOrDeleteDatasetFlag(el, key, enabled) {
-    if (enabled) el.dataset[key] = '1';
-    else delete el.dataset[key];
-}
-
 function applyPatch(op, domId, parentId, beforeDomId, kind, componentId, stableKey, eventSlotId, flags, p1, p2) {
     switch (op) {
         case OP_SET_THEME:
@@ -541,7 +528,7 @@ function applyPatch(op, domId, parentId, beforeDomId, kind, componentId, stableK
             return;
 
         case OP_SET_ENVIRONMENT_PREFS:
-            applyEnvironmentPrefs(flags, p1);
+            applyEnvironmentPrefs(rootEl, flags, p1, p2);
             return;
 
         case OP_CREATE: {

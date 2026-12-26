@@ -490,6 +490,27 @@ public struct WebNode
 
     /// <summary>True when <see cref="EventMask"/> was explicitly assigned (including <see cref="WebEventMask.None"/> -> <c>data-ravia-ev="0"</c>).</summary>
     public bool HasEventMask;
+
+    /// <summary>Optional M16 canonical style target key (e.g., <c>"ravia/Button"</c>) projected to <c>data-ravia-target</c>.</summary>
+    public WebUtf8Slice StyleTargetUtf8;
+
+    /// <summary>Optional M16 owning target key for named sub-parts projected to <c>data-ravia-part-owner</c>.</summary>
+    public WebUtf8Slice StylePartOwnerUtf8;
+
+    /// <summary>Optional M16 named sub-part identifier projected to <c>data-ravia-part</c>.</summary>
+    public WebUtf8Slice StylePartUtf8;
+
+    /// <summary>Optional M16 style variant identifier projected to <c>data-ravia-variant</c>.</summary>
+    public WebUtf8Slice StyleVariantUtf8;
+
+    /// <summary>Optional NUL-delimited active <c>@scope</c> names (depth 0..7) projected to <c>data-ravia-s0</c>..<c>data-ravia-s7</c>.</summary>
+    public WebUtf8Slice StyleScopesUtf8;
+
+    /// <summary>True when <c>Unstyled="true"</c> suppresses stylesheet target/part/default visual rules (<c>data-ravia-unstyled="1"</c>).</summary>
+    public bool IsUnstyled;
+
+    /// <summary>Optional explicit HTML <c>dir</c> attribute (<c>rtl</c>, <c>ltr</c>, <c>auto</c>) so CSS <c>:dir()</c> matches Ravia RTL/LTR subtrees.</summary>
+    public TextDirection TextDirection;
 }
 
 /// <summary>Binary DOM patch opcode transmitted across the zero-GC <c>MemoryView</c> boundary.</summary>

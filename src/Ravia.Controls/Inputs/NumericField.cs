@@ -9,6 +9,9 @@ namespace Ravia.Controls;
 /// <see cref="AccessibilityRole.SpinButton"/> container semantics (0 B steady-state GC).
 /// </summary>
 [RaviaStyleTarget("NumericField")]
+[RaviaStylePart("input")]
+[RaviaStylePart("decrement")]
+[RaviaStylePart("increment")]
 public sealed class NumericField : RaviaComponent
 {
     private static readonly StyleOverride s_rootVisualDefaults = StyleOverride.Empty
@@ -16,6 +19,17 @@ public sealed class NumericField : RaviaComponent
         .WithBorderWidth(1f)
         .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
         .WithBorderRadius(Corners.All(8f));
+
+    // Strictly non-typography defaults so root ApplyTextTypography and Disabled TextMuted are never clobbered.
+    private static readonly StyleOverride s_inputVisualDefaults = StyleOverride.Empty
+        .WithPadding(new Edges(4f, 6f, 4f, 6f))
+        .WithBackground(ColorToken.Transparent);
+
+    private static readonly StyleOverride s_stepperIdleDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
+
+    private static readonly StyleOverride s_stepperHoverDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceHover));
 
     /// <inheritdoc />
     public override StyleTargetId StyleTarget => RaviaControlStyleTargets.NumericField;
@@ -137,7 +151,7 @@ public sealed class NumericField : RaviaComponent
         StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in inputInteraction, Disabled);
         Style structuralRoot = BuildRootStructuralDefaults(minH);
         StyleOverride localStyle = Style;
-        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+        Style rootStyle = ControlRootStyleHelper.ResolveRootWithContext(
             ref b,
             in structuralRoot,
             in s_rootVisualDefaults,
@@ -148,7 +162,8 @@ public sealed class NumericField : RaviaComponent
             conditions,
             suppressGlobalRules: false,
             attachVisualEffect: !Disabled,
-            out StyleOverride resolved);
+            out StyleOverride resolved,
+            out ComponentStyleContext rootCtx);
         ControlRootStyleHelper.EnforceTouchMinSize(ref rootStyle, _viewport.InputModality, enforceMinHeight: true);
 
         if (Disabled)
@@ -171,7 +186,16 @@ public sealed class NumericField : RaviaComponent
 
         if (ShowSteppers)
         {
-            RenderStepperButton(ref b, selfId, DecBtnKey, RaviaIcon.Minus, "Decrease value", canDec, minH);
+            RenderStepperButton(
+                ref b,
+                selfId,
+                in rootCtx,
+                RaviaControlStyleTargets.NumericFieldDecrement,
+                DecBtnKey,
+                RaviaIcon.Minus,
+                "Decrease value",
+                canDec,
+                minH);
         }
 
         if (!string.IsNullOrEmpty(Prefix))
@@ -187,18 +211,33 @@ public sealed class NumericField : RaviaComponent
             _ = b.Text(in affStyle, $"{Prefix}");
         }
 
-        Style inputStyle = global::Ravia.Style.Default with
+        Style inputStructural = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
             FlexShrink = 1f,
             MinWidth = Dimension.Px(36f),
             Height = Dimension.Px(minH - 2f),
-            Padding = new Edges(4f, 6f, 4f, 6f),
             FontSize = 14f,
             TextColor = ColorToken.FromTheme(Disabled ? ThemeColorId.TextMuted : ThemeColorId.TextPrimary),
-            Background = ColorToken.Transparent,
         };
-        ControlRootStyleHelper.ApplyTextTypography(ref inputStyle, in rootStyle, in resolved);
+        ControlRootStyleHelper.ApplyTextTypography(ref inputStructural, in rootStyle, in resolved);
+        Style inputStyle = ControlRootStyleHelper.ResolvePart(
+            ref b,
+            in rootCtx,
+            RaviaControlStyleTargets.NumericFieldInput,
+            in inputStructural,
+            in s_inputVisualDefaults,
+            attachVisualEffect: true,
+            out StyleOverride resolvedInput);
+        inputStyle.FlexGrow = 1f;
+        inputStyle.FlexShrink = 1f;
+        if (inputStyle.MinWidth.Unit == DimensionUnit.Auto ||
+            (inputStyle.MinWidth.Unit == DimensionUnit.Pixels && !(inputStyle.MinWidth.Value >= 36f)))
+        {
+            inputStyle.MinWidth = Dimension.Px(36f);
+        }
+
+        inputStyle.Height = Dimension.Px(minH - 2f);
 
         Span<byte> placeholderBuf = stackalloc byte[128];
         ReadOnlySpan<byte> placeholderSpan = EncodeShortPlaceholder(Placeholder, placeholderBuf);
@@ -222,6 +261,7 @@ public sealed class NumericField : RaviaComponent
             eventSlotId: Disabled ? ElementNode.NoEventSlot : InputSlotId,
             applyDefaultFocusRing: !Disabled && !b.IsInteractionSuppressed);
         ControlRootStyleHelper.ApplyLabelNodeExt(ref b, inputIdx, in resolved);
+        ControlRootStyleHelper.ApplyPartChannels(ref b, inputIdx, in resolvedInput, glassFallbackColor: ThemeColorId.Surface);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(inputIdx, selfId.Value, InputKey, AriaLabel);
@@ -244,7 +284,16 @@ public sealed class NumericField : RaviaComponent
 
         if (ShowSteppers)
         {
-            RenderStepperButton(ref b, selfId, IncBtnKey, RaviaIcon.Plus, "Increase value", canInc, minH);
+            RenderStepperButton(
+                ref b,
+                selfId,
+                in rootCtx,
+                RaviaControlStyleTargets.NumericFieldIncrement,
+                IncBtnKey,
+                RaviaIcon.Plus,
+                "Increase value",
+                canInc,
+                minH);
         }
 
         b.CloseBox();
@@ -430,6 +479,8 @@ public sealed class NumericField : RaviaComponent
     private void RenderStepperButton(
         scoped ref FrameBuilder b,
         ComponentId selfId,
+        in ComponentStyleContext rootCtx,
+        StylePartId partId,
         uint key,
         RaviaIcon icon,
         string ariaLabel,
@@ -440,19 +491,44 @@ public sealed class NumericField : RaviaComponent
         InteractionState interaction = enabled ? b.GetInteraction(key) : default;
         bool hovered = interaction.IsHovered;
         bool focused = interaction.ShowFocusRing;
+        StyleConditionFlags partConds = StyleConditionFlagsHelper.FromInteraction(in interaction, isDisabled: !enabled);
+        ComponentStyleContext partCtx = ControlRootStyleHelper.WithPartConditions(in rootCtx, partConds);
 
-        Style btnStyle = global::Ravia.Style.Default with
+        Style btnStructural = global::Ravia.Style.Default with
         {
             Width = Dimension.Px(btnW),
             Height = Dimension.Px(height - 2f),
-            Background = ColorToken.FromTheme(hovered ? ThemeColorId.SurfaceHover : ThemeColorId.SurfaceElevated),
-            BorderWidth = focused ? 2f : 0f,
-            BorderColor = focused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
             JustifyContent = JustifyContent.Center,
             AlignItems = AlignItems.Center,
             FlexShrink = 0f,
             Flags = StyleFlags.RoleButton,
         };
+        ref readonly StyleOverride stepperDefaults = ref (hovered ? ref s_stepperHoverDefaults : ref s_stepperIdleDefaults);
+        Style btnStyle = ControlRootStyleHelper.ResolvePart(
+            ref b,
+            in partCtx,
+            partId,
+            in btnStructural,
+            in stepperDefaults,
+            attachVisualEffect: true,
+            out StyleOverride resolvedBtn);
+        btnStyle.Height = Dimension.Px(height - 2f);
+        btnStyle.JustifyContent = JustifyContent.Center;
+        btnStyle.AlignItems = AlignItems.Center;
+        btnStyle.FlexShrink = 0f;
+        btnStyle.Flags |= StyleFlags.RoleButton;
+        ControlRootStyleHelper.EnforceTouchMinSize(ref btnStyle, _viewport.InputModality, enforceMinHeight: false, enforceMinWidth: true);
+        if (_viewport.InputModality == InputModality.Touch &&
+            btnStyle.Width.Unit == DimensionUnit.Pixels &&
+            !(btnStyle.Width.Value >= ControlMetrics.MinTouchTargetPt))
+        {
+            btnStyle.Width = Dimension.Px(ControlMetrics.MinTouchTargetPt);
+        }
+
+        if (focused)
+        {
+            ControlRootStyleHelper.ApplyFocusRingBorder(ref btnStyle, minWidth: 2f);
+        }
 
         InteractionFlags flags = enabled
             ? InteractionPresets.Button | InteractionFlags.Ripple
@@ -464,14 +540,23 @@ public sealed class NumericField : RaviaComponent
             key,
             flags,
             enabled ? ElementNode.SimpleEventSlot : ElementNode.NoEventSlot);
+        ControlRootStyleHelper.ApplyPartChannels(
+            ref b,
+            btnIdx,
+            in resolvedBtn,
+            glassFallbackColor: ThemeColorId.SurfaceElevated,
+            clearPerSideBorders: focused);
         b.SetAccessibilityLabel(btnIdx, selfId.Value, key, ariaLabel);
         b.SetAccessibilityState(btnIdx, selfId.Value, key, enabled ? AccessibilityStates.None : AccessibilityStates.Disabled);
 
+        ColorToken iconColor = (resolvedBtn.Mask & StyleOverrideMask.TextColor) != 0
+            ? btnStyle.TextColor
+            : ColorToken.FromTheme(enabled ? ThemeColorId.TextPrimary : ThemeColorId.TextMuted);
         Style iconStyle = global::Ravia.Style.Default with
         {
             Width = Dimension.Px(14f),
             Height = Dimension.Px(14f),
-            TextColor = ColorToken.FromTheme(enabled ? ThemeColorId.TextPrimary : ThemeColorId.TextMuted),
+            TextColor = iconColor,
         };
         _ = b.Icon(in iconStyle, icon);
         b.CloseBox();

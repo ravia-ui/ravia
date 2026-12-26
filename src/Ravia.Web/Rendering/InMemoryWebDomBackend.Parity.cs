@@ -22,6 +22,9 @@ public sealed partial class InMemoryWebDomBackend
     private bool _reducedTransparency;
     private bool _highContrast;
     private bool _invertColors;
+    private byte[] _activeDesignSystemUtf8 = new byte[64];
+    private int _activeDesignSystemLen;
+    private TextDirection _rootDirection = TextDirection.Inherit;
     private int _environmentPrefsPatchCount;
     private int _syncOverlayCount;
     private int _setScrollOffsetCount;
@@ -37,6 +40,15 @@ public sealed partial class InMemoryWebDomBackend
 
     /// <summary>True when <c>data-ravia-invert-colors="1"</c> is active on the root element.</summary>
     public bool IsInvertColors => _invertColors;
+
+    /// <summary>Current root <c>data-ravia-system</c> value (empty when omitted).</summary>
+    public string ActiveDesignSystem =>
+        _activeDesignSystemLen > 0
+            ? Encoding.UTF8.GetString(_activeDesignSystemUtf8, 0, _activeDesignSystemLen)
+            : string.Empty;
+
+    /// <summary>Effective HTML <c>dir</c> attribute active on the root element (<see cref="TextDirection.Inherit"/> when omitted).</summary>
+    public TextDirection RootDirection => _rootDirection;
 
     /// <summary>Total number of <see cref="WebDomPatchOp.SetEnvironmentPrefs"/> patches applied.</summary>
     public int EnvironmentPrefsPatchCount => _environmentPrefsPatchCount;
@@ -193,6 +205,57 @@ public sealed partial class InMemoryWebDomBackend
         return false;
     }
 
+    /// <summary>Reads the CSS <c>class</c> attribute stored on (<paramref name="componentId"/>, <paramref name="stableKey"/>).</summary>
+    public bool TryGetNodeClass(uint componentId, uint stableKey, out string cssClass)
+    {
+        for (int i = 0; i < _nodeCount; i++)
+        {
+            ref readonly StoredNode n = ref _nodes[i];
+            if (n.Active && n.ComponentId == componentId && n.StableKey == stableKey)
+            {
+                cssClass = Decode(n.ClassOff, n.ClassLen);
+                return true;
+            }
+        }
+
+        cssClass = string.Empty;
+        return false;
+    }
+
+    /// <summary>Reads the inline CSS <c>style</c> attribute stored on (<paramref name="componentId"/>, <paramref name="stableKey"/>).</summary>
+    public bool TryGetNodeInlineStyle(uint componentId, uint stableKey, out string inlineStyle)
+    {
+        for (int i = 0; i < _nodeCount; i++)
+        {
+            ref readonly StoredNode n = ref _nodes[i];
+            if (n.Active && n.ComponentId == componentId && n.StableKey == stableKey)
+            {
+                inlineStyle = Decode(n.StyleOff, n.StyleLen);
+                return true;
+            }
+        }
+
+        inlineStyle = string.Empty;
+        return false;
+    }
+
+    /// <summary>Reads the stable DOM node identifier assigned to (<paramref name="componentId"/>, <paramref name="stableKey"/>).</summary>
+    public bool TryGetNodeDomId(uint componentId, uint stableKey, out uint domNodeId)
+    {
+        for (int i = 0; i < _nodeCount; i++)
+        {
+            ref readonly StoredNode n = ref _nodes[i];
+            if (n.Active && n.ComponentId == componentId && n.StableKey == stableKey)
+            {
+                domNodeId = n.DomNodeId;
+                return true;
+            }
+        }
+
+        domNodeId = 0u;
+        return false;
+    }
+
     /// <summary>Simulates a browser <c>ResizeObserver</c> viewport update and forwards it to <paramref name="host"/>.</summary>
     public bool SimulateResize(
         RaviaWebHost host,
@@ -218,6 +281,8 @@ public sealed partial class InMemoryWebDomBackend
     private void ResetParityState()
     {
         _extraAttrCount = 0;
+        _activeDesignSystemLen = 0;
+        _rootDirection = TextDirection.Inherit;
     }
 
     private void ApplyParityOp(WebDomPatchOp op, uint domNodeId, ushort flags, ReadOnlySpan<byte> p1, ReadOnlySpan<byte> p2)
@@ -231,6 +296,25 @@ public sealed partial class InMemoryWebDomBackend
                 _reducedTransparency = (flags & (1 << 2)) != 0;
                 _highContrast = (flags & (1 << 3)) != 0;
                 _invertColors = (flags & (1 << 4)) != 0;
+                if ((flags & (1 << 5)) != 0 && !p2.IsEmpty)
+                {
+                    if (p2.Length > _activeDesignSystemUtf8.Length)
+                    {
+                        _activeDesignSystemUtf8 = new byte[Math.Max(p2.Length, _activeDesignSystemUtf8.Length * 2)];
+                    }
+
+                    p2.CopyTo(_activeDesignSystemUtf8);
+                    _activeDesignSystemLen = p2.Length;
+                }
+                else
+                {
+                    _activeDesignSystemLen = 0;
+                }
+
+                _rootDirection = (flags & (1 << 6)) != 0
+                    ? ((flags & (1 << 7)) != 0 ? TextDirection.Rtl : TextDirection.Ltr)
+                    : TextDirection.Inherit;
+
                 return;
 
             case WebDomPatchOp.SyncOverlay:
@@ -369,6 +453,15 @@ public sealed partial class InMemoryWebDomBackend
 
     private void AppendRootEnvironmentAttrs(StringBuilder sb)
     {
+        if (_activeDesignSystemLen > 0)
+        {
+            sb.Append(" data-ravia-system=\"")
+                .Append(Encoding.UTF8.GetString(_activeDesignSystemUtf8, 0, _activeDesignSystemLen))
+                .Append('"');
+        }
+
+        if (_rootDirection == TextDirection.Rtl) sb.Append(" dir=\"rtl\"");
+        else if (_rootDirection == TextDirection.Ltr) sb.Append(" dir=\"ltr\"");
         if (_reducedMotion) sb.Append(" data-ravia-reduced-motion=\"1\"");
         if (_reducedTransparency) sb.Append(" data-ravia-reduced-transparency=\"1\"");
         if (_highContrast) sb.Append(" data-ravia-high-contrast=\"1\"");

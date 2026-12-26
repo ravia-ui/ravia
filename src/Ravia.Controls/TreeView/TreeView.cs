@@ -8,6 +8,9 @@ namespace Ravia.Controls;
 /// </summary>
 /// <typeparam name="TItem">Tree node model type.</typeparam>
 [RaviaStyleTarget("TreeView")]
+[RaviaStylePart("row")]
+[RaviaStylePart("toggle")]
+[RaviaStylePart("label")]
 public sealed partial class TreeView<TItem> : RaviaComponent
 {
     /// <inheritdoc />

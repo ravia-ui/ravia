@@ -338,6 +338,19 @@ public sealed partial class RaviaDiagnosticsAgent
             UnobservedLiveInputs = unobservedLiveInputs is { Count: > 0 } ? unobservedLiveInputs.ToArray() : null,
         };
 
+        bool effectiveIsRtl = host is not null && host.ResolveEffectiveRootRtl(_controller.Arena.DefaultRtl);
+        if (liveNodeIndex.HasValue && liveNodeIndex.Value < _controller.Arena.NodeCount)
+        {
+            _controller.Arena.ResolveNodeDirectionAndBorders(
+                liveNodeIndex.Value,
+                out _,
+                out effectiveIsRtl,
+                out _,
+                out _,
+                out _,
+                out _);
+        }
+
         var request = new EffectiveStyleInspectionRequest
         {
             Provider = provider,
@@ -348,6 +361,7 @@ public sealed partial class RaviaDiagnosticsAgent
             IsUnstyled = p.IsUnstyled ?? false,
             ActiveConditions = finalConditions,
             Breakpoint = finalBreakpoint,
+            IsRtl = effectiveIsRtl,
             PublicClasses = mergedPublicClasses is { Count: > 0 } ? mergedPublicClasses.ToArray() : null,
             VisualDefaults = visualDefaults,
             LocalClassOverride = localClassBase,

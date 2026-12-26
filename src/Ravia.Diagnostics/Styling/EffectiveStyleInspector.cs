@@ -214,6 +214,9 @@ public sealed class EffectiveStyleInspectionRequest
     /// <summary>Active responsive viewport breakpoint bucket evaluated in mobile-first order.</summary>
     public StyleBreakpointBucket Breakpoint { get; init; }
 
+    /// <summary>Effective reading and layout directionality at the inspected element (<c>true</c> for RTL).</summary>
+    public bool IsRtl { get; init; }
+
     /// <summary>Optional ordered public stylesheet classes referenced on a root element (ignored when <see cref="Part"/> is valid).</summary>
     public StyleClassId[]? PublicClasses { get; init; }
 
@@ -325,6 +328,9 @@ public static partial class EffectiveStyleInspector
 
         bool isPart = request.Part.IsValid;
         bool providerHasTarget = provider is not null && request.Target.IsValid && provider.HasTarget(request.Target);
+        StyleClassId[]? orderedPublicClasses = !isPart && provider is not null && request.PublicClasses is { Length: > 0 } rawPublicClasses
+            ? OrderPublicClassesForProvider(provider, rawPublicClasses)
+            : null;
 
         for (int b = 0; b < bucketCount; b++)
         {
@@ -349,7 +355,7 @@ public static partial class EffectiveStyleInspector
             }
 
             // 2b. Public classes (root only; ComponentStyleContext.ResolvePart never applies public classes).
-            if (!isPart && provider is not null && request.PublicClasses is { Length: > 0 } publicClasses)
+            if (orderedPublicClasses is { Length: > 0 } publicClasses && provider is not null)
             {
                 for (int i = 0; i < publicClasses.Length; i++)
                 {
@@ -360,7 +366,10 @@ public static partial class EffectiveStyleInspector
                     }
 
                     StyleOverride step = StyleOverride.None;
-                    if (!provider.TryApplyPublicClass(cls, state, bp, ref step, ref providerImpact))
+                    bool matched = provider is ImmutableStyleProvider immCls
+                        ? immCls.TryApplyPublicClass(cls, state, bp, request.IsRtl, ref step, ref providerImpact)
+                        : provider.TryApplyPublicClass(cls, state, bp, ref step, ref providerImpact);
+                    if (!matched)
                     {
                         continue;
                     }
@@ -615,27 +624,27 @@ public static partial class EffectiveStyleInspector
     {
         // 1. Global base rule.
         var baseKey = new StyleRuleLookupKey(request.Target, request.Part, StyleScopeId.None, StyleVariantId.None, state, bp);
-        EvaluateSingleRule(provider, in baseKey, StyleOrigin.GlobalBase, StyleScopeId.None, StyleVariantId.None, request.IsUnstyled, ledger, names, in palette, ref acc, ref providerImpact, ref anyDebugMetadataObserved, ref hasActiveFocusRule);
+        EvaluateSingleRule(provider, in baseKey, request.IsRtl, StyleOrigin.GlobalBase, StyleScopeId.None, StyleVariantId.None, request.IsUnstyled, ledger, names, in palette, ref acc, ref providerImpact, ref anyDebugMetadataObserved, ref hasActiveFocusRule);
 
         // 2. Scopes outer-to-inner.
         for (int i = 0; i < request.Scopes.Count; i++)
         {
             StyleScopeId scopeId = request.Scopes[i];
             var scopeKey = new StyleRuleLookupKey(request.Target, request.Part, scopeId, StyleVariantId.None, state, bp);
-            EvaluateSingleRule(provider, in scopeKey, StyleOrigin.Scope, scopeId, StyleVariantId.None, request.IsUnstyled, ledger, names, in palette, ref acc, ref providerImpact, ref anyDebugMetadataObserved, ref hasActiveFocusRule);
+            EvaluateSingleRule(provider, in scopeKey, request.IsRtl, StyleOrigin.Scope, scopeId, StyleVariantId.None, request.IsUnstyled, ledger, names, in palette, ref acc, ref providerImpact, ref anyDebugMetadataObserved, ref hasActiveFocusRule);
         }
 
         // 3. Variant (unscoped, then scoped outer-to-inner).
         if (request.Variant.IsValid)
         {
             var variantKey = new StyleRuleLookupKey(request.Target, request.Part, StyleScopeId.None, request.Variant, state, bp);
-            EvaluateSingleRule(provider, in variantKey, StyleOrigin.Variant, StyleScopeId.None, request.Variant, request.IsUnstyled, ledger, names, in palette, ref acc, ref providerImpact, ref anyDebugMetadataObserved, ref hasActiveFocusRule);
+            EvaluateSingleRule(provider, in variantKey, request.IsRtl, StyleOrigin.Variant, StyleScopeId.None, request.Variant, request.IsUnstyled, ledger, names, in palette, ref acc, ref providerImpact, ref anyDebugMetadataObserved, ref hasActiveFocusRule);
 
             for (int i = 0; i < request.Scopes.Count; i++)
             {
                 StyleScopeId scopeId = request.Scopes[i];
                 var scopedVariantKey = new StyleRuleLookupKey(request.Target, request.Part, scopeId, request.Variant, state, bp);
-                EvaluateSingleRule(provider, in scopedVariantKey, StyleOrigin.Variant, scopeId, request.Variant, request.IsUnstyled, ledger, names, in palette, ref acc, ref providerImpact, ref anyDebugMetadataObserved, ref hasActiveFocusRule);
+                EvaluateSingleRule(provider, in scopedVariantKey, request.IsRtl, StyleOrigin.Variant, scopeId, request.Variant, request.IsUnstyled, ledger, names, in palette, ref acc, ref providerImpact, ref anyDebugMetadataObserved, ref hasActiveFocusRule);
             }
         }
     }
@@ -643,6 +652,7 @@ public static partial class EffectiveStyleInspector
     private static void EvaluateSingleRule(
         IStyleProvider provider,
         in StyleRuleLookupKey key,
+        bool isRtl,
         StyleOrigin origin,
         StyleScopeId scopeId,
         StyleVariantId variantId,
@@ -657,7 +667,10 @@ public static partial class EffectiveStyleInspector
     {
         StyleOverride step = StyleOverride.None;
         StyleImpact stepImpact = StyleImpact.None;
-        if (!provider.TryApplyRule(in key, ref step, ref stepImpact))
+        bool matched = provider is ImmutableStyleProvider imm
+            ? imm.TryApplyRule(in key, isRtl, ref step, ref stepImpact)
+            : provider.TryApplyRule(in key, ref step, ref stepImpact);
+        if (!matched)
         {
             return;
         }
@@ -760,5 +773,82 @@ public static partial class EffectiveStyleInspector
         }
 
         return result;
+    }
+
+    private static StyleClassId[] OrderPublicClassesForProvider(IStyleProvider provider, StyleClassId[] rawClasses)
+    {
+        if (rawClasses.Length <= 1)
+        {
+            return rawClasses;
+        }
+
+        bool anyOrdered = false;
+        for (int i = 0; i < rawClasses.Length; i++)
+        {
+            if (rawClasses[i].IsValid && provider.TryGetPublicClassDeclarationOrder(rawClasses[i], out _))
+            {
+                anyOrdered = true;
+                break;
+            }
+        }
+
+        if (!anyOrdered)
+        {
+            return rawClasses;
+        }
+
+        var ordered = new StyleClassId[rawClasses.Length];
+        var ranks = new int[rawClasses.Length];
+        var unordered = new bool[rawClasses.Length];
+        int count = 0;
+        for (int i = 0; i < rawClasses.Length; i++)
+        {
+            StyleClassId cls = rawClasses[i];
+            if (!cls.IsValid || !provider.HasPublicClass(cls))
+            {
+                continue;
+            }
+
+            bool dup = false;
+            for (int j = 0; j < count; j++)
+            {
+                if (ordered[j] == cls)
+                {
+                    dup = true;
+                    break;
+                }
+            }
+
+            if (dup)
+            {
+                continue;
+            }
+
+            bool isUnordered = !provider.TryGetPublicClassDeclarationOrder(cls, out int declOrder);
+            int insertAt = count;
+            while (insertAt > 0 &&
+                   ((unordered[insertAt - 1] && !isUnordered) ||
+                    (unordered[insertAt - 1] == isUnordered && ranks[insertAt - 1] > declOrder)))
+            {
+                ordered[insertAt] = ordered[insertAt - 1];
+                ranks[insertAt] = ranks[insertAt - 1];
+                unordered[insertAt] = unordered[insertAt - 1];
+                insertAt--;
+            }
+
+            ordered[insertAt] = cls;
+            ranks[insertAt] = declOrder;
+            unordered[insertAt] = isUnordered;
+            count++;
+        }
+
+        if (count == ordered.Length)
+        {
+            return ordered;
+        }
+
+        var trimmed = new StyleClassId[count];
+        Array.Copy(ordered, trimmed, count);
+        return trimmed;
     }
 }

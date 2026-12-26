@@ -11,9 +11,14 @@ public sealed partial class DataGrid
     private const uint ReorderGhostKey = 0x4447_4748u; // 'DGGH'
     private const float SortIndicatorWidthPt = 22f;
 
-    private void RenderCorner(scoped ref FrameBuilder b, ComponentId selfId, float width, float height)
+    private void RenderCorner(
+        scoped ref FrameBuilder b,
+        ComponentId selfId,
+        float width,
+        float height,
+        scoped in DataGridPartStyles parts)
     {
-        Style cornerStyle = global::Ravia.Style.Default with
+        Style cornerStructural = global::Ravia.Style.Default with
         {
             Width = Dimension.Px(width),
             Height = Dimension.Px(height),
@@ -21,16 +26,22 @@ public sealed partial class DataGrid
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             Overflow = OverflowMode.Clip,
-            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
-            BorderWidth = ShowGridLines ? 1f : 0f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
         };
+        Style cornerStyle = ApplyPartStyle(ref b, in cornerStructural, in parts.Header);
+        cornerStyle.Width = Dimension.Px(width);
+        cornerStyle.Height = Dimension.Px(height);
+        cornerStyle.FlexShrink = 0f;
+        cornerStyle.Direction = FlexDirection.Row;
+        cornerStyle.AlignItems = AlignItems.Center;
+        cornerStyle.Overflow = OverflowMode.Clip;
+        cornerStyle.Margin = Edges.Zero;
         uint cornerIdx = b.OpenBox(
             in cornerStyle,
             selfId.Value,
             CornerKey,
             InteractionFlags.Clickable,
             CornerSlotId);
+        ControlRootStyleHelper.ApplyPartChannels(ref b, cornerIdx, in parts.Header, glassFallbackColor: ThemeColorId.SurfaceElevated);
         b.SetAccessibilityRole(cornerIdx, selfId.Value, CornerKey, AccessibilityRole.TableCell);
         b.SetAccessibilityTableInfo(
             cornerIdx,
@@ -54,7 +65,8 @@ public sealed partial class DataGrid
         int lastCol,
         float scrollX,
         float headerHeight,
-        int colOffset)
+        int colOffset,
+        scoped in DataGridPartStyles parts)
     {
         Style stripStyle = global::Ravia.Style.Default with
         {
@@ -64,7 +76,9 @@ public sealed partial class DataGrid
             Position = PositionMode.Relative,
             Overflow = OverflowMode.Scroll,
             OverflowY = OverflowAxis.Clip,
-            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+            Background = parts.Unstyled || parts.HeaderHasCustomSurface
+                ? ColorToken.Transparent
+                : ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
         };
         InteractionFlags stripFlags = HeaderIsInteractive
             ? InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.PointerMove | InteractionFlags.PointerCapture
@@ -110,7 +124,7 @@ public sealed partial class DataGrid
             float colW = GetColumnWidth(c);
             DataGridSortDirection dir = GetSortInfo(dataCol, out int priority);
 
-            Style cellStyle = global::Ravia.Style.Default with
+            Style cellStructural = global::Ravia.Style.Default with
             {
                 Position = PositionMode.Absolute,
                 Inset = new Edges(0f, float.NaN, float.NaN, colX),
@@ -119,13 +133,38 @@ public sealed partial class DataGrid
                 Direction = FlexDirection.Row,
                 AlignItems = AlignItems.Center,
                 Overflow = OverflowMode.Clip,
-                Background = ColorToken.FromTheme(highlighted ? ThemeColorId.AccentMuted : ThemeColorId.SurfaceElevated),
-                BorderWidth = ShowGridLines ? 1f : 0f,
-                BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-                Padding = dir != DataGridSortDirection.None ? new Edges(0f, SortIndicatorWidthPt, 0f, 0f) : default,
             };
+            Style cellStyle = ApplyPartStyle(ref b, in cellStructural, in parts.Header);
+            cellStyle.Position = PositionMode.Absolute;
+            cellStyle.Inset = new Edges(0f, float.NaN, float.NaN, colX);
+            cellStyle.Width = Dimension.Px(colW);
+            cellStyle.Height = Dimension.Px(headerHeight);
+            cellStyle.Direction = FlexDirection.Row;
+            cellStyle.AlignItems = AlignItems.Center;
+            cellStyle.Overflow = OverflowMode.Clip;
+            cellStyle.Margin = Edges.Zero;
+            if (dir != DataGridSortDirection.None && cellStyle.Padding.Right < SortIndicatorWidthPt)
+            {
+                cellStyle.Padding = new Edges(
+                    cellStyle.Padding.Top,
+                    SortIndicatorWidthPt,
+                    cellStyle.Padding.Bottom,
+                    cellStyle.Padding.Left);
+            }
+
+            if (highlighted && !parts.Unstyled)
+            {
+                cellStyle.Background = ColorToken.FromTheme(ThemeColorId.AccentMuted);
+            }
+
             uint headerKey = RaviaKeys.Combine(HeaderCellSalt, (uint)(c - firstCol + 1));
             uint cellIdx = b.OpenBox(in cellStyle, selfId.Value, headerKey);
+            ControlRootStyleHelper.ApplyPartChannels(
+                ref b,
+                cellIdx,
+                in parts.Header,
+                glassFallbackColor: ThemeColorId.SurfaceElevated,
+                clearGradient: highlighted && !parts.Unstyled);
             b.SetAccessibilityRole(cellIdx, selfId.Value, headerKey, AccessibilityRole.TableCell);
             b.SetAccessibilityTableInfo(
                 cellIdx,
@@ -312,7 +351,8 @@ public sealed partial class DataGrid
         int lastRow,
         float scrollY,
         float rowHeaderW,
-        int rowOffset)
+        int rowOffset,
+        scoped in DataGridPartStyles parts)
     {
         Style gutterStyle = global::Ravia.Style.Default with
         {
@@ -322,7 +362,9 @@ public sealed partial class DataGrid
             Position = PositionMode.Relative,
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Scroll,
-            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+            Background = parts.Unstyled || parts.HeaderHasCustomSurface
+                ? ColorToken.Transparent
+                : ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
         };
         uint gutterIdx = b.OpenBox(
             in gutterStyle,
@@ -346,22 +388,40 @@ public sealed partial class DataGrid
             int dataRow = DataRowAt(r);
             bool highlighted = hasSelection && r >= selMinR && r <= selMaxR;
             float rowY = RowTop(r) - scrollY;
+            float rowH = RowHeightAt(r);
 
-            Style cellStyle = global::Ravia.Style.Default with
+            Style cellStructural = global::Ravia.Style.Default with
             {
                 Position = PositionMode.Absolute,
                 Inset = new Edges(rowY, float.NaN, float.NaN, 0f),
                 Width = Dimension.Px(rowHeaderW),
-                Height = Dimension.Px(RowHeightAt(r)),
+                Height = Dimension.Px(rowH),
                 Direction = FlexDirection.Row,
                 AlignItems = AlignItems.Center,
                 Overflow = OverflowMode.Clip,
-                Background = ColorToken.FromTheme(highlighted ? ThemeColorId.AccentMuted : ThemeColorId.SurfaceElevated),
-                BorderWidth = ShowGridLines ? 1f : 0f,
-                BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
             };
+            Style cellStyle = ApplyPartStyle(ref b, in cellStructural, in parts.Header);
+            cellStyle.Position = PositionMode.Absolute;
+            cellStyle.Inset = new Edges(rowY, float.NaN, float.NaN, 0f);
+            cellStyle.Width = Dimension.Px(rowHeaderW);
+            cellStyle.Height = Dimension.Px(rowH);
+            cellStyle.Direction = FlexDirection.Row;
+            cellStyle.AlignItems = AlignItems.Center;
+            cellStyle.Overflow = OverflowMode.Clip;
+            cellStyle.Margin = Edges.Zero;
+            if (highlighted && !parts.Unstyled)
+            {
+                cellStyle.Background = ColorToken.FromTheme(ThemeColorId.AccentMuted);
+            }
+
             uint rowHeaderKey = RaviaKeys.Combine(RowHeaderCellSalt, (uint)(r - firstRow + 1));
             uint cellIdx = b.OpenBox(in cellStyle, selfId.Value, rowHeaderKey);
+            ControlRootStyleHelper.ApplyPartChannels(
+                ref b,
+                cellIdx,
+                in parts.Header,
+                glassFallbackColor: ThemeColorId.SurfaceElevated,
+                clearGradient: highlighted && !parts.Unstyled);
             b.SetAccessibilityRole(cellIdx, selfId.Value, rowHeaderKey, AccessibilityRole.TableCell);
             b.SetAccessibilityTableInfo(
                 cellIdx,

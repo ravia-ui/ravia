@@ -784,3 +784,27 @@ export function preserveFocusOnNonFocusableButton(el, mask, e) {
         e.preventDefault();
     }
 }
+
+function setOrDeleteDatasetFlag(el, key, enabled) {
+    if (enabled) el.dataset[key] = '1';
+    else delete el.dataset[key];
+}
+
+export function applyEnvironmentPrefs(rootEl, flags, themeText, systemName) {
+    if (!rootEl) return;
+    rootEl.dataset.raviaTheme = (flags & 1) !== 0 || themeText === 'dark' ? 'dark' : 'light';
+    setOrDeleteDatasetFlag(rootEl, 'raviaReducedMotion', (flags & 2) !== 0);
+    setOrDeleteDatasetFlag(rootEl, 'raviaReducedTransparency', (flags & 4) !== 0);
+    setOrDeleteDatasetFlag(rootEl, 'raviaHighContrast', (flags & 8) !== 0);
+    setOrDeleteDatasetFlag(rootEl, 'raviaInvertColors', (flags & 16) !== 0);
+    if ((flags & 32) !== 0 && systemName) {
+        rootEl.dataset.raviaSystem = systemName;
+    } else {
+        delete rootEl.dataset.raviaSystem;
+    }
+    if ((flags & 64) !== 0) {
+        rootEl.setAttribute('dir', (flags & 128) !== 0 ? 'rtl' : 'ltr');
+    } else {
+        rootEl.removeAttribute('dir');
+    }
+}

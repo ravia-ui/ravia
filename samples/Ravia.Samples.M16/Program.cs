@@ -2,6 +2,7 @@ using Acme.Controls;
 using Ravia;
 using Ravia.Host;
 using Ravia.Samples.M16;
+using Ravia.Samples.M16.LaneC;
 using Ravia.Samples.M16.Shared;
 
 RaviaRendererMode rendererMode = M16ShowcaseCli.ParseRendererModeArg(args);
@@ -27,7 +28,7 @@ int initialTab = M16ShowcaseCli.ParseTabArg(args);
 WindowOptions options = M16ShowcaseCli.CreateWindowOptions(args, rendererMode);
 var shell = new M16ShowcaseShell(initialTab, rendererMode);
 var scene = new M16ShowcaseScene(shell);
-scene.Host.AttachStyleProvider(M16FakeStyleProviders.Default);
+scene.Host.AttachStyleProvider(initialTab == 3 ? LaneCControlStyleProviders.Default : M16FakeStyleProviders.Default);
 return RaviaApp.Run(options, scene);
 
 namespace Ravia.Samples.M16

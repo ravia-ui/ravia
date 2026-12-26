@@ -346,34 +346,16 @@ public sealed partial class RaviaRazorGenerator : IIncrementalGenerator
             .Combine(context.CompilationProvider)
             .Select(static (pair, _) =>
             {
-                bool shouldEmitWeb;
                 pair.Left.GlobalOptions.TryGetValue("build_property.RaviaEmitWeb", out string? rawEmitWeb);
-                if (!string.IsNullOrWhiteSpace(rawEmitWeb))
-                {
-                    if (string.Equals(rawEmitWeb!.Trim(), "false", StringComparison.OrdinalIgnoreCase))
-                    {
-                        shouldEmitWeb = false;
-                    }
-                    else if (string.Equals(rawEmitWeb.Trim(), "true", StringComparison.OrdinalIgnoreCase))
-                    {
-                        shouldEmitWeb = true;
-                    }
-                    else
-                    {
-                        shouldEmitWeb = pair.Right.GetTypeByMetadataName("Ravia.Web.IRaviaWebRenderable") is not null;
-                    }
-                }
-                else
-                {
-                    shouldEmitWeb = pair.Right.GetTypeByMetadataName("Ravia.Web.IRaviaWebRenderable") is not null;
-                }
+                bool shouldEmitWeb = WebCssStylesheetEmitter.ProbeShouldEmitWeb(rawEmitWeb, pair.Right);
 
                 if (!shouldEmitWeb)
                 {
                     return WebEmissionCapabilities.Disabled;
                 }
 
-                bool hasCssReg = pair.Right.GetTypeByMetadataName("Ravia.Web.RaviaWebCssRegistry") is not null;
+                INamedTypeSymbol? cssRegSym = pair.Right.GetTypeByMetadataName("Ravia.Web.RaviaWebCssRegistry");
+                bool hasCssReg = cssRegSym is not null;
                 bool hasAssetReg = pair.Right.GetTypeByMetadataName("Ravia.Web.RaviaWebAssetRegistry") is not null;
                 INamedTypeSymbol? builderSym = pair.Right.GetTypeByMetadataName("Ravia.Web.WebTreeBuilder");
                 bool hasChildClassHint = builderSym is not null && !builderSym.GetMembers("SetNextChildClassHint").IsEmpty;
@@ -448,6 +430,8 @@ public sealed partial class RaviaRazorGenerator : IIncrementalGenerator
                     !builderSym.GetMembers("OpenSystemMaterial").IsEmpty &&
                     !builderSym.GetMembers("CloseSystemMaterial").IsEmpty;
 
+                ProbeM16WebCapabilities(builderSym, cssRegSym, out bool hasM16StyleApi, out bool hasCustomColorSlotApi);
+
                 return new WebEmissionCapabilities(
                     true,
                     hasCssReg,
@@ -458,7 +442,9 @@ public sealed partial class RaviaRazorGenerator : IIncrementalGenerator
                     hasDomParityApi,
                     hasCanvas2DApi,
                     hasImageAriaApi,
-                    hasSystemMaterialApi);
+                    hasSystemMaterialApi,
+                    hasM16StyleApi,
+                    hasCustomColorSlotApi);
             });
 
         IncrementalValueProvider<(string? RootNamespace, string? EffectivePackageId)> webProjectIdentity = projectOptions
@@ -540,7 +526,14 @@ public sealed partial class RaviaRazorGenerator : IIncrementalGenerator
                 CustomThemeModel theme = pair.Left.Left.Left.Right;
                 FontPackageTable fonts = pair.Left.Left.Right;
                 (string? rootNs, string? effectivePkg) = pair.Left.Right;
-                return WebCssStylesheetEmitter.EmitSource(rootNs, effectivePkg, caps.HasCssRegistry, tokens, theme, fonts);
+                return WebCssStylesheetEmitter.EmitSource(
+                    rootNs,
+                    effectivePkg,
+                    caps.HasCssRegistry,
+                    tokens,
+                    theme,
+                    fonts,
+                    caps.HasCustomColorSlotApi);
             })
             .WithTrackingName("RaviaWebCssEmit");
 

@@ -28,6 +28,7 @@ public static class WebFrameArenaTranslator
         }
 
         uint clampedEnd = Math.Min(nodeEnd, arena.NodeCount);
+        builder.Host.MarkFrameRenderedTier3Nodes();
         ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
         ReadOnlySpan<byte> utf8 = arena.ActiveUtf8Bytes;
 
@@ -255,10 +256,10 @@ public static class WebFrameArenaTranslator
             WebNodeKind kind = ResolveContainerKind(in el);
             ReadOnlySpan<byte> cls = kind switch
             {
-                WebNodeKind.Row => "flex flex-row"u8,
-                WebNodeKind.Col => "flex flex-col"u8,
-                WebNodeKind.Button => "inline-flex items-center justify-center"u8,
-                WebNodeKind.ScrollView => "overflow-auto flex flex-col"u8,
+                WebNodeKind.Row => "ravia-row"u8,
+                WebNodeKind.Col => "ravia-col"u8,
+                WebNodeKind.Button => "ravia-btn"u8,
+                WebNodeKind.ScrollView => "ravia-scroll"u8,
                 WebNodeKind.Canvas => "ravia-canvas"u8,
                 _ => ReadOnlySpan<byte>.Empty,
             };
@@ -382,7 +383,7 @@ public static class WebFrameArenaTranslator
                                 seg.Slice(pos, end - pos),
                                 eventSlotId: sp.LinkId,
                                 isInteractiveLink: isLink);
-                            WebUtf8Slice spStyle = WebFrameArenaStyleEmitter.EmitRichTextSpanStyle(builder.Tree, in sp);
+                            WebUtf8Slice spStyle = WebFrameArenaStyleEmitter.EmitRichTextSpanStyle(builder.Tree, in sp, arena);
                             if (spStyle.HasValue)
                             {
                                 builder.AppendNodeInlineStyle(spNodeIdx, spStyle);
@@ -640,6 +641,12 @@ public static class WebFrameArenaTranslator
         if (styleSlice.HasValue)
         {
             builder.AppendNodeInlineStyle(webNodeIdx, styleSlice);
+        }
+
+        if (arena.TryGetNodeLayoutExt(nodeIndex, out NodeLayoutExt layoutExt) &&
+            layoutExt.TextDirection is TextDirection.Ltr or TextDirection.Rtl)
+        {
+            builder.SetTranslatedNodeDirection(webNodeIdx, layoutExt.TextDirection);
         }
     }
 

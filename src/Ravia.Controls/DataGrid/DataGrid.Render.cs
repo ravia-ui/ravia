@@ -12,6 +12,89 @@ public sealed partial class DataGrid
         .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle))
         .WithBorderRadius(Corners.All(6f));
 
+    private static readonly StyleOverride s_headerPlainDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
+
+    private static readonly StyleOverride s_headerGridlineDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceElevated))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle));
+
+    private static readonly StyleOverride s_cellSurfacePlainDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface));
+
+    private static readonly StyleOverride s_cellSurfaceGridlineDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle));
+
+    private static readonly StyleOverride s_cellTransparentPlainDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.Transparent);
+
+    private static readonly StyleOverride s_cellTransparentGridlineDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.Transparent)
+        .WithBorderWidth(1f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderSubtle));
+
+    /// <summary>Stack-only pre-resolved composite part patches computed once per <see cref="RenderCore"/> frame (0 B GC).</summary>
+    private readonly ref struct DataGridPartStyles
+    {
+        public readonly StyleOverride Header;
+        public readonly StyleOverride Row;
+        public readonly StyleOverride Cell;
+        public readonly bool HeaderHasCustomSurface;
+        public readonly bool HasRowFill;
+        public readonly bool Unstyled;
+
+        public DataGridPartStyles(
+            scoped in StyleOverride header,
+            scoped in StyleOverride row,
+            scoped in StyleOverride cell,
+            bool headerHasCustomSurface,
+            bool hasRowFill,
+            bool unstyled)
+        {
+            Header = header;
+            Row = row;
+            Cell = cell;
+            HeaderHasCustomSurface = headerHasCustomSurface;
+            HasRowFill = hasRowFill;
+            Unstyled = unstyled;
+        }
+    }
+
+    private static ref readonly StyleOverride SelectCellVisualDefaults(bool hasRowFill, bool showGridLines)
+    {
+        if (hasRowFill)
+        {
+            return ref (showGridLines ? ref s_cellTransparentGridlineDefaults : ref s_cellTransparentPlainDefaults);
+        }
+
+        return ref (showGridLines ? ref s_cellSurfaceGridlineDefaults : ref s_cellSurfacePlainDefaults);
+    }
+
+    private static Style ApplyPartStyle(scoped ref FrameBuilder b, in Style structural, in StyleOverride resolved) =>
+        resolved.HasVisualEffect ? b.BuildStyle(in structural, in resolved) : resolved.Apply(in structural);
+
+    private static bool HasCustomSurfaceFill(
+        in StyleOverride resolved,
+        bool ignoreDefaultBackground,
+        ColorToken defaultBackground)
+    {
+        bool hasBg = (resolved.Mask & StyleOverrideMask.Background) != 0 &&
+            (ignoreDefaultBackground
+                ? !resolved.Values.Background.Equals(defaultBackground)
+                : resolved.Values.Background.IsVisible);
+        bool hasGrad = resolved.HasGradient &&
+            !resolved.GradientCleared &&
+            resolved.Gradient.Kind != GradientKind.None;
+        bool hasGlass = (resolved.FxPatch.Mask & NodeFxPatchMask.BackdropGlass) != 0 &&
+            resolved.FxPatch.BackdropFxKind != GpuFxKind.None;
+        bool hasBlur = (resolved.Effects.Mask & NodeEffectPatchMask.BackdropBlur) != 0 &&
+            resolved.Effects.BackdropBlurPx > 0f;
+        return hasBg || hasGrad || hasGlass || hasBlur;
+    }
+
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b)
     {
@@ -71,7 +154,7 @@ public sealed partial class DataGrid
             Overflow = OverflowMode.Clip,
         };
         StyleOverride localStyle = Style ?? StyleOverride.None;
-        Style rootStyle = ControlRootStyleHelper.ResolveRoot(
+        Style rootStyle = ControlRootStyleHelper.ResolveRootWithContext(
             ref b,
             in structuralRoot,
             in s_rootVisualDefaults,
@@ -82,7 +165,38 @@ public sealed partial class DataGrid
             rootConditions,
             suppressGlobalRules: false,
             attachVisualEffect: true,
-            out StyleOverride resolvedRoot);
+            out StyleOverride resolvedRoot,
+            out ComponentStyleContext rootCtx);
+
+        // Resolve @part header, @part row, and @part cell ONCE per frame in idle condition (O(1) regardless of visible cells).
+        ComponentStyleContext idlePartCtx = ControlRootStyleHelper.WithPartConditions(in rootCtx, StyleConditionFlags.None);
+        ref readonly StyleOverride headerDefaults = ref (ShowGridLines ? ref s_headerGridlineDefaults : ref s_headerPlainDefaults);
+        StyleOverride resolvedHeader = idlePartCtx.ResolvePart(
+            RaviaControlStyleTargets.DataGridHeader,
+            in headerDefaults,
+            StyleOverride.None,
+            out _);
+        StyleOverride resolvedRow = idlePartCtx.ResolvePart(
+            RaviaControlStyleTargets.DataGridRow,
+            StyleOverride.None,
+            StyleOverride.None,
+            out _);
+        bool hasRowFill = !Unstyled && HasCustomSurfaceFill(in resolvedRow, ignoreDefaultBackground: false, defaultBackground: default);
+        ref readonly StyleOverride cellVisualDefaults = ref SelectCellVisualDefaults(hasRowFill, ShowGridLines);
+        StyleOverride resolvedCell = idlePartCtx.ResolvePart(
+            RaviaControlStyleTargets.DataGridCell,
+            in cellVisualDefaults,
+            StyleOverride.None,
+            out _);
+        bool headerHasCustomSurface = !Unstyled &&
+            HasCustomSurfaceFill(in resolvedHeader, ignoreDefaultBackground: true, defaultBackground: ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
+        var parts = new DataGridPartStyles(
+            in resolvedHeader,
+            in resolvedRow,
+            in resolvedCell,
+            headerHasCustomSurface,
+            hasRowFill,
+            Unstyled);
 
         float scrollX = 0f;
         float scrollY = 0f;
@@ -196,7 +310,9 @@ public sealed partial class DataGrid
                 Height = Dimension.Px(headerHeight),
                 FlexShrink = 0f,
                 Overflow = OverflowMode.Clip,
-                Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+                Background = parts.Unstyled || parts.HeaderHasCustomSurface
+                    ? ColorToken.Transparent
+                    : ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
             };
             uint headerRowIdx = b.OpenBox(in headerRowStyle, selfId.Value, HeaderRowKey);
             b.SetAccessibilityRole(headerRowIdx, selfId.Value, HeaderRowKey, AccessibilityRole.TableRow);
@@ -208,10 +324,10 @@ public sealed partial class DataGrid
 
             if (rowHeaderW > 0f)
             {
-                RenderCorner(ref b, selfId, rowHeaderW, headerHeight);
+                RenderCorner(ref b, selfId, rowHeaderW, headerHeight, in parts);
             }
 
-            RenderStickyColumnHeaders(ref b, selfId, firstCol, lastCol, scrollX, headerHeight, colOffset);
+            RenderStickyColumnHeaders(ref b, selfId, firstCol, lastCol, scrollX, headerHeight, colOffset, in parts);
             b.CloseBox();
         }
 
@@ -229,10 +345,10 @@ public sealed partial class DataGrid
 
         if (rowHeaderW > 0f)
         {
-            RenderStickyRowHeaders(ref b, selfId, firstRow, lastRow, scrollY, rowHeaderW, rowOffset);
+            RenderStickyRowHeaders(ref b, selfId, firstRow, lastRow, scrollY, rowHeaderW, rowOffset, in parts);
         }
 
-        RenderScrollableBody(ref b, selfId, rowCount, colCount, firstRow, lastRow, firstCol, lastCol, rowOffset, colOffset);
+        RenderScrollableBody(ref b, selfId, rowCount, colCount, firstRow, lastRow, firstCol, lastCol, rowOffset, colOffset, in parts);
 
         b.CloseBox();
         RenderEditor(ref b, selfId, scrollX, scrollY);
@@ -261,7 +377,8 @@ public sealed partial class DataGrid
         int firstCol,
         int lastCol,
         int rowOffset,
-        int colOffset)
+        int colOffset,
+        scoped in DataGridPartStyles parts)
     {
         Style scrollStyle = global::Ravia.Style.Default with
         {
@@ -269,7 +386,9 @@ public sealed partial class DataGrid
             MinWidth = Dimension.Px(0f),
             MinHeight = Dimension.Px(0f),
             Height = Dimension.Percent(100f),
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
+            Background = parts.Unstyled || parts.HasRowFill
+                ? ColorToken.Transparent
+                : ColorToken.FromTheme(ThemeColorId.Surface),
         };
 
         uint bodyViewportIdx = b.OpenScrollView(
@@ -329,7 +448,7 @@ public sealed partial class DataGrid
             if (measured)
             {
                 bool measure = TryClaimRowMeasurement(dataRow, out float cached);
-                Style rowStyle = global::Ravia.Style.Default with
+                Style rowStructural = global::Ravia.Style.Default with
                 {
                     Position = PositionMode.Absolute,
                     Inset = new Edges(rowTop, float.NaN, float.NaN, rowLeft),
@@ -339,7 +458,24 @@ public sealed partial class DataGrid
                     Direction = FlexDirection.Row,
                     AlignItems = AlignItems.Stretch,
                 };
+                Style rowStyle = ApplyPartStyle(ref b, in rowStructural, in parts.Row);
+                rowStyle.Position = PositionMode.Absolute;
+                rowStyle.Inset = new Edges(rowTop, float.NaN, float.NaN, rowLeft);
+                rowStyle.Width = Dimension.Px(rowW);
+                rowStyle.Height = measure ? Dimension.Auto : Dimension.Px(cached > 0f ? cached : rowH);
+                rowStyle.MinHeight = Dimension.Px(estimate);
+                rowStyle.Direction = FlexDirection.Row;
+                rowStyle.AlignItems = AlignItems.Stretch;
+                rowStyle.JustifyContent = JustifyContent.FlexStart;
+                rowStyle.FlexWrap = FlexWrap.NoWrap;
+                rowStyle.GapColumn = 0f;
+                rowStyle.Padding = Edges.Zero;
+                rowStyle.Margin = Edges.Zero;
+                float uniformRowBorder = rowStyle.BorderWidth;
+                rowStyle.BorderWidth = 0f;
                 rowIdx = b.OpenBox(in rowStyle, selfId.Value, rowKey);
+                ControlRootStyleHelper.ApplyPartChannels(ref b, rowIdx, in parts.Row, glassFallbackColor: ThemeColorId.Surface);
+                NeutralizeHorizontalRowBordersIfNeeded(ref b, rowIdx, in parts.Row, uniformRowBorder);
                 if (measure)
                 {
                     b.RegisterLayoutSettleWaiter(selfId, rowIdx, rowW, estimate, RaviaKeys.Combine(RowMeasureSalt, (uint)dataRow));
@@ -347,7 +483,7 @@ public sealed partial class DataGrid
             }
             else
             {
-                Style rowStyle = global::Ravia.Style.Default with
+                Style rowStructural = global::Ravia.Style.Default with
                 {
                     Position = PositionMode.Absolute,
                     Inset = new Edges(rowTop, float.NaN, float.NaN, rowLeft),
@@ -356,7 +492,23 @@ public sealed partial class DataGrid
                     Direction = FlexDirection.Row,
                     AlignItems = AlignItems.Stretch,
                 };
+                Style rowStyle = ApplyPartStyle(ref b, in rowStructural, in parts.Row);
+                rowStyle.Position = PositionMode.Absolute;
+                rowStyle.Inset = new Edges(rowTop, float.NaN, float.NaN, rowLeft);
+                rowStyle.Width = Dimension.Px(rowW);
+                rowStyle.Height = Dimension.Px(rowH);
+                rowStyle.Direction = FlexDirection.Row;
+                rowStyle.AlignItems = AlignItems.Stretch;
+                rowStyle.JustifyContent = JustifyContent.FlexStart;
+                rowStyle.FlexWrap = FlexWrap.NoWrap;
+                rowStyle.GapColumn = 0f;
+                rowStyle.Padding = Edges.Zero;
+                rowStyle.Margin = Edges.Zero;
+                float uniformRowBorder = rowStyle.BorderWidth;
+                rowStyle.BorderWidth = 0f;
                 rowIdx = b.OpenBox(in rowStyle, selfId.Value, rowKey);
+                ControlRootStyleHelper.ApplyPartChannels(ref b, rowIdx, in parts.Row, glassFallbackColor: ThemeColorId.Surface);
+                NeutralizeHorizontalRowBordersIfNeeded(ref b, rowIdx, in parts.Row, uniformRowBorder);
             }
 
             b.SetAccessibilityRole(rowIdx, selfId.Value, rowKey, AccessibilityRole.TableRow);
@@ -372,26 +524,40 @@ public sealed partial class DataGrid
                 bool isSelected = hasSelection && r >= selMinR && r <= selMaxR && c >= selMinC && c <= selMaxC;
                 bool isActive = r == actR && c == actC;
                 float colW = GetColumnWidth(c);
-                Style cellStyle = global::Ravia.Style.Default with
+                Style cellStructural = global::Ravia.Style.Default with
                 {
+                    Position = PositionMode.Relative,
                     Width = Dimension.Px(colW),
+                    Height = measured ? Dimension.Auto : Dimension.Px(rowH),
                     FlexShrink = 0f,
                     Direction = FlexDirection.Row,
                     AlignItems = AlignItems.Center,
                     Overflow = OverflowMode.Clip,
-                    Background = ColorToken.FromTheme(isSelected ? ThemeColorId.Selection : ThemeColorId.Surface),
-                    BorderWidth = ShowGridLines ? 1f : 0f,
-                    BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
                 };
-                if (!measured)
+                Style cellStyle = ApplyPartStyle(ref b, in cellStructural, in parts.Cell);
+                cellStyle.Position = PositionMode.Relative;
+                cellStyle.Width = Dimension.Px(colW);
+                cellStyle.Height = measured ? Dimension.Auto : Dimension.Px(rowH);
+                cellStyle.FlexShrink = 0f;
+                cellStyle.Direction = FlexDirection.Row;
+                cellStyle.AlignItems = AlignItems.Center;
+                cellStyle.Overflow = OverflowMode.Clip;
+                cellStyle.Margin = Edges.Zero;
+                if (isSelected && !parts.Unstyled)
                 {
-                    cellStyle.Height = Dimension.Px(rowH);
+                    cellStyle.Background = ColorToken.FromTheme(ThemeColorId.Selection);
                 }
 
                 uint cellKey = RaviaKeys.Combine(
                     BodyCellSalt,
                     (uint)((r - firstRow) * maxRealizedCols + (c - firstCol) + 1));
                 uint cellIdx = b.OpenBox(in cellStyle, selfId.Value, cellKey);
+                ControlRootStyleHelper.ApplyPartChannels(
+                    ref b,
+                    cellIdx,
+                    in parts.Cell,
+                    glassFallbackColor: ThemeColorId.Surface,
+                    clearGradient: isSelected && !parts.Unstyled);
                 b.SetAccessibilityRole(cellIdx, selfId.Value, cellKey, AccessibilityRole.TableCell);
                 b.SetAccessibilityTableInfo(
                     cellIdx,
@@ -552,6 +718,45 @@ public sealed partial class DataGrid
     {
         uint h = RaviaKeys.Combine((uint)region + 1u, (uint)(row + 1));
         return RaviaKeys.Combine(h, (uint)(col + 1));
+    }
+
+    private static void NeutralizeHorizontalRowBordersIfNeeded(
+        ref FrameBuilder b,
+        uint rowIdx,
+        in StyleOverride rowPart,
+        float uniformRowBorder)
+    {
+        NodeLayoutPatchMask existingMask = rowPart.HasLayoutPatch ? rowPart.LayoutPatch.Mask : NodeLayoutPatchMask.None;
+        bool hasExplicitHoriz = (existingMask & (NodeLayoutPatchMask.BorderLeft | NodeLayoutPatchMask.BorderRight)) != 0;
+        if (!hasExplicitHoriz && uniformRowBorder <= 0f)
+        {
+            return;
+        }
+
+        var patch = new NodeLayoutPatch
+        {
+            Mask = NodeLayoutPatchMask.BorderLeft | NodeLayoutPatchMask.BorderRight,
+            BorderLeftPx16 = 0,
+            BorderRightPx16 = 0,
+        };
+
+        if (uniformRowBorder > 0f)
+        {
+            ushort uniformPx16 = NodeLayoutExt.EncodePx16(uniformRowBorder);
+            if ((existingMask & NodeLayoutPatchMask.BorderTop) == 0)
+            {
+                patch.Mask |= NodeLayoutPatchMask.BorderTop;
+                patch.BorderTopPx16 = uniformPx16;
+            }
+
+            if ((existingMask & NodeLayoutPatchMask.BorderBottom) == 0)
+            {
+                patch.Mask |= NodeLayoutPatchMask.BorderBottom;
+                patch.BorderBottomPx16 = uniformPx16;
+            }
+        }
+
+        b.ApplyNodeLayoutPatch(rowIdx, in patch);
     }
 
     /// <summary>

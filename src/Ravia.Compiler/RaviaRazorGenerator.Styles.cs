@@ -79,4 +79,23 @@ public sealed partial class RaviaRazorGenerator
             })
             .WithTrackingName("RaviaRazor.StylesheetPublicClasses");
     }
+
+    private static void ProbeM16WebCapabilities(
+        INamedTypeSymbol? builderSym,
+        INamedTypeSymbol? cssRegSym,
+        out bool hasM16StyleApi,
+        out bool hasCustomColorSlotApi)
+    {
+        hasM16StyleApi = builderSym is not null &&
+            builderSym.GetMembers("SetNodeStyleMetadata").Length > 0 &&
+            builderSym.GetMembers("SetNodeDirection").Length > 0 &&
+            builderSym.GetMembers("PushDirection").Length > 0 &&
+            builderSym.GetMembers("PushStyleScope").Length > 0 &&
+            builderSym.GetMembers("HasActiveStyleContext").Length > 0 &&
+            builderSym.GetMembers("ActiveStyleProvider").Length > 0 &&
+            builderSym.GetMembers("GetActiveBreakpointBucket").Length > 0;
+
+        hasCustomColorSlotApi = cssRegSym is not null &&
+            cssRegSym.GetMembers("RegisterCustomColorSlot").Length > 0;
+    }
 }

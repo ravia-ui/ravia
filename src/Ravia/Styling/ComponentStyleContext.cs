@@ -33,6 +33,9 @@ public readonly partial struct ComponentStyleContext
     /// <summary>Active outer-to-inner visual placement scope chain.</summary>
     public readonly StyleScopeChain Scopes;
 
+    /// <summary>Effective reading and layout directionality at the element's position in the tree (<c>true</c> for RTL).</summary>
+    public readonly bool IsRtl;
+
     /// <summary>Highest-precedence active interactive condition bucket in <see cref="ActiveConditions"/>.</summary>
     public StyleConditionBucket State => StyleConditionFlagsHelper.HighestBucket(ActiveConditions);
 
@@ -44,7 +47,8 @@ public readonly partial struct ComponentStyleContext
         bool isUnstyled,
         StyleConditionFlags activeConditions,
         StyleBreakpointBucket breakpoint,
-        in StyleScopeChain scopes)
+        in StyleScopeChain scopes,
+        bool isRtl = false)
     {
         Provider = provider;
         Target = target;
@@ -53,6 +57,7 @@ public readonly partial struct ComponentStyleContext
         ActiveConditions = activeConditions;
         Breakpoint = breakpoint;
         Scopes = scopes;
+        IsRtl = isRtl;
     }
 
     /// <summary>Creates a <see cref="ComponentStyleContext"/> from a single <see cref="StyleConditionBucket"/>.</summary>
@@ -63,8 +68,9 @@ public readonly partial struct ComponentStyleContext
         bool isUnstyled,
         StyleConditionBucket state,
         StyleBreakpointBucket breakpoint,
-        in StyleScopeChain scopes)
-        : this(provider, target, variant, isUnstyled, StyleConditionFlagsHelper.FromBucket(state), breakpoint, in scopes)
+        in StyleScopeChain scopes,
+        bool isRtl = false)
+        : this(provider, target, variant, isUnstyled, StyleConditionFlagsHelper.FromBucket(state), breakpoint, in scopes, isRtl)
     {
     }
 
@@ -99,15 +105,27 @@ public readonly partial struct ComponentStyleContext
         StyleClassId publicClass,
         out StyleImpact impact)
     {
-        if (Provider is null)
+        impact = StyleImpact.None;
+        StyleOverride acc = IsUnstyled ? StyleOverride.None : visualDefaults;
+        bool hasLocalBase = HasAnyOverride(in localOverride);
+        IStyleProvider? provider = Provider;
+        if (provider is null)
         {
-            impact = StyleImpact.None;
-            StyleOverride acc = IsUnstyled ? StyleOverride.None : visualDefaults;
-            return HasAnyOverride(in localOverride) ? StyleOverride.Merge(in acc, in localOverride) : acc;
+            return hasLocalBase ? StyleOverride.Merge(in acc, in localOverride) : acc;
         }
 
-        var baseLocal = new BaseOnlyLocalBuckets(in localOverride);
-        return ResolveRoot(in visualDefaults, ref baseLocal, publicClass, out impact);
+        if (provider is ImmutableStyleProvider imm)
+        {
+            ApplyRootBucketsSingleClassBaseOnlyIndexed(imm, publicClass, in localOverride, hasLocalBase, ref acc, ref impact);
+            return acc;
+        }
+
+        bool applyTarget = !IsUnstyled && Target.IsValid && provider.HasTarget(Target);
+        StyleClassId activeClass = publicClass.IsValid && provider.HasPublicClass(publicClass)
+            ? publicClass
+            : StyleClassId.None;
+        ApplyRootBucketsSingleClassBaseOnly(provider, applyTarget, activeClass, in localOverride, hasLocalBase, ref acc, ref impact);
+        return acc;
     }
 
     /// <summary>
@@ -124,6 +142,12 @@ public readonly partial struct ComponentStyleContext
         impact = StyleImpact.None;
         StyleOverride acc = IsUnstyled ? StyleOverride.None : visualDefaults;
         IStyleProvider? provider = Provider;
+
+        if (provider is ImmutableStyleProvider imm)
+        {
+            ApplyRootBucketsSingleClassIndexed(imm, publicClass, ref localBuckets, ref acc, ref impact);
+            return acc;
+        }
 
         bool applyTarget = provider is not null && !IsUnstyled && Target.IsValid && provider.HasTarget(Target);
         StyleClassId activeClass = provider is not null && publicClass.IsValid && provider.HasPublicClass(publicClass)
@@ -144,15 +168,24 @@ public readonly partial struct ComponentStyleContext
         scoped ReadOnlySpan<StyleClassId> publicClasses,
         out StyleImpact impact)
     {
-        if (Provider is null)
+        impact = StyleImpact.None;
+        StyleOverride acc = IsUnstyled ? StyleOverride.None : visualDefaults;
+        bool hasLocalBase = HasAnyOverride(in localOverride);
+        IStyleProvider? provider = Provider;
+        if (provider is null)
         {
-            impact = StyleImpact.None;
-            StyleOverride acc = IsUnstyled ? StyleOverride.None : visualDefaults;
-            return HasAnyOverride(in localOverride) ? StyleOverride.Merge(in acc, in localOverride) : acc;
+            return hasLocalBase ? StyleOverride.Merge(in acc, in localOverride) : acc;
         }
 
-        var baseLocal = new BaseOnlyLocalBuckets(in localOverride);
-        return ResolveRoot(in visualDefaults, ref baseLocal, publicClasses, out impact);
+        if (provider is ImmutableStyleProvider imm)
+        {
+            ApplyRootBucketsMultiClassBaseOnlyIndexed(imm, publicClasses, in localOverride, hasLocalBase, ref acc, ref impact);
+            return acc;
+        }
+
+        bool applyTarget = !IsUnstyled && Target.IsValid && provider.HasTarget(Target);
+        ApplyRootBucketsMultiClassBaseOnly(provider, applyTarget, publicClasses, in localOverride, hasLocalBase, ref acc, ref impact);
+        return acc;
     }
 
     /// <summary>
@@ -169,8 +202,13 @@ public readonly partial struct ComponentStyleContext
         impact = StyleImpact.None;
         StyleOverride acc = IsUnstyled ? StyleOverride.None : visualDefaults;
         IStyleProvider? provider = Provider;
-        bool applyTarget = provider is not null && !IsUnstyled && Target.IsValid && provider.HasTarget(Target);
+        if (provider is ImmutableStyleProvider imm)
+        {
+            ApplyRootBucketsMultiClassIndexed(imm, publicClasses, ref localBuckets, ref acc, ref impact);
+            return acc;
+        }
 
+        bool applyTarget = provider is not null && !IsUnstyled && Target.IsValid && provider.HasTarget(Target);
         ApplyRootBucketsMultiClass(provider, applyTarget, publicClasses, ref localBuckets, ref acc, ref impact);
         return acc;
     }
@@ -196,15 +234,24 @@ public readonly partial struct ComponentStyleContext
         in StyleOverride localOverride,
         out StyleImpact impact)
     {
-        if (Provider is null)
+        impact = StyleImpact.None;
+        StyleOverride acc = IsUnstyled ? StyleOverride.None : visualDefaults;
+        bool hasLocalBase = HasAnyOverride(in localOverride);
+        IStyleProvider? provider = Provider;
+        if (provider is null)
         {
-            impact = StyleImpact.None;
-            StyleOverride acc = IsUnstyled ? StyleOverride.None : visualDefaults;
-            return HasAnyOverride(in localOverride) ? StyleOverride.Merge(in acc, in localOverride) : acc;
+            return hasLocalBase ? StyleOverride.Merge(in acc, in localOverride) : acc;
         }
 
-        var baseLocal = new BaseOnlyLocalBuckets(in localOverride);
-        return ResolvePart(part, in visualDefaults, ref baseLocal, out impact);
+        if (provider is ImmutableStyleProvider imm)
+        {
+            ApplyPartBucketsBaseOnlyIndexed(imm, part, in localOverride, hasLocalBase, ref acc, ref impact);
+            return acc;
+        }
+
+        bool applyTarget = !IsUnstyled && Target.IsValid && part.IsValid && provider.HasTarget(Target);
+        ApplyPartBucketsBaseOnly(provider, applyTarget, part, in localOverride, hasLocalBase, ref acc, ref impact);
+        return acc;
     }
 
     /// <summary>
@@ -220,8 +267,13 @@ public readonly partial struct ComponentStyleContext
         impact = StyleImpact.None;
         StyleOverride acc = IsUnstyled ? StyleOverride.None : visualDefaults;
         IStyleProvider? provider = Provider;
-        bool applyTarget = provider is not null && !IsUnstyled && Target.IsValid && part.IsValid && provider.HasTarget(Target);
+        if (provider is ImmutableStyleProvider imm)
+        {
+            ApplyPartBucketsIndexed(imm, part, ref localBuckets, ref acc, ref impact);
+            return acc;
+        }
 
+        bool applyTarget = provider is not null && !IsUnstyled && Target.IsValid && part.IsValid && provider.HasTarget(Target);
         ApplyPartBuckets(provider, applyTarget, part, ref localBuckets, ref acc, ref impact);
         return acc;
     }
@@ -261,26 +313,4 @@ public readonly partial struct ComponentStyleContext
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool HasAnyOverride(in StyleOverride o) =>
         o.Mask != StyleOverrideMask.None || o.HasLayoutPatch || o.HasFxPatch;
-
-    private readonly struct BaseOnlyLocalBuckets : ILocalStyleBuckets
-    {
-        private readonly StyleOverride _localBase;
-        private readonly bool _hasBase;
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public BaseOnlyLocalBuckets(in StyleOverride localBase)
-        {
-            _hasBase = HasAnyOverride(in localBase);
-            _localBase = _hasBase ? localBase : default;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void ApplyLocalBucket(StyleConditionBucket condition, StyleBreakpointBucket breakpoint, ref StyleOverride target)
-        {
-            if (_hasBase && condition == StyleConditionBucket.Base && breakpoint == StyleBreakpointBucket.None)
-            {
-                target = StyleOverride.Merge(in target, in _localBase);
-            }
-        }
-    }
 }

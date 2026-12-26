@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Ravia.Compiler.WebCss;
 using Xunit;
 
 namespace Ravia.Compiler.Tests;
@@ -318,15 +319,16 @@ public sealed class LaneBW6aWebCssEmitterTests
 
         string css = ExtractStylesheetText(cssTree1);
 
-        // 0. Explicit @layer precedence header for multi-assembly order independence (reset before fallback).
-        Assert.Contains("@layer ravia-reset, ravia-fallback, ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-hover, ravia-focus, ravia-active, ravia-disabled, ravia-sm, ravia-md, ravia-lg, ravia-xl;", css, StringComparison.Ordinal);
+        // 0. Explicit unified state-outer/breakpoint-inner @layer precedence header for multi-assembly order independence.
+        Assert.Contains(WebCssStylesheetEmitter.M16LayerOrderDeclaration, css, StringComparison.Ordinal);
         Assert.Contains("@layer ravia-reset {", css, StringComparison.Ordinal);
         Assert.Contains("@layer ravia-r0 {", css, StringComparison.Ordinal);
         Assert.Contains("@layer ravia-r1 {", css, StringComparison.Ordinal);
         Assert.Contains("@layer ravia-r2 {", css, StringComparison.Ordinal);
         Assert.Contains("@layer ravia-r3 {", css, StringComparison.Ordinal);
-        Assert.Contains("@layer ravia-sm {", css, StringComparison.Ordinal);
-        Assert.Contains("@layer r0, r1, r2, r3;", css, StringComparison.Ordinal);
+        Assert.Contains("@layer ravia-hover {", css, StringComparison.Ordinal);
+        Assert.Contains("@layer none, sm, md, lg, xl;", css, StringComparison.Ordinal);
+        Assert.Contains("@layer orig-default, orig-global, orig-scope, orig-variant, orig-class, r0, r1, r2, r3, orig-local;", css, StringComparison.Ordinal);
 
         // 1. @font-face rule
         Assert.Contains("font-family: \"Inter\";", css, StringComparison.Ordinal);
@@ -354,9 +356,9 @@ public sealed class LaneBW6aWebCssEmitterTests
         Assert.DoesNotContain(".p-9 {", css, StringComparison.Ordinal);
         Assert.DoesNotContain(".bg-danger {", css, StringComparison.Ordinal);
 
-        // 6. Opacity & hex: color-mix on theme var + hex alpha fold.
+        // 6. Opacity & hex: color-mix on theme var + hex alpha fold (with unconditional --ravia-bg-current/--ravia-bg-solid).
         Assert.Contains("color-mix(in srgb, var(--ravia-custom-brand) 20%, transparent)", css, StringComparison.Ordinal);
-        Assert.Contains(".bg-\\[\\#1E293B\\]\\/80 { background-color: #1e293bcc; }", css, StringComparison.Ordinal);
+        Assert.Contains(".bg-\\[\\#1E293B\\]\\/80 { background-color: #1e293bcc; --ravia-bg-current: #1e293bcc; --ravia-bg-solid: initial; }", css, StringComparison.Ordinal);
 
         // 7. RTL logical properties + dir-auto
         Assert.Contains(".ps-4 { padding-inline-start: 16px; }", css, StringComparison.Ordinal);
@@ -377,7 +379,8 @@ public sealed class LaneBW6aWebCssEmitterTests
         // 9. Grid, gradients, transforms, blur, explicit-gated shadow/ring
         Assert.Contains(".grid-cols-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }", css, StringComparison.Ordinal);
         Assert.Contains(".grid-auto-fit-sm { display: grid; grid-template-columns: repeat(auto-fit, minmax(", css, StringComparison.Ordinal);
-        Assert.Contains(".bg-gradient-to-r { background-image: linear-gradient(90deg, var(--ravia-grad-stops,", css, StringComparison.Ordinal);
+        Assert.Contains(".bg-gradient-to-r { --ravia-bg-grad: linear-gradient(90deg, var(--ravia-grad-stops,", css, StringComparison.Ordinal);
+        Assert.Contains("background-image: var(--ravia-bg-shimmer), var(--ravia-bg-grain), var(--ravia-bg-fluted), var(--ravia-bg-grad);", css, StringComparison.Ordinal);
         Assert.Contains(".scale-105 { --ravia-sx: 1.05; --ravia-sy: 1.05;", css, StringComparison.Ordinal);
         Assert.Contains(".blur-sm { filter: blur(8px); }", css, StringComparison.Ordinal);
         Assert.DoesNotContain(".shadow-md { --ravia-shadow-color:", css, StringComparison.Ordinal);
@@ -396,8 +399,8 @@ public sealed class LaneBW6aWebCssEmitterTests
         Assert.Contains(".sm\\:hover\\:-rotate-1:hover { --ravia-rot: -1deg;", css, StringComparison.Ordinal);
 
         // 12. ActiveClass Expression ternary extraction
-        Assert.Contains(".bg-surface-elevated { background-color: var(--ravia-surface-elevated); }", css, StringComparison.Ordinal);
-        Assert.Contains(".bg-surface { background-color: var(--ravia-surface); }", css, StringComparison.Ordinal);
+        Assert.Contains(".bg-surface-elevated { background-color: var(--ravia-surface-elevated); --ravia-bg-current: var(--ravia-surface-elevated); --ravia-bg-solid: var(--ravia-surface-elevated); }", css, StringComparison.Ordinal);
+        Assert.Contains(".bg-surface { background-color: var(--ravia-surface); --ravia-bg-current: var(--ravia-surface); --ravia-bg-solid: var(--ravia-surface); }", css, StringComparison.Ordinal);
 
         // 13. Cascade rank order: p-4 (rank 0) < px-3 (rank 1) < pl-2 (rank 2)
         int p4Idx = css.IndexOf(".p-4 {", StringComparison.Ordinal);
@@ -434,7 +437,7 @@ public sealed class LaneBW6aWebCssEmitterTests
         Assert.DoesNotContain("</style", css, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("<script", css, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(".w-\\[50\\%\\] { width: 50%; }", css, StringComparison.Ordinal);
-        Assert.Contains(".bg-\\[\\#1E293B\\]\\/80 { background-color: #1e293bcc; }", css, StringComparison.Ordinal);
+        Assert.Contains(".bg-\\[\\#1E293B\\]\\/80 { background-color: #1e293bcc; --ravia-bg-current: #1e293bcc; --ravia-bg-solid: initial; }", css, StringComparison.Ordinal);
         Assert.Contains("font-family: \"CleanSans\";", css, StringComparison.Ordinal);
     }
 

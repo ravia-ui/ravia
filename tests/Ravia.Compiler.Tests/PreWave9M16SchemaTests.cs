@@ -261,29 +261,33 @@ public sealed class PreWave9M16SchemaTests
             Assert.Equal("Ravia.Styling", desc.Category);
         }
 
-        // 3. Verify frozen Web CSS layer order: no-style LayerOrderDeclaration unchanged,
-        //    and M16LayerOrderDeclaration strictly orders origin above rank with legacy ravia-r0..r3 aligned with local and ravia-a11y last.
-        Assert.Equal(
-            "@layer ravia-reset, ravia-fallback, ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-hover, ravia-focus, ravia-active, ravia-disabled, ravia-sm, ravia-md, ravia-lg, ravia-xl;",
-            WebCssStylesheetEmitter.LayerOrderDeclaration);
+        // 3. Verify unified locked Web CSS layer order (B9d / M16g.1): state-outer, breakpoint-inner,
+        //    origin layers strictly ordered before legacy ravia-r0..r3 (aligned with local), and ravia-a11y strictly last.
+        Assert.Equal(WebCssStylesheetEmitter.M16LayerOrderDeclaration, WebCssStylesheetEmitter.LayerOrderDeclaration);
 
         string m16Order = WebCssStylesheetEmitter.M16LayerOrderDeclaration;
         int idxDefault = m16Order.IndexOf("ravia-orig-default", StringComparison.Ordinal);
         int idxGlobal = m16Order.IndexOf("ravia-orig-global", StringComparison.Ordinal);
         int idxScope = m16Order.IndexOf("ravia-orig-scope", StringComparison.Ordinal);
         int idxVariant = m16Order.IndexOf("ravia-orig-variant", StringComparison.Ordinal);
+        int idxClass = m16Order.IndexOf("ravia-orig-class", StringComparison.Ordinal);
         int idxLegacyR0 = m16Order.IndexOf("ravia-r0", StringComparison.Ordinal);
         int idxLegacyR3 = m16Order.IndexOf("ravia-r3", StringComparison.Ordinal);
         int idxLocal = m16Order.IndexOf("ravia-orig-local", StringComparison.Ordinal);
-        int idxHover = m16Order.IndexOf("ravia-hover", StringComparison.Ordinal);
+        int idxSm = m16Order.IndexOf("ravia-sm", StringComparison.Ordinal);
         int idxMd = m16Order.IndexOf("ravia-md", StringComparison.Ordinal);
+        int idxXl = m16Order.IndexOf("ravia-xl", StringComparison.Ordinal);
+        int idxHover = m16Order.IndexOf("ravia-hover", StringComparison.Ordinal);
+        int idxDisabled = m16Order.IndexOf("ravia-disabled", StringComparison.Ordinal);
         int idxA11y = m16Order.IndexOf("ravia-a11y", StringComparison.Ordinal);
 
         Assert.True(idxDefault > 0 && idxDefault < idxGlobal);
         Assert.True(idxGlobal < idxScope);
         Assert.True(idxScope < idxVariant);
-        Assert.True(idxVariant < idxLegacyR0 && idxLegacyR0 < idxLegacyR3 && idxLegacyR3 < idxLocal);
-        Assert.True(idxLocal < idxHover && idxHover < idxMd && idxMd < idxA11y);
+        Assert.True(idxVariant < idxClass);
+        Assert.True(idxClass < idxLegacyR0 && idxLegacyR0 < idxLegacyR3 && idxLegacyR3 < idxLocal);
+        Assert.True(idxLocal < idxSm && idxSm < idxMd && idxMd < idxXl);
+        Assert.True(idxXl < idxHover && idxHover < idxDisabled && idxDisabled < idxA11y);
     }
 
     [Fact]

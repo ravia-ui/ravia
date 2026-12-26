@@ -285,7 +285,7 @@ public sealed class LaneCM16ControlAdoptionTests
         int nfBorder0Idx = FindNodeIndex(arena, scene.NumericId.Value, NumericRootKey);
         ref readonly ElementNode nfBorder0 = ref arena.ActiveNodes[nfBorder0Idx];
         Assert.Equal(0f, nfBorder0.Style.BorderWidth);
-        Assert.Equal(ColorToken.FromTheme(ThemeColorId.Surface), nfBorder0.Style.Background);
+        Assert.Equal(ColorToken.FromThemeOpacity(ThemeColorId.Surface, 26), nfBorder0.Style.Background);
         Assert.Equal(Corners.All(12f), nfBorder0.Style.BorderRadius);
         Assert.True(arena.TryGetNodeEffect((uint)nfBorder0Idx, out NodeEffectExt nfBorder0Eff));
         Assert.True(HasBackdropFxKind(arena, in nfBorder0Eff, GpuFxKind.LiquidGlass));

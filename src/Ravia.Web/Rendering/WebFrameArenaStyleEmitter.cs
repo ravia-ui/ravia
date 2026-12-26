@@ -29,25 +29,32 @@ internal static partial class WebFrameArenaStyleEmitter
         if (s.Background.IsVisible)
         {
             _ = tree.AppendUtf8("background-color:"u8);
-            AppendColorToken(tree, s.Background);
+            AppendColorToken(tree, s.Background, fallbackSurfaceForUnknownSlot: false, arena);
             _ = tree.AppendUtf8(";"u8);
         }
 
         if (ShouldEmitTextColor(in el))
         {
             _ = tree.AppendUtf8("color:"u8);
-            AppendColorToken(tree, s.TextColor);
+            AppendColorToken(tree, s.TextColor, fallbackSurfaceForUnknownSlot: false, arena);
             _ = tree.AppendUtf8(";"u8);
         }
 
-        if (float.IsFinite(s.BorderWidth) && s.BorderWidth > 0f)
+        bool hasPositiveUniformBorder = float.IsFinite(s.BorderWidth) && s.BorderWidth > 0f;
+        if (hasPositiveUniformBorder)
         {
             _ = tree.AppendUtf8("border:"u8);
             tree.AppendFloatUtf8(s.BorderWidth);
             _ = tree.AppendUtf8("px solid "u8);
-            if (s.BorderColor.IsVisible) AppendColorToken(tree, s.BorderColor);
+            if (s.BorderColor.IsVisible) AppendColorToken(tree, s.BorderColor, fallbackSurfaceForUnknownSlot: false, arena);
             else _ = tree.AppendUtf8("var(--ravia-border-subtle)"u8);
             _ = tree.AppendUtf8(";"u8);
+        }
+
+        bool hasPositivePerSideBorder = AppendNodeLayoutExt(tree, arena, nodeIndex, in s, hasPositiveUniformBorder);
+        if ((el.Style.Flags & StyleFlags.RoleTextInput) != 0 && !hasPositiveUniformBorder && !hasPositivePerSideBorder)
+        {
+            _ = tree.AppendUtf8("border-width:0;"u8);
         }
 
         AppendCorners(tree, in s.BorderRadius);
@@ -215,13 +222,13 @@ internal static partial class WebFrameArenaStyleEmitter
         return false;
     }
 
-    public static WebUtf8Slice EmitRichTextSpanStyle(WebNodeTree tree, in RichTextSpan span)
+    public static WebUtf8Slice EmitRichTextSpanStyle(WebNodeTree tree, in RichTextSpan span, FrameArena? arena = null)
     {
         int start = tree.Utf8Length;
         if (span.Color.IsVisible)
         {
             _ = tree.AppendUtf8("color:"u8);
-            AppendColorToken(tree, span.Color);
+            AppendColorToken(tree, span.Color, fallbackSurfaceForUnknownSlot: false, arena);
             _ = tree.AppendUtf8(";"u8);
         }
 
@@ -289,42 +296,44 @@ internal static partial class WebFrameArenaStyleEmitter
         return true;
     }
 
-    internal static void AppendColorToken(WebNodeTree tree, ColorToken token, bool fallbackSurfaceForUnknownSlot = false)
+    internal static void AppendColorToken(
+        WebNodeTree tree,
+        ColorToken token,
+        bool fallbackSurfaceForUnknownSlot = false,
+        FrameArena? arena = null)
     {
         if (token.IsLiteral)
         {
-            uint rgba = token.LiteralRgba8;
-            byte r = (byte)((rgba >> 24) & 0xFF);
-            byte g = (byte)((rgba >> 16) & 0xFF);
-            byte b = (byte)((rgba >> 8) & 0xFF);
-            byte a = (byte)(rgba & 0xFF);
-            if (a == 255)
-            {
-                _ = tree.AppendUtf8("rgb("u8);
-                tree.AppendIntUtf8(r);
-                _ = tree.AppendUtf8(","u8);
-                tree.AppendIntUtf8(g);
-                _ = tree.AppendUtf8(","u8);
-                tree.AppendIntUtf8(b);
-                _ = tree.AppendUtf8(")"u8);
-            }
-            else
-            {
-                _ = tree.AppendUtf8("rgba("u8);
-                tree.AppendIntUtf8(r);
-                _ = tree.AppendUtf8(","u8);
-                tree.AppendIntUtf8(g);
-                _ = tree.AppendUtf8(","u8);
-                tree.AppendIntUtf8(b);
-                _ = tree.AppendUtf8(","u8);
-                tree.AppendFloatUtf8(a / 255f);
-                _ = tree.AppendUtf8(")"u8);
-            }
-
+            AppendLiteralRgba(tree, token.LiteralRgba8);
             return;
         }
 
+        if (token.PaletteIndex >= 24)
+        {
+            if (token.PaletteIndex < 64 &&
+                RaviaWebCssRegistry.TryGetCustomColorVarUtf8((byte)token.PaletteIndex, out ReadOnlySpan<byte> customVar))
+            {
+                AppendCssVarColor(tree, customVar, token);
+                return;
+            }
+
+            if (arena is not null)
+            {
+                uint resolved = arena.ActivePalette.Resolve(token).ToHexRgba();
+                if ((resolved & 0xFFu) != 0u)
+                {
+                    AppendLiteralRgba(tree, resolved);
+                    return;
+                }
+            }
+        }
+
         ReadOnlySpan<byte> varName = ResolveThemeColorVar((ThemeColorId)token.PaletteIndex, fallbackSurfaceForUnknownSlot);
+        AppendCssVarColor(tree, varName, token);
+    }
+
+    private static void AppendCssVarColor(WebNodeTree tree, ReadOnlySpan<byte> varName, ColorToken token)
+    {
         if (token.HasThemeAlphaScale)
         {
             int pct = (int)MathF.Round(token.ThemeAlphaMultiplier * 100f);
@@ -340,6 +349,94 @@ internal static partial class WebFrameArenaStyleEmitter
             _ = tree.AppendUtf8(varName);
             _ = tree.AppendUtf8(")"u8);
         }
+    }
+
+    private static void AppendLiteralRgba(WebNodeTree tree, uint rgba)
+    {
+        byte r = (byte)((rgba >> 24) & 0xFF);
+        byte g = (byte)((rgba >> 16) & 0xFF);
+        byte b = (byte)((rgba >> 8) & 0xFF);
+        byte a = (byte)(rgba & 0xFF);
+        if (a == 255)
+        {
+            _ = tree.AppendUtf8("rgb("u8);
+            tree.AppendIntUtf8(r);
+            _ = tree.AppendUtf8(","u8);
+            tree.AppendIntUtf8(g);
+            _ = tree.AppendUtf8(","u8);
+            tree.AppendIntUtf8(b);
+            _ = tree.AppendUtf8(")"u8);
+        }
+        else
+        {
+            _ = tree.AppendUtf8("rgba("u8);
+            tree.AppendIntUtf8(r);
+            _ = tree.AppendUtf8(","u8);
+            tree.AppendIntUtf8(g);
+            _ = tree.AppendUtf8(","u8);
+            tree.AppendIntUtf8(b);
+            _ = tree.AppendUtf8(","u8);
+            tree.AppendFloatUtf8(a / 255f);
+            _ = tree.AppendUtf8(")"u8);
+        }
+    }
+
+    private static bool AppendNodeLayoutExt(
+        WebNodeTree tree,
+        FrameArena arena,
+        uint nodeIndex,
+        in Style s,
+        bool hasPositiveUniformBorder)
+    {
+        if (!arena.TryGetNodeLayoutExt(nodeIndex, out NodeLayoutExt ext))
+        {
+            return false;
+        }
+
+        TextDirection dir = ext.TextDirection;
+        if (dir == TextDirection.Rtl)
+        {
+            _ = tree.AppendUtf8("direction:rtl;"u8);
+        }
+        else if (dir == TextDirection.Ltr)
+        {
+            _ = tree.AppendUtf8("direction:ltr;"u8);
+        }
+        else if (dir == TextDirection.Auto)
+        {
+            _ = tree.AppendUtf8("unicode-bidi:plaintext;text-align:start;"u8);
+        }
+
+        if (!ext.HasPerSideBorders)
+        {
+            return false;
+        }
+
+        float top = NodeLayoutExt.DecodePx16(ext.BorderTopPx16);
+        float right = NodeLayoutExt.DecodePx16(ext.BorderRightPx16);
+        float bottom = NodeLayoutExt.DecodePx16(ext.BorderBottomPx16);
+        float left = NodeLayoutExt.DecodePx16(ext.BorderLeftPx16);
+        bool anyPositive = top > 0f || right > 0f || bottom > 0f || left > 0f;
+
+        _ = tree.AppendUtf8("border-top-width:"u8);
+        tree.AppendFloatUtf8(top);
+        _ = tree.AppendUtf8("px;border-right-width:"u8);
+        tree.AppendFloatUtf8(right);
+        _ = tree.AppendUtf8("px;border-bottom-width:"u8);
+        tree.AppendFloatUtf8(bottom);
+        _ = tree.AppendUtf8("px;border-left-width:"u8);
+        tree.AppendFloatUtf8(left);
+        _ = tree.AppendUtf8("px;"u8);
+
+        if (anyPositive && !hasPositiveUniformBorder)
+        {
+            _ = tree.AppendUtf8("border-style:solid;border-color:"u8);
+            if (s.BorderColor.IsVisible) AppendColorToken(tree, s.BorderColor, fallbackSurfaceForUnknownSlot: false, arena);
+            else _ = tree.AppendUtf8("var(--ravia-border-subtle)"u8);
+            _ = tree.AppendUtf8(";"u8);
+        }
+
+        return anyPositive;
     }
 
     private static ReadOnlySpan<byte> ResolveThemeColorVar(ThemeColorId id, bool fallbackSurfaceForUnknownSlot = false) => id switch

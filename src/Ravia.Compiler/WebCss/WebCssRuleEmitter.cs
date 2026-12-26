@@ -88,6 +88,56 @@ internal static partial class WebCssRuleEmitter
         ["ScrollbarThumb"] = "--ravia-scrollbar-thumb",
     };
 
+    internal static bool IsGuaranteedOpaqueColor(TailwindColor color, CustomThemeModel customTheme)
+    {
+        if (color.AlphaScale.HasValue && color.AlphaScale.Value < 255)
+        {
+            return false;
+        }
+
+        if (color.IsLiteral)
+        {
+            return (color.LiteralRgba8 & 0xFFu) == 255u;
+        }
+
+        if (color.CustomSlotIndex.HasValue)
+        {
+            for (int i = 0; i < customTheme.Colors.Length; i++)
+            {
+                CustomThemeColorEntry c = customTheme.Colors[i];
+                if (!c.IsBuiltInOverride && c.SlotIndex == color.CustomSlotIndex.Value)
+                {
+                    return (c.DarkRgba8 & 0xFFu) == 255u && (c.LightRgba8 & 0xFFu) == 255u;
+                }
+            }
+
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(color.ThemeEnumMember))
+        {
+            for (int i = 0; i < customTheme.Colors.Length; i++)
+            {
+                CustomThemeColorEntry c = customTheme.Colors[i];
+                if (c.IsBuiltInOverride && string.Equals(c.BuiltInEnumMember, color.ThemeEnumMember, StringComparison.Ordinal))
+                {
+                    return (c.DarkRgba8 & 0xFFu) == 255u && (c.LightRgba8 & 0xFFu) == 255u;
+                }
+            }
+
+            return color.ThemeEnumMember is not (
+                "Transparent" or
+                "AccentMuted" or
+                "Shadow" or
+                "BadgeBorder" or
+                "FocusRing" or
+                "Selection" or
+                "ScrollbarThumb");
+        }
+
+        return false;
+    }
+
     public static bool TryGetBuiltInCssVarName(string? builtInEnumMember, out string cssVarName)
     {
         if (builtInEnumMember is not null && ThemeEnumToCssVar.TryGetValue(builtInEnumMember, out string? found))
@@ -104,8 +154,7 @@ internal static partial class WebCssRuleEmitter
         string fullToken,
         CustomThemeModel customTheme,
         out WebCssRuleEntry entry,
-        bool emitGlassBgVars = false,
-        bool emitBgLayerVars = false)
+        bool emitBgLayerVars = true)
     {
         entry = default;
         if (string.IsNullOrWhiteSpace(fullToken))
@@ -153,7 +202,7 @@ internal static partial class WebCssRuleEmitter
         }
 
         // Standard spacing, sizing, colors, typography, and borders from StyleDelta.
-        return TryBuildCoreDeltaRule(fullToken, bare, d, customTheme, bp, state, out entry, emitGlassBgVars);
+        return TryBuildCoreDeltaRule(fullToken, bare, d, customTheme, bp, state, out entry);
     }
 
     private static bool TrySplitPrefixes(
@@ -429,8 +478,7 @@ internal static partial class WebCssRuleEmitter
         CustomThemeModel customTheme,
         TailwindBreakpoint bp,
         WebCssVariantState state,
-        out WebCssRuleEntry entry,
-        bool emitGlassBgVars = false)
+        out WebCssRuleEntry entry)
     {
         entry = default;
         var sb = new StringBuilder(96);
@@ -557,16 +605,16 @@ internal static partial class WebCssRuleEmitter
             if (d.RadiusBottomLeft.HasValue) AppendDecl(sb, "border-bottom-left-radius", FormatPx(d.RadiusBottomLeft.Value));
         }
 
-        // Colors
+        // Colors (unconditionally emit --ravia-bg-current and --ravia-bg-solid on bg-* so precompiled
+        // non-glass libraries compose cleanly under app-level reduced-transparency Glass fallbacks).
         if (d.Background.HasValue)
         {
             string bgCss = FormatCssColor(d.Background.Value, customTheme);
             AppendDecl(sb, "background-color", bgCss);
-            if (emitGlassBgVars)
-            {
-                AppendDecl(sb, "--ravia-bg-current", bgCss);
-                AppendDecl(sb, "--ravia-bg-solid", d.Background.Value.IsVisible ? FormatCssSolidColor(d.Background.Value, customTheme) : "initial");
-            }
+            AppendDecl(sb, "--ravia-bg-current", bgCss);
+            AppendDecl(sb, "--ravia-bg-solid", IsGuaranteedOpaqueColor(d.Background.Value, customTheme)
+                ? FormatCssSolidColor(d.Background.Value, customTheme)
+                : "initial");
         }
         if (d.TextColor.HasValue) AppendDecl(sb, "color", FormatCssColor(d.TextColor.Value, customTheme));
         if (d.BorderColor.HasValue) AppendDecl(sb, "border-color", FormatCssColor(d.BorderColor.Value, customTheme));

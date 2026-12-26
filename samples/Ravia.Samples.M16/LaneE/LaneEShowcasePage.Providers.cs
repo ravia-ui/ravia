@@ -251,11 +251,14 @@ public sealed partial class LaneEShowcasePage
     private static ImmutableStyleProvider CreateGlassProvider(bool includeDebug)
     {
         StyleOverride glassSurface = StyleOverride.Empty
-            .WithLiquidGlass(14f, 0.35f, 0.12f, 0.45f)
-            .WithInnerShadow(new InnerShadow(0f, 1f, 6f, 0f, ColorToken.FromHexRgba(0xFFFFFF30u)))
-            .WithBackground(ColorToken.FromHexRgba(0xFFFFFF20u))
+            .WithBackdropBlur(12f)
+            .WithBackdropSaturation(1.35f)
+            .WithBackdropFallbackColor(ColorToken.FromTheme(ThemeColorId.Surface), forceSolid: false)
+            .WithLiquidGlass(18f, 0.55f, 0.28f, 0.78f)
+            .WithInnerShadow(new InnerShadow(0f, 1f, 6f, 0f, ColorToken.FromHexRgba(0xFFFFFF48u)))
+            .WithBackground(ColorToken.FromThemeOpacity(ThemeColorId.Surface, 26))
             .WithBorderWidth(1f)
-            .WithBorderColor(ColorToken.FromHexRgba(0xFFFFFF40u));
+            .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderStrong));
 
         StyleOverride baseBtn = StyleOverride.Merge(
             in glassSurface,

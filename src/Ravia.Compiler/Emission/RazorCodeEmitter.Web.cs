@@ -25,6 +25,8 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
     public readonly bool HasCanvas2DApi;
     public readonly bool HasImageAriaApi;
     public readonly bool HasSystemMaterialApi;
+    public readonly bool HasM16StyleApi;
+    public readonly bool HasCustomColorSlotApi;
 
     public WebEmissionCapabilities(
         bool emitWeb,
@@ -36,7 +38,9 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         bool hasDomParityApi = false,
         bool hasCanvas2DApi = false,
         bool hasImageAriaApi = false,
-        bool hasSystemMaterialApi = false)
+        bool hasSystemMaterialApi = false,
+        bool hasM16StyleApi = false,
+        bool hasCustomColorSlotApi = false)
     {
         EmitWeb = emitWeb;
         HasCssRegistry = hasCssRegistry;
@@ -48,6 +52,8 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         HasCanvas2DApi = hasCanvas2DApi;
         HasImageAriaApi = hasImageAriaApi;
         HasSystemMaterialApi = hasSystemMaterialApi;
+        HasM16StyleApi = hasM16StyleApi;
+        HasCustomColorSlotApi = hasCustomColorSlotApi;
     }
 
     public bool Equals(WebEmissionCapabilities other) =>
@@ -60,7 +66,9 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         HasDomParityApi == other.HasDomParityApi &&
         HasCanvas2DApi == other.HasCanvas2DApi &&
         HasImageAriaApi == other.HasImageAriaApi &&
-        HasSystemMaterialApi == other.HasSystemMaterialApi;
+        HasSystemMaterialApi == other.HasSystemMaterialApi &&
+        HasM16StyleApi == other.HasM16StyleApi &&
+        HasCustomColorSlotApi == other.HasCustomColorSlotApi;
 
     public override bool Equals(object? obj) => obj is WebEmissionCapabilities other && Equals(other);
 
@@ -74,7 +82,9 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         (HasDomParityApi ? 64 : 0) |
         (HasCanvas2DApi ? 128 : 0) |
         (HasImageAriaApi ? 256 : 0) |
-        (HasSystemMaterialApi ? 512 : 0);
+        (HasSystemMaterialApi ? 512 : 0) |
+        (HasM16StyleApi ? 1024 : 0) |
+        (HasCustomColorSlotApi ? 2048 : 0);
 }
 
 internal sealed partial class RazorCodeEmitter
@@ -119,6 +129,7 @@ internal sealed partial class RazorCodeEmitter
     private int _webFragmentCounter;
     private uint _webSyntheticKeyCounter;
     private uint _webCascadeCounter;
+    private int _webStyleScopeCounter;
 
     private sealed class ReferenceNodeComparer : IEqualityComparer<RazorElementNode>
     {
@@ -337,6 +348,7 @@ internal sealed partial class RazorCodeEmitter
         _webFragmentCounter = 0;
         _webSyntheticKeyCounter = 0x8000_0000u;
         _webCascadeCounter = 0;
+        _webStyleScopeCounter = 0;
 
         EmitWebNodeList(_doc.RootNodes, indent: 8);
 

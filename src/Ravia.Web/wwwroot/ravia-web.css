@@ -4,14 +4,47 @@
  * for <Popover> and <Tooltip> (0 JS layout measurements, 0 pointermove C# churn).
  */
 
-@layer ravia-reset, ravia-fallback, ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-hover, ravia-focus, ravia-active, ravia-disabled, ravia-sm, ravia-md, ravia-lg, ravia-xl;
-@layer ravia-a11y;
+@layer ravia-reset, ravia-fallback, ravia-orig-default, ravia-orig-global, ravia-orig-scope, ravia-orig-variant, ravia-orig-class, ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-orig-local, ravia-sm, ravia-md, ravia-lg, ravia-xl, ravia-hover, ravia-focus, ravia-active, ravia-disabled, ravia-a11y;
 
 @layer ravia-reset {
     *,
     ::before,
     ::after {
         box-sizing: border-box;
+        --ravia-tx: 0px;
+        --ravia-ty: 0px;
+        --ravia-rot: 0deg;
+        --ravia-sx: 1;
+        --ravia-sy: 1;
+        --ravia-ring-val: 0 0 #0000;
+        --ravia-ring-color: var(--ravia-focus-ring);
+        --ravia-ring-glow-val: 0 0 #0000;
+        --ravia-ring-glow-color: var(--ravia-focus-ring);
+        --ravia-shadow-val: 0 0 #0000;
+        --ravia-shadow-color: var(--ravia-shadow);
+        --ravia-inner-shadow-val: 0 0 #0000;
+        --ravia-inner-shadow-color: var(--ravia-shadow);
+        --ravia-glass-rim-val: 0 0 #0000;
+        --ravia-grad-from: transparent;
+        --ravia-grad-via: transparent;
+        --ravia-grad-to: transparent;
+        --ravia-grad-from-pos: 0%;
+        --ravia-grad-via-pos: 50%;
+        --ravia-grad-to-pos: 100%;
+        --ravia-grad-stops: initial;
+        --ravia-bd-blur: 0px;
+        --ravia-bd-sat: 1;
+        --ravia-bd-contrast: 1;
+        --ravia-bg-current: transparent;
+        --ravia-bg-solid: initial;
+        --ravia-glass-fallback-bg: initial;
+        --ravia-shimmer-color: rgba(255, 255, 255, 0.27);
+        --ravia-bg-shimmer: linear-gradient(transparent, transparent);
+        --ravia-bg-shimmer-size: auto;
+        --ravia-bg-grain: linear-gradient(transparent, transparent);
+        --ravia-bg-fluted: linear-gradient(transparent, transparent);
+        --ravia-bg-grad: linear-gradient(transparent, transparent);
+        border-color: var(--ravia-border-subtle);
     }
 }
 
@@ -84,10 +117,16 @@
 
     .ravia-input,
     .ravia-textarea {
+        font: inherit;
+    }
+
+    .ravia-input:not([data-ravia-unstyled="1"]),
+    .ravia-textarea:not([data-ravia-unstyled="1"]) {
+        --ravia-bg-current: var(--ravia-surface-elevated);
+        --ravia-bg-solid: var(--ravia-surface-elevated);
         background-color: var(--ravia-surface-elevated);
         color: var(--ravia-text-primary);
         border: 1px solid var(--ravia-border-subtle);
-        font: inherit;
     }
 
     .ravia-link {
@@ -139,13 +178,17 @@
         z-index: 1000;
         inset: auto;
         margin: 0;
+        position-try-fallbacks: flip-block, flip-inline;
+    }
+
+    .ravia-popover:not([data-ravia-unstyled="1"]),
+    .ravia-tooltip:not([data-ravia-unstyled="1"]) {
         padding: 0.5rem 0.75rem;
         border-radius: 0.5rem;
         background-color: var(--ravia-surface-elevated);
         color: var(--ravia-text-primary);
         border: 1px solid var(--ravia-border-subtle);
         box-shadow: 0 8px 24px var(--ravia-shadow);
-        position-try-fallbacks: flip-block, flip-inline;
     }
 
     .ravia-tooltip {
@@ -182,14 +225,19 @@
     dialog,
     .ravia-dialog,
     .ravia-bottom-sheet {
+        max-width: min(92vw, 36rem);
+        max-height: 90vh;
+    }
+
+    dialog:not([data-ravia-unstyled="1"]),
+    .ravia-dialog:not([data-ravia-unstyled="1"]),
+    .ravia-bottom-sheet:not([data-ravia-unstyled="1"]) {
         padding: 1rem;
         border-radius: 0.75rem;
         background-color: var(--ravia-surface-elevated);
         color: var(--ravia-text-primary);
         border: 1px solid var(--ravia-border-subtle);
         box-shadow: 0 16px 40px var(--ravia-shadow);
-        max-width: min(92vw, 36rem);
-        max-height: 90vh;
     }
 
     dialog::backdrop,
@@ -388,6 +436,40 @@
     .select-text { user-select: text; }
 }
 
+@layer ravia-orig-default {
+    @layer r0, r1, r2, r3;
+
+    @layer r0 {
+        .ravia-row {
+            display: flex;
+            flex-direction: row;
+        }
+
+        .ravia-col {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .ravia-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .ravia-scroll {
+            display: flex;
+            flex-direction: column;
+            overflow: auto;
+        }
+
+        .ravia-virtualize {
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+        }
+    }
+}
+
 @layer ravia-r3 {
     /* Default WCAG-AA active link badge (applied only when ActiveClass & ActiveContent are absent) */
     .ravia-link-active {
@@ -399,10 +481,22 @@
 }
 
 @layer ravia-disabled {
-    .ravia-link-disabled {
-        opacity: 0.55;
-        pointer-events: none;
-        cursor: not-allowed;
+    @layer none, sm, md, lg, xl;
+
+    @layer none {
+        @layer orig-default, orig-global, orig-scope, orig-variant, orig-class, r0, r1, r2, r3, orig-local;
+
+        @layer orig-default {
+            @layer r0, r1, r2, r3;
+
+            @layer r0 {
+                .ravia-link-disabled {
+                    opacity: 0.55;
+                    pointer-events: none;
+                    cursor: not-allowed;
+                }
+            }
+        }
     }
 }
 
@@ -415,47 +509,50 @@
 @layer ravia-fallback {
     .ravia-system-material {
         display: flex;
+    }
+
+    .ravia-system-material:not([data-ravia-unstyled="1"]) {
         background-color: var(--ravia-material-fallback, var(--ravia-surface));
     }
 
-    .ravia-material-glass {
+    .ravia-material-glass:not([data-ravia-unstyled="1"]) {
         background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-surface)) 72%, transparent);
         backdrop-filter: blur(20px) saturate(1.5);
         -webkit-backdrop-filter: blur(20px) saturate(1.5);
     }
 
-    .ravia-material-sidebar {
+    .ravia-material-sidebar:not([data-ravia-unstyled="1"]) {
         background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-surface)) 82%, transparent);
         backdrop-filter: blur(16px) saturate(1.35);
         -webkit-backdrop-filter: blur(16px) saturate(1.35);
     }
 
-    .ravia-material-header {
+    .ravia-material-header:not([data-ravia-unstyled="1"]) {
         background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-surface)) 86%, transparent);
         backdrop-filter: blur(12px) saturate(1.25);
         -webkit-backdrop-filter: blur(12px) saturate(1.25);
     }
 
-    .ravia-material-popover {
+    .ravia-material-popover:not([data-ravia-unstyled="1"]) {
         background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-surface-elevated)) 84%, transparent);
         backdrop-filter: blur(18px) saturate(1.4);
         -webkit-backdrop-filter: blur(18px) saturate(1.4);
     }
 
-    .ravia-material-hud-window {
+    .ravia-material-hud-window:not([data-ravia-unstyled="1"]) {
         background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-surface-elevated)) 78%, transparent);
         backdrop-filter: blur(22px) saturate(1.45);
         -webkit-backdrop-filter: blur(22px) saturate(1.45);
     }
 
-    .ravia-material-under-window-background {
+    .ravia-material-under-window-background:not([data-ravia-unstyled="1"]) {
         background-color: color-mix(in srgb, var(--ravia-material-fallback, var(--ravia-app-background)) 88%, transparent);
         backdrop-filter: blur(24px) saturate(1.3);
         -webkit-backdrop-filter: blur(24px) saturate(1.3);
     }
 
-    .ravia-material-none,
-    .ravia-material-degraded {
+    .ravia-material-none:not([data-ravia-unstyled="1"]),
+    .ravia-material-degraded:not([data-ravia-unstyled="1"]) {
         background-color: var(--ravia-material-fallback, var(--ravia-surface));
         backdrop-filter: none;
         -webkit-backdrop-filter: none;

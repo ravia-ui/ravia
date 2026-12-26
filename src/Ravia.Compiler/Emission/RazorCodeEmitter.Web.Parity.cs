@@ -54,8 +54,9 @@ internal sealed partial class RazorCodeEmitter
         string testIdArg = BuildWebOptionalStringArg(el, "TestId");
         string? eventMaskExpr = ResolveWebEventMaskExpr(isButton: false, eventSlotId, rec?.BoundEvents);
         string nodeVar = "__wrt" + baseKey.ToString(CultureInfo.InvariantCulture);
+        bool styleHook = HasWebM16StyleHook();
 
-        bool needsBlock = (rec?.BoundEvents is { Count: > 0 }) || eventMaskExpr is not null;
+        bool needsBlock = (rec?.BoundEvents is { Count: > 0 }) || eventMaskExpr is not null || styleHook;
         int inner = indent;
         string keyArg = keyExpr;
         if (needsBlock)
@@ -71,7 +72,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         AppendWebIndent(inner);
-        if (eventMaskExpr is not null)
+        if (eventMaskExpr is not null || styleHook)
         {
             _webBody.Append("int ").Append(nodeVar).Append(" = ");
         }
@@ -92,6 +93,8 @@ internal sealed partial class RazorCodeEmitter
             AppendWebIndent(inner);
             _webBody.Append("b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(eventMaskExpr).AppendLine(");");
         }
+
+        EmitWebPrimitiveStyleMetadata(el, nodeVar, inner);
 
         EmitWebRichTextChildren(el.Children, inner);
 
@@ -434,11 +437,19 @@ internal sealed partial class RazorCodeEmitter
         string keyExpr = BuildWebStableKeyExpression(baseKey, FindWebAttrValue(el, "@key"));
         string classArg = BuildWebClassArg(el, isOptOut ? "select-none" : "select-text");
 
+        string nodeVar = "__wsa" + baseKey.ToString(CultureInfo.InvariantCulture);
+
         if (!_webCapabilities.HasDomParityApi)
         {
             AppendWebIndent(indent);
-            _webBody.Append("b.OpenElement(global::Ravia.Web.WebNodeKind.Box, selfId.Value, ")
+            _webBody.Append("int ").Append(nodeVar)
+                .Append(" = b.OpenElement(global::Ravia.Web.WebNodeKind.Box, selfId.Value, ")
                 .Append(keyExpr).Append(", ").Append(classArg).AppendLine(");");
+            if (HasWebM16StyleHook())
+            {
+                EmitWebNodeDirectionIfNeeded(el, nodeVar, indent, checkNodeCount: false);
+            }
+
             EmitWebNodeList(el.Children, indent);
             AppendWebIndent(indent);
             _webBody.AppendLine("b.CloseElement();");
@@ -448,9 +459,9 @@ internal sealed partial class RazorCodeEmitter
         string ariaArg = BuildWebOptionalStringArg(el, "AriaLabel");
         string testIdArg = BuildWebOptionalStringArg(el, "TestId");
         string? eventMaskExpr = ResolveWebEventMaskExpr(isButton: false, eventSlotId, rec?.BoundEvents);
-        string nodeVar = "__wsa" + baseKey.ToString(CultureInfo.InvariantCulture);
+        bool captureNode = eventMaskExpr is not null || HasWebM16StyleHook();
 
-        bool needsBlock = (rec?.BoundEvents is { Count: > 0 }) || eventMaskExpr is not null;
+        bool needsBlock = (rec?.BoundEvents is { Count: > 0 }) || captureNode;
         int inner = indent;
         string keyArg = keyExpr;
         if (needsBlock)
@@ -466,7 +477,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         AppendWebIndent(inner);
-        if (eventMaskExpr is not null)
+        if (captureNode)
         {
             _webBody.Append("int ").Append(nodeVar).Append(" = ");
         }
@@ -485,6 +496,11 @@ internal sealed partial class RazorCodeEmitter
         {
             AppendWebIndent(inner);
             _webBody.Append("b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(eventMaskExpr).AppendLine(");");
+        }
+
+        if (HasWebM16StyleHook())
+        {
+            EmitWebNodeDirectionIfNeeded(el, nodeVar, inner, checkNodeCount: false);
         }
 
         EmitWebNodeList(el.Children, inner);
@@ -535,13 +551,14 @@ internal sealed partial class RazorCodeEmitter
         string dataVar = "__wdragData" + suffix;
         string nodeVar = "__wdn" + suffix;
         string? eventMaskExpr = BuildWebEventMaskExpr(isButton: false, rec?.BoundEvents);
+        bool captureNode = eventMaskExpr is not null || HasWebM16StyleHook();
         AppendWebIndent(inner);
         _webBody.Append("uint ").Append(keyVar).Append(" = ").Append(keyExpr).AppendLine(";");
         EmitWebEventBindingsIfNeeded(rec, keyVar, inner);
         AppendWebIndent(inner);
         _webBody.Append("var ").Append(dataVar).Append(" = ").Append(dataExpr).AppendLine(";");
         AppendWebIndent(inner);
-        if (eventMaskExpr is not null)
+        if (captureNode)
         {
             _webBody.Append("int ").Append(nodeVar).Append(" = ");
         }
@@ -562,6 +579,11 @@ internal sealed partial class RazorCodeEmitter
         {
             AppendWebIndent(inner);
             _webBody.Append("b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(eventMaskExpr).AppendLine(");");
+        }
+
+        if (HasWebM16StyleHook())
+        {
+            EmitWebNodeDirectionIfNeeded(el, nodeVar, inner, checkNodeCount: false);
         }
 
         KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushWebExplicitKeyScope(keyVar) : null;
@@ -610,11 +632,12 @@ internal sealed partial class RazorCodeEmitter
         string keyVar = "__wdtk" + baseKey.ToString(CultureInfo.InvariantCulture);
         string nodeVar = "__wdtn" + baseKey.ToString(CultureInfo.InvariantCulture);
         string? eventMaskExpr = BuildWebEventMaskExpr(isButton: false, rec?.BoundEvents);
+        bool captureNode = eventMaskExpr is not null || HasWebM16StyleHook();
         AppendWebIndent(inner);
         _webBody.Append("uint ").Append(keyVar).Append(" = ").Append(keyExpr).AppendLine(";");
         EmitWebEventBindingsIfNeeded(rec, keyVar, inner);
         AppendWebIndent(inner);
-        if (eventMaskExpr is not null)
+        if (captureNode)
         {
             _webBody.Append("int ").Append(nodeVar).Append(" = ");
         }
@@ -634,6 +657,11 @@ internal sealed partial class RazorCodeEmitter
         {
             AppendWebIndent(inner);
             _webBody.Append("b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(eventMaskExpr).AppendLine(");");
+        }
+
+        if (HasWebM16StyleHook())
+        {
+            EmitWebNodeDirectionIfNeeded(el, nodeVar, inner, checkNodeCount: false);
         }
 
         KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushWebExplicitKeyScope(keyVar) : null;

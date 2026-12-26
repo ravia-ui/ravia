@@ -7,9 +7,9 @@ namespace Ravia.Controls;
 /// </summary>
 /// <remarks>
 /// <see cref="ControlStyleDescriptor.EntryPoint"/>, <see cref="ControlStyleDescriptor.RequiresStyleVariantSelector"/>,
-/// and <see cref="ControlStyleDescriptor.PlannedParts"/> reflect the live <c>C9b</c> adopted control contract,
-/// while <see cref="ControlStyleDescriptor.Minima"/> and <see cref="ControlStyleDescriptor.VisualDefaults"/>
-/// preserve the locked alpha.5 baseline snapshots used to detect visual drift.
+/// and <see cref="ControlStyleDescriptor.PlannedParts"/> reflect the live <c>C9b</c>/<c>C9c</c> adopted control
+/// and published composite <c>@part</c> contract, while <see cref="ControlStyleDescriptor.Minima"/> and
+/// <see cref="ControlStyleDescriptor.VisualDefaults"/> preserve the locked alpha.5 baseline snapshots used to detect visual drift.
 /// </remarks>
 internal static class ControlStyleInventory
 {

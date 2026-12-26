@@ -424,6 +424,7 @@ internal static partial class ComponentStyleEmitter
 
         // CreateAll
         sb.AppendLine("    /// <summary>Creates fresh <see cref=\"global::Ravia.ImmutableStyleProvider\"/> instances for all selectable design systems.</summary>");
+        sb.AppendLine("    /// <remarks>Default <paramref name=\"isRtl\"/>=<c>false</c> attaches per-subtree RTL override pools so <c>DirectionOverride</c>, RTL localization, and <c>dir-rtl</c>/<c>dir-ltr</c> subtrees switch dynamically. Passing <paramref name=\"isRtl\"/>=<c>true</c> bakes fixed RTL patches into primary entries with empty override pools (no per-subtree <c>dir-ltr</c> override).</remarks>");
         sb.Append("    public static global::Ravia.ImmutableStyleProvider[] CreateAll(uint version = 1u, bool isRtl = false) => new global::Ravia.ImmutableStyleProvider[] { ");
         for (int i = 0; i < systems.Count; i++)
         {
@@ -436,6 +437,7 @@ internal static partial class ComponentStyleEmitter
 
         // TryCreate
         sb.AppendLine("    /// <summary>Creates a fresh <see cref=\"global::Ravia.ImmutableStyleProvider\"/> matching <paramref name=\"id\"/> without reflection.</summary>");
+        sb.AppendLine("    /// <remarks>Use default <paramref name=\"isRtl\"/>=<c>false</c> for apps with mixed LTR/RTL subtrees; <paramref name=\"isRtl\"/>=<c>true</c> fixes RTL across the entire provider.</remarks>");
         sb.AppendLine("    public static bool TryCreate(global::Ravia.DesignSystemId id, out global::Ravia.ImmutableStyleProvider? provider, uint version = 1u, bool isRtl = false)");
         sb.AppendLine("    {");
         sb.AppendLine("        switch (id.Value)");
@@ -535,6 +537,7 @@ internal static partial class ComponentStyleEmitter
     {
         sb.Append("    /// <summary>Creates a fresh <see cref=\"global::Ravia.ImmutableStyleProvider\"/> for <c>")
             .Append(EscapeXml(info.DisplayName)).AppendLine("</c>.</summary>");
+        sb.AppendLine("    /// <remarks>Default <paramref name=\"isRtl\"/>=<c>false</c> supports dynamic per-subtree RTL via <c>DirectionOverride</c> and <c>dir-rtl</c>/<c>dir-ltr</c>; passing <paramref name=\"isRtl\"/>=<c>true</c> fixes RTL for the entire provider.</remarks>");
         sb.Append("    public static global::Ravia.ImmutableStyleProvider Create").Append(info.MemberName)
             .AppendLine("(uint version = 1u, bool isRtl = false)");
         sb.AppendLine("    {");
@@ -573,7 +576,8 @@ internal static partial class ComponentStyleEmitter
             }
         }
 
-        bool anyRtl = false;
+        bool anyRtlRule = false;
+        bool anyRtlClass = false;
         if (ruleItems.Count > 0)
         {
             sb.AppendLine("        global::Ravia.StyleRuleEntry[] rules = new global::Ravia.StyleRuleEntry[]");
@@ -586,7 +590,7 @@ internal static partial class ComponentStyleEmitter
                 string callExpr;
                 if (item.Bucket.RtlPeer is not null)
                 {
-                    anyRtl = true;
+                    anyRtlRule = true;
                     string rtlMethod = methodName + "_Rtl";
                     EmitPatchFactoryMethod(patchMethods, rtlMethod, item.Bucket.RtlPeer);
                     callExpr = $"isRtl ? {rtlMethod}() : {methodName}()";
@@ -604,6 +608,31 @@ internal static partial class ComponentStyleEmitter
             }
 
             sb.AppendLine("        };");
+
+            if (anyRtlRule)
+            {
+                sb.AppendLine("        global::Ravia.StyleRuleEntry[] rtlRuleOverrides = isRtl");
+                sb.AppendLine("            ? global::System.Array.Empty<global::Ravia.StyleRuleEntry>()");
+                sb.AppendLine("            : new global::Ravia.StyleRuleEntry[]");
+                sb.AppendLine("        {");
+                for (int i = 0; i < ruleItems.Count; i++)
+                {
+                    RuleEmissionItem item = ruleItems[i];
+                    if (item.Bucket.RtlPeer is null)
+                    {
+                        continue;
+                    }
+
+                    string rtlMethod = $"Patch_{info.MemberName}_R{i.ToString(CultureInfo.InvariantCulture)}_Rtl";
+                    sb.Append("            new global::Ravia.StyleRuleEntry(")
+                        .Append(FormatLookupKey(item.Rule, item.Bucket))
+                        .Append(", ")
+                        .Append(rtlMethod)
+                        .AppendLine("()),");
+                }
+
+                sb.AppendLine("        };");
+            }
         }
 
         if (classItems.Count > 0)
@@ -618,7 +647,7 @@ internal static partial class ComponentStyleEmitter
                 string callExpr;
                 if (item.Bucket.RtlPeer is not null)
                 {
-                    anyRtl = true;
+                    anyRtlClass = true;
                     string rtlMethod = methodName + "_Rtl";
                     EmitPatchFactoryMethod(patchMethods, rtlMethod, item.Bucket.RtlPeer);
                     callExpr = $"isRtl ? {rtlMethod}() : {methodName}()";
@@ -638,9 +667,36 @@ internal static partial class ComponentStyleEmitter
             }
 
             sb.AppendLine("        };");
+
+            if (anyRtlClass)
+            {
+                sb.AppendLine("        global::Ravia.StylePublicClassEntry[] rtlPublicClassOverrides = isRtl");
+                sb.AppendLine("            ? global::System.Array.Empty<global::Ravia.StylePublicClassEntry>()");
+                sb.AppendLine("            : new global::Ravia.StylePublicClassEntry[]");
+                sb.AppendLine("        {");
+                for (int i = 0; i < classItems.Count; i++)
+                {
+                    RuleEmissionItem item = classItems[i];
+                    if (item.Bucket.RtlPeer is null)
+                    {
+                        continue;
+                    }
+
+                    string rtlMethod = $"Patch_{info.MemberName}_C{i.ToString(CultureInfo.InvariantCulture)}_Rtl";
+                    sb.Append("            new global::Ravia.StylePublicClassEntry(new global::Ravia.StyleClassId(0x")
+                        .Append(item.Rule.IdentityHash.ToString("X16", CultureInfo.InvariantCulture))
+                        .Append("UL), global::Ravia.StyleConditionBucket.").Append(FormatConditionBucket(item.Bucket.Condition))
+                        .Append(", global::Ravia.StyleBreakpointBucket.").Append(FormatBreakpointBucket(item.Bucket.Breakpoint))
+                        .Append(", ")
+                        .Append(rtlMethod)
+                        .AppendLine("()),");
+                }
+
+                sb.AppendLine("        };");
+            }
         }
 
-        if (!anyRtl)
+        if (!anyRtlRule && !anyRtlClass)
         {
             sb.AppendLine("        _ = isRtl;");
         }
@@ -705,6 +761,8 @@ internal static partial class ComponentStyleEmitter
             .Append(", \"").Append(EscapeCSharpString(info.DisplayName)).Append("\", version: version");
         if (ruleItems.Count > 0) sb.Append(", rules: rules");
         if (classItems.Count > 0) sb.Append(", publicClasses: publicClasses");
+        if (anyRtlRule) sb.Append(", rtlRuleOverrides: rtlRuleOverrides");
+        if (anyRtlClass) sb.Append(", rtlPublicClassOverrides: rtlPublicClassOverrides");
         if (ruleItems.Count > 0 || classItems.Count > 0)
         {
             sb.AppendLine();

@@ -400,6 +400,7 @@ public sealed partial class WebTreeDiffer
         }
 
         EmitSemanticAttrsOnCreate(currTree, in curr, parentDomId);
+        EmitStyleMetadataAttrsOnCreate(currTree, in curr, parentDomId);
         EmitEventMaskAndDnDAttrsOnCreate(in curr, parentDomId);
         EmitOverlayOnCreate(in curr, parentDomId);
         EmitProgrammaticScrollIfNeeded(in curr, parentDomId);
@@ -533,6 +534,7 @@ public sealed partial class WebTreeDiffer
         }
 
         EmitSemanticAttrsOnUpdate(prevTree, in prev, currTree, in curr, parentDomId);
+        EmitStyleMetadataAttrsOnUpdate(prevTree, in prev, currTree, in curr, parentDomId);
         EmitEventMaskAndDnDAttrsOnUpdate(in prev, in curr, parentDomId);
         EmitOverlayStateUpdates(in prev, in curr, parentDomId);
         EmitProgrammaticScrollIfNeeded(in curr, parentDomId);

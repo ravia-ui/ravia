@@ -302,7 +302,10 @@ internal unsafe partial struct FrameBuilderState
         }
 
         StyleScopeChain scopes = CaptureStyleScopeChainRaw();
-        return new ComponentStyleContext(provider, targetId, variant, unstyled, conditions, breakpoint, in scopes);
+        bool isRtl = provider is ImmutableStyleProvider { HasDirectionalRules: true }
+            ? ReadIsRtl()
+            : IsRtl;
+        return new ComponentStyleContext(provider, targetId, variant, unstyled, conditions, breakpoint, in scopes, isRtl);
     }
 
     internal Style BuildStyle(in Style structuralBase, in StyleOverride resolved)

@@ -184,9 +184,37 @@ public sealed class LaneBM16ShowcaseTests
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.Video.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.Viewport.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.Web.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Web.M16Styles.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Web.Primitives.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Web.ControlsAndMedia.cs",
+            "src/Ravia.Compiler/Emission/RazorCodeEmitter.Web.Parity.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.PublicClasses.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.PublicClasses.Helpers.cs",
             "src/Ravia.Compiler/Emission/RazorCodeEmitter.PublicClasses.Components.cs",
+            "src/Ravia.Compiler/WebCss/WebCssStylesheetEmitter.cs",
+            "src/Ravia.Compiler/WebCss/WebCssRuleEmitter.cs",
+            "src/Ravia.Compiler/WebCss/WebCssRuleEmitter.VisualsAndLayout.cs",
+            "src/Ravia.Compiler/WebCss/WebCssRuleEmitter.M13Fx.cs",
+            "src/Ravia.Compiler/WebCss/WebCssTokenCollector.cs",
+            "src/Ravia.Compiler/WebCss/WebCssDesignSystemEmitter.cs",
+            "src/Ravia.Compiler/WebCss/WebCssDesignSystemEmitter.Declarations.cs",
+            "src/Ravia.Web/Rendering/RaviaWebCssRegistry.cs",
+            "src/Ravia.Web/Rendering/WebTreeTypes.cs",
+            "src/Ravia.Web/Rendering/WebNodeTree.cs",
+            "src/Ravia.Web/Rendering/WebTreeBuilder.M16Styles.cs",
+            "src/Ravia.Web/Rendering/WebTreeDiffer.M16Styles.cs",
+            "src/Ravia.Web/Rendering/WebTreeDiffer.cs",
+            "src/Ravia.Web/Rendering/WebTreeDiffer.SemanticsAndOverlays.cs",
+            "src/Ravia.Web/Rendering/WebFrameArenaStyleEmitter.cs",
+            "src/Ravia.Web/Rendering/WebFrameArenaStyleEmitter.M13Fx.cs",
+            "src/Ravia.Web/Rendering/WebFrameArenaTranslator.cs",
+            "src/Ravia.Web/RaviaWebHost.Appearance.cs",
+            "src/Ravia.Web/RaviaWebHost.cs",
+            "src/Ravia.Web/RaviaWebHost.Environment.cs",
+            "src/Ravia.Web/Rendering/InMemoryWebDomBackend.Parity.cs",
+            "src/Ravia.Web/wwwroot/ravia-web.js",
+            "src/Ravia.Web/wwwroot/ravia-web-parity.js",
+            "src/Ravia.Web/wwwroot/ravia-web.css",
             "samples/Ravia.Samples.M16/LaneB/LaneBShowcasePage.cs",
         ];
 
@@ -197,6 +225,58 @@ public sealed class LaneBM16ShowcaseTests
             int loc = File.ReadLines(fullPath).Count();
             Assert.True(loc <= 1000, $"Non-test file '{rel}' has {loc} lines (exceeds 1,000 LOC gate).");
         }
+    }
+
+    [Fact]
+    public void B9d_MF8_ShowcaseReducedTransparencyToggleAndZeroGc()
+    {
+        using var arena = new FrameArena();
+        var host = new ComponentHost();
+        host.AttachStyleProvider(M16FakeStyleProviders.Glass);
+        var page = new LaneBShowcasePage();
+        ComponentId pageId = host.MountRoot(page);
+        InteractionSnapshot snap = default;
+
+        // Default Glass: Glass=ON, RT=0
+        host.BeginRenderFrame();
+        FrameBuilder fb0 = arena.BeginFrame(904f, 470f, 1f, in snap, host);
+        host.RenderRoot(ref fb0, pageId);
+        host.PruneUnvisitedChildren();
+        string text0 = Encoding.UTF8.GetString(arena.ActiveUtf8Bytes);
+        Assert.Contains("Lane B (B9d)", text0, StringComparison.Ordinal);
+        Assert.Contains("Glass=ON  Inner=ON  Radius=14px  Border=1px", text0, StringComparison.Ordinal);
+        Assert.Contains("RT=0", text0, StringComparison.Ordinal);
+
+        // Toggle Reduced Transparency preview -> Glass=OFF, Inner=ON, RT=1
+        page.ToggleReducedTransparencyPreview();
+        host.BeginRenderFrame();
+        FrameBuilder fb1 = arena.BeginFrame(904f, 470f, 1f, in snap, host);
+        host.RenderRoot(ref fb1, pageId);
+        host.PruneUnvisitedChildren();
+        string text1 = Encoding.UTF8.GetString(arena.ActiveUtf8Bytes);
+        Assert.Contains("Glass=OFF  Inner=ON  Radius=14px  Border=1px", text1, StringComparison.Ordinal);
+        Assert.Contains("RT=1", text1, StringComparison.Ordinal);
+
+        // Steady-state 0 B GC gate with RT enabled.
+        for (int i = 0; i < 3; i++)
+        {
+            host.BeginRenderFrame();
+            FrameBuilder fbWarm = arena.BeginFrame(904f, 470f, 1f, in snap, host);
+            host.RenderRoot(ref fbWarm, pageId);
+            host.PruneUnvisitedChildren();
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10; i++)
+        {
+            host.BeginRenderFrame();
+            FrameBuilder fb = arena.BeginFrame(904f, 470f, 1f, in snap, host);
+            host.RenderRoot(ref fb, pageId);
+            host.PruneUnvisitedChildren();
+            Assert.False(fb.Truncated);
+        }
+
+        Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
     [Fact]

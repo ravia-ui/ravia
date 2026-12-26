@@ -446,41 +446,6 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine("}");
     }
 
-    private void EmitWebStyleScope(RazorElementNode el, int indent)
-    {
-        EquatableArray<RazorNode> scopeChildren = ResolveStyleScopeChildren(el, reportDiagnostics: false);
-        string? explicitKeyExpr = FindWebAttrValue(el, "@key");
-        if (explicitKeyExpr is null)
-        {
-            EmitWebNodeList(scopeChildren, indent);
-            return;
-        }
-
-        WebElementRecord? rec = null;
-        _webElementRecords?.TryGetValue(el, out rec);
-        uint baseKey = rec is not null && rec.BaseKey != 0u ? rec.BaseKey : ++_webSyntheticKeyCounter;
-        string keyExpr = BuildWebStableKeyExpression(baseKey, explicitKeyExpr);
-        string keyVar = "__wsk" + (_webSyntheticKeyCounter++).ToString(CultureInfo.InvariantCulture);
-
-        AppendWebIndent(indent);
-        _webBody.AppendLine("{");
-        int inner = indent + 4;
-        AppendWebIndent(inner);
-        _webBody.Append("uint ").Append(keyVar).Append(" = ").Append(keyExpr).AppendLine(";");
-        KeyScopeFrame? shadowed = PushWebExplicitKeyScope(keyVar);
-        try
-        {
-            EmitWebNodeList(scopeChildren, inner);
-        }
-        finally
-        {
-            PopWebExplicitKeyScope(shadowed);
-        }
-
-        AppendWebIndent(indent);
-        _webBody.AppendLine("}");
-    }
-
     private static EquatableArray<RazorNode> UnwrapSingleChildContentForTooltipScan(EquatableArray<RazorNode> children)
     {
         RazorElementNode? single = null;

@@ -10,7 +10,7 @@ namespace Ravia.WebGpu;
 /// <see cref="WebGpuFlexLayout"/>, <see cref="WebGpuInstanceEmitter"/>, and <see cref="IWebGpuBackend"/>
 /// at 0% idle CPU.
 /// </summary>
-public sealed partial class RaviaWebGpuHost : IDisposable
+public sealed partial class RaviaWebGpuHost : IStyleInvalidationTarget, IDisposable
 {
     private sealed class WebGpuNavigationObserver : IRaviaObserver
     {
@@ -226,6 +226,7 @@ public sealed partial class RaviaWebGpuHost : IDisposable
          _dragOverlayDirty ||
          Volatile.Read(ref _hasPendingGpuUploads) != 0 ||
          _componentHost.HasDirtyComponents ||
+         _componentHost.NeedsPaint ||
          _componentHost.HasActiveControlAnimations ||
          _componentHost.HasPendingViewportRedraws ||
          _componentHost.HasActiveViewportAnimations ||
@@ -254,17 +255,54 @@ public sealed partial class RaviaWebGpuHost : IDisposable
 
     /// <summary>
     /// Updates <see cref="AccessibilityPreferences"/> (including reduced transparency, reduced motion,
-    /// high contrast, and OS text scale) across both <see cref="Components"/> and <see cref="Arena"/>,
-    /// scheduling a demand-driven relayout when any field changes.
+    /// high contrast, OS text scale, and OS <see cref="SystemColorScheme"/>) across <see cref="Components"/>,
+    /// <see cref="Arena"/>, and any attached <see cref="Appearance"/> service.
+    /// When <see cref="Appearance"/> is configured and only <see cref="AccessibilityPreferences.SystemColorScheme"/>
+    /// changes with no <see cref="AccessibilityPreferences"/> cascading consumers, triggers an O(1)
+    /// <see cref="StyleImpact.PaletteOnly"/> redraw (0 relayouts) when following <see cref="ColorScheme.System"/>,
+    /// or schedules 0 frames when pinned to an explicit Light/Dark scheme; other preference changes or
+    /// combined updates schedule a single demand-driven relayout wakeup after all state is committed (0 B GC).
     /// </summary>
     public bool SetAccessibilityPreferences(in AccessibilityPreferences preferences)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        AccessibilityPreferences prevPrefs = _componentHost.AccessibilityPreferences;
         bool changed = _componentHost.SetAccessibilityPreferences(in preferences);
         _arena.SetAccessibilityPreferences(in preferences);
-        if (changed)
+
+        bool nonSchemeChanged =
+            preferences.ToFramePacketFlags() != prevPrefs.ToFramePacketFlags() ||
+            MathF.Abs(preferences.OsTextScale - prevPrefs.OsTextScale) > 1e-4f ||
+            preferences.PrefersReducedMotion != prevPrefs.PrefersReducedMotion ||
+            preferences.PrefersReducedTransparency != prevPrefs.PrefersReducedTransparency ||
+            preferences.PrefersHighContrast != prevPrefs.PrefersHighContrast ||
+            preferences.InvertColors != prevPrefs.InvertColors ||
+            preferences.LowPowerMode != prevPrefs.LowPowerMode;
+
+        bool needsWakeup = false;
+        if (changed && (_appearanceService is null || nonSchemeChanged || _componentHost.HasDirtyComponents))
         {
             _forceRelayout = true;
+            needsWakeup = true;
+        }
+
+        if (preferences.SystemColorScheme != prevPrefs.SystemColorScheme)
+        {
+            if (_appearanceService is not null)
+            {
+                if (_appearanceService.NotifyOsColorSchemeChanged(preferences.SystemColorScheme, deferWakeup: true))
+                {
+                    needsWakeup = true;
+                }
+            }
+            else if (RefreshDirectProviderPaletteForOsScheme())
+            {
+                needsWakeup = true;
+            }
+        }
+
+        if (needsWakeup)
+        {
             NotifyWakeup();
         }
 
@@ -372,6 +410,7 @@ public sealed partial class RaviaWebGpuHost : IDisposable
     public void SetThemePalette(in ThemePalette palette)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        _hasDirectBasePalette = false;
         _activePalette = palette;
         _arena.SetActivePalette(in palette);
         _emitter.UpdateThemePalette(in palette);
@@ -418,12 +457,13 @@ public sealed partial class RaviaWebGpuHost : IDisposable
             drainedCompletions ||
             steppedControlAnims ||
             _componentHost.HasDirtyComponents ||
+            (_componentHost.NeedsPaint && !_componentHost.NeedsPaletteRedraw) ||
             _componentHost.HasActiveControlAnimations;
 
         bool hasPendingViewportRedraw = _componentHost.HasPendingViewportRedraws;
 
-        // O(1) theme-only / drag-overlay fast path (0 relayouts!):
-        if (!needsFullFrame && (_themeDirty || _dragOverlayDirty))
+        // O(1) theme-only / palette-only / drag-overlay fast path (0 relayouts!):
+        if (!needsFullFrame && (_themeDirty || _dragOverlayDirty || _componentHost.NeedsPaletteRedraw))
         {
             if (hasPendingViewportRedraw && !_componentHost.RenderDirtyGpuViewportsOnly())
             {
@@ -433,6 +473,7 @@ public sealed partial class RaviaWebGpuHost : IDisposable
             else
             {
                 bool dragDirty = _dragOverlayDirty;
+                bool wasThemeOrPaletteDirty = _themeDirty || _componentHost.NeedsPaletteRedraw;
                 _themeDirty = false;
                 _dragOverlayDirty = false;
                 if (!dragDirty && !_emitter.HasThemeDependentRasterizedCanvas)
@@ -447,11 +488,23 @@ public sealed partial class RaviaWebGpuHost : IDisposable
                         _backend.UploadThemePalette(in _emitter.ThemePalette);
                     }
 
+                    _componentHost.CompletePaletteOnlyRedraw();
+                    if (wasThemeOrPaletteDirty)
+                    {
+                        _paletteOnlyRedrawCount++;
+                    }
+
                     return true;
                 }
 
                 _ = _emitter.EmitFrame(_arena, in _activePalette, _glyphCache, _imageTable, _canvasSurfaceCache, _componentHost.CurrentFrame);
                 SubmitCurrentFrame();
+                _componentHost.CompletePaletteOnlyRedraw();
+                if (wasThemeOrPaletteDirty)
+                {
+                    _paletteOnlyRedrawCount++;
+                }
+
                 return true;
             }
         }
@@ -524,6 +577,9 @@ public sealed partial class RaviaWebGpuHost : IDisposable
         uint frame = _componentHost.CurrentFrame;
         _ = _emitter.EmitFrame(_arena, in _activePalette, _glyphCache, _imageTable, _canvasSurfaceCache, frame);
         SubmitCurrentFrame();
+        StyleInvalidationWorkPlan consumed = _componentHost.ConsumeStyleInvalidationWork();
+        _componentHost.RecordLayoutSolve(textRemeasured: consumed.RequiresTextRemeasure);
+        _componentHost.RecordPaintPass();
         _ = _canvasSurfaceCache.PruneUnvisited(frame);
 
         SyncImeOverlay();
@@ -674,6 +730,7 @@ public sealed partial class RaviaWebGpuHost : IDisposable
         }
 
         _disposed = true;
+        _appearanceService?.MarkDisposed();
         if (_navigationController is not null && _navigationObserver is not null)
         {
             _navigationController.Unsubscribe(_navigationObserver);

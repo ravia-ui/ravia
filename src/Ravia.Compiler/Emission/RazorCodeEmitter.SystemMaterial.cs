@@ -260,7 +260,8 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
-        bool needsBlock = explicitKeyExpr is not null || _webKeyScopes.Count > 0 || (rec?.BoundEvents is { Count: > 0 }) || eventMaskExpr is not null;
+        bool styleHook = HasWebM16StyleHook();
+        bool needsBlock = explicitKeyExpr is not null || _webKeyScopes.Count > 0 || (rec?.BoundEvents is { Count: > 0 }) || eventMaskExpr is not null || styleHook;
         int inner = indent;
         string keyArg = keyExpr;
         if (needsBlock)
@@ -281,7 +282,7 @@ internal sealed partial class RazorCodeEmitter
         {
             string classArg = BuildWebClassArg(el, basePrefix: null);
             AppendWebIndent(inner);
-            if (eventMaskExpr is not null)
+            if (eventMaskExpr is not null || styleHook)
             {
                 _webBody.Append("int ").Append(nodeVar).Append(" = ");
             }
@@ -317,7 +318,7 @@ internal sealed partial class RazorCodeEmitter
                 : "ravia-system-material ravia-material-" + materialCssSuffix;
             string classArg = BuildWebClassArg(el, fallbackPrefix);
             AppendWebIndent(inner);
-            if (eventMaskExpr is not null)
+            if (eventMaskExpr is not null || styleHook)
             {
                 _webBody.Append("int ").Append(nodeVar).Append(" = ");
             }
@@ -335,6 +336,8 @@ internal sealed partial class RazorCodeEmitter
             AppendWebIndent(inner);
             _webBody.Append("b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(eventMaskExpr).AppendLine(");");
         }
+
+        EmitWebPrimitiveStyleMetadata(el, nodeVar, inner);
 
         KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushWebExplicitKeyScope(keyArg) : null;
         EmitWebNodeList(el.Children, inner);

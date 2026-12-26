@@ -102,7 +102,7 @@ public ref partial struct WebTreeBuilder
         OpenModalOverlayCore(WebNodeKind.Dialog, componentId, stableKey, _tree.AppendString(cssClass), isOpen, isModal, closeOnOutsideClick, trapFocus, eventSlotId, ariaLabel, testId);
 
     /// <summary>Closes the currently open <c>&lt;dialog&gt;</c> container.</summary>
-    public void CloseDialog() => _tree.PopParent();
+    public void CloseDialog() => PopParentElement();
 
     /// <summary>Opens a native Top-Layer bottom sheet (<c>&lt;dialog class="ravia-bottom-sheet ..."&gt;</c>, <c>0 B</c> steady-state GC).</summary>
     public int OpenBottomSheet(
@@ -147,7 +147,7 @@ public ref partial struct WebTreeBuilder
         OpenModalOverlayCore(WebNodeKind.BottomSheet, componentId, stableKey, _tree.AppendString(cssClass), isOpen, isModal, closeOnOutsideClick, trapFocus, eventSlotId, ariaLabel, testId);
 
     /// <summary>Closes the currently open bottom sheet container.</summary>
-    public void CloseBottomSheet() => _tree.PopParent();
+    public void CloseBottomSheet() => PopParentElement();
 
     private int OpenModalOverlayCore(
         WebNodeKind kind,
@@ -278,7 +278,7 @@ public ref partial struct WebTreeBuilder
     }
 
     /// <summary>Closes the currently open rich-text container.</summary>
-    public void CloseRichText() => _tree.PopParent();
+    public void CloseRichText() => PopParentElement();
 
     /// <summary>Emits a styled or clickable inline <c>&lt;span&gt;</c> inside <c>&lt;RichText&gt;</c> with UTF-8 literal text (<c>0 B</c> GC).</summary>
     public int RichTextSpan(
@@ -442,7 +442,7 @@ public ref partial struct WebTreeBuilder
     }
 
     /// <summary>Closes the currently open selection container.</summary>
-    public void CloseSelectionArea() => _tree.PopParent();
+    public void CloseSelectionArea() => PopParentElement();
 
     /// <summary>
     /// Opens a scrollable DOM container synchronized with <see cref="ComponentHost.ScrollStates"/>
@@ -674,7 +674,7 @@ public ref partial struct WebTreeBuilder
     public void CloseScrollView()
     {
         _tree.PopScrollScope();
-        _tree.PopParent();
+        PopParentElement();
     }
 
     /// <summary>
@@ -886,7 +886,7 @@ public ref partial struct WebTreeBuilder
     }
 
     /// <summary>Closes the currently open <c>&lt;Draggable&gt;</c> container.</summary>
-    public void EndDraggable() => _tree.PopParent();
+    public void EndDraggable() => PopParentElement();
 
     /// <summary>
     /// Opens an HTML5 <c>&lt;DropTarget&gt;</c> container bound to <see cref="DragChannelKey{TPayload}"/>
@@ -969,5 +969,5 @@ public ref partial struct WebTreeBuilder
     }
 
     /// <summary>Closes the currently open <c>&lt;DropTarget&gt;</c> container.</summary>
-    public void EndDropTarget() => _tree.PopParent();
+    public void EndDropTarget() => PopParentElement();
 }

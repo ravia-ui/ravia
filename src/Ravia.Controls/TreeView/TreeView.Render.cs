@@ -9,6 +9,42 @@ public sealed partial class TreeView<TItem>
         .WithBorderRadius(Corners.All(8f))
         .WithPadding(Edges.All(4f));
 
+    private static readonly StyleOverride s_rowIdleDefaults = StyleOverride.Empty
+        .WithPadding(Edges.Symmetric(4f, 8f))
+        .WithBorderRadius(Corners.All(6f))
+        .WithBackground(ColorToken.Transparent);
+
+    private static readonly StyleOverride s_rowHoverDefaults = StyleOverride.Empty
+        .WithPadding(Edges.Symmetric(4f, 8f))
+        .WithBorderRadius(Corners.All(6f))
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceHover));
+
+    private static readonly StyleOverride s_rowSelectedDefaults = StyleOverride.Empty
+        .WithPadding(Edges.Symmetric(4f, 8f))
+        .WithBorderRadius(Corners.All(6f))
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.AccentMuted));
+
+    private static readonly StyleOverride s_toggleIdleDefaults = StyleOverride.Empty
+        .WithBorderRadius(Corners.All(4f))
+        .WithBackground(ColorToken.Transparent);
+
+    private static readonly StyleOverride s_toggleHoverDefaults = StyleOverride.Empty
+        .WithBorderRadius(Corners.All(4f))
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
+
+    private static ref readonly StyleOverride SelectRowVisualDefaults(bool isSelected, bool highlighted)
+    {
+        if (isSelected)
+        {
+            return ref s_rowSelectedDefaults;
+        }
+
+        return ref (highlighted ? ref s_rowHoverDefaults : ref s_rowIdleDefaults);
+    }
+
+    private static Style ApplyPartStyle(scoped ref FrameBuilder b, in Style structural, in StyleOverride resolved) =>
+        resolved.HasVisualEffect ? b.BuildStyle(in structural, in resolved) : resolved.Apply(in structural);
+
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b)
     {
@@ -24,7 +60,7 @@ public sealed partial class TreeView<TItem>
             GapRow = 0f,
         };
         StyleOverride localStyle = Style;
-        Style scrollStyle = ControlRootStyleHelper.ResolveRoot(
+        Style scrollStyle = ControlRootStyleHelper.ResolveRootWithContext(
             ref b,
             in structuralScroll,
             in s_rootVisualDefaults,
@@ -35,11 +71,12 @@ public sealed partial class TreeView<TItem>
             StyleConditionFlags.None,
             suppressGlobalRules: false,
             attachVisualEffect: true,
-            out StyleOverride resolved);
+            out StyleOverride resolvedRoot,
+            out ComponentStyleContext rootCtx);
         scrollStyle.GapRow = 0f; // Always enforce GapRow = 0f for exact Fenwick virtualization extents.
 
         uint scrollIdx = b.OpenScrollView(in scrollStyle, ScrollDirection.Vertical, showScrollbar: true, selfId.Value, ScrollKey);
-        ControlRootStyleHelper.ApplyChannels(ref b, scrollIdx, in resolved);
+        ControlRootStyleHelper.ApplyChannels(ref b, scrollIdx, in resolvedRoot);
         b.SetAccessibilityRole(scrollIdx, selfId.Value, ScrollKey, AccessibilityRole.Group);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
@@ -52,6 +89,12 @@ public sealed partial class TreeView<TItem>
         {
             float rowMinH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
             float indent = float.IsFinite(IndentPx) && IndentPx >= 4f ? IndentPx : 20f;
+
+            // Pre-resolve idle base @part patches ONCE per frame; only interactive rows/toggles re-query.
+            ComponentStyleContext idleCtx = ControlRootStyleHelper.WithPartConditions(in rootCtx, StyleConditionFlags.None);
+            StyleOverride baseRowResolved = idleCtx.ResolvePart(RaviaControlStyleTargets.TreeViewRow, in s_rowIdleDefaults, StyleOverride.None, out _);
+            StyleOverride baseToggleResolved = idleCtx.ResolvePart(RaviaControlStyleTargets.TreeViewToggle, in s_toggleIdleDefaults, StyleOverride.None, out _);
+            StyleOverride baseLabelResolved = idleCtx.ResolvePart(RaviaControlStyleTargets.TreeViewLabel, StyleOverride.None, StyleOverride.None, out _);
 
             VirtualizeWindow window = b.BeginVirtualize(
                 selfId.Value,
@@ -82,7 +125,21 @@ public sealed partial class TreeView<TItem>
                 };
 
                 _ = b.BeginVirtualizeItem(window.SlotIndex, fi, Orientation.Vertical);
-                RenderTreeRow(ref b, selfId, fi, in row, isSelected, rowMinH, indent, _lastIsRtl);
+                RenderTreeRow(
+                    ref b,
+                    selfId,
+                    fi,
+                    in row,
+                    isSelected,
+                    rowMinH,
+                    indent,
+                    _lastIsRtl,
+                    in scrollStyle,
+                    in resolvedRoot,
+                    in rootCtx,
+                    in baseRowResolved,
+                    in baseToggleResolved,
+                    in baseLabelResolved);
                 b.EndVirtualizeItem();
             }
 
@@ -166,7 +223,13 @@ public sealed partial class TreeView<TItem>
         bool isSelected,
         float rowMinH,
         float indentStep,
-        bool isRtl)
+        bool isRtl,
+        in Style rootStyle,
+        in StyleOverride resolvedRoot,
+        in ComponentStyleContext rootCtx,
+        in StyleOverride baseRowResolved,
+        in StyleOverride baseToggleResolved,
+        in StyleOverride baseLabelResolved)
     {
         Style padWrap = global::Ravia.Style.Default with
         {
@@ -178,30 +241,68 @@ public sealed partial class TreeView<TItem>
 
         uint rowKey = RowKeySalt ^ (uint)(flatIndex + 1);
         uint toggleKey = ToggleKeySalt ^ (uint)(flatIndex + 1);
-        bool hovered = b.IsHovered(selfId.Value, rowKey);
-        bool focused = b.IsFocused(selfId.Value, rowKey);
-        bool showFocusRing = b.ShouldShowFocusRing(selfId.Value, rowKey);
+        InteractionState rowInteraction = b.GetInteraction(rowKey);
+        bool hovered = rowInteraction.IsHovered;
+        bool focused = rowInteraction.IsFocused;
+        bool showFocusRing = rowInteraction.ShowFocusRing;
         bool highlighted = flatIndex == _highlightedFlatIndex || hovered || focused;
+        StyleConditionFlags rowConds = StyleConditionFlagsHelper.FromInteraction(in rowInteraction);
 
-        float logicalIndent = row.Depth * indentStep;
-        Edges rowPadding = isRtl
-            ? new Edges(4f, 8f + logicalIndent, 4f, 8f)
-            : new Edges(4f, 8f, 4f, 8f + logicalIndent);
+        StyleOverride rowResolved;
+        if (rowConds == StyleConditionFlags.None && !highlighted && !isSelected)
+        {
+            rowResolved = baseRowResolved;
+        }
+        else
+        {
+            ComponentStyleContext rowCtx = ControlRootStyleHelper.WithPartConditions(in rootCtx, rowConds);
+            ref readonly StyleOverride rowDefaults = ref SelectRowVisualDefaults(isSelected, highlighted);
+            rowResolved = rowCtx.ResolvePart(RaviaControlStyleTargets.TreeViewRow, in rowDefaults, StyleOverride.None, out _);
+        }
 
-        Style rowStyle = global::Ravia.Style.Default with
+        Style rowStructural = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             MinHeight = Dimension.Px(rowMinH),
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
-            Padding = rowPadding,
             GapColumn = 6f,
-            BorderRadius = Corners.All(6f),
-            Background = ColorToken.FromTheme(isSelected ? ThemeColorId.AccentMuted : (highlighted ? ThemeColorId.SurfaceHover : ThemeColorId.Transparent)),
-            BorderWidth = showFocusRing ? 1f : 0f,
-            BorderColor = showFocusRing ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
             Flags = StyleFlags.RoleButton,
         };
+        Style rowStyle = ApplyPartStyle(ref b, in rowStructural, in rowResolved);
+
+        // Apply logical depth indentation post-resolve onto inline-start padding so @part row padding never wipes hierarchy indent.
+        float logicalIndent = row.Depth * indentStep;
+        if (logicalIndent > 0f)
+        {
+            rowStyle.Padding = isRtl
+                ? new Edges(rowStyle.Padding.Top, rowStyle.Padding.Right + logicalIndent, rowStyle.Padding.Bottom, rowStyle.Padding.Left)
+                : new Edges(rowStyle.Padding.Top, rowStyle.Padding.Right, rowStyle.Padding.Bottom, rowStyle.Padding.Left + logicalIndent);
+        }
+
+        rowStyle.Width = Dimension.Percent(100f);
+        rowStyle.Direction = FlexDirection.Row;
+        rowStyle.AlignItems = AlignItems.Center;
+        rowStyle.Flags |= StyleFlags.RoleButton;
+        ControlRootStyleHelper.EnforceTouchMinSize(ref rowStyle, _viewport.InputModality, enforceMinHeight: true);
+
+        bool appliedSelectionFill = false;
+        if (isSelected && !Unstyled)
+        {
+            bool interactiveBgOverridden = rowConds != StyleConditionFlags.None &&
+                ((rowResolved.Mask & StyleOverrideMask.Background) != (baseRowResolved.Mask & StyleOverrideMask.Background) ||
+                 !rowResolved.Values.Background.Equals(baseRowResolved.Values.Background));
+            if (!interactiveBgOverridden)
+            {
+                rowStyle.Background = ColorToken.FromTheme(ThemeColorId.AccentMuted);
+                appliedSelectionFill = true;
+            }
+        }
+
+        if (showFocusRing)
+        {
+            ControlRootStyleHelper.ApplyFocusRingBorder(ref rowStyle, minWidth: 1f);
+        }
 
         const InteractionFlags RowFlags =
             InteractionFlags.Clickable |
@@ -211,6 +312,13 @@ public sealed partial class TreeView<TItem>
             InteractionFlags.Ripple;
 
         uint rowIdx = b.OpenBox(in rowStyle, selfId.Value, rowKey, RowFlags, RowSlotId);
+        ControlRootStyleHelper.ApplyPartChannels(
+            ref b,
+            rowIdx,
+            in rowResolved,
+            glassFallbackColor: ThemeColorId.Surface,
+            clearPerSideBorders: showFocusRing,
+            clearGradient: appliedSelectionFill);
         string text = GetItemText(row.Item);
         b.SetAccessibilityLabel(rowIdx, selfId.Value, rowKey, text);
 
@@ -235,7 +343,7 @@ public sealed partial class TreeView<TItem>
             b.SetAccessibilityState(rowIdx, selfId.Value, rowKey, states);
         }
 
-        // Leading disclosure chevron or per-node loading spinner.
+        // Leading disclosure chevron (@part toggle) or per-node loading spinner.
         float chevSize = ControlMetrics.ResolveMinWidth(_viewport.InputModality, 22f, ControlMetrics.MinTouchTargetPt);
         if (row.IsLoading)
         {
@@ -260,34 +368,65 @@ public sealed partial class TreeView<TItem>
         }
         else if (row.HasChildren)
         {
-            bool toggleHover = b.IsHovered(selfId.Value, toggleKey);
-            Style toggleStyle = global::Ravia.Style.Default with
+            InteractionState toggleInteraction = b.GetInteraction(toggleKey);
+            StyleConditionFlags toggleConds = StyleConditionFlagsHelper.FromInteraction(in toggleInteraction);
+            ref readonly StyleOverride toggleDefaults = ref (toggleInteraction.IsHovered ? ref s_toggleHoverDefaults : ref s_toggleIdleDefaults);
+            StyleOverride toggleResolved = toggleConds == StyleConditionFlags.None
+                ? baseToggleResolved
+                : ControlRootStyleHelper.WithPartConditions(in rootCtx, toggleConds).ResolvePart(
+                    RaviaControlStyleTargets.TreeViewToggle,
+                    in toggleDefaults,
+                    StyleOverride.None,
+                    out _);
+
+            Style toggleStructural = global::Ravia.Style.Default with
             {
                 Width = Dimension.Px(chevSize),
                 Height = Dimension.Px(chevSize),
-                BorderRadius = Corners.All(4f),
-                Background = ColorToken.FromTheme(toggleHover ? ThemeColorId.SurfaceElevated : ThemeColorId.Transparent),
                 JustifyContent = JustifyContent.Center,
                 AlignItems = AlignItems.Center,
                 FlexShrink = 0f,
                 Flags = StyleFlags.RoleButton,
             };
+            Style toggleStyle = ApplyPartStyle(ref b, in toggleStructural, in toggleResolved);
+            toggleStyle.JustifyContent = JustifyContent.Center;
+            toggleStyle.AlignItems = AlignItems.Center;
+            toggleStyle.FlexShrink = 0f;
+            toggleStyle.Flags |= StyleFlags.RoleButton;
+            ControlRootStyleHelper.EnforceTouchMinSize(ref toggleStyle, _viewport.InputModality, enforceMinHeight: true, enforceMinWidth: true);
+            if (_viewport.InputModality == InputModality.Touch)
+            {
+                if (toggleStyle.Width.Unit == DimensionUnit.Pixels && !(toggleStyle.Width.Value >= ControlMetrics.MinTouchTargetPt))
+                {
+                    toggleStyle.Width = Dimension.Px(ControlMetrics.MinTouchTargetPt);
+                }
+
+                if (toggleStyle.Height.Unit == DimensionUnit.Pixels && !(toggleStyle.Height.Value >= ControlMetrics.MinTouchTargetPt))
+                {
+                    toggleStyle.Height = Dimension.Px(ControlMetrics.MinTouchTargetPt);
+                }
+            }
+
             uint toggleIdx = b.OpenBox(
                 in toggleStyle,
                 selfId.Value,
                 toggleKey,
                 InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Ripple,
                 ToggleSlotId);
+            ControlRootStyleHelper.ApplyPartChannels(ref b, toggleIdx, in toggleResolved, glassFallbackColor: ThemeColorId.SurfaceElevated);
             b.SetAccessibilityLabel(toggleIdx, selfId.Value, toggleKey, row.IsExpanded ? "Collapse" : "Expand");
 
             RaviaIcon chevIcon = row.IsExpanded
                 ? RaviaIcon.ChevronDown
                 : (isRtl ? RaviaIcon.ChevronLeft : RaviaIcon.ChevronRight);
+            ColorToken chevColor = (toggleResolved.Mask & StyleOverrideMask.TextColor) != 0
+                ? toggleStyle.TextColor
+                : ColorToken.FromTheme(ThemeColorId.TextSecondary);
             Style chevStyle = global::Ravia.Style.Default with
             {
                 Width = Dimension.Px(14f),
                 Height = Dimension.Px(14f),
-                TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
+                TextColor = chevColor,
             };
             _ = b.Icon(in chevStyle, chevIcon);
             b.CloseBox();
@@ -305,6 +444,7 @@ public sealed partial class TreeView<TItem>
 
         if (ItemTemplate.HasValue)
         {
+            // Custom ItemTemplate owns row content; @part label is intentionally bypassed.
             var ctx = new TreeNodeContext<TItem>(
                 row.Item,
                 row.Key,
@@ -330,17 +470,32 @@ public sealed partial class TreeView<TItem>
                 _ = b.Icon(in icStyle, icon.Value);
             }
 
-            Style lblStyle = global::Ravia.Style.Default with
+            StyleOverride labelResolved = rowConds == StyleConditionFlags.None
+                ? baseLabelResolved
+                : ControlRootStyleHelper.WithPartConditions(in rootCtx, rowConds).ResolvePart(
+                    RaviaControlStyleTargets.TreeViewLabel,
+                    StyleOverride.None,
+                    StyleOverride.None,
+                    out _);
+
+            Style lblStructural = global::Ravia.Style.Default with
             {
                 FontSize = 13f,
                 FontWeight = isSelected ? (ushort)600 : (ushort)500,
-                TextColor = ColorToken.FromTheme(isSelected ? ThemeColorId.BadgeText : ThemeColorId.TextPrimary),
+                TextColor = ColorToken.FromTheme(isSelected && !Unstyled ? ThemeColorId.BadgeText : ThemeColorId.TextPrimary),
                 FlexGrow = 1f,
                 FlexShrink = 1f,
                 MinWidth = Dimension.Px(0f),
                 Flags = StyleFlags.TextNoWrap | StyleFlags.TextEllipsis,
             };
-            _ = b.Text(in lblStyle, $"{text}");
+            ControlRootStyleHelper.ApplyTextTypography(ref lblStructural, in rootStyle, in resolvedRoot);
+            Style lblStyle = ApplyPartStyle(ref b, in lblStructural, in labelResolved);
+            lblStyle.FlexGrow = 1f;
+            lblStyle.FlexShrink = 1f;
+            lblStyle.MinWidth = Dimension.Px(0f);
+            uint lblIdx = b.Text(in lblStyle, $"{text}");
+            ControlRootStyleHelper.ApplyLabelNodeExt(ref b, lblIdx, in resolvedRoot);
+            ControlRootStyleHelper.ApplyPartChannels(ref b, lblIdx, in labelResolved, glassFallbackColor: ThemeColorId.Surface);
         }
 
         b.CloseBox(); // row

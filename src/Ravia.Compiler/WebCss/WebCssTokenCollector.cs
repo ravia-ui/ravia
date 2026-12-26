@@ -152,33 +152,39 @@ internal static class WebCssTokenCollector
         }
     }
 
+    internal const string StructuralRowMarker = "__ravia_struct_row__";
+    internal const string StructuralColMarker = "__ravia_struct_col__";
+    internal const string StructuralBtnMarker = "__ravia_struct_btn__";
+    internal const string StructuralScrollMarker = "__ravia_struct_scroll__";
+    internal const string StructuralVirtualizeMarker = "__ravia_struct_virtualize__";
+
+    internal static bool IsInternalMarker(string token) =>
+        string.Equals(token, SystemMaterialGlassMarker, StringComparison.Ordinal) ||
+        string.Equals(token, StructuralRowMarker, StringComparison.Ordinal) ||
+        string.Equals(token, StructuralColMarker, StringComparison.Ordinal) ||
+        string.Equals(token, StructuralBtnMarker, StringComparison.Ordinal) ||
+        string.Equals(token, StructuralScrollMarker, StringComparison.Ordinal) ||
+        string.Equals(token, StructuralVirtualizeMarker, StringComparison.Ordinal);
+
     private static void CollectElementTokens(RazorElementNode el, HashSet<string> seen)
     {
         switch (el.TagName)
         {
             case "Row":
-                seen.Add("flex");
-                seen.Add("flex-row");
+                seen.Add(StructuralRowMarker);
                 break;
             case "Col":
             case "Column":
-                seen.Add("flex");
-                seen.Add("flex-col");
+                seen.Add(StructuralColMarker);
                 break;
             case "Button":
-                seen.Add("inline-flex");
-                seen.Add("items-center");
-                seen.Add("justify-center");
+                seen.Add(StructuralBtnMarker);
                 break;
             case "ScrollView":
-                seen.Add("overflow-auto");
-                seen.Add("flex");
-                seen.Add("flex-col");
+                seen.Add(StructuralScrollMarker);
                 break;
             case "Virtualize":
-                seen.Add("overflow-y-auto");
-                seen.Add("flex");
-                seen.Add("flex-col");
+                seen.Add(StructuralVirtualizeMarker);
                 break;
             case "SelectionArea":
                 seen.Add("select-text");

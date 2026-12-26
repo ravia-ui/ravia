@@ -6,13 +6,13 @@ namespace Ravia.Compiler.WebCss;
 
 internal static partial class WebCssRuleEmitter
 {
-    private const string ComposedTransformExpr =
+    internal const string ComposedTransformExpr =
         "translate(var(--ravia-tx, 0px), var(--ravia-ty, 0px)) rotate(var(--ravia-rot, 0deg)) scale(var(--ravia-sx, 1), var(--ravia-sy, 1))";
 
-    private const string ComposedBoxShadowExpr =
+    internal const string ComposedBoxShadowExpr =
         "var(--ravia-ring-val, 0 0 #0000), var(--ravia-ring-glow-val, 0 0 #0000), var(--ravia-shadow-val, 0 0 #0000), var(--ravia-inner-shadow-val, 0 0 #0000), var(--ravia-glass-rim-val, 0 0 #0000)";
 
-    private const string ComposedBackdropExpr =
+    internal const string ComposedBackdropExpr =
         "blur(var(--ravia-bd-blur, 0px)) saturate(var(--ravia-bd-sat, 1)) contrast(var(--ravia-bd-contrast, 1))";
 
     private const string ComposedGradientStopsFallback =

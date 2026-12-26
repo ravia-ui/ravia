@@ -115,7 +115,7 @@ public readonly record struct StylePublicClassDebugEntry(
 /// Separating compact lookup keys from <see cref="StyleOverride"/> payloads minimizes CPU cache-line
 /// footprint on probe misses, while optional cold debug tables are omitted (zero allocation) unless supplied.
 /// </remarks>
-public sealed class ImmutableStyleProvider : IStyleProvider
+public sealed partial class ImmutableStyleProvider : IStyleProvider
 {
     private readonly struct PublicClassKey
     {
@@ -141,17 +141,25 @@ public sealed class ImmutableStyleProvider : IStyleProvider
         rulePatches: [],
         ruleImpacts: [],
         targetIds: [],
+        targetRanges: [],
         classKeys: [],
         classPatches: [],
         classImpacts: [],
         classIds: [],
+        classRanges: [],
         debugKeys: null,
         debugInfos: null,
         classDebugKeys: null,
         classDebugInfos: null,
         lightPaletteOverride: null,
         darkPaletteOverride: null,
-        combinedRuleImpact: StyleImpact.None);
+        combinedRuleImpact: StyleImpact.None,
+        ruleRtlIndex: null,
+        rtlRulePatches: null,
+        rtlRuleImpacts: null,
+        classRtlIndex: null,
+        rtlClassPatches: null,
+        rtlClassImpacts: null);
 
     private readonly DesignSystemId _id;
     private readonly string _name;
@@ -160,10 +168,12 @@ public sealed class ImmutableStyleProvider : IStyleProvider
     private readonly StyleOverride[] _rulePatches;
     private readonly StyleImpact[] _ruleImpacts;
     private readonly ulong[] _targetIds;
+    private readonly TargetRuleRange[] _targetRanges;
     private readonly PublicClassKey[] _classKeys;
     private readonly StyleOverride[] _classPatches;
     private readonly StyleImpact[] _classImpacts;
     private readonly ulong[] _classIds;
+    private readonly PublicClassRange[] _classRanges;
     private readonly StyleRuleLookupKey[]? _debugKeys;
     private readonly StyleRuleDebugInfo[]? _debugInfos;
     private readonly PublicClassKey[]? _classDebugKeys;
@@ -171,6 +181,12 @@ public sealed class ImmutableStyleProvider : IStyleProvider
     private readonly ThemePalette? _lightPaletteOverride;
     private readonly ThemePalette? _darkPaletteOverride;
     private readonly StyleImpact _combinedRuleImpact;
+    private readonly int[]? _ruleRtlIndex;
+    private readonly StyleOverride[]? _rtlRulePatches;
+    private readonly StyleImpact[]? _rtlRuleImpacts;
+    private readonly int[]? _classRtlIndex;
+    private readonly StyleOverride[]? _rtlClassPatches;
+    private readonly StyleImpact[]? _rtlClassImpacts;
 
     private ImmutableStyleProvider(
         DesignSystemId id,
@@ -180,17 +196,25 @@ public sealed class ImmutableStyleProvider : IStyleProvider
         StyleOverride[] rulePatches,
         StyleImpact[] ruleImpacts,
         ulong[] targetIds,
+        TargetRuleRange[] targetRanges,
         PublicClassKey[] classKeys,
         StyleOverride[] classPatches,
         StyleImpact[] classImpacts,
         ulong[] classIds,
+        PublicClassRange[] classRanges,
         StyleRuleLookupKey[]? debugKeys,
         StyleRuleDebugInfo[]? debugInfos,
         PublicClassKey[]? classDebugKeys,
         StyleRuleDebugInfo[]? classDebugInfos,
         ThemePalette? lightPaletteOverride,
         ThemePalette? darkPaletteOverride,
-        StyleImpact combinedRuleImpact)
+        StyleImpact combinedRuleImpact,
+        int[]? ruleRtlIndex,
+        StyleOverride[]? rtlRulePatches,
+        StyleImpact[]? rtlRuleImpacts,
+        int[]? classRtlIndex,
+        StyleOverride[]? rtlClassPatches,
+        StyleImpact[]? rtlClassImpacts)
     {
         _id = id;
         _name = name;
@@ -199,10 +223,12 @@ public sealed class ImmutableStyleProvider : IStyleProvider
         _rulePatches = rulePatches;
         _ruleImpacts = ruleImpacts;
         _targetIds = targetIds;
+        _targetRanges = targetRanges;
         _classKeys = classKeys;
         _classPatches = classPatches;
         _classImpacts = classImpacts;
         _classIds = classIds;
+        _classRanges = classRanges;
         _debugKeys = debugKeys;
         _debugInfos = debugInfos;
         _classDebugKeys = classDebugKeys;
@@ -210,6 +236,12 @@ public sealed class ImmutableStyleProvider : IStyleProvider
         _lightPaletteOverride = lightPaletteOverride;
         _darkPaletteOverride = darkPaletteOverride;
         _combinedRuleImpact = combinedRuleImpact;
+        _ruleRtlIndex = ruleRtlIndex;
+        _rtlRulePatches = rtlRulePatches;
+        _rtlRuleImpacts = rtlRuleImpacts;
+        _classRtlIndex = classRtlIndex;
+        _rtlClassPatches = rtlClassPatches;
+        _rtlClassImpacts = rtlClassImpacts;
     }
 
     /// <inheritdoc />
@@ -239,6 +271,9 @@ public sealed class ImmutableStyleProvider : IStyleProvider
     /// <summary>Bitwise union of all rule and public-class <see cref="StyleImpact"/> flags in this provider.</summary>
     internal StyleImpact CombinedRuleImpact => _combinedRuleImpact;
 
+    /// <summary>True when this provider carries per-subtree RTL override patches for logical properties.</summary>
+    public bool HasDirectionalRules => _ruleRtlIndex is not null || _classRtlIndex is not null;
+
     /// <summary>
     /// Validates, sorts, and builds an immutable SoA <see cref="ImmutableStyleProvider"/> (called once at
     /// startup or Hot Reload; never per frame).
@@ -258,7 +293,9 @@ public sealed class ImmutableStyleProvider : IStyleProvider
         ReadOnlySpan<StyleRuleDebugEntry> debugEntries = default,
         ReadOnlySpan<StylePublicClassDebugEntry> publicClassDebugEntries = default,
         ThemePalette? lightPaletteOverride = null,
-        ThemePalette? darkPaletteOverride = null)
+        ThemePalette? darkPaletteOverride = null,
+        ReadOnlySpan<StyleRuleEntry> rtlRuleOverrides = default,
+        ReadOnlySpan<StylePublicClassEntry> rtlPublicClassOverrides = default)
     {
         ArgumentNullException.ThrowIfNull(name);
         if (string.IsNullOrWhiteSpace(name))
@@ -278,17 +315,19 @@ public sealed class ImmutableStyleProvider : IStyleProvider
 
         StyleImpact combinedImpact = StyleImpact.None;
 
-        // 1. Validate, sort, and pack rules into SoA arrays.
+        // 1. Validate, sort, and pack rules into SoA arrays + per-target range descriptors.
         StyleRuleLookupKey[] ruleKeys;
         StyleOverride[] rulePatches;
         StyleImpact[] ruleImpacts;
         ulong[] targetIds;
+        TargetRuleRange[] targetRanges;
         if (rules.IsEmpty)
         {
             ruleKeys = [];
             rulePatches = [];
             ruleImpacts = [];
             targetIds = [];
+            targetRanges = [];
         }
         else
         {
@@ -315,7 +354,13 @@ public sealed class ImmutableStyleProvider : IStyleProvider
             rulePatches = new StyleOverride[count];
             ruleImpacts = new StyleImpact[count];
             ulong[] uniqueTargetsScratch = new ulong[count];
+            TargetRuleRange[] targetRangesScratch = new TargetRuleRange[count];
             int uniqueTargetCount = 0;
+
+            int runStart = 0;
+            byte runStateMask = 0;
+            byte runBpMask = 0;
+            TargetRuleFeatureFlags runFeatures = TargetRuleFeatureFlags.None;
 
             for (int i = 0; i < count; i++)
             {
@@ -335,26 +380,77 @@ public sealed class ImmutableStyleProvider : IStyleProvider
                 ulong tVal = key.Target.Value;
                 if (uniqueTargetCount == 0 || uniqueTargetsScratch[uniqueTargetCount - 1] != tVal)
                 {
+                    if (uniqueTargetCount > 0)
+                    {
+                        targetRangesScratch[uniqueTargetCount - 1] = new TargetRuleRange(
+                            runStart,
+                            i - runStart,
+                            runStateMask,
+                            runBpMask,
+                            runFeatures);
+                    }
+
                     uniqueTargetsScratch[uniqueTargetCount++] = tVal;
+                    runStart = i;
+                    runStateMask = 0;
+                    runBpMask = 0;
+                    runFeatures = TargetRuleFeatureFlags.None;
                 }
+
+                runStateMask |= (byte)(1 << (int)key.State);
+                runBpMask |= (byte)(1 << (int)key.Breakpoint);
+                if (key.Part.IsValid)
+                {
+                    runFeatures |= TargetRuleFeatureFlags.HasParts;
+                }
+
+                bool hasScope = key.Scope.IsValid;
+                bool hasVariant = key.Variant.IsValid;
+                if (hasScope && !hasVariant)
+                {
+                    runFeatures |= TargetRuleFeatureFlags.HasScopes;
+                }
+                else if (hasVariant && !hasScope)
+                {
+                    runFeatures |= TargetRuleFeatureFlags.HasVariants;
+                }
+                else if (hasVariant && hasScope)
+                {
+                    runFeatures |= TargetRuleFeatureFlags.HasScopedVariants;
+                }
+            }
+
+            if (uniqueTargetCount > 0)
+            {
+                targetRangesScratch[uniqueTargetCount - 1] = new TargetRuleRange(
+                    runStart,
+                    count - runStart,
+                    runStateMask,
+                    runBpMask,
+                    runFeatures);
             }
 
             targetIds = uniqueTargetCount == count
                 ? uniqueTargetsScratch
                 : uniqueTargetsScratch.AsSpan(0, uniqueTargetCount).ToArray();
+            targetRanges = uniqueTargetCount == count
+                ? targetRangesScratch
+                : targetRangesScratch.AsSpan(0, uniqueTargetCount).ToArray();
         }
 
-        // 2. Validate, sort, and pack public classes into SoA arrays.
+        // 2. Validate, sort, and pack public classes into SoA arrays + per-class range descriptors.
         PublicClassKey[] classKeys;
         StyleOverride[] classPatches;
         StyleImpact[] classImpacts;
         ulong[] classIds;
+        PublicClassRange[] classRanges;
         if (publicClasses.IsEmpty)
         {
             classKeys = [];
             classPatches = [];
             classImpacts = [];
             classIds = [];
+            classRanges = [];
         }
         else
         {
@@ -381,7 +477,13 @@ public sealed class ImmutableStyleProvider : IStyleProvider
             classPatches = new StyleOverride[count];
             classImpacts = new StyleImpact[count];
             ulong[] uniqueClassesScratch = new ulong[count];
+            PublicClassRange[] classRangesScratch = new PublicClassRange[count];
             int uniqueClassCount = 0;
+
+            int runStart = 0;
+            int runMinSrc = int.MaxValue;
+            byte runStateMask = 0;
+            byte runBpMask = 0;
 
             for (int i = 0; i < count; i++)
             {
@@ -401,13 +503,48 @@ public sealed class ImmutableStyleProvider : IStyleProvider
                 ulong cVal = key.ClassIdValue;
                 if (uniqueClassCount == 0 || uniqueClassesScratch[uniqueClassCount - 1] != cVal)
                 {
+                    if (uniqueClassCount > 0)
+                    {
+                        classRangesScratch[uniqueClassCount - 1] = new PublicClassRange(
+                            runStart,
+                            i - runStart,
+                            runMinSrc,
+                            runStateMask,
+                            runBpMask);
+                    }
+
                     uniqueClassesScratch[uniqueClassCount++] = cVal;
+                    runStart = i;
+                    runMinSrc = src;
+                    runStateMask = 0;
+                    runBpMask = 0;
                 }
+                else if (src < runMinSrc)
+                {
+                    runMinSrc = src;
+                }
+
+                runStateMask |= (byte)(1 << key.State);
+                runBpMask |= (byte)(1 << key.Breakpoint);
+            }
+
+            if (uniqueClassCount > 0)
+            {
+                classRangesScratch[uniqueClassCount - 1] = new PublicClassRange(
+                    runStart,
+                    count - runStart,
+                    runMinSrc,
+                    runStateMask,
+                    runBpMask);
+                NormalizePublicClassDeclarationOrders(classRangesScratch, uniqueClassCount);
             }
 
             classIds = uniqueClassCount == count
                 ? uniqueClassesScratch
                 : uniqueClassesScratch.AsSpan(0, uniqueClassCount).ToArray();
+            classRanges = uniqueClassCount == count
+                ? classRangesScratch
+                : classRangesScratch.AsSpan(0, uniqueClassCount).ToArray();
         }
 
         // 3. Optional cold rule debug table (null when empty -> zero debug allocations in production).
@@ -490,6 +627,22 @@ public sealed class ImmutableStyleProvider : IStyleProvider
             }
         }
 
+        // 5. Optional compact per-subtree RTL override pools (null when empty -> zero overhead).
+        BuildRuleRtlOverrides(
+            ruleKeys,
+            rtlRuleOverrides,
+            ref combinedImpact,
+            out int[]? ruleRtlIndex,
+            out StyleOverride[]? rtlRulePatches,
+            out StyleImpact[]? rtlRuleImpacts);
+        BuildClassRtlOverrides(
+            classKeys,
+            rtlPublicClassOverrides,
+            ref combinedImpact,
+            out int[]? classRtlIndex,
+            out StyleOverride[]? rtlClassPatches,
+            out StyleImpact[]? rtlClassImpacts);
+
         return new ImmutableStyleProvider(
             id,
             name,
@@ -498,17 +651,25 @@ public sealed class ImmutableStyleProvider : IStyleProvider
             rulePatches,
             ruleImpacts,
             targetIds,
+            targetRanges,
             classKeys,
             classPatches,
             classImpacts,
             classIds,
+            classRanges,
             debugKeys,
             debugInfos,
             classDebugKeys,
             classDebugInfos,
             lightPaletteOverride,
             darkPaletteOverride,
-            combinedImpact);
+            combinedImpact,
+            ruleRtlIndex,
+            rtlRulePatches,
+            rtlRuleImpacts,
+            classRtlIndex,
+            rtlClassPatches,
+            rtlClassImpacts);
     }
 
     /// <inheritdoc />
@@ -536,17 +697,21 @@ public sealed class ImmutableStyleProvider : IStyleProvider
     }
 
     /// <inheritdoc />
-    public bool TryApplyRule(in StyleRuleLookupKey key, ref StyleOverride target, ref StyleImpact impact)
+    public bool TryApplyRule(in StyleRuleLookupKey key, ref StyleOverride target, ref StyleImpact impact) =>
+        TryApplyRule(in key, isRtl: false, ref target, ref impact);
+
+    /// <summary>
+    /// Applies a matching rule selecting the per-subtree RTL override patch when <paramref name="isRtl"/> is <c>true</c>
+    /// and a directional override exists for <paramref name="key"/> (0 B GC).
+    /// </summary>
+    public bool TryApplyRule(in StyleRuleLookupKey key, bool isRtl, ref StyleOverride target, ref StyleImpact impact)
     {
-        int idx = BinarySearchRuleKey(_ruleKeys, in key);
-        if (idx < 0)
+        if (!TryGetTargetRange(key.Target, out TargetRuleRange range))
         {
             return false;
         }
 
-        target = StyleOverride.Merge(in target, in _rulePatches[idx]);
-        impact |= _ruleImpacts[idx];
-        return true;
+        return TryApplyRuleInRange(in range, in key, ref target, ref impact, isRtl);
     }
 
     /// <inheritdoc />
@@ -555,18 +720,27 @@ public sealed class ImmutableStyleProvider : IStyleProvider
         StyleConditionBucket state,
         StyleBreakpointBucket breakpoint,
         ref StyleOverride target,
+        ref StyleImpact impact) =>
+        TryApplyPublicClass(classId, state, breakpoint, isRtl: false, ref target, ref impact);
+
+    /// <summary>
+    /// Applies a matching public stylesheet class rule selecting the per-subtree RTL override patch when
+    /// <paramref name="isRtl"/> is <c>true</c> and a directional override exists (0 B GC).
+    /// </summary>
+    public bool TryApplyPublicClass(
+        StyleClassId classId,
+        StyleConditionBucket state,
+        StyleBreakpointBucket breakpoint,
+        bool isRtl,
+        ref StyleOverride target,
         ref StyleImpact impact)
     {
-        var searchKey = new PublicClassKey(classId.Value, (byte)state, (byte)breakpoint);
-        int idx = BinarySearchClassKey(_classKeys, in searchKey);
-        if (idx < 0)
+        if (!TryGetPublicClassRange(classId, out PublicClassRange range))
         {
             return false;
         }
 
-        target = StyleOverride.Merge(in target, in _classPatches[idx]);
-        impact |= _classImpacts[idx];
-        return true;
+        return TryApplyPublicClassInRange(in range, classId, state, breakpoint, ref target, ref impact, isRtl);
     }
 
     /// <inheritdoc />
@@ -618,8 +792,9 @@ public sealed class ImmutableStyleProvider : IStyleProvider
     }
 
     /// <summary>
-    /// Compares all sorted rule and public-class tables (keys, masked patches, and impacts) against
-    /// <paramref name="other"/> with 0 B GC for <see cref="StyleImpactClassifier.ClassifyProviderSwitch"/>.
+    /// Compares all sorted rule and public-class tables (keys, masked patches, RTL override patches,
+    /// class declaration order, and impacts) against <paramref name="other"/> with 0 B GC for
+    /// <see cref="StyleImpactClassifier.ClassifyProviderSwitch"/>.
     /// </summary>
     internal bool HasIdenticalRulesAndClasses(ImmutableStyleProvider other)
     {
@@ -628,11 +803,22 @@ public sealed class ImmutableStyleProvider : IStyleProvider
             return true;
         }
 
-        if (_ruleKeys.Length != other._ruleKeys.Length || _classKeys.Length != other._classKeys.Length)
+        if (_ruleKeys.Length != other._ruleKeys.Length ||
+            _classKeys.Length != other._classKeys.Length ||
+            _classRanges.Length != other._classRanges.Length)
         {
             return false;
         }
 
+        for (int i = 0; i < _classRanges.Length; i++)
+        {
+            if (_classRanges[i].DeclarationOrder != other._classRanges[i].DeclarationOrder)
+            {
+                return false;
+            }
+        }
+
+        bool checkRuleRtl = _ruleRtlIndex is not null || other._ruleRtlIndex is not null;
         for (int i = 0; i < _ruleKeys.Length; i++)
         {
             if (CompareRuleKey(in _ruleKeys[i], in other._ruleKeys[i]) != 0 ||
@@ -641,13 +827,28 @@ public sealed class ImmutableStyleProvider : IStyleProvider
             {
                 return false;
             }
+
+            if (checkRuleRtl &&
+                (GetEffectiveRuleImpact(i, isRtl: true) != other.GetEffectiveRuleImpact(i, isRtl: true) ||
+                 !GetEffectiveRulePatch(i, isRtl: true).Equals(other.GetEffectiveRulePatch(i, isRtl: true))))
+            {
+                return false;
+            }
         }
 
+        bool checkClassRtl = _classRtlIndex is not null || other._classRtlIndex is not null;
         for (int i = 0; i < _classKeys.Length; i++)
         {
             if (CompareClassKey(in _classKeys[i], in other._classKeys[i]) != 0 ||
                 _classImpacts[i] != other._classImpacts[i] ||
                 !_classPatches[i].Equals(other._classPatches[i]))
+            {
+                return false;
+            }
+
+            if (checkClassRtl &&
+                (GetEffectiveClassImpact(i, isRtl: true) != other.GetEffectiveClassImpact(i, isRtl: true) ||
+                 !GetEffectiveClassPatch(i, isRtl: true).Equals(other.GetEffectiveClassPatch(i, isRtl: true))))
             {
                 return false;
             }
@@ -757,151 +958,10 @@ public sealed class ImmutableStyleProvider : IStyleProvider
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int BinarySearchRuleKey(StyleRuleLookupKey[] keys, in StyleRuleLookupKey key)
-    {
-        int lo = 0;
-        int hi = keys.Length - 1;
-        while (lo <= hi)
-        {
-            int mid = lo + ((hi - lo) >> 1);
-            int cmp = CompareRuleKey(in keys[mid], in key);
-            if (cmp == 0)
-            {
-                return mid;
-            }
-
-            if (cmp < 0)
-            {
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid - 1;
-            }
-        }
-
-        return -1;
-    }
+    private static int BinarySearchRuleKey(StyleRuleLookupKey[] keys, in StyleRuleLookupKey key) =>
+        BinarySearchRuleKeyRange(keys, 0, keys.Length - 1, in key);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int BinarySearchClassKey(PublicClassKey[] keys, in PublicClassKey key)
-    {
-        int lo = 0;
-        int hi = keys.Length - 1;
-        while (lo <= hi)
-        {
-            int mid = lo + ((hi - lo) >> 1);
-            int cmp = CompareClassKey(in keys[mid], in key);
-            if (cmp == 0)
-            {
-                return mid;
-            }
-
-            if (cmp < 0)
-            {
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid - 1;
-            }
-        }
-
-        return -1;
-    }
-
-    // Deterministic O(n log n) in-place HeapSort over index arrays so 552 B StyleOverride entries are never swapped during sorting.
-    private static void SortRuleKeyIndices(int[] order, StyleRuleLookupKey[] keys)
-    {
-        int n = order.Length;
-        for (int i = (n >> 1) - 1; i >= 0; i--)
-        {
-            SiftDownRuleKeys(order, keys, i, n);
-        }
-
-        for (int end = n - 1; end > 0; end--)
-        {
-            (order[0], order[end]) = (order[end], order[0]);
-            SiftDownRuleKeys(order, keys, 0, end);
-        }
-    }
-
-    private static void SiftDownRuleKeys(int[] order, StyleRuleLookupKey[] keys, int root, int count)
-    {
-        while (true)
-        {
-            int left = (root << 1) + 1;
-            if (left >= count)
-            {
-                break;
-            }
-
-            int largest = root;
-            if (CompareRuleKey(in keys[order[left]], in keys[order[largest]]) > 0)
-            {
-                largest = left;
-            }
-
-            int right = left + 1;
-            if (right < count && CompareRuleKey(in keys[order[right]], in keys[order[largest]]) > 0)
-            {
-                largest = right;
-            }
-
-            if (largest == root)
-            {
-                break;
-            }
-
-            (order[root], order[largest]) = (order[largest], order[root]);
-            root = largest;
-        }
-    }
-
-    private static void SortClassKeyIndices(int[] order, PublicClassKey[] keys)
-    {
-        int n = order.Length;
-        for (int i = (n >> 1) - 1; i >= 0; i--)
-        {
-            SiftDownClassKeys(order, keys, i, n);
-        }
-
-        for (int end = n - 1; end > 0; end--)
-        {
-            (order[0], order[end]) = (order[end], order[0]);
-            SiftDownClassKeys(order, keys, 0, end);
-        }
-    }
-
-    private static void SiftDownClassKeys(int[] order, PublicClassKey[] keys, int root, int count)
-    {
-        while (true)
-        {
-            int left = (root << 1) + 1;
-            if (left >= count)
-            {
-                break;
-            }
-
-            int largest = root;
-            if (CompareClassKey(in keys[order[left]], in keys[order[largest]]) > 0)
-            {
-                largest = left;
-            }
-
-            int right = left + 1;
-            if (right < count && CompareClassKey(in keys[order[right]], in keys[order[largest]]) > 0)
-            {
-                largest = right;
-            }
-
-            if (largest == root)
-            {
-                break;
-            }
-
-            (order[root], order[largest]) = (order[largest], order[root]);
-            root = largest;
-        }
-    }
+    private static int BinarySearchClassKey(PublicClassKey[] keys, in PublicClassKey key) =>
+        BinarySearchClassKeyRange(keys, 0, keys.Length - 1, in key);
 }

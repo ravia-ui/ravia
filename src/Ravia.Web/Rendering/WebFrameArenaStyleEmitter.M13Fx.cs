@@ -103,7 +103,7 @@ internal static partial class WebFrameArenaStyleEmitter
                 ColorToken.FromTheme(ThemeColorId.Surface),
                 in arena.ActivePalette);
             _ = tree.AppendUtf8("background-color:"u8);
-            AppendColorToken(tree, fallbackFill, fallbackSurfaceForUnknownSlot: true);
+            AppendColorToken(tree, fallbackFill, fallbackSurfaceForUnknownSlot: true, arena);
             _ = tree.AppendUtf8(";"u8);
         }
 
@@ -153,6 +153,7 @@ internal static partial class WebFrameArenaStyleEmitter
         {
             AppendUnifiedBackgroundImage(
                 tree,
+                arena,
                 shimmerCap,
                 shimmerAnimate,
                 in shimmerDesc,
@@ -174,7 +175,7 @@ internal static partial class WebFrameArenaStyleEmitter
                 ColorToken.FromTheme(ThemeColorId.Surface),
                 in arena.ActivePalette);
             _ = tree.AppendUtf8("background-color:"u8);
-            AppendColorToken(tree, procFallback, fallbackSurfaceForUnknownSlot: true);
+            AppendColorToken(tree, procFallback, fallbackSurfaceForUnknownSlot: true, arena);
             _ = tree.AppendUtf8(";"u8);
         }
     }
@@ -215,13 +216,13 @@ internal static partial class WebFrameArenaStyleEmitter
             _ = tree.AppendUtf8("px "u8);
             tree.AppendFloatUtf8(spread);
             _ = tree.AppendUtf8("px "u8);
-            AppendColorToken(tree, ringGlow.Color0.IsVisible ? ringGlow.Color0 : ColorToken.FromTheme(ThemeColorId.FocusRing));
+            AppendColorToken(tree, ringGlow.Color0.IsVisible ? ringGlow.Color0 : ColorToken.FromTheme(ThemeColorId.FocusRing), fallbackSurfaceForUnknownSlot: false, arena);
         }
 
         if (hasPrimaryOuter)
         {
             BeginShadowEntry(tree, ref first);
-            AppendShadowSegment(tree, isInset: false, s.ShadowOffsetX, s.ShadowOffsetY, MathF.Max(0f, s.ShadowBlur), s.ShadowSpread, s.ShadowColor);
+            AppendShadowSegment(tree, arena, isInset: false, s.ShadowOffsetX, s.ShadowOffsetY, MathF.Max(0f, s.ShadowBlur), s.ShadowSpread, s.ShadowColor);
         }
 
         for (int i = 0; i < extraCount; i++)
@@ -229,7 +230,7 @@ internal static partial class WebFrameArenaStyleEmitter
             ExtraShadow es = allExtra[extraStart + i];
             if (!es.Color.IsVisible) continue;
             BeginShadowEntry(tree, ref first);
-            AppendShadowSegment(tree, isInset: false, es.OffsetX, es.OffsetY, MathF.Max(0f, es.BlurPx), es.SpreadPx, es.Color);
+            AppendShadowSegment(tree, arena, isInset: false, es.OffsetX, es.OffsetY, MathF.Max(0f, es.BlurPx), es.SpreadPx, es.Color);
         }
 
         for (int i = 0; i < innerShadows.Length; i++)
@@ -237,7 +238,7 @@ internal static partial class WebFrameArenaStyleEmitter
             InnerShadow ins = innerShadows[i];
             if (!ins.Color.IsVisible) continue;
             BeginShadowEntry(tree, ref first);
-            AppendShadowSegment(tree, isInset: true, ins.OffsetX, ins.OffsetY, MathF.Max(0f, ins.BlurPx), ins.SpreadPx, ins.Color);
+            AppendShadowSegment(tree, arena, isInset: true, ins.OffsetX, ins.OffsetY, MathF.Max(0f, ins.BlurPx), ins.SpreadPx, ins.Color);
         }
 
         if (hasGlassRim)
@@ -270,6 +271,7 @@ internal static partial class WebFrameArenaStyleEmitter
 
     private static void AppendShadowSegment(
         WebNodeTree tree,
+        FrameArena arena,
         bool isInset,
         float ox,
         float oy,
@@ -286,11 +288,12 @@ internal static partial class WebFrameArenaStyleEmitter
         _ = tree.AppendUtf8("px "u8);
         tree.AppendFloatUtf8(spread);
         _ = tree.AppendUtf8("px "u8);
-        AppendColorToken(tree, color);
+        AppendColorToken(tree, color, fallbackSurfaceForUnknownSlot: false, arena);
     }
 
     private static void AppendUnifiedBackgroundImage(
         WebNodeTree tree,
+        FrameArena arena,
         bool shimmerCap,
         bool shimmerAnimate,
         in GpuFxDescriptor shimmerDesc,
@@ -309,7 +312,7 @@ internal static partial class WebFrameArenaStyleEmitter
         if (shimmerCap)
         {
             _ = tree.AppendUtf8("linear-gradient(110deg,transparent 25%,"u8);
-            AppendColorToken(tree, shimmerDesc.Color0.IsVisible ? shimmerDesc.Color0 : ColorToken.FromHexRgba(0xFFFFFF44u));
+            AppendColorToken(tree, shimmerDesc.Color0.IsVisible ? shimmerDesc.Color0 : ColorToken.FromHexRgba(0xFFFFFF44u), fallbackSurfaceForUnknownSlot: false, arena);
             _ = tree.AppendUtf8(" 50%,transparent 75%),"u8);
         }
         else
@@ -356,23 +359,23 @@ internal static partial class WebFrameArenaStyleEmitter
         {
             // Keep Layer 4 as a single conic/linear/radial gradient image so the 4-layer stack stays strictly 4-for-4.
             _ = tree.AppendUtf8("conic-gradient(from 315deg at 50% 50%,"u8);
-            AppendColorToken(tree, meshDesc.Color0, fallbackSurfaceForUnknownSlot: true);
+            AppendColorToken(tree, meshDesc.Color0, fallbackSurfaceForUnknownSlot: true, arena);
             _ = tree.AppendUtf8(" 0deg,"u8);
-            AppendColorToken(tree, meshDesc.Color1, fallbackSurfaceForUnknownSlot: true);
+            AppendColorToken(tree, meshDesc.Color1, fallbackSurfaceForUnknownSlot: true, arena);
             _ = tree.AppendUtf8(" 90deg,"u8);
-            AppendColorToken(tree, meshDesc.Color2, fallbackSurfaceForUnknownSlot: true);
+            AppendColorToken(tree, meshDesc.Color2, fallbackSurfaceForUnknownSlot: true, arena);
             _ = tree.AppendUtf8(" 180deg,"u8);
-            AppendColorToken(tree, meshDesc.Color3, fallbackSurfaceForUnknownSlot: true);
+            AppendColorToken(tree, meshDesc.Color3, fallbackSurfaceForUnknownSlot: true, arena);
             _ = tree.AppendUtf8(" 270deg,"u8);
-            AppendColorToken(tree, meshDesc.Color0, fallbackSurfaceForUnknownSlot: true);
+            AppendColorToken(tree, meshDesc.Color0, fallbackSurfaceForUnknownSlot: true, arena);
             _ = tree.AppendUtf8(" 360deg)"u8);
         }
         else if (proceduralEnabled)
         {
             _ = tree.AppendUtf8("radial-gradient(circle at 30% 30%,"u8);
-            AppendColorToken(tree, proceduralDesc.Color0.IsVisible ? proceduralDesc.Color0 : ColorToken.FromTheme(ThemeColorId.Accent), fallbackSurfaceForUnknownSlot: true);
+            AppendColorToken(tree, proceduralDesc.Color0.IsVisible ? proceduralDesc.Color0 : ColorToken.FromTheme(ThemeColorId.Accent), fallbackSurfaceForUnknownSlot: true, arena);
             _ = tree.AppendUtf8(","u8);
-            AppendColorToken(tree, proceduralDesc.Color1.IsVisible ? proceduralDesc.Color1 : ColorToken.FromTheme(ThemeColorId.Surface), fallbackSurfaceForUnknownSlot: true);
+            AppendColorToken(tree, proceduralDesc.Color1.IsVisible ? proceduralDesc.Color1 : ColorToken.FromTheme(ThemeColorId.Surface), fallbackSurfaceForUnknownSlot: true, arena);
             _ = tree.AppendUtf8(")"u8);
         }
         else

@@ -142,11 +142,18 @@ internal sealed partial class RazorCodeEmitter
             desc.HasStylePublicClassParameter &&
             TryBuildSinglePublicClassExpr(parsedCustomClass, condVars: null, out _))
         {
-            string pcId = (_styleCounter++).ToString(CultureInfo.InvariantCulture);
+            int dirStyleId = _styleCounter++;
+            string pcId = dirStyleId.ToString(CultureInfo.InvariantCulture);
             int condStart = _renderBody.Length;
             string?[] condVars = HoistPublicClassConditionVars(pcId, parsedCustomClass, indent, emitLineDirectives: false, varPrefix: "__cc");
             string? webCondSetup = _emitWeb && _renderBody.Length > condStart
                 ? _renderBody.ToString(condStart, _renderBody.Length - condStart)
+                : null;
+
+            int dirStart = _renderBody.Length;
+            EmitElementDirectionScopeIfNeeded(dirStyleId, parsedCustomClass, condVars, indent);
+            string? webDirSetup = _emitWeb && _webCapabilities.HasM16StyleApi && _renderBody.Length > dirStart
+                ? _renderBody.ToString(dirStart, _renderBody.Length - dirStart)
                 : null;
 
             _ = TryBuildSinglePublicClassExpr(parsedCustomClass, condVars, out string? pcExpr);
@@ -171,7 +178,7 @@ internal sealed partial class RazorCodeEmitter
 
             if (!parsedCustomClass.HasAnyLocalStyleTokens && dynamicStyleExpr is null)
             {
-                webStyleSetupCode = webCondSetup;
+                webStyleSetupCode = CombineSetupCode(webCondSetup, webDirSetup);
                 return;
             }
 
@@ -186,7 +193,7 @@ internal sealed partial class RazorCodeEmitter
                 string? localSetup = _renderBody.Length > setupStart
                     ? _renderBody.ToString(setupStart, _renderBody.Length - setupStart)
                     : null;
-                webStyleSetupCode = CombineSetupCode(webCondSetup, localSetup);
+                webStyleSetupCode = CombineSetupCode(CombineSetupCode(webCondSetup, webDirSetup), localSetup);
             }
 
             return;
@@ -203,11 +210,15 @@ internal sealed partial class RazorCodeEmitter
                 return;
             }
 
-            string pcId = (_styleCounter++).ToString(CultureInfo.InvariantCulture);
+            int dirStyleId = _styleCounter++;
+            string pcId = dirStyleId.ToString(CultureInfo.InvariantCulture);
+            int case2SetupStart = _renderBody.Length;
             string?[] condVars = HoistPublicClassConditionVars(pcId, parsedCustomClass, indent, emitLineDirectives: false, varPrefix: "__cc");
-            string? webCondSetup = _emitWeb && parsedCustomClass.HasAnyLocalStyleTokens
+            string? webCondSetup = _emitWeb && !_webCapabilities.HasM16StyleApi && parsedCustomClass.HasAnyLocalStyleTokens
                 ? BuildWebLocalConditionSetup(parsedCustomClass, condVars, indent)
                 : null;
+
+            EmitElementDirectionScopeIfNeeded(dirStyleId, parsedCustomClass, condVars, indent);
 
             string bpExpr = EmitActiveBreakpointExpr(pcId, parsedCustomClass, indent);
             string publicClassArg = EmitPublicClassArg(pcId, parsedCustomClass, condVars, indent);
@@ -219,7 +230,7 @@ internal sealed partial class RazorCodeEmitter
                 string? localExpr = parsedCustomClass.HasAnyLocalStyleTokens
                     ? EmitParsedStyleOverrideExpression(parsedCustomClass, indent, existingCondVars: condVars)
                     : null;
-                if (_emitWeb)
+                if (_emitWeb && !_webCapabilities.HasM16StyleApi)
                 {
                     if (parsedCustomClass.HasAnyLocalStyleTokens)
                     {
@@ -243,7 +254,7 @@ internal sealed partial class RazorCodeEmitter
                 AppendIndent(indent);
                 _renderBody.Append("global::Ravia.StyleOverride ").Append(resolvedVar)
                     .Append(" = new global::Ravia.ComponentStyleContext(b.ActiveStyleProvider, global::Ravia.StyleTargetId.None, global::Ravia.StyleVariantId.None, isUnstyled: false, global::Ravia.StyleConditionFlags.None, ")
-                    .Append(bpExpr).Append(", global::Ravia.StyleScopeChain.Empty).ResolveRoot(global::Ravia.StyleOverride.None, in ")
+                    .Append(bpExpr).Append(", global::Ravia.StyleScopeChain.Empty, b.IsRtl).ResolveRoot(global::Ravia.StyleOverride.None, in ")
                     .Append(localVar).Append(", ").Append(publicClassArg).AppendLine(", out _);");
             }
             else
@@ -259,10 +270,10 @@ internal sealed partial class RazorCodeEmitter
                 AppendIndent(indent);
                 _renderBody.Append("global::Ravia.StyleOverride ").Append(resolvedVar)
                     .Append(" = new global::Ravia.ComponentStyleContext(b.ActiveStyleProvider, global::Ravia.StyleTargetId.None, global::Ravia.StyleVariantId.None, isUnstyled: false, global::Ravia.StyleConditionFlags.None, ")
-                    .Append(bpExpr).Append(", global::Ravia.StyleScopeChain.Empty).ResolveRoot(global::Ravia.StyleOverride.None, ref ")
+                    .Append(bpExpr).Append(", global::Ravia.StyleScopeChain.Empty, b.IsRtl).ResolveRoot(global::Ravia.StyleOverride.None, ref ")
                     .Append(bucketsVar).Append(", ").Append(publicClassArg).AppendLine(", out _);");
 
-                if (_emitWeb)
+                if (_emitWeb && !_webCapabilities.HasM16StyleApi)
                 {
                     if (parsedCustomClass.HasAnyLocalStyleTokens)
                     {
@@ -294,17 +305,53 @@ internal sealed partial class RazorCodeEmitter
             styleOverrideExpr = dynamicStyleExpr is not null
                 ? $"global::Ravia.StyleOverride.Merge(in {resolvedVar}, {dynamicStyleExpr})"
                 : resolvedVar;
+
+            if (_emitWeb && _webCapabilities.HasM16StyleApi)
+            {
+                webStyleSetupCode = _renderBody.Length > case2SetupStart
+                    ? _renderBody.ToString(case2SetupStart, _renderBody.Length - case2SetupStart)
+                    : null;
+                webStyleOverrideExpr = styleOverrideExpr;
+            }
+
             return;
         }
 
         // Case 3: Pure local Tailwind utilities (existing fast path, 100% Web-safe).
         int stdSetupStart = _renderBody.Length;
-        string classOverrideExpr = EmitParsedStyleOverrideExpression(parsedCustomClass, indent);
+        string?[]? dirCondVars = null;
+        string? stdWebCondSetup = null;
+        string? stdWebDirSetup = null;
+        if (parsedCustomClass.HasAnyTextDirection)
+        {
+            int dirStyleId = _styleCounter++;
+            string dirId = dirStyleId.ToString(CultureInfo.InvariantCulture);
+            if (parsedCustomClass.HasConditionals)
+            {
+                dirCondVars = HoistPublicClassConditionVars(dirId, parsedCustomClass, indent, emitLineDirectives: false, varPrefix: "__cc");
+                stdWebCondSetup = _emitWeb && _renderBody.Length > stdSetupStart
+                    ? _renderBody.ToString(stdSetupStart, _renderBody.Length - stdSetupStart)
+                    : null;
+            }
+
+            int dirScopeStart = _renderBody.Length;
+            EmitElementDirectionScopeIfNeeded(dirStyleId, parsedCustomClass, dirCondVars ?? Array.Empty<string?>(), indent);
+            if (_emitWeb && _webCapabilities.HasM16StyleApi && _renderBody.Length > dirScopeStart)
+            {
+                stdWebDirSetup = _renderBody.ToString(dirScopeStart, _renderBody.Length - dirScopeStart);
+            }
+        }
+
+        int stdLocalSetupStart = _renderBody.Length;
+        string classOverrideExpr = EmitParsedStyleOverrideExpression(parsedCustomClass, indent, existingCondVars: dirCondVars);
         styleOverrideExpr = CombineStyleOverrideExpr(classOverrideExpr, dynamicStyleExpr);
         webStyleOverrideExpr = styleOverrideExpr;
-        if (_emitWeb && _renderBody.Length > stdSetupStart)
+        if (_emitWeb)
         {
-            webStyleSetupCode = _renderBody.ToString(stdSetupStart, _renderBody.Length - stdSetupStart);
+            string? stdLocalSetup = _renderBody.Length > stdLocalSetupStart
+                ? _renderBody.ToString(stdLocalSetupStart, _renderBody.Length - stdLocalSetupStart)
+                : null;
+            webStyleSetupCode = CombineSetupCode(CombineSetupCode(stdWebCondSetup, stdWebDirSetup), stdLocalSetup);
         }
     }
 

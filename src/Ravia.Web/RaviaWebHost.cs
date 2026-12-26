@@ -126,6 +126,7 @@ public sealed partial class RaviaWebHost : IDisposable
     private ThemeFollowMode _themeFollowMode = ThemeFollowMode.System;
     private bool _hasManualThemeOverride;
     private bool _envPrefsDirty;
+    private TextDirection _lastEmittedRootDirection = TextDirection.Inherit;
     private bool _hasMountedRoot;
     private bool _isDarkTheme = true;
     private bool _themeDirty;
@@ -193,8 +194,7 @@ public sealed partial class RaviaWebHost : IDisposable
         _previousTree = _treeA;
         _currentTree = _treeB;
 
-        RegisterAdapter<Link>(WebLinkAdapters.RenderLink);
-        RegisterAdapter<NavLink>(WebLinkAdapters.RenderNavLink);
+        RegisterDefaultAdapters();
 
         RaviaHotReloadRegistry.Register(_componentHost, NotifyWakeup);
         _componentHost.SetCrossThreadWakeup(NotifyWakeup);
@@ -213,6 +213,7 @@ public sealed partial class RaviaWebHost : IDisposable
         (_forceNextFrame ||
          _themeDirty ||
          _envPrefsDirty ||
+         ResolveEffectiveRootDirection() != _lastEmittedRootDirection ||
          _appliedCssRegVersion != RaviaWebCssRegistry.RegistrationVersion ||
          _appliedHotReloadCount != RaviaHotReloadRegistry.UpdateCount ||
          _componentHost.HasDirtyComponents ||
@@ -267,6 +268,11 @@ public sealed partial class RaviaWebHost : IDisposable
         ComponentId id = _componentHost.MountRoot(root);
         _hasMountedRoot = true;
         _forceNextFrame = true;
+        if (_activeDesignSystemLen > 0)
+        {
+            _envPrefsDirty = true;
+        }
+
         _ = RenderFrame();
         if (NeedsFrame)
         {
@@ -295,15 +301,23 @@ public sealed partial class RaviaWebHost : IDisposable
 
         SyncGeneratedCssIfChanged();
 
-        if (_themeDirty || _envPrefsDirty)
+        TextDirection effectiveRootDir = ResolveEffectiveRootDirection();
+        if (_themeDirty || _envPrefsDirty || effectiveRootDir != _lastEmittedRootDirection)
         {
             bool themeWasDirty = _themeDirty;
+            bool rootDirChanged = effectiveRootDir != _lastEmittedRootDirection;
             _themeDirty = false;
             _envPrefsDirty = false;
-            ReadOnlySpan<byte> envCmd = _differ.EncodeEnvironmentPrefsPatch(_isDarkTheme, in _environmentPrefs);
+            _lastEmittedRootDirection = effectiveRootDir;
+            ReadOnlySpan<byte> envCmd = _differ.EncodeEnvironmentPrefsPatch(
+                _isDarkTheme,
+                in _environmentPrefs,
+                ActiveDesignSystemUtf8,
+                effectiveRootDir);
             _backend.ApplyBinaryPatches(envCmd);
             totalPatches++;
-            if (themeWasDirty && _hasThemeDependentCanvas)
+            if ((themeWasDirty && (_hasThemeDependentCanvas || _frameRenderedTier3Nodes)) ||
+                (rootDirChanged && _frameRenderedTier3Nodes))
             {
                 _forceNextFrame = true;
             }
@@ -323,6 +337,8 @@ public sealed partial class RaviaWebHost : IDisposable
         _forceNextFrame = false;
         _frameReadRawViewportSize = false;
         _hasThemeDependentCanvas = false;
+        _frameRenderedTier3Nodes = false;
+        _frameReadStyleProvider = false;
         _renderedLinkNavigatorCount = 0;
         if (_pendingAsyncHistoryReplacePath is not null && !HasAnyPendingLeaveGuard())
         {
@@ -339,6 +355,7 @@ public sealed partial class RaviaWebHost : IDisposable
         }
 
         _componentHost.BeginRenderFrame();
+        SyncScratchArenaPalette();
 
         LayoutBox viewport = _viewportSnapshot.ToLayoutBox();
         InteractionSnapshot emptyInteraction = default;
@@ -730,25 +747,6 @@ public sealed partial class RaviaWebHost : IDisposable
             Controller = controller,
         };
         observable.Subscribe(_navigationObserver);
-    }
-
-    private void SyncGeneratedCssIfChanged()
-    {
-        long regVer = RaviaWebCssRegistry.RegistrationVersion;
-        long hrCount = RaviaHotReloadRegistry.UpdateCount;
-        if (_appliedCssRegVersion == regVer && _appliedHotReloadCount == hrCount)
-        {
-            return;
-        }
-
-        _appliedCssRegVersion = regVer;
-        _appliedHotReloadCount = hrCount;
-        string combined = RaviaWebCssRegistry.GetCombinedStylesheet();
-        if (!string.Equals(combined, _lastAppliedCss, StringComparison.Ordinal))
-        {
-            _lastAppliedCss = combined;
-            _backend.SetGeneratedCss(combined);
-        }
     }
 
     private void TryGetRenderedLinkNavigator(

@@ -4,12 +4,12 @@ using Ravia.Controls;
 namespace Ravia.Samples.M16.LaneC;
 
 /// <summary>
-/// Lane C <c>C9b</c> base <see cref="ImmutableStyleProvider"/> design systems (<c>Default</c>, <c>Glass</c>,
-/// <c>Compact</c>) targeting adopted <c>Ravia.Controls/*</c> roots, public <c>.surface</c> classes (including
-/// interactive <c>hover:</c> states), <c>@scope editor</c>, <c>.primary</c> variants, and <c>md:</c> responsive rules
-/// (<c>0 B</c> steady-state GC; zero composite <c>@part</c> rules).
+/// Lane C <c>C9b</c>/<c>C9c</c> <see cref="ImmutableStyleProvider"/> design systems (<c>Default</c>, <c>Glass</c>,
+/// <c>Compact</c>) targeting adopted <c>Ravia.Controls/*</c> roots, all 12 published composite <c>@part</c>s,
+/// custom <c>LaneC/Knob</c>, packaged <c>Acme/Meter</c>, public <c>.surface</c> classes (including interactive
+/// <c>hover:</c> states), <c>@scope editor</c>, <c>.primary</c> variants, and <c>md:</c> responsive rules (<c>0 B</c> GC).
 /// </summary>
-public static class LaneCControlStyleProviders
+public static partial class LaneCControlStyleProviders
 {
     /// <summary>Default design system identifier matching <see cref="M16FakeStyleProviders.DefaultId"/>.</summary>
     public static readonly DesignSystemId DefaultId = M16FakeStyleProviders.DefaultId;
@@ -21,8 +21,11 @@ public static class LaneCControlStyleProviders
     public static readonly DesignSystemId CompactId = M16FakeStyleProviders.CompactId;
 
     private static readonly StyleOverride s_glassChrome = StyleOverride.Empty
-        .WithLiquidGlass(bevelWidthPx: 14f, refractionStrength: 0.35f, dispersion: 0.12f, fresnelIntensity: 0.45f)
-        .WithInnerShadow(new InnerShadow(0f, 1f, 6f, 0f, ColorToken.FromHexRgba(0xFFFFFF30u)))
+        .WithBackdropBlur(12f)
+        .WithBackdropSaturation(1.35f)
+        .WithBackdropFallbackColor(ColorToken.FromTheme(ThemeColorId.Surface), forceSolid: false)
+        .WithLiquidGlass(bevelWidthPx: 18f, refractionStrength: 0.55f, dispersion: 0.28f, fresnelIntensity: 0.78f)
+        .WithInnerShadow(new InnerShadow(0f, 1f, 6f, 0f, ColorToken.FromHexRgba(0xFFFFFF48u)))
         .WithBorderWidth(1f)
         .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderStrong))
         .WithBorderRadius(Corners.All(12f));
@@ -114,14 +117,15 @@ public static class LaneCControlStyleProviders
             new(M16FakeStyleProviders.SurfaceClass, StyleConditionBucket.Hover, StyleBreakpointBucket.None, in s_glassSurfaceHover),
         ];
 
-        return ImmutableStyleProvider.Create(DefaultId, "Default", version: 1u, rules: rules, publicClasses: classes);
+        return ImmutableStyleProvider.Create(DefaultId, "Default", version: 1u, rules: ConcatRules(rules, BuildDefaultPartRules()), publicClasses: classes);
     }
 
     private static ImmutableStyleProvider BuildGlass()
     {
+        ColorToken glassSurfaceTint = ColorToken.FromThemeOpacity(ThemeColorId.Surface, 26);
         StyleOverride glassCard = StyleOverride.Merge(
             in s_glassChrome,
-            StyleOverride.Empty.WithBackground(ColorToken.FromTheme(ThemeColorId.Surface)));
+            StyleOverride.Empty.WithBackground(glassSurfaceTint));
         StyleOverride glassChip = StyleOverride.Merge(
             in s_glassChrome,
             StyleOverride.Empty.WithBorderRadius(Corners.All(999f)));
@@ -133,7 +137,7 @@ public static class LaneCControlStyleProviders
             StyleOverride.Merge(
                 M16FakeStyleProviders.PaddingSymmetric(8f, 16f),
                 StyleOverride.Empty
-                    .WithBackground(ColorToken.FromTheme(ThemeColorId.Surface))
+                    .WithBackground(glassSurfaceTint)
                     .WithTextColor(ColorToken.FromTheme(ThemeColorId.TextPrimary))));
         StyleOverride textBase = StyleOverride.Empty.WithFontSize(14f);
 
@@ -169,7 +173,7 @@ public static class LaneCControlStyleProviders
             new(M16FakeStyleProviders.SurfaceClass, StyleConditionBucket.Hover, StyleBreakpointBucket.None, in s_glassSurfaceHover),
         ];
 
-        return ImmutableStyleProvider.Create(GlassId, "Glass", version: 1u, rules: rules, publicClasses: classes);
+        return ImmutableStyleProvider.Create(GlassId, "Glass", version: 1u, rules: ConcatRules(rules, BuildGlassPartRules()), publicClasses: classes);
     }
 
     private static ImmutableStyleProvider BuildCompact()
@@ -223,6 +227,6 @@ public static class LaneCControlStyleProviders
             new(M16FakeStyleProviders.SurfaceClass, StyleConditionBucket.Hover, StyleBreakpointBucket.None, in s_glassSurfaceHover),
         ];
 
-        return ImmutableStyleProvider.Create(CompactId, "Compact", version: 1u, rules: rules, publicClasses: classes);
+        return ImmutableStyleProvider.Create(CompactId, "Compact", version: 1u, rules: ConcatRules(rules, BuildCompactPartRules()), publicClasses: classes);
     }
 }

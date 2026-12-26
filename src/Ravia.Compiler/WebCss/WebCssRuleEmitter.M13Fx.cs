@@ -14,15 +14,15 @@ internal enum WebCssFxMediaFlags : byte
 
 internal static partial class WebCssRuleEmitter
 {
-    private const string TransparentLayer = "linear-gradient(transparent, transparent)";
+    internal const string TransparentLayer = "linear-gradient(transparent, transparent)";
 
-    private const string ComposedBgImageExpr =
+    internal const string ComposedBgImageExpr =
         "var(--ravia-bg-shimmer), var(--ravia-bg-grain), var(--ravia-bg-fluted), var(--ravia-bg-grad)";
 
-    private const string ComposedBgSizeExpr =
+    internal const string ComposedBgSizeExpr =
         "var(--ravia-bg-shimmer-size, auto), auto, auto, auto";
 
-    private const string ComposedBgPositionExpr =
+    internal const string ComposedBgPositionExpr =
         "0 0, 0 0, 0 0, 0 0";
 
     private static void AppendComposedBgImageDecls(StringBuilder sb)

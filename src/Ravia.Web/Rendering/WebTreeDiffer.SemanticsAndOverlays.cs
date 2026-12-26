@@ -17,33 +17,8 @@ public sealed partial class WebTreeDiffer
     /// <c>data-ravia-theme</c>, <c>data-ravia-reduced-motion</c>, <c>data-ravia-reduced-transparency</c>,
     /// <c>data-ravia-high-contrast</c>, and <c>data-ravia-invert-colors</c> (<c>0 B</c> GC).
     /// </summary>
-    public ReadOnlySpan<byte> EncodeEnvironmentPrefsPatch(bool isDark, in AccessibilityPreferences prefs)
-    {
-        _commandBytes = PatchHeaderBytes;
-        _patchCount = 0;
-
-        ushort envFlags = 0;
-        if (isDark) envFlags |= 1 << 0;
-        if (prefs.PrefersReducedMotion) envFlags |= 1 << 1;
-        if (prefs.PrefersReducedTransparency) envFlags |= 1 << 2;
-        if (prefs.PrefersHighContrast) envFlags |= 1 << 3;
-        if (prefs.InvertColors) envFlags |= 1 << 4;
-
-        WritePatch(
-            WebDomPatchOp.SetEnvironmentPrefs,
-            domNodeId: 0u,
-            parentDomId: 0u,
-            beforeDomId: 0u,
-            WebNodeKind.Root,
-            componentId: 0u,
-            stableKey: 0u,
-            eventSlotId: 0,
-            flags: envFlags,
-            isDark ? "dark"u8 : "light"u8,
-            ReadOnlySpan<byte>.Empty);
-        BinaryPrimitives.WriteUInt32LittleEndian(_commandBuffer.AsSpan(0, 4), (uint)_patchCount);
-        return _commandBuffer.AsSpan(0, _commandBytes);
-    }
+    public ReadOnlySpan<byte> EncodeEnvironmentPrefsPatch(bool isDark, in AccessibilityPreferences prefs) =>
+        EncodeEnvironmentPrefsPatch(isDark, in prefs, ReadOnlySpan<byte>.Empty);
 
     /// <summary>
     /// Encodes a standalone <see cref="WebDomPatchOp.SetScrollOffset"/> command with zero-GC ASCII

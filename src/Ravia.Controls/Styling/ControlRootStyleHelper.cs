@@ -9,7 +9,7 @@ namespace Ravia.Controls;
 /// post-merge accessibility / focus-ring / touch-target safety invariants, and strictly-masked label
 /// typography propagation.
 /// </summary>
-internal static class ControlRootStyleHelper
+internal static partial class ControlRootStyleHelper
 {
     /// <summary>
     /// Resolves a control's root <see cref="Style"/> and <see cref="StyleOverride"/> through the
@@ -26,43 +26,26 @@ internal static class ControlRootStyleHelper
         StyleConditionFlags conditions,
         bool suppressGlobalRules,
         bool attachVisualEffect,
-        out StyleOverride resolved)
-    {
-        b.MarkStyledRootConditions(conditions);
-
-        if (suppressGlobalRules || (unstyled && !publicClass.IsValid))
-        {
-            StyleOverride acc = unstyled ? StyleOverride.None : visualDefaults;
-            resolved = localOverride.HasAny ? StyleOverride.Merge(in acc, in localOverride) : acc;
-            return attachVisualEffect
-                ? b.BuildStyle(in structuralBase, in resolved)
-                : resolved.Apply(in structuralBase);
-        }
-
-        IStyleProvider? provider = b.ActiveStyleProvider;
-        StyleBreakpointBucket breakpoint = provider is not null &&
-            ((!unstyled && b.CurrentStyleTarget.IsValid && provider.HasTarget(b.CurrentStyleTarget)) ||
-             (publicClass.IsValid && provider.HasPublicClass(publicClass)))
-            ? b.GetActiveBreakpointBucket()
-            : StyleBreakpointBucket.None;
-
-        ComponentStyleContext ctx = b.GetComponentStyle(
-            variant: variant,
-            unstyled: unstyled,
-            conditions: conditions,
-            breakpoint: breakpoint);
-
-        resolved = ctx.ResolveRoot(in visualDefaults, in localOverride, publicClass, out _);
-        return attachVisualEffect
-            ? b.BuildStyle(in structuralBase, in resolved)
-            : resolved.Apply(in structuralBase);
-    }
+        out StyleOverride resolved) =>
+        ResolveRootWithContext(
+            ref b,
+            in structuralBase,
+            in visualDefaults,
+            in localOverride,
+            variant,
+            publicClass,
+            unstyled,
+            conditions,
+            suppressGlobalRules,
+            attachVisualEffect,
+            out resolved,
+            out _);
 
     /// <summary>
     /// Applies all non-<see cref="Style"/> channels carried by <paramref name="resolved"/>
     /// (<see cref="NodeExt"/>, <see cref="GradientSpec"/>, <see cref="NodeEffectPatch"/>,
-    /// <see cref="NodeLayoutPatch"/>, and optional <see cref="NodeFxPatch"/>) onto
-    /// <paramref name="nodeIndex"/> without copying <see cref="StyleOverride"/> (0 B GC).
+    /// <see cref="NodeLayoutPatch"/>, and optional <see cref="NodeFxPatch"/>) onto a control's
+    /// styled root <paramref name="nodeIndex"/> without copying <see cref="StyleOverride"/> (0 B GC).
     /// </summary>
     public static void ApplyChannels(
         scoped ref FrameBuilder b,
@@ -78,41 +61,7 @@ internal static class ControlRootStyleHelper
         }
 
         b.MarkStyledRootNode(nodeIndex);
-
-        bool hasNonStyle =
-            resolved.HasNodeExt ||
-            resolved.HasGradient ||
-            resolved.HasEffects ||
-            resolved.HasLayoutPatch ||
-            (applyFxPatch && resolved.HasFxPatch) ||
-            (resolved.Mask & StyleOverrideMask.BorderWidth) != 0;
-
-        if (hasNonStyle)
-        {
-            b.ApplyStyleChannels(nodeIndex, in resolved, applyFxPatch);
-
-            bool hasActiveBackdropGlass = applyFxPatch &&
-                (resolved.FxPatch.Mask & NodeFxPatchMask.BackdropGlass) != 0 &&
-                resolved.FxPatch.BackdropFxKind != GpuFxKind.None;
-            bool hasActiveBackdropBlur =
-                (resolved.Effects.Mask & NodeEffectPatchMask.BackdropBlur) != 0 &&
-                resolved.Effects.BackdropBlurPx > 0f;
-
-            if ((hasActiveBackdropGlass || hasActiveBackdropBlur) &&
-                (resolved.Effects.Mask & NodeEffectPatchMask.BackdropFallbackColor) == 0)
-            {
-                var fallbackPatch = new NodeEffectPatch(
-                    NodeEffectPatchMask.BackdropFallbackColor,
-                    backdropFallbackColor: ColorToken.FromTheme(glassFallbackColor),
-                    backdropFallbackSolid: false);
-                b.ApplyNodeEffectPatch(nodeIndex, in fallbackPatch);
-            }
-        }
-
-        if (clearPerSideBorders)
-        {
-            b.ClearNodePerSideBorders(nodeIndex);
-        }
+        ApplyChannelsCore(ref b, nodeIndex, in resolved, glassFallbackColor, applyFxPatch, clearPerSideBorders);
     }
 
     /// <summary>
@@ -187,13 +136,17 @@ internal static class ControlRootStyleHelper
         float addRotationRadians = 0f,
         float? overrideOriginX = null,
         float? overrideOriginY = null,
-        float? multiplyOpacity = null)
+        float? multiplyOpacity = null,
+        float multiplyScaleX = 1f,
+        float multiplyScaleY = 1f)
     {
         VisualEffect fx = VisualEffect.Identity;
         resolved.ApplyVisualEffectTo(ref fx);
         fx.TranslateX += addTranslateX;
         fx.TranslateY += addTranslateY;
         fx.RotationRadians += addRotationRadians;
+        fx.ScaleX *= multiplyScaleX;
+        fx.ScaleY *= multiplyScaleY;
         if (overrideOriginX.HasValue)
         {
             fx.OriginX = overrideOriginX.Value;

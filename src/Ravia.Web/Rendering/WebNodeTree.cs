@@ -30,11 +30,16 @@ public sealed class WebNodeTree
     private WebNode[] _nodes = new WebNode[256];
     private byte[] _utf8Slab = new byte[16 * 1024];
     private int[] _parentStack = new int[64];
+    private bool[] _parentPushedDir = new bool[64];
     private WebScrollScope[] _scrollStack = new WebScrollScope[16];
+    private readonly WebUtf8Slice[] _styleScopeSlots = new WebUtf8Slice[StyleScopeChain.MaxDepth];
     private int _nodeCount;
     private int _utf8Length;
     private int _stackDepth;
     private int _scrollStackDepth;
+    private int _styleScopeLogicalDepth;
+    private int _styleScopeStoredCount;
+    internal TextDirection ActiveChildExplicitDirection;
 
     /// <summary>Number of recorded nodes in this tree.</summary>
     public int NodeCount => _nodeCount;
@@ -61,6 +66,87 @@ public sealed class WebNodeTree
         _utf8Length = 0;
         _stackDepth = 0;
         _scrollStackDepth = 0;
+        _styleScopeLogicalDepth = 0;
+        _styleScopeStoredCount = 0;
+        ActiveChildExplicitDirection = TextDirection.Inherit;
+    }
+
+    internal int StyleScopeLogicalDepth => _styleScopeLogicalDepth;
+
+    internal int PushWebStyleScope(WebUtf8Slice scopeNameSlice)
+    {
+        int newDepth = ++_styleScopeLogicalDepth;
+        if (newDepth <= StyleScopeChain.MaxDepth)
+        {
+            _styleScopeSlots[_styleScopeStoredCount++] = scopeNameSlice;
+        }
+
+        return newDepth;
+    }
+
+    internal void PopWebStyleScope(int expectedLogicalDepth)
+    {
+        if (expectedLogicalDepth <= 0 || _styleScopeLogicalDepth != expectedLogicalDepth)
+        {
+            return;
+        }
+
+        _styleScopeLogicalDepth--;
+        if (_styleScopeLogicalDepth < _styleScopeStoredCount)
+        {
+            _styleScopeStoredCount = _styleScopeLogicalDepth;
+        }
+    }
+
+    internal WebUtf8Slice AppendActiveScopesSlice()
+    {
+        if (_styleScopeStoredCount <= 0)
+        {
+            return WebUtf8Slice.Empty;
+        }
+
+        int totalLen = 0;
+        int validCount = 0;
+        for (int i = 0; i < _styleScopeStoredCount; i++)
+        {
+            int len = _styleScopeSlots[i].Length;
+            if (len > 0)
+            {
+                if (validCount > 0) totalLen++;
+                totalLen += len;
+                validCount++;
+            }
+        }
+
+        if (validCount == 0)
+        {
+            return WebUtf8Slice.Empty;
+        }
+
+        EnsureUtf8Capacity(_utf8Length + totalLen);
+        int start = _utf8Length;
+        int cursor = start;
+        bool wroteAny = false;
+        for (int i = 0; i < _styleScopeStoredCount; i++)
+        {
+            WebUtf8Slice slot = _styleScopeSlots[i];
+            if (slot.Length <= 0)
+            {
+                continue;
+            }
+
+            if (wroteAny)
+            {
+                _utf8Slab[cursor++] = 0;
+            }
+
+            _utf8Slab.AsSpan(slot.Offset, slot.Length).CopyTo(_utf8Slab.AsSpan(cursor));
+            cursor += slot.Length;
+            wroteAny = true;
+        }
+
+        _utf8Length = cursor;
+        return new WebUtf8Slice(start, cursor - start);
     }
 
     internal int ScrollScopeDepth => _scrollStackDepth;
@@ -275,10 +361,20 @@ public sealed class WebNodeTree
             return WebUtf8Slice.Empty;
         }
 
-        int maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length);
+        return AppendCharsAsUtf8(text.AsSpan());
+    }
+
+    internal WebUtf8Slice AppendCharsAsUtf8(ReadOnlySpan<char> chars)
+    {
+        if (chars.IsEmpty)
+        {
+            return WebUtf8Slice.Empty;
+        }
+
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(chars.Length);
         EnsureUtf8Capacity(_utf8Length + maxBytes);
         int offset = _utf8Length;
-        int written = Encoding.UTF8.GetBytes(text.AsSpan(), _utf8Slab.AsSpan(offset));
+        int written = Encoding.UTF8.GetBytes(chars, _utf8Slab.AsSpan(offset));
         _utf8Length += written;
         return new WebUtf8Slice(offset, written);
     }
@@ -331,19 +427,47 @@ public sealed class WebNodeTree
     {
         if (_stackDepth == _parentStack.Length)
         {
-            Array.Resize(ref _parentStack, _parentStack.Length * 2);
+            int nextSize = _parentStack.Length * 2;
+            Array.Resize(ref _parentStack, nextSize);
+            Array.Resize(ref _parentPushedDir, nextSize);
         }
 
+        _parentPushedDir[_stackDepth] = false;
         _parentStack[_stackDepth++] = index;
     }
 
-    internal void PopParent()
+    internal bool MarkCurrentParentPushedDirection()
+    {
+        if (_stackDepth <= 0)
+        {
+            return false;
+        }
+
+        int top = _stackDepth - 1;
+        if (_parentPushedDir[top])
+        {
+            return false;
+        }
+
+        _parentPushedDir[top] = true;
+        return true;
+    }
+
+    internal bool PopParent(out bool poppedDirection)
     {
         if (_stackDepth > 0)
         {
             _stackDepth--;
+            poppedDirection = _parentPushedDir[_stackDepth];
+            _parentPushedDir[_stackDepth] = false;
+            return true;
         }
+
+        poppedDirection = false;
+        return false;
     }
+
+    internal void PopParent() => _ = PopParent(out _);
 
     private void EnsureUtf8Capacity(int required)
     {

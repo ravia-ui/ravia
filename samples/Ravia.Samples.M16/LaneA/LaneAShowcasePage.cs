@@ -3,11 +3,11 @@ using Acme.Controls;
 namespace Ravia.Samples.M16.LaneA;
 
 /// <summary>
-/// Interactive <c>M16a.1</c> + <c>M16a.2</c> (<c>A9a</c> + <c>A9b</c>) Typed Style Runtime, Context &amp;
-/// Selective Invalidation showcase rendered inside <c>M16ShowcaseShell</c>'s <c>904 × 470</c> content area
-/// strictly over public APIs with live scope checkpoints, cached fragment placement across scopes,
-/// invalidation triggers (<c>None</c> / <c>PaletteOnly</c> / <c>Layout</c>), live cache-hit / rebuild /
-/// remeasure / layout / paint counters, and <c>0 B</c> steady-state GC allocation.
+/// Interactive <c>M16a.1</c>–<c>M16a.3</c> (<c>A9a</c> + <c>A9b</c> + <c>A9c</c>) Typed Style Runtime, Context,
+/// Selective Invalidation, Performance Profiling &amp; Reduced-Effects Fallback showcase rendered inside
+/// <c>M16ShowcaseShell</c>'s <c>904 × 470</c> content area strictly over public APIs with live scope checkpoints,
+/// cached fragment placement across scopes, invalidation triggers (<c>None</c> / <c>PaletteOnly</c> / <c>Layout</c>),
+/// on-demand 1,000-control micro-benchmarking, fallback toggles, and <c>0 B</c> steady-state GC allocation.
 /// </summary>
 public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
 {
@@ -18,6 +18,9 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
     private const uint NoOpTriggerKey = 301u;
     private const uint PaletteOnlyTriggerKey = 302u;
     private const uint LayoutSwitchTriggerKey = 303u;
+    private const uint RunBenchTriggerKey = 500u;
+    private const uint ReducedTransparencyToggleKey = 501u;
+    private const uint HighContrastToggleKey = 502u;
 
     private static readonly StyleScopeId EditorScope = M16FakeStyleProviders.EditorScope;
     private static readonly StyleScopeId PortalScope = StyleScopeId.FromName("portal");
@@ -37,6 +40,7 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
     private readonly FrameArena _probeArena = new();
     private readonly ComponentHost _probeHost = new();
     private readonly InvalidationProbeRoot _probeRoot = new();
+    private readonly LaneAPerformanceProbe _perfProbe = new();
     private readonly ComponentId _probeRootId;
     private bool _disposed;
 
@@ -53,7 +57,7 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
     private CachedFragmentSlot? _scopedSlot;
     private CleanStaticCard? _cleanSibling;
 
-    /// <summary>Creates the interactive <c>A9a+A9b</c> showcase page and warms its isolated invalidation probe host.</summary>
+    /// <summary>Creates the interactive <c>A9a+A9b+A9c</c> showcase page and warms its isolated invalidation probe host.</summary>
     public LaneAShowcasePage()
     {
         _probeHost.AttachStyleProvider(GlassProvider, StyleImpact.Layout | StyleImpact.Metrics | StyleImpact.Paint);
@@ -84,6 +88,9 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
 
     /// <summary>Observed layout-changing invalidation count triggered from the showcase.</summary>
     public long ObservedLayoutInvalidationCount => _observedLayoutInvalidationCount;
+
+    /// <summary>Most recent on-demand <c>A9c</c> 1,000-control micro-profile and fallback snapshot.</summary>
+    public LaneAPerfSnapshot LastPerfSnapshot => _perfProbe.Snapshot;
 
     /// <inheritdoc />
     public void Dispose()
@@ -125,6 +132,7 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
         RenderHeaderBar(ref b);
         RenderOracleRow(ref b, activeProvider, conditions);
         RenderContextAndInvalidationSection(ref b, activeProvider, conditions);
+        RenderPerformanceAndFallbackSection(ref b);
 
         b.CloseCol();
     }
@@ -171,7 +179,7 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
 
         Ravia.Style title = Ravia.Style.Default with
         {
-            FontSize = 13f,
+            FontSize = 14f,
             FontWeight = 600,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
@@ -222,7 +230,7 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
 
         Ravia.Style txt = Ravia.Style.Default with
         {
-            FontSize = 11f,
+            FontSize = 12.5f,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
         _ = b.Text(in txt, labelUtf8, stableKey: textKey);
@@ -231,6 +239,7 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
 
     private static void RenderOracleRow(ref FrameBuilder b, IStyleProvider? provider, StyleConditionFlags conditions)
     {
+        bool isGlass = provider?.Id == M16FakeStyleProviders.GlassId && Shared.M16ShowcaseShell.IsGlassVisuallyEnabled(ref b);
         Ravia.Style card = Ravia.Style.Default with
         {
             Direction = FlexDirection.Column,
@@ -239,13 +248,15 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
             BorderRadius = Corners.All(8f),
             BorderWidth = 1f,
             BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            Background = ColorToken.FromTheme(ThemeColorId.AppBackground),
+            Background = isGlass
+                ? ColorToken.FromThemeOpacity(ThemeColorId.Surface, 36)
+                : ColorToken.FromTheme(ThemeColorId.AppBackground),
         };
         _ = b.OpenCol(in card, stableKey: 20u);
 
         Ravia.Style heading = Ravia.Style.Default with
         {
-            FontSize = 11f,
+            FontSize = 12.5f,
             FontWeight = 600,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
         };
@@ -275,6 +286,7 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
 
     private void RenderContextAndInvalidationSection(ref FrameBuilder b, IStyleProvider? provider, StyleConditionFlags conditions)
     {
+        bool isGlass = provider?.Id == M16FakeStyleProviders.GlassId && Shared.M16ShowcaseShell.IsGlassVisuallyEnabled(ref b);
         Ravia.Style card = Ravia.Style.Default with
         {
             Direction = FlexDirection.Column,
@@ -283,7 +295,9 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
             BorderRadius = Corners.All(8f),
             BorderWidth = 1f,
             BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            Background = ColorToken.FromTheme(ThemeColorId.AppBackground),
+            Background = isGlass
+                ? ColorToken.FromThemeOpacity(ThemeColorId.Surface, 42)
+                : ColorToken.FromTheme(ThemeColorId.AppBackground),
         };
         _ = b.OpenCol(in card, stableKey: 40u);
 
@@ -299,7 +313,7 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
 
         Ravia.Style heading = Ravia.Style.Default with
         {
-            FontSize = 11f,
+            FontSize = 12.5f,
             FontWeight = 600,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
         };
@@ -383,7 +397,7 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
         StyleInvalidationStats stats = _probeHost.StyleInvalidationStats;
         var probeCtx = new ComponentStyleContext(provider, ButtonTarget, StyleVariantId.None, false, conditions, StyleBreakpointBucket.None, StyleScopeChain.Empty);
         StyleOverride sample = probeCtx.ResolveRoot(in PaddingAll16, in PaddingX20, StyleClassId.None, out _);
-        Ravia.Style meta = Ravia.Style.Default with { FontSize = 11f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
+        Ravia.Style meta = Ravia.Style.Default with { FontSize = 12.5f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
         _ = b.Text(
             in meta,
             $"CacheHits:{stats.SubtreeCacheHits} Rebuilds:{stats.SubtreeRebuilds} ScopeMiss:{stats.StyleScopeInvalidationMisses} VerMiss:{stats.StyleVersionInvalidationMisses} | Clean:{_cleanSibling?.RenderCount ?? 0} SlotA:{_unscopedSlot?.RenderCount ?? 0} SlotB:{_scopedSlot?.RenderCount ?? 0}",
@@ -392,6 +406,72 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
             in meta,
             $"NoOp:{stats.NoOpInvalidations} PaletteOnly:{stats.PaletteOnlyInvalidations} LayoutInv:{stats.LayoutInvalidations} | Remeasures:{stats.TextRemeasures} LayoutSolves:{stats.LayoutSolves} Paints:{stats.PaintPasses} | px-5 T:{sample.Values.Padding.Top:F0} L:{sample.Values.Padding.Left:F0}",
             stableKey: 61u);
+
+        b.CloseCol();
+    }
+
+    private void RenderPerformanceAndFallbackSection(ref FrameBuilder b)
+    {
+        Ravia.Style card = Ravia.Style.Default with
+        {
+            Direction = FlexDirection.Column,
+            GapRow = 5f,
+            Padding = Edges.Symmetric(6f, 8f),
+            BorderRadius = Corners.All(8f),
+            BorderWidth = 1f,
+            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
+            Background = ColorToken.FromTheme(ThemeColorId.AppBackground),
+        };
+        _ = b.OpenCol(in card, stableKey: 70u);
+
+        Ravia.Style headerRow = Ravia.Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            AlignItems = AlignItems.Center,
+            JustifyContent = JustifyContent.SpaceBetween,
+            GapColumn = 8f,
+        };
+        _ = b.OpenRow(in headerRow, stableKey: 71u);
+
+        Ravia.Style heading = Ravia.Style.Default with
+        {
+            FontSize = 12.5f,
+            FontWeight = 600,
+            TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
+        };
+        _ = b.Text(in heading, "A9c Style Performance (1k Controls, Repeated Switches & Reduced-Effects Fallbacks)"u8, stableKey: 72u);
+
+        Ravia.Style triggers = Ravia.Style.Default with { Direction = FlexDirection.Row, GapColumn = 5f };
+        _ = b.OpenRow(in triggers, stableKey: 73u);
+        RenderToggleChip(ref b, "Run 1k Bench"u8, _perfProbe.Snapshot.HasRun, RunBenchTriggerKey, 550u);
+        RenderToggleChip(ref b, "Red.Transp"u8, _perfProbe.ReducedTransparency, ReducedTransparencyToggleKey, 551u);
+        RenderToggleChip(ref b, "HighContrast"u8, _perfProbe.HighContrast, HighContrastToggleKey, 552u);
+        b.CloseRow();
+        b.CloseRow();
+
+        LaneAPerfSnapshot perf = _perfProbe.Snapshot;
+        Ravia.Style meta = Ravia.Style.Default with { FontSize = 12.5f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
+        if (perf.HasRun)
+        {
+            _ = b.Text(
+                in meta,
+                $"Run#{perf.RunCount} | NoStyle:{perf.NoStylesheetMs:F3}ms Palette:{perf.PaletteOnlyMs:F4}ms Sw256:{perf.Switch256Ms:F3}ms Sw1k:{perf.Switch1000Ms:F3}ms | GC:{perf.LastGcBytes}B FX:{perf.SaturatedFxCount}/256",
+                stableKey: 74u);
+        }
+        else
+        {
+            _ = b.Text(
+                in meta,
+                "Bench idle (click Run 1k Bench) | Ceilings p95: NoStyle<=2.50ms Palette<=0.10ms Sw256<=1.25ms Sw1k<=3.50ms | GC:0B"u8,
+                stableKey: 74u);
+        }
+
+        ReadOnlySpan<byte> fallbackLabel = perf.HighContrastActive
+            ? "Fallback: HighContrast (opaque 255 / 0 blur passes)"u8
+            : perf.ReducedTransparencyActive
+                ? "Fallback: ReducedTransparency (solid >=240 / 0 blur passes)"u8
+                : "Fallback: Standard GPU/WebGPU (16 blur cap, 256 FX cap)"u8;
+        _ = b.Text(in meta, fallbackLabel, stableKey: 75u);
 
         b.CloseCol();
     }
@@ -416,7 +496,7 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
         b.ApplyStyleChannels(idx, in resolved);
         Ravia.Style txtStyle = Ravia.Style.Default with
         {
-            FontSize = 11f,
+            FontSize = 12.5f,
             TextColor = style.TextColor,
         };
         _ = b.Text(in txtStyle, labelUtf8, stableKey: txtKey);
@@ -488,6 +568,32 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
             StepProbeHost(recordLayout: true, recordRemeasure: true);
             _observedLayoutInvalidationCount = _probeHost.StyleInvalidationStats.LayoutInvalidations;
             StateHasChanged();
+            return;
+        }
+
+        if (key == RunBenchTriggerKey)
+        {
+            if (!_disposed)
+            {
+                _perfProbe.RunMicroBenchmark(_probeArena, GlassProvider, CompactProvider);
+                StepProbeHost(recordLayout: false, recordRemeasure: false);
+            }
+
+            StateHasChanged();
+            return;
+        }
+
+        if (key == ReducedTransparencyToggleKey)
+        {
+            _perfProbe.ToggleReducedTransparency();
+            StateHasChanged();
+            return;
+        }
+
+        if (key == HighContrastToggleKey)
+        {
+            _perfProbe.ToggleHighContrast();
+            StateHasChanged();
         }
     }
 
@@ -545,7 +651,7 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
                 Background = ColorToken.FromTheme(ThemeColorId.Surface),
             };
             _ = b.OpenRow(in box, componentId: b.OwnerId.Value, stableKey: 1u);
-            Ravia.Style txt = Ravia.Style.Default with { FontSize = 11f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
+            Ravia.Style txt = Ravia.Style.Default with { FontSize = 12.5f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
             _ = b.Text(in txt, "Unstyled Sibling (Memo)"u8, stableKey: 2u);
             b.CloseRow();
         }
@@ -588,11 +694,14 @@ public sealed class LaneAShowcasePage : RaviaComponent, IDisposable
     private static ImmutableStyleProvider CreateGlassProvider()
     {
         StyleOverride glassSurface = StyleOverride.Empty
-            .WithLiquidGlass(14f, 0.35f, 0.12f, 0.45f)
-            .WithInnerShadow(new InnerShadow(0f, 1f, 6f, 0f, ColorToken.FromHexRgba(0xFFFFFF30u)))
-            .WithBackground(ColorToken.FromHexRgba(0xFFFFFF20u))
+            .WithBackdropBlur(12f)
+            .WithBackdropSaturation(1.35f)
+            .WithBackdropFallbackColor(ColorToken.FromTheme(ThemeColorId.Surface), forceSolid: false)
+            .WithLiquidGlass(18f, 0.55f, 0.28f, 0.78f)
+            .WithInnerShadow(new InnerShadow(0f, 1f, 6f, 0f, ColorToken.FromHexRgba(0xFFFFFF48u)))
+            .WithBackground(ColorToken.FromThemeOpacity(ThemeColorId.Surface, 26))
             .WithBorderWidth(1f)
-            .WithBorderColor(ColorToken.FromHexRgba(0xFFFFFF40u));
+            .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderStrong));
 
         return ImmutableStyleProvider.Create(
             DesignSystemId.FromName("Glass"),

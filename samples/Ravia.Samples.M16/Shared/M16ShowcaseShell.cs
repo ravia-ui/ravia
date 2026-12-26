@@ -22,6 +22,28 @@ public sealed class M16ShowcaseShell : RaviaComponent
     private static readonly string[] SystemLabels = ["Default", "Glass", "Compact"];
     private static readonly string[] SchemeLabels = ["System", "Light", "Dark"];
 
+    private static readonly GradientSpec s_glassWashGradient = GradientSpec.Linear(
+        135f,
+        ColorToken.FromHexRgba(0x4F46E538u),
+        ColorToken.FromHexRgba(0x0EA5E92Cu),
+        ColorToken.FromHexRgba(0xEC489934u));
+
+    private static readonly GradientSpec s_glassOrbTopLeftGradient = GradientSpec.Linear(
+        135f,
+        ColorToken.FromHexRgba(0x3B82F68Cu),
+        ColorToken.FromHexRgba(0x06B6D455u));
+
+    private static readonly GradientSpec s_glassOrbBottomRightGradient = GradientSpec.Linear(
+        135f,
+        ColorToken.FromHexRgba(0xEC48998Cu),
+        ColorToken.FromHexRgba(0x8B5CF655u));
+
+    private static readonly GradientSpec s_glassBandGradient = GradientSpec.Linear(
+        90f,
+        ColorToken.FromHexRgba(0x0EA5E974u),
+        ColorToken.FromHexRgba(0x6366F174u),
+        ColorToken.FromHexRgba(0xF43F5E68u));
+
     private int _activeTab;
     private int _activeSystemIndex; // Default
     private int _activeSchemeIndex; // System
@@ -117,13 +139,13 @@ public sealed class M16ShowcaseShell : RaviaComponent
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             JustifyContent = JustifyContent.SpaceBetween,
-            GapColumn = 12f,
+            GapColumn = 8f,
         };
         _ = b.OpenRow(in headerRow, stableKey: 10u);
 
         Ravia.Style titleStyle = Ravia.Style.Default with
         {
-            FontSize = 18f,
+            FontSize = 19f,
             FontWeight = 600,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
@@ -159,7 +181,7 @@ public sealed class M16ShowcaseShell : RaviaComponent
                 Direction = FlexDirection.Row,
                 AlignItems = AlignItems.Center,
                 JustifyContent = JustifyContent.Center,
-                Padding = Edges.Symmetric(vertical: 6f, horizontal: 10f),
+                Padding = Edges.Symmetric(vertical: 6f, horizontal: 9f),
                 BorderRadius = Corners.All(6f),
                 BorderWidth = 1f,
                 BorderColor = ColorToken.FromTheme(selected ? ThemeColorId.Accent : ThemeColorId.BorderSubtle),
@@ -173,7 +195,7 @@ public sealed class M16ShowcaseShell : RaviaComponent
                 eventSlotId: ElementNode.SimpleEventSlot);
             Ravia.Style lblStyle = Ravia.Style.Default with
             {
-                FontSize = 13f,
+                FontSize = 14f,
                 TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
             };
             _ = b.Text(in lblStyle, $"{labels[i]}", stableKey: keyBase + 50u + (uint)i);
@@ -181,6 +203,26 @@ public sealed class M16ShowcaseShell : RaviaComponent
         }
 
         b.CloseRow();
+    }
+
+    /// <summary>
+    /// Returns <c>true</c> when GPU Liquid Glass is active on the current renderer and neither
+    /// <see cref="AccessibilityPreferences.ShouldDegradeGlass"/> nor high contrast requests opaque surfaces (<c>0 B</c> GC).
+    /// </summary>
+    internal static bool IsGlassVisuallyEnabled(scoped ref FrameBuilder b)
+    {
+        if ((b.ActiveCapabilities & RenderCapabilities.LiquidGlass) == 0)
+        {
+            return false;
+        }
+
+        if (b.TryReadCascadingValue(name: null, out AccessibilityPreferences prefs) &&
+            (prefs.ShouldDegradeGlass || prefs.PrefersHighContrast))
+        {
+            return false;
+        }
+
+        return true;
     }
 
     private void RenderBody(ref FrameBuilder b)
@@ -194,8 +236,17 @@ public sealed class M16ShowcaseShell : RaviaComponent
             BorderWidth = 1f,
             BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
             Background = ColorToken.FromTheme(ThemeColorId.Surface),
+            Overflow = OverflowMode.Clip,
         };
         _ = b.OpenCol(in bodyStyle, stableKey: 50u);
+
+        bool showGlassBackdrop =
+            IsGlassVisuallyEnabled(ref b) &&
+            (b.ActiveStyleProvider?.Id == M16FakeStyleProviders.GlassId || _activeSystemIndex == 1);
+        if (showGlassBackdrop)
+        {
+            RenderGlassBackdrop(ref b);
+        }
 
         uint childKey = (uint)(_activeTab + 1);
         if (!b.TryGetChild(b.OwnerId, childKey, childKey, out RaviaComponent? mounted, out ComponentId childId))
@@ -231,6 +282,73 @@ public sealed class M16ShowcaseShell : RaviaComponent
         _ => new M16SharedOverviewScene(),
     };
 
+    private static void RenderGlassBackdrop(ref FrameBuilder b)
+    {
+        Ravia.Style wash = Ravia.Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(0f, 0f, 0f, 0f),
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Percent(100f),
+            Background = ColorToken.FromHexRgba(0x4F46E528u),
+        };
+        uint washIdx = b.OpenBox(in wash, stableKey: 51u);
+        _ = b.TryAttachGradient(washIdx, in s_glassWashGradient);
+        b.CloseBox();
+
+        Ravia.Style orbTopLeft = Ravia.Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(18f, 0f, 0f, 28f),
+            Width = Dimension.Px(290f),
+            Height = Dimension.Px(210f),
+            BorderRadius = Corners.All(105f),
+            Background = ColorToken.FromHexRgba(0x3B82F670u),
+        };
+        uint orb1Idx = b.OpenBox(in orbTopLeft, stableKey: 52u);
+        _ = b.TryAttachGradient(orb1Idx, in s_glassOrbTopLeftGradient);
+        b.CloseBox();
+
+        Ravia.Style orbBottomRight = Ravia.Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(200f, 0f, 0f, 520f),
+            Width = Dimension.Px(330f),
+            Height = Dimension.Px(230f),
+            BorderRadius = Corners.All(115f),
+            Background = ColorToken.FromHexRgba(0xEC489970u),
+        };
+        uint orb2Idx = b.OpenBox(in orbBottomRight, stableKey: 53u);
+        _ = b.TryAttachGradient(orb2Idx, in s_glassOrbBottomRightGradient);
+        b.CloseBox();
+
+        Ravia.Style accentBand = Ravia.Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(118f, 0f, 0f, 84f),
+            Width = Dimension.Px(780f),
+            Height = Dimension.Px(92f),
+            BorderRadius = Corners.All(46f),
+            Background = ColorToken.FromHexRgba(0x6366F160u),
+        };
+        uint bandIdx = b.OpenBox(in accentBand, stableKey: 54u);
+        _ = b.TryAttachGradient(bandIdx, in s_glassBandGradient);
+        b.CloseBox();
+    }
+
+    private void SyncHostProviderForActiveTab()
+    {
+        if (_attachedHost is null)
+        {
+            return;
+        }
+
+        IStyleProvider provider = _activeTab == 3
+            ? LaneCControlStyleProviders.All[_activeSystemIndex]
+            : M16FakeStyleProviders.All[_activeSystemIndex];
+        _attachedHost.AttachStyleProvider(provider);
+    }
+
     /// <inheritdoc />
     protected override void OnEvent(in UiEvent e)
     {
@@ -243,6 +361,7 @@ public sealed class M16ShowcaseShell : RaviaComponent
         if (key >= TabKeyBase && key < TabKeyBase + (uint)TabLabels.Length)
         {
             _activeTab = (int)(key - TabKeyBase);
+            SyncHostProviderForActiveTab();
             StateHasChanged();
             return;
         }
@@ -250,7 +369,7 @@ public sealed class M16ShowcaseShell : RaviaComponent
         if (key >= SystemKeyBase && key < SystemKeyBase + (uint)SystemLabels.Length)
         {
             _activeSystemIndex = (int)(key - SystemKeyBase);
-            _attachedHost?.AttachStyleProvider(M16FakeStyleProviders.All[_activeSystemIndex]);
+            SyncHostProviderForActiveTab();
             StateHasChanged();
             return;
         }

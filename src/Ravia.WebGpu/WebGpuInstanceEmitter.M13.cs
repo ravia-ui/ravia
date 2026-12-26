@@ -329,11 +329,12 @@ public sealed unsafe partial class WebGpuInstanceEmitter
         float rawBlurPx = hasBlurCap ? safeBlur * effectScale : 0f;
         float rawSat = hasBlurCap ? safeSat : 1f;
 
+        bool highContrast = (packet.FrameFlags & FramePacketFlags.HighContrast) != 0;
         bool degrade = reducedTransparency || isFallbackSolid || (!hasBlurCap && !activeGlass);
         if (degrade)
         {
             _degradedBackdropCount++;
-            fallbackBg = ResolveDegradedBackdropBackground(in *nodeFx, packet.Nodes[nodeIndex].Style.Background, useSurfaceFallback);
+            fallbackBg = ResolveDegradedBackdropBackground(in *nodeFx, packet.Nodes[nodeIndex].Style.Background, useSurfaceFallback, highContrast);
             return fallbackBg.IsVisible;
         }
 
@@ -342,7 +343,7 @@ public sealed unsafe partial class WebGpuInstanceEmitter
             if (hasRequestedGlass)
             {
                 _degradedBackdropCount++;
-                fallbackBg = ResolveDegradedBackdropBackground(in *nodeFx, packet.Nodes[nodeIndex].Style.Background, useSurfaceFallback);
+                fallbackBg = ResolveDegradedBackdropBackground(in *nodeFx, packet.Nodes[nodeIndex].Style.Background, useSurfaceFallback, highContrast);
                 return fallbackBg.IsVisible;
             }
 

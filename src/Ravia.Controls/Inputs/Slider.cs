@@ -9,8 +9,21 @@ namespace Ravia.Controls;
 /// and <see cref="AccessibilityRole.Slider"/> semantics (0 B steady-state GC).
 /// </summary>
 [RaviaStyleTarget("Slider")]
+[RaviaStylePart("track")]
+[RaviaStylePart("fill")]
+[RaviaStylePart("thumb")]
 public sealed class Slider : RaviaComponent
 {
+    private static readonly StyleOverride s_trackVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.BorderStrong))
+        .WithBorderRadius(Corners.All(2f));
+
+    private static readonly StyleOverride s_fillVisualDefaults = StyleOverride.Empty
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.Accent))
+        .WithBorderRadius(Corners.All(2f));
+
+    private static readonly StyleOverride s_thumbVisualDefaults = CreateThumbVisualDefaults();
+
     /// <inheritdoc />
     public override StyleTargetId StyleTarget => RaviaControlStyleTargets.Slider;
 
@@ -18,7 +31,8 @@ public sealed class Slider : RaviaComponent
     private const uint ThumbScaleSpringKey = 0x534C_5453u; // 'SLTS'
     private const ushort TrackSlotId = 1;
     private const float ThumbDiameterPt = 20f;
-    private const float ThumbHalfPt = ThumbDiameterPt * 0.5f;
+    private const float MinThumbDiameterPt = 12f;
+    private const float MaxThumbDiameterPt = 44f;
 
     private static readonly SpringConfig ThumbScaleSpring = new(stiffness: 480f, damping: 32f, mass: 1f, positionEpsilon: 0.005f);
 
@@ -26,6 +40,7 @@ public sealed class Slider : RaviaComponent
     private float _settledWidth;
     private float _settledHeight;
     private float _trackLeft;
+    private float _lastThumbWidth = ThumbDiameterPt;
     private bool _dragging;
     private bool _dragChanged;
     private double _dragLastValue;
@@ -121,15 +136,25 @@ public sealed class Slider : RaviaComponent
         double clamped = SanitizeValue(Value, min, max, Step);
         float fraction = max > min ? (float)Math.Clamp((clamped - min) / (max - min), 0.0, 1.0) : 0f;
 
+        if (Disabled || b.IsInteractionSuppressed)
+        {
+            _dragging = false;
+            _dragChanged = false;
+        }
+
         float hitH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
         InteractionState interaction = Disabled ? default : b.GetInteraction(TrackKey);
         bool focused = interaction.ShowFocusRing;
         bool hovered = interaction.IsHovered;
         StyleConditionFlags conditions = StyleConditionFlagsHelper.FromInteraction(in interaction, Disabled);
+        if (_dragging)
+        {
+            conditions |= StyleConditionFlags.Active;
+        }
 
         Style structuralOuter = BuildOuterStructuralDefaults();
         StyleOverride localStyle = Style;
-        Style outerStyle = ControlRootStyleHelper.ResolveRoot(
+        Style outerStyle = ControlRootStyleHelper.ResolveRootWithContext(
             ref b,
             in structuralOuter,
             StyleOverride.None,
@@ -140,13 +165,8 @@ public sealed class Slider : RaviaComponent
             conditions,
             suppressGlobalRules: false,
             attachVisualEffect: !Disabled,
-            out StyleOverride resolved);
-
-        if (Disabled || b.IsInteractionSuppressed)
-        {
-            _dragging = false;
-            _dragChanged = false;
-        }
+            out StyleOverride resolved,
+            out ComponentStyleContext styleCtx);
 
         if (Disabled)
         {
@@ -156,7 +176,30 @@ public sealed class Slider : RaviaComponent
         uint outerIdx = b.OpenBox(in outerStyle);
         ControlRootStyleHelper.ApplyChannels(ref b, outerIdx, in resolved);
 
-        // Unclipped hit container holding clipped 4pt pill track and unclipped sibling 20pt circular thumb.
+        // Resolve @part thumb before emitting the hit container so custom thumb dimensions stay centered and aligned with pointer drag math.
+        Style thumbStructural = global::Ravia.Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Width = Dimension.Px(ThumbDiameterPt),
+            Height = Dimension.Px(ThumbDiameterPt),
+        };
+        Style thumbStyle = ControlRootStyleHelper.ResolvePart(
+            ref b,
+            in styleCtx,
+            RaviaControlStyleTargets.SliderThumb,
+            in thumbStructural,
+            in s_thumbVisualDefaults,
+            attachVisualEffect: false,
+            out StyleOverride resolvedThumb);
+
+        float thumbW = ClampThumbDimension(thumbStyle.Width);
+        float thumbH = ClampThumbDimension(thumbStyle.Height);
+        _lastThumbWidth = thumbW;
+        float thumbHalfW = thumbW * 0.5f;
+        hitH = MathF.Max(hitH, thumbH);
+        float thumbTop = MathF.Max(0f, (hitH - thumbH) * 0.5f);
+
+        // Unclipped hit container holding clipped pill track and unclipped sibling circular thumb.
         Style hitStyle = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
@@ -165,7 +208,7 @@ public sealed class Slider : RaviaComponent
             Height = Dimension.Px(hitH),
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
-            Padding = new Edges(0f, ThumbHalfPt, 0f, ThumbHalfPt),
+            Padding = new Edges(0f, thumbHalfW, 0f, thumbHalfW),
         };
 
         InteractionFlags flags = Disabled ? InteractionPresets.None : InteractionPresets.Drag;
@@ -190,54 +233,102 @@ public sealed class Slider : RaviaComponent
         int formattedLen = FormatValueUtf8(clamped, ValueFormat, formattedBuf);
         b.SetAccessibilityValue(hitIdx, selfId.Value, TrackKey, formattedBuf[..formattedLen]);
 
-        // Sibling 1: clipped 4pt pill track with GPU ScaleX active fill (0 taffy relayouts).
-        Style trackStyle = global::Ravia.Style.Default with
+        // Sibling 1: clipped pill track (@part track) with GPU ScaleX active fill (@part fill, 0 taffy relayouts).
+        Style trackStructural = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
+            FlexShrink = 1f,
+            Width = Dimension.Auto,
             Height = Dimension.Px(4f),
-            BorderRadius = Corners.All(2f),
-            Background = ColorToken.FromTheme(ThemeColorId.BorderStrong),
+            Padding = Edges.Zero,
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
-        _ = b.OpenBox(in trackStyle);
+        Style trackStyle = ControlRootStyleHelper.ResolvePart(
+            ref b,
+            in styleCtx,
+            RaviaControlStyleTargets.SliderTrack,
+            in trackStructural,
+            in s_trackVisualDefaults,
+            attachVisualEffect: true,
+            out StyleOverride resolvedTrack);
+        trackStyle.Width = Dimension.Auto;
+        trackStyle.FlexGrow = 1f;
+        trackStyle.FlexShrink = 1f;
+        trackStyle.Padding = Edges.Zero;
+        trackStyle.Overflow = OverflowMode.Clip;
+        trackStyle.OverflowY = OverflowAxis.Clip;
+        trackStyle.Height = trackStyle.Height.Unit == DimensionUnit.Pixels && float.IsFinite(trackStyle.Height.Value)
+            ? Dimension.Px(Math.Clamp(trackStyle.Height.Value, 2f, hitH))
+            : Dimension.Px(4f);
+        uint trackIdx = b.OpenBox(in trackStyle);
+        ControlRootStyleHelper.ApplyPartChannels(ref b, trackIdx, in resolvedTrack, glassFallbackColor: ThemeColorId.SurfaceElevated);
 
-        Style fillStyle = global::Ravia.Style.Default with
+        Style fillStructural = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
             Height = Dimension.Percent(100f),
-            BorderRadius = Corners.All(2f),
-            Background = ColorToken.FromTheme(ThemeColorId.Accent),
         };
-        var fillFx = new VisualEffect(0f, 0f, fraction, 1f, 1f, 0f, originX: 0f, originY: 0.5f);
-        b.AttachVisualEffect(ref fillStyle, in fillFx);
-        _ = b.Box(in fillStyle);
+        Style fillStyle = ControlRootStyleHelper.ResolvePart(
+            ref b,
+            in styleCtx,
+            RaviaControlStyleTargets.SliderFill,
+            in fillStructural,
+            in s_fillVisualDefaults,
+            attachVisualEffect: false,
+            out StyleOverride resolvedFill);
+        fillStyle.Width = Dimension.Percent(100f);
+        fillStyle.Height = Dimension.Percent(100f);
+        ControlRootStyleHelper.AttachComposedVisualEffect(
+            ref b,
+            ref fillStyle,
+            in resolvedFill,
+            overrideOriginX: 0f,
+            overrideOriginY: 0.5f,
+            multiplyScaleX: fraction);
+        uint fillIdx = b.Box(in fillStyle);
+        ControlRootStyleHelper.ApplyPartChannels(ref b, fillIdx, in resolvedFill, glassFallbackColor: ThemeColorId.Accent);
         b.CloseBox();
 
-        // Sibling 2: unclipped circular thumb positioned via GPU TranslateX (0 taffy relayouts).
-        float usableWidth = MathF.Max(0f, _settledWidth - ThumbDiameterPt);
+        // Sibling 2: unclipped circular thumb (@part thumb) positioned via GPU TranslateX (0 taffy relayouts).
+        float usableWidth = MathF.Max(0f, _settledWidth - thumbW);
         float thumbX = fraction * usableWidth;
-        float thumbTop = MathF.Max(0f, (hitH - ThumbDiameterPt) * 0.5f);
         float targetScale = _dragging ? 1.15f : (hovered ? 1.06f : 1f);
         float thumbScale = b.UseSpring(selfId, ThumbScaleSpringKey, targetScale, in ThumbScaleSpring, out _);
 
-        Style thumbStyle = global::Ravia.Style.Default with
+        thumbStyle.Position = PositionMode.Absolute;
+        thumbStyle.Inset = new Edges(thumbTop, float.NaN, float.NaN, 0f);
+        thumbStyle.Width = Dimension.Px(thumbW);
+        thumbStyle.Height = Dimension.Px(thumbH);
+        thumbStyle.MinWidth = Dimension.Auto;
+        thumbStyle.MaxWidth = Dimension.Auto;
+        thumbStyle.MinHeight = Dimension.Auto;
+        thumbStyle.MaxHeight = Dimension.Auto;
+        thumbStyle.Margin = Edges.Zero;
+        if (!Unstyled && (resolvedThumb.Mask & StyleOverrideMask.RadiusAll) == 0)
         {
-            Position = PositionMode.Absolute,
-            Inset = new Edges(thumbTop, float.NaN, float.NaN, 0f),
-            Width = Dimension.Px(ThumbDiameterPt),
-            Height = Dimension.Px(ThumbDiameterPt),
-            BorderRadius = Corners.All(ThumbHalfPt),
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderWidth = focused ? 2.5f : 2f,
-            BorderColor = ColorToken.FromTheme(focused ? ThemeColorId.FocusRing : ThemeColorId.Accent),
-            ShadowBlur = 6f,
-            ShadowOffsetY = 2f,
-            ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
-        };
-        var thumbFx = new VisualEffect(thumbX, 0f, thumbScale, thumbScale, 1f);
-        b.AttachVisualEffect(ref thumbStyle, in thumbFx);
-        _ = b.Box(in thumbStyle);
+            thumbStyle.BorderRadius = Corners.All(MathF.Min(thumbW, thumbH) * 0.5f);
+        }
+
+        if (focused)
+        {
+            ControlRootStyleHelper.ApplyFocusRingBorder(ref thumbStyle, minWidth: 2.5f);
+        }
+
+        ControlRootStyleHelper.AttachComposedVisualEffect(
+            ref b,
+            ref thumbStyle,
+            in resolvedThumb,
+            addTranslateX: thumbX,
+            multiplyScaleX: thumbScale,
+            multiplyScaleY: thumbScale);
+        uint thumbIdx = b.Box(in thumbStyle);
+        ControlRootStyleHelper.ApplyPartChannels(
+            ref b,
+            thumbIdx,
+            in resolvedThumb,
+            glassFallbackColor: ThemeColorId.Surface,
+            clearPerSideBorders: focused);
 
         b.CloseBox(); // hit container
 
@@ -359,6 +450,32 @@ public sealed class Slider : RaviaComponent
         }
     }
 
+    private static StyleOverride CreateThumbVisualDefaults()
+    {
+        Style values = global::Ravia.Style.Default with
+        {
+            Background = ColorToken.FromTheme(ThemeColorId.Surface),
+            BorderWidth = 2f,
+            BorderColor = ColorToken.FromTheme(ThemeColorId.Accent),
+            ShadowBlur = 6f,
+            ShadowOffsetY = 2f,
+            ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
+        };
+        return new StyleOverride(
+            in values,
+            StyleOverrideMask.Background |
+            StyleOverrideMask.BorderWidth |
+            StyleOverrideMask.BorderColor |
+            StyleOverrideMask.ShadowBlur |
+            StyleOverrideMask.ShadowOffsetY |
+            StyleOverrideMask.ShadowColor);
+    }
+
+    private static float ClampThumbDimension(Dimension dim) =>
+        dim.Unit == DimensionUnit.Pixels && float.IsFinite(dim.Value)
+            ? Math.Clamp(dim.Value, MinThumbDiameterPt, MaxThumbDiameterPt)
+            : ThumbDiameterPt;
+
     private static Style BuildOuterStructuralDefaults() =>
         global::Ravia.Style.Default with
         {
@@ -377,7 +494,9 @@ public sealed class Slider : RaviaComponent
             _settledHeight = settled.Height;
         }
 
-        float usableWidth = _settledWidth - ThumbDiameterPt;
+        float thumbW = _lastThumbWidth;
+        float thumbHalfW = thumbW * 0.5f;
+        float usableWidth = _settledWidth - thumbW;
         if (usableWidth <= 1f || !float.IsFinite(pointerX))
         {
             return;
@@ -389,7 +508,7 @@ public sealed class Slider : RaviaComponent
             return;
         }
 
-        double fraction = Math.Clamp((pointerX - (_trackLeft + ThumbHalfPt)) / usableWidth, 0.0, 1.0);
+        double fraction = Math.Clamp((pointerX - (_trackLeft + thumbHalfW)) / usableWidth, 0.0, 1.0);
         double next = SanitizeValue(min + (fraction * (max - min)), min, max, Step);
         if (CommitIfChanged(next, trackDrag: _dragging))
         {

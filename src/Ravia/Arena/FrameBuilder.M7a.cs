@@ -66,6 +66,10 @@ public ref partial struct FrameBuilder
         return new DirectionScope(ref _state, active: true);
     }
 
+    internal void PushDirectionRaw(TextDirection direction) => _state.PushDirection(direction);
+
+    internal void PopDirectionRaw() => _state.PopDirection();
+
     /// <summary>
     /// Updates the frame's root direction at the start of <see cref="ComponentHost.RenderRoot"/> before
     /// any component renders without clobbering persistent <see cref="FrameArena.DefaultRtl"/>.

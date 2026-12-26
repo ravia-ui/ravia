@@ -172,7 +172,7 @@ internal sealed partial class RazorCodeEmitter
         _styleMethods.AppendLine("        out global::Ravia.StyleOverride resolved)");
         _styleMethods.AppendLine("        where TLocal : struct, global::Ravia.ILocalStyleBuckets");
         _styleMethods.AppendLine("    {");
-        _styleMethods.AppendLine("        var baseCtx = new global::Ravia.ComponentStyleContext(ctx.Provider, ctx.Target, ctx.Variant, ctx.IsUnstyled, global::Ravia.StyleConditionFlags.None, ctx.Breakpoint, in ctx.Scopes);");
+        _styleMethods.AppendLine("        var baseCtx = new global::Ravia.ComponentStyleContext(ctx.Provider, ctx.Target, ctx.Variant, ctx.IsUnstyled, global::Ravia.StyleConditionFlags.None, ctx.Breakpoint, in ctx.Scopes, ctx.IsRtl);");
         _styleMethods.AppendLine("        global::Ravia.StyleOverride acc = baseCtx.ResolveRoot(global::Ravia.StyleOverride.None, ref localBuckets, publicClasses, out _);");
         _styleMethods.AppendLine("        acc = global::Ravia.StyleOverride.Merge(in acc, in dynStyle);");
         _styleMethods.AppendLine("        if (ctx.ActiveConditions != global::Ravia.StyleConditionFlags.None)");
@@ -197,7 +197,7 @@ internal sealed partial class RazorCodeEmitter
         _styleMethods.AppendLine("        where TLocal : struct, global::Ravia.ILocalStyleBuckets");
         _styleMethods.AppendLine("    {");
         _styleMethods.AppendLine("        _ = baseStyle;");
-        _styleMethods.AppendLine("        var baseCtx = new global::Ravia.ComponentStyleContext(ctx.Provider, ctx.Target, ctx.Variant, ctx.IsUnstyled, global::Ravia.StyleConditionFlags.None, ctx.Breakpoint, in ctx.Scopes);");
+        _styleMethods.AppendLine("        var baseCtx = new global::Ravia.ComponentStyleContext(ctx.Provider, ctx.Target, ctx.Variant, ctx.IsUnstyled, global::Ravia.StyleConditionFlags.None, ctx.Breakpoint, in ctx.Scopes, ctx.IsRtl);");
         _styleMethods.AppendLine("        global::Ravia.StyleOverride baseAcc = baseCtx.ResolveRoot(global::Ravia.StyleOverride.None, ref localBuckets, publicClasses, out _);");
         _styleMethods.AppendLine("        global::Ravia.Style result = dynStyle;");
         _styleMethods.AppendLine("        if (ctx.ActiveConditions != global::Ravia.StyleConditionFlags.None)");

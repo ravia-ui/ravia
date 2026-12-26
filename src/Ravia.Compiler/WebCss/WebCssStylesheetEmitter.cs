@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Microsoft.CodeAnalysis;
 using Ravia.Compiler.Assets;
 using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Styling;
@@ -11,43 +12,62 @@ namespace Ravia.Compiler.WebCss;
 /// <c>RaviaWebGeneratedCss.g.cs</c> with a Hot-Reload-safe <c>Stylesheet</c> getter and optional
 /// <c>[ModuleInitializer]</c> registration into <c>Ravia.Web.RaviaWebCssRegistry</c>.
 /// </summary>
-internal static class WebCssStylesheetEmitter
+internal static partial class WebCssStylesheetEmitter
 {
     public const string HintName = "RaviaWebGeneratedCss.g.cs";
 
-    internal const string LayerOrderDeclaration =
-        "@layer ravia-reset, ravia-fallback, ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-hover, ravia-focus, ravia-active, ravia-disabled, ravia-sm, ravia-md, ravia-lg, ravia-xl;";
-
     /// <summary>
-    /// Frozen <c>M16</c> multi-assembly predeclared CSS cascade layer order consumed by <c>B9d</c>
-    /// when design-system stylesheets are active. Origin precedence (<c>default &lt; global &lt; scope &lt;
-    /// variant &lt; local</c>) strictly outranks utility rank (<c>r0 &lt; r1 &lt; r2 &lt; r3</c>) inside every
-    /// condition bucket, legacy <c>ravia-r0..r3</c> emitted by precompiled non-M16 libraries align with
-    /// the <c>local</c> origin (after <c>ravia-orig-variant</c>), and <c>ravia-a11y</c> remains strictly last.
+    /// Unified state-outer, breakpoint-inner multi-assembly predeclared CSS cascade layer order shared
+    /// identically by <c>ravia-web.css</c>, <c>RaviaWebCssRegistry</c>, legacy <c>RaviaWebGeneratedCss</c>,
+    /// and <c>M16</c> <c>RaviaWebDesignSystemCss</c>. Origin precedence (<c>default &lt; global &lt; scope &lt;
+    /// variant &lt; class &lt; local</c>) strictly outranks utility rank (<c>r0 &lt; r1 &lt; r2 &lt; r3</c>) inside every
+    /// condition/breakpoint bucket, legacy <c>ravia-r0..r3</c> align with <c>local</c>, and <c>ravia-a11y</c> is strictly last.
     /// </summary>
     internal const string M16LayerOrderDeclaration =
         "@layer ravia-reset, ravia-fallback, " +
-        "ravia-orig-default, ravia-orig-global, ravia-orig-scope, ravia-orig-variant, ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-orig-local, " +
-        "ravia-hover, ravia-focus, ravia-active, ravia-disabled, " +
+        "ravia-orig-default, ravia-orig-global, ravia-orig-scope, ravia-orig-variant, ravia-orig-class, " +
+        "ravia-r0, ravia-r1, ravia-r2, ravia-r3, ravia-orig-local, " +
         "ravia-sm, ravia-md, ravia-lg, ravia-xl, " +
+        "ravia-hover, ravia-focus, ravia-active, ravia-disabled, " +
         "ravia-a11y;";
+
+    /// <summary>Canonical top-level cascade layer order (unified with <see cref="M16LayerOrderDeclaration"/>).</summary>
+    internal const string LayerOrderDeclaration = M16LayerOrderDeclaration;
+
+    /// <summary>Frozen breakpoint sub-layer order nested inside each interactive state layer (<c>hover..disabled</c>).</summary>
+    internal const string M16StateBreakpointSubLayerDeclaration =
+        "@layer none, sm, md, lg, xl;";
 
     /// <summary>Frozen utility-rank sub-layer order nested inside each <c>M16</c> origin layer.</summary>
     internal const string M16OriginRankSubLayerDeclaration =
         "@layer r0, r1, r2, r3;";
 
-    /// <summary>Frozen origin sub-layer order nested inside each interactive state and breakpoint bucket.</summary>
+    /// <summary>Frozen origin sub-layer order nested inside each condition/breakpoint bucket.</summary>
     internal const string M16BucketOriginSubLayerDeclaration =
-        "@layer orig-default, orig-global, orig-scope, orig-variant, r0, r1, r2, r3, orig-local;";
+        "@layer orig-default, orig-global, orig-scope, orig-variant, orig-class, r0, r1, r2, r3, orig-local;";
 
-    internal const string A11yLayerDeclaration = "@layer ravia-a11y;";
+    /// <summary>Frozen outer-to-inner depth sub-layer order nested inside <c>orig-scope</c>.</summary>
+    internal const string M16ScopeDepthSubLayerDeclaration =
+        "@layer d0, d1, d2, d3, d4, d5, d6, d7;";
 
-    private static readonly (TailwindBreakpoint Breakpoint, int MinWidthPx, string LayerName)[] OrderedBreakpoints =
+    /// <summary>Frozen unscoped-then-scoped sub-layer order nested inside <c>orig-variant</c>.</summary>
+    internal const string M16VariantScopeSubLayerDeclaration =
+        "@layer base, d0, d1, d2, d3, d4, d5, d6, d7;";
+
+    internal static readonly (TailwindBreakpoint Breakpoint, int MinWidthPx, string LayerName, string ShortName)[] OrderedBreakpoints =
     {
-        (TailwindBreakpoint.Sm, 640, "ravia-sm"),
-        (TailwindBreakpoint.Md, 768, "ravia-md"),
-        (TailwindBreakpoint.Lg, 1024, "ravia-lg"),
-        (TailwindBreakpoint.Xl, 1280, "ravia-xl"),
+        (TailwindBreakpoint.Sm, 640, "ravia-sm", "sm"),
+        (TailwindBreakpoint.Md, 768, "ravia-md", "md"),
+        (TailwindBreakpoint.Lg, 1024, "ravia-lg", "lg"),
+        (TailwindBreakpoint.Xl, 1280, "ravia-xl", "xl"),
+    };
+
+    private static readonly (WebCssVariantState State, string LayerName)[] OrderedStates =
+    {
+        (WebCssVariantState.Hover, "ravia-hover"),
+        (WebCssVariantState.Focus, "ravia-focus"),
+        (WebCssVariantState.Active, "ravia-active"),
+        (WebCssVariantState.Disabled, "ravia-disabled"),
     };
 
     private static readonly string[] RankLayerNames =
@@ -58,6 +78,26 @@ internal static class WebCssStylesheetEmitter
         "ravia-r3",
     };
 
+    /// <summary>Shared probe deciding whether Web rendering / CSS emission is enabled for <paramref name="compilation"/>.</summary>
+    internal static bool ProbeShouldEmitWeb(string? rawEmitWeb, Compilation compilation)
+    {
+        if (!string.IsNullOrWhiteSpace(rawEmitWeb))
+        {
+            string trimmed = rawEmitWeb!.Trim();
+            if (string.Equals(trimmed, "false", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return compilation.GetTypeByMetadataName("Ravia.Web.IRaviaWebRenderable") is not null;
+    }
+
     public static string BuildStylesheet(
         EquatableArray<string> tokens,
         CustomThemeModel customTheme,
@@ -66,21 +106,33 @@ internal static class WebCssStylesheetEmitter
         var rules = new List<WebCssRuleEntry>(tokens.Length);
         WebCssRequiredKeyframes requiredKeyframes = WebCssRequiredKeyframes.None;
         WebCssFxMediaFlags requiredFxMedia = WebCssFxMediaFlags.None;
-        bool hasGlassTokens = HasAnyGlassTokens(tokens);
-        bool hasBgLayerFxTokens = HasAnyBgLayerFxTokens(tokens);
+        // Always emit the composed 4-layer background-image contract (`--ravia-bg-{shimmer,grain,fluted,grad}`)
+        // so Razor utilities, M16 design-system rules, and precompiled libraries compose identically without
+        // clobbering sibling background layers or losing stylesheet `hover:bg-none` clears.
+        const bool hasBgLayerFxTokens = true;
+        bool hasStructRow = false;
+        bool hasStructCol = false;
+        bool hasStructBtn = false;
+        bool hasStructScroll = false;
+        bool hasStructVirtualize = false;
 
         for (int i = 0; i < tokens.Length; i++)
         {
-            if (string.Equals(tokens[i], WebCssTokenCollector.SystemMaterialGlassMarker, StringComparison.Ordinal))
+            string tok = tokens[i];
+            if (WebCssTokenCollector.IsInternalMarker(tok))
             {
+                if (string.Equals(tok, WebCssTokenCollector.StructuralRowMarker, StringComparison.Ordinal)) hasStructRow = true;
+                else if (string.Equals(tok, WebCssTokenCollector.StructuralColMarker, StringComparison.Ordinal)) hasStructCol = true;
+                else if (string.Equals(tok, WebCssTokenCollector.StructuralBtnMarker, StringComparison.Ordinal)) hasStructBtn = true;
+                else if (string.Equals(tok, WebCssTokenCollector.StructuralScrollMarker, StringComparison.Ordinal)) hasStructScroll = true;
+                else if (string.Equals(tok, WebCssTokenCollector.StructuralVirtualizeMarker, StringComparison.Ordinal)) hasStructVirtualize = true;
                 continue;
             }
 
             if (WebCssRuleEmitter.TryBuildRule(
-                    tokens[i],
+                    tok,
                     customTheme,
                     out WebCssRuleEntry entry,
-                    emitGlassBgVars: hasGlassTokens,
                     emitBgLayerVars: hasBgLayerFxTokens))
             {
                 rules.Add(entry);
@@ -89,9 +141,10 @@ internal static class WebCssStylesheetEmitter
             }
         }
 
+        bool hasStructural = hasStructRow || hasStructCol || hasStructBtn || hasStructScroll || hasStructVirtualize;
         bool hasFonts = HasAnySanitizedFont(fontPackages);
         bool hasThemeColors = customTheme.HasColors && customTheme.Diagnostics.IsEmpty;
-        if (rules.Count == 0 && !hasFonts && !hasThemeColors)
+        if (rules.Count == 0 && !hasStructural && !hasFonts && !hasThemeColors)
         {
             return string.Empty;
         }
@@ -99,10 +152,6 @@ internal static class WebCssStylesheetEmitter
         var sb = new StringBuilder(2048);
         sb.AppendLine("/* Ravia UI Compile-Time Tree-Shaken Web CSS (deterministic, zero-Node) */");
         sb.AppendLine(LayerOrderDeclaration);
-        if (requiredFxMedia != WebCssFxMediaFlags.None)
-        {
-            sb.AppendLine(A11yLayerDeclaration);
-        }
 
         // Section 1: @font-face declarations from local + referenced <RaviaFont> manifests.
         if (hasFonts)
@@ -124,73 +173,65 @@ internal static class WebCssStylesheetEmitter
         // Section 4: Tree-shaken @keyframes (emitted strictly when referenced by animate-* tokens).
         EmitRequiredKeyframes(sb, requiredKeyframes);
 
-        // Section 5: Unscoped base utilities grouped by CascadeRank CSS @layer (multi-assembly order-independent).
+        // Section 4b: Structural primitive defaults inside @layer ravia-orig-default.r0 (strictly below M16 origins & ravia-r0..r3).
+        if (hasStructural)
+        {
+            EmitStructuralPrimitiveDefaults(sb, hasStructRow, hasStructCol, hasStructBtn, hasStructScroll, hasStructVirtualize);
+        }
+
+        // Section 5: Base (None) local utilities grouped by CascadeRank (ravia-r0..r3).
         EmitLayeredBaseRules(sb, rules, TailwindBreakpoint.None, indent: string.Empty);
 
-        // Section 6: Unscoped interactive state variants in LVHFA @layer order (hover -> focus -> active -> disabled).
-        EmitLayeredStateRules(sb, rules, TailwindBreakpoint.None, WebCssVariantState.Hover, "ravia-hover", indent: string.Empty);
-        EmitLayeredStateRules(sb, rules, TailwindBreakpoint.None, WebCssVariantState.Focus, "ravia-focus", indent: string.Empty);
-        EmitLayeredStateRules(sb, rules, TailwindBreakpoint.None, WebCssVariantState.Active, "ravia-active", indent: string.Empty);
-        EmitLayeredStateRules(sb, rules, TailwindBreakpoint.None, WebCssVariantState.Disabled, "ravia-disabled", indent: string.Empty);
-
-        // Section 7: Responsive @media blocks wrapped in breakpoint @layers (sm -> md -> lg -> xl),
-        // with nested rank & LVHFA sub-layers so multi-assembly concatenation preserves exact precedence.
+        // Section 6: Base responsive @media buckets (ravia-sm -> ravia-md -> ravia-lg -> ravia-xl)
+        // strictly BEFORE interactive states (state-outer, breakpoint-inner parity with Native).
         for (int b = 0; b < OrderedBreakpoints.Length; b++)
         {
-            (TailwindBreakpoint bp, int minPx, string bpLayer) = OrderedBreakpoints[b];
-            if (!HasRulesForBreakpoint(rules, bp))
+            (TailwindBreakpoint bp, int minPx, string bpLayer, _) = OrderedBreakpoints[b];
+            if (!HasRulesForBucket(rules, WebCssVariantState.None, bp))
             {
                 continue;
             }
 
             sb.Append("@layer ").Append(bpLayer).AppendLine(" {");
-            sb.AppendLine("  @layer r0, r1, r2, r3, hover, focus, active, disabled;");
+            sb.Append("  ").AppendLine(M16BucketOriginSubLayerDeclaration);
             sb.Append("  @media (min-width: ").Append(minPx.ToString(CultureInfo.InvariantCulture)).AppendLine("px) {");
             EmitLayeredBaseRules(sb, rules, bp, indent: "    ", useShortSubLayers: true);
-            EmitLayeredStateRules(sb, rules, bp, WebCssVariantState.Hover, "hover", indent: "    ");
-            EmitLayeredStateRules(sb, rules, bp, WebCssVariantState.Focus, "focus", indent: "    ");
-            EmitLayeredStateRules(sb, rules, bp, WebCssVariantState.Active, "active", indent: "    ");
-            EmitLayeredStateRules(sb, rules, bp, WebCssVariantState.Disabled, "disabled", indent: "    ");
             sb.AppendLine("  }");
             sb.AppendLine("}");
         }
 
-        // Section 8: Tree-shaken accessibility degradation (@layer ravia-a11y, zero !important).
+        // Section 7: Interactive states (ravia-hover -> ravia-focus -> ravia-active -> ravia-disabled),
+        // each nesting breakpoint sub-layers (none -> sm -> md -> lg -> xl) and bucket origin sub-layers.
+        for (int s = 0; s < OrderedStates.Length; s++)
+        {
+            (WebCssVariantState state, string stateLayer) = OrderedStates[s];
+            EmitStateOuterBucket(sb, rules, state, stateLayer);
+        }
+
+        // Section 8: Tree-shaken accessibility degradation (@layer ravia-a11y, strictly last, zero !important).
         EmitAccessibilityFxRules(sb, rules);
 
         return sb.ToString();
     }
 
-    private static bool HasAnyGlassTokens(EquatableArray<string> tokens)
+    private static void EmitStructuralPrimitiveDefaults(
+        StringBuilder sb,
+        bool hasRow,
+        bool hasCol,
+        bool hasBtn,
+        bool hasScroll,
+        bool hasVirtualize)
     {
-        for (int i = 0; i < tokens.Length; i++)
-        {
-            string tok = tokens[i];
-            if (string.Equals(tok, WebCssTokenCollector.SystemMaterialGlassMarker, StringComparison.Ordinal) ||
-                tok.IndexOf("backdrop-glass", StringComparison.Ordinal) >= 0 ||
-                tok.IndexOf("backdrop-fluted", StringComparison.Ordinal) >= 0)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool HasAnyBgLayerFxTokens(EquatableArray<string> tokens)
-    {
-        for (int i = 0; i < tokens.Length; i++)
-        {
-            string tok = tokens[i];
-            if (tok.IndexOf("backdrop-fluted", StringComparison.Ordinal) >= 0 ||
-                tok.IndexOf("bg-grain", StringComparison.Ordinal) >= 0 ||
-                tok.IndexOf("animate-shimmer", StringComparison.Ordinal) >= 0)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        sb.AppendLine("@layer ravia-orig-default {");
+        sb.Append("  ").AppendLine(M16OriginRankSubLayerDeclaration);
+        sb.AppendLine("  @layer r0 {");
+        if (hasRow) sb.AppendLine("    .ravia-row { display: flex; flex-direction: row; }");
+        if (hasCol) sb.AppendLine("    .ravia-col { display: flex; flex-direction: column; }");
+        if (hasBtn) sb.AppendLine("    .ravia-btn { display: inline-flex; align-items: center; justify-content: center; }");
+        if (hasScroll) sb.AppendLine("    .ravia-scroll { overflow: auto; display: flex; flex-direction: column; }");
+        if (hasVirtualize) sb.AppendLine("    .ravia-virtualize { overflow-y: auto; display: flex; flex-direction: column; }");
+        sb.AppendLine("  }");
+        sb.AppendLine("}");
     }
 
     public static string? EmitSource(
@@ -199,7 +240,8 @@ internal static class WebCssStylesheetEmitter
         bool hasCssRegistry,
         EquatableArray<string> tokens,
         CustomThemeModel customTheme,
-        FontPackageTable fontPackages)
+        FontPackageTable fontPackages,
+        bool hasCustomColorSlotApi = false)
     {
         string css = BuildStylesheet(tokens, customTheme, fontPackages);
         if (css.Length == 0)
@@ -247,6 +289,25 @@ internal static class WebCssStylesheetEmitter
                 .Append("\", static () => global::")
                 .Append(ns)
                 .AppendLine(".RaviaWebGeneratedCss.Stylesheet);");
+
+            if (hasCustomColorSlotApi && customTheme.HasColors && customTheme.Diagnostics.IsEmpty)
+            {
+                for (int i = 0; i < customTheme.Colors.Length; i++)
+                {
+                    CustomThemeColorEntry entry = customTheme.Colors[i];
+                    if (entry.IsBuiltInOverride)
+                    {
+                        continue;
+                    }
+
+                    sb.Append("            global::Ravia.Web.RaviaWebCssRegistry.RegisterCustomColorSlot(")
+                        .Append(entry.SlotIndex.ToString(CultureInfo.InvariantCulture))
+                        .Append(", \"--ravia-custom-")
+                        .Append(EscapeCSharpString(entry.TokenName))
+                        .AppendLine("\");");
+                }
+            }
+
             sb.AppendLine("        }");
             sb.AppendLine("    }");
             sb.AppendLine("}");
@@ -399,7 +460,7 @@ internal static class WebCssStylesheetEmitter
         sb.AppendLine("}");
     }
 
-    private static void EmitCompositionVariableReset(StringBuilder sb)
+    internal static void EmitCompositionVariableReset(StringBuilder sb)
     {
         sb.AppendLine("@layer ravia-reset {");
         sb.AppendLine("  *, ::before, ::after {");
@@ -517,7 +578,7 @@ internal static class WebCssStylesheetEmitter
                 glassRules,
                 glassDecls,
                 "prefers-reduced-transparency: reduce",
-                ["[data-ravia-reduced-transparency=\"1\"] ", "[data-ravia-high-contrast=\"1\"] "]);
+                ["[data-ravia-reduced-transparency=\"1\"] ", "[data-ravia-high-contrast=\"1\"] ", "[data-ravia-invert-colors=\"1\"] "]);
         }
 
         sb.AppendLine("}");
@@ -545,7 +606,7 @@ internal static class WebCssStylesheetEmitter
         // Responsive breakpoint entries wrapped in matching min-width @media guards.
         for (int b = 0; b < OrderedBreakpoints.Length; b++)
         {
-            (TailwindBreakpoint bp, int minPx, _) = OrderedBreakpoints[b];
+            (TailwindBreakpoint bp, int minPx, _, _) = OrderedBreakpoints[b];
             EmitAccessibilityBucket(sb, entries, bp, minPx, decls, mediaCondition, attrPrefixes);
         }
     }
@@ -652,17 +713,101 @@ internal static class WebCssStylesheetEmitter
         }
     }
 
-    private static bool HasRulesForBreakpoint(List<WebCssRuleEntry> rules, TailwindBreakpoint bp)
+    private static bool HasRulesForBucket(List<WebCssRuleEntry> rules, WebCssVariantState state, TailwindBreakpoint bp)
     {
         for (int i = 0; i < rules.Count; i++)
         {
-            if (rules[i].Breakpoint == bp)
+            if (rules[i].State == state && rules[i].Breakpoint == bp)
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static bool HasAnyRulesForState(List<WebCssRuleEntry> rules, WebCssVariantState state)
+    {
+        for (int i = 0; i < rules.Count; i++)
+        {
+            if (rules[i].State == state)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void EmitStateOuterBucket(
+        StringBuilder sb,
+        List<WebCssRuleEntry> rules,
+        WebCssVariantState state,
+        string stateLayerName)
+    {
+        if (!HasAnyRulesForState(rules, state))
+        {
+            return;
+        }
+
+        sb.Append("@layer ").Append(stateLayerName).AppendLine(" {");
+        sb.Append("  ").AppendLine(M16StateBreakpointSubLayerDeclaration);
+
+        if (HasRulesForBucket(rules, state, TailwindBreakpoint.None))
+        {
+            sb.AppendLine("  @layer none {");
+            sb.Append("    ").AppendLine(M16BucketOriginSubLayerDeclaration);
+            EmitRankedStateRules(sb, rules, TailwindBreakpoint.None, state, indent: "    ");
+            sb.AppendLine("  }");
+        }
+
+        for (int b = 0; b < OrderedBreakpoints.Length; b++)
+        {
+            (TailwindBreakpoint bp, int minPx, _, string shortBp) = OrderedBreakpoints[b];
+            if (!HasRulesForBucket(rules, state, bp))
+            {
+                continue;
+            }
+
+            sb.Append("  @layer ").Append(shortBp).AppendLine(" {");
+            sb.Append("    ").AppendLine(M16BucketOriginSubLayerDeclaration);
+            sb.Append("    @media (min-width: ").Append(minPx.ToString(CultureInfo.InvariantCulture)).AppendLine("px) {");
+            EmitRankedStateRules(sb, rules, bp, state, indent: "      ");
+            sb.AppendLine("    }");
+            sb.AppendLine("  }");
+        }
+
+        sb.AppendLine("}");
+    }
+
+    private static void EmitRankedStateRules(
+        StringBuilder sb,
+        List<WebCssRuleEntry> rules,
+        TailwindBreakpoint bp,
+        WebCssVariantState state,
+        string indent)
+    {
+        for (byte rank = 0; rank <= 3; rank++)
+        {
+            var rankBucket = new List<WebCssRuleEntry>();
+            for (int i = 0; i < rules.Count; i++)
+            {
+                if (rules[i].Breakpoint == bp && rules[i].State == state && rules[i].CascadeRank == rank)
+                {
+                    rankBucket.Add(rules[i]);
+                }
+            }
+
+            if (rankBucket.Count == 0)
+            {
+                continue;
+            }
+
+            rankBucket.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.RawToken, b.RawToken));
+            sb.Append(indent).Append("@layer r").Append(rank.ToString(CultureInfo.InvariantCulture)).AppendLine(" {");
+            EmitRuleLines(sb, rankBucket, state, indent + "  ");
+            sb.Append(indent).AppendLine("}");
+        }
     }
 
     private static void EmitLayeredBaseRules(
@@ -694,56 +839,6 @@ internal static class WebCssStylesheetEmitter
             EmitRuleLines(sb, bucket, WebCssVariantState.None, indent + "  ");
             sb.Append(indent).AppendLine("}");
         }
-    }
-
-    private static void EmitLayeredStateRules(
-        StringBuilder sb,
-        List<WebCssRuleEntry> rules,
-        TailwindBreakpoint bp,
-        WebCssVariantState state,
-        string layerName,
-        string indent)
-    {
-        bool hasAny = false;
-        for (int i = 0; i < rules.Count; i++)
-        {
-            if (rules[i].Breakpoint == bp && rules[i].State == state)
-            {
-                hasAny = true;
-                break;
-            }
-        }
-
-        if (!hasAny)
-        {
-            return;
-        }
-
-        sb.Append(indent).Append("@layer ").Append(layerName).AppendLine(" {");
-        sb.Append(indent).AppendLine("  @layer r0, r1, r2, r3;");
-        for (byte rank = 0; rank <= 3; rank++)
-        {
-            var rankBucket = new List<WebCssRuleEntry>();
-            for (int i = 0; i < rules.Count; i++)
-            {
-                if (rules[i].Breakpoint == bp && rules[i].State == state && rules[i].CascadeRank == rank)
-                {
-                    rankBucket.Add(rules[i]);
-                }
-            }
-
-            if (rankBucket.Count == 0)
-            {
-                continue;
-            }
-
-            rankBucket.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.RawToken, b.RawToken));
-            sb.Append(indent).Append("  @layer r").Append(rank.ToString(CultureInfo.InvariantCulture)).AppendLine(" {");
-            EmitRuleLines(sb, rankBucket, state, indent + "    ");
-            sb.Append(indent).AppendLine("  }");
-        }
-
-        sb.Append(indent).AppendLine("}");
     }
 
     private static void EmitRuleLines(
@@ -780,7 +875,7 @@ internal static class WebCssStylesheetEmitter
         }
     }
 
-    private static string ComputeFnv1aHex(string text)
+    internal static string ComputeFnv1aHex(string text)
     {
         ulong hash = 14695981039346656037UL;
         byte[] utf8 = Encoding.UTF8.GetBytes(text);
@@ -793,7 +888,7 @@ internal static class WebCssStylesheetEmitter
         return hash.ToString("x16", CultureInfo.InvariantCulture);
     }
 
-    private static string EscapeCSharpString(string value)
+    internal static string EscapeCSharpString(string value)
     {
         var sb = new StringBuilder(value.Length + 32);
         for (int i = 0; i < value.Length; i++)

@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Ravia.Compiler.Diagnostics;
 using Ravia.Compiler.Emission;
 using Ravia.Compiler.Parsing;
+using Ravia.Compiler.WebCss;
 
 namespace Ravia.Compiler.Styling;
 
@@ -43,13 +44,41 @@ public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
                 provider.GlobalOptions.TryGetValue("build_property.ProjectDir", out string? projectDir);
                 provider.GlobalOptions.TryGetValue("build_property.RootNamespace", out string? rootNs);
                 provider.GlobalOptions.TryGetValue("build_property.RaviaStyleSelectorsVisibility", out string? selVis);
+                provider.GlobalOptions.TryGetValue("build_property._RaviaPackageId", out string? raviaPkgId);
+                provider.GlobalOptions.TryGetValue("build_property.PackageId", out string? pkgId);
+                provider.GlobalOptions.TryGetValue("build_property.RaviaEmitWeb", out string? rawEmitWeb);
+                string? effectivePkg = !string.IsNullOrWhiteSpace(raviaPkgId)
+                    ? raviaPkgId!.Trim()
+                    : (!string.IsNullOrWhiteSpace(pkgId) ? pkgId!.Trim() : null);
                 bool internalSelectors = string.Equals(selVis?.Trim(), "internal", StringComparison.OrdinalIgnoreCase);
                 return new StylesheetProjectOptions(
                     string.IsNullOrWhiteSpace(projectDir) ? null : projectDir!.Trim(),
                     string.IsNullOrWhiteSpace(rootNs) ? null : rootNs!.Trim(),
-                    internalSelectors);
+                    internalSelectors,
+                    effectivePkg,
+                    string.IsNullOrWhiteSpace(rawEmitWeb) ? null : rawEmitWeb!.Trim());
             })
             .WithTrackingName("RaviaStylesheet.ProjectOptions");
+
+        IncrementalValueProvider<StylesheetWebCapabilities> webCapabilities = projectOptions
+            .Select(static (opts, _) => opts.RawEmitWeb)
+            .Combine(context.CompilationProvider)
+            .Select(static (pair, _) =>
+            {
+                bool emitWeb = WebCssStylesheetEmitter.ProbeShouldEmitWeb(pair.Left, pair.Right);
+                if (!emitWeb)
+                {
+                    return new StylesheetWebCapabilities(false, false, false, pair.Right.AssemblyName);
+                }
+
+                INamedTypeSymbol? cssRegSym = pair.Right.GetTypeByMetadataName("Ravia.Web.RaviaWebCssRegistry");
+                bool hasCssReg = cssRegSym is not null;
+                bool hasStyleNameReg = cssRegSym is not null &&
+                    !cssRegSym.GetMembers("RegisterStyleScopeName").IsEmpty &&
+                    !cssRegSym.GetMembers("RegisterStyleVariantName").IsEmpty;
+                return new StylesheetWebCapabilities(true, hasCssReg, hasStyleNameReg, pair.Right.AssemblyName);
+            })
+            .WithTrackingName("RaviaStylesheet.WebCapabilities");
 
         IncrementalValueProvider<string?> projectDirProvider = projectOptions
             .Select(static (opts, _) => opts.ProjectDir)
@@ -186,27 +215,28 @@ public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
             })
             .WithTrackingName("RaviaStylesheet.ResolvedCatalog");
 
-        IncrementalValueProvider<((((string? RootNamespace, bool InternalSelectors) Opts, bool HasManifestErrors) Meta, StyleManifestTable Manifest) Left, ResolvedStylesheetCatalog Catalog)> emissionInput = projectOptions
-            .Select(static (opts, _) => (opts.RootNamespace, opts.InternalSelectors))
+        IncrementalValueProvider<(((((string? RootNamespace, bool InternalSelectors, string? EffectivePackageId) Opts, bool HasManifestErrors) Meta, StyleManifestTable Manifest) Left, ResolvedStylesheetCatalog Catalog) Core, (StylesheetWebCapabilities WebCaps, CustomThemeModel Theme) Web)> emissionInput = projectOptions
+            .Select(static (opts, _) => (opts.RootNamespace, opts.InternalSelectors, opts.EffectivePackageId))
             .Combine(hasManifestErrors)
             .Combine(manifestTable)
             .Combine(resolvedCatalog)
+            .Combine(webCapabilities.Combine(themeContext))
             .WithTrackingName("RaviaStylesheet.EmissionInput");
 
         // Emit stylesheet diagnostics and (when both stylesheet & manifest are error-free, T3)
-        // RaviaStyleProviders.g.cs and RaviaStyleSelectors.g.cs.
+        // RaviaStyleProviders.g.cs, RaviaStyleSelectors.g.cs, and (when Web is enabled) RaviaWebDesignSystemCss.g.cs.
         context.RegisterSourceOutput(emissionInput, static (spc, pair) =>
         {
-            ResolvedStylesheetCatalog catalog = pair.Catalog;
+            ResolvedStylesheetCatalog catalog = pair.Core.Catalog;
             ReportDiagnostics(spc, catalog.Diagnostics);
 
-            bool hasManifestErrors = pair.Left.Meta.HasManifestErrors;
+            bool hasManifestErrors = pair.Core.Left.Meta.HasManifestErrors;
             if (hasManifestErrors)
             {
                 return;
             }
 
-            string? rootNs = pair.Left.Meta.Opts.RootNamespace;
+            string? rootNs = pair.Core.Left.Meta.Opts.RootNamespace;
             string? providerSource = ComponentStyleEmitter.EmitProviders(rootNs, catalog);
             if (providerSource is not null)
             {
@@ -215,13 +245,30 @@ public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
 
             string? selectorsSource = ComponentStyleEmitter.EmitSelectors(
                 rootNs,
-                pair.Left.Manifest,
+                pair.Core.Left.Manifest,
                 catalog,
                 hasManifestErrors,
-                pair.Left.Meta.Opts.InternalSelectors);
+                pair.Core.Left.Meta.Opts.InternalSelectors);
             if (selectorsSource is not null)
             {
                 spc.AddSource(ComponentStyleEmitter.SelectorsHintName, selectorsSource);
+            }
+
+            StylesheetWebCapabilities webCaps = pair.Web.WebCaps;
+            if (webCaps.EmitWeb && catalog.Diagnostics.IsEmpty)
+            {
+                string? effectivePkg = pair.Core.Left.Meta.Opts.EffectivePackageId ?? webCaps.AssemblyName;
+                string? webCssSource = WebCssDesignSystemEmitter.EmitSource(
+                    rootNs,
+                    effectivePkg,
+                    webCaps.HasCssRegistry,
+                    webCaps.HasStyleNameRegistry,
+                    catalog,
+                    pair.Web.Theme);
+                if (webCssSource is not null)
+                {
+                    spc.AddSource(WebCssDesignSystemEmitter.HintName, webCssSource);
+                }
             }
         });
     }
@@ -315,5 +362,16 @@ public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
                string.Equals(fileName, "ravia.theme.css", StringComparison.OrdinalIgnoreCase);
     }
 
-    private readonly record struct StylesheetProjectOptions(string? ProjectDir, string? RootNamespace, bool InternalSelectors);
+    private readonly record struct StylesheetProjectOptions(
+        string? ProjectDir,
+        string? RootNamespace,
+        bool InternalSelectors,
+        string? EffectivePackageId,
+        string? RawEmitWeb);
+
+    private readonly record struct StylesheetWebCapabilities(
+        bool EmitWeb,
+        bool HasCssRegistry,
+        bool HasStyleNameRegistry,
+        string? AssemblyName);
 }
