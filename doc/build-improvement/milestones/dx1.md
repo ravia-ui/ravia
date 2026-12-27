@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | 🟡 DX1.0 · CI passed, desktop AOT open · no implementation commits |
+| **Status** | 🟡 DX1.0 · [Main review](../evidence.md#dx10-main-review) · `0c089e3e` |
 | **Updated** | 2026-12-27 |
 | **Spec** | [Roadmap](../roadmap.md) · [Plan](../dx1.plan.md) · [Review](../dx1.review.md) · [Lane playbook](../lanes/README.md) |
 
@@ -86,7 +86,7 @@
 
 ## 3. Order and next step
 
-Finish DX1.0 verification in the assigned worktree. Obtain explicit safety confirmation before moving to main. DX1.1 and DX1.2 may branch from that reviewed baseline. Integrate and review each on main separately before DX1.3. Follow the [worktree register](../lanes/README.md#2-one-worktree-per-step) for subsequent checkpoints.
+Finish DX1.0 review on local main. The user authorized integration onto `43b2accf`. DX1.1 and DX1.2 may branch from that reviewed baseline. Integrate and review each on main separately before DX1.3. Follow the [worktree register](../lanes/README.md#2-one-worktree-per-step) for subsequent checkpoints.
 
 ## 4. Work found during planning and building
 
@@ -107,7 +107,7 @@ Finish DX1.0 verification in the assigned worktree. Obtain explicit safety confi
 | F13 | Worker updates during an appearance flush could exhaust the UI reentrancy guard. | [Deterministic regression](../../benchmarks/validation-baseline.md#f13--appearance-updates-during-a-flush) | DX1.0 follow-up | Portable and macOS suites passed |
 | F14 | The post-resize GPU zero-allocation test reported 12,360 B across 15 frames during verification. | [Prior observation](../../benchmarks/m10-lane-f-verification.md) | Verification | [Passed unchanged](../../benchmarks/validation-baseline.md#verification-after-the-appearance-fix) |
 | F15 | During a full run the external macOS consumer publish hit its 240 s timeout. | [CI and isolated results](../../benchmarks/validation-baseline.md#verification-after-the-appearance-fix) | Verification | [Passed in CI](../../benchmarks/validation-baseline.md#direct-ci-recheck) |
-| F16 | Separate desktop AOT runs exceeded Metal startup limits in M2a, M2c and M3b and the p95 frame limit in M1. | [Sample results](../../benchmarks/validation-baseline.md#desktop-nativeaot-after-the-host-change) | Separate follow-up | Gate failed, unchanged by request |
+| F16 | Separate desktop AOT runs exceeded Metal startup limits in M2a, M2c and M3b and the p95 frame limit in M1. | [Sample results](../../benchmarks/validation-baseline.md#desktop-nativeaot-after-the-host-change) | Separate follow-up | [M1 failed again on main](../evidence.md#dx10-main-review), unchanged by request |
 
 Keep IDs stable. Add discoveries as they arise. Once a slice is committed and verified, collapse its checklist to a summary with plan, revision and evidence links.
 
@@ -119,6 +119,7 @@ Keep IDs stable. Add discoveries as they arise. Once a slice is committed and ve
 | 2026-12-27 | Affected checks per development task and full checks once per integrated revision after reliability is demonstrated. | Accepted target |
 | 2026-12-27 | Fix cold Clippy, Metal smoke and the appearance race in the DX1.0 worktree before handoff. | Authorized by user |
 | 2026-12-27 | Keep the standalone desktop AOT gate unchanged. Record the sample performance failures separately from the starter fixture. | Accepted |
+| 2026-12-27 | User confirmed main was safe. DX1.0 merged as `0c089e3e` for final review. | Local only |
 | 2026-12-27 | Initial planning-only restriction. | Superseded for DX1.0 |
 | 2026-12-27 | Proceed with DX1.0 on its own branch. Ask the user whether it is safe before moving anything to main, where other agents are working. | Accepted |
 | 2026-12-27 | Remove Rust build artifacts and temporary files after every run. Supersedes retaining Cargo compilation outputs across runs. | Accepted |

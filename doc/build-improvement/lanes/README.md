@@ -2,7 +2,7 @@
 
 [Progress](../progress.md) · [Roadmap](../roadmap.md) · [Slice checklist](../milestones/dx1.md) · [Implementation plan](../dx1.plan.md)
 
-**Status** · 🟡 DX-W0 · DX1.0 CI passed with desktop AOT open on `dx/1-0-baseline` at `8d5cb0f3`.
+**Status** · 🟡 DX-W0 · DX1.0 on local main at `0c089e3e` for [final review](../evidence.md#dx10-main-review).
 
 ## 1. Before launching a wave
 
@@ -47,7 +47,7 @@ Use **nine short-lived worktrees for eight slices**. SQLite and Maps each get th
 
 | Step | Make `LANE` | Branch | Start from reviewed main containing | Worktree / main review |
 |---|---|---|---|---|
-| DX1.0 | `dx1-0` | `dx/1-0-baseline` | Roadmap commit `8d5cb0f3` | 🟡 Active / pending |
+| DX1.0 | `dx1-0` | `dx/1-0-baseline` | Roadmap commit `8d5cb0f3` | 🟡 Retained · `6f8fd25a` merged as `0c089e3e` · review open |
 | DX1.1 | `dx1-1` | `dx/1-1-cleanup` | DX1.0 | ⬜ / — |
 | DX1.2 | `dx1-2` | `dx/1-2-selector` | DX1.0 | ⬜ / — |
 | DX1.3 | `dx1-3` | `dx/1-3-runner` | DX1.1 and DX1.2 | ⬜ / — |

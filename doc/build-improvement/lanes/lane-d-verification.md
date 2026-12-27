@@ -19,7 +19,7 @@
 
 | Checkpoint | Source revision | Evidence | Pending work |
 |---|---|---|---|
-| DX-W0 | Worktree changes on `8d5cb0f3` | [CI passed](../../benchmarks/validation-baseline.md#direct-ci-recheck) · [AOT open](../../benchmarks/validation-baseline.md#desktop-nativeaot-after-the-host-change) | Confirm main is safe with the user before landing. Final review and integration evidence pending. |
+| DX-W0 | `43b2accf` → `0c089e3e` | [Main review](../evidence.md#dx10-main-review) | Review gate results and budgets. Keep the worktree until sign-off. |
 
 ## 3. Next lane prompt
 

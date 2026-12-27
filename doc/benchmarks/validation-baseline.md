@@ -4,7 +4,7 @@
 
 **Initial measurements, 2026-12-27.** The [full CI retry](#full-ci-with-the-host-repair) failed after **47 min 33 s**. Managed tests with coverage accounted for **31 min 47 s**. A [focused language server edit](#language-server-series) took **22.17 s** at the median. These runs cover different work. Selection correctness, time savings and an integrated revision are still unverified.
 
-**Latest worktree verification.** [Direct CI](#direct-ci-recheck) passed in **46 min 9 s**. The separate [desktop AOT gate](#desktop-nativeaot-after-the-host-change) failed on Metal timings and remains unchanged by request. No integrated revision has been verified.
+**Latest worktree verification.** [Direct CI](#direct-ci-recheck) passed in **46 min 9 s**. The separate [desktop AOT gate](#desktop-nativeaot-after-the-host-change) failed on Metal timings and remains unchanged by request. See the [main review](../build-improvement/evidence.md#dx10-main-review) for the separate integrated results.
 
 ## Reproduction
 
@@ -232,7 +232,7 @@ This run preceded the appearance fix. CI exited 2 after 3,410.96 s with two fail
 
 ### F13 · Appearance updates during a flush
 
-The [coordinator](../../src/Ravia.Host/HostAppearanceCoordinator.Flush.cs) and [per-window flush](../../src/Ravia.Host/WindowAppearanceHandle.cs) counted fresh cross-thread changes as reentrant callbacks. The original MF4 test passed 250 repetitions against an unmodified archive of `8d5cb0f3`. Four [deterministic cases](../../tests/Ravia.Portable.Tests/LaneDM16LiveAppearancePortableTests.cs#L321) instead force a worker mutation during each callback. All four reproduced the convergence exception on the original code. They cover one window, two windows, an inline dispatcher and a worker superseding a UI update.
+The [coordinator](../../src/Ravia.Host/HostAppearanceCoordinator.Flush.cs) and [per-window flush](../../src/Ravia.Host/WindowAppearanceHandle.cs) counted fresh cross-thread changes as reentrant callbacks. The original MF4 test passed 250 repetitions against an unmodified archive of `8d5cb0f3`. Four [deterministic cases](../../tests/Ravia.Portable.Tests/LaneDM16LiveAppearancePortableTests.cs#L351) instead force a worker mutation during each callback. All four reproduced the convergence exception on the original code. They cover one window, two windows, an inline dispatcher and a worker superseding a UI update.
 
 The fix tracks the origin of pending design-system and color changes independently. The 32-pass guard still rejects nonconvergent UI callbacks. Worker-only updates rearm the pending notification under lock. A dispatcher that runs a UI post immediately gets a deferred post from a worker, with publishing on the UI thread. Desktop and embedded macOS action queues drain one batch at a time to allow frame and event processing.
 

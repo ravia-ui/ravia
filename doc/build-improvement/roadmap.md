@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | 🟡 DX1.0 CI passed, desktop AOT open · 0 of 8 slices verified |
+| **Status** | 🟡 DX1.0 on local main for review · 0 of 8 slices verified |
 | **Updated** | 2026-12-27 |
-| **Next** | Review the [worktree verification](../benchmarks/validation-baseline.md#worktree-fixes) and obtain explicit permission before moving to main |
+| **Next** | Review [integrated DX1.0](evidence.md#dx10-main-review) and proposed budgets |
 | **Trackers** | [Progress](progress.md) · [Milestone](milestones/dx1.md) · [Waves](lanes/README.md) · [Plan](dx1.plan.md) |
 
 ## 1. Outcome

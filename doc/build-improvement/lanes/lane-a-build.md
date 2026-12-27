@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | 🟡 DX1.0 active in `.worktrees/lane-dx1-0` · no verified revision |
+| **Status** | 🟡 DX1.0 under review on local main |
 | **Owned paths and work** | `tools/validation/reporting.py`, cleanup helpers, reporting tests and baseline measurements |
 | **Coordination** | Coordinate Make recipes and cleanup instructions with the coordinator. Keep the graph and test migrations with B and C. |
 | **References** | [Wave table](README.md) · [Plan](../dx1.plan.md) · [Checklist](../milestones/dx1.md) · [Evidence](../evidence.md) |
@@ -18,11 +18,11 @@
 
 | Checkpoint | Source revision | Evidence | Pending work |
 |---|---|---|---|
-| DX-W0 | Worktree changes on `8d5cb0f3` | [CI passed](../../benchmarks/validation-baseline.md#direct-ci-recheck) · [AOT open](../../benchmarks/validation-baseline.md#desktop-nativeaot-after-the-host-change) | Confirm main is safe with the user before landing. Final review and integration evidence pending. |
+| DX-W0 | `43b2accf` → `0c089e3e` | [Main review](../evidence.md#dx10-main-review) | Review gate results and budgets. Keep the worktree until sign-off. |
 
 ## 3. Next lane prompt
 
 ```text
 Read AGENTS.md, doc/build-improvement/progress.md, the DX1 wave table and this lane's checklist. Confirm the current assignment and authorized scope first.
-Resume DX1.0 in its assigned worktree. Review the host fixes and latest CI and AOT evidence with DX-D. Keep current gate semantics intact. Remove owned Rust scratch after every run.
+Review the DX1.0 integration on main at 0c089e3e. Review the host fixes and latest CI and AOT evidence with DX-D. Keep current gate semantics intact. Remove owned Rust scratch after every run.
 ```

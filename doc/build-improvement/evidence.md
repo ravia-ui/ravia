@@ -2,7 +2,7 @@
 
 [Progress](progress.md) · [Plan](dx1.plan.md) · [Verification lane](lanes/lane-d-verification.md)
 
-**DX1.0 in progress.** See the [baseline record](../benchmarks/validation-baseline.md). The [latest standard CI run](../benchmarks/validation-baseline.md#direct-ci-recheck) passed in 46 min 9 s. Standalone desktop AOT failed separately. Baseline trials do not count as selector comparisons.
+**DX1.0 in progress.** See the [baseline record](../benchmarks/validation-baseline.md). The [integrated CI run](#dx10-main-review) passed in 47 min 12 s. Standalone desktop AOT failed separately. Baseline trials do not count as selector comparisons.
 
 ## 1. Baseline protocol
 
@@ -41,6 +41,23 @@ The [appearance change](../benchmarks/validation-baseline.md#verification-after-
 - Full CI reached 5,156/5,157 managed passes in 3,007.25 s. The external macOS consumer publish timed out. A separate merge measured 90.14%. All 22 macOS tests passed on an isolated rerun with the original timeout.
 - The clean direct recheck passed in 2,768.96 s with 5,157/5,157 managed tests and 90.14% standard merged line coverage. Local tooling warnings remain.
 - Standalone desktop AOT failed. All 15 samples published across the main attempt and diagnostics. Metal startup exceeded limits in three samples and one other run exceeded the frame time limit. The user requested that this gate remain unchanged.
+
+### DX1.0 main review
+
+On 2026-12-27 the user confirmed it was safe to bring DX1.0 to local main. Step base `8d5cb0f3`, implementation `3f2bd96e`, pre-merge main `43b2accf`, reconciled branch tip `6f8fd25a`, merge `0c089e3e`. Review the 26 files with `git diff 43b2accf 0c089e3e`. The integrated tree matches the reviewed step tip. No push or worktree retirement.
+
+Wave 9E introduced provider replacement under an unchanged design-system ID. The coordinator merge retained the reload subscription and worker continuation. The [regression](../../tests/Ravia.Portable.Tests/LaneDM16LiveAppearancePortableTests.cs#L322) initially failed because a reentrant UI reload bypassed the convergence guard. Tracking the origin of provider changes separately restored the 32-pass guard. The code and spec reviews cleared the integration delta. The combined portable suite passed 65/65 and tooling passed 19/19.
+
+Each gate ran serially on a separate disposable archive of `0c089e3e` with local SDK and package caches and MSBuild node reuse disabled. CI included the provisioned model tool. The desktop AOT process used the same explicit macOS Rust wrapper as the worktree measurement. Timing excludes archive setup and deletion. Local logs are under `artifacts/dx1/0c089e3e-*.log`. The private trees were removed.
+
+| Integrated gate | Result |
+|---|---|
+| `make ci` | Passed in 2,832.12 s. All 5,308 managed tests passed, zero skipped. The standard merge measured 90.03% (330,825 / 367,461 lines). |
+| Rust and model checks within CI | 725 Rust executions, 54 model tests. Rust line coverage was 92.34% for the workspace, 91.21% for Three and 97.60% for M6b. |
+| `make aot-check` | Failed after 102.30 s. M0 passed. M1 published, initialized Metal in 22.19 ms and drew the first frame in 30.12 ms. Over 120 frames it allocated 0 B and measured 5.449 ms mean, 9.608 ms p95 against the 8.33 ms gate. The remaining samples did not run. |
+| `make docs` | Passed in 139.92 s. DocFX reported zero warnings and Astro built 2,153 pages. |
+
+The formatter reported workspace warnings, the iOS SDK reported two local Xamarin settings warnings, Gradle reported deprecations and the native linker warned about duplicates. Keep F16 separate and the desktop gate unchanged. Final sign-off and proposed budgets remain open. Hold DX1.1 and DX1.2 pending review.
 
 ## 2. Matched comparisons
 
