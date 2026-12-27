@@ -1,0 +1,36 @@
+{
+  "three": "0.186.0",
+  "chrome": "Chrome/159.0.8154.113",
+  "models": {
+    "scifi-helmet": {
+      "sha256": "004342d7411b712a1c9a651c3be78619a6eb4bdd99646618ad69ef28f623baeb",
+      "vendor": "apple",
+      "triangles": 23358,
+      "formats": [
+        37808
+      ],
+      "transmissionOff": 0,
+      "tangentsUsed": false
+    },
+    "flight-helmet": {
+      "sha256": "96616b615168a010376f8687435bd5542265aa188382d7fee9ca01ddef009bf0",
+      "vendor": "apple",
+      "triangles": 94722,
+      "formats": [
+        37808
+      ],
+      "transmissionOff": 1,
+      "tangentsUsed": true
+    },
+    "fox": {
+      "sha256": "f7f75800ba9e94c601c95555ed25c9ca0cf7dee595a817f6127c81354dd8b3e1",
+      "vendor": "apple",
+      "triangles": 576,
+      "formats": [
+        1023
+      ],
+      "transmissionOff": 0,
+      "tangentsUsed": false
+    }
+  }
+}

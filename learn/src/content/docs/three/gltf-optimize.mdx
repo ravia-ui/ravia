@@ -46,6 +46,8 @@ models/fox.glb: 159.0 KiB -> 170.4 KiB
 
 Its texture is a few plain colours, which PNG stores very well, so here the file grows a little. On the GPU the texture shrinks from 5.3 MiB to 0.3 MiB. Geometry makes up most of a detailed model: the 70,000 vertices of the Khronos SciFiHelmet go from 3.5 MiB to 2.1 MiB.
 
+A detailed model gains the most. The Khronos FlightHelmet goes from 46.2 MiB in 17 files to one file of 6.0 MiB with `MaxTextureSize="512"`, which a phone accepts, and its fifteen textures take 5.0 MiB on the GPU. That took 74 seconds on a Mac, once. You can see it under **Model gallery** in the M10 sample.
+
 | Attribute | Default | Effect |
 |---|---|---|
 | `Optimize` | `false` | `false` puts the file into the app as it is, like `<RaviaAsset>` |

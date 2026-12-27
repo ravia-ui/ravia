@@ -1,36 +1,37 @@
 // Dev-only: renders the Ravia.Three golden scenes with three.js r186 in headless Chrome
 // (WebGPU, no fallback) and writes PNGs + manifest.json next to scenes.json.
 // Usage: node render-goldens.mjs [--only name,name] [--chrome /path/to/chrome] [--out dir]
+//        node render-goldens.mjs --loader | --gallery [--out dir]
 // (--only merges into manifest.json; --out writes the PNGs to another folder and leaves manifest.json alone, for
 // self-comparisons such as the plan m10b F2b two-run threshold check).
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
+import { parseOptions } from './options.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
 const outDir = path.join(repo, 'tests/Ravia.Three.Tests/Goldens/three-r186');
-const args = process.argv.slice(2);
-const arg = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
-const only = arg('--only')?.split(',');
-const loader = args.includes('--loader');
-if (loader && (only || arg('--out'))) throw new Error('Use --loader on its own');
-const pngDir = arg('--out') ? path.resolve(arg('--out')) : outDir;
-const chromePath = arg('--chrome') ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const options = parseOptions(process.argv.slice(2));
+const only = options.only?.split(',');
+const { loader = false, gallery = false } = options;
+const pngDir = options.out ? path.resolve(options.out) : outDir;
+const chromePath = options.chrome ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const file = JSON.parse(fs.readFileSync(path.join(outDir, 'scenes.json'), 'utf8'));
 // Schema 2 and 3: every scene receives the file-level texture dictionary (golden.js loads only the ones it references).
-const scenes = loader ? [] : file.scenes.filter((s) => !only || only.includes(s.name)).map((s) => ({ ...s, textures: file.textures ?? {} }));
+const scenes = loader || gallery ? [] : file.scenes.filter((s) => !only || only.includes(s.name)).map((s) => ({ ...s, textures: file.textures ?? {} }));
 
 if (only && scenes.length !== new Set(only).size) throw new Error('Unrecognized scene in --only');
 const types = { '.hdr': 'application/octet-stream', '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
 const server = http.createServer((req, res) => {
   // /goldens/<path> serves the goldens folder (schema-2 scene textures); everything else the harness folder.
   const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  if (loader && pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
+  if ((loader || gallery) && pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   const root = pathname.startsWith('/goldens/') ? outDir : here;
   const p = path.join(root, root === outDir ? pathname.slice('/goldens/'.length) : pathname);
   if (!p.startsWith(root) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
@@ -72,7 +73,7 @@ try {
   const page = await browser.newPage();
   page.on('console', (m) => console.log(`[page] ${m.text()}`));
   page.on('pageerror', (e) => console.error(`[page error] ${e.message}`));
-  if (loader) page.on('response', r => {
+  if (loader || gallery) page.on('response', r => {
     if (r.status() >= 400) throw new Error('Failed loader resource ' + r.url());
   });
   await page.goto(`http://127.0.0.1:${port}/golden-page/index.html`);
@@ -102,6 +103,31 @@ try {
     fs.writeFileSync(path.join(gold, 'scene.png'), encodePng(info.size, info.size, rgba));
     console.log('ok   imported scene', info);
   }
+  if (gallery) {
+    // The models of the gallery page. Usually next to views.json, or in --out for a comparison of two runs.
+    const gold = path.join(repo, 'tests/Ravia.Three.Tests/Loaders/Goldens/gallery');
+    const { models, ...setup } = JSON.parse(fs.readFileSync(path.join(gold, 'views.json'), 'utf8'));
+    const target = options.out ? pngDir : gold;
+    fs.mkdirSync(target, { recursive: true });
+    const info = { three: manifest.three, chrome: manifest.chrome, models: {} };
+    for (const [name, view] of Object.entries(models)) {
+      const bytes = fs.readFileSync(path.join(repo, 'samples/Ravia.Samples.M10.Shared', view.file));
+      // Ravia derives tangents and does not draw those of a file. With derivedTangents three.js does not see them either.
+      const shown = Buffer.from(bytes);
+      const json = shown.subarray(20, 20 + shown.readUInt32LE(12));
+      if (view.derivedTangents) json.write(json.toString('latin1').replaceAll('"TANGENT"', '"_ANGENT"'), 'latin1');
+      const { pixels, revision, ...result } = await page.evaluate(async (data, one, all) => {
+        const { renderModel } = await import('/golden-page/loaders/gallery.js');
+        return renderModel(data, one, all);
+      }, shown.toString('base64'), view, setup);
+      const rgba = Buffer.from(pixels, 'base64');
+      if (revision !== '186' || rgba.length !== setup.size ** 2 * 4 || !rgba.some((v, i) => i % 4 !== 3 && v > 0)) throw new Error(`Invalid image of ${name}`);
+      fs.writeFileSync(path.join(target, `${name}.png`), encodePng(setup.size, setup.size, rgba));
+      info.models[name] = { sha256: createHash('sha256').update(bytes).digest('hex'), ...result };
+      console.log(`ok   ${name}`, JSON.stringify(result));
+    }
+    fs.writeFileSync(path.join(target, 'reference.json'), JSON.stringify(info, null, 2) + '\n');
+  }
   for (const scene of scenes) {
     try {
       const r = await page.evaluate((d) => window.renderScene(d), scene);
@@ -119,7 +145,7 @@ try {
   await browser.close();
   server.close();
 }
-if (loader) process.exit(0);
+if (loader || gallery) process.exit(0);
 const manifestPath = path.join(outDir, 'manifest.json');
 // --out is a scratch render: manifest.json describes the committed goldens only.
 if (pngDir === outDir && !only) {

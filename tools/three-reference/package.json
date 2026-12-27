@@ -8,6 +8,7 @@
   "scripts": {
     "fixtures": "node dump-fixtures.mjs",
     "goldens": "node render-goldens.mjs",
+    "test": "node --test options.test.mjs",
     "textures": "node make-textures.mjs",
     "textures:check": "node make-textures.mjs --check"
   },

@@ -1,6 +1,6 @@
 # glTF test fixtures
 
-[Fox.glb](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/5bad5aaa0bbb5d0f9cdc934e626f27d0df1e79b8/Models/Fox/glTF-Binary/Fox.glb) is an unmodified test-only model distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+[Fox.glb](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/5bad5aaa0bbb5d0f9cdc934e626f27d0df1e79b8/Models/Fox/glTF-Binary/Fox.glb) is unmodified and used only by tests; the M10 sample apps contain a changed copy (`samples/Ravia.Samples.M10.Shared/Models/fox.md`). It is distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Model by [PixelMannen](https://opengameart.org/content/fox-and-shiba) and [@tomkranis](https://sketchfab.com/3d-models/low-poly-fox-by-pixelmannen-animated-371dea88d7e04a76af5763f2a36866bc) and [@AsoboStudio with @scurest](https://github.com/KhronosGroup/glTF-Sample-Models/pull/150#issuecomment-406300118).
 

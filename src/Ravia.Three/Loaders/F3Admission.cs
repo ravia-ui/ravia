@@ -16,6 +16,9 @@ internal static class F3Admission
         internal long Limit { get; } = (WebGPURenderer.IsMobilePlatform ? mobileMiB : desktopMiB) * 1024L * 1024;
         internal long Used => Volatile.Read(ref _used);
 
+        /// <summary>Gets <see cref="Used"/> after every reservation and release, on the thread that made it (tests).</summary>
+        internal Action<long>? Observer { get; set; }
+
         internal bool TryReserve(long bytes)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(bytes);
@@ -30,6 +33,7 @@ internal static class F3Admission
             }
             while (Interlocked.CompareExchange(ref _used, current + bytes, current) != current);
 
+            Observer?.Invoke(current + bytes);
             return true;
         }
 
@@ -46,6 +50,8 @@ internal static class F3Admission
                 }
             }
             while (Interlocked.CompareExchange(ref _used, current - bytes, current) != current);
+
+            Observer?.Invoke(current - bytes);
         }
     }
 }

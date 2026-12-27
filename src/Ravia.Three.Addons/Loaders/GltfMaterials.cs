@@ -56,7 +56,9 @@ internal sealed class GltfMaterials
             m.MetalnessMap = m.RoughnessMap = textures.View(pbr["metallicRoughnessTexture"], false);
             m.NormalMap = textures.View(item["normalTexture"], false);
             float scale = item["normalTexture"]["scale"].Float(1);
-            m.NormalScale.Set(scale, scale);
+            // The renderer derives the tangents from the texture coordinates. In glTF v points down, so the derived bitangent
+            // does too, and y changes its sign (r186 GLTFLoader.assignFinalMaterial, "derivative-tangents").
+            m.NormalScale.Set(scale, -scale);
             m.AoMap = textures.View(item["occlusionTexture"], false);
             m.AoMapIntensity = item["occlusionTexture"]["strength"].Float(1);
             m.Emissive = ColorValue(item["emissiveFactor"], new Color(0, 0, 0));
@@ -71,7 +73,7 @@ internal sealed class GltfMaterials
                 p.ClearcoatRoughnessMap = textures.View(coat["clearcoatRoughnessTexture"], false);
                 p.ClearcoatNormalMap = textures.View(coat["clearcoatNormalTexture"], false);
                 float normal = coat["clearcoatNormalTexture"]["scale"].Float(1);
-                p.ClearcoatNormalScale.Set(normal, normal);
+                p.ClearcoatNormalScale.Set(normal, -normal); // as above
                 var sheen = ext["KHR_materials_sheen"];
                 p.Sheen = sheen.Exists ? 1 : 0;
                 p.SheenColor = ColorValue(sheen["sheenColorFactor"], new Color(0, 0, 0));

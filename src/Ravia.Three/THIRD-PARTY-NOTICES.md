@@ -461,9 +461,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## Fox test fixture
+## Fox model
 
-[Fox.glb](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/5bad5aaa0bbb5d0f9cdc934e626f27d0df1e79b8/Models/Fox/glTF-Binary/Fox.glb) is an unmodified test-only model distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+[Fox.glb](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/5bad5aaa0bbb5d0f9cdc934e626f27d0df1e79b8/Models/Fox/glTF-Binary/Fox.glb) is distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The tests use the unmodified file. The M10 sample apps contain a changed copy, described below.
 
 Model by [PixelMannen](https://opengameart.org/content/fox-and-shiba) and [@tomkranis](https://sketchfab.com/3d-models/low-poly-fox-by-pixelmannen-animated-371dea88d7e04a76af5763f2a36866bc) and [@AsoboStudio with @scurest](https://github.com/KhronosGroup/glTF-Sample-Models/pull/150#issuecomment-406300118).
 
@@ -474,11 +474,16 @@ The rig and animations by tomkranis (2014) and glTF conversion by AsoboStudio
 and scurest (2017) use CC BY 4.0. The Fox entries in the test fixture
 `expected.json` contain measurements and animation samples extracted using
 three.js r186 from that model, with the same attribution and CC BY 4.0 license.
-Neither the framework nor the sample application ships the model.
+
+The M10 sample apps embed `samples/Ravia.Samples.M10.Shared/Models/fox.glb` (115,768 bytes, SHA-256 `f7f75800ba9e94c601c95555ed25c9ca0cf7dee595a817f6127c81354dd8b3e1`), made from the verified file. Changed: the geometry is compressed with `EXT_meshopt_compression`; the texture, skin and animations are unchanged. It has the same credits and licences. The app names them on the page that shows the model, and `fox.md` beside the file records how it was made. No NuGet package contains either file.
 
 ## SciFi Helmet sample model
 
 `samples/Ravia.Samples.M10.Shared/Assets/SciFiHelmet-astc.glb` (9,240,988 bytes, SHA-256 `004342d7411b712a1c9a651c3be78619a6eb4bdd99646618ad69ef28f623baeb`) is derived from [SciFi Helmet](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/SciFiHelmet) in Khronos glTF-Sample-Assets, commit `6927e3f720516e33929f0361d564a2c075f4b3d2`. The model is dedicated to the public domain under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/legalcode). Its four textures were reduced to 1024² and re-encoded as ASTC 4×4 KTX2; the geometry is unchanged. The source hashes and the generator are in `SciFiHelmet-astc.md` next to it. The tests and the M10 sample apps use it. No NuGet package contains it.
+
+## Flight Helmet sample model
+
+`samples/Ravia.Samples.M10.Shared/Models/flight-helmet.glb` (6,252,732 bytes, SHA-256 `96616b615168a010376f8687435bd5542265aa188382d7fee9ca01ddef009bf0`) is derived from [Flight Helmet](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/FlightHelmet) in Khronos glTF-Sample-Assets, commit `6927e3f720516e33929f0361d564a2c075f4b3d2`. The model is dedicated to the public domain under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/legalcode). Its fifteen textures were reduced to 512² and re-encoded as Basis Universal UASTC KTX2, and its geometry is compressed with `EXT_meshopt_compression`. The source hashes and the generator command are in `flight-helmet.md` next to it. The tests and the M10 sample apps use it. No NuGet package contains it.
 
 ## Basis Universal transcoder and Zstandard decoder
 

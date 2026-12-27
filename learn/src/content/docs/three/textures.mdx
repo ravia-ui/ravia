@@ -117,7 +117,7 @@ Because roughness reads G, metalness B and ambient occlusion R, one packed glTF-
 
 Notes:
 
-- Normal maps follow r186: the tangent frame comes from the screen-space derivatives of the first UV set, so geometries need no `tangent` attribute. For normals encoded in the mesh’s own coordinates, set `NormalMapType.ObjectSpace`.
+- Normal maps follow r186: the tangent frame comes from the screen-space derivatives of the first UV set, so geometries need no `tangent` attribute. One that is there is not used, unlike in r186. For normals encoded in the mesh’s own coordinates, set `NormalMapType.ObjectSpace`.
 - A bump map is ignored when the material also has a normal map, as in three.js.
 - `GradientMap` should use `NearestFilter` for hard toon bands (the `DataTexture` default). Without a gradient map, Toon uses three.js's built-in two-tone ramp.
 - `AlphaMap` combined with `AlphaTest` cuts holes without blending or sorting:

@@ -24,4 +24,13 @@
     <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
+
+  <!--
+    The gallery's models. They are committed as tools/ravia-model wrote them (see the .md beside each), so this build needs
+    neither Node nor a network. An app that has the original would set Optimize="true". The import stays below the items.
+  -->
+  <ItemGroup>
+    <RaviaModel Include="Models/*.glb" Optimize="false" />
+  </ItemGroup>
+  <Import Project="../../src/Ravia.Three.Addons/buildTransitive/Ravia.Three.Addons.targets" />
 </Project>

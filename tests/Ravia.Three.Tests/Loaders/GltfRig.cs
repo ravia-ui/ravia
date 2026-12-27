@@ -18,12 +18,12 @@ internal sealed class GltfRig<TPage> : IDisposable
     private readonly long _assets = F3Admission.Assets.Used;
     private bool _unmounted;
 
-    internal GltfRig(TPage page, bool inline = false)
+    internal GltfRig(TPage page, bool inline = false, int width = 64, int height = 48)
     {
         _dispatcher = new Dispatcher(inline);
         SynchronizationContext.SetSynchronizationContext(_dispatcher);
         Page = page;
-        Canvas = new CanvasTestRig<TPage>(page);
+        Canvas = new CanvasTestRig<TPage>(page, width, height);
     }
 
     internal TPage Page { get; }
@@ -37,6 +37,9 @@ internal sealed class GltfRig<TPage> : IDisposable
     internal void PostElsewhere(bool value) => _dispatcher.PostElsewhere = value;
 
     internal long Leaked => F3Admission.Assets.Used - _assets;
+
+    /// <summary>Runs the posts that wait now, without drawing.</summary>
+    internal void RunPosts() => _dispatcher.Run();
 
     /// <summary>Runs posts for a while without drawing.</summary>
     internal void PostsOnly()

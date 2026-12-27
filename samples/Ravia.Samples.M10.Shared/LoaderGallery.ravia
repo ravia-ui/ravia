@@ -1,0 +1,61 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Controls
+@using Ravia.Three.Components
+@using Ravia.Three.Addons.Components
+
+@* Route 34 (plan m10c F3a-4 part 3): real glTF models, loaded with the Gltf tag. *@
+<Col Class="flex-1 w-full p-3 gap-2" AriaLabel="Model gallery">
+    <Select Options="@s_options" Value="@_model.Name" ValueChanged="Pick" AriaLabel="Model" TestId="gallery-model" Class="w-64" />
+    @if (!_mounted)
+    {
+        <Text Class="text-primary text-sm" TestId="gallery-status">@($"{_model.Name} · removed · textures {TextureMiB:0.0} MiB")</Text>
+    }
+    else if (_state is not null)
+    {
+        <Text Class="text-primary text-sm" TestId="gallery-status">@($"{_model.Name} · {_state}")</Text>
+    }
+    else if (_drawnTextures == _textures)
+    {
+        <Text Class="text-primary text-sm" TestId="gallery-status">@($"{_model.Name} · {Copies}{_triangles:N0} triangles · textures {TextureMiB:0.0} MiB")</Text>
+    }
+    else
+    {
+        <Text Class="text-primary text-sm" TestId="gallery-status">@($"{_model.Name} · {Copies}{_triangles:N0} triangles · textures {_drawnTextures} of {_textures}{OverBudget}")</Text>
+    }
+    <Row Class="gap-2 flex-wrap">
+        <Button OnClick="Load" TestId="gallery-load" Class="px-3 py-1.5 rounded-lg bg-accent text-primary text-xs">Load</Button>
+        <Button OnClick="Cancel" TestId="gallery-cancel" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">Cancel</Button>
+        <Button OnClick="Break" TestId="gallery-broken" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">Broken source</Button>
+        <Button OnClick="Purge" TestId="gallery-purge" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">Purge</Button>
+        <Button OnClick="ToggleClone" TestId="gallery-clone" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">@(_copy is null ? "Clone" : "Remove clone")</Button>
+        <Button OnClick="Remove" TestId="gallery-unmount" Class="px-3 py-1.5 rounded-lg bg-surface-elevated text-primary text-xs">Unmount</Button>
+    </Row>
+    <ThreeCanvas @ref="Canvas" OnCreated="Created" Camera="@(new() { Position = (0, 0, 4), Fov = 45 })" AccessibilityLabel="Model viewer"
+                 TestId="gallery-canvas" Class="flex-1 min-h-[140px] w-full rounded-lg overflow-hidden">
+        <AmbientLight Intensity="0.6" />
+        <DirectionalLight Position="@((2, 3, 4))" Intensity="2.5" />
+        <OrbitControls EnablePan="false" MinDistance="2" MaxDistance="8" />
+        <Group Scale="@(_copy is null ? s_one : s_half)" OnFrame="Drawn">
+            @if (_mounted)
+            {
+                <Group Position="@(_copy is null ? s_middle : s_left)">
+                    <Gltf @ref="_gltf" Src="@Source" Assets="@_model.Assets" Position="@_model.Position" Rotation="@_model.Rotation"
+                          Scale="@_model.Scale" OnLoad="Loaded" OnError="Failed">
+                        <Fallback>
+                            <Mesh Position="@_model.BoxPosition" Scale="@_model.BoxScale"><BoxGeometry /><MeshBasicMaterial Color="gray" Wireframe="true" /></Mesh>
+                        </Fallback>
+                    </Gltf>
+                </Group>
+            }
+            @if (_copy is not null)
+            {
+                <Group Position="@s_right">
+                    <Primitive Object="@_copy" Position="@_model.Position" Rotation="@_model.Rotation" Scale="@_model.Scale" />
+                </Group>
+            }
+        </Group>
+    </ThreeCanvas>
+    <Text Class="text-secondary text-xs" TestId="gallery-note">@_model.Note</Text>
+    <Text Class="text-secondary text-xs" TestId="gallery-credit">@_model.Credit</Text>
+</Col>

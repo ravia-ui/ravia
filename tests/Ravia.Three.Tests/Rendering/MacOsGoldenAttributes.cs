@@ -1,4 +1,7 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
 using Xunit;
+using Xunit.Sdk;
 
 namespace Ravia.Three.Tests.Rendering;
 
@@ -26,6 +29,23 @@ public sealed class MacOsGoldenTheoryAttribute : TheoryAttribute
             Skip = MacOsGolden.SkipReason;
         }
     }
+}
+
+/// <summary>Theory data that needs ASTC textures: it is skipped unless the operating system reports Arm64, as on Apple silicon.</summary>
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+public sealed class AstcDataAttribute : DataAttribute
+{
+    private readonly object[] _data;
+
+    /// <summary>Creates one row.</summary>
+    public AstcDataAttribute(params object[] data)
+    {
+        _data = data;
+        if (RuntimeInformation.OSArchitecture != Architecture.Arm64) Skip = "Needs ASTC textures: runs only where the operating system is Arm64 (Apple silicon).";
+    }
+
+    /// <inheritdoc />
+    public override IEnumerable<object[]> GetData(MethodInfo testMethod) => [_data];
 }
 
 internal static class MacOsGolden

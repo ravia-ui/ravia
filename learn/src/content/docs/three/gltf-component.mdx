@@ -64,8 +64,14 @@ Pass a `GLTFLoader` that has an `HttpClient`, set up as described in [Load over 
 
 [!code-csharp[LaneFW3a4Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3a4Snippets.cs#UseGltf)]
 
+## See real models
+
+Open **Model gallery** in the M10 sample. It shows three Khronos models with this tag: FlightHelmet, SciFiHelmet and Fox. SciFiHelmet has ASTC textures only, which phones and Macs with Apple silicon can read. On most other GPUs it fails with `UnsupportedFormat`, and the other two still work. Cancel a load, try a broken source, drop the GPU textures, make an independent copy or remove the model, and watch the status line.
+
 ## Good to know
 
+- A normal map uses tangents that Ravia derives from the texture coordinates. Tangents in the file are kept in `GltfMesh.Attributes` but not drawn, so fine details can be lit slightly differently than in three.js. The loader changes the sign of `NormalScale.Y` (a `scale` of 0.5 in the file gives 0.5 and -0.5), as three.js does when it derives them.
+- Glass (`KHR_materials_transmission`) looks solid for now. The values are kept in the material.
 - The first model of a canvas starts after the canvas has drawn once, because the format of KTX2 textures depends on the device. A canvas that is never drawn loads nothing.
 - Reading a model needs memory that the PNG and JPEG images of other models use until they are drawn. If another model stays hidden, the next one waits about a second. A model with PNG or JPEG images also waits while other textures are fetched or decoded, so a slow download of a texture delays it.
 - With `FrameLoop="Never"`, models arrive when you call `Advance`. Models that are ready but not collected keep their places, and other canvases wait for them.

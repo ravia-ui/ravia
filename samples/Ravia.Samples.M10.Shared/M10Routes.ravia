@@ -87,6 +87,10 @@
         {
             <LoaderKtx2 />
         }
+        else if (_route == LoaderGalleryRoute)
+        {
+            <LoaderGallery />
+        }
         else if (_route == HelmetBenchRoute)
         {
             <HelmetBench />
@@ -158,6 +162,11 @@
     /// <summary>Shows the precompressed KTX2 textures (plan m10c F3a-3).</summary>
     public void ShowLoaderKtx2() => Show(LoaderKtx2Route);
 
+    private const int LoaderGalleryRoute = 34;
+
+    /// <summary>Shows real glTF models (plan m10c F3a-4 part 3).</summary>
+    public void ShowLoaderGallery() => Show(LoaderGalleryRoute);
+
     // Route 33: the scripted SciFiHelmet + HDR memory run (plan m10c §8), opt-in via RAVIA_M10_BENCH=helmet. It is not
     // in the page list and hides that list (full-height canvas).
     private const int HelmetBenchRoute = 33;
@@ -176,6 +185,7 @@
         "editor" => EditorRoute,
         "text" => TextLabelsRoute,
         "gltf" => LoaderInspectRoute,
+        "gallery" => LoaderGalleryRoute,
         _ => SeamsRoute,
     };
 
@@ -269,6 +279,7 @@
         new(nameof(DynamicTexturesRoute), "Dynamic textures"),
         new(nameof(LoaderInspectRoute), "Inspect glTF"),
         new(nameof(LoaderKtx2Route), "KTX2"),
+        new(nameof(LoaderGalleryRoute), "Model gallery"),
         new(nameof(PickingRoute), "Picking"),
         new(nameof(CubesRoute), "Interactive cubes"),
         new(nameof(LabeledViewerRoute), "Labeled viewer"),
@@ -291,6 +302,7 @@
         DynamicTexturesRoute => nameof(DynamicTexturesRoute),
         LoaderInspectRoute => nameof(LoaderInspectRoute),
         LoaderKtx2Route => nameof(LoaderKtx2Route),
+        LoaderGalleryRoute => nameof(LoaderGalleryRoute),
         PickingRoute => nameof(PickingRoute),
         CubesRoute => nameof(CubesRoute),
         LabeledViewerRoute => nameof(LabeledViewerRoute),
@@ -314,6 +326,7 @@
         nameof(DynamicTexturesRoute) => DynamicTexturesRoute,
         nameof(LoaderInspectRoute) => LoaderInspectRoute,
         nameof(LoaderKtx2Route) => LoaderKtx2Route,
+        nameof(LoaderGalleryRoute) => LoaderGalleryRoute,
         nameof(PickingRoute) => PickingRoute,
         nameof(CubesRoute) => CubesRoute,
         nameof(LabeledViewerRoute) => LabeledViewerRoute,

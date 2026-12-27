@@ -183,9 +183,9 @@ public sealed class MaterialTests
                {"material":0,"attributes":{"POSITION":0,"TEXCOORD_0":1,"TEXCOORD_2":1}}]}],
              "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0,
                 "extensions":{"KHR_texture_transform":{"texCoord":1}}},"metallicRoughnessTexture":{"index":0}},
-               "normalTexture":{"index":0},"occlusionTexture":{"index":0},"emissiveTexture":{"index":0},
+               "normalTexture":{"index":0,"scale":0.5},"occlusionTexture":{"index":0},"emissiveTexture":{"index":0},
                "extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.5,"clearcoatTexture":{"index":0},
-                 "clearcoatNormalTexture":{"index":0},"clearcoatRoughnessTexture":{"index":0}},
+                 "clearcoatNormalTexture":{"index":0,"scale":0.25},"clearcoatRoughnessTexture":{"index":0}},
                  "KHR_materials_sheen":{"sheenColorTexture":{"index":0},"sheenRoughnessTexture":{"index":0}},
                  "KHR_materials_specular":{"specularTexture":{"index":0},"specularColorTexture":{"index":0}},
                  "KHR_materials_transmission":{"transmissionFactor":0.5,"transmissionTexture":{"index":0}},
@@ -196,6 +196,10 @@ public sealed class MaterialTests
         var source = Assert.IsType<MeshPhysicalMaterial>(asset.Materials[0]);
         Assert.Equal(1, source.Map!.Channel);
         Assert.NotNull(source.SheenColorMap);
+
+        // r186 changes the sign of y when it derives the tangents, because v points down in glTF.
+        Assert.Equal((0.5f, -0.5f), (source.NormalScale.X, source.NormalScale.Y));
+        Assert.Equal((0.25f, -0.25f), (source.ClearcoatNormalScale.X, source.ClearcoatNormalScale.Y));
         var full = Assert.IsType<MeshPhysicalMaterial>(Assert.IsAssignableFrom<Mesh>(meshes[0]).Material);
         Assert.Same(source.Map, full.Map);
         Assert.NotNull(full.SpecularColorMap);
@@ -209,6 +213,18 @@ public sealed class MaterialTests
         var zero = Assert.IsType<MeshPhysicalMaterial>(Assert.IsAssignableFrom<Mesh>(meshes[2]).Material);
         Assert.Null(zero.Map);
         Assert.NotNull(zero.SheenColorMap);
+
+        // The copies for the map limit and for missing texture coordinates are what is drawn. They keep both signs.
+        Assert.NotSame(source, full);
+        Assert.NotSame(source, zero);
+        foreach (MeshPhysicalMaterial drawn in new[] { full, zero })
+        {
+            Assert.NotNull(drawn.NormalMap);
+            Assert.NotNull(drawn.ClearcoatNormalMap);
+            Assert.Equal((0.5f, -0.5f), (drawn.NormalScale.X, drawn.NormalScale.Y));
+            Assert.Equal((0.25f, -0.25f), (drawn.ClearcoatNormalScale.X, drawn.ClearcoatNormalScale.Y));
+        }
+
         Assert.Contains(asset.Warnings, w => w.Contains("clearcoatNormalTexture uses derivative", StringComparison.Ordinal));
         Assert.Contains(asset.Warnings, w => w.Contains("sheenColorTexture skipped at the 11-map", StringComparison.Ordinal));
         Assert.Contains(asset.Warnings, w => w.Contains("primitive 2: baseColorTexture skipped", StringComparison.Ordinal));
