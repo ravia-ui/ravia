@@ -4831,7 +4831,9 @@ public sealed class LaneEM16TokenAdoptionAndLearnTests
     private static string GetCanonicalTempRoot()
     {
         string raw = Path.GetFullPath(Path.GetTempPath());
-        if (OperatingSystem.IsMacOS() && raw.StartsWith("/tmp/", StringComparison.Ordinal))
+        // macOS links /tmp and /var to /private. MSBuild mixes the two spellings, which hides ravia.theme.css from the generator.
+        if (OperatingSystem.IsMacOS()
+            && (raw.StartsWith("/tmp/", StringComparison.Ordinal) || raw.StartsWith("/var/", StringComparison.Ordinal)))
         {
             string privatePath = "/private" + raw;
             if (Directory.Exists(privatePath))
