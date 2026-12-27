@@ -1,0 +1,133 @@
+<Project>
+  <!--
+    <RaviaModel Include="Models/pump.glb" Optimize="true" /> embeds a glTF model as a RaviaAsset. With Optimize="true" the
+    build first writes a smaller copy with the tool in $(RaviaModelToolDir) (tools/ravia-model in the Ravia repository).
+    The name in the app is the same either way, so Src never changes. Without RaviaModel items this file adds nothing.
+    Metadata: Optimize (false), MaxTextureSize (1024), Textures (true), LogicalName, Link.
+  -->
+  <PropertyGroup>
+    <!-- The first copy wins if both the package and the repository's file are imported. -->
+    <_RaviaModelTargets Condition="'$(_RaviaModelTargets)' == ''">$(MSBuildThisFileFullPath)</_RaviaModelTargets>
+    <RaviaModelNode Condition="'$(RaviaModelNode)' == ''">node</RaviaModelNode>
+    <_RaviaModelLate>RaviaModel items were added, removed, replaced or changed too late. Put them into the project file or Directory.Build.props, not into Directory.Build.targets or a target, and above an Import of Ravia.Three.Addons.targets.</_RaviaModelLate>
+    <_RaviaModelRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'ravia-models'))</_RaviaModelRoot>
+    <!--
+      Every build needs a folder of its own, because the tool deletes what is not in its list. Projects may share obj and
+      even have the same name, so the folder ends in a hash of everything that tells two builds apart.
+    -->
+    <_RaviaModelBuild>$(Configuration)|$(TargetFramework)|$(Platform)|$(RuntimeIdentifier)|$(MSBuildProjectFullPath)</_RaviaModelBuild>
+    <_RaviaModelBuild Condition="'$(OS)' == 'Windows_NT'">$(_RaviaModelBuild.ToUpperInvariant())</_RaviaModelBuild>
+    <_RaviaModelDir>$([MSBuild]::NormalizeDirectory('$(_RaviaModelRoot)', '$(Configuration)', '$(TargetFramework)', '$(MSBuildProjectName)-$([MSBuild]::StableStringHash($(_RaviaModelBuild), "Sha256").Substring(0, 16))'))</_RaviaModelDir>
+    <!-- The models themselves. The list and the tool's records lie beside this folder, so a model may have any name. -->
+    <_RaviaModelFiles>$(_RaviaModelDir)files/</_RaviaModelFiles>
+  </PropertyGroup>
+
+  <!-- A pattern such as **/*.glb also finds the outputs of an earlier build. They are no models of the project. -->
+  <ItemGroup Condition="'$(_RaviaModelTargets)' == '$(MSBuildThisFileFullPath)' and Exists('$(_RaviaModelRoot)')">
+    <RaviaModel Remove="$(_RaviaModelRoot)**" />
+    <RaviaAsset Remove="$(_RaviaModelRoot)**" />
+  </ItemGroup>
+
+  <!-- The items exist from the start, so that the compiler and an editor know the names before anything is built. -->
+  <ItemGroup Condition="'$(_RaviaModelTargets)' == '$(MSBuildThisFileFullPath)' and '@(RaviaModel)' != ''">
+    <_RaviaModelSeen Include="@(RaviaModel)" />
+    <_RaviaModelJob Include="@(RaviaModel->WithMetadataValue('Optimize', 'true'))">
+      <_RaviaModelName Condition="'%(LogicalName)' != ''">$([System.String]::Copy('%(LogicalName)').Replace('\', '/').TrimStart('/'))</_RaviaModelName>
+      <_RaviaModelName Condition="'%(LogicalName)' == '' and '%(Link)' != ''">$([System.String]::Copy('%(Link)').Replace('\', '/').TrimStart('/'))</_RaviaModelName>
+      <_RaviaModelName Condition="'%(LogicalName)' == '' and '%(Link)' == ''">$([System.String]::Copy($([MSBuild]::MakeRelative('$(MSBuildProjectDirectory)/', '%(FullPath)'))).Replace('\', '/').TrimStart('/'))</_RaviaModelName>
+    </_RaviaModelJob>
+    <!-- WithCulture: pump.fr.glb is no French translation, which would go to another assembly. -->
+    <RaviaAsset Include="@(RaviaModel->WithoutMetadataValue('Optimize', 'true'))" WithCulture="false" />
+    <RaviaAsset Include="@(_RaviaModelJob->'$(_RaviaModelFiles)%(_RaviaModelName)')" LogicalName="%(_RaviaModelName)" WithCulture="false" />
+  </ItemGroup>
+
+  <!--
+    The items above are made while the project is read, so a RaviaModel that a later file or a target adds, removes,
+    replaces or changes would be missed. Checked twice: before the models are used, and after the compiler for what
+    changed since. The text holds everything that matters here. Equals sees the difference between Pump.glb and
+    pump.glb, which a condition with != does not. The first character keeps the texts from being empty.
+  -->
+  <Target Name="_RaviaCheckLateModels" BeforeTargets="_RaviaPrepareAssets;CoreCompile" Condition="'$(DesignTimeBuild)' != 'true' and '@(RaviaModel)@(_RaviaModelSeen)' != ''">
+    <PropertyGroup>
+      <_RaviaModelThen>|@(_RaviaModelSeen->'%(Identity)&#9;%(Optimize)&#9;%(LogicalName)&#9;%(Link)&#9;%(MaxTextureSize)&#9;%(Textures)')</_RaviaModelThen>
+      <_RaviaModelNow>|@(RaviaModel->'%(Identity)&#9;%(Optimize)&#9;%(LogicalName)&#9;%(Link)&#9;%(MaxTextureSize)&#9;%(Textures)')</_RaviaModelNow>
+    </PropertyGroup>
+    <Error Code="RAVM001" File="$(MSBuildProjectFullPath)" Text="$(_RaviaModelLate)" Condition="!$(_RaviaModelNow.Equals($(_RaviaModelThen)))" />
+  </Target>
+  <Target Name="_RaviaCheckLastModels" AfterTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true' and '@(RaviaModel)@(_RaviaModelSeen)' != ''">
+    <PropertyGroup>
+      <_RaviaModelThen>|@(_RaviaModelSeen->'%(Identity)&#9;%(Optimize)&#9;%(LogicalName)&#9;%(Link)&#9;%(MaxTextureSize)&#9;%(Textures)')</_RaviaModelThen>
+      <_RaviaModelNow>|@(RaviaModel->'%(Identity)&#9;%(Optimize)&#9;%(LogicalName)&#9;%(Link)&#9;%(MaxTextureSize)&#9;%(Textures)')</_RaviaModelNow>
+    </PropertyGroup>
+    <Error Code="RAVM001" File="$(MSBuildProjectFullPath)" Text="$(_RaviaModelLate)" Condition="!$(_RaviaModelNow.Equals($(_RaviaModelThen)))" />
+  </Target>
+
+  <!-- Compares the text, because a condition takes "yes" and "on" for true while the items above do not. -->
+  <Target Name="_RaviaCheckModels" BeforeTargets="_RaviaPrepareAssets;CoreCompile" Condition="'@(RaviaModel)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_RaviaModelInvalid Include="@(RaviaModel->HasMetadata('Optimize')->WithoutMetadataValue('Optimize', 'true')->WithoutMetadataValue('Optimize', 'false'))" />
+    </ItemGroup>
+    <Error Code="RAVM001" File="%(_RaviaModelInvalid.FullPath)" Text="Optimize must be true or false, not &quot;%(_RaviaModelInvalid.Optimize)&quot;" Condition="'@(_RaviaModelInvalid)' != ''" />
+  </Target>
+
+  <!--
+    Starts the tool once per project and target framework. The tool decides what is out of date, because MSBuild cannot
+    see the files that a .gltf refers to. An editor's design-time build never gets here: it needs only the names.
+  -->
+  <Target Name="_RaviaOptimizeModels"
+          BeforeTargets="_RaviaPrepareAssets;CoreCompile"
+          DependsOnTargets="_RaviaCheckModels"
+          Condition="'@(_RaviaModelJob)' != '' and '$(DesignTimeBuild)' != 'true' and '$(BuildingProject)' != 'false'">
+    <PropertyGroup>
+      <_RaviaModelTool Condition="'$(RaviaModelToolDir)' != ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(RaviaModelToolDir)', 'convert.mjs'))</_RaviaModelTool>
+      <_RaviaModelList>$(_RaviaModelDir)models.list</_RaviaModelList>
+      <!-- Single quotes for sh, where $ and ` mean something in double quotes. The dot keeps a final backslash from escaping the quote on Windows. -->
+      <_RaviaModelQuote>"</_RaviaModelQuote>
+      <_RaviaModelQuote Condition="'$(OS)' != 'Windows_NT'">'</_RaviaModelQuote>
+      <_RaviaModelNodePath>$(RaviaModelNode)</_RaviaModelNodePath>
+      <_RaviaModelListPath>$(_RaviaModelList)</_RaviaModelListPath>
+      <_RaviaModelProject>$(MSBuildProjectDirectory)</_RaviaModelProject>
+      <_RaviaModelOutput>$(_RaviaModelDir).</_RaviaModelOutput>
+    </PropertyGroup>
+    <Error Code="RAVM002" File="$(MSBuildProjectFullPath)"
+           Text="A RaviaModel has Optimize=&quot;true&quot;, but the model optimizer was not found. Set RaviaModelToolDir to the folder tools/ravia-model of the Ravia repository, or set Optimize=&quot;false&quot;. See https://ravia-ui.github.io/ravia/three/gltf-optimize/"
+           Condition="'$(_RaviaModelTool)' == '' or !Exists('$(_RaviaModelTool)')" />
+    <WriteLinesToFile File="$(_RaviaModelList)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="@(_RaviaModelJob->'%(FullPath)&#9;%(_RaviaModelName)&#9;%(Link)%(LogicalName)&#9;%(MaxTextureSize)&#9;%(Textures)')" />
+    <PropertyGroup Condition="'$(OS)' != 'Windows_NT'">
+      <_RaviaModelNodePath>$(RaviaModelNode.Replace("'", `'"'"'`))</_RaviaModelNodePath>
+      <_RaviaModelTool>$(_RaviaModelTool.Replace("'", `'"'"'`))</_RaviaModelTool>
+      <_RaviaModelListPath>$(_RaviaModelList.Replace("'", `'"'"'`))</_RaviaModelListPath>
+      <_RaviaModelProject>$(_RaviaModelProject.Replace("'", `'"'"'`))</_RaviaModelProject>
+      <_RaviaModelOutput>$(_RaviaModelOutput.Replace("'", `'"'"'`))</_RaviaModelOutput>
+    </PropertyGroup>
+    <Exec Command="$(_RaviaModelQuote)$(_RaviaModelNodePath)$(_RaviaModelQuote) $(_RaviaModelQuote)$(_RaviaModelTool)$(_RaviaModelQuote) --list $(_RaviaModelQuote)$(_RaviaModelListPath)$(_RaviaModelQuote) --project $(_RaviaModelQuote)$(_RaviaModelProject)$(_RaviaModelQuote) --output $(_RaviaModelQuote)$(_RaviaModelOutput)$(_RaviaModelQuote)"
+          IgnoreExitCode="true" StandardOutputImportance="high">
+      <Output TaskParameter="ExitCode" PropertyName="_RaviaModelExit" />
+    </Exec>
+    <Error Code="RAVM002" File="$(MSBuildProjectFullPath)"
+           Text="A RaviaModel has Optimize=&quot;true&quot;, but Node could not be started ($(RaviaModelNode)). Install Node 20 or later, set RaviaModelNode to its path, or set Optimize=&quot;false&quot;."
+           Condition="'$(_RaviaModelExit)' == '127' or '$(_RaviaModelExit)' == '126' or '$(_RaviaModelExit)' == '9009'" />
+    <Error Code="RAVM001" File="$(MSBuildProjectFullPath)" Text="Not every model could be optimized. See the messages above." Condition="'$(_RaviaModelExit)' == '1'" />
+    <Error Code="RAVM002" File="$(MSBuildProjectFullPath)" Text="The model optimizer failed (exit code $(_RaviaModelExit))." Condition="'$(_RaviaModelExit)' != '0'" />
+  </Target>
+
+  <!-- `dotnet build -t:Compile` skips the tool, as every design-time build does. Say so instead of naming a file in obj. -->
+  <Target Name="_RaviaCheckOptimizedModels"
+          BeforeTargets="CoreCompile"
+          Condition="'@(_RaviaModelJob)' != '' and '$(DesignTimeBuild)' != 'true' and '$(BuildingProject)' == 'false'">
+    <Error Code="RAVM003" File="%(_RaviaModelJob.FullPath)"
+           Text="has not been optimized yet. Run a full build once; the Compile target alone does not start the optimizer."
+           Condition="!Exists('$(_RaviaModelFiles)%(_RaviaModelJob._RaviaModelName)')" />
+  </Target>
+
+  <!-- Deletes the outputs when the last optimized model has gone. The tool does it as long as there is one. -->
+  <Target Name="_RaviaForgetModels" BeforeTargets="_RaviaPrepareAssets;CoreCompile" Condition="'@(_RaviaModelJob)' == '' and '$(TargetFramework)' != '' and '$(DesignTimeBuild)' != 'true' and '$(BuildingProject)' != 'false' and Exists('$(_RaviaModelDir)')">
+    <RemoveDir Directories="$(_RaviaModelDir)" />
+  </Target>
+
+  <!-- `dotnet clean` deletes only what lies in the project's own obj subfolder. Also cleans up after the last model has gone. -->
+  <Target Name="_RaviaCleanModels" AfterTargets="CoreClean" Condition="'$(TargetFramework)' != '' and Exists('$(_RaviaModelDir)')">
+    <RemoveDir Directories="$(_RaviaModelDir)" />
+  </Target>
+</Project>

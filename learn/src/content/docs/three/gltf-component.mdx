@@ -25,7 +25,7 @@ Then write the tag inside a `<ThreeCanvas>`:
 <Gltf Src="models/pump.glb" />
 ```
 
-The compiler checks a source that you write as plain text, unless you pass your own `Loader` or `Assets`. A file that is not in the project or in a referenced package is the error `RAV021`. Without the resolver you get `RAV004`, and also for a file name with one of `% : ? #`. List the `.bin` and image files of a `.gltf` as assets too.
+The compiler checks a source that you write as plain text, unless you pass your own `Loader` or `Assets`. A file that is not in the project or in a referenced package is the error `RAV021`. Without the resolver you get `RAV004`, and also for a file name with one of `% : ? #`. List the `.bin` and image files of a `.gltf` as assets too. To compress the model when the app is built, list it as [`<RaviaModel>`](/three/gltf-optimize/) instead.
 
 ## Show progress and errors
 

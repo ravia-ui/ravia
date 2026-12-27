@@ -848,6 +848,12 @@ if include_three:
         deps = three_groups.get(tfm, {})
         natives = sorted(d for d in deps if d.startswith("Ravia.Native."))
         assert natives == [native_id], f"Ravia.Three {tfm} native deps {natives} != [{native_id}]"
+    addons_names, _ = load_pkg("Ravia.Three.Addons")
+    for targets in ("buildTransitive/Ravia.Three.Addons.targets", "build/Ravia.Three.Addons.targets"):
+        assert targets in addons_names, f"Ravia.Three.Addons missing {targets}"
+    for pkg_id in ("Ravia.Three", "Ravia.Three.Addons"):
+        tool = [n for n in load_pkg(pkg_id)[0] if "ravia-model" in n or n.endswith((".mjs", ".cjs", ".js", ".wasm"))]
+        assert not tool, f"{pkg_id} must not contain the model optimizer: {tool}"
     assert not (out_dir / f"Ravia.Three.{version}.snupkg").exists(), "Ravia.Three packs from a nuspec and must not emit a .snupkg"
 
 def _run_tool_version(cmd):

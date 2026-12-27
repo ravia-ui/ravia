@@ -1,0 +1,18 @@
+{
+  "name": "ravia-model",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Build-time glTF optimizer behind <RaviaModel Optimize=\"true\">. Runs on the developer's machine and is never shipped in an app or package.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "fetch": "node fetch.mjs",
+    "test": "node --test test/budget.test.mjs test/reader.test.mjs test/textures.test.mjs test/tool.test.mjs"
+  },
+  "dependencies": {
+    "meshoptimizer": "1.3.0"
+  }
+}

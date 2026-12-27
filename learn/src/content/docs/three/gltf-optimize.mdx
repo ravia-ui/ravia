@@ -1,0 +1,118 @@
+---
+title: Make a model smaller
+description: Compress the geometry and textures of a glTF model when the app is built.
+---
+
+List a model as `<RaviaModel>` with `Optimize="true"`, and the build puts a compressed copy into the app. Textures stay compressed on almost every GPU, so they also take less memory there. Your source file does not change, and neither does `Src`.
+
+## Set it up
+
+The optimizer is not part of a NuGet package. It needs [Node](https://nodejs.org) 20 or later and a copy of the Ravia repository on the machine that builds the app. Install its two libraries once. The second command downloads 3.4 MB from GitHub.
+
+```bash
+cd ravia/tools/ravia-model
+npm ci
+npm run fetch
+```
+
+A build never downloads anything. On a build server, run these commands before the build.
+
+## Optimize a model
+
+In a Ravia app that already [shows a glTF model](/three/gltf-component/), say where the optimizer is and list the model. The app needs the packages `Ravia.App` and `Ravia.Three.Addons`, and `RaviaModelResolver` as for every `<Gltf>`:
+
+```xml
+<PropertyGroup>
+  <RaviaModelResolver>true</RaviaModelResolver>
+  <RaviaModelToolDir>../ravia/tools/ravia-model</RaviaModelToolDir>
+</PropertyGroup>
+<ItemGroup>
+  <RaviaModel Include="models/pump.glb" Optimize="true" />
+</ItemGroup>
+```
+
+Use the model as before, for example with [`<Gltf>`](/three/gltf-component/):
+
+```razor
+<Gltf Src="models/pump.glb" />
+```
+
+The first build takes a few seconds per texture, later builds skip the model until it, a file it refers to or an option changes. `dotnet build --tl:off` also prints the sizes. This is the Khronos sample model Fox with `MaxTextureSize="512"`:
+
+```text
+models/fox.glb: 159.0 KiB -> 170.4 KiB
+  image 0 (srgb): 1024x1024, 26.1 KiB -> 512x512, 83.4 KiB
+```
+
+Its texture is a few plain colours, which PNG stores very well, so here the file grows a little. On the GPU the texture shrinks from 5.3 MiB to 0.3 MiB. Geometry makes up most of a detailed model: the 70,000 vertices of the Khronos SciFiHelmet go from 3.5 MiB to 2.1 MiB.
+
+| Attribute | Default | Effect |
+|---|---|---|
+| `Optimize` | `false` | `false` puts the file into the app as it is, like `<RaviaAsset>` |
+| `MaxTextureSize` | `1024` | Longest side of a texture in pixels, a power of two from 4 to 16,384. Larger levels are dropped, as long as the short side keeps 4 pixels |
+| `Textures` | `true` | `false` compresses only the geometry |
+| `Link`, `LogicalName` | the file's path | The name in the app, as for `<RaviaAsset>`. A file outside the project needs one of them |
+
+If a pattern already lists the model as an asset, exclude it there. Otherwise the build ends with an error, because the name exists twice (`RAV080`, or `CS1508` without the resolver). Two optimized models with one name are `RAVM001`:
+
+```xml
+<RaviaAsset Include="models/**" Exclude="models/pump.glb" />
+<RaviaModel Include="models/pump.glb" Optimize="true" />
+```
+
+Put everything about models, also `Update` and `Remove`, into the project file or `Directory.Build.props`. `Directory.Build.targets` is read too late: adding, removing, replacing or changing models there or in a target is an error. A pattern such as `**/*.glb` for `RaviaAsset` does not belong there either, because it finds the optimizer's own output.
+
+The result of a `.gltf` is one file that holds its `.bin` and image files too, so you need not list those as assets. Its name stays the same. Without `Optimize`, list them yourself.
+
+Set `RaviaModelNode` if `node` is not on the path. To build on a machine without the optimizer, set `Optimize="false"`. `Src` stays the same, but nothing checks the size of the model then, so a phone may refuse the larger file. For a `.gltf`, also list its files as assets.
+
+## What changes in the file
+
+- **Geometry** is compressed with meshoptimizer without loss. No vertex is moved, merged or reordered.
+- **Textures** become Basis Universal (UASTC) with all smaller levels. Colours, data and normal maps are scaled down each in their own way. This loses a little quality. A sharp edge between two colours can shift slightly.
+- Names, node order, animations, skins, `extras` and unknown extensions stay. A whole number keeps all its digits, also one that is too large for a `double`; a number with a decimal point or an exponent keeps its `double` value. One thing goes, with a warning: a model with several buffers gets one, so the name, `extras` and extensions of the others are lost. The optimizer reads its own result back and compares it with the source every time.
+
+A small or plain PNG becomes larger as a file, as the fox shows, but at the same size in pixels it still takes a quarter of the GPU memory. If the size of the app matters more to you, set `Textures="false"`.
+
+An image of a texture keeps its format, with a warning, if a side is not a power of two or is shorter than 4 pixels, or if no known material slot uses it. This also happens to an image of more than 12.5 million pixels, such as 4096×4096: save it at 2048×2048 first. If the model has KTX2 textures with a PNG or JPEG fallback, all its PNG and JPEG images stay, because converting one would switch the fallbacks off.
+
+Ravia reads PNG, JPEG and KTX2. Any other image, such as WebP, is an error. So is a PNG or JPEG that keeps its format but has a damaged header or a wrong `mimeType`. A converted image gets the right `mimeType`.
+
+A model whose textures were converted needs a loader for KTX2. `<Gltf>` has one. If you create a `GLTFLoader` yourself, call [`SetKTX2Loader`](/three/ktx2-textures/#use-ktx2-images-in-gltf), or loading ends with `UnsupportedFormat`.
+
+## Models for phones
+
+A phone accepts less than a desktop. The build warns with the numbers if a model exceeds one of these:
+
+| | Phone | Desktop |
+|---|---|---|
+| Size of the file | under 8 MiB | under 32 MiB |
+| Its JSON text | 4 MiB | 16 MiB |
+| All images as stored in the file | 8 MiB | 32 MiB |
+| Memory while the file is read: unpacked geometry, its largest block once more, the binary data, about 4 times the JSON text and 512 bytes per value in it | 15 MiB | 63 MiB |
+| Memory kept after reading: binary data, unpacked geometry, all its numbers as floats, all compressed textures, 1 to 8 KiB for every node, mesh, light and camera in every scene, and 2 KiB for each material and each different use of it | 30 MiB | 124 MiB |
+| Memory to unpack one compressed texture. In a Basis file, its key/value data counts 16 times | 15 MiB, enough for 2048×2048 | 63 MiB, enough for 4096×4096 |
+| Images that stay PNG or JPEG: 4 bytes per pixel, rounded up for each image to 16 KiB for phones and 64 KiB for desktops, and working memory for the largest (up to 15 bytes per pixel for a JPEG) | 32 MiB | 128 MiB |
+| The 4 bytes per pixel alone | 32 MiB | 64 MiB |
+| Longest side of an image that stays PNG or JPEG, also of a fallback | 2,048 pixels | 4,096 pixels |
+
+On every device, a model may have 16,384 objects, 128 nodes below each other, 16,777,216 elements in all accessors together, and JSON values nested 64 deep. The objects are those of all scenes: each scene, node, primitive of a mesh and camera counts once, and each light twice.
+
+The memory rows are estimates for one model on its own, on the careful side. Memory is reserved in pages, and the tool assumes the largest: 64 KiB is right for Windows, while macOS and Linux often need less. For textures they assume that the device is ready and reads ASTC, BC7 or ETC2, as current phones and desktops do. Without one of these, or for a model that loads before the first frame is drawn, a texture is unpacked to 4 bytes per pixel. It then takes four times as much, and a phone refuses one of 2048×2048. Try a smaller `MaxTextureSize` first, and give the model normals: without them every triangle gets three vertices of its own.
+
+## Messages
+
+| Code | Meaning |
+|---|---|
+| `RAVM001` | The model or one of its attributes is wrong: a file is missing, damaged, already compressed, a symbolic link or outside the project, two models have the same name, an image has a format that Ravia does not read, or an item was added, removed, replaced or changed too late |
+| `RAVM002` | The optimizer, its libraries or Node are missing or too old |
+| `RAVM003` | `dotnet build -t:Compile` ran before the first full build. It does not start the optimizer |
+| `RAVM010` | A warning: an image stayed as it is, a detail was lost, or the model is too large for phones or for Ravia |
+
+An editor never starts the optimizer when it opens a project. It knows the names of the models from the project file, so it still checks `Src`.
+
+## Optimize one file by hand
+
+```bash
+node ravia/tools/ravia-model/convert.mjs pump.gltf pump.glb --max-texture-size 512
+```

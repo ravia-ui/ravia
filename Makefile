@@ -15,7 +15,7 @@ RUST_THREE_TARGET := native/target/three
 RUST_NOSW_TARGET := native/target/no-software
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj
 
-.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-portable test-macos test-web-sln check-native-modes worktree-add worktree-list worktree-remove coverage aot-check aot-check-mobile docs docs-serve pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage
+.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-portable test-macos test-web-sln check-native-modes worktree-add worktree-list worktree-remove coverage aot-check aot-check-mobile docs docs-serve model-tool-test pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -404,7 +404,14 @@ bench: ## Run benchmarks
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
-ci: fmt-check lint coverage ## Run full local CI quality gates (fmt, analyzers/clippy, coverage)
+model-tool-test: ## Test the glTF optimizer (tools/ravia-model); skipped without its Node packages (npm ci && npm run fetch)
+	@if [ -d tools/ravia-model/node_modules ] && [ -f tools/ravia-model/vendor/basis_encoder.wasm ]; then \
+		npm --prefix tools/ravia-model test; \
+	else \
+		echo "model-tool-test: SKIPPED, run 'npm ci && npm run fetch' in tools/ravia-model first"; \
+	fi
+
+ci: fmt-check lint model-tool-test coverage ## Run full local CI quality gates (fmt, analyzers/clippy, coverage)
 
 clean: ## Remove .NET, Rust, and coverage build artifacts
 	@if [ -n "$(RUST_MANIFEST)" ]; then \

@@ -27,6 +27,13 @@ The scene pair adds a second, amber triangle at z = 0.01. The bindings variant a
 - `quantized.glb` 720 bytes, SHA-256 `2d095504822a798ef67cda2b8740f84c397cc200a2bc7f780aeed72b0f6f3490`
 - `bindings.glb` 1628 bytes, SHA-256 `93e3ed9d056a1642262c815a4b2524c8286e416a95e0bcab135597f49b42e516`
 
+## Optimized models
+
+Output of `tools/ravia-model`, written by `node tools/ravia-model/test/fixtures.mjs`. The tool's tests fail when they are out of date.
+
+- `optimized/Fox.glb` is the Fox above with compressed geometry and its texture as UASTC at 256×256. It is under the same CC BY 4.0 licence and attribution.
+- `optimized/everything.source.glb` is authored in `tools/ravia-model/test/models.mjs`: a grid with a skin, a clip, a morph target, three index types and one image that is both a colour and a normal map, and a mesh with sparse data. `optimized/everything.glb` is made from it.
+
 ## Independent r186 checks
 
 From the provisioned `tools/three-reference` directory, `node render-goldens.mjs --loader` reads these six models, writes `expected.json` and renders only the panel into `../Goldens/scene.png` relative to this fixture directory. The r186 reference records local matrices and hierarchy, primitive counts, source associations, material type, side, alpha, texture transforms and clip tracks. For Fox, the assertions cover all 24 joint links, 1,728 nonindexed vertices by count, sampled positions and UVs at the first, middle and last vertices, and all tracks’ paths, key counts, time endpoints and first values. No Fox pixel or animation playback comparison is implied. Two Chrome 159 WebGPU runs produced the same panel PNG, SHA-256 `be355dd22cfbb3cfac791626d968cc18544bd078199adac92656595213c24a5f`.

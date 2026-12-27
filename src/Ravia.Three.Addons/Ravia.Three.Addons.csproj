@@ -20,4 +20,10 @@
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
     <InternalsVisibleTo Include="Ravia.Three.Tests" />
   </ItemGroup>
+
+  <!-- RaviaModel items for the projects that use the package. The optimizer itself (tools/ravia-model) is never packed. -->
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.Three.Addons.targets" Pack="true" PackagePath="buildTransitive" />
+    <None Include="buildTransitive/Ravia.Three.Addons.targets" Pack="true" PackagePath="build" />
+  </ItemGroup>
 </Project>

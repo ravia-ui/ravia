@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Ravia.Compiler;
 using Ravia.Compiler.Emission;
@@ -233,8 +234,7 @@ internal static class ProjectDiscovery
 
         var usings = new List<string>();
         var seenUsings = new HashSet<string>(StringComparer.Ordinal);
-        var assets = new List<string>();
-        var seenAssets = new HashSet<string>(StringComparer.Ordinal);
+        var assets = new List<AssetItem>();
         var fonts = new List<string>();
         var seenFonts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string? packageId = null;
@@ -270,16 +270,9 @@ internal static class ProjectDiscovery
                         usings.Add(inc!);
                     }
                 }
-                else if (string.Equals(local, "RaviaAsset", StringComparison.Ordinal))
+                else if (local is "RaviaAsset" or "RaviaModel") // a model is embedded under its own name, optimized or not
                 {
-                    string? inc = el.Attribute("Include")?.Value?.Trim();
-                    if (string.IsNullOrWhiteSpace(inc))
-                    {
-                        continue;
-                    }
-
-                    string? overrideTemplate = ReadItemMetadata(el, "LogicalName") ?? ReadItemMetadata(el, "Link");
-                    ExpandAssetInclude(inc!, projectDir, overrideTemplate, assets, seenAssets);
+                    ReadAssetItem(el, local, projectDir, assets);
                 }
                 else if (string.Equals(local, "RaviaFont", StringComparison.Ordinal))
                 {
@@ -302,12 +295,12 @@ internal static class ProjectDiscovery
             // Ignore malformed .csproj XML while editing.
         }
 
-        assets.Sort(StringComparer.Ordinal);
+        List<string> assetNames = [.. assets.Select(static a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         fonts.Sort(StringComparer.OrdinalIgnoreCase);
         string? effectivePkg = packageId ?? assemblyName ?? Path.GetFileNameWithoutExtension(projectFile);
         return (
             EquatableArray<string>.FromList(usings),
-            EquatableArray<string>.FromList(assets),
+            EquatableArray<string>.FromList(assetNames),
             EquatableArray<string>.FromList(fonts),
             effectivePkg);
     }
@@ -355,13 +348,57 @@ internal static class ProjectDiscovery
             .Replace("%(Extension)", ext, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>One file of an item list: the element's name, the full path with '/', and the name in the app.</summary>
+    private readonly record struct AssetItem(string Kind, string Path, string Name);
+
+    /// <summary>Applies one element as MSBuild does: Remove acts on the files so far, Exclude on those of its own Include.</summary>
+    private static void ReadAssetItem(XElement el, string kind, string projectDir, List<AssetItem> items)
+    {
+        Regex[] removed = PathPatterns(el.Attribute("Remove")?.Value, projectDir);
+        if (removed.Length != 0) items.RemoveAll(item => item.Kind == kind && MatchesAny(removed, item.Path));
+
+        string? include = el.Attribute("Include")?.Value;
+        if (string.IsNullOrWhiteSpace(include)) return;
+        string? template = ReadItemMetadata(el, "LogicalName") ?? ReadItemMetadata(el, "Link");
+        Regex[] excluded = PathPatterns(el.Attribute("Exclude")?.Value, projectDir);
+        ExpandAssetInclude(include!, projectDir, template, (path, name) =>
+        {
+            path = path.Replace('\\', '/');
+            if (name.Length > 0 && !MatchesAny(excluded, path)) items.Add(new AssetItem(kind, path, name));
+        });
+    }
+
+    private static bool MatchesAny(Regex[] patterns, string path)
+    {
+        foreach (Regex pattern in patterns)
+        {
+            if (pattern.IsMatch(path)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The patterns of an Exclude or Remove. One with a property is left out, because its value is not known here.</summary>
+    private static Regex[] PathPatterns(string? patterns, string projectDir) =>
+    [
+        .. (patterns ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(static part => part.IndexOf("$(", StringComparison.Ordinal) < 0)
+            .Select(part =>
+            {
+                string full = Path.GetFullPath(Path.Combine(projectDir, part.Replace('\\', '/'))).Replace('\\', '/');
+                string text = Regex.Escape(full).Replace(@"\*\*/", "(?:.*/)?", StringComparison.Ordinal).Replace(@"\*\*", ".*", StringComparison.Ordinal)
+                    .Replace(@"\*", "[^/]*", StringComparison.Ordinal).Replace(@"\?", "[^/]", StringComparison.Ordinal);
+                return new Regex($"^{text}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            }),
+    ];
+
     private static void ExpandAssetInclude(
         string include,
         string projectDir,
         string? overrideTemplate,
-        List<string> results,
-        HashSet<string> seen)
+        Action<string, string> add)
     {
+        string optimizedModels = Path.GetFullPath(Path.Combine(projectDir, "obj", "ravia-models")) + Path.DirectorySeparatorChar;
         foreach (string rawPart in include.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (rawPart.IndexOf("$(", StringComparison.Ordinal) >= 0)
@@ -371,19 +408,9 @@ internal static class ProjectDiscovery
 
             if (rawPart.IndexOf('*') < 0)
             {
-                string candidate = rawPart;
-                if (overrideTemplate is not null)
-                {
-                    string fullPath = Path.GetFullPath(Path.Combine(projectDir, rawPart.Replace('/', Path.DirectorySeparatorChar)));
-                    candidate = ApplyAssetMetadataTemplate(overrideTemplate, projectDir, fullPath);
-                }
-
-                string norm = RazorCodeEmitter.NormalizeAssetPath(candidate);
-                if (norm.Length > 0 && seen.Add(norm))
-                {
-                    results.Add(norm);
-                }
-
+                string fullPath = Path.GetFullPath(Path.Combine(projectDir, rawPart.Replace('\\', '/')));
+                string candidate = overrideTemplate is null ? rawPart : ApplyAssetMetadataTemplate(overrideTemplate, projectDir, fullPath);
+                add(fullPath, RazorCodeEmitter.NormalizeAssetPath(candidate));
                 continue;
             }
 
@@ -411,16 +438,15 @@ internal static class ProjectDiscovery
 
             try
             {
-                foreach (string matched in Directory.EnumerateFiles(searchDir, filePattern, opt))
+                foreach (string file in Directory.EnumerateFiles(searchDir, filePattern, opt))
                 {
+                    // Ravia.Three.Addons.targets takes its own output out of every pattern.
+                    string matched = Path.GetFullPath(file);
+                    if (matched.StartsWith(optimizedModels, StringComparison.Ordinal)) continue;
                     string candidate = overrideTemplate is not null
                         ? ApplyAssetMetadataTemplate(overrideTemplate, searchDir, matched)
                         : Path.GetRelativePath(projectDir, matched);
-                    string norm = RazorCodeEmitter.NormalizeAssetPath(candidate);
-                    if (norm.Length > 0 && seen.Add(norm))
-                    {
-                        results.Add(norm);
-                    }
+                    add(matched, RazorCodeEmitter.NormalizeAssetPath(candidate));
                 }
             }
             catch

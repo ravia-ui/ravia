@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
+using Ravia.LanguageServer.Handlers;
 using Ravia.LanguageServer.Protocol;
 using Ravia.LanguageServer.Workspace;
 using Xunit;
@@ -956,6 +957,91 @@ public sealed class WorkspaceAndDiscoveryTests
                 d.Location.SourceTree?.FilePath == csPath &&
                 d.GetMessage().Contains("RaviaNative", StringComparison.Ordinal));
         Assert.Empty(attrDiagnostics);
+    }
+
+    /// <summary>A model is embedded under its own name, optimized or not, so the editor must not call its source missing.</summary>
+    [Fact]
+    public async Task RaviaModelItems_AreAssetsUnderTheirOwnNames()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ravia_lsp_model_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "models"));
+            foreach (string file in new[] { "pump.glb", "raw.glb", "old.glb" }) File.WriteAllText(Path.Combine(root, "models", file), "glTF");
+            File.WriteAllText(Path.Combine(root, "Demo.csproj"), """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+                  <ItemGroup>
+                    <RaviaModel Include="models/pump.glb" Optimize="true" />
+                    <RaviaModel Include="models/raw.glb" Link="linked/valve.glb" />
+                    <RaviaModel Include="models/old.glb" LogicalName="named/tank.glb" Optimize="true" />
+                  </ItemGroup>
+                </Project>
+                """);
+            string page = Path.Combine(root, "Page.ravia");
+            const string text = """
+                <Image Src="asset://Demo/models/pump.glb" />
+                <Image Src="asset://Demo/linked/valve.glb" />
+                <Image Src="asset://Demo/named/tank.glb" />
+                <Image Src="asset://Demo/models/old.glb" />
+                """;
+            File.WriteAllText(page, text);
+            ProjectDiscovery.Invalidate();
+            DiscoveredProjectInfo info = ProjectDiscovery.DiscoverForFile(page);
+            string[] assets = [.. Enumerable.Range(0, info.LocalAssets.Length).Select(i => info.LocalAssets[i])];
+            Assert.Equal(["linked/valve.glb", "models/pump.glb", "named/tank.glb"], assets.Order(StringComparer.Ordinal));
+
+            using var workspace = new DirectCompilationWorkspace();
+            var store = new DocumentStore();
+            OpenDocument document = store.Upsert(PositionMapper.FilePathToUri(page), 1, text);
+            List<LspDiagnostic> found = await DiagnosticsHandler.CollectAllDiagnosticsAsync(document, workspace, CancellationToken.None);
+            Assert.Equal(3, Assert.Single(found, d => d.Code == "RAV021").Range.Start.Line);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>The build takes its own output, exclusions and removed files out of a pattern, so the editor must not offer them.</summary>
+    [Fact]
+    public void PatternsLeaveOutExcludedRemovedAndOptimizedModels()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ravia_lsp_glob_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            foreach (string file in new[] { "models/pump.glb", "models/raw.glb", "models/old/tank.glb", "models/old/deep/valve.glb", "models/note1.txt", "obj/ravia-models/Debug/net11.0/App-1/files/models/pump.glb" })
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, file))!);
+                File.WriteAllText(Path.Combine(root, file), "glTF");
+            }
+
+            string[] Assets(string items)
+            {
+                File.WriteAllText(Path.Combine(root, "Demo.csproj"), $"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup><ItemGroup>{items}</ItemGroup></Project>""");
+                string page = Path.Combine(root, "Page.ravia");
+                File.WriteAllText(page, "<Text>x</Text>");
+                ProjectDiscovery.Invalidate();
+                DiscoveredProjectInfo info = ProjectDiscovery.DiscoverForFile(page);
+                return [.. Enumerable.Range(0, info.LocalAssets.Length).Select(i => info.LocalAssets[i])];
+            }
+
+            Assert.Equal(["models/old/deep/valve.glb", "models/old/tank.glb", "models/pump.glb", "models/raw.glb"], Assets("""<RaviaModel Include="**/*.glb" Optimize="true" />"""));
+            Assert.Equal(["models/pump.glb"], Assets("""<RaviaModel Include="**/*.glb" Exclude="models\\RAW.glb;models/old/**;$(Unknown)" />"""));
+            Assert.Equal(["models/old/deep/valve.glb"], Assets("""<RaviaModel Include="models/**/*.glb" Exclude="models/*.glb" /><RaviaModel Remove="models/*/*.glb" />"""));
+
+            // Remove acts on earlier items of the same kind only.
+            Assert.Equal(["models/note1.txt", "models/pump.glb", "models/raw.glb"], Assets("""
+                <RaviaAsset Include="models/note1.txt;models/pump.glb;models/old/tank.glb" />
+                <RaviaModel Include="models/raw.glb" />
+                <RaviaAsset Remove="models/raw.glb;models/old/**" />
+                """));
+            Assert.Equal(["models/pump.glb"], Assets("""<RaviaAsset Remove="models/pump.glb" /><RaviaAsset Include="models/pump.glb;models/note1.txt" Exclude="models/note?.txt" />"""));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     private static Task SendDidOpenAsync(LspTransport transport, string uri, string text, CancellationToken ct) =>
