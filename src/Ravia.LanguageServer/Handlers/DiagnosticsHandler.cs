@@ -17,14 +17,21 @@ internal static class DiagnosticsHandler
         ComponentMetadataTable components = default,
         EquatableArray<string> localAssets = default,
         AssetPackageTable assetPackages = default,
-        CustomThemeModel customTheme = default)
+        CustomThemeModel customTheme = default,
+        StylesheetPublicClassCatalog publicClasses = default,
+        bool hasExplicitTheme = false)
     {
+        if (document.Kind != OpenDocumentKind.RaviaMarkup)
+        {
+            return new List<LspDiagnostic>();
+        }
+
         if (document.Parsed.IsImportsFile)
         {
             return ConvertDiagnostics(document, document.Parsed.Diagnostics);
         }
 
-        if (localAssets.IsEmpty && assetPackages.IsEmpty && customTheme.IsEmpty)
+        if (!hasExplicitTheme && localAssets.IsEmpty && assetPackages.IsEmpty && customTheme.IsEmpty)
         {
             DiscoveredProjectInfo info = ProjectDiscovery.DiscoverForFile(document.FilePath);
             localAssets = info.LocalAssets;
@@ -40,7 +47,8 @@ internal static class DiagnosticsHandler
             assets: localAssets,
             components: components,
             assetPackages: assetPackages,
-            customTheme: customTheme);
+            customTheme: customTheme,
+            publicClasses: publicClasses);
         return ConvertDiagnostics(document, emitted.Diagnostics);
     }
 
@@ -49,6 +57,11 @@ internal static class DiagnosticsHandler
         IRoslynWorkspace workspace,
         CancellationToken ct)
     {
+        if (document.Kind != OpenDocumentKind.RaviaMarkup)
+        {
+            return await StylesheetNavigationHelper.CollectStylesheetOrThemeDiagnosticsAsync(document, workspace, ct).ConfigureAwait(false);
+        }
+
         if (document.Parsed.IsImportsFile)
         {
             return ConvertDiagnostics(document, document.Parsed.Diagnostics);
@@ -61,6 +74,8 @@ internal static class DiagnosticsHandler
             ? AssetPackageTable.Empty
             : AssetPackageTable.FromLocalOnly(info.LocalAssets, info.PackageId);
         CustomThemeModel customTheme = info.CustomTheme;
+        StylesheetIdeContext stylesheets = snapshot?.Stylesheets
+            ?? await workspace.GetStylesheetContextAsync(document, ct).ConfigureAwait(false);
 
         if (snapshot is not null)
         {
@@ -72,10 +87,15 @@ internal static class DiagnosticsHandler
                 assetPackages = snapshot.AssetPackages;
             }
 
-            if (!snapshot.CustomTheme.IsEmpty)
+            if (snapshot.Stylesheets is { ThemeFiles.Count: > 0 } || !snapshot.CustomTheme.IsEmpty)
             {
                 customTheme = snapshot.CustomTheme;
             }
+        }
+
+        if (stylesheets.ThemeFiles.Count > 0)
+        {
+            customTheme = stylesheets.CustomTheme;
         }
 
         List<LspDiagnostic> diagnostics = CollectSyntaxDiagnostics(
@@ -83,7 +103,9 @@ internal static class DiagnosticsHandler
             metadata,
             info.LocalAssets,
             assetPackages,
-            customTheme);
+            customTheme,
+            stylesheets.PublicCatalog,
+            hasExplicitTheme: true);
 
         // Surface live compile-time @page route & navigation literal RAV061 diagnostics.
         RouteCompletionAndHoverHelper.CollectRouteDiagnostics(document, snapshot, diagnostics, ct);

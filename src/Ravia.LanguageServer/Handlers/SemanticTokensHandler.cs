@@ -32,6 +32,11 @@ internal static class SemanticTokensHandler
         IRoslynWorkspace workspace,
         CancellationToken ct)
     {
+        if (document.Kind != OpenDocumentKind.RaviaMarkup)
+        {
+            return new SemanticTokensResult();
+        }
+
         var raw = new List<RawSemanticToken>(64);
 
         // Roslyn C# semantic tokens across all mapped spans (markup tags are highlighted by TextMate grammar).

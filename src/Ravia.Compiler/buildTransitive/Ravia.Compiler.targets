@@ -36,4 +36,60 @@
       <Output TaskParameter="TargetOutputs" ItemName="_RaviaExportedIosDirectPInvoke" />
     </MSBuild>
   </Target>
+
+  <!--
+    Tracks the active set of stylesheet/theme AdditionalFiles in a write-only-when-different hash
+    cache so deleting or renaming stylesheets invalidates both CoreCompile and stale-file cleanup
+    while true no-op incremental rebuilds skip both targets and preserve valid generated files.
+  -->
+  <Target Name="_RaviaComputeStyleInputsCache"
+          BeforeTargets="_GenerateCompileDependencyCache;CoreCompile"
+          DependsOnTargets="_RaviaPrepareStylesheets">
+    <PropertyGroup>
+      <_RaviaStyleInputsCache>$(IntermediateOutputPath)$(MSBuildProjectFile).RaviaStyleInputs.cache</_RaviaStyleInputsCache>
+    </PropertyGroup>
+    <ItemGroup>
+      <_RaviaStyleAdditionalFile Remove="@(_RaviaStyleAdditionalFile)" />
+      <_RaviaStyleAdditionalFile Include="@(AdditionalFiles)"
+                                 Condition="$([System.String]::Copy('%(AdditionalFiles.Identity)').EndsWith('.ravia.css', System.StringComparison.OrdinalIgnoreCase)) or $([System.String]::Copy('%(AdditionalFiles.Filename)%(AdditionalFiles.Extension)').Equals('ravia.theme.css', System.StringComparison.OrdinalIgnoreCase))" />
+    </ItemGroup>
+    <Hash ItemsToHash="@(_RaviaStyleAdditionalFile)">
+      <Output TaskParameter="HashResult" PropertyName="_RaviaStyleInputsHash" />
+    </Hash>
+    <MakeDir Directories="$(IntermediateOutputPath)" Condition="!Exists('$(IntermediateOutputPath)')" />
+    <WriteLinesToFile Lines="ravia-style-inputs:$(_RaviaStyleInputsHash)"
+                      File="$(_RaviaStyleInputsCache)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <CustomAdditionalCompileInputs Include="$(_RaviaStyleInputsCache)" />
+      <FileWrites Include="$(_RaviaStyleInputsCache)" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    Cleans stale on-disk M16 stylesheet generator outputs before CoreCompile strictly when
+    EmitCompilerGeneratedFiles=true AND CoreCompile inputs (including stylesheet set) have changed
+    (Inputs/Outputs-gated so no-op incremental rebuilds preserve valid generated files on disk).
+  -->
+  <Target Name="_RaviaCleanStaleStyleGeneratedFiles"
+          BeforeTargets="CoreCompile"
+          DependsOnTargets="_GenerateCompileDependencyCache;_RaviaComputeStyleInputsCache"
+          Condition="'$(EmitCompilerGeneratedFiles)' == 'true'"
+          Inputs="@(Compile);@(AdditionalFiles);$(IntermediateOutputPath)$(MSBuildProjectFile).CoreCompileInputs.cache;$(_RaviaStyleInputsCache);$(MSBuildAllProjects);@(ReferencePathWithRefAssemblies)"
+          Outputs="@(IntermediateAssembly)">
+    <PropertyGroup>
+      <_RaviaEffectiveGenOutDir Condition="'$(CompilerGeneratedFilesOutputPath)' != ''">$(CompilerGeneratedFilesOutputPath)</_RaviaEffectiveGenOutDir>
+      <_RaviaEffectiveGenOutDir Condition="'$(_RaviaEffectiveGenOutDir)' == ''">$(IntermediateOutputPath)generated</_RaviaEffectiveGenOutDir>
+      <_RaviaStyleGenDir>$([MSBuild]::EnsureTrailingSlash('$(_RaviaEffectiveGenOutDir)'))Ravia.Compiler/Ravia.Compiler.Styling.RaviaStylesheetGenerator/</_RaviaStyleGenDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_RaviaStaleStyleGeneratedFile Remove="@(_RaviaStaleStyleGeneratedFile)" />
+      <_RaviaStaleStyleGeneratedFile Include="$(_RaviaStyleGenDir)RaviaStyleManifest.g.cs" Condition="Exists('$(_RaviaStyleGenDir)RaviaStyleManifest.g.cs')" />
+      <_RaviaStaleStyleGeneratedFile Include="$(_RaviaStyleGenDir)RaviaStyleProviders.g.cs" Condition="Exists('$(_RaviaStyleGenDir)RaviaStyleProviders.g.cs')" />
+      <_RaviaStaleStyleGeneratedFile Include="$(_RaviaStyleGenDir)RaviaStyleSelectors.g.cs" Condition="Exists('$(_RaviaStyleGenDir)RaviaStyleSelectors.g.cs')" />
+      <_RaviaStaleStyleGeneratedFile Include="$(_RaviaStyleGenDir)RaviaWebDesignSystemCss.g.cs" Condition="Exists('$(_RaviaStyleGenDir)RaviaWebDesignSystemCss.g.cs')" />
+    </ItemGroup>
+    <Delete Files="@(_RaviaStaleStyleGeneratedFile)" Condition="'@(_RaviaStaleStyleGeneratedFile)' != ''" />
+  </Target>
 </Project>

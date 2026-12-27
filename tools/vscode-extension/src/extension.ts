@@ -8,6 +8,11 @@ import {
 } from 'vscode-languageclient/node';
 import { InspectorController } from './inspector/inspectorController';
 import { NodeIdentity } from './inspector/protocol';
+import {
+  isRaviaManagedStylesheetPath,
+  RAVIA_LSP_DOCUMENT_SELECTOR,
+  RAVIA_LSP_WATCHER_SPECS,
+} from './lspConfig';
 
 let client: LanguageClient | undefined;
 let inspectorController: InspectorController | undefined;
@@ -60,7 +65,9 @@ export async function deactivate(): Promise<void> {
 async function startClient(context: vscode.ExtensionContext, notifyIfMissing: boolean): Promise<void> {
   const lspDll = resolveLspDllPath(context);
   if (!lspDll) {
-    const hasRaviaEditor = vscode.window.visibleTextEditors.some((e) => e.document.languageId === 'ravia');
+    const hasRaviaEditor = vscode.window.visibleTextEditors.some(
+      (e) => e.document.languageId === 'ravia' || isRaviaManagedStylesheetPath(e.document.uri.fsPath),
+    );
     if (notifyIfMissing || hasRaviaEditor) {
       vscode.window.showErrorMessage(
         'Ravia UI: Could not locate Ravia.LanguageServer.dll. Set ravia.languageServer.path or run "make build-lsp".',
@@ -88,16 +95,13 @@ async function startClient(context: vscode.ExtensionContext, notifyIfMissing: bo
     },
   };
 
-  const watchers = [
-    createFilteredWatcher('**/*.cs', false),
-    createFilteredWatcher('**/*.csproj', false),
-    createFilteredWatcher('**/*.{props,targets}', true),
-    createFilteredWatcher('**/*.ravia', false),
-  ];
+  const watchers = RAVIA_LSP_WATCHER_SPECS.map((spec) =>
+    createFilteredWatcher(spec.glob, spec.forwardCoalescedObjImports),
+  );
   activeWatchers = watchers;
 
   const clientOptions: LanguageClientOptions = {
-    documentSelector: [{ scheme: 'file', language: 'ravia' }],
+    documentSelector: RAVIA_LSP_DOCUMENT_SELECTOR.map((entry) => ({ ...entry })),
     synchronize: {
       fileEvents: watchers,
     },

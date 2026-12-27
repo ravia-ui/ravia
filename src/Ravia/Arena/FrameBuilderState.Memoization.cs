@@ -696,6 +696,7 @@ internal unsafe partial struct FrameBuilderState
             _lightSceneCount,
             _lightSourceCount,
             _lightOccluderCount);
+        _arena.CopyPreserveFocusBitsFromPreviousHalf(prevNodeStart, dstNodeStart, prevNodeCount);
 
         uint prevCompHighlights = _arena.PreviousComponentSelectionHighlightCount;
         if (prevCompHighlights > 0)

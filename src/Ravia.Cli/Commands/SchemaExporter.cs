@@ -16,7 +16,7 @@ namespace Ravia.Cli.Commands;
 /// token/primitive tables, shipped <c>Ravia.Controls</c>/<c>Ravia.Navigation</c>/<c>Ravia.Video</c> components,
 /// and optional project-local <c>.ravia</c>/C# components.
 /// </summary>
-internal static class SchemaExporter
+internal static partial class SchemaExporter
 {
     private static readonly CSharpParseOptions ParseOptions =
         CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
@@ -29,6 +29,9 @@ internal static class SchemaExporter
         bool includeControls = includeAll || string.Equals(section, "controls", StringComparison.OrdinalIgnoreCase);
         bool includeProject = (includeAll || string.Equals(section, "project", StringComparison.OrdinalIgnoreCase)) &&
             !string.IsNullOrWhiteSpace(projectPath);
+
+        string? stylingRootDir = includeProject ? ResolveStylingRootDir(projectPath!) : null;
+        CustomThemeModel projectTheme = stylingRootDir is not null ? LoadProjectCustomTheme(stylingRootDir) : CustomThemeModel.Empty;
 
         return new RaviaSchemaDocument
         {
@@ -45,10 +48,13 @@ internal static class SchemaExporter
             SemanticColors = includeTokens ? BuildSemanticColors() : null,
             NamedColors = includeTokens ? BuildNamedColors() : null,
             UtilityTokens = includeTokens ? BuildUtilityTokens() : null,
+            StyleProperties = includeTokens ? BuildStyleProperties() : null,
             Primitives = includePrimitives ? BuildPrimitives() : null,
             BuiltInComponents = includeControls ? BuildBuiltInComponents() : null,
             ProjectComponents = includeProject ? ScanProjectComponents(projectPath!) : null,
-            CustomThemeColors = includeProject ? ScanProjectCustomThemeColors(projectPath!) : null,
+            CustomThemeColors = includeProject ? ExtractCustomThemeColors(projectTheme) : null,
+            CustomThemeTokens = includeProject ? ExtractCustomThemeTokens(projectTheme) : null,
+            DesignSystems = stylingRootDir is not null ? ScanProjectDesignSystems(stylingRootDir, projectTheme) : null,
         };
     }
 
@@ -117,6 +123,8 @@ internal static class SchemaExporter
 
             sb.AppendLine();
         }
+
+        AppendStylingMarkdown(sb, schema);
 
         return sb.ToString();
     }
@@ -378,34 +386,8 @@ internal static class SchemaExporter
         return result;
     }
 
-    private static List<SchemaCustomThemeColorEntry>? ScanProjectCustomThemeColors(string projectPath)
+    private static List<SchemaCustomThemeColorEntry>? ExtractCustomThemeColors(CustomThemeModel parsed)
     {
-        string full = Path.GetFullPath(projectPath);
-        string rootDir = File.Exists(full) ? (Path.GetDirectoryName(full) ?? Directory.GetCurrentDirectory()) : full;
-        if (!Directory.Exists(rootDir))
-        {
-            return null;
-        }
-
-        var files = new List<ThemeSourceFile>(2);
-        string jsonPath = Path.Combine(rootDir, "ravia.theme.json");
-        if (File.Exists(jsonPath))
-        {
-            files.Add(new ThemeSourceFile(jsonPath, File.ReadAllText(jsonPath), isCss: false));
-        }
-
-        string cssPath = Path.Combine(rootDir, "ravia.theme.css");
-        if (File.Exists(cssPath))
-        {
-            files.Add(new ThemeSourceFile(cssPath, File.ReadAllText(cssPath), isCss: true));
-        }
-
-        if (files.Count == 0)
-        {
-            return null;
-        }
-
-        CustomThemeModel parsed = CustomThemeParser.Parse(EquatableArray<ThemeSourceFile>.FromList(files));
         if (!parsed.HasColors)
         {
             return null;

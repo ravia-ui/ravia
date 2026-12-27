@@ -140,6 +140,7 @@ internal static class RaviaCliApp
             "preview" => await PreviewCommand.RunAsync(rest, stdout, stderr, effectiveRunner, ct).ConfigureAwait(false),
             "assets" => await AssetsCommand.RunAsync(rest, stdout, stderr, ct).ConfigureAwait(false),
             "schema" => await SchemaCommand.RunAsync(rest, stdout, stderr, ct).ConfigureAwait(false),
+            "styles" => await StylesCommand.RunAsync(rest, stdout, stderr, runDependencies?.WorkingDirectory, ct).ConfigureAwait(false),
             "mcp" => await McpCommand.RunAsync(rest, mcpInput ?? Stream.Null, mcpOutput ?? Stream.Null, stdout, stderr, ct).ConfigureAwait(false),
             "devices" => await DevicesCommand.RunAsync(rest, stdout, stderr, effectiveRunner, ct).ConfigureAwait(false),
             "analyze-size" => await AnalyzeSizeCommand.RunAsync(rest, stdout, stderr, effectiveRunner, ct).ConfigureAwait(false),
@@ -288,6 +289,7 @@ internal static class RaviaCliApp
         stdout.WriteLine("  preview       Render [RaviaPreview] components across viewports & themes (PNG, redline, Layout JSON, Lint JSON)");
         stdout.WriteLine("  assets        Generate or verify iOS, Android, and macOS app icons & launch splash screens from a single SVG");
         stdout.WriteLine("  schema        Dump machine-readable Tailwind tokens, primitives, built-in controls, and project components");
+        stdout.WriteLine("  styles        Scaffold M16 global styling (ravia.theme.css, Styles/*.ravia.css, and App.cs wiring)");
         stdout.WriteLine("  mcp           Start the BOM-free stdio MCP server bridged to a live Ravia.Diagnostics endpoint");
         stdout.WriteLine("  devices       List desktop/iOS/Android targets and manage adb/simctl port forwarding, permissions & OS dialogs");
         stdout.WriteLine("  analyze-size  Inspect NativeAOT Mach-O or WebAssembly (--web) bundle footprints, compression & budget gates");

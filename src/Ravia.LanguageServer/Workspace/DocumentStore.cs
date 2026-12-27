@@ -1,9 +1,17 @@
 using System.Collections.Concurrent;
 using Ravia.Compiler.Parsing;
+using Ravia.Compiler.Styling;
 using Ravia.LanguageServer.Projection;
 using Ravia.LanguageServer.Protocol;
 
 namespace Ravia.LanguageServer.Workspace;
+
+internal enum OpenDocumentKind : byte
+{
+    RaviaMarkup = 0,
+    Stylesheet = 1,
+    ThemeCss = 2,
+}
 
 internal sealed class OpenDocument
 {
@@ -12,37 +20,73 @@ internal sealed class OpenDocument
     public required int Version { get; init; }
     public required string Text { get; init; }
     public required PositionMapper Positions { get; init; }
+    public OpenDocumentKind Kind { get; init; } = OpenDocumentKind.RaviaMarkup;
     public required RazorDocumentModel Parsed { get; init; }
     public required ProjectedDocument Projected { get; init; }
+    public ParsedStylesheetDocument? ParsedStylesheet { get; init; }
+    public CustomThemeModel? ParsedTheme { get; init; }
     public required string? RootNamespace { get; init; }
     public required string ProjectDirectory { get; init; }
     public IReadOnlySet<string> ReferencedProjectDirectories { get; init; } = EmptyProjectDirs;
     public bool HasUnresolvedProjectGraph { get; init; }
 
-    private static readonly IReadOnlySet<string> EmptyProjectDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private static readonly IReadOnlySet<string> EmptyProjectDirs = new HashSet<string>(StylesheetPathComparer.ExactComparer);
 }
 
 /// <summary>
-/// Thread-safe store of currently open <c>.ravia</c> / <c>.razor</c> documents maintaining instant
-/// parsed ASTs, UTF-16 position mappers, and baseline virtual C# projections.
+/// Thread-safe store of currently open <c>.ravia</c>, <c>.razor</c>, <c>.ravia.css</c>, and
+/// <c>ravia.theme.css</c> documents maintaining instant parsed ASTs, UTF-16 position mappers,
+/// and baseline virtual C# projections (strictly for markup documents).
 /// </summary>
 internal sealed class DocumentStore
 {
+    private static readonly ProjectedDocument EmptyProjected = new()
+    {
+        ProjectedCode = string.Empty,
+        SpanMap = new ProjectedSpanMap(new List<SpanMapping>()),
+        CursorProbeProjectedOffset = -1,
+    };
+
     private readonly ConcurrentDictionary<string, OpenDocument> _documents = new(StringComparer.Ordinal);
 
     public OpenDocument Upsert(string uri, int version, string text)
     {
         string filePath = PositionMapper.UriToFilePath(uri);
         DiscoveredProjectInfo info = ProjectDiscovery.DiscoverForFile(filePath);
+        OpenDocumentKind kind = ClassifyDocumentKind(filePath);
         string? rootNs = info.RootNamespace;
-        string projectDir = info.ProjectDirectory;
+        string projectDir = NormalizeProjectDirectory(info, kind);
         IReadOnlySet<string> refDirs = info.ReferencedProjectDirectories;
         bool hasUnresolvedGraph = info.HasUnresolvedProjectGraph;
 
-        IReadOnlyDictionary<string, string> openTexts = SnapshotOpenFileTexts(filePath, text);
-        RazorDocumentModel rawParsed = RazorParser.Parse(filePath, text, rootNs, projectDir);
-        RazorDocumentModel parsed = ProjectDiscovery.MergeImportsForDocument(rawParsed, info, openTexts);
-        ProjectedDocument projected = VirtualCSharpProjector.Project(parsed, text);
+        RazorDocumentModel parsed;
+        ProjectedDocument projected;
+        ParsedStylesheetDocument? parsedStylesheet = null;
+        CustomThemeModel? parsedTheme = null;
+
+        if (kind == OpenDocumentKind.Stylesheet)
+        {
+            parsed = CreateSentinelRazorModel(filePath, rootNs);
+            projected = EmptyProjected;
+            parsedStylesheet = ComponentStyleParser.Parse(new StylesheetSourceFile(
+                filePath,
+                RaviaStylesheetGenerator.ExtractSystemName(filePath),
+                text));
+        }
+        else if (kind == OpenDocumentKind.ThemeCss)
+        {
+            parsed = CreateSentinelRazorModel(filePath, rootNs);
+            projected = EmptyProjected;
+            parsedTheme = CustomThemeParser.Parse(EquatableArray<ThemeSourceFile>.FromList(
+                new List<ThemeSourceFile> { new(filePath, text, isCss: true) }));
+        }
+        else
+        {
+            IReadOnlyDictionary<string, string> openTexts = SnapshotOpenFileTexts(filePath, text);
+            RazorDocumentModel rawParsed = RazorParser.Parse(filePath, text, rootNs, projectDir);
+            parsed = ProjectDiscovery.MergeImportsForDocument(rawParsed, info, openTexts);
+            projected = VirtualCSharpProjector.Project(parsed, text);
+        }
 
         var doc = new OpenDocument
         {
@@ -51,8 +95,11 @@ internal sealed class DocumentStore
             Version = version,
             Text = text,
             Positions = new PositionMapper(text),
+            Kind = kind,
             Parsed = parsed,
             Projected = projected,
+            ParsedStylesheet = parsedStylesheet,
+            ParsedTheme = parsedTheme,
             RootNamespace = rootNs,
             ProjectDirectory = projectDir,
             ReferencedProjectDirectories = refDirs,
@@ -79,7 +126,7 @@ internal sealed class DocumentStore
         Func<string, IReadOnlySet<string>?>? evaluatedRefsLookup = null)
     {
         bool refreshAll = changedFilePaths.Count == 0;
-        var affectedProjectDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var affectedProjectDirs = new HashSet<string>(StylesheetPathComparer.ExactComparer);
 
         foreach (string path in changedFilePaths)
         {
@@ -90,26 +137,39 @@ internal sealed class DocumentStore
                 break;
             }
 
-            affectedProjectDirs.Add(ProjectDiscovery.ResolveProjectDirectory(path));
+            string resolvedDir = ProjectDiscovery.ResolveProjectDirectory(path);
+            affectedProjectDirs.Add(resolvedDir);
+            if (StylesheetProjectHelper.IsStylesheetFile(path))
+            {
+                string trimmed = resolvedDir.TrimEnd('/', '\\');
+                if (string.Equals(Path.GetFileName(trimmed), "Styles", StringComparison.OrdinalIgnoreCase))
+                {
+                    string? parent = Path.GetDirectoryName(trimmed);
+                    if (!string.IsNullOrEmpty(parent))
+                    {
+                        affectedProjectDirs.Add(parent);
+                    }
+                }
+            }
         }
 
         var affectedDocs = new List<OpenDocument>();
         foreach (KeyValuePair<string, OpenDocument> kvp in _documents.ToArray())
         {
             OpenDocument existing = kvp.Value;
-            bool directlyAffected = affectedProjectDirs.Contains(existing.ProjectDirectory);
+            bool directlyAffected = StylesheetPathComparer.ContainsDirectory(affectedProjectDirs, existing.ProjectDirectory);
             bool transitivelyAffected = false;
             if (!directlyAffected && !refreshAll)
             {
                 IReadOnlySet<string>? evaluatedRefs = evaluatedRefsLookup?.Invoke(existing.FilePath);
                 if (evaluatedRefs is not null)
                 {
-                    transitivelyAffected = evaluatedRefs.Any(d => affectedProjectDirs.Contains(d));
+                    transitivelyAffected = evaluatedRefs.Any(d => StylesheetPathComparer.ContainsDirectory(affectedProjectDirs, d));
                 }
                 else
                 {
                     transitivelyAffected = existing.HasUnresolvedProjectGraph ||
-                        existing.ReferencedProjectDirectories.Any(d => affectedProjectDirs.Contains(d));
+                        existing.ReferencedProjectDirectories.Any(d => StylesheetPathComparer.ContainsDirectory(affectedProjectDirs, d));
                 }
             }
 
@@ -119,17 +179,52 @@ internal sealed class DocumentStore
             }
 
             DiscoveredProjectInfo info = ProjectDiscovery.DiscoverForFile(existing.FilePath);
+            string normalizedProjDir = NormalizeProjectDirectory(info, existing.Kind);
+            bool refSetChanged = existing.HasUnresolvedProjectGraph != info.HasUnresolvedProjectGraph ||
+                existing.ReferencedProjectDirectories.Count != info.ReferencedProjectDirectories.Count ||
+                !existing.ReferencedProjectDirectories.All(d => StylesheetPathComparer.ContainsDirectory(info.ReferencedProjectDirectories, d));
+            bool metaSame = string.Equals(existing.RootNamespace, info.RootNamespace, StringComparison.Ordinal) &&
+                StylesheetPathComparer.DirectoryPathsEqual(existing.ProjectDirectory, normalizedProjDir) &&
+                !refSetChanged;
+
+            if (existing.Kind != OpenDocumentKind.RaviaMarkup)
+            {
+                if (metaSame)
+                {
+                    affectedDocs.Add(existing);
+                    continue;
+                }
+
+                var updatedNonMarkup = new OpenDocument
+                {
+                    Uri = existing.Uri,
+                    FilePath = existing.FilePath,
+                    Version = existing.Version,
+                    Text = existing.Text,
+                    Positions = existing.Positions,
+                    Kind = existing.Kind,
+                    Parsed = CreateSentinelRazorModel(existing.FilePath, info.RootNamespace),
+                    Projected = EmptyProjected,
+                    ParsedStylesheet = existing.ParsedStylesheet,
+                    ParsedTheme = existing.ParsedTheme,
+                    RootNamespace = info.RootNamespace,
+                    ProjectDirectory = normalizedProjDir,
+                    ReferencedProjectDirectories = info.ReferencedProjectDirectories,
+                    HasUnresolvedProjectGraph = info.HasUnresolvedProjectGraph,
+                };
+                if (_documents.TryUpdate(kvp.Key, updatedNonMarkup, existing))
+                {
+                    affectedDocs.Add(updatedNonMarkup);
+                }
+
+                continue;
+            }
+
             IReadOnlyDictionary<string, string> openTexts = SnapshotOpenFileTexts();
             RazorDocumentModel rawParsed = RazorParser.Parse(existing.FilePath, existing.Text, info.RootNamespace, info.ProjectDirectory);
             RazorDocumentModel parsed = ProjectDiscovery.MergeImportsForDocument(rawParsed, info, openTexts);
-            bool refSetChanged = existing.HasUnresolvedProjectGraph != info.HasUnresolvedProjectGraph ||
-                existing.ReferencedProjectDirectories.Count != info.ReferencedProjectDirectories.Count ||
-                !existing.ReferencedProjectDirectories.All(d => info.ReferencedProjectDirectories.Contains(d));
             bool parsedChanged = !parsed.Equals(existing.Parsed);
-            if (string.Equals(existing.RootNamespace, info.RootNamespace, StringComparison.Ordinal) &&
-                string.Equals(existing.ProjectDirectory, info.ProjectDirectory, StringComparison.OrdinalIgnoreCase) &&
-                !refSetChanged &&
-                !parsedChanged)
+            if (metaSame && !parsedChanged)
             {
                 affectedDocs.Add(existing);
                 continue;
@@ -143,6 +238,7 @@ internal sealed class DocumentStore
                 Version = existing.Version,
                 Text = existing.Text,
                 Positions = existing.Positions,
+                Kind = OpenDocumentKind.RaviaMarkup,
                 Parsed = parsed,
                 Projected = projected,
                 RootNamespace = info.RootNamespace,
@@ -166,9 +262,52 @@ internal sealed class DocumentStore
             ? RefreshMetadata(Array.Empty<string>(), evaluatedRefsLookup)
             : RefreshMetadata(new[] { changedFilePath! }, evaluatedRefsLookup);
 
+    private static string NormalizeProjectDirectory(DiscoveredProjectInfo info, OpenDocumentKind kind)
+    {
+        if (info.ProjectFilePath is null && kind == OpenDocumentKind.Stylesheet && !string.IsNullOrWhiteSpace(info.ProjectDirectory))
+        {
+            string trimmed = info.ProjectDirectory.TrimEnd('/', '\\');
+            if (string.Equals(Path.GetFileName(trimmed), "Styles", StringComparison.OrdinalIgnoreCase))
+            {
+                string? parent = Path.GetDirectoryName(trimmed);
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    return parent;
+                }
+            }
+        }
+
+        return info.ProjectDirectory;
+    }
+
+    private static OpenDocumentKind ClassifyDocumentKind(string filePath)
+    {
+        if (StylesheetProjectHelper.IsStylesheetFile(filePath))
+        {
+            return OpenDocumentKind.Stylesheet;
+        }
+
+        if (StylesheetProjectHelper.IsThemeCssFile(filePath))
+        {
+            return OpenDocumentKind.ThemeCss;
+        }
+
+        return OpenDocumentKind.RaviaMarkup;
+    }
+
+    private static RazorDocumentModel CreateSentinelRazorModel(string filePath, string? rootNs) => new(
+        filePath,
+        string.Empty,
+        string.Empty,
+        rootNs ?? string.Empty,
+        EquatableArray<string>.Empty,
+        EquatableArray<RazorNode>.Empty,
+        EquatableArray<RazorCodeBlock>.Empty,
+        EquatableArray<RazorDiagnosticInfo>.Empty);
+
     private Dictionary<string, string> SnapshotOpenFileTexts(string? overridePath = null, string? overrideText = null)
     {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, string>(StylesheetPathComparer.ExactComparer);
         foreach (OpenDocument d in _documents.Values)
         {
             map[d.FilePath] = d.Text;

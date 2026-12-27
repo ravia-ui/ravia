@@ -259,11 +259,11 @@ public sealed partial class LaneBM16GeneratedProvidersTests
             var defaultId = (DesignSystemId)designSystemsType.GetProperty("Default")!.GetValue(null)!;
             Assert.Equal(DesignSystemId.Default, defaultId);
 
-            // Root & per-system non-color tokens.
+            // Root & per-system non-color tokens (Debug RaviaStyleTokens uses static float properties for EnC safety).
             Assert.Equal(8f, (float)tokensType.GetNestedType("Spacing")!.GetField("Control")!.GetRawConstantValue()!);
             Assert.Equal(8f, (float)tokensType.GetNestedType("Radius")!.GetField("Control")!.GetRawConstantValue()!);
             Assert.Equal(14f, (float)tokensType.GetNestedType("FontSize")!.GetField("Body")!.GetRawConstantValue()!);
-            Assert.Equal(8f, (float)styleTokensType.GetNestedType("Default")!.GetNestedType("Spacing")!.GetField("Pad")!.GetRawConstantValue()!);
+            Assert.Equal(8f, (float)styleTokensType.GetNestedType("Default")!.GetNestedType("Spacing")!.GetProperty("Pad")!.GetValue(null)!);
 
             // LTR vs RTL provider parity.
             MethodInfo createDefault = providersType.GetMethod("CreateDefault")!;
@@ -408,9 +408,9 @@ public sealed partial class LaneBM16GeneratedProvidersTests
             Assert.Equal("Default", allProviders[0].Name);
             Assert.Equal(0, allProviders[0].RuleCount);
 
-            // Implicit Default still gets root non-color tokens; Compact gets overridden 4px alias.
-            Assert.Equal(10f, (float)styleTokensType.GetNestedType("Default")!.GetNestedType("Spacing")!.GetField("Pad")!.GetRawConstantValue()!);
-            Assert.Equal(4f, (float)styleTokensType.GetNestedType("Compact")!.GetNestedType("Spacing")!.GetField("Pad")!.GetRawConstantValue()!);
+            // Implicit Default still gets root non-color tokens; Compact gets overridden 4px alias (Debug static properties).
+            Assert.Equal(10f, (float)styleTokensType.GetNestedType("Default")!.GetNestedType("Spacing")!.GetProperty("Pad")!.GetValue(null)!);
+            Assert.Equal(4f, (float)styleTokensType.GetNestedType("Compact")!.GetNestedType("Spacing")!.GetProperty("Pad")!.GetValue(null)!);
 
             var compactProvider = (ImmutableStyleProvider)providersType.GetProperty("Compact")!.GetValue(null)!;
             var ctx = new ComponentStyleContext(compactProvider, StyleTargetId.ForPrimitive("Button"), StyleVariantId.None, false, StyleConditionBucket.Base, StyleBreakpointBucket.None, StyleScopeChain.Empty);

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="__RAVIA_PROJECT_NAME__/__RAVIA_PROJECT_NAME__.csproj" />
+  <Project Path="__RAVIA_PROJECT_NAME__.Tests/__RAVIA_PROJECT_NAME__.Tests.csproj" />
+</Solution>

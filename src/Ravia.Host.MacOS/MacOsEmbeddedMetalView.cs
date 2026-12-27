@@ -106,6 +106,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
     private readonly Func<bool> _needsAnimationTimer;
     private FrameLoopController? _controller;
 
+    private readonly Lock _wakeupLock = new();
     private nint _animationTimer;
     private long _lastTickTimestamp;
     private int _wakeupPending;
@@ -226,6 +227,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
             nint modesArr = _commonModeStr != 0 ? ObjCRuntime.MsgSend_IntPtr_IntPtr(_clsNSArray, _selArrayWithObject, _commonModeStr) : 0;
             _commonModesArray = modesArr != 0 ? ObjCRuntime.MsgSend_IntPtr(modesArr, _selRetain) : 0;
 
+            InitializePreferencesObserver();
             MacOsEmbeddedViewRegistry.Register(_view, this);
         }
         finally
@@ -335,28 +337,31 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
 
     public void PostWakeup()
     {
-        if (Volatile.Read(ref _disposedFlag) != 0 || _view == 0 || _commonModesArray == 0)
+        lock (_wakeupLock)
         {
-            return;
-        }
+            if (Volatile.Read(ref _disposedFlag) != 0 || _view == 0 || _commonModesArray == 0)
+            {
+                return;
+            }
 
-        if (Interlocked.Exchange(ref _wakeupPending, 1) != 0)
-        {
-            return;
-        }
+            if (Interlocked.Exchange(ref _wakeupPending, 1) != 0)
+            {
+                return;
+            }
 
-        nint pool = ObjCRuntime.AutoreleasePoolPush();
-        try
-        {
-            MsgSend_Void_IntPtr_IntPtr_Bool_IntPtr(_view, _selPerformOnMainThread, _selDrainWakeup, 0, false, _commonModesArray);
-        }
-        catch
-        {
-            Volatile.Write(ref _wakeupPending, 0);
-        }
-        finally
-        {
-            ObjCRuntime.AutoreleasePoolPop(pool);
+            nint pool = ObjCRuntime.AutoreleasePoolPush();
+            try
+            {
+                MsgSend_Void_IntPtr_IntPtr_Bool_IntPtr(_view, _selPerformOnMainThread, _selDrainWakeup, 0, false, _commonModesArray);
+            }
+            catch
+            {
+                Volatile.Write(ref _wakeupPending, 0);
+            }
+            finally
+            {
+                ObjCRuntime.AutoreleasePoolPop(pool);
+            }
         }
     }
 
@@ -400,9 +405,15 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposedFlag, 1) != 0)
+        // Synchronize disposal barrier with PostWakeup() so any off-main notification thread
+        // (e.g. NSProcessInfoPowerStateDidChangeNotification) finishes its non-blocking
+        // performSelectorOnMainThread send before _commonModesArray and _view are released.
+        lock (_wakeupLock)
         {
-            return;
+            if (Interlocked.Exchange(ref _disposedFlag, 1) != 0)
+            {
+                return;
+            }
         }
 
         nint pool = ObjCRuntime.AutoreleasePoolPush();
@@ -410,6 +421,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
         {
             StopAnimationTimer();
             DiscardImeMarkedText();
+            ReleasePreferencesObserver();
             ObserveWindow(0);
             MacOsEmbeddedViewRegistry.Unregister(_view);
             if (_view != 0)
@@ -554,6 +566,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
             nint nsView = ObjCRuntime.GetClass("NSView");
             nint cls = ObjCRuntime.AllocateClassPair(nsView, "RaviaEmbeddedMetalView", 0);
             RegisterViewMethods(cls);
+            RegisterPreferencesMethods(cls);
             RegisterImeProtocolAndMethods(cls);
             ObjCRuntime.RegisterClassPair(cls);
             s_viewClass = cls;
@@ -731,6 +744,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
                 v._onWindowAttachedChanged(attached);
                 if (attached)
                 {
+                    v.NotifyAccessibilityPreferencesChangedFromAppKit();
                     v.SyncLayerFramesAndNotifyResize();
                 }
                 else
@@ -784,6 +798,7 @@ internal sealed unsafe partial class MacOsEmbeddedMetalView : IDisposable
             if (MacOsEmbeddedViewRegistry.TryGet(self, out MacOsEmbeddedMetalView? v))
             {
                 Interlocked.Exchange(ref v._wakeupPending, 0);
+                v.DrainPendingPreferencesRefresh();
                 v._onStepFrame();
                 v.SyncAnimationTimer();
             }

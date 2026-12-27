@@ -40,6 +40,43 @@ internal sealed record SchemaCustomThemeColorEntry(
     string LightHexRgba,
     string DarkHexRgba);
 
+internal sealed record SchemaStylePropertyEntry(
+    string CanonicalName,
+    string? Alias,
+    string Family,
+    string ValueKind,
+    string LegalTargets,
+    string ResetKind,
+    string Capability,
+    string Impact,
+    string WebCssProperty);
+
+internal sealed record SchemaCustomThemeTokenEntry(
+    string Kind,
+    string TokenName,
+    string CssName,
+    float ValuePx);
+
+internal sealed record SchemaDesignSystemEntry(
+    string Name,
+    string NormalizedName,
+    string RelativePath,
+    IReadOnlyList<string> PublicClasses,
+    IReadOnlyList<string> DeclaredScopes,
+    IReadOnlyList<string> DeclaredVariants,
+    IReadOnlyList<SchemaCustomThemeTokenEntry> ResolvedTokens);
+
+internal sealed record StylesInitFileEntry(string Path, string Action);
+
+internal sealed record StylesInitReport(
+    string SchemaVersion,
+    string ProjectPath,
+    IReadOnlyList<string> Systems,
+    bool DryRun,
+    bool Modified,
+    IReadOnlyList<StylesInitFileEntry> Files,
+    IReadOnlyList<string> Notes);
+
 internal sealed record SchemaNamedColorEntry(string Token, string HexRgba);
 
 internal sealed record SchemaShadowPresetEntry(string Token, float OffsetY, float Blur, float Spread);
@@ -80,6 +117,9 @@ internal sealed class RaviaSchemaDocument
     public IReadOnlyList<SchemaComponentEntry>? BuiltInComponents { get; init; }
     public IReadOnlyList<SchemaComponentEntry>? ProjectComponents { get; init; }
     public IReadOnlyList<SchemaCustomThemeColorEntry>? CustomThemeColors { get; init; }
+    public IReadOnlyList<SchemaStylePropertyEntry>? StyleProperties { get; init; }
+    public IReadOnlyList<SchemaCustomThemeTokenEntry>? CustomThemeTokens { get; init; }
+    public IReadOnlyList<SchemaDesignSystemEntry>? DesignSystems { get; init; }
 }
 
 internal sealed record AssetCheckFailure(
@@ -159,6 +199,11 @@ internal sealed record PackageMacOsReport(
         typeof(JsonStringEnumConverter<OsDialogAction>)
     ])]
 [JsonSerializable(typeof(RaviaSchemaDocument))]
+[JsonSerializable(typeof(SchemaStylePropertyEntry))]
+[JsonSerializable(typeof(SchemaCustomThemeTokenEntry))]
+[JsonSerializable(typeof(SchemaDesignSystemEntry))]
+[JsonSerializable(typeof(StylesInitReport))]
+[JsonSerializable(typeof(StylesInitFileEntry))]
 [JsonSerializable(typeof(DevicesListReport))]
 [JsonSerializable(typeof(PhysicalIosDeviceInfo))]
 [JsonSerializable(typeof(IReadOnlyList<PhysicalIosDeviceInfo>))]

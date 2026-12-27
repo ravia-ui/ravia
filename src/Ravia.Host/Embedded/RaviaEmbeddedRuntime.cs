@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Ravia.Bridge;
 using Ravia.Gpu;
 
@@ -39,8 +40,8 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
     private readonly VideoManager? _videoManager;
     private readonly NativeHostManager? _nativeHostManager;
     private readonly ExternalTextureHost _externalTextures;
+    private readonly RaviaBridgeServices _localBridgeServices;
     private readonly IRaviaBridge _bridge;
-    private readonly bool _ownsBridge;
     private readonly IRaviaScene _scene;
     private readonly FrameLoopController _controller;
     private readonly RaviaViewOptions _options;
@@ -74,6 +75,43 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
         Action? onDisposeSurface = null,
         ScrollPhysicsProfile? scrollPhysicsProfile = null,
         Action<IExternalTextureHost, CancellationToken>? onHostInfrastructureReady = null)
+        : this(
+            appConfig,
+            hostContext,
+            options,
+            initialRenderer,
+            initialMetrics,
+            gpuContext,
+            defaultNativeHostBackend,
+            registerPlatformDefaults,
+            onDisposeSurface,
+            scrollPhysicsProfile,
+            onHostInfrastructureReady,
+            initialAccessibilityPreferences: null,
+            postAppearanceFlush: null)
+    {
+    }
+
+    /// <summary>
+    /// Creates a headless or GPU-backed <see cref="RaviaEmbeddedRuntime"/> from a <see cref="RaviaAppConfiguration"/>
+    /// and <see cref="IBridgeHostContext"/> with optional initial <see cref="AccessibilityPreferences"/> seeding
+    /// and coalesced appearance flush callback (<c>D9b</c>).
+    /// </summary>
+    [OverloadResolutionPriority(-1)]
+    public RaviaEmbeddedRuntime(
+        RaviaAppConfiguration appConfig,
+        IBridgeHostContext hostContext,
+        RaviaViewOptions options = default,
+        IFrameRenderer? initialRenderer = null,
+        ViewportMetrics initialMetrics = default,
+        RaviaGpuContext? gpuContext = null,
+        INativeHostBackend? defaultNativeHostBackend = null,
+        Action<RaviaBridgeServices, IBridgeHostContext>? registerPlatformDefaults = null,
+        Action? onDisposeSurface = null,
+        ScrollPhysicsProfile? scrollPhysicsProfile = null,
+        Action<IExternalTextureHost, CancellationToken>? onHostInfrastructureReady = null,
+        AccessibilityPreferences? initialAccessibilityPreferences = null,
+        Func<Action, bool>? postAppearanceFlush = null)
     {
         ArgumentNullException.ThrowIfNull(appConfig);
         ArgumentNullException.ThrowIfNull(hostContext);
@@ -88,148 +126,224 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
             ? appConfig.MaxExternalTextureStagingBytes
             : _options.MaxExternalTextureStagingBytes;
         _externalTextures = new ExternalTextureHost(hostContext.TryPostMainThreadAction, stagingBudget);
-        onHostInfrastructureReady?.Invoke(_externalTextures, _shutdownToken);
+        _localBridgeServices = _options.SharedBridge is not null
+            ? RaviaBridgeServices.CreateScoped(_options.SharedBridge)
+            : new RaviaBridgeServices();
 
-        Func<IImageFetcher>? imageFetcherFactory = appConfig.ImageFetcherFactory;
-        Func<IVideoPlayerFactory>? videoPlayerFactory = appConfig.VideoPlayerFactory;
-        INativeHostBackend? nativeHostBackend = appConfig.NativeHostBackend;
-
-        if (_options.SharedBridge is not null)
+        HostAppearanceCoordinator? pendingCoordinator = null;
+        bool sceneMounted = false;
+        try
         {
-            _bridge = _options.SharedBridge;
-            _ownsBridge = false;
-            if (_bridge is RaviaBridgeServices sharedServices)
+            onHostInfrastructureReady?.Invoke(_externalTextures, _shutdownToken);
+
+            Func<IImageFetcher>? imageFetcherFactory = appConfig.ImageFetcherFactory;
+            Func<IVideoPlayerFactory>? videoPlayerFactory = appConfig.VideoPlayerFactory;
+            INativeHostBackend? nativeHostBackend = appConfig.NativeHostBackend;
+
+            if (_options.SharedBridge is not null)
             {
-                RaviaPluginContext pluginCtx = appConfig.ApplyToHost(
-                    hostContext,
-                    sharedServices,
-                    _externalTextures,
-                    _pluginDisposables);
-                imageFetcherFactory = pluginCtx.ImageFetcherFactory ?? imageFetcherFactory;
-                videoPlayerFactory = pluginCtx.VideoPlayerFactory ?? videoPlayerFactory;
-                nativeHostBackend = pluginCtx.NativeHostBackend ?? nativeHostBackend;
+                _bridge = new ScopedEmbeddedBridge(_options.SharedBridge, _localBridgeServices);
             }
-        }
-        else
-        {
-            var bridgeServices = new RaviaBridgeServices();
-            registerPlatformDefaults?.Invoke(bridgeServices, hostContext);
+            else
+            {
+                _bridge = _localBridgeServices;
+                registerPlatformDefaults?.Invoke(_localBridgeServices, hostContext);
+            }
+
+            if (appConfig.HasAppearanceConfiguration)
+            {
+                pendingCoordinator = AppearanceHostWiring.CreateCoordinatorAndRegisterBridge(
+                    appConfig,
+                    _localBridgeServices,
+                    initialOsScheme: initialAccessibilityPreferences?.SystemColorScheme ?? SystemColorScheme.Light,
+                    postToUiThread: postAppearanceFlush ?? hostContext.TryPostMainThreadAction,
+                    isUiThread: () => hostContext.IsMainThread,
+                    registerOnBridge: true);
+            }
+
             RaviaPluginContext pluginCtx = appConfig.ApplyToHost(
                 hostContext,
-                bridgeServices,
+                _localBridgeServices,
                 _externalTextures,
                 _pluginDisposables);
-            _bridge = bridgeServices;
-            _ownsBridge = true;
             imageFetcherFactory = pluginCtx.ImageFetcherFactory ?? imageFetcherFactory;
             videoPlayerFactory = pluginCtx.VideoPlayerFactory ?? videoPlayerFactory;
             nativeHostBackend = pluginCtx.NativeHostBackend ?? nativeHostBackend;
-        }
 
-        if (_gpuContext is not null)
-        {
-            _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
-            _viewportManager = new GpuViewportManager();
-            _videoManager = new VideoManager(backend: null, videoPlayerFactory?.Invoke());
-        }
+            if (_gpuContext is not null)
+            {
+                _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
+                _viewportManager = new GpuViewportManager();
+                _videoManager = new VideoManager(backend: null, videoPlayerFactory?.Invoke());
+            }
 
-        INativeHostBackend? effectiveNativeHost = nativeHostBackend ?? defaultNativeHostBackend;
-        if (effectiveNativeHost is not null)
-        {
-            _nativeHostManager = new NativeHostManager(effectiveNativeHost);
-        }
+            INativeHostBackend? effectiveNativeHost = nativeHostBackend ?? defaultNativeHostBackend;
+            if (effectiveNativeHost is not null)
+            {
+                _nativeHostManager = new NativeHostManager(effectiveNativeHost);
+            }
 
-        bool preservePrebuiltScenePalette = false;
-        if (appConfig.TryGetHostExtension<IRaviaScene>(out IRaviaScene? explicitScene))
-        {
-            _scene = explicitScene;
-            preservePrebuiltScenePalette = AppearanceHostWiring.ShouldPreserveSceneInitialPalette(explicitScene);
-        }
-        else if (appConfig.RootFactory is not null)
-        {
-            _scene = ComponentSceneFactory.CreateDeferred(appConfig);
-        }
-        else
-        {
-            throw new InvalidOperationException(
-                "RaviaEmbeddedRuntime requires either UseRoot<TRoot>() or UseScene(...) on RaviaAppBuilder.");
-        }
+            bool preservePrebuiltScenePalette = false;
+            if (appConfig.TryGetHostExtension<IRaviaScene>(out IRaviaScene? explicitScene))
+            {
+                _scene = explicitScene;
+                preservePrebuiltScenePalette = AppearanceHostWiring.ShouldPreserveSceneInitialPalette(explicitScene);
+            }
+            else if (appConfig.RootFactory is not null)
+            {
+                _scene = ComponentSceneFactory.CreateDeferred(appConfig);
+            }
+            else
+            {
+                throw new InvalidOperationException(
+                    "RaviaEmbeddedRuntime requires either UseRoot<TRoot>() or UseScene(...) on RaviaAppBuilder.");
+            }
 
-        if (appConfig.FocusRingMode is FocusRingMode mode)
-        {
-            _scene.ConfigureFocusRingMode(mode);
-        }
+            if (appConfig.FocusRingMode is FocusRingMode mode)
+            {
+                _scene.ConfigureFocusRingMode(mode);
+            }
 
-        if (scrollPhysicsProfile is ScrollPhysicsProfile profile)
-        {
-            _scene.SetScrollPhysicsProfile(profile);
-        }
+            if (scrollPhysicsProfile is ScrollPhysicsProfile profile)
+            {
+                _scene.SetScrollPhysicsProfile(profile);
+            }
 
-        if (appConfig.HasAppearanceConfiguration)
-        {
-            _appearanceWiring = AppearanceHostWiring.AttachForSingleWindow(
+            if (pendingCoordinator is not null)
+            {
+                HostAppearanceCoordinator coordinator = pendingCoordinator;
+                pendingCoordinator = null;
+                _appearanceWiring = AppearanceHostWiring.AttachSceneToCoordinator(
+                    coordinator,
+                    appConfig,
+                    _bridge,
+                    _scene,
+                    preserveSceneInitialPalette: preservePrebuiltScenePalette);
+            }
+            else
+            {
+                _scene.AttachBridge(_bridge);
+            }
+
+            if (_gpuContext is not null)
+            {
+                _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
+                _scene.AttachViewportManager(_viewportManager);
+                _scene.AttachVideoManager(_videoManager);
+            }
+
+            if (_nativeHostManager is not null)
+            {
+                _scene.AttachNativeHostManager(_nativeHostManager);
+            }
+
+            if (_options.InstallSynchronizationContext)
+            {
+                _previousSyncContext = SynchronizationContext.Current;
+                _installedSyncContext = new RaviaUiSynchronizationContext(
+                    hostContext.TryPostMainThreadAction,
+                    () => hostContext.IsMainThread,
+                    _shutdownCts.Token);
+                SynchronizationContext.SetSynchronizationContext(_installedSyncContext);
+            }
+
+            ComponentSceneFactory.MountDeferredRootIfPending(_scene);
+            sceneMounted = true;
+
+            IFrameRenderer renderer = initialRenderer ?? DetachedFrameRenderer.Instance;
+            ViewportMetrics metrics = initialMetrics.DpiScale > 0f
+                ? initialMetrics
+                : new ViewportMetrics(0f, 0f, 1f, 0u, 0u);
+            _requested = metrics;
+            _controller = new FrameLoopController(_scene, _arena, renderer, metrics) { HostNativeHosts = _nativeHostManager };
+            _appearanceWiring?.BindController(_controller);
+            // Brownfield embedded views do not own top-level NSWindow/Activity chrome or EDR surfaces by default.
+            _ = _controller.SetRenderCapabilities(RenderCapabilities.StandardGpu);
+            if (initialAccessibilityPreferences is AccessibilityPreferences initPrefs)
+            {
+                _ = _controller.UpdateAccessibilityPreferences(in initPrefs, renderIfDirty: false);
+            }
+
+            if (initialRenderer is null)
+            {
+                _controller.SuspendSurface();
+                _hasSurface = false;
+                _state = RaviaEmbeddedState.Created;
+            }
+            else
+            {
+                _hasSurface = true;
+                _state = RaviaEmbeddedState.Attached;
+            }
+
+            _crashHookInstaller = RaviaCrashHookInstaller.TryCreateAndAttach(
                 appConfig,
                 _bridge,
-                _scene,
-                initialOsScheme: SystemColorScheme.Light,
-                postToUiThread: hostContext.TryPostMainThreadAction,
-                isUiThread: () => hostContext.IsMainThread,
-                preserveSceneInitialPalette: preservePrebuiltScenePalette);
+                _controller,
+                syncContext: _installedSyncContext);
         }
-        else
+        catch
         {
-            _scene.AttachBridge(_bridge);
+            RollbackAfterConstructorFailure(pendingCoordinator, sceneMounted);
+            throw;
         }
-        if (_gpuContext is not null)
+    }
+
+    private void RollbackAfterConstructorFailure(HostAppearanceCoordinator? pendingCoordinator, bool sceneMounted)
+    {
+        try { CancelShutdownToken(); } catch { }
+        try { _crashHookInstaller?.Dispose(); } catch { }
+        _crashHookInstaller = null;
+        try { _appearanceWiring?.Dispose(); } catch { }
+        _appearanceWiring = null;
+        try { pendingCoordinator?.Dispose(); } catch { }
+
+        if (_installedSyncContext is not null && ReferenceEquals(SynchronizationContext.Current, _installedSyncContext))
         {
-            _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
-            _scene.AttachViewportManager(_viewportManager);
-            _scene.AttachVideoManager(_videoManager);
+            try { SynchronizationContext.SetSynchronizationContext(_previousSyncContext); } catch { }
         }
 
-        if (_nativeHostManager is not null)
+        if (_scene is not null)
         {
-            _scene.AttachNativeHostManager(_nativeHostManager);
+            if (sceneMounted)
+            {
+                try { _scene.UnmountScene(); } catch { }
+            }
+
+            try { _scene.DetachWakeup(); } catch { }
+            try { _scene.AttachNativeHostManager(null); } catch { }
+            try { _scene.AttachVideoManager(null); } catch { }
+            try { _scene.AttachViewportManager(null); } catch { }
+            try { _scene.AttachBridge(null); } catch { }
         }
 
-        if (_options.InstallSynchronizationContext)
+        DisposePluginsReverseBestEffort();
+        try { _localBridgeServices.Dispose(); } catch { }
+        try { _externalTextures.Dispose(); } catch { }
+        try { _nativeHostManager?.Dispose(); } catch { }
+        try { _videoManager?.Dispose(); } catch { }
+        try { _viewportManager?.Dispose(); } catch { }
+        try { _imageManager?.Dispose(); } catch { }
+        try { _gpuContext?.Dispose(); } catch { }
+        try { _arena.Dispose(); } catch { }
+        try { _shutdownCts.Dispose(); } catch { }
+    }
+
+    private void DisposePluginsReverseBestEffort()
+    {
+        for (int i = _pluginDisposables.Count - 1; i >= 0; i--)
         {
-            _previousSyncContext = SynchronizationContext.Current;
-            _installedSyncContext = new RaviaUiSynchronizationContext(
-                hostContext.TryPostMainThreadAction,
-                () => hostContext.IsMainThread,
-                _shutdownCts.Token);
-            SynchronizationContext.SetSynchronizationContext(_installedSyncContext);
+            try
+            {
+                _pluginDisposables[i].Dispose();
+            }
+            catch
+            {
+                // Isolate per-plugin disposal faults so remaining plugins and resources still tear down.
+            }
         }
 
-        ComponentSceneFactory.MountDeferredRootIfPending(_scene);
-
-        IFrameRenderer renderer = initialRenderer ?? DetachedFrameRenderer.Instance;
-        ViewportMetrics metrics = initialMetrics.DpiScale > 0f
-            ? initialMetrics
-            : new ViewportMetrics(0f, 0f, 1f, 0u, 0u);
-        _requested = metrics;
-        _controller = new FrameLoopController(_scene, _arena, renderer, metrics) { HostNativeHosts = _nativeHostManager };
-        _appearanceWiring?.BindController(_controller);
-        // Brownfield embedded views do not own top-level NSWindow/Activity chrome or EDR surfaces by default.
-        _ = _controller.SetRenderCapabilities(RenderCapabilities.StandardGpu);
-        if (initialRenderer is null)
-        {
-            _controller.SuspendSurface();
-            _hasSurface = false;
-            _state = RaviaEmbeddedState.Created;
-        }
-        else
-        {
-            _hasSurface = true;
-            _state = RaviaEmbeddedState.Attached;
-        }
-
-        _crashHookInstaller = RaviaCrashHookInstaller.TryCreateAndAttach(
-            appConfig,
-            _bridge,
-            _controller,
-            syncContext: _installedSyncContext);
+        _pluginDisposables.Clear();
     }
 
     /// <summary>Current lifecycle state.</summary>
@@ -488,49 +602,46 @@ public sealed class RaviaEmbeddedRuntime : IDisposable
         _hasSurface = false;
         if (Interlocked.Exchange(ref _shutdownCanceled, 1) == 0)
         {
-            _shutdownCts.Cancel();
+            try { _shutdownCts.Cancel(); } catch { }
         }
 
         // Stage 1: Unmount scene and detach crash hooks while plugins & GPU remain live.
-        _appearanceWiring?.Dispose();
+        try { _appearanceWiring?.Dispose(); } catch { }
         _appearanceWiring = null;
-        _crashHookInstaller?.Dispose();
+        try { _crashHookInstaller?.Dispose(); } catch { }
         _crashHookInstaller = null;
         if (_installedSyncContext is not null && ReferenceEquals(SynchronizationContext.Current, _installedSyncContext))
         {
-            SynchronizationContext.SetSynchronizationContext(_previousSyncContext);
+            try { SynchronizationContext.SetSynchronizationContext(_previousSyncContext); } catch { }
         }
 
-        _controller.ReleaseDiagnosticsResources();
-        _scene.UnmountScene();
-        _scene.DetachWakeup();
-        _scene.AttachNativeHostManager(null);
-        _scene.AttachVideoManager(null);
-        _scene.AttachViewportManager(null);
-        _scene.AttachBridge(null);
+        try { _controller.ReleaseDiagnosticsResources(); } catch { }
+        try { _scene.UnmountScene(); } catch { }
+        try { _scene.DetachWakeup(); } catch { }
+        try { _scene.AttachNativeHostManager(null); } catch { }
+        try { _scene.AttachVideoManager(null); } catch { }
+        try { _scene.AttachViewportManager(null); } catch { }
+        try { _scene.AttachBridge(null); } catch { }
 
-        // Stage 2: Reverse-dispose plugins and owned bridge (never dispose caller's SharedBridge).
-        RaviaApp.DisposePluginsReverse(_pluginDisposables);
-        if (_ownsBridge)
-        {
-            (_bridge as IDisposable)?.Dispose();
-        }
+        // Stage 2: Reverse-dispose plugins and per-view bridge registrations (never dispose caller's SharedBridge).
+        DisposePluginsReverseBestEffort();
+        try { _localBridgeServices.Dispose(); } catch { }
 
         // Stage 3: Dispose external texture host before surface/context teardown.
-        _externalTextures.Dispose();
+        try { _externalTextures.Dispose(); } catch { }
 
         // Stage 4: Dispose GPU/media/native-host managers BEFORE tearing down the GPU surface.
-        _controller.SuspendSurface();
-        _nativeHostManager?.Dispose();
-        _videoManager?.Dispose();
-        _viewportManager?.Dispose();
-        _imageManager?.Dispose();
-        _onDisposeSurface?.Invoke();
+        try { _controller.SuspendSurface(); } catch { }
+        try { _nativeHostManager?.Dispose(); } catch { }
+        try { _videoManager?.Dispose(); } catch { }
+        try { _viewportManager?.Dispose(); } catch { }
+        try { _imageManager?.Dispose(); } catch { }
+        try { _onDisposeSurface?.Invoke(); } catch { }
 
         // Stage 5: Dispose GPU context, FrameArena, and shutdown CTS.
-        _gpuContext?.Dispose();
-        _arena.Dispose();
-        _shutdownCts.Dispose();
+        try { _gpuContext?.Dispose(); } catch { }
+        try { _arena.Dispose(); } catch { }
+        try { _shutdownCts.Dispose(); } catch { }
     }
 
     private void SyncLifecycleState()

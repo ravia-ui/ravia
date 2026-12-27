@@ -39,7 +39,12 @@ In Tailwind classes, `badge` resolves automatically to the right semantic slot f
 - `border-badge` → `ThemeColorId.BadgeBorder`
 - `text-badge` → `ThemeColorId.BadgeText`
 
+## Design Systems & Non-Color `@theme` Tokens
+
+Beyond `O(1)` Light/Dark color swaps, you can define compile-time non-color `@theme` tokens (`--spacing-*`, `--radius-*`, `--font-size-*`) in `ravia.theme.css` and switch entire visual design systems (`Default`, `Glass`, `Compact`) at runtime via `Styles/*.ravia.css` and `IAppearanceService` without remounting or losing focus. See [Global Styling & Design Systems](/styling/global-styling-and-design-systems/).
+
 ## Next Steps
 
+- [Global Styling & Design Systems](/styling/global-styling-and-design-systems/)
 - [Tailwind utility reference](/styling/tailwind-tokens/)
 - [Architecture & Rendering Pipeline](/overview/architecture/)

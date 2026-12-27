@@ -1,5 +1,5 @@
 ---
-title: "Compiler Diagnostics (RAV001–RAV076)"
+title: "Compiler Diagnostics (RAV001–RAV099)"
 description: "Complete reference for every build-time diagnostic emitted by Ravia.Compiler with causes and fixes."
 ---
 
@@ -44,6 +44,16 @@ description: "Complete reference for every build-time diagnostic emitted by Ravi
 | **`RAV074`** | `Ravia.NativeModule` | Invalid `[RaviaNativeModule]` configuration (`Name`, `AppleLibrary`, `AndroidClass`, `EntryPoint`, `JniMethod`, `AsyncPoolCapacity`/`EventPoolCapacity` outside `1..65536`, invalid `Target`, or malformed `[RaviaNativeEvent]` signature) | Supply valid identifiers, a slash-separated JVM class name (`dev/raviaui/plugin/MyFacade`), pool capacities in `1..65536`, and `[RaviaNativeEvent]` methods returning `EventSubscription` with trailing `Action<...>` / `(TState, Action<TState, ...>)`. |
 | **`RAV075`** | `Ravia.NativeModule` | `[RaviaNativeMethod]` or `[RaviaNativeEvent]` placed on a `static`, non-`partial`, or generic `[RaviaNativeMethod]` member | Declare native bridge members as non-static `partial` methods (and remove generic type parameters from `[RaviaNativeMethod]`). |
 | **`RAV076`** | `Ravia.NativeModule` | *(Warning)* Synchronous `[RaviaNativeMethod]` declares a `CancellationToken` parameter that cannot cancel an in-flight native call | Return `ValueTask` or `ValueTask<T>` for cooperative native cancellation, or remove the `CancellationToken` from synchronous methods. |
+| **`RAV090`** | `Ravia.Styling` | Invalid `.ravia.css` stylesheet syntax or unsupported selector (e.g., combinators, pseudo-elements, nested unsupported at-rules, or unterminated blocks/comments) | Use Ravia's supported `.ravia.css` grammar: `@theme`, `.class`, `Target`, `Target.variant`, `@part <name>`, and `@scope <name>` (see [Global Styling & Design Systems](/styling/global-styling-and-design-systems/)). |
+| **`RAV091`** | `Ravia.Styling` | Unknown style property, invalid value/unit in `.ravia.css`, or unknown semantic color `var(--color-*)` reference | Use a supported M16 style property with valid units (`px`, `%`, `auto`), valid enum keywords, or a declared built-in/custom `var(--color-*)` semantic color token. |
+| **`RAV092`** | `Ravia.Styling` | Invalid non-color `@theme` token declaration (`--spacing-*`, `--radius-*`, `--font-size-*`), invalid unit, cross-kind `var(--...)` reference, or alias cycle | Declare non-color `@theme` tokens with valid `px` values or same-kind `var(--...)` aliases without cycles (e.g., `--spacing-toolbar: var(--spacing-control);`). |
+| **`RAV093`** | `Ravia.Styling` | Duplicate normalized design system name (e.g., `Styles/Glass.ravia.css` vs `Styles/glass.ravia.css`) or stylesheet class colliding with a built-in Tailwind utility token | Keep normalized design system filenames unique under `Styles/*.ravia.css` and rename classes that collide with Tailwind utility names or prefixes. |
+| **`RAV094`** | `Ravia.Styling` | Unknown or ambiguous stylesheet component target or library alias (including reserved `ravia` alias on `[assembly: RaviaStyleLibraryAlias]`) | Target a built-in primitive, annotate the component with `[RaviaStyleTarget("...")]`, or disambiguate cross-library targets with `Alias/ControlName`. |
+| **`RAV095`** | `Ravia.Styling` | Unknown or unpublished component `@part` in stylesheet, or `[RaviaStylePart]` declared without `[RaviaStyleTarget]` on the same class | Reference only parts declared via `[RaviaStylePart("...")]` on the target control, and ensure every `[RaviaStylePart]` class also declares `[RaviaStyleTarget]`. |
+| **`RAV096`** | `Ravia.Styling` | Public class, variant, or scope missing from a switchable design system (including implicit `Default` when `Styles/Default.ravia.css` is absent) | Declare every shared public class, variant, or scope consistently across all switchable `Styles/*.ravia.css` systems (including `Styles/Default.ravia.css`), or keep helper classes private. |
+| **`RAV097`** | `Ravia.Styling` | Cyclic `@apply` helper class reference in `.ravia.css` (e.g., `.a { @apply b; }` and `.b { @apply a; }`) | Break the cycle so `@apply` helper classes form a directed acyclic graph. |
+| **`RAV098`** | `Ravia.Styling` | Invalid `Unstyled`, `Variant`, or `StyleVariant` combination on component markup, or `disabled:` state prefix used on a built-in primitive | Remove conflicting `Variant`/`StyleVariant` attributes on the same element, avoid combining `Unstyled="true"` with disallowed style selectors, and restrict `disabled:` rules to non-primitive controls that expose disabled state. |
+| **`RAV099`** | `Ravia.Styling` | Style identity hash collision across targets, parts, scopes, variants, or classes | Rename one of the colliding targets, parts, scopes, variants, or classes to produce a distinct 64-bit FNV-1a identity hash. |
 
 ## Examples
 
@@ -77,8 +87,60 @@ description: "Complete reference for every build-time diagnostic emitted by Ravi
 <Image Src="file://photos/external.jpg" Class="w-32 h-32" />
 ```
 
+### `RAV091` / `RAV092` — Invalid `.ravia.css` Property, Color Token, or `@theme` Alias Cycle
+```css
+/* Bad (RAV091 — unknown semantic color var(--color-*)) */
+Button { background: var(--color-does-not-exist); }
+
+/* Bad (RAV092 — cross-kind var() alias or cycle) */
+@theme {
+    --spacing-a: var(--radius-card);
+    --spacing-b: var(--spacing-c);
+    --spacing-c: var(--spacing-b);
+}
+
+/* Good */
+@theme {
+    --color-brand: #2563EB;
+    --spacing-control: 8px;
+    --spacing-toolbar: var(--spacing-control);
+}
+```
+
+### `RAV096` — Missing Cross-System Public Symbol
+```css
+/* Styles/Glass.ravia.css declares .surface, while Styles/Compact.ravia.css omits it.
+   A stylesheet-only helper class stays private and valid until .ravia markup references it as a public class. */
+```
+
+```razor
+@* Bad (RAV096 — markup references .surface, which is missing from Styles/Compact.ravia.css) *@
+<Box Class="surface" />
+
+@* Fix: declare .surface in every switchable Styles/*.ravia.css (including Styles/Default.ravia.css) *@
+```
+
+### `RAV098` — Invalid Selector Usage & `disabled:` on Built-In Primitives
+```razor
+@* Bad (RAV098 — StyleVariant on built-in primitive; use Variant instead) *@
+<Button StyleVariant="primary">Save</Button>
+
+@* Bad (RAV098 — Unstyled="true" combined with Variant on primitive) *@
+<Button Unstyled="true" Variant="primary">Save</Button>
+
+@* Good — built-in primitive uses Variant; controls with domain Variant enum use StyleVariant *@
+<Button Variant="primary">Save</Button>
+<Chip Variant="ChipVariant.Filled" StyleVariant="pill" Label="Pill Badge" />
+```
+
+```css
+/* Bad (RAV098 — disabled: is only allowed on non-primitive controls that expose Disabled state) */
+Button { @apply disabled:opacity-50; }
+```
+
 ## Next Steps
 
+- [Global Styling & Design Systems](/styling/global-styling-and-design-systems/)
 - [Components (`.ravia` & `.ravia.cs`)](/components/)
 - [IDE Tooling (`.ravia`, Rider & VS Code)](/fundamentals/ide-tooling/)
 - [Tailwind utility reference](/styling/tailwind-tokens/)

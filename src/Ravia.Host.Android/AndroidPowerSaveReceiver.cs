@@ -9,7 +9,8 @@ namespace Ravia.Host.Android;
 /// </summary>
 internal sealed class AndroidPowerSaveReceiver : BroadcastReceiver
 {
-    private readonly Action _onPowerSaveChanged;
+    private Action? _onPowerSaveChanged;
+    private int _detached;
 
     public AndroidPowerSaveReceiver(Action onPowerSaveChanged)
     {
@@ -17,13 +18,28 @@ internal sealed class AndroidPowerSaveReceiver : BroadcastReceiver
         _onPowerSaveChanged = onPowerSaveChanged;
     }
 
+    /// <summary>
+    /// Detaches the managed callback without disposing the Java <see cref="BroadcastReceiver"/> peer
+    /// so any already-queued broadcast dispatch becomes a safe no-op instead of crashing JNI peer resurrection.
+    /// </summary>
+    public void Detach()
+    {
+        Volatile.Write(ref _detached, 1);
+        _onPowerSaveChanged = null;
+    }
+
     public override void OnReceive(Context? context, Intent? intent)
     {
         _ = context;
+        if (Volatile.Read(ref _detached) != 0)
+        {
+            return;
+        }
+
         if (intent is not null &&
             string.Equals(intent.Action, PowerManager.ActionPowerSaveModeChanged, StringComparison.Ordinal))
         {
-            _onPowerSaveChanged();
+            _onPowerSaveChanged?.Invoke();
         }
     }
 }

@@ -16,6 +16,21 @@ internal static class NavigationAndHoverHandler
         IRoslynWorkspace workspace,
         CancellationToken ct)
     {
+        List<LspLocation> locs = await HandleDefinitionsAsync(document, position, workspace, ct).ConfigureAwait(false);
+        return locs.Count > 0 ? locs[0] : null;
+    }
+
+    public static async Task<List<LspLocation>> HandleDefinitionsAsync(
+        OpenDocument document,
+        LspPosition position,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
+    {
+        if (document.Kind != OpenDocumentKind.RaviaMarkup)
+        {
+            return await StylesheetNavigationHelper.HandleStylesheetOrThemeDefinitionsAsync(document, position, workspace, ct).ConfigureAwait(false);
+        }
+
         int offset = document.Positions.GetOffset(position);
         SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
 
@@ -23,7 +38,19 @@ internal static class NavigationAndHoverHandler
         LspLocation? pageDef = RouteCompletionAndHoverHelper.TryResolvePageDefinition(document, offset, snapshot);
         if (pageDef is not null)
         {
-            return pageDef;
+            return new List<LspLocation> { pageDef.Value };
+        }
+
+        // 0.5. M16 markup style attributes (`Class`, `Variant`, `StyleVariant`, `<StyleScope Name>`).
+        List<LspLocation> styleMarkupLocs = await StylesheetNavigationHelper.TryHandleMarkupM16DefinitionsAsync(
+            document,
+            offset,
+            snapshot,
+            workspace,
+            ct).ConfigureAwait(false);
+        if (styleMarkupLocs.Count > 0)
+        {
+            return styleMarkupLocs;
         }
 
         if (snapshot is not null && snapshot.Projected.SpanMap.TryMapRaviaToProjected(offset, out int projOffset))
@@ -31,6 +58,12 @@ internal static class NavigationAndHoverHandler
             ISymbol? symbol = await ResolveSymbolAtProjectedOffsetAsync(snapshot, projOffset, ct).ConfigureAwait(false);
             if (symbol is not null)
             {
+                // Navigate generated M16 style symbols (DesignSystems.*, RaviaStyle*, RaviaThemeTokens.*) to CSS/source declarations.
+                if (StylesheetNavigationHelper.TryResolveGeneratedStyleSymbolLocations(symbol, snapshot, out List<LspLocation> styleGenLocs))
+                {
+                    return styleGenLocs;
+                }
+
                 // Navigate generated localization catalog members (including AppStrings.For(loc).Key via nested View struct) directly to the template .arb/.ravia.l10n.json key!
                 if (snapshot.LocalizationKeyLocations is not null &&
                     symbol is IPropertySymbol or IMethodSymbol &&
@@ -44,7 +77,7 @@ internal static class NavigationAndHoverHandler
                         : catalogType.Name;
                     if (snapshot.LocalizationKeyLocations.TryGetValue((catalogFullName, symbol.Name), out LspLocation l10nLoc))
                     {
-                        return l10nLoc;
+                        return new List<LspLocation> { l10nLoc };
                     }
                 }
 
@@ -52,21 +85,25 @@ internal static class NavigationAndHoverHandler
                 if (symbol is INamedTypeSymbol namedType &&
                     snapshot.PeerRaviaFilesByComponent.TryGetValue(namedType.Name, out string? peerRaviaPath))
                 {
-                    return new LspLocation(
-                        PositionMapper.FilePathToUri(peerRaviaPath),
-                        new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)));
+                    return new List<LspLocation>
+                    {
+                        new(
+                            PositionMapper.FilePathToUri(peerRaviaPath),
+                            new LspRange(new LspPosition(0, 0), new LspPosition(0, 0))),
+                    };
                 }
 
                 LspLocation? loc = TryResolveSymbolSourceLocation(symbol, document, snapshot);
                 if (loc is not null)
                 {
-                    return loc;
+                    return new List<LspLocation> { loc.Value };
                 }
             }
         }
 
         // Fast syntax fallback scanning paired code-behind (`App.ravia.cs`) while MSBuild warms up.
-        return TrySyntaxFallbackDefinition(document, offset);
+        LspLocation? fallback = TrySyntaxFallbackDefinition(document, offset);
+        return fallback.HasValue ? new List<LspLocation> { fallback.Value } : new List<LspLocation>();
     }
 
     public static async Task<LspHover?> HandleHoverAsync(
@@ -75,23 +112,26 @@ internal static class NavigationAndHoverHandler
         IRoslynWorkspace workspace,
         CancellationToken ct)
     {
+        if (document.Kind != OpenDocumentKind.RaviaMarkup)
+        {
+            return await StylesheetNavigationHelper.HandleStylesheetOrThemeHoverAsync(document, position, workspace, ct).ConfigureAwait(false);
+        }
+
         int offset = document.Positions.GetOffset(position);
 
-        // 1. Tailwind token hover inside `Class="..."`.
+        // 1. Tailwind token, public stylesheet class, Variant/StyleVariant, and <StyleScope Name> hover (with live theme overlay).
         CursorContext ctx = IncompleteCursorScanner.Detect(document.Text, offset);
-        if (ctx.Kind == CursorContextKind.TailwindClass)
+        if (ctx.Kind is CursorContextKind.TailwindClass or CursorContextKind.StyleVariantValue or CursorContextKind.StyleScopeName)
         {
-            string fullToken = ReadWholeTokenAt(document.Text, offset, stopOnQuote: true);
-            if (fullToken.Length > 0)
+            LspHover? m16Hover = await StylesheetNavigationHelper.TryHandleMarkupM16HoverAsync(
+                document,
+                offset,
+                ctx,
+                workspace,
+                ct).ConfigureAwait(false);
+            if (m16Hover is not null)
             {
-                CustomThemeModel customTheme = ProjectDiscovery.GetCustomThemeForFile(document.FilePath);
-                return new LspHover
-                {
-                    Contents = new LspMarkupContent
-                    {
-                        Value = $"**`{fullToken}`**\n\n{TailwindTokenDescriptions.DescribeToken(fullToken, customTheme)}",
-                    },
-                };
+                return m16Hover;
             }
         }
 

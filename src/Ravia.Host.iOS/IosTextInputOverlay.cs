@@ -24,6 +24,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
     private ThemeColorRgba _tfLastPlaceholderColor;
     private int _tfLastSelStart;
     private int _tfLastSelLen;
+    private bool _tfDeferredReloadInputViews;
 
     private PassThroughUITextView? _textView;
     private UILabel? _tvPlaceholderLabel;
@@ -40,6 +41,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
     private float _tvLastHeight;
     private int _tvLastSelStart;
     private int _tvLastSelLen;
+    private bool _tvDeferredReloadInputViews;
 
     private bool _pendingComposition;
     private bool _isShowing;
@@ -106,6 +108,8 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
     public void Hide()
     {
         _pendingComposition = false;
+        _tfDeferredReloadInputViews = false;
+        _tvDeferredReloadInputViews = false;
         _isShowing = false;
         if (_textField is not null)
         {
@@ -157,10 +161,11 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
         _textField.Frame = new CGRect(spec.X, spec.Y, spec.Width, spec.Height);
 
         IosKeyboardAppearanceKind appearance = MobileAutofillMapping.ResolveKeyboardAppearance(spec.TextColor);
-        bool traitsChanged = !_tfHasStyledOnce ||
+        bool nonAppearanceTraitChanged = !_tfHasStyledOnce ||
             _tfLastIsPassword != spec.IsPassword ||
-            _tfLastAutofill != spec.AutofillContentType ||
-            _tfLastAppearance != appearance;
+            _tfLastAutofill != spec.AutofillContentType;
+        bool appearanceChanged = !_tfHasStyledOnce || _tfLastAppearance != appearance;
+        bool traitsChanged = nonAppearanceTraitChanged || appearanceChanged;
         if (traitsChanged)
         {
             _textField.SecureTextEntry = spec.IsPassword;
@@ -169,7 +174,18 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
             _tfLastIsPassword = spec.IsPassword;
             _tfLastAutofill = spec.AutofillContentType;
             _tfLastAppearance = appearance;
-            if (_textField.IsFirstResponder)
+        }
+
+        if (traitsChanged || _tfDeferredReloadInputViews)
+        {
+            IosReloadInputViewsDecision reloadDecision = MobileOverlayAppearancePolicy.EvaluateIosReloadInputViews(
+                isFirstResponder: _textField.IsFirstResponder,
+                traitsChanged: traitsChanged,
+                nonAppearanceTraitChanged: nonAppearanceTraitChanged,
+                hasMarkedText: _textField.MarkedTextRange is not null,
+                previouslyDeferred: _tfDeferredReloadInputViews);
+            _tfDeferredReloadInputViews = reloadDecision.DeferUntilCompositionEnds;
+            if (reloadDecision.ReloadNow)
             {
                 _textField.ReloadInputViews();
             }
@@ -232,6 +248,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 
         if (_textView is not null && !_textView.Hidden)
         {
+            _tvDeferredReloadInputViews = false;
             if (_textView.IsFirstResponder)
             {
                 _ = _textView.ResignFirstResponder();
@@ -307,11 +324,12 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 
         IosKeyboardAppearanceKind appearance = MobileAutofillMapping.ResolveKeyboardAppearance(spec.TextColor);
         AutofillContentType effectiveAutofill = isImeProxy ? AutofillContentType.None : spec.AutofillContentType;
-        bool traitsChanged = !_tvHasStyledOnce ||
+        bool nonAppearanceTraitChanged = !_tvHasStyledOnce ||
             _tvLastAutofill != effectiveAutofill ||
-            _tvLastAppearance != appearance ||
             _tvLastIsMultiline != _activeIsMultiline ||
             _tvLastIsImeProxy != isImeProxy;
+        bool appearanceChanged = !_tvHasStyledOnce || _tvLastAppearance != appearance;
+        bool traitsChanged = nonAppearanceTraitChanged || appearanceChanged;
         if (traitsChanged)
         {
             _textView.KeyboardAppearance = MapKeyboardAppearance(appearance);
@@ -321,7 +339,18 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
             _tvLastAppearance = appearance;
             _tvLastIsMultiline = _activeIsMultiline;
             _tvLastIsImeProxy = isImeProxy;
-            if (_textView.IsFirstResponder)
+        }
+
+        if (traitsChanged || _tvDeferredReloadInputViews)
+        {
+            IosReloadInputViewsDecision reloadDecision = MobileOverlayAppearancePolicy.EvaluateIosReloadInputViews(
+                isFirstResponder: _textView.IsFirstResponder,
+                traitsChanged: traitsChanged,
+                nonAppearanceTraitChanged: nonAppearanceTraitChanged,
+                hasMarkedText: _textView.MarkedTextRange is not null,
+                previouslyDeferred: _tvDeferredReloadInputViews);
+            _tvDeferredReloadInputViews = reloadDecision.DeferUntilCompositionEnds;
+            if (reloadDecision.ReloadNow)
             {
                 _textView.ReloadInputViews();
             }
@@ -428,6 +457,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 
         if (_textField is not null && !_textField.Hidden)
         {
+            _tfDeferredReloadInputViews = false;
             if (_textField.IsFirstResponder)
             {
                 _ = _textField.ResignFirstResponder();
@@ -485,6 +515,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 
         _pendingComposition = _textField.MarkedTextRange is not null;
         if (_pendingComposition) return;
+        FlushDeferredTextFieldReloadIfReady();
         string text = _textField.Text ?? string.Empty;
         GetSelectionUtf16(_textField, text.Length, out int start, out int length);
         _tfLastSelStart = start;
@@ -520,6 +551,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
         UpdateTextViewPlaceholderVisibility();
         _pendingComposition = _textView.MarkedTextRange is not null;
         if (_pendingComposition) return;
+        FlushDeferredTextViewReloadIfReady();
         string text = _textView.Text ?? string.Empty;
         GetSelectionUtf16(_textView, text.Length, out int start, out int length);
         _tvLastSelStart = start;
@@ -700,6 +732,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
     private void ReleaseEditors()
     {
         _tfHasStyledOnce = _tvHasStyledOnce = false;
+        _tfDeferredReloadInputViews = _tvDeferredReloadInputViews = false;
         _pendingComposition = false;
         _isShowing = false;
 
@@ -742,11 +775,36 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
         }
     }
 
+    private void FlushDeferredTextFieldReloadIfReady()
+    {
+        if (_tfDeferredReloadInputViews && _textField is { MarkedTextRange: null })
+        {
+            _tfDeferredReloadInputViews = false;
+            if (_textField.IsFirstResponder)
+            {
+                _textField.ReloadInputViews();
+            }
+        }
+    }
+
+    private void FlushDeferredTextViewReloadIfReady()
+    {
+        if (_tvDeferredReloadInputViews && _textView is { MarkedTextRange: null })
+        {
+            _tvDeferredReloadInputViews = false;
+            if (_textView.IsFirstResponder)
+            {
+                _textView.ReloadInputViews();
+            }
+        }
+    }
+
     private sealed class TrackedTextField(IosMetalView metal, IosTextInputOverlay owner) : UITextField
     {
         public override void UnmarkText()
         {
             base.UnmarkText();
+            owner.FlushDeferredTextFieldReloadIfReady();
             if (owner._pendingComposition) owner.OnTextFieldEditingChanged(this, EventArgs.Empty);
         }
 
@@ -776,6 +834,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
         public override void UnmarkText()
         {
             base.UnmarkText();
+            owner.FlushDeferredTextViewReloadIfReady();
             if (owner._pendingComposition) owner.OnTextViewChanged(this, EventArgs.Empty);
         }
 

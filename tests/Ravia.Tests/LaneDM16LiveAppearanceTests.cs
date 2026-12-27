@@ -18,6 +18,7 @@ namespace Ravia.Tests;
 /// partial-ctor throw cleanup, <c>SmokeCheck</c> wiring (<c>MF7</c>), <see cref="LaneDShowcasePage"/>
 /// interactivity, <c>0 B</c> steady-state GC, and <c>&lt;= 1,000</c> LOC modularity (<c>MF8</c>).
 /// </summary>
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class LaneDM16LiveAppearanceTests
 {
     [Fact]

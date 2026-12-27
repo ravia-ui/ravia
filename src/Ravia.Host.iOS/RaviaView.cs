@@ -61,7 +61,7 @@ public sealed class RaviaView : UIView
         AddSubview(_underlayContainer);
         AddSubview(_metalView);
 
-        _hostContext = new EmbeddedIosHostContext(this);
+        _hostContext = new EmbeddedIosHostContext(this, OnAfterMainThreadAction);
         var gpuContext = new RaviaGpuContext();
         _nativeHostBackend = new IosNativeHostBackend(_underlayContainer, _metalView);
 
@@ -85,7 +85,8 @@ public sealed class RaviaView : UIView
                 services.RegisterIosBackgroundTasks();
             },
             onDisposeSurface: DisposeGpuSurface,
-            onHostInfrastructureReady: _hostContext.AttachHostInfrastructure);
+            onHostInfrastructureReady: _hostContext.AttachHostInfrastructure,
+            initialAccessibilityPreferences: _metalView.QueryAccessibilityPreferences());
 
         _hostContext.AttachRuntime(_runtime);
         if (configuration.NativeHostBackend is null)
@@ -174,6 +175,9 @@ public sealed class RaviaView : UIView
 
     /// <summary>Active <see cref="IRaviaBridge"/> bound to this embedded view.</summary>
     public IRaviaBridge Bridge => _runtime.Bridge;
+
+    /// <summary>Active per-view <see cref="IAppearanceService"/> when configured, or <c>null</c>.</summary>
+    public new IAppearanceService? Appearance => _runtime.Appearance;
 
     /// <summary>Underlying demand-driven <see cref="FrameLoopController"/>.</summary>
     public FrameLoopController Controller => _runtime.Controller;
@@ -331,6 +335,14 @@ public sealed class RaviaView : UIView
         }
     }
 
+    private void OnAfterMainThreadAction()
+    {
+        if (Volatile.Read(ref _disposedFlag) == 0 && _runtime is { NeedsFrame: true })
+        {
+            _displayLink?.RequestFrame();
+        }
+    }
+
     private void DisposeGpuSurface()
     {
         if (!_runtime.IsDisposed)
@@ -396,7 +408,7 @@ public sealed class RaviaView : UIView
             surface.GetConfiguredDimensions(out physicalWidth, out physicalHeight);
     }
 
-    private sealed class EmbeddedIosHostContext(RaviaView view) : IBridgeHostContext
+    private sealed class EmbeddedIosHostContext(RaviaView view, Action onAfterMainThreadAction) : IBridgeHostContext
     {
         private RaviaEmbeddedRuntime? _runtime;
         private IExternalTextureHost? _externalTextures;
@@ -430,7 +442,14 @@ public sealed class RaviaView : UIView
             {
                 if (!ShutdownToken.IsCancellationRequested)
                 {
-                    action();
+                    try
+                    {
+                        action();
+                    }
+                    finally
+                    {
+                        onAfterMainThreadAction();
+                    }
                 }
             });
             return true;

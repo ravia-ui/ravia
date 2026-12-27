@@ -1,0 +1,62 @@
+@theme {
+    --spacing-control: 10px;
+    --radius-control: 12px;
+    --radius-card: 14px;
+}
+
+.glass {
+    @apply backdrop-glass-md shadow-inner;
+    background: #FFFFFF20;
+    border-width: 1px;
+    border-color: #FFFFFF40;
+}
+
+.surface {
+    @apply glass;
+    border-radius: var(--radius-card);
+    padding: var(--spacing-card);
+}
+
+Button {
+    @apply glass px-4 py-2 rounded-xl;
+    min-width: 96px;
+    text-color: var(--color-content);
+    @apply hover:bg-brand/95 hover:text-on-brand;
+}
+
+Button.primary {
+    background: var(--color-brand);
+    text-color: var(--color-on-brand);
+    @apply hover:bg-brand/95 hover:text-on-brand;
+}
+
+Chip.pill {
+    @apply glass;
+    border-radius: 999px;
+}
+
+Text {
+    font-size: var(--font-size-body);
+}
+
+Panel {
+    @apply glass p-4;
+    border-radius: var(--radius-card);
+}
+
+Toolbar {
+    @apply glass;
+    gap: var(--spacing-toolbar);
+}
+
+Slider {
+    @part thumb {
+        @apply rounded-full bg-brand;
+    }
+}
+
+@scope editor {
+    Button {
+        padding: 4px 8px;
+    }
+}

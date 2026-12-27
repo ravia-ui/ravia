@@ -1,0 +1,45 @@
+@namespace __RAVIA_SAFE_NAMESPACE__
+@using __RAVIA_SAFE_NAMESPACE__.Controls
+@using Ravia.Controls
+
+<Col Class="w-full h-full p-6 gap-4 bg-app">
+    <Row Class="w-full items-center justify-between gap-3">
+        <Text TestId="app-title" Class="font-semibold text-primary">Ravia Styled App</Text>
+        <Text TestId="token-readout" Class="text-secondary">@($"{ActiveSystemLabel}: toolbar={ActiveToolbarSpacingPx:0}px · radius={ActiveCardRadiusPx:0}px · body={ActiveBodyFontSizePx:0}px")</Text>
+    </Row>
+
+    <Toolbar TestId="main-toolbar">
+        <Button TestId="sys-default" OnClick="SelectDefault">Default</Button>
+        <Button TestId="sys-glass" Variant="primary" OnClick="SelectGlass">Glass</Button>
+        <Button TestId="sys-compact" Class="px-5" OnClick="SelectCompact">Compact</Button>
+        <Button TestId="scheme-system" OnClick="SelectSystemScheme">System</Button>
+        <Button TestId="scheme-light" OnClick="SelectLightScheme">Light</Button>
+        <Button TestId="scheme-dark" OnClick="SelectDarkScheme">Dark</Button>
+    </Toolbar>
+
+    <Panel TestId="showcase-panel">
+        <Row Class="w-full items-center justify-between gap-3">
+            <Text TestId="active-status">Active system: @ActiveSystemLabel · Scheme: @ActiveSchemeLabel</Text>
+            <Chip TestId="pill-chip" Variant="ChipVariant.Filled" StyleVariant="pill" Label="Pill Badge" />
+        </Row>
+
+        <StyleScope Name="editor">
+            <Row Class="gap-3 items-center">
+                <Button TestId="editor-apply-btn" Variant="primary" Class="px-5" OnClick="IncrementApplies">Apply (@_applyCount)</Button>
+                <Button TestId="editor-secondary-btn" OnClick="ResetApplies">Reset</Button>
+            </Row>
+        </StyleScope>
+
+        <Box TestId="surface-card" Class="surface rounded-xl">
+            <Text>Live surface — switches Glass, Compact, and Default while preserving local rounded-xl.</Text>
+        </Box>
+
+        <Row Class="gap-3 items-center flex-wrap">
+            <Button TestId="clear-glass-btn" Class="backdrop-glass-none border-0">Flat Clear</Button>
+            <Button TestId="clear-all-btn" Class="backdrop-glass-none border-0 shadow-inner-none">No Inner Shadow</Button>
+            <Button TestId="unstyled-btn" Unstyled="true" Class="px-5">Unstyled</Button>
+        </Row>
+
+        <Slider TestId="accent-slider" Value="@_sliderValue" ValueChanged="OnSliderChanged" Min="0" Max="100" />
+    </Panel>
+</Col>

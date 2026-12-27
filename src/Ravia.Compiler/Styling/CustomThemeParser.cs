@@ -49,14 +49,34 @@ internal static partial class CustomThemeParser
         public readonly string SourcePath;
         public readonly bool HasExplicitLight;
         public readonly bool HasExplicitDark;
+        public readonly SourceSpan Span;
 
-        public RawColorDef(uint lightRgba8, uint darkRgba8, string sourcePath, bool hasExplicitLight = true, bool hasExplicitDark = true)
+        public RawColorDef(
+            uint lightRgba8,
+            uint darkRgba8,
+            string sourcePath,
+            bool hasExplicitLight = true,
+            bool hasExplicitDark = true,
+            SourceSpan? span = null)
         {
             LightRgba8 = lightRgba8;
             DarkRgba8 = darkRgba8;
             SourcePath = sourcePath;
             HasExplicitLight = hasExplicitLight;
             HasExplicitDark = hasExplicitDark;
+            Span = span ?? new SourceSpan(0, 1, 1, 1);
+        }
+    }
+
+    private readonly struct CssColorEntry
+    {
+        public readonly uint Rgba;
+        public readonly SourceSpan Span;
+
+        public CssColorEntry(uint rgba, SourceSpan span)
+        {
+            Rgba = rgba;
+            Span = span;
         }
     }
 
@@ -139,19 +159,18 @@ internal static partial class CustomThemeParser
                 diagnostics.Add(new CustomThemeDiagnostic(
                     def.SourcePath,
                     name,
-                    "color token name must match lowercase '[a-z][a-z0-9-]*'"));
+                    "color token name must match lowercase '[a-z][a-z0-9-]*'",
+                    span: def.Span));
                 continue;
             }
 
-            if (string.Equals(name, "transparent", StringComparison.Ordinal) ||
-                string.Equals(name, "black", StringComparison.Ordinal) ||
-                string.Equals(name, "white", StringComparison.Ordinal) ||
-                string.Equals(name, "badge", StringComparison.Ordinal))
+            if (IsReservedColorTokenName(name))
             {
                 diagnostics.Add(new CustomThemeDiagnostic(
                     def.SourcePath,
                     name,
-                    $"reserved Tailwind color token '{name}' cannot be redefined"));
+                    $"reserved Tailwind color token '{name}' cannot be redefined",
+                    span: def.Span));
                 continue;
             }
 
@@ -162,7 +181,8 @@ internal static partial class CustomThemeParser
                     diagnostics.Add(new CustomThemeDiagnostic(
                         def.SourcePath,
                         name,
-                        $"built-in semantic color slot '{builtInMember}' is overridden more than once (via alias '{name}')"));
+                        $"built-in semantic color slot '{builtInMember}' is overridden more than once (via alias '{name}')",
+                        span: def.Span));
                     continue;
                 }
 
@@ -221,7 +241,13 @@ internal static partial class CustomThemeParser
             ExportRawNonColorTokens(rawNonColorTokens));
     }
 
-    private static bool IsValidThemeTokenName(string name)
+    internal static bool IsReservedColorTokenName(string name) =>
+        string.Equals(name, "transparent", StringComparison.Ordinal) ||
+        string.Equals(name, "black", StringComparison.Ordinal) ||
+        string.Equals(name, "white", StringComparison.Ordinal) ||
+        string.Equals(name, "badge", StringComparison.Ordinal);
+
+    internal static bool IsValidThemeTokenName(string name)
     {
         if (string.IsNullOrEmpty(name))
         {
@@ -254,7 +280,8 @@ internal static partial class CustomThemeParser
         Dictionary<string, RawColorDef> target,
         List<CustomThemeDiagnostic> diagnostics,
         bool hasExplicitLight = true,
-        bool hasExplicitDark = true)
+        bool hasExplicitDark = true,
+        SourceSpan? span = null)
     {
         if (target.TryGetValue(name, out RawColorDef existing))
         {
@@ -263,17 +290,24 @@ internal static partial class CustomThemeParser
                 diagnostics.Add(new CustomThemeDiagnostic(
                     filePath,
                     name,
-                    $"conflicting definition for custom theme color '{name}' (already defined in '{Path.GetFileName(existing.SourcePath)}')"));
+                    $"conflicting definition for custom theme color '{name}' (already defined in '{Path.GetFileName(existing.SourcePath)}')",
+                    span: span));
             }
             else if ((hasExplicitLight && !existing.HasExplicitLight) || (hasExplicitDark && !existing.HasExplicitDark))
             {
-                target[name] = new RawColorDef(lightRgba, darkRgba, existing.SourcePath, existing.HasExplicitLight || hasExplicitLight, existing.HasExplicitDark || hasExplicitDark);
+                target[name] = new RawColorDef(
+                    lightRgba,
+                    darkRgba,
+                    existing.SourcePath,
+                    existing.HasExplicitLight || hasExplicitLight,
+                    existing.HasExplicitDark || hasExplicitDark,
+                    existing.Span);
             }
 
             return;
         }
 
-        target[name] = new RawColorDef(lightRgba, darkRgba, filePath, hasExplicitLight, hasExplicitDark);
+        target[name] = new RawColorDef(lightRgba, darkRgba, filePath, hasExplicitLight, hasExplicitDark, span);
     }
 
     private static void ParseJsonTheme(
@@ -501,8 +535,8 @@ internal static partial class CustomThemeParser
         List<CustomThemeDiagnostic> diagnostics)
     {
         string stripped = StripCssComments(content);
-        var lightMap = new Dictionary<string, uint>(StringComparer.Ordinal);
-        var darkMap = new Dictionary<string, uint>(StringComparer.Ordinal);
+        var lightMap = new Dictionary<string, CssColorEntry>(StringComparer.Ordinal);
+        var darkMap = new Dictionary<string, CssColorEntry>(StringComparer.Ordinal);
 
         int pos = 0;
         int len = stripped.Length;
@@ -605,10 +639,10 @@ internal static partial class CustomThemeParser
                     continue;
                 }
 
-                Dictionary<string, uint> targetMap = isDarkBlock ? darkMap : lightMap;
-                if (targetMap.TryGetValue(tokenName, out uint existingRgba))
+                Dictionary<string, CssColorEntry> targetMap = isDarkBlock ? darkMap : lightMap;
+                if (targetMap.TryGetValue(tokenName, out CssColorEntry existingEntry))
                 {
-                    if (existingRgba != rgba)
+                    if (existingEntry.Rgba != rgba)
                     {
                         diagnostics.Add(new CustomThemeDiagnostic(
                             filePath,
@@ -620,7 +654,7 @@ internal static partial class CustomThemeParser
                     continue;
                 }
 
-                targetMap[tokenName] = rgba;
+                targetMap[tokenName] = new CssColorEntry(rgba, declSpan);
             }
 
             pos = closeBrace + 1;
@@ -634,11 +668,12 @@ internal static partial class CustomThemeParser
 
         foreach (string name in allCssNames)
         {
-            bool hasLight = lightMap.TryGetValue(name, out uint lVal);
-            bool hasDark = darkMap.TryGetValue(name, out uint dVal);
-            uint effLight = hasLight ? lVal : dVal;
-            uint effDark = hasDark ? dVal : lVal;
-            AddOrCheckConflict(filePath, name, effLight, effDark, target, diagnostics, hasLight, hasDark);
+            bool hasLight = lightMap.TryGetValue(name, out CssColorEntry lEntry);
+            bool hasDark = darkMap.TryGetValue(name, out CssColorEntry dEntry);
+            uint effLight = hasLight ? lEntry.Rgba : dEntry.Rgba;
+            uint effDark = hasDark ? dEntry.Rgba : lEntry.Rgba;
+            SourceSpan entrySpan = hasLight ? lEntry.Span : dEntry.Span;
+            AddOrCheckConflict(filePath, name, effLight, effDark, target, diagnostics, hasLight, hasDark, entrySpan);
         }
     }
 

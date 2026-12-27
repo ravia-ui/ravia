@@ -13,6 +13,8 @@ internal enum CursorContextKind : byte
     CSharpExpression = 5,
     Directive = 6,
     PageRouteTemplate = 7,
+    StyleVariantValue = 8,
+    StyleScopeName = 9,
 }
 
 internal readonly record struct CursorContext(
@@ -23,7 +25,8 @@ internal readonly record struct CursorContext(
     int ReplaceStart = 0,
     int ReplaceLength = 0,
     bool IsPageConstraint = false,
-    int TagStart = 0);
+    int TagStart = 0,
+    string? AttributeName = null);
 
 /// <summary>
 /// Lexer-tolerant cursor context detector scanning raw <c>.ravia</c> source around the active caret
@@ -138,14 +141,14 @@ internal static class IncompleteCursorScanner
         int i2 = tagEnd;
         string? currentAttr = null;
         int valueStart = -1;
-        bool insideAttrQuote = false;
-        int parenDepth = 0;
+        char activeQuote = '\0';
+        bool inCSharpParenExpr = false;
 
         while (i2 < pos)
         {
             int iterStart = i2;
             char c = source[i2];
-            if (!insideAttrQuote)
+            if (activeQuote == '\0')
             {
                 if (c == '>')
                 {
@@ -201,11 +204,10 @@ internal static class IncompleteCursorScanner
                         i2++;
                     }
 
-                    if (i2 < pos && source[i2] == '"')
+                    if (i2 < pos && (source[i2] == '"' || source[i2] == '\''))
                     {
-                        insideAttrQuote = true;
+                        activeQuote = source[i2];
                         valueStart = i2 + 1;
-                        parenDepth = 0;
                         i2++;
                     }
                 }
@@ -219,22 +221,20 @@ internal static class IncompleteCursorScanner
             {
                 if (c == '@' && i2 + 1 < pos && source[i2 + 1] == '(')
                 {
-                    parenDepth++;
-                    i2 += 2;
+                    i2 = SkipBalancedCSharpParenthesized(source, i2 + 1, pos, out bool closed);
+                    if (!closed)
+                    {
+                        // Caret lies inside an unclosed `@(...)` C# expression within the attribute value.
+                        inCSharpParenExpr = true;
+                        break;
+                    }
+
                     continue;
                 }
 
-                if (parenDepth > 0)
+                if (c == activeQuote)
                 {
-                    if (c == '(') parenDepth++;
-                    else if (c == ')') parenDepth--;
-                    i2++;
-                    continue;
-                }
-
-                if (c == '"')
-                {
-                    insideAttrQuote = false;
+                    activeQuote = '\0';
                     currentAttr = null;
                     valueStart = -1;
                 }
@@ -243,7 +243,7 @@ internal static class IncompleteCursorScanner
             }
         }
 
-        if (!insideAttrQuote)
+        if (activeQuote == '\0')
         {
             ctx = new CursorContext(
                 CursorContextKind.AttributeName,
@@ -258,18 +258,30 @@ internal static class IncompleteCursorScanner
         // Inside a quoted attribute value.
         if (string.Equals(currentAttr, "Class", StringComparison.Ordinal))
         {
+            if (inCSharpParenExpr)
+            {
+                ctx = default;
+                return true;
+            }
+
             int tokStart = pos;
             while (tokStart > valueStart &&
                    !char.IsWhiteSpace(source[tokStart - 1]) &&
-                   source[tokStart - 1] != '"')
+                   source[tokStart - 1] != activeQuote)
             {
                 tokStart--;
+            }
+
+            if (tokStart < source.Length && source[tokStart] == '@')
+            {
+                ctx = default;
+                return true;
             }
 
             int tokEnd = pos;
             while (tokEnd < source.Length &&
                    !char.IsWhiteSpace(source[tokEnd]) &&
-                   source[tokEnd] != '"' &&
+                   source[tokEnd] != activeQuote &&
                    source[tokEnd] != '>')
             {
                 tokEnd++;
@@ -285,12 +297,62 @@ internal static class IncompleteCursorScanner
             return true;
         }
 
-        // Inside `Attr="@..."`, `@key="..."`, or `@bind-<Prop>="..."`: C# expression or member access.
+        // Inside `Variant="..."` / `Variant='...'`, `StyleVariant="..."` / `'...'`, or `<StyleScope Name="...">` / `'...'` literal values.
         string partialVal = source.Substring(valueStart, pos - valueStart);
+        bool isLiteralM16Variant = !inCSharpParenExpr &&
+            (string.Equals(currentAttr, "Variant", StringComparison.Ordinal) ||
+             string.Equals(currentAttr, "StyleVariant", StringComparison.Ordinal)) &&
+            !partialVal.StartsWith("@", StringComparison.Ordinal) &&
+            !partialVal.Contains('.');
+        if (isLiteralM16Variant)
+        {
+            int valEnd = pos;
+            while (valEnd < source.Length && source[valEnd] != activeQuote && source[valEnd] != '>')
+            {
+                valEnd++;
+            }
+
+            ctx = new CursorContext(
+                CursorContextKind.StyleVariantValue,
+                partialVal,
+                TargetTagName: tagName,
+                ReplaceStart: valueStart,
+                ReplaceLength: valEnd - valueStart,
+                TagStart: tagStart,
+                AttributeName: currentAttr);
+            return true;
+        }
+
+        bool isStyleScopeTag = string.Equals(tagName, "StyleScope", StringComparison.Ordinal) ||
+            string.Equals(tagName, "Ravia.StyleScope", StringComparison.Ordinal);
+        if (!inCSharpParenExpr &&
+            isStyleScopeTag &&
+            string.Equals(currentAttr, "Name", StringComparison.Ordinal) &&
+            !partialVal.StartsWith("@", StringComparison.Ordinal))
+        {
+            int valEnd = pos;
+            while (valEnd < source.Length && source[valEnd] != activeQuote && source[valEnd] != '>')
+            {
+                valEnd++;
+            }
+
+            ctx = new CursorContext(
+                CursorContextKind.StyleScopeName,
+                partialVal,
+                TargetTagName: tagName,
+                ReplaceStart: valueStart,
+                ReplaceLength: valEnd - valueStart,
+                TagStart: tagStart,
+                AttributeName: currentAttr);
+            return true;
+        }
+
+        // Inside `Attr="@..."`, `@key="..."`, `@bind-<Prop>="..."`, or C# enum member access like `Variant="ChipVariant.|"`.
         bool isCSharpAttr = string.Equals(currentAttr, "@key", StringComparison.Ordinal) ||
             (currentAttr is not null && currentAttr.StartsWith("@bind-", StringComparison.Ordinal) && currentAttr.IndexOf(':') < 0) ||
             partialVal.StartsWith("@", StringComparison.Ordinal) ||
-            (currentAttr is not null && currentAttr.StartsWith("On", StringComparison.Ordinal));
+            (currentAttr is not null && currentAttr.StartsWith("On", StringComparison.Ordinal)) ||
+            (string.Equals(currentAttr, "Variant", StringComparison.Ordinal) && partialVal.Contains('.'));
         if (isCSharpAttr)
         {
             if (TryDetectMemberAccessBeforeCaret(source, pos, out string recv, out string memPref, out int memStart))
@@ -321,6 +383,55 @@ internal static class IncompleteCursorScanner
         }
 
         return false;
+    }
+
+    internal static int SkipBalancedCSharpParenthesized(string text, int openParenIdx, int endLimit) =>
+        SkipBalancedCSharpParenthesized(text, openParenIdx, endLimit, out _);
+
+    internal static int SkipBalancedCSharpParenthesized(string text, int openParenIdx, int endLimit, out bool closed)
+    {
+        if (openParenIdx < 0 || openParenIdx >= endLimit || endLimit > text.Length || text[openParenIdx] != '(')
+        {
+            closed = false;
+            return openParenIdx;
+        }
+
+        int remaining = endLimit - openParenIdx;
+        int chunkLen = Math.Min(remaining, 128);
+        while (true)
+        {
+            string slice = text.Substring(openParenIdx, chunkLen);
+            int depth = 0;
+            foreach (SyntaxToken token in SyntaxFactory.ParseTokens(slice, options: CSharpLexerOptions))
+            {
+                if (token.IsKind(SyntaxKind.OpenParenToken))
+                {
+                    depth++;
+                }
+                else if (token.IsKind(SyntaxKind.CloseParenToken))
+                {
+                    depth--;
+                    if (depth == 0)
+                    {
+                        if (token.Span.End < chunkLen || chunkLen == remaining)
+                        {
+                            closed = true;
+                            return openParenIdx + token.Span.End;
+                        }
+
+                        break;
+                    }
+                }
+            }
+
+            if (chunkLen >= remaining)
+            {
+                closed = false;
+                return endLimit;
+            }
+
+            chunkLen = (int)Math.Min(remaining, (long)chunkLen * 4);
+        }
     }
 
     private static bool IsInsideCSharpContext(string source, int offset)

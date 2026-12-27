@@ -406,9 +406,10 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
             out ThemePalette desiredPalette);
 
         bool systemChanged = desiredSystem != _publishedSnapshot.EffectiveSystemId;
+        bool providerChanged = systemChanged || !ReferenceEquals(desiredProvider, _publishedProvider);
         bool schemeChanged = desiredEffectiveScheme != _publishedSnapshot.EffectiveColorScheme;
         bool paletteChanged = schemeChanged || !HostAppearanceCoordinator.ThemePalettesEqual(in desiredPalette, in _publishedPalette);
-        bool hasVisualDiff = systemChanged || paletteChanged;
+        bool hasVisualDiff = providerChanged || paletteChanged;
         bool hasMetadataDiff =
             desiredRequestedScheme != _publishedSnapshot.RequestedColorScheme ||
             _inheritsSystem != _publishedSnapshot.InheritsSystem ||
@@ -497,11 +498,12 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
                         out nextPalette);
 
                     bool systemChanged = desiredSystem != _publishedSnapshot.EffectiveSystemId;
+                    bool providerChanged = systemChanged || !ReferenceEquals(nextProvider, _publishedProvider);
                     bool schemeChanged = desiredEffectiveScheme != _publishedSnapshot.EffectiveColorScheme;
                     paletteChanged = schemeChanged || !HostAppearanceCoordinator.ThemePalettesEqual(in nextPalette, in _publishedPalette);
 
                     impact = StyleImpact.None;
-                    if (systemChanged)
+                    if (providerChanged)
                     {
                         impact |= StyleImpactClassifier.ClassifyProviderSwitch(_publishedProvider, nextProvider);
                     }
@@ -512,7 +514,7 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
                     }
 
                     bool metadataChanged =
-                        systemChanged ||
+                        providerChanged ||
                         desiredRequestedScheme != _publishedSnapshot.RequestedColorScheme ||
                         _inheritsSystem != _publishedSnapshot.InheritsSystem ||
                         _inheritsScheme != _publishedSnapshot.InheritsColorScheme;
@@ -533,7 +535,7 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
                                 InheritsColorScheme: _inheritsScheme,
                                 StyleVersion: _publishedSnapshot.StyleVersion);
                             _publishedProvider = nextProvider;
-                            if (systemChanged)
+                            if (providerChanged)
                             {
                                 metadataController = _controller;
                             }

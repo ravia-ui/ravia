@@ -184,14 +184,13 @@ internal sealed class AppearanceHostWiring : IDisposable
         explicitScene is not null &&
         ShouldPreserveSceneInitialPalette(explicitScene);
 
-    internal static AppearanceHostWiring AttachForSingleWindow(
+    internal static HostAppearanceCoordinator CreateCoordinatorAndRegisterBridge(
         RaviaAppConfiguration configuration,
         IRaviaBridge? bridge,
-        IRaviaScene scene,
         SystemColorScheme initialOsScheme,
         Func<Action, bool>? postToUiThread,
         Func<bool>? isUiThread,
-        bool preserveSceneInitialPalette = false)
+        bool registerOnBridge = true)
     {
         HostAppearanceCoordinator coordinator = HostAppearanceCoordinator.FromConfiguration(
             configuration,
@@ -202,15 +201,41 @@ internal sealed class AppearanceHostWiring : IDisposable
             isUiThread: isUiThread,
             coalesceNotifications: true);
 
-        WindowAppearanceHandle? handle = null;
-        try
+        if (registerOnBridge && bridge is RaviaBridgeServices bridgeServices)
         {
-            if (bridge is RaviaBridgeServices bridgeServices)
+            try
             {
                 bridgeServices.RegisterOrUpdateDefault(coordinator, ownsLifetime: false);
                 bridgeServices.RegisterOrUpdateDefault<IAppearanceService>(coordinator, ownsLifetime: false);
             }
+            catch
+            {
+                try
+                {
+                    coordinator.Dispose();
+                }
+                catch
+                {
+                    // Best-effort cleanup; preserve original registration exception.
+                }
 
+                throw;
+            }
+        }
+
+        return coordinator;
+    }
+
+    internal static AppearanceHostWiring AttachSceneToCoordinator(
+        HostAppearanceCoordinator coordinator,
+        RaviaAppConfiguration configuration,
+        IRaviaBridge? bridge,
+        IRaviaScene scene,
+        bool preserveSceneInitialPalette = false)
+    {
+        WindowAppearanceHandle? handle = null;
+        try
+        {
             handle = coordinator.AttachDeferredWindow(scene.StyleInvalidationTarget, scene: scene);
             if (bridge is not null)
             {
@@ -226,11 +251,60 @@ internal sealed class AppearanceHostWiring : IDisposable
         }
         catch
         {
-            scene.AttachAppearanceService(null);
-            handle?.Dispose();
-            coordinator.Dispose();
+            try
+            {
+                scene.AttachAppearanceService(null);
+            }
+            catch
+            {
+                // Best-effort detach; never skip handle or coordinator disposal.
+            }
+
+            try
+            {
+                handle?.Dispose();
+            }
+            catch
+            {
+                // Best-effort handle disposal; never skip coordinator disposal.
+            }
+
+            try
+            {
+                coordinator.Dispose();
+            }
+            catch
+            {
+                // Best-effort coordinator disposal; preserve original exception.
+            }
+
             throw;
         }
+    }
+
+    internal static AppearanceHostWiring AttachForSingleWindow(
+        RaviaAppConfiguration configuration,
+        IRaviaBridge? bridge,
+        IRaviaScene scene,
+        SystemColorScheme initialOsScheme,
+        Func<Action, bool>? postToUiThread,
+        Func<bool>? isUiThread,
+        bool preserveSceneInitialPalette = false)
+    {
+        HostAppearanceCoordinator coordinator = CreateCoordinatorAndRegisterBridge(
+            configuration,
+            bridge,
+            initialOsScheme,
+            postToUiThread,
+            isUiThread,
+            registerOnBridge: true);
+
+        return AttachSceneToCoordinator(
+            coordinator,
+            configuration,
+            bridge,
+            scene,
+            preserveSceneInitialPalette);
     }
 
     internal void BindController(FrameLoopController controller)
@@ -249,9 +323,32 @@ internal sealed class AppearanceHostWiring : IDisposable
         }
 
         _disposed = true;
-        _scene.AttachAppearanceService(null);
-        _handle.Dispose();
-        _coordinator.Dispose();
+        try
+        {
+            _scene.AttachAppearanceService(null);
+        }
+        catch
+        {
+            // Best-effort scene detach; never skip handle or coordinator disposal.
+        }
+
+        try
+        {
+            _handle.Dispose();
+        }
+        catch
+        {
+            // Best-effort handle disposal; never skip coordinator disposal.
+        }
+
+        try
+        {
+            _coordinator.Dispose();
+        }
+        catch
+        {
+            // Best-effort coordinator disposal.
+        }
     }
 }
 
@@ -288,8 +385,23 @@ internal sealed partial class DesktopWindowSession
         _appearanceHandle = null;
         if (handle is not null)
         {
-            _scene.AttachAppearanceService(null);
-            handle.Dispose();
+            try
+            {
+                _scene.AttachAppearanceService(null);
+            }
+            catch
+            {
+                // Best-effort scene detach; never skip handle disposal.
+            }
+
+            try
+            {
+                handle.Dispose();
+            }
+            catch
+            {
+                // Best-effort handle disposal.
+            }
         }
     }
 }

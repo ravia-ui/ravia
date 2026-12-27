@@ -9,6 +9,29 @@ namespace Ravia.Compiler.Styling;
 /// </summary>
 internal static partial class ComponentStyleParser
 {
+    private static readonly string[] DirectPropertySuggestionCandidates = BuildDirectPropertySuggestionCandidates();
+
+    private static string[] BuildDirectPropertySuggestionCandidates()
+    {
+        var list = new List<string>(StylePropertySchema.Entries.Length + 4);
+        for (int i = 0; i < StylePropertySchema.Entries.Length; i++)
+        {
+            StylePropertySchemaEntry entry = StylePropertySchema.Entries[i];
+            if (entry.CanonicalName.StartsWith("@apply:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            list.Add(entry.CanonicalName);
+            if (entry.Alias is not null)
+            {
+                list.Add(entry.Alias);
+            }
+        }
+
+        list.Sort(StringComparer.Ordinal);
+        return list.ToArray();
+    }
     public static ParsedStylesheetDocument Parse(StylesheetSourceFile source)
     {
         var themeTokens = new List<RawNonColorTokenSnapshot>();
@@ -427,7 +450,8 @@ internal static partial class ComponentStyleParser
 
             if (!StylePropertySchema.TryGetProperty(rawName, out StylePropertySchemaEntry schemaEntry))
             {
-                AddDiag("RAV091", keySpan, rawName, $"unknown style property '{rawName}'");
+                string suggestion = TailwindSuggestions.FormatDidYouMeanFromList(rawName, DirectPropertySuggestionCandidates, maxDistance: 2);
+                AddDiag("RAV091", keySpan, rawName, $"unknown style property '{rawName}'{suggestion}");
                 return;
             }
 

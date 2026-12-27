@@ -21,13 +21,32 @@ public static class RaviaHotReloadHandler
     }
 
     /// <summary>
-    /// Invoked by CoreCLR when IL metadata updates are applied; queues invalidation on all
-    /// live registered <see cref="ComponentHost"/> instances and wakes sleeping UI loops.
+    /// Invoked by CoreCLR when IL metadata updates are applied; filters out tracked generated
+    /// style-provider types (which commit in <c>ClearCache</c> and publish via
+    /// <see cref="RaviaStyleReloadRegistry"/>) and queues invalidation on live registered
+    /// <see cref="ComponentHost"/> instances for any remaining updated types.
     /// </summary>
     public static void UpdateApplication(Type[]? updatedTypes)
     {
         if (!MetadataUpdater.IsSupported)
         {
+            return;
+        }
+
+        UpdateApplicationCore(updatedTypes);
+    }
+
+    internal static void UpdateApplicationCore(Type[]? updatedTypes)
+    {
+        if (updatedTypes is not null)
+        {
+            Type[]? filtered = RaviaStyleReloadRegistry.FilterUpdatedTypes(updatedTypes, out bool allFilteredOut);
+            if (allFilteredOut)
+            {
+                return;
+            }
+
+            RaviaHotReloadRegistry.NotifyHotReload(filtered);
             return;
         }
 
