@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | 🟡 DX1.0 on local main for review · 0 of 8 slices verified |
+| **Status** | 🟡 DX-W1 active · DX1.0 signed off at `0c089e3e` · 1 of 8 slices verified |
 | **Updated** | 2026-12-27 |
-| **Next** | Review [integrated DX1.0](evidence.md#dx10-main-review) and proposed budgets |
+| **Next** | DX1.1 cleanup and DX1.2 preview in separate worktrees from `17833951` |
 | **Trackers** | [Progress](progress.md) · [Milestone](milestones/dx1.md) · [Waves](lanes/README.md) · [Plan](dx1.plan.md) |
 
 ## 1. Outcome
@@ -19,9 +19,9 @@ Keep one repository and the complete [RaviaUi.slnx](../../RaviaUi.slnx). A modul
 
 | Wave | Slice | Outcome | Status |
 |---|---|---|---|
-| DX-W0 | DX1.0 | Separate build, test, coverage and publish costs. Record warm and cold baselines. | 🟡 CI passed, AOT open |
-| DX-W1 | DX1.1 | Keep managed builds incremental and remove all run-owned Rust artifacts on exit. | ⬜ After W0 |
-| DX-W1 | DX1.2 | Preview changes, dependencies, selected checks and reasons without building. | ⬜ After W0 |
+| DX-W0 | DX1.0 | Separate build, test, coverage and publish costs. Record warm and cold baselines. | ✅ `0c089e3e` · signed off, F16 tracked separately |
+| DX-W1 | DX1.1 | Keep managed builds incremental and remove all run-owned Rust artifacts on exit. | 🟡 Authorized |
+| DX-W1 | DX1.2 | Preview changes, dependencies, selected checks and reasons without building. | 🟡 Authorized |
 | DX-W2 | DX1.3 | Run quick and affected checks on existing projects. Start with the language server. | ⬜ After both W1 slices |
 | DX-W3 | DX1.4 | Isolate SQLite first, then Maps. Prove that tests and coverage survive the moves. | ⬜ After W2 |
 | DX-W4 | DX1.5 | Split the most expensive remaining integration workload justified by the measurements. | ⬜ After W3 |
@@ -63,17 +63,19 @@ Use the [existing platform solutions](../../solutions/) and the [M9 build design
 
 ## 5. Proposed feedback budgets
 
-The [first full-length cold attempt](../benchmarks/validation-baseline.md) took 47 min 33 s and failed. It included competing activity and a host-specific workaround. The [direct cold recheck](../benchmarks/validation-baseline.md#direct-ci-recheck) passed in 46 min 9 s. Keep the warm targets provisional. Measure wall time from command invocation to the final result, including setup and subprocesses. Use the same host and input set. Report every run and the median separately for warm and cold conditions. Warm runs can reuse managed outputs and downloaded dependencies. They start without Rust compilation outputs from earlier runs.
+The [first full-length cold attempt](../benchmarks/validation-baseline.md) took 47 min 33 s and failed. It included competing activity and a host-specific workaround. The [direct cold recheck](../benchmarks/validation-baseline.md#direct-ci-recheck) passed in 46 min 9 s. The [integrated run](evidence.md#dx10-main-review) passed CI in 47 min 12 s with fresh project outputs. The 22.17 s median for a focused language server edit covers one project. Neither measurement verifies the proposed warm targets. Measure wall time from command invocation to the final result, including setup and subprocesses. Use the same host and input set. Report every run and the median separately for warm and cold conditions. Warm runs can reuse managed outputs and downloaded dependencies. They start without Rust compilation outputs from earlier runs.
 
 | Warm scenario | Target |
 |---|---:|
 | Explain a change | <2 s |
-| Quick check for an isolated edit | <30 s |
-| Typical affected task | <2 min |
-| Larger affected subsystem | <5 min |
-| Standard integration CI | <20 min initially |
+| Quick check for an isolated edit, focused tests rather than a complete suite | <30 s |
+| Typical affected task, managed-only | <2 min |
+| Larger affected subsystem, Three exempt until DX1.5 | <5 min |
+| Standard integration CI, goal for DX1.5 | <20 min |
 
-Record applicable AOT, mobile, docs and packaging costs individually and together with CI. The <20 min target is for standard CI alone. Full release verification has no time cap. Review the proposed budgets after [DX1.0 measurements](evidence.md). Never reach a time budget by silently dropping checks.
+**Accepted 2026-12-27.** Clippy and Rust coverage took 216 s from cold in the [diagnostic run](../benchmarks/validation-baseline.md#full-ci-with-the-host-repair), and per-run cleanup makes every run cold, so a Rust edit cannot meet the 2 min target. In integrated CI the Three suite ran for 10 min 28 s and `Ravia.Tests` alone for 20 min 46 s. The 22.17 s language server median covered 86 tests. Wave 9E raised the suite to 148, so that median is out of date and a new measurement is pending.
+
+Record applicable AOT, mobile, docs and packaging costs individually and together with CI. The <20 min target is for standard CI alone. Full release verification has no time cap. Revisit the budgets as [measurements](evidence.md) arrive. Never reach a time budget by silently dropping checks.
 
 ## 6. Later decisions
 

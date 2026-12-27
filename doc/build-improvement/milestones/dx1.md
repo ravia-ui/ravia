@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | 🟡 DX1.0 · [Main review](../evidence.md#dx10-main-review) · `0c089e3e` |
+| **Status** | 🟡 DX-W1 · DX1.0 [signed off](../evidence.md#dx10-main-review) at `0c089e3e` |
 | **Updated** | 2026-12-27 |
 | **Spec** | [Roadmap](../roadmap.md) · [Plan](../dx1.plan.md) · [Review](../dx1.review.md) · [Lane playbook](../lanes/README.md) |
 
@@ -10,7 +10,7 @@
 
 ## 0. Before starting
 
-- DX1.0 only is authorized. Later slices remain queued. Follow [AGENTS.md](../../../AGENTS.md) and current validation rules through the activation change itself.
+- DX1.1 and DX1.2 are authorized. Later slices remain queued. Follow [AGENTS.md](../../../AGENTS.md) and current validation rules through the activation change itself.
 - Confirm the branch, base, dirty files, active worktrees and the owner of the validation machine. Coordinate with [product lanes](../../roadmap/lanes/README.md) before touching shared files.
 - Use the [worktree register](../lanes/README.md#2-one-worktree-per-step). Each step, including 4a and 4b separately, requires its own branch, final main review, verified integration record and worktree retirement.
 - Keep the existing renderer, compiler, host, ABI, NativeAOT, zero-allocation and idle behavior intact. Maintain the 1,000-line limit for each non-test source file.
@@ -20,9 +20,9 @@
 
 | Slice | Owner | Deliverable | Status | Verified revision / evidence |
 |---|---|---|---|---|
-| DX1.0 | [A](../lanes/lane-a-build.md) + [D](../lanes/lane-d-verification.md) | Baseline | 🟡 CI passed, AOT open | [Working record](../../benchmarks/validation-baseline.md) |
-| DX1.1 | [A](../lanes/lane-a-build.md) | Incremental build and cleanup | ⬜ | — |
-| DX1.2 | [B](../lanes/lane-b-selection.md) | Read-only planner | ⬜ | — |
+| DX1.0 | [A](../lanes/lane-a-build.md) + [D](../lanes/lane-d-verification.md) | Baseline | ✅ Signed off | [`0c089e3e` results](../evidence.md#dx10-main-review) · recorded in `17833951` |
+| DX1.1 | [A](../lanes/lane-a-build.md) | Incremental build and cleanup | 🟡 | `dx/1-1-cleanup` from `17833951` |
+| DX1.2 | [B](../lanes/lane-b-selection.md) | Read-only planner | 🟡 | `dx/1-2-selector` from `17833951` |
 | DX1.3 | [B](../lanes/lane-b-selection.md) + A | Execution pilot | ⬜ | — |
 | DX1.4 | [C](../lanes/lane-c-tests.md) | SQLite → Maps | ⬜ | — |
 | DX1.5 | [C](../lanes/lane-c-tests.md) | Measured integration split | ⬜ | — |
@@ -33,12 +33,10 @@
 
 ### DX1.0 · Establish the baseline
 
-- [x] Fix the exact revision, host, toolchains, workload availability, cache definitions and repeat count. Record sample edits and expected dependencies before measuring.
-- [x] Inventory Rust output locations and measure peak, reclaimed and residual bytes. Use disposable isolated roots and remove run-owned files after every baseline run.
-- [x] Instrument existing stages without changing their order, flags, exit behavior or scope. Keep time spent inside child builds visible.
-- [x] Publish [cold, unchanged and edited measurements](../../benchmarks/validation-baseline.md), slowest cases, full CI attempts, and separate extra-gate applicability.
-- [x] Recheck the fixes together in [standard CI](../../benchmarks/validation-baseline.md#direct-ci-recheck).
-- [ ] Resolve the separate desktop AOT gate, review warnings and agree on feedback budgets before sign-off.
+[Plan](../dx1.plan.md#4-file-map-and-implementation-sequence) · [Measurements and cleanup](../../benchmarks/validation-baseline.md) · merged `0c089e3e` · [CI and docs passed](../evidence.md#dx10-main-review).
+
+- [x] Complete final review, including the outstanding warnings and separate F16 failure. Keep the standalone desktop gate unchanged.
+- [x] Agree on [warm feedback budgets](../roadmap.md#5-proposed-feedback-budgets) before sign-off and DX-W1 release.
 
 ### DX1.1 · Incremental builds and per-run Rust cleanup
 
@@ -86,7 +84,7 @@
 
 ## 3. Order and next step
 
-Finish DX1.0 review on local main. The user authorized integration onto `43b2accf`. DX1.1 and DX1.2 may branch from that reviewed baseline. Integrate and review each on main separately before DX1.3. Follow the [worktree register](../lanes/README.md#2-one-worktree-per-step) for subsequent checkpoints.
+DX-W0 is clear. DX1.1 and DX1.2 branch separately from `17833951`. Integrate and review each on main separately before DX1.3. Follow the [worktree register](../lanes/README.md#2-one-worktree-per-step) for subsequent checkpoints.
 
 ## 4. Work found during planning and building
 
@@ -99,10 +97,10 @@ Finish DX1.0 review on local main. The user authorized integration onto `43b2acc
 | F5 | Merged coverage alone does not establish that each expected report arrived. | [Coverage](../../../Makefile#L281) | DX1.4–6 | Planned |
 | F6 | Full validation has no dedicated general workflow in the current repository. | [Workflows](../../../.github/workflows/) | DX1.7 | Open |
 | F7 | Solution formatting can launch native iOS simulator builds on a cold machine. | [Measurements](../../benchmarks/validation-baseline.md) | DX1.1–3 | Open |
-| F8 | On this host a cold no-software Clippy invocation could not load a misaligned proc macro. | [Make fix](../../benchmarks/validation-baseline.md#worktree-fixes) | DX1.0 follow-up | Passed in worktree |
+| F8 | On this host a cold no-software Clippy invocation could not load a misaligned proc macro. | [Make fix](../../benchmarks/validation-baseline.md#worktree-fixes) | DX1.0 follow-up | Passed in integrated CI |
 | F9 | Some macOS test fixtures bypass the private temporary directory and clean their own work on normal return. Check interruption recovery. | [External fixture](../../../tests/Ravia.Host.MacOS.Tests/LaneDM9c2ExternalFixtureTests.cs#L163) | DX1.1 | Open |
 | F10 | A single Three allocation test ran for 263 s under coverage. Preserve the assertions and route by ownership. | [Full-load orbit](../../../tests/Ravia.Three.Tests/Interaction/OverlayZeroGcTests.cs#L13) | DX1.2–5 | Open |
-| F11 | The starter template failed its Metal smoke thresholds after a NativeAOT publish inside managed coverage. | [Smoke verification](../../benchmarks/validation-baseline.md#first-verification-of-f8-and-f11) | DX1.0 verification | Passed in worktree |
+| F11 | The starter template failed its Metal smoke thresholds after a NativeAOT publish inside managed coverage. | [Smoke verification](../../benchmarks/validation-baseline.md#first-verification-of-f8-and-f11) | DX1.0 verification | Passed in integrated CI |
 | F12 | The exhaustive color round-trip took 326 s under coverage. Profile separately and preserve exhaustive checks for relevant edits. | [Test](../../../tests/Ravia.Tests/LaneCW3bSplitColorTests.Color.cs#L10) | DX1.2–5 | Open |
 | F13 | Worker updates during an appearance flush could exhaust the UI reentrancy guard. | [Deterministic regression](../../benchmarks/validation-baseline.md#f13--appearance-updates-during-a-flush) | DX1.0 follow-up | Portable and macOS suites passed |
 | F14 | The post-resize GPU zero-allocation test reported 12,360 B across 15 frames during verification. | [Prior observation](../../benchmarks/m10-lane-f-verification.md) | Verification | [Passed unchanged](../../benchmarks/validation-baseline.md#verification-after-the-appearance-fix) |
@@ -119,7 +117,8 @@ Keep IDs stable. Add discoveries as they arise. Once a slice is committed and ve
 | 2026-12-27 | Affected checks per development task and full checks once per integrated revision after reliability is demonstrated. | Accepted target |
 | 2026-12-27 | Fix cold Clippy, Metal smoke and the appearance race in the DX1.0 worktree before handoff. | Authorized by user |
 | 2026-12-27 | Keep the standalone desktop AOT gate unchanged. Record the sample performance failures separately from the starter fixture. | Accepted |
-| 2026-12-27 | User confirmed main was safe. DX1.0 merged as `0c089e3e` for final review. | Local only |
+| 2026-12-27 | User confirmed main was safe. DX1.0 merged as `0c089e3e` for final review. | Recorded in `17833951` |
+| 2026-12-27 | DX1.0 signed off with F16 separate. Warm budgets accepted as amended. DX1.1 and DX1.2 authorized. | Accepted by user |
 | 2026-12-27 | Initial planning-only restriction. | Superseded for DX1.0 |
 | 2026-12-27 | Proceed with DX1.0 on its own branch. Ask the user whether it is safe before moving anything to main, where other agents are working. | Accepted |
 | 2026-12-27 | Remove Rust build artifacts and temporary files after every run. Supersedes retaining Cargo compilation outputs across runs. | Accepted |

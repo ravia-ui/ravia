@@ -2,7 +2,7 @@
 
 [Progress](../progress.md) · [Roadmap](../roadmap.md) · [Slice checklist](../milestones/dx1.md) · [Implementation plan](../dx1.plan.md)
 
-**Status** · 🟡 DX-W0 · DX1.0 on local main at `0c089e3e` for [final review](../evidence.md#dx10-main-review).
+**Status** · 🟡 DX-W1 · DX1.0 signed off at `0c089e3e` · [evidence](../evidence.md#dx10-main-review) · DX1.1 and DX1.2 started from `17833951`.
 
 ## 1. Before launching a wave
 
@@ -32,8 +32,8 @@ A wave can start after its predecessors have recorded evidence and the requested
 
 | Wave | Status | DX-A | DX-B | DX-C | DX-D | Serial checkpoint |
 |---|---|---|---|---|---|---|
-| DX-W0 | 🟡 CI passed, AOT open | [Timings](../../benchmarks/validation-baseline.md) | — | — | Track F16 separately | Approve baseline and targets |
-| DX-W1 | ⬜ Waiting | DX1.1 per-run cleanup | DX1.2 preview | — | Review assumptions | Review each separately on main. Both required before W2. |
+| DX-W0 | ✅ `0c089e3e` | [Baseline recorded](../../benchmarks/validation-baseline.md) | — | — | [CI and docs passed](../evidence.md#dx10-main-review), F16 separate | Signed off, budgets accepted |
+| DX-W1 | 🟡 Active from `17833951` | DX1.1 per-run cleanup | DX1.2 preview | — | Review assumptions | Review each separately on main. Both required before W2. |
 | DX-W2 | ⬜ Waiting | Runner settings | DX1.3 pilot | — | Start comparisons | Demonstrate a scoped language server edit |
 | DX-W3a | ⬜ Waiting | — | SQLite edges | DX1.4a SQLite | Inventory and coverage | Verify preserved cases and savings |
 | DX-W3b | ⬜ Waiting | — | Maps edges | DX1.4b Maps | Inventory and coverage | Verify native and Web consumers |
@@ -47,9 +47,9 @@ Use **nine short-lived worktrees for eight slices**. SQLite and Maps each get th
 
 | Step | Make `LANE` | Branch | Start from reviewed main containing | Worktree / main review |
 |---|---|---|---|---|
-| DX1.0 | `dx1-0` | `dx/1-0-baseline` | Roadmap commit `8d5cb0f3` | 🟡 Retained · `6f8fd25a` merged as `0c089e3e` · review open |
-| DX1.1 | `dx1-1` | `dx/1-1-cleanup` | DX1.0 | ⬜ / — |
-| DX1.2 | `dx1-2` | `dx/1-2-selector` | DX1.0 | ⬜ / — |
+| DX1.0 | `dx1-0` | `dx/1-0-baseline` | Roadmap commit `8d5cb0f3` | ✅ Worktree removed, branch kept · `6f8fd25a` merged onto `43b2accf` as `0c089e3e` · signed off, F16 separate |
+| DX1.1 | `dx1-1` | `dx/1-1-cleanup` | DX1.0 | 🟡 Created from `17833951` / — |
+| DX1.2 | `dx1-2` | `dx/1-2-selector` | DX1.0 | 🟡 Created from `17833951` / — |
 | DX1.3 | `dx1-3` | `dx/1-3-runner` | DX1.1 and DX1.2 | ⬜ / — |
 | DX1.4a | `dx1-4a` | `dx/1-4a-sqlite` | DX1.3 | ⬜ / — |
 | DX1.4b | `dx1-4b` | `dx/1-4b-maps` | DX1.4a | ⬜ / — |

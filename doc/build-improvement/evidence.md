@@ -2,7 +2,7 @@
 
 [Progress](progress.md) · [Plan](dx1.plan.md) · [Verification lane](lanes/lane-d-verification.md)
 
-**DX1.0 in progress.** See the [baseline record](../benchmarks/validation-baseline.md). The [integrated CI run](#dx10-main-review) passed in 47 min 12 s. Standalone desktop AOT failed separately. Baseline trials do not count as selector comparisons.
+**DX1.0 signed off 2026-12-27.** See the [baseline record](../benchmarks/validation-baseline.md). The [integrated CI run](#dx10-main-review) passed in 47 min 12 s. Standalone desktop AOT failed separately. Baseline trials do not count as selector comparisons.
 
 ## 1. Baseline protocol
 
@@ -57,7 +57,9 @@ Each gate ran serially on a separate disposable archive of `0c089e3e` with local
 | `make aot-check` | Failed after 102.30 s. M0 passed. M1 published, initialized Metal in 22.19 ms and drew the first frame in 30.12 ms. Over 120 frames it allocated 0 B and measured 5.449 ms mean, 9.608 ms p95 against the 8.33 ms gate. The remaining samples did not run. |
 | `make docs` | Passed in 139.92 s. DocFX reported zero warnings and Astro built 2,153 pages. |
 
-The formatter reported workspace warnings, the iOS SDK reported two local Xamarin settings warnings, Gradle reported deprecations and the native linker warned about duplicates. Keep F16 separate and the desktop gate unchanged. Final sign-off and proposed budgets remain open. Hold DX1.1 and DX1.2 pending review.
+The formatter reported workspace warnings, the iOS SDK reported two local Xamarin settings warnings, Gradle reported deprecations and the native linker warned about duplicates. Keep F16 separate and the desktop gate unchanged. The final review of `43b2accf..0c089e3e` found no defects. The user signed off and accepted the [amended budgets](roadmap.md#5-proposed-feedback-budgets). The worktree was removed after copying its 26 local logs to `artifacts/dx1/` on main.
+
+Two points carry forward. The 90.03% result leaves room for about 122 more uncovered lines before the gate fails. M1 measured 5.910, 8.430, 8.193 and 9.608 ms p95 across four runs and failed twice, with no run on a revision before DX1.0 to compare. Start F16 with a control on `43b2accf`.
 
 ## 2. Matched comparisons
 
