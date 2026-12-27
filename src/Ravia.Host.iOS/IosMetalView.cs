@@ -78,6 +78,7 @@ public sealed class IosMetalView : UIView
         EmbeddedWindowChanged?.Invoke();
         if (window != 0)
         {
+            SyncAccessibilityPreferences(renderIfDirty: false);
             OnIsolationChanged();
             _displayLink?.RequestFrame();
         }
@@ -145,7 +146,7 @@ public sealed class IosMetalView : UIView
         return new AccessibilityPreferences(
             prefersReducedMotion: UIAccessibility.IsReduceMotionEnabled,
             prefersReducedTransparency: UIAccessibility.IsReduceTransparencyEnabled,
-            prefersHighContrast: UIAccessibility.DarkerSystemColorsEnabled,
+            prefersHighContrast: UIAccessibility.DarkerSystemColorsEnabled || TraitCollection.AccessibilityContrast == UIAccessibilityContrast.High,
             invertColors: UIAccessibility.IsInvertColorsEnabled,
             systemColorScheme: scheme,
             osTextScale: textScale,
@@ -202,7 +203,7 @@ public sealed class IosMetalView : UIView
 
         AccessibilityPreferences prefs = QueryAccessibilityPreferences();
         _ = _controller.UpdateAccessibilityPreferences(in prefs, renderIfDirty);
-        if (renderIfDirty)
+        if (renderIfDirty && (_controller.IsDirty || _controller.HasActiveAnimations))
         {
             _displayLink?.RequestFrame();
         }

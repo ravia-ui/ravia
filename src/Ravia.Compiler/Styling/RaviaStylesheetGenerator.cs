@@ -237,7 +237,7 @@ public sealed class RaviaStylesheetGenerator : IIncrementalGenerator
             }
 
             string? rootNs = pair.Core.Left.Meta.Opts.RootNamespace;
-            string? providerSource = ComponentStyleEmitter.EmitProviders(rootNs, catalog);
+            string? providerSource = ComponentStyleEmitter.EmitProviders(rootNs, catalog, pair.Core.Left.Manifest);
             if (providerSource is not null)
             {
                 spc.AddSource(ComponentStyleEmitter.ProvidersHintName, providerSource);

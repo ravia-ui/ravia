@@ -85,6 +85,21 @@ internal readonly record struct StyleManifestTable(
         "LayoutBox",
     };
 
+    private static readonly string[] BuiltInPrimitiveSuggestionCandidates = BuildBuiltInPrimitiveSuggestionCandidates();
+
+    private static string[] BuildBuiltInPrimitiveSuggestionCandidates()
+    {
+        var list = new List<string>(BuiltInPrimitives.Count + 1);
+        foreach (string prim in BuiltInPrimitives)
+        {
+            list.Add(prim);
+        }
+
+        list.Add("Column");
+        list.Sort(StringComparer.Ordinal);
+        return list.ToArray();
+    }
+
     internal static IReadOnlyCollection<string> BuiltInPrimitiveNamesForTest => BuiltInPrimitives;
 
     public static bool TryResolveBuiltInPrimitive(string name, out string canonicalPrimitiveName)
@@ -105,13 +120,15 @@ internal readonly record struct StyleManifestTable(
         return false;
     }
 
-    public static LocalStyleTargetCandidate? ExtractTargetCandidate(GeneratorAttributeSyntaxContext ctx)
-    {
-        if (ctx.TargetSymbol is not INamedTypeSymbol typeSymbol)
-        {
-            return null;
-        }
+    public static LocalStyleTargetCandidate? ExtractTargetCandidate(GeneratorAttributeSyntaxContext ctx) =>
+        ctx.TargetSymbol is INamedTypeSymbol typeSymbol
+            ? ExtractTargetCandidate(typeSymbol, ctx.TargetNode)
+            : null;
 
+    internal static LocalStyleTargetCandidate? ExtractTargetCandidate(
+        INamedTypeSymbol typeSymbol,
+        SyntaxNode? targetNode)
+    {
         string? targetName = null;
         var parts = new List<string>();
         foreach (AttributeData attr in typeSymbol.GetAttributes())
@@ -133,16 +150,25 @@ internal readonly record struct StyleManifestTable(
             }
         }
 
+        if (targetName is null && parts.Count == 0)
+        {
+            return null;
+        }
+
         parts.Sort(StringComparer.Ordinal);
         bool inheritsComponent = InheritsFromRaviaComponent(typeSymbol);
-        Location loc = ctx.TargetNode.GetLocation();
+        Location loc = targetNode?.GetLocation()
+            ?? typeSymbol.Locations.FirstOrDefault(static l => l.IsInSource)
+            ?? Location.None;
         FileLinePositionSpan lineSpan = loc.GetLineSpan();
         string filePath = lineSpan.Path ?? string.Empty;
-        var span = new SourceSpan(
-            loc.SourceSpan.Start,
-            Math.Max(1, loc.SourceSpan.Length),
-            lineSpan.StartLinePosition.Line + 1,
-            lineSpan.StartLinePosition.Character + 1);
+        var span = loc.IsInSource
+            ? new SourceSpan(
+                loc.SourceSpan.Start,
+                Math.Max(1, loc.SourceSpan.Length),
+                lineSpan.StartLinePosition.Line + 1,
+                lineSpan.StartLinePosition.Character + 1)
+            : new SourceSpan(0, 1, 1, 1);
 
         return new LocalStyleTargetCandidate(
             typeSymbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
@@ -456,7 +482,8 @@ internal readonly record struct StyleManifestTable(
                     return true;
                 }
 
-                errorMessage = $"unknown built-in Ravia primitive 'ravia/{localTarget}'";
+                string primSuggestion = FormatPrefixedTargetSuggestion("ravia/", localTarget, BuiltInPrimitiveSuggestionCandidates, maxDistance: 2);
+                errorMessage = $"unknown built-in Ravia primitive 'ravia/{localTarget}'{primSuggestion}";
                 return false;
             }
 
@@ -499,7 +526,8 @@ internal readonly record struct StyleManifestTable(
                 return true;
             }
 
-            errorMessage = $"unknown style target '{queryKey}' (no referenced library manifest exports '{queryKey}')";
+            string qualifiedSuggestion = FormatQualifiedTargetSuggestion(queryKey);
+            errorMessage = $"unknown style target '{queryKey}' (no referenced library manifest exports '{queryKey}'){qualifiedSuggestion}";
             return false;
         }
 
@@ -551,8 +579,127 @@ internal readonly record struct StyleManifestTable(
             return true;
         }
 
-        errorMessage = $"unknown style target '{localTarget}' (not a built-in Ravia primitive and not exported by any referenced [assembly: RaviaStyleManifest])";
+        string bareSuggestion = FormatBareTargetSuggestion(localTarget);
+        errorMessage = $"unknown style target '{localTarget}' (not a built-in Ravia primitive and not exported by any referenced [assembly: RaviaStyleManifest]){bareSuggestion}";
         return false;
+    }
+
+    private static string FormatPrefixedTargetSuggestion(string prefix, string localTarget, string[] candidates, int maxDistance)
+    {
+        string? best = null;
+        int bestDist = maxDistance + 1;
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            string c = candidates[i];
+            if (Math.Abs(c.Length - localTarget.Length) >= bestDist)
+            {
+                continue;
+            }
+
+            int dist = TailwindSuggestions.ComputeDistance(localTarget, c);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                best = c;
+                if (dist == 1)
+                {
+                    break;
+                }
+            }
+        }
+
+        return best is null ? string.Empty : $" (did you mean '{prefix}{best}'?)";
+    }
+
+    private string FormatQualifiedTargetSuggestion(string queryKey)
+    {
+        HashSet<string> ambiguousKeys = BuildAmbiguousQualifiedTargetKeys();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var candidates = new List<string>(AllTargets.Length + BuiltInPrimitiveSuggestionCandidates.Length);
+        for (int i = 0; i < AllTargets.Length; i++)
+        {
+            string key = AllTargets[i].TargetKey;
+            if (seen.Add(key) && !ambiguousKeys.Contains(key))
+            {
+                candidates.Add(key);
+            }
+        }
+
+        for (int i = 0; i < BuiltInPrimitiveSuggestionCandidates.Length; i++)
+        {
+            string key = "ravia/" + BuiltInPrimitiveSuggestionCandidates[i];
+            if (seen.Add(key))
+            {
+                candidates.Add(key);
+            }
+        }
+
+        candidates.Sort(StringComparer.Ordinal);
+        return TailwindSuggestions.FormatDidYouMeanFromList(queryKey, candidates.ToArray(), maxDistance: 3);
+    }
+
+    private string FormatBareTargetSuggestion(string localTarget)
+    {
+        HashSet<string> ambiguousKeys = BuildAmbiguousQualifiedTargetKeys();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var candidates = new List<string>(BuiltInPrimitiveSuggestionCandidates.Length + AllTargets.Length);
+        for (int i = 0; i < BuiltInPrimitiveSuggestionCandidates.Length; i++)
+        {
+            if (seen.Add(BuiltInPrimitiveSuggestionCandidates[i]))
+            {
+                candidates.Add(BuiltInPrimitiveSuggestionCandidates[i]);
+            }
+        }
+
+        var localCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < AllTargets.Length; i++)
+        {
+            string local = AllTargets[i].LocalTargetName;
+            localCounts[local] = localCounts.TryGetValue(local, out int count) ? count + 1 : 1;
+        }
+
+        for (int i = 0; i < AllTargets.Length; i++)
+        {
+            StyleManifestEntry e = AllTargets[i];
+            if (ambiguousKeys.Contains(e.TargetKey))
+            {
+                continue;
+            }
+
+            string candidate = localCounts[e.LocalTargetName] == 1 && !BuiltInPrimitives.Contains(e.LocalTargetName)
+                ? e.LocalTargetName
+                : e.TargetKey;
+            if (seen.Add(candidate))
+            {
+                candidates.Add(candidate);
+            }
+        }
+
+        candidates.Sort(StringComparer.Ordinal);
+        return TailwindSuggestions.FormatDidYouMeanFromList(localTarget, candidates.ToArray(), maxDistance: 2);
+    }
+
+    private HashSet<string> BuildAmbiguousQualifiedTargetKeys()
+    {
+        var firstAssemblyByKey = new Dictionary<string, string>(AllTargets.Length, StringComparer.Ordinal);
+        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < AllTargets.Length; i++)
+        {
+            StyleManifestEntry e = AllTargets[i];
+            if (firstAssemblyByKey.TryGetValue(e.TargetKey, out string? firstAssembly))
+            {
+                if (!string.Equals(firstAssembly, e.AssemblyName, StringComparison.Ordinal))
+                {
+                    ambiguous.Add(e.TargetKey);
+                }
+            }
+            else
+            {
+                firstAssemblyByKey[e.TargetKey] = e.AssemblyName;
+            }
+        }
+
+        return ambiguous;
     }
 
     public static bool HasPublishedPart(EquatableArray<string> publishedParts, string partName)

@@ -79,6 +79,9 @@ public sealed unsafe partial class FrameArena : IDisposable
     private InputModality _inputModality;
     private ViewportInfo _viewportInfo;
     private ThemePalette _activePalette = ThemePalettes.Dark;
+    private const int PreserveFocusBitsetWords = (MaxNodes + 63) / 64;
+    private readonly ulong[] _preserveFocusBits0;
+    private readonly ulong[] _preserveFocusBits1;
     private uint _generation;
     private bool _disposed;
 
@@ -86,6 +89,8 @@ public sealed unsafe partial class FrameArena : IDisposable
     public FrameArena()
     {
         _basePtr = (byte*)NativeMemory.AlignedAlloc((nuint)TotalBytes, (nuint)AlignmentBytes);
+        _preserveFocusBits0 = new ulong[PreserveFocusBitsetWords];
+        _preserveFocusBits1 = new ulong[PreserveFocusBitsetWords];
         _activeHalf = 1; // First BeginFrame flips to half 0.
         _previousHalf = 0;
     }
@@ -465,6 +470,7 @@ public sealed unsafe partial class FrameArena : IDisposable
         SwapAndResetEffectRingBits();
         BeginFrameDirection(componentHost?.ResolveEffectiveRootRtl(_defaultRtl) ?? _defaultRtl);
         _nodeCount = 0;
+        Array.Clear(GetActivePreserveFocusBits());
         _utf8ByteCount = 0;
         _visualEffectCount = 0;
         _rippleCount = 0;
@@ -609,6 +615,102 @@ public sealed unsafe partial class FrameArena : IDisposable
 
     /// <summary>Synchronizes the active half-arena's <see cref="RippleEffect"/> count.</summary>
     internal void SyncRippleCount(uint rippleCount) => _rippleCount = rippleCount;
+
+    private ulong[] GetActivePreserveFocusBits() => _activeHalf == 0 ? _preserveFocusBits0 : _preserveFocusBits1;
+
+    private ulong[] GetPreviousPreserveFocusBits() => _previousHalf == 0 ? _preserveFocusBits0 : _preserveFocusBits1;
+
+    /// <summary>
+    /// Marks <paramref name="nodeIndex"/> in the active frame so clicking it without
+    /// <see cref="InteractionFlags.Focusable"/> preserves existing keyboard focus instead of blurring it
+    /// (O(1), 0 B GC on first and all subsequent uses, C#-only per-frame metadata with zero C-ABI impact).
+    /// </summary>
+    internal void MarkPreserveFocus(uint nodeIndex)
+    {
+        ThrowIfDisposed();
+        if (nodeIndex == ElementNode.NoneIndex || nodeIndex >= MaxNodes)
+        {
+            return;
+        }
+
+        GetActivePreserveFocusBits()[nodeIndex >> 6] |= 1UL << (int)(nodeIndex & 63u);
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> when <paramref name="nodeIndex"/> was explicitly opted into
+    /// preserving existing focus in the active frame via <see cref="MarkPreserveFocus"/> (O(1), 0 B GC).
+    /// </summary>
+    internal bool IsPreserveFocus(uint nodeIndex)
+    {
+        if (_disposed || nodeIndex >= _nodeCount || nodeIndex >= MaxNodes)
+        {
+            return false;
+        }
+
+        return (GetActivePreserveFocusBits()[nodeIndex >> 6] & (1UL << (int)(nodeIndex & 63u))) != 0UL;
+    }
+
+    /// <summary>
+    /// Copies preserve-focus metadata bits from the previous half-arena slice
+    /// <c>[prevNodeStart, prevNodeStart + count)</c> into the active half-arena slice
+    /// <c>[dstNodeStart, dstNodeStart + count)</c> during subtree memoization (0 B GC).
+    /// </summary>
+    internal void CopyPreserveFocusBitsFromPreviousHalf(uint prevNodeStart, uint dstNodeStart, uint count)
+    {
+        if (_disposed || _previousGeneration == 0 || count == 0)
+        {
+            return;
+        }
+
+        ulong[] prevBits = GetPreviousPreserveFocusBits();
+        ulong[] activeBits = GetActivePreserveFocusBits();
+        uint prevLimit = Math.Min(_previousNodeCount, (uint)MaxNodes);
+        for (uint i = 0; i < count; i++)
+        {
+            uint srcIdx = prevNodeStart + i;
+            uint dstIdx = dstNodeStart + i;
+            if (srcIdx >= prevLimit || dstIdx >= MaxNodes)
+            {
+                break;
+            }
+
+            ulong dstBit = 1UL << (int)(dstIdx & 63u);
+            if ((prevBits[srcIdx >> 6] & (1UL << (int)(srcIdx & 63u))) != 0UL)
+            {
+                activeBits[dstIdx >> 6] |= dstBit;
+            }
+            else
+            {
+                activeBits[dstIdx >> 6] &= ~dstBit;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Clears all active-half preserve-focus bits at and above <paramref name="startNodeIndex"/>
+    /// so checkpoint / <see cref="ErrorBoundary"/> rollbacks never leak marks onto reused node indices (0 B GC).
+    /// </summary>
+    private void ClearPreserveFocusBitsFrom(uint startNodeIndex)
+    {
+        if (startNodeIndex >= MaxNodes)
+        {
+            return;
+        }
+
+        ulong[] bits = GetActivePreserveFocusBits();
+        int wordIndex = (int)(startNodeIndex >> 6);
+        int bitOffset = (int)(startNodeIndex & 63u);
+        if (bitOffset != 0)
+        {
+            bits[wordIndex] &= (1UL << bitOffset) - 1UL;
+            wordIndex++;
+        }
+
+        if (wordIndex < bits.Length)
+        {
+            Array.Clear(bits, wordIndex, bits.Length - wordIndex);
+        }
+    }
 
     /// <summary>Checks whether <paramref name="generation"/> matches this live arena's active frame.</summary>
     internal bool IsBuilderActive(uint generation) =>
@@ -827,6 +929,7 @@ public sealed unsafe partial class FrameArena : IDisposable
             (nodes + checkpoint.MutatedLeafRootIndex)->NextSiblingIndex = checkpoint.PrevLeafRootNextSibling;
         }
 
+        ClearPreserveFocusBitsFrom(checkpoint.NodeCount);
         _nodeCount = checkpoint.NodeCount;
         _utf8ByteCount = checkpoint.Utf8ByteCount;
         _visualEffectCount = checkpoint.VisualEffectCount;
@@ -866,6 +969,8 @@ public sealed unsafe partial class FrameArena : IDisposable
         _disposed = true;
         _generation = 0;
         _previousGeneration = 0;
+        Array.Clear(_preserveFocusBits0);
+        Array.Clear(_preserveFocusBits1);
         ResetCanvasScopeTokens();
         ResetStyleScopeStack();
         if (_basePtr != null)

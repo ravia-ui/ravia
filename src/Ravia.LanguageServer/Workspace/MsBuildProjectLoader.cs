@@ -137,12 +137,11 @@ internal static class MsBuildProjectLoader
 
     public static Project ExcludeOpenMarkupFromAdditionalDocuments(Project project, string openMarkupFilePath)
     {
-        string normalizedOpen = Path.GetFullPath(openMarkupFilePath);
         var toRemove = new List<DocumentId>();
         foreach (TextDocument additional in project.AdditionalDocuments)
         {
             if (additional.FilePath is not null &&
-                string.Equals(Path.GetFullPath(additional.FilePath), normalizedOpen, StringComparison.OrdinalIgnoreCase))
+                StylesheetPathComparer.AreSameFilePath(additional.FilePath, openMarkupFilePath))
             {
                 toRemove.Add(additional.Id);
             }

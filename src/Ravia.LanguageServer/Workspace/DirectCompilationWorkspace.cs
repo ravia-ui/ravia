@@ -26,7 +26,9 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
     private readonly IReadOnlyDictionary<string, string>? _inMemoryPeerRaviaFiles;
     private readonly IReadOnlyDictionary<string, string>? _inMemoryLocalizationFiles;
     private readonly LocalizationGlobalOptions? _inMemoryLocalizationOptions;
-    private readonly ConcurrentDictionary<string, SyntaxTree> _csTreeCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly IReadOnlyDictionary<string, string>? _inMemoryStylesheetFiles;
+    private readonly IReadOnlyDictionary<string, string>? _inMemoryThemeFiles;
+    private readonly ConcurrentDictionary<string, SyntaxTree> _csTreeCache = new(StylesheetPathComparer.ExactComparer);
     private Func<IReadOnlyDictionary<string, string>>? _openDocumentTextsProvider;
 
     public void AttachOpenDocumentProvider(Func<IReadOnlyDictionary<string, string>> provider) =>
@@ -37,22 +39,44 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
         IReadOnlyDictionary<string, string>? inMemoryCsFiles = null,
         IReadOnlyDictionary<string, string>? inMemoryPeerRaviaFiles = null,
         IReadOnlyDictionary<string, string>? inMemoryLocalizationFiles = null,
-        LocalizationGlobalOptions? inMemoryLocalizationOptions = null)
+        LocalizationGlobalOptions? inMemoryLocalizationOptions = null,
+        IReadOnlyDictionary<string, string>? inMemoryStylesheetFiles = null,
+        IReadOnlyDictionary<string, string>? inMemoryThemeFiles = null)
     {
         _extraReferences = extraReferences ?? Array.Empty<MetadataReference>();
         _inMemoryCsFiles = inMemoryCsFiles;
         _inMemoryPeerRaviaFiles = inMemoryPeerRaviaFiles;
         _inMemoryLocalizationFiles = inMemoryLocalizationFiles;
         _inMemoryLocalizationOptions = inMemoryLocalizationOptions;
+        _inMemoryStylesheetFiles = inMemoryStylesheetFiles;
+        _inMemoryThemeFiles = inMemoryThemeFiles;
     }
 
     public Task<SemanticSnapshot?> GetSemanticSnapshotAsync(
         OpenDocument document,
         int probeRaviaOffset = -1,
         string? probeExpression = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        GetSemanticSnapshotCoreAsync(document, probeRaviaOffset, probeExpression, openDocumentTextsOverride: null, ct);
+
+    public Task<SemanticSnapshot?> GetSemanticSnapshotAsync(
+        OpenDocument document,
+        IReadOnlyDictionary<string, string>? openDocumentTextsOverride,
+        CancellationToken ct = default) =>
+        GetSemanticSnapshotCoreAsync(document, probeRaviaOffset: -1, probeExpression: null, openDocumentTextsOverride, ct);
+
+    private Task<SemanticSnapshot?> GetSemanticSnapshotCoreAsync(
+        OpenDocument document,
+        int probeRaviaOffset,
+        string? probeExpression,
+        IReadOnlyDictionary<string, string>? openDocumentTextsOverride,
+        CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (document.Kind != OpenDocumentKind.RaviaMarkup)
+        {
+            return Task.FromResult<SemanticSnapshot?>(null);
+        }
 
         ProjectedDocument projected = probeRaviaOffset >= 0 && probeExpression is not null
             ? VirtualCSharpProjector.Project(document.Parsed, document.Text, probeRaviaOffset, probeExpression)
@@ -68,9 +92,9 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
         var trees = new List<SyntaxTree> { projectedTree };
         var peerMap = new Dictionary<string, string>(StringComparer.Ordinal);
         var peerDocs = new List<RazorDocumentModel> { document.Parsed };
-        var includedPeerPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { document.FilePath };
+        var includedPeerPaths = new HashSet<string>(StylesheetPathComparer.ExactComparer) { document.FilePath };
         DiscoveredProjectInfo? projectInfo = null;
-        IReadOnlyDictionary<string, string>? liveOpenTexts = _openDocumentTextsProvider?.Invoke();
+        IReadOnlyDictionary<string, string>? liveOpenTexts = openDocumentTextsOverride ?? _openDocumentTextsProvider?.Invoke();
 
         if (_inMemoryCsFiles is not null)
         {
@@ -98,18 +122,23 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             // Include lightweight compiled stubs for closed peer .ravia files so <PeerComp> resolves cleanly.
             foreach (KeyValuePair<string, string> peer in projectInfo.PeerRaviaFilesByComponent)
             {
-                if (string.Equals(peer.Value, document.FilePath, StringComparison.OrdinalIgnoreCase))
+                if (StylesheetPathComparer.AreSameFilePath(peer.Value, document.FilePath))
                 {
                     continue;
                 }
 
-                if (liveOpenTexts is not null && liveOpenTexts.TryGetValue(peer.Value, out string? openPeerText))
+                if (StylesheetPathComparer.TryGetValue(liveOpenTexts, peer.Value, out string? openPeerText, out string? matchedOpenKey))
                 {
-                    RazorDocumentModel rawPeer = RazorParser.Parse(peer.Value, openPeerText, projectInfo.RootNamespace, projectInfo.ProjectDirectory);
+                    RazorDocumentModel rawPeer = RazorParser.Parse(peer.Value, openPeerText!, projectInfo.RootNamespace, projectInfo.ProjectDirectory);
                     RazorDocumentModel peerParsed = ProjectDiscovery.MergeImportsForDocument(rawPeer, projectInfo, liveOpenTexts);
                     peerDocs.Add(peerParsed);
                     includedPeerPaths.Add(peer.Value);
-                    ProjectedDocument peerProjected = VirtualCSharpProjector.Project(peerParsed, openPeerText);
+                    if (matchedOpenKey is not null)
+                    {
+                        includedPeerPaths.Add(matchedOpenKey);
+                    }
+
+                    ProjectedDocument peerProjected = VirtualCSharpProjector.Project(peerParsed, openPeerText!);
                     trees.Add(CSharpSyntaxTree.ParseText(peerProjected.ProjectedCode, parseOpts, path: peer.Value + ".ide.g.cs", cancellationToken: ct));
                 }
                 else if (File.Exists(peer.Value))
@@ -136,17 +165,22 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
 
                 string stem = Path.GetFileNameWithoutExtension(kvp.Key);
                 peerMap[stem] = kvp.Key;
-                if (string.Equals(kvp.Key, document.FilePath, StringComparison.OrdinalIgnoreCase))
+                if (StylesheetPathComparer.AreSameFilePath(kvp.Key, document.FilePath))
                 {
                     continue;
                 }
 
-                string peerText = liveOpenTexts is not null && liveOpenTexts.TryGetValue(kvp.Key, out string? openText)
-                    ? openText
+                string peerText = StylesheetPathComparer.TryGetValue(liveOpenTexts, kvp.Key, out string? openText, out string? matchedInMemoryKey)
+                    ? openText!
                     : kvp.Value;
                 RazorDocumentModel peerParsed = RazorParser.Parse(kvp.Key, peerText, document.Parsed.Namespace, Path.GetDirectoryName(kvp.Key));
                 peerDocs.Add(peerParsed);
                 includedPeerPaths.Add(kvp.Key);
+                if (matchedInMemoryKey is not null)
+                {
+                    includedPeerPaths.Add(matchedInMemoryKey);
+                }
+
                 ProjectedDocument peerProjected = VirtualCSharpProjector.Project(peerParsed, peerText);
                 trees.Add(CSharpSyntaxTree.ParseText(peerProjected.ProjectedCode, parseOpts, path: kvp.Key + ".ide.g.cs", cancellationToken: ct));
             }
@@ -157,13 +191,16 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
         {
             foreach (KeyValuePair<string, string> kvp in liveOpenTexts)
             {
-                if (includedPeerPaths.Contains(kvp.Key) || RazorParser.IsImportsFilePath(kvp.Key))
+                if (includedPeerPaths.Contains(kvp.Key) ||
+                    StylesheetPathComparer.ContainsSameFilePath(includedPeerPaths, kvp.Key) ||
+                    RazorParser.IsImportsFilePath(kvp.Key) ||
+                    StylesheetProjectHelper.IsStylesheetOrThemeFile(kvp.Key))
                 {
                     continue;
                 }
 
                 string peerProjDir = ProjectDiscovery.ResolveProjectDirectory(kvp.Key);
-                if (!string.Equals(peerProjDir, document.ProjectDirectory, StringComparison.OrdinalIgnoreCase))
+                if (!StylesheetPathComparer.DirectoryPathsEqual(peerProjDir, document.ProjectDirectory))
                 {
                     continue;
                 }
@@ -239,13 +276,44 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             }
         }
 
+        string? effectiveStyleRootNs = projectInfo?.ProjectFilePath is not null && !string.IsNullOrWhiteSpace(projectInfo.RootNamespace)
+            ? projectInfo.RootNamespace
+            : (document.RootNamespace ?? document.Parsed.Namespace);
+        StylesheetIdeContext stylesheets = StylesheetProjectHelper.BuildContext(
+            projectInfo?.ProjectFilePath,
+            projectInfo?.ProjectDirectory ?? document.ProjectDirectory,
+            effectiveStyleRootNs,
+            compilation,
+            liveOpenTexts,
+            _inMemoryStylesheetFiles,
+            _inMemoryThemeFiles,
+            ct);
+
+        List<(string HintName, string SourceCode)> styleGeneratedSources = StylesheetProjectHelper.EmitInMemoryGeneratedSources(stylesheets);
+        if (styleGeneratedSources.Count > 0)
+        {
+            var styleTrees = new SyntaxTree[styleGeneratedSources.Count];
+            for (int i = 0; i < styleGeneratedSources.Count; i++)
+            {
+                styleTrees[i] = CSharpSyntaxTree.ParseText(
+                    styleGeneratedSources[i].SourceCode,
+                    parseOpts,
+                    path: styleGeneratedSources[i].HintName,
+                    cancellationToken: ct);
+            }
+
+            compilation = compilation.AddSyntaxTrees(styleTrees);
+        }
+
         ComponentMetadataTable metadata = ComponentMetadataTable.Build(compilation, peerDocs, ct, l10nData.GeneratedCatalogFqns);
         AssetPackageTable assetPackages = AssetPackageTable.Build(
             compilation,
             projectInfo?.PackageId,
             projectInfo?.LocalAssets ?? EquatableArray<string>.Empty,
             ct);
-        CustomThemeModel customTheme = projectInfo?.CustomTheme ?? ProjectDiscovery.GetCustomThemeForFile(document.FilePath);
+        CustomThemeModel customTheme = stylesheets.ThemeFiles.Count > 0
+            ? stylesheets.CustomTheme
+            : (projectInfo?.CustomTheme ?? ProjectDiscovery.GetCustomThemeForFile(document.FilePath));
 
         HashSet<string>? resolvedCustomConstraints = CollectResolvedCustomConstraints(document.Parsed, compilation);
         if (!metadata.IsEmpty || resolvedCustomConstraints is { Count: > 0 })
@@ -278,9 +346,96 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             ComponentMetadata = metadata,
             AssetPackages = assetPackages,
             CustomTheme = customTheme,
+            Stylesheets = stylesheets,
             LocalizationKeyLocations = l10nData.KeyLocations.Count > 0 ? l10nData.KeyLocations : null,
             PeerParsedDocuments = peerDocs,
         });
+    }
+
+    public Task<StylesheetIdeContext> GetStylesheetContextAsync(OpenDocument document, CancellationToken ct = default) =>
+        GetStylesheetContextAsync(document, openDocumentTextsOverride: null, throwOnReadError: false, ct);
+
+    public Task<StylesheetIdeContext> GetStylesheetContextAsync(
+        OpenDocument document,
+        IReadOnlyDictionary<string, string>? openDocumentTextsOverride,
+        bool throwOnReadError = false,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        CSharpParseOptions parseOpts = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        var trees = new List<SyntaxTree>();
+        DiscoveredProjectInfo? projectInfo = null;
+
+        if (_inMemoryCsFiles is not null)
+        {
+            foreach (KeyValuePair<string, string> kvp in _inMemoryCsFiles)
+            {
+                trees.Add(CSharpSyntaxTree.ParseText(kvp.Value, parseOpts, path: kvp.Key, cancellationToken: ct));
+            }
+        }
+        else
+        {
+            projectInfo = ProjectDiscovery.DiscoverForFile(document.FilePath);
+            if (projectInfo.ProjectFilePath is null &&
+                !string.IsNullOrWhiteSpace(document.ProjectDirectory) &&
+                !StylesheetPathComparer.DirectoryPathsEqual(projectInfo.ProjectDirectory, document.ProjectDirectory))
+            {
+                projectInfo = ProjectDiscovery.DiscoverForFile(Path.Combine(document.ProjectDirectory, "_"));
+            }
+
+            foreach (string csPath in projectInfo.SiblingCSharpFiles)
+            {
+                if (TryGetDiskSyntaxTree(csPath, parseOpts, out SyntaxTree? tree) && tree is not null)
+                {
+                    trees.Add(tree);
+                }
+            }
+        }
+
+        string refDiscoveryPath = projectInfo?.ProjectFilePath is null && !string.IsNullOrWhiteSpace(document.ProjectDirectory)
+            ? Path.Combine(document.ProjectDirectory, "_")
+            : document.FilePath;
+        List<MetadataReference> refs = BuildReferences(refDiscoveryPath, projectInfo);
+        CSharpCompilation compilation = CSharpCompilation.Create(
+            "RaviaIdeStylesheetCtx",
+            trees,
+            refs,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        IReadOnlyDictionary<string, string>? liveOpenTexts = MergeActiveOpenDocument(
+            openDocumentTextsOverride ?? _openDocumentTextsProvider?.Invoke(),
+            document);
+        string projectDir = projectInfo?.ProjectDirectory ?? document.ProjectDirectory;
+        string? rootNs = projectInfo?.RootNamespace ?? document.RootNamespace;
+
+        StylesheetIdeContext ctx = StylesheetProjectHelper.BuildContext(
+            projectInfo?.ProjectFilePath,
+            projectDir,
+            rootNs,
+            compilation,
+            liveOpenTexts,
+            _inMemoryStylesheetFiles,
+            _inMemoryThemeFiles,
+            ct,
+            throwOnReadError: throwOnReadError);
+        return Task.FromResult(ctx);
+    }
+
+    private static IReadOnlyDictionary<string, string> MergeActiveOpenDocument(
+        IReadOnlyDictionary<string, string>? openTexts,
+        OpenDocument document)
+    {
+        var merged = new Dictionary<string, string>(StylesheetPathComparer.ExactComparer);
+        if (openTexts is not null)
+        {
+            foreach (KeyValuePair<string, string> kvp in openTexts)
+            {
+                merged[kvp.Key] = kvp.Value;
+            }
+        }
+
+        merged[document.FilePath] = document.Text;
+        return merged;
     }
 
     public void InvalidateFile(string filePath)

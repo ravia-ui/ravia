@@ -32,6 +32,12 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
     private uint _lastTargetComponentId;
     private uint _lastTargetStableKey;
     private float _lastFontSize;
+    private ushort _lastFontWeight;
+    private int _lastPxLeft;
+    private int _lastPxTop;
+    private int _lastPxWidth;
+    private int _lastPxHeight;
+    private bool _hasLayoutOnce;
     private int _lastSelStart;
     private int _lastSelLen;
     private bool _hasStyledOnce;
@@ -109,12 +115,30 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
             int pxWidth = Math.Max(1, (int)MathF.Round(spec.Width * safeDpi, MidpointRounding.AwayFromZero));
             int pxHeight = Math.Max(1, (int)MathF.Round(spec.Height * safeDpi, MidpointRounding.AwayFromZero));
 
-            var layoutParams = new FrameLayout.LayoutParams(pxWidth, pxHeight)
+            if (MobileOverlayAppearancePolicy.ShouldUpdateAndroidLayoutParams(
+                    _hasLayoutOnce,
+                    _lastPxLeft,
+                    _lastPxTop,
+                    _lastPxWidth,
+                    _lastPxHeight,
+                    pxLeft,
+                    pxTop,
+                    pxWidth,
+                    pxHeight))
             {
-                LeftMargin = pxLeft,
-                TopMargin = pxTop,
-            };
-            _editText.LayoutParameters = layoutParams;
+                var layoutParams = new FrameLayout.LayoutParams(pxWidth, pxHeight)
+                {
+                    LeftMargin = pxLeft,
+                    TopMargin = pxTop,
+                };
+                _editText.LayoutParameters = layoutParams;
+                _lastPxLeft = pxLeft;
+                _lastPxTop = pxTop;
+                _lastPxWidth = pxWidth;
+                _lastPxHeight = pxHeight;
+                _hasLayoutOnce = true;
+            }
+
             _editText.Visibility = ViewStates.Visible;
 
             if (!_hasStyledOnce || MathF.Abs(_lastFontSize - spec.FontSize) > 0.01f)
@@ -122,6 +146,22 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
                 // Match Ravia logical dp box geometry with Dip sizing so OS accessibility fontScale does not clip text.
                 _editText.SetTextSize(ComplexUnitType.Dip, spec.FontSize);
                 _lastFontSize = spec.FontSize;
+            }
+
+            if (!_hasStyledOnce || _lastFontWeight != spec.FontWeight)
+            {
+                int normalizedWeight = MobileOverlayAppearancePolicy.NormalizeAndroidFontWeight(
+                    spec.FontWeight,
+                    out bool useBoldLegacyFallback);
+                Typeface? typeface = OperatingSystem.IsAndroidVersionAtLeast(28)
+                    ? Typeface.Create(Typeface.Default, normalizedWeight, italic: false)
+                    : Typeface.Create(Typeface.Default, useBoldLegacyFallback ? TypefaceStyle.Bold : TypefaceStyle.Normal);
+                if (typeface is not null)
+                {
+                    _editText.Typeface = typeface;
+                }
+
+                _lastFontWeight = spec.FontWeight;
             }
 
             if (isImeProxy)
@@ -439,6 +479,8 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
 
     private void ReleaseEditors()
     {
+        _hasStyledOnce = false;
+        _hasLayoutOnce = false;
         _pendingComposition = false;
         _isShowing = false;
         if (_editText is not null)

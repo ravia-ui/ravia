@@ -7,7 +7,7 @@ namespace Ravia.Cli.Commands;
 
 internal static partial class AddCommand
 {
-    private sealed record AddWorkspace(
+    internal sealed record AddWorkspace(
         string CoreProjectPath,
         bool IsSplit,
         bool IsTestProject,
@@ -262,7 +262,7 @@ internal static partial class AddCommand
         doc.Save(writer);
     }
 
-    private static bool TryResolveWorkspace(
+    internal static bool TryResolveWorkspace(
         string? projectArg,
         string baseDir,
         out AddWorkspace? workspace,
@@ -581,5 +581,29 @@ internal static partial class AddCommand
             .FirstOrDefault(e => string.Equals(e.Name.LocalName, propertyName, StringComparison.OrdinalIgnoreCase));
         string? val = el?.Value.Trim();
         return string.IsNullOrWhiteSpace(val) ? null : val;
+    }
+
+    internal static string ReadRootNamespace(string csprojPath)
+    {
+        try
+        {
+            XDocument doc = AssetsGenerator.LoadXmlSafe(csprojPath);
+            string? explicitRoot = ReadProperty(doc, "RootNamespace");
+            if (!string.IsNullOrWhiteSpace(explicitRoot) &&
+                !explicitRoot.Contains("$(", StringComparison.Ordinal))
+            {
+                return explicitRoot;
+            }
+        }
+        catch
+        {
+            // Fall back to sanitized project filename below.
+        }
+
+        string stem = Path.GetFileNameWithoutExtension(csprojPath);
+        string sanitized = Regex.Replace(stem, @"[^a-zA-Z0-9_.]", "_");
+        sanitized = Regex.Replace(sanitized, @"(^|\.)([0-9])", "$1_$2");
+
+        return string.IsNullOrWhiteSpace(sanitized) ? "RaviaApp" : sanitized;
     }
 }

@@ -318,6 +318,31 @@ public sealed class LaneDM16LiveAppearancePortableTests
         Assert.True(HostAppearanceCoordinator.ThemePalettesEqual(customLight, paletteCoord.ResolvePalette(winPal.ActiveProvider, SystemColorScheme.Light)));
     }
 
+    [Fact]
+    public void MF4_ReentrantProviderReloadWithSameSystemIdStillHitsUiConvergenceGuard()
+    {
+        DesignSystemId id = DesignSystemId.FromName("Reload");
+        uint version = 1;
+        using var coordinator = new HostAppearanceCoordinator(
+            [new CustomPaletteProvider(id, ThemePalettes.Light, null)],
+            initialSystem: id,
+            initialColorScheme: ColorScheme.Light,
+            coalesceNotifications: true);
+
+        void Reload()
+        {
+            version++;
+            ThemePalette palette = version % 2 == 0 ? ThemePalettes.Dark : ThemePalettes.Light;
+            Assert.True(coordinator.TryReloadProvider(new CustomPaletteProvider(id, palette, null, version)));
+        }
+
+        var target = new CallbackInvalidationTarget(Reload);
+        using var window = coordinator.AttachWindow(target);
+        Reload();
+        Assert.Throws<InvalidOperationException>(coordinator.FlushPendingNotifications);
+        Assert.Equal(32, target.CallCount);
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
@@ -1039,11 +1064,11 @@ public sealed class LaneDM16LiveAppearancePortableTests
         public bool TryApplyPublicClass(StyleClassId classId, StyleConditionBucket state, StyleBreakpointBucket breakpoint, ref StyleOverride target, ref StyleImpact impact) => false;
     }
 
-    private sealed class CustomPaletteProvider(DesignSystemId id, ThemePalette? lightOverride, ThemePalette? darkOverride) : IStyleProvider
+    private sealed class CustomPaletteProvider(DesignSystemId id, ThemePalette? lightOverride, ThemePalette? darkOverride, uint version = 1u) : IStyleProvider
     {
         public DesignSystemId Id => id;
         public string Name => "Custom";
-        public uint Version => 1u;
+        public uint Version => version;
         public ThemePalette? LightPaletteOverride => lightOverride;
         public ThemePalette? DarkPaletteOverride => darkOverride;
         public bool HasTarget(StyleTargetId target) => false;

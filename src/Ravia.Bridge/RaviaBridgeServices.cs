@@ -344,4 +344,37 @@ public sealed partial class RaviaBridgeServices : IRaviaBridge, IServiceProvider
             RegisterOrUpdateDefault(factory, ownsLifetime: true);
         }
     }
+
+    private static object? TryReadBuiltInProperty(IRaviaBridge bridge, Type serviceType)
+    {
+        if (serviceType == typeof(IClipboard)) return bridge.Clipboard;
+        if (serviceType == typeof(IFileDialog)) return bridge.FileDialog;
+        if (serviceType == typeof(ISecureStore)) return bridge.SecureStore;
+        if (serviceType == typeof(IShare)) return bridge.Share;
+        if (serviceType == typeof(INotifications)) return bridge.Notifications;
+        if (serviceType == typeof(IMenuBar)) return bridge.MenuBar;
+        if (serviceType == typeof(ITrayIcon)) return bridge.TrayIcon;
+        if (serviceType == typeof(IHaptics)) return bridge.Haptics;
+        if (serviceType == typeof(IAppDirectories)) return bridge.AppDirectories;
+        if (serviceType == typeof(IWebAuthenticator)) return bridge.WebAuthenticator;
+        if (serviceType == typeof(IDeepLinkService)) return bridge.DeepLinks;
+        if (serviceType == typeof(IMediaPicker)) return bridge.MediaPicker;
+        if (serviceType == typeof(IPrintService)) return bridge.Print;
+        if (serviceType == typeof(ILauncher)) return bridge.Launcher;
+        if (serviceType == typeof(IPreferences)) return bridge.Preferences;
+        if (serviceType == typeof(IConnectivity)) return bridge.Connectivity;
+        if (serviceType == typeof(IAppInfo)) return bridge.AppInfo;
+        if (serviceType == typeof(IDeviceInfo)) return bridge.DeviceInfo;
+        if (serviceType == typeof(IPermissions)) return bridge.Permissions;
+        if (serviceType == typeof(IGeolocation)) return bridge.Geolocation;
+        if (serviceType == typeof(ISensors)) return bridge.Sensors;
+        if (serviceType == typeof(IWakelock)) return bridge.Wakelock;
+        if (serviceType == typeof(IBiometrics)) return bridge.Biometrics;
+        if (serviceType == typeof(IWindowManager)) return bridge.Windows;
+        if (serviceType == typeof(IAccessibilityAnnouncer)) return bridge.AccessibilityAnnouncer;
+        if (serviceType == typeof(IRestorationState)) return bridge.Restoration;
+        if (serviceType == typeof(IBackgroundTasks)) return bridge.BackgroundTasks;
+        if (serviceType == typeof(IRaviaCrashReporter)) return bridge.CrashReporter;
+        return null;
+    }
 }

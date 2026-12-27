@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Android.Content;
+using Android.Content.Res;
 using Android.OS;
 using Android.Runtime;
 using Android.Views;
@@ -35,6 +36,9 @@ public sealed class RaviaView : FrameLayout
     private readonly EmbeddedAndroidHostContext _hostContext;
     private readonly ActivityLifecycleAdapter? _activityCallbacks;
     private RaviaGpuSurface? _surface;
+    private AndroidAccessibilitySettingsObserver? _accessibilitySettingsObserver;
+    private AndroidPowerSaveReceiver? _powerSaveReceiver;
+    private bool _powerSaveReceiverRegistered;
     private bool _lifecycleRegistered;
     private bool _explicitPaused;
     private bool _activityStopped;
@@ -79,7 +83,7 @@ public sealed class RaviaView : FrameLayout
             _surfaceView,
             new LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
 
-        _hostContext = new EmbeddedAndroidHostContext(context, _activity, this);
+        _hostContext = new EmbeddedAndroidHostContext(context, _activity, this, OnAfterMainThreadAction);
         var gpuContext = new RaviaGpuContext();
         _nativeHostBackend = new AndroidNativeHostBackend(this, _underlayContainer, () => _surfaceView.DpiScale);
 
@@ -99,7 +103,9 @@ public sealed class RaviaView : FrameLayout
             },
             onDisposeSurface: DisposeGpuSurface,
             scrollPhysicsProfile: ScrollPhysicsProfile.AndroidSplineFling,
-            onHostInfrastructureReady: _hostContext.AttachHostInfrastructure);
+            onHostInfrastructureReady: _hostContext.AttachHostInfrastructure,
+            initialAccessibilityPreferences: AndroidAccessibilityPreferencesReader.Query(context),
+            postAppearanceFlush: _hostContext.TryPostCoalescedAction);
 
         _hostContext.AttachRuntime(_runtime);
         if (configuration.NativeHostBackend is null)
@@ -177,6 +183,9 @@ public sealed class RaviaView : FrameLayout
     /// <summary>Active <see cref="IRaviaBridge"/> bound to this embedded view.</summary>
     public IRaviaBridge Bridge => LiveRuntime.Bridge;
 
+    /// <summary>Active per-view <see cref="IAppearanceService"/> when configured, or <c>null</c>.</summary>
+    public IAppearanceService? Appearance => _runtime?.Appearance;
+
     /// <summary>Underlying demand-driven <see cref="FrameLoopController"/>.</summary>
     public FrameLoopController Controller => LiveRuntime.Controller;
 
@@ -208,6 +217,16 @@ public sealed class RaviaView : FrameLayout
     }
 
     /// <inheritdoc />
+    protected override void OnConfigurationChanged(Configuration? newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        if (Volatile.Read(ref _disposedFlag) == 0)
+        {
+            SyncAccessibilityPreferences();
+        }
+    }
+
+    /// <inheritdoc />
     protected override void OnAttachedToWindow()
     {
         base.OnAttachedToWindow();
@@ -219,6 +238,8 @@ public sealed class RaviaView : FrameLayout
         _isAttachedToWindow = true;
         _activityStopped = false;
         RegisterActivityLifecycleCallbacks();
+        RegisterAccessibilityObservers();
+        SyncAccessibilityPreferences();
         SyncLifecyclePause();
     }
 
@@ -226,6 +247,7 @@ public sealed class RaviaView : FrameLayout
     protected override void OnDetachedFromWindow()
     {
         _isAttachedToWindow = false;
+        UnregisterAccessibilityObservers();
         UnregisterActivityLifecycleCallbacks();
         SyncLifecyclePause();
         base.OnDetachedFromWindow();
@@ -271,6 +293,7 @@ public sealed class RaviaView : FrameLayout
 
     private void ReleaseResources()
     {
+        DetachAccessibilityObservers();
         UnregisterActivityLifecycleCallbacks();
         _overlayCoordinator.Dispose();
         _choreographer.Dispose();
@@ -378,6 +401,7 @@ public sealed class RaviaView : FrameLayout
     {
         if (Volatile.Read(ref _disposedFlag) != 0) return;
         _activityStopped = false;
+        SyncAccessibilityPreferences();
         SyncLifecyclePause();
     }
 
@@ -433,6 +457,98 @@ public sealed class RaviaView : FrameLayout
 
         _activity.Application.UnregisterActivityLifecycleCallbacks(_activityCallbacks);
         _lifecycleRegistered = false;
+    }
+
+    private void OnAfterMainThreadAction()
+    {
+        if (Volatile.Read(ref _disposedFlag) == 0 && _runtime is { NeedsFrame: true })
+        {
+            _choreographer?.RequestFrame();
+        }
+    }
+
+    private void SyncAccessibilityPreferences()
+    {
+        if (Volatile.Read(ref _disposedFlag) != 0 || _runtime is null || Context is null)
+        {
+            return;
+        }
+
+        AccessibilityPreferences prefs = AndroidAccessibilityPreferencesReader.Query(Context);
+        _ = _runtime.Controller.UpdateAccessibilityPreferences(in prefs, renderIfDirty: false);
+        if (_runtime.NeedsFrame)
+        {
+            _choreographer?.RequestFrame();
+        }
+    }
+
+    private void RegisterAccessibilityObservers()
+    {
+        if (Volatile.Read(ref _disposedFlag) != 0 || Context is null)
+        {
+            return;
+        }
+
+        _accessibilitySettingsObserver ??= new AndroidAccessibilitySettingsObserver(SyncAccessibilityPreferences);
+        _accessibilitySettingsObserver.Register(Context.ContentResolver);
+
+        if (!_powerSaveReceiverRegistered)
+        {
+            _powerSaveReceiver ??= new AndroidPowerSaveReceiver(SyncAccessibilityPreferences);
+            using var filter = new IntentFilter(PowerManager.ActionPowerSaveModeChanged);
+            try
+            {
+                if (OperatingSystem.IsAndroidVersionAtLeast(33))
+                {
+                    _ = Context.RegisterReceiver(_powerSaveReceiver, filter, ReceiverFlags.NotExported);
+                }
+                else
+                {
+#pragma warning disable CA1422 // Pre-API-33 BroadcastReceiver registration without ReceiverFlags.
+                    _ = Context.RegisterReceiver(_powerSaveReceiver, filter);
+#pragma warning restore CA1422
+                }
+
+                _powerSaveReceiverRegistered = true;
+            }
+            catch
+            {
+                // Ignore restricted BroadcastReceiver registration.
+            }
+        }
+    }
+
+    private void UnregisterAccessibilityObservers()
+    {
+        _accessibilitySettingsObserver?.Unregister(Context?.ContentResolver);
+        UnregisterPowerSaveReceiver();
+    }
+
+    private void DetachAccessibilityObservers()
+    {
+        _accessibilitySettingsObserver?.UnregisterAndDetach(Context?.ContentResolver);
+        _accessibilitySettingsObserver = null;
+        UnregisterPowerSaveReceiver();
+        _powerSaveReceiver?.Detach();
+        _powerSaveReceiver = null;
+    }
+
+    private void UnregisterPowerSaveReceiver()
+    {
+        if (!_powerSaveReceiverRegistered || _powerSaveReceiver is null)
+        {
+            return;
+        }
+
+        _powerSaveReceiverRegistered = false;
+        try
+        {
+            Context?.UnregisterReceiver(_powerSaveReceiver);
+        }
+        catch
+        {
+            // Ignore already-unregistered receiver during teardown.
+        }
     }
 
     private void DisposeGpuSurface()
@@ -557,8 +673,12 @@ public sealed class RaviaView : FrameLayout
     private sealed class EmbeddedAndroidHostContext(
         Context context,
         Activity? activity,
-        RaviaView view) : IBridgeHostContext
+        RaviaView view,
+        Action onAfterMainThreadAction) : IBridgeHostContext
     {
+        // Cached async MainLooper handler for coalesced appearance flushes; never disposed so queued
+        // Looper messages remain JNI-peer-safe during teardown.
+        private readonly Handler _mainHandler = new(Looper.MainLooper!);
         private RaviaEmbeddedRuntime? _runtime;
         private IExternalTextureHost? _externalTextures;
         private CancellationToken _shutdownToken = CancellationToken.None;
@@ -580,6 +700,30 @@ public sealed class RaviaView : FrameLayout
 
         public void PostMainThreadAction(Action action) => _ = TryPostMainThreadAction(action);
 
+        internal bool TryPostCoalescedAction(Action action)
+        {
+            ArgumentNullException.ThrowIfNull(action);
+            if (ShutdownToken.IsCancellationRequested)
+            {
+                return false;
+            }
+
+            return _mainHandler.Post(() =>
+            {
+                if (!ShutdownToken.IsCancellationRequested)
+                {
+                    try
+                    {
+                        action();
+                    }
+                    finally
+                    {
+                        onAfterMainThreadAction();
+                    }
+                }
+            });
+        }
+
         public bool TryPostMainThreadAction(Action action)
         {
             if (ShutdownToken.IsCancellationRequested)
@@ -593,7 +737,14 @@ public sealed class RaviaView : FrameLayout
                 {
                     if (!ShutdownToken.IsCancellationRequested)
                     {
-                        action();
+                        try
+                        {
+                            action();
+                        }
+                        finally
+                        {
+                            onAfterMainThreadAction();
+                        }
                     }
                 });
                 return true;
@@ -603,7 +754,14 @@ public sealed class RaviaView : FrameLayout
             {
                 if (!ShutdownToken.IsCancellationRequested)
                 {
-                    action();
+                    try
+                    {
+                        action();
+                    }
+                    finally
+                    {
+                        onAfterMainThreadAction();
+                    }
                 }
             });
         }

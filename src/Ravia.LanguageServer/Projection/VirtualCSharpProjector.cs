@@ -320,6 +320,13 @@ internal sealed partial class VirtualCSharpProjector
             return;
         }
 
+        if (string.Equals(el.TagName, "StyleScope", StringComparison.Ordinal) ||
+            string.Equals(el.TagName, "Ravia.StyleScope", StringComparison.Ordinal))
+        {
+            ProjectStyleScope(el, indent);
+            return;
+        }
+
         if (string.Equals(el.TagName, "DropTarget", StringComparison.Ordinal))
         {
             ProjectDropTarget(el, indent);
@@ -589,6 +596,11 @@ internal sealed partial class VirtualCSharpProjector
         if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
         {
             ProjectClassAttributeConditions(attr, indent);
+            return;
+        }
+
+        if (TryProjectM16StyleSelectorAttribute(attr, tagName, compVar, hasCompMetadata, compDesc, indent))
+        {
             return;
         }
 

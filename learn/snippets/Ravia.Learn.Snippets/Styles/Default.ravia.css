@@ -1,0 +1,44 @@
+.surface {
+    border-width: 1px;
+    border-radius: var(--radius-card);
+    padding: var(--spacing-card);
+}
+
+Button {
+    @apply px-4 py-2;
+    border-radius: var(--radius-control);
+    text-color: var(--color-content);
+}
+
+Button.primary {
+    background: var(--color-brand);
+    text-color: var(--color-on-brand);
+}
+
+Chip.pill {
+    border-radius: 999px;
+}
+
+Text {
+    font-size: var(--font-size-body);
+}
+
+Panel {
+    @apply surface;
+}
+
+Toolbar {
+    gap: var(--spacing-toolbar);
+}
+
+Slider {
+    @part thumb {
+        @apply rounded-full bg-brand;
+    }
+}
+
+@scope editor {
+    Button {
+        padding: 6px 12px;
+    }
+}

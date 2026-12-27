@@ -1,0 +1,18 @@
+@theme {
+    --color-brand: #2563EB;
+    --color-content: #18181B;
+    --color-on-brand: #FFFFFF;
+    --spacing-control: 8px;
+    --spacing-card: 16px;
+    --spacing-toolbar: var(--spacing-control);
+    --radius-control: 8px;
+    --radius-card: 12px;
+    --font-size-body: 14px;
+    --font-size-title: 18px;
+}
+
+@theme dark {
+    --color-brand: #60A5FA;
+    --color-content: #F4F4F5;
+    --color-on-brand: #09090B;
+}

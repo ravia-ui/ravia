@@ -31,15 +31,19 @@ internal static class CompletionHandler
         IRoslynWorkspace workspace,
         CancellationToken ct)
     {
+        if (document.Kind != OpenDocumentKind.RaviaMarkup)
+        {
+            return await StylesheetCompletionHelper.CompleteStylesheetOrThemeAsync(document, position, workspace, ct).ConfigureAwait(false);
+        }
+
         int offset = document.Positions.GetOffset(position);
         CursorContext ctx = IncompleteCursorScanner.Detect(document.Text, offset);
 
         return ctx.Kind switch
         {
-            CursorContextKind.TailwindClass => CompleteTailwind(
-                ctx.Prefix,
-                document.Positions.GetRange(ctx.ReplaceStart, ctx.ReplaceLength),
-                ProjectDiscovery.DiscoverForFile(document.FilePath)),
+            CursorContextKind.TailwindClass => await CompleteTailwindAsync(document, ctx, workspace, ct).ConfigureAwait(false),
+            CursorContextKind.StyleVariantValue => await CompleteStyleVariantOrCSharpAsync(document, offset, ctx, workspace, ct).ConfigureAwait(false),
+            CursorContextKind.StyleScopeName => await StylesheetCompletionHelper.CompleteStyleScopeNameAsync(document, ctx, workspace, ct).ConfigureAwait(false),
             CursorContextKind.TagName => await CompleteTagNamesAsync(document, ctx.Prefix, workspace, ct).ConfigureAwait(false),
             CursorContextKind.AttributeName => await CompleteAttributesAsync(document, ctx.TargetTagName, ctx.TagStart, ctx.Prefix, workspace, ct).ConfigureAwait(false),
             CursorContextKind.CSharpMemberAccess => await CompleteCSharpMembersAsync(document, offset, ctx, workspace, ct).ConfigureAwait(false),
@@ -50,9 +54,54 @@ internal static class CompletionHandler
         };
     }
 
-    private static LspCompletionList CompleteTailwind(string rawPrefix, LspRange replaceRange, DiscoveredProjectInfo projectInfo)
+    private static async Task<LspCompletionList> CompleteStyleVariantOrCSharpAsync(
+        OpenDocument document,
+        int offset,
+        CursorContext ctx,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
     {
-        CustomThemeModel customTheme = projectInfo.CustomTheme;
+        if (string.Equals(ctx.AttributeName, "Variant", StringComparison.Ordinal) &&
+            !string.IsNullOrWhiteSpace(ctx.TargetTagName))
+        {
+            SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
+            string effectiveNs = snapshot?.EffectiveNamespace ?? document.RootNamespace ?? document.Parsed.Namespace;
+            if (snapshot is not null &&
+                !snapshot.ComponentMetadata.IsEmpty &&
+                snapshot.ComponentMetadata.TryResolveComponent(ctx.TargetTagName!, effectiveNs, document.Parsed.Usings, out Ravia.Compiler.Parsing.ComponentDescriptor compDesc) &&
+                compDesc.HasNonStyleVariantParameter)
+            {
+                return await CompleteCSharpSymbolsAsync(document, offset, ctx.Prefix, workspace, ct).ConfigureAwait(false);
+            }
+        }
+
+        return await StylesheetCompletionHelper.CompleteStyleVariantValueAsync(document, ctx, workspace, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<LspCompletionList> CompleteTailwindAsync(
+        OpenDocument document,
+        CursorContext ctx,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
+    {
+        DiscoveredProjectInfo projectInfo = ProjectDiscovery.DiscoverForFile(document.FilePath);
+        StylesheetIdeContext stylesheets = await workspace.GetStylesheetContextAsync(document, ct).ConfigureAwait(false);
+        return CompleteTailwind(
+            ctx.Prefix,
+            document.Positions.GetRange(ctx.ReplaceStart, ctx.ReplaceLength),
+            projectInfo,
+            stylesheets);
+    }
+
+    private static LspCompletionList CompleteTailwind(
+        string rawPrefix,
+        LspRange replaceRange,
+        DiscoveredProjectInfo projectInfo,
+        StylesheetIdeContext? stylesheets = null)
+    {
+        CustomThemeModel customTheme = stylesheets is not null && stylesheets.ThemeFiles.Count > 0
+            ? stylesheets.CustomTheme
+            : projectInfo.CustomTheme;
         var items = new List<LspCompletionItem>(64);
         string variantPrefix = string.Empty;
         string tokenPrefix = rawPrefix;
@@ -149,9 +198,16 @@ internal static class CompletionHandler
             });
         }
 
+        StylesheetCompletionHelper.AppendPublicClassesToTailwindCompletions(
+            items,
+            variantPrefix,
+            tokenPrefix,
+            replaceRange,
+            stylesheets);
+
         if (customTheme.HasColors)
         {
-            string[] prefixes = { "bg-", "text-", "border-", "shadow-inner-", "ring-glow-", "shimmer-" };
+            string[] prefixes = { "bg-", "text-", "border-", "ring-", "shadow-", "from-", "via-", "to-", "shadow-inner-", "ring-glow-", "shimmer-" };
             for (int i = 0; i < customTheme.Colors.Length; i++)
             {
                 CustomThemeColorEntry color = customTheme.Colors[i];
@@ -561,6 +617,12 @@ internal static class CompletionHandler
                             Kind = LspCompletionItemKind.Property,
                             Detail = "Tailwind utility classes (bound to StyleOverride Style)",
                         });
+                    }
+
+                    if (!snapshot.ComponentMetadata.IsEmpty &&
+                        snapshot.ComponentMetadata.TryResolveComponent(tagName!, effectiveNs, document.Parsed.Usings, out Ravia.Compiler.Parsing.ComponentDescriptor resolvedCompDesc))
+                    {
+                        StylesheetCompletionHelper.AppendCustomComponentStyleAttributes(items, seenAttrs, prefix, resolvedCompDesc, hasMetadata: true);
                     }
                 }
             }

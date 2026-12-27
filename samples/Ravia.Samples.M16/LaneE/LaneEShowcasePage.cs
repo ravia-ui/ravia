@@ -60,12 +60,25 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
     private bool _simulateHover;
     private bool _simulateFocus;
     private bool _simulateReducedTransparencyCpu;
+#if DEBUG || RAVIA_DIAGNOSTICS
     private bool _stripDebugMetadata;
+#else
+    private readonly bool _stripDebugMetadata = true;
+#endif
 
     /// <summary>Creates the interactive <c>E9a</c> Effective Style Inspector showcase page.</summary>
     public LaneEShowcasePage()
     {
-        RebuildInspectorSummaryCache();
+        _inspectorLines = new byte[MaxInspectorLines][];
+        for (int i = 0; i < MaxInspectorLines; i++)
+        {
+            _inspectorLines[i] = new byte[LineBufferCapacityBytes];
+        }
+
+        _inspectorLineLengths = new int[MaxInspectorLines];
+        _inspectorLineIsPrimary = new bool[MaxInspectorLines];
+        _scratchLayers = new InspectorLayer[MaxInspectorLayers];
+        RefreshInspectorSummaryCacheIfNeeded();
     }
 
     /// <summary>Selected design system slot (<c>0</c>=Default, <c>1</c>=Glass, <c>2</c>=Compact).</summary>
@@ -89,11 +102,21 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
     /// <summary>True when <c>Unstyled="true"</c> is active.</summary>
     public bool UseUnstyled => _useUnstyled;
 
-    /// <summary>True when simulated Release stripped-debug mode is active.</summary>
+    /// <summary>True when simulated or Release stripped-debug mode is active.</summary>
     public bool StripDebugMetadata => _stripDebugMetadata;
 
+    /// <summary>Active style provider used by the Effective Style Inspector readout.</summary>
+    public ImmutableStyleProvider ActiveInspectorProvider => GetActiveInspectorProvider();
+
+    /// <summary>True when the active inspector provider carries compile-time debug metadata.</summary>
+    public bool EffectiveHasDebugMetadata => GetActiveInspectorProvider().HasDebugMetadata;
+
     /// <summary>Number of pre-formatted UTF-8 inspector summary lines currently cached.</summary>
-    public int CachedLineCount => _cachedLineCount;
+    public int CachedLineCount => _inspectorLineCount;
+
+    /// <summary>Returns the pre-formatted UTF-8 bytes of cached inspector line <paramref name="index"/> (<c>0 B</c> GC).</summary>
+    public ReadOnlySpan<byte> GetCachedInspectorLineUtf8(int index) =>
+        _inspectorLines[index].AsSpan(0, _inspectorLineLengths[index]);
 
     /// <summary>Updates requested and effective color scheme from the hosting shell without allocating on unchanged frames.</summary>
     public bool SyncShellAppearance(ColorScheme requestedScheme, SystemColorScheme effectiveScheme)
@@ -105,7 +128,7 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
 
         _requestedColorScheme = requestedScheme;
         _effectiveColorScheme = effectiveScheme;
-        RebuildInspectorSummaryCache();
+        RefreshInspectorSummaryCacheIfNeeded();
         return true;
     }
 
@@ -118,7 +141,7 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
         Ravia.Style root = Ravia.Style.Default with
         {
             Direction = FlexDirection.Column,
-            GapRow = 8f,
+            GapRow = 6f,
             Width = Dimension.Percent(100f),
         };
         _ = b.OpenCol(in root, componentId: b.OwnerId.Value, stableKey: 1u);
@@ -142,7 +165,7 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
         {
             _requestedColorScheme = snap.RequestedColorScheme;
             _effectiveColorScheme = snap.EffectiveColorScheme;
-            RebuildInspectorSummaryCache();
+            RefreshInspectorSummaryCacheIfNeeded();
         }
     }
 
@@ -170,13 +193,17 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
         if (mapped != _selectedSystemIndex)
         {
             _selectedSystemIndex = mapped;
-            RebuildInspectorSummaryCache();
+            RefreshInspectorSummaryCacheIfNeeded();
         }
     }
 
     private ImmutableStyleProvider GetActiveInspectorProvider()
     {
+#if DEBUG || RAVIA_DIAGNOSTICS
         ImmutableStyleProvider[] table = _stripDebugMetadata ? ProvidersNoDebug : ProvidersWithDebug;
+#else
+        ImmutableStyleProvider[] table = ProvidersNoDebug;
+#endif
         return table[Math.Clamp(_selectedSystemIndex, 0, table.Length - 1)];
     }
 
@@ -245,20 +272,28 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
         RenderChip(ref b, "hover:"u8, _simulateHover, ToggleHoverKey, 256u);
         RenderChip(ref b, "focus:"u8, _simulateFocus, ToggleFocusKey, 257u);
         RenderChip(ref b, "CPU/RedTransp"u8, _simulateReducedTransparencyCpu, ToggleReducedTranspCpuKey, 258u);
+#if DEBUG || RAVIA_DIAGNOSTICS
         RenderChip(ref b, "StripDebug"u8, _stripDebugMetadata, ToggleStripDebugKey, 259u);
+#else
+        RenderStatusPill(ref b, "Release (No DebugMeta)"u8, ToggleStripDebugKey, 259u);
+#endif
         b.CloseRow();
     }
 
     private void RenderPreviewAndInspector(ref FrameBuilder b)
     {
         bool isGlassPreview = _selectedSystemIndex == 1 && !_simulateReducedTransparencyCpu && Shared.M16ShowcaseShell.IsGlassVisuallyEnabled(ref b);
+        RenderTokenAdoptionStrip(ref b, isGlassPreview);
+
+        SystemTokenSpec activeTokens = ActiveTokenSpec;
         Ravia.Style previewCard = Ravia.Style.Default with
         {
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
             JustifyContent = JustifyContent.SpaceBetween,
-            Padding = Edges.Symmetric(8f, 10f),
-            BorderRadius = Corners.All(8f),
+            GapColumn = activeTokens.SpacingToolbar,
+            Padding = Edges.Symmetric(6f, 10f),
+            BorderRadius = Corners.All(activeTokens.RadiusCard),
             BorderWidth = 1f,
             BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
             Background = isGlassPreview
@@ -269,7 +304,7 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
 
         Ravia.Style previewLabel = Ravia.Style.Default with
         {
-            FontSize = 13f,
+            FontSize = activeTokens.FontSizeBody,
             FontWeight = 600,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
         };
@@ -292,9 +327,17 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
         StyleOverride local = BuildLocalOverride();
         var ctx = new ComponentStyleContext(provider, ButtonTarget, variant, _useUnstyled, conditions, StyleBreakpointBucket.None, in scopes);
         StyleOverride resolved = ctx.ResolveRoot(StyleOverride.None, in local, StyleClassId.None, out _);
-        Ravia.Style btnStyle = b.BuildStyle(FrameBuilder.ButtonDefaultStyle, in resolved);
+        ThemePalette activePalette = GetActivePalette(provider);
+        SafetyDegradationResult safety = EvaluateSafetyDegradation(in resolved, in activePalette);
+        StyleOverride previewResolved = ApplySafetyDegradation(in resolved, in safety);
+        Ravia.Style btnStyle = b.BuildStyle(FrameBuilder.ButtonDefaultStyle, in previewResolved);
+        btnStyle = btnStyle with
+        {
+            Background = ResolveCustomSlotTokenIfNeeded(btnStyle.Background, in activePalette),
+            TextColor = ResolveCustomSlotTokenIfNeeded(btnStyle.TextColor, in activePalette),
+        };
         uint previewIdx = b.OpenButton(in btnStyle, componentId: b.OwnerId.Value, stableKey: 300u);
-        b.ApplyStyleChannels(previewIdx, in resolved);
+        b.ApplyStyleChannels(previewIdx, in previewResolved);
         Ravia.Style btnTxt = Ravia.Style.Default with { FontSize = 14f, TextColor = btnStyle.TextColor };
         _ = b.Text(in btnTxt, "Inspected Button"u8, stableKey: 301u);
         b.CloseButton();
@@ -303,8 +346,8 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
         Ravia.Style inspectorCard = Ravia.Style.Default with
         {
             Direction = FlexDirection.Column,
-            GapRow = 3f,
-            Padding = Edges.All(8f),
+            GapRow = 2f,
+            Padding = Edges.All(6f),
             BorderRadius = Corners.All(8f),
             BorderWidth = 1f,
             BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
@@ -316,20 +359,20 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
 
         Ravia.Style primaryLineStyle = Ravia.Style.Default with
         {
-            FontSize = 12.5f,
+            FontSize = 12f,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
         };
         Ravia.Style secondaryLineStyle = Ravia.Style.Default with
         {
-            FontSize = 12f,
+            FontSize = 11.5f,
             TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
         };
 
-        int count = _cachedLineCount;
+        int count = _inspectorLineCount;
         for (int i = 0; i < count; i++)
         {
-            ReadOnlySpan<byte> utf8 = _lineBuffers[i].AsSpan(0, _lineLengths[i]);
-            if (_lineIsPrimary[i])
+            ReadOnlySpan<byte> utf8 = _inspectorLines[i].AsSpan(0, _inspectorLineLengths[i]);
+            if (_inspectorLineIsPrimary[i])
             {
                 _ = b.Text(in primaryLineStyle, utf8, stableKey: 400u + (uint)i);
             }
@@ -376,6 +419,41 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
         b.CloseButton();
     }
 
+#if !(DEBUG || RAVIA_DIAGNOSTICS)
+    private static void RenderStatusPill(
+        ref FrameBuilder b,
+        ReadOnlySpan<byte> labelUtf8,
+        uint pillKey,
+        uint txtKey)
+    {
+        Ravia.Style pill = Ravia.Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            AlignItems = AlignItems.Center,
+            JustifyContent = JustifyContent.Center,
+            Padding = Edges.Symmetric(3f, 6f),
+            BorderRadius = Corners.All(5f),
+            BorderWidth = 1f,
+            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
+            Background = ColorToken.FromTheme(ThemeColorId.Surface),
+        };
+        _ = b.OpenBox(
+            in pill,
+            componentId: b.OwnerId.Value,
+            stableKey: pillKey,
+            interaction: InteractionFlags.None,
+            eventSlotId: ElementNode.NoEventSlot);
+
+        Ravia.Style txt = Ravia.Style.Default with
+        {
+            FontSize = 12.5f,
+            TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
+        };
+        _ = b.Text(in txt, labelUtf8, stableKey: txtKey);
+        b.CloseBox();
+    }
+#endif
+
     /// <inheritdoc />
     protected override void OnEvent(in UiEvent e)
     {
@@ -388,12 +466,15 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
         switch (e.StableKey)
         {
             case SystemDefaultKey:
+                changed = _selectedSystemIndex != 0;
                 _selectedSystemIndex = 0;
                 break;
             case SystemGlassKey:
+                changed = _selectedSystemIndex != 1;
                 _selectedSystemIndex = 1;
                 break;
             case SystemCompactKey:
+                changed = _selectedSystemIndex != 2;
                 _selectedSystemIndex = 2;
                 break;
             case ToggleEditorScopeKey:
@@ -423,9 +504,11 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
             case ToggleReducedTranspCpuKey:
                 _simulateReducedTransparencyCpu = !_simulateReducedTransparencyCpu;
                 break;
+#if DEBUG || RAVIA_DIAGNOSTICS
             case ToggleStripDebugKey:
                 _stripDebugMetadata = !_stripDebugMetadata;
                 break;
+#endif
             default:
                 changed = false;
                 break;
@@ -433,7 +516,7 @@ public sealed partial class LaneEShowcasePage : RaviaComponent
 
         if (changed)
         {
-            RebuildInspectorSummaryCache();
+            RefreshInspectorSummaryCacheIfNeeded();
             StateHasChanged();
         }
     }

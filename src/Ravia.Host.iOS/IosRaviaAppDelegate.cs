@@ -207,80 +207,95 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         INativeHostBackend? nativeHostBackend = null;
 
         appConfig ??= RaviaAppConfiguration.TryCreateDefaultGeneratedPluginsConfiguration(imageFetcherFactory, videoPlayerFactory);
+        AccessibilityPreferences initialPrefs = _metalView.QueryAccessibilityPreferences();
+        HostAppearanceCoordinator? pendingCoordinator = null;
 
-        if (appConfig is not null)
+        try
         {
-            RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
-            bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
-            bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(static () => new IosAppDirectories());
-            RegisterDefaultD3cBridgeServices(bridgeServices, appConfig);
-            RaviaPluginContext pluginContext = appConfig.ApplyToHost(
-                hostContext,
-                bridgeServices,
-                _externalTextures,
-                _pluginDisposables,
-                imageFetcherFactory,
-                videoPlayerFactory);
-            _bridge = bridgeServices;
-            imageFetcherFactory = pluginContext.ImageFetcherFactory ?? imageFetcherFactory;
-            videoPlayerFactory = pluginContext.VideoPlayerFactory ?? videoPlayerFactory;
-            nativeHostBackend = pluginContext.NativeHostBackend;
-        }
-        else if (BridgeFactory is not null)
-        {
-            _bridge = BridgeFactory(hostContext);
-            if (_bridge is RaviaBridgeServices rbs)
+            if (appConfig is not null)
             {
-                rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
-                rbs.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
-                rbs.RegisterDefaultIfMissing<IAppDirectories>(static () => new IosAppDirectories());
-                RegisterDefaultD3cBridgeServices(rbs, appConfig: null);
+                RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
+                bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
+                bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(static () => new IosAppDirectories());
+                RegisterDefaultD3cBridgeServices(bridgeServices, appConfig);
+                pendingCoordinator = CreateAppearanceCoordinatorBeforePlugins(appConfig, bridgeServices, initialPrefs.SystemColorScheme);
+                RaviaPluginContext pluginContext = appConfig.ApplyToHost(
+                    hostContext,
+                    bridgeServices,
+                    _externalTextures,
+                    _pluginDisposables,
+                    imageFetcherFactory,
+                    videoPlayerFactory);
+                _bridge = bridgeServices;
+                imageFetcherFactory = pluginContext.ImageFetcherFactory ?? imageFetcherFactory;
+                videoPlayerFactory = pluginContext.VideoPlayerFactory ?? videoPlayerFactory;
+                nativeHostBackend = pluginContext.NativeHostBackend;
             }
-        }
-        else
-        {
-            var bridgeServices = new RaviaBridgeServices();
-            bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
-            bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
-            bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(static () => new IosAppDirectories());
-            RegisterDefaultD3cBridgeServices(bridgeServices, appConfig: null);
-            _bridge = bridgeServices;
-        }
+            else if (BridgeFactory is not null)
+            {
+                _bridge = BridgeFactory(hostContext);
+                if (_bridge is RaviaBridgeServices rbs)
+                {
+                    rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+                    rbs.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
+                    rbs.RegisterDefaultIfMissing<IAppDirectories>(static () => new IosAppDirectories());
+                    RegisterDefaultD3cBridgeServices(rbs, appConfig: null);
+                }
+            }
+            else
+            {
+                var bridgeServices = new RaviaBridgeServices();
+                bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+                bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
+                bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(static () => new IosAppDirectories());
+                RegisterDefaultD3cBridgeServices(bridgeServices, appConfig: null);
+                _bridge = bridgeServices;
+            }
 
-        _videoManager = new VideoManager(_surface, videoPlayerFactory?.Invoke());
-        _nativeHostBackend = new IosNativeHostBackend(_underlayContainer, _metalView);
-        _nativeHostManager = new NativeHostManager(nativeHostBackend ?? _nativeHostBackend);
-        _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
-        _imageManager.SetTrimGpuCacheHandler(aggressive => _surface.TrimImageCache(_gpuContext, aggressive));
+            _videoManager = new VideoManager(_surface, videoPlayerFactory?.Invoke());
+            _nativeHostBackend = new IosNativeHostBackend(_underlayContainer, _metalView);
+            _nativeHostManager = new NativeHostManager(nativeHostBackend ?? _nativeHostBackend);
+            _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
+            _imageManager.SetTrimGpuCacheHandler(aggressive => _surface.TrimImageCache(_gpuContext, aggressive));
 
-        if (appConfig is not null && appConfig.TryGetHostExtension<IRaviaScene>(out IRaviaScene? explicitScene))
-        {
-            _scene = explicitScene;
-        }
-        else if (appConfig?.RootFactory is not null)
-        {
-            _scene = ComponentSceneFactory.CreateDeferred(appConfig);
-        }
-        else
-        {
-            _scene = CreateScene() ?? throw new InvalidOperationException(
-                "IosRaviaAppDelegate requires either ConfigureApp(builder => builder.UseRoot<TRoot>()) or overriding CreateScene().");
-        }
+            if (appConfig is not null && appConfig.TryGetHostExtension<IRaviaScene>(out IRaviaScene? explicitScene))
+            {
+                _scene = explicitScene;
+            }
+            else if (appConfig?.RootFactory is not null)
+            {
+                _scene = ComponentSceneFactory.CreateDeferred(appConfig);
+            }
+            else
+            {
+                _scene = CreateScene() ?? throw new InvalidOperationException(
+                    "IosRaviaAppDelegate requires either ConfigureApp(builder => builder.UseRoot<TRoot>()) or overriding CreateScene().");
+            }
 
-        if (appConfig?.FocusRingMode is FocusRingMode mode)
-        {
-            _scene.ConfigureFocusRingMode(mode);
+            if (appConfig?.FocusRingMode is FocusRingMode mode)
+            {
+                _scene.ConfigureFocusRingMode(mode);
+            }
+
+            HostAppearanceCoordinator? coordinatorToAttach = pendingCoordinator;
+            pendingCoordinator = null;
+            AttachSceneAppearance(coordinatorToAttach, appConfig, _bridge, _scene);
+            _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
+            _scene.AttachViewportManager(_viewportManager);
+            _scene.AttachVideoManager(_videoManager);
+            _scene.AttachNativeHostManager(_nativeHostManager);
+            ComponentSceneFactory.MountDeferredRootIfPending(_scene);
+
+            var renderer = new SurfaceRendererAdapter(_gpuContext, _surface);
+            _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics) { HostNativeHosts = _nativeHostManager };
+            BindAppearanceController(_controller);
         }
-
-        _scene.AttachBridge(_bridge);
-        _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
-        _scene.AttachViewportManager(_viewportManager);
-        _scene.AttachVideoManager(_videoManager);
-        _scene.AttachNativeHostManager(_nativeHostManager);
-        ComponentSceneFactory.MountDeferredRootIfPending(_scene);
-
-        var renderer = new SurfaceRendererAdapter(_gpuContext, _surface);
-        _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics) { HostNativeHosts = _nativeHostManager };
+        catch
+        {
+            DisposeAppearanceWiring();
+            pendingCoordinator?.Dispose();
+            throw;
+        }
         if (initialMetrics.PhysicalWidth == 0 || initialMetrics.PhysicalHeight == 0) _controller.HandleResize(default);
         if (nativeHostBackend is null)
         {
@@ -697,6 +712,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         _shutdownCts?.Cancel();
         DisposeLifecycleD3c();
         _controller?.ReleaseDiagnosticsResources();
+        DisposeAppearanceWiring();
         _scene?.UnmountScene();
         _scene?.DetachWakeup();
         _scene?.AttachNativeHostManager(null);

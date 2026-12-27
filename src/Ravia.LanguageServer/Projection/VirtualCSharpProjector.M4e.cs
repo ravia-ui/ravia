@@ -101,4 +101,164 @@ internal sealed partial class VirtualCSharpProjector
 
         return false;
     }
+
+    private void ProjectStyleScope(RazorElementNode el, int indent)
+    {
+        for (int i = 0; i < el.Attributes.Length; i++)
+        {
+            RazorAttributeNode attr = el.Attributes[i];
+            if (string.Equals(attr.Name, "Name", StringComparison.Ordinal))
+            {
+                if (attr.ValueKind == RazorAttributeValueKind.Expression && !string.IsNullOrWhiteSpace(attr.Value))
+                {
+                    AppendIndent(indent);
+                    _sb.Append("_ = (");
+                    AppendMapped(attr.Value, attr.ValueSpan);
+                    _sb.AppendLine(");");
+                }
+            }
+            else if (string.Equals(attr.Name, "ScopeId", StringComparison.Ordinal))
+            {
+                if (attr.ValueKind == RazorAttributeValueKind.Expression && !string.IsNullOrWhiteSpace(attr.Value))
+                {
+                    AppendIndent(indent);
+                    _sb.Append("global::Ravia.StyleScopeId __ssi")
+                        .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                        .Append(" = (");
+                    AppendMapped(attr.Value, attr.ValueSpan);
+                    _sb.AppendLine(");");
+                }
+            }
+            else if (string.Equals(attr.Name, "@key", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(attr.Value))
+            {
+                AppendIndent(indent);
+                _sb.Append("_ = (");
+                AppendMapped(attr.Value, attr.ValueSpan);
+                _sb.AppendLine(");");
+            }
+            else if (attr.ValueKind == RazorAttributeValueKind.Expression && !string.IsNullOrWhiteSpace(attr.Value))
+            {
+                AppendIndent(indent);
+                _sb.Append("_ = (");
+                AppendMapped(attr.Value, attr.ValueSpan);
+                _sb.AppendLine(");");
+            }
+        }
+
+        for (int i = 0; i < el.Children.Length; i++)
+        {
+            if (el.Children[i] is RazorElementNode childEl &&
+                string.Equals(childEl.TagName, "ChildContent", StringComparison.Ordinal))
+            {
+                ProjectNodeList(childEl.Children, indent);
+            }
+            else
+            {
+                ProjectNode(el.Children[i], indent);
+            }
+        }
+
+        MaybeEmitScopedCursorProbe(el.Span.StartOffset, ComputeElementEndOffset(el), indent);
+    }
+
+    private bool TryProjectM16StyleSelectorAttribute(
+        RazorAttributeNode attr,
+        string tagName,
+        string? compVar,
+        bool hasCompMetadata,
+        ComponentDescriptor compDesc,
+        int indent)
+    {
+        bool isStyleVariantAttr = string.Equals(attr.Name, "StyleVariant", StringComparison.Ordinal);
+        bool isVariantAttr = string.Equals(attr.Name, "Variant", StringComparison.Ordinal);
+        bool isUnstyledAttr = string.Equals(attr.Name, "Unstyled", StringComparison.Ordinal);
+
+        if (!isStyleVariantAttr && !isVariantAttr && !isUnstyledAttr)
+        {
+            return false;
+        }
+
+        // Built-in primitives: always handle Variant / StyleVariant / Unstyled cleanly.
+        if (compVar is null)
+        {
+            if (attr.ValueKind == RazorAttributeValueKind.Expression && !string.IsNullOrWhiteSpace(attr.Value))
+            {
+                AppendIndent(indent);
+                if (isUnstyledAttr)
+                {
+                    _sb.Append("bool __un")
+                        .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                        .Append(" = (");
+                }
+                else
+                {
+                    _sb.Append("_ = (");
+                }
+
+                AppendMapped(attr.Value, attr.ValueSpan);
+                _sb.AppendLine(");");
+            }
+
+            return true;
+        }
+
+        // Custom components: preserve non-style Variant parameters (e.g., Chip.Variant = ChipVariant.Outlined).
+        if (isVariantAttr)
+        {
+            bool isStyleSelectorVariant = hasCompMetadata &&
+                !compDesc.HasNonStyleVariantParameter &&
+                (compDesc.HasVariantAsStyleVariantParameter || compDesc.HasStyleVariantParameter || compDesc.StyleTargetKey is not null);
+            if (!isStyleSelectorVariant)
+            {
+                return false;
+            }
+
+            if (attr.ValueKind == RazorAttributeValueKind.Expression && !string.IsNullOrWhiteSpace(attr.Value))
+            {
+                AppendIndent(indent);
+                _sb.Append("_ = (");
+                AppendMapped(attr.Value, attr.ValueSpan);
+                _sb.AppendLine(");");
+            }
+
+            return true;
+        }
+
+        if (isStyleVariantAttr)
+        {
+            if (hasCompMetadata && !compDesc.HasStyleVariantParameter && !compDesc.HasVariantAsStyleVariantParameter && compDesc.StyleTargetKey is null)
+            {
+                return false;
+            }
+
+            if (attr.ValueKind == RazorAttributeValueKind.Expression && !string.IsNullOrWhiteSpace(attr.Value))
+            {
+                AppendIndent(indent);
+                _sb.Append("_ = (");
+                AppendMapped(attr.Value, attr.ValueSpan);
+                _sb.AppendLine(");");
+            }
+
+            return true;
+        }
+
+        // Unstyled on custom components: allow both literal "true"/"false" and @boolExpr without CS0029/CS0117.
+        if (hasCompMetadata && !compDesc.HasUnstyledParameter && compDesc.StyleTargetKey is null)
+        {
+            return false;
+        }
+
+        if (attr.ValueKind == RazorAttributeValueKind.Expression && !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            AppendIndent(indent);
+            _sb.Append("bool __un")
+                .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(" = (");
+            AppendMapped(attr.Value, attr.ValueSpan);
+            _sb.AppendLine(");");
+        }
+
+        _ = tagName;
+        return true;
+    }
 }

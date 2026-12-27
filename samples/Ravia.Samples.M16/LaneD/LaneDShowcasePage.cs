@@ -11,7 +11,7 @@ namespace Ravia.Samples.M16.LaneD;
 /// cached redraw vs full layout rebuild counters, <c>BuiltInCpu</c> fallback, disposal safety,
 /// and <c>0 B</c> steady-state GC allocation.
 /// </summary>
-public sealed class LaneDShowcasePage : RaviaComponent
+public sealed partial class LaneDShowcasePage : RaviaComponent
 {
     private const uint AppSystemKeyBase = 100u;
     private const uint AppSchemeKeyBase = 110u;
@@ -86,6 +86,7 @@ public sealed class LaneDShowcasePage : RaviaComponent
         RenderAppControls(ref b);
         RenderWindowControls(ref b);
         RenderWindowCards(ref b);
+        RenderPlatformAppearanceSection(ref b);
         RenderStatusFooter(ref b);
 
         b.CloseCol();
@@ -246,7 +247,14 @@ public sealed class LaneDShowcasePage : RaviaComponent
             stableKey: 80u);
     }
 
-    private static void RenderChip(ref FrameBuilder b, ReadOnlySpan<byte> labelUtf8, bool active, uint buttonKey, uint textKey)
+    private static void RenderChip(
+        ref FrameBuilder b,
+        ReadOnlySpan<byte> labelUtf8,
+        bool active,
+        uint buttonKey,
+        uint textKey,
+        bool focusable = true,
+        bool preserveFocus = false)
     {
         Ravia.Style btn = Ravia.Style.Default with
         {
@@ -259,12 +267,19 @@ public sealed class LaneDShowcasePage : RaviaComponent
             BorderColor = ColorToken.FromTheme(active ? ThemeColorId.Accent : ThemeColorId.BorderSubtle),
             Background = ColorToken.FromTheme(active ? ThemeColorId.Accent : ThemeColorId.Surface),
         };
-        _ = b.OpenButton(
+        InteractionFlags interaction = focusable
+            ? InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.Hoverable
+            : InteractionFlags.Clickable | InteractionFlags.Hoverable;
+        uint btnIdx = b.OpenButton(
             in btn,
             componentId: b.OwnerId.Value,
             stableKey: buttonKey,
-            interaction: InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.Hoverable,
+            interaction: interaction,
             eventSlotId: ElementNode.SimpleEventSlot);
+        if (preserveFocus)
+        {
+            b.MarkPreserveFocus(btnIdx);
+        }
 
         Ravia.Style txt = Ravia.Style.Default with { FontSize = 12.5f, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
         _ = b.Text(in txt, labelUtf8, stableKey: textKey);
@@ -274,7 +289,18 @@ public sealed class LaneDShowcasePage : RaviaComponent
     /// <inheritdoc />
     protected override void OnEvent(in UiEvent e)
     {
-        if (_disposed || e.Kind != UiEventKind.Click)
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (HandlePlatformAppearanceEvent(in e))
+        {
+            StateHasChanged();
+            return;
+        }
+
+        if (e.Kind != UiEventKind.Click)
         {
             return;
         }
@@ -506,6 +532,7 @@ public sealed class LaneDShowcasePage : RaviaComponent
         _lastBatchInvalidationDelta = 0;
         _lastBatchFrameDelta = 0;
         SixStepExperimentPassed = false;
+        ResetPlatformAppearanceState();
         _coordinator = CreateCoordinator();
         _winA = CreateSimulatedWindow("Window A", _simulateCpuRenderer);
         _winB = CreateSimulatedWindow("Window B", _simulateCpuRenderer);

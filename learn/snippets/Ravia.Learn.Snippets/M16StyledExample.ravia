@@ -1,0 +1,34 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Controls
+
+<Col Class="w-full h-full p-6 gap-4 bg-app">
+    <Toolbar>
+        <Button OnClick="SelectDefault">Default</Button>
+        <Button Variant="primary" OnClick="SelectGlass">Glass</Button>
+        <Button Class="px-5" OnClick="SelectCompact">Compact</Button>
+        <Button OnClick="ToggleColorScheme">Toggle Scheme</Button>
+    </Toolbar>
+
+    <Panel>
+        <Row Class="items-center justify-between gap-3">
+            <Text>Active system: @ActiveSystemName</Text>
+            <Chip Variant="ChipVariant.Filled" StyleVariant="pill" Label="Pill Badge" />
+        </Row>
+
+        <StyleScope Name="editor">
+            <Button Variant="primary" Class="px-5" OnClick="ApplyChanges">Apply (@_applyCount)</Button>
+        </StyleScope>
+
+        <Box Class="surface rounded-xl">
+            <Text>Live surface — switches Glass, Compact, and Default while keeping local rounded-xl.</Text>
+        </Box>
+
+        <Row Class="gap-3 items-center">
+            <Button Class="backdrop-glass-none border-0">Flat Clear</Button>
+            <Button Class="backdrop-glass-none border-0 shadow-inner-none">No Inner Shadow</Button>
+            <Button Unstyled="true" Class="px-5">Unstyled</Button>
+        </Row>
+
+        <Slider Value="@_sliderValue" ValueChanged="OnSliderChanged" Min="0" Max="100" />
+    </Panel>
+</Col>

@@ -29,6 +29,8 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
     private bool _needsMetadataSync;
     private bool _systemFromUi;
     private bool _schemeFromUi;
+    private bool _providerFromUi;
+    private IStyleProvider? _lastDesiredProvider;
     private AppearanceSnapshot _lastDesired;
 
     // Published state (read under _owner.Gate; mutated strictly on UI thread during flush or non-stepping equal-value fast path).
@@ -79,7 +81,7 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
     internal bool NeedsFlushLocked => !_disposed && (Volatile.Read(ref _hasPendingVisualWork) != 0 || _needsMetadataSync);
 
     // A worker refreshing the desired state must not hide a still-pending UI callback mutation.
-    internal bool HasPendingUiMutationLocked => NeedsFlushLocked && (_systemFromUi || _schemeFromUi);
+    internal bool HasPendingUiMutationLocked => NeedsFlushLocked && (_systemFromUi || _schemeFromUi || _providerFromUi);
 
     internal bool IsFlushingSingleLocked => _flushingSingle;
 
@@ -424,12 +426,18 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
         _systemFromUi &= desiredSystem != _publishedSnapshot.EffectiveSystemId || _inheritsSystem != _publishedSnapshot.InheritsSystem;
         _schemeFromUi &= desiredRequestedScheme != _publishedSnapshot.RequestedColorScheme ||
             desiredEffectiveScheme != _publishedSnapshot.EffectiveColorScheme || _inheritsScheme != _publishedSnapshot.InheritsColorScheme;
+        // Hot reload can change the provider without switching design systems. Track
+        // its origin independently so a worker reload cannot mask a UI system change.
+        _providerFromUi = !ReferenceEquals(desiredProvider, _publishedProvider) &&
+            (pending && ReferenceEquals(desiredProvider, _lastDesiredProvider) ? _providerFromUi : onUiThread);
+        _lastDesiredProvider = desiredProvider;
         _lastDesired = desired;
 
         bool systemChanged = desiredSystem != _publishedSnapshot.EffectiveSystemId;
+        bool providerChanged = systemChanged || !ReferenceEquals(desiredProvider, _publishedProvider);
         bool schemeChanged = desiredEffectiveScheme != _publishedSnapshot.EffectiveColorScheme;
         bool paletteChanged = schemeChanged || !HostAppearanceCoordinator.ThemePalettesEqual(in desiredPalette, in _publishedPalette);
-        bool hasVisualDiff = systemChanged || paletteChanged;
+        bool hasVisualDiff = providerChanged || paletteChanged;
         bool hasMetadataDiff =
             desiredRequestedScheme != _publishedSnapshot.RequestedColorScheme ||
             _inheritsSystem != _publishedSnapshot.InheritsSystem ||
@@ -519,11 +527,12 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
                         out nextPalette);
 
                     bool systemChanged = desiredSystem != _publishedSnapshot.EffectiveSystemId;
+                    bool providerChanged = systemChanged || !ReferenceEquals(nextProvider, _publishedProvider);
                     bool schemeChanged = desiredEffectiveScheme != _publishedSnapshot.EffectiveColorScheme;
                     paletteChanged = schemeChanged || !HostAppearanceCoordinator.ThemePalettesEqual(in nextPalette, in _publishedPalette);
 
                     impact = StyleImpact.None;
-                    if (systemChanged)
+                    if (providerChanged)
                     {
                         impact |= StyleImpactClassifier.ClassifyProviderSwitch(_publishedProvider, nextProvider);
                     }
@@ -534,7 +543,7 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
                     }
 
                     bool metadataChanged =
-                        systemChanged ||
+                        providerChanged ||
                         desiredRequestedScheme != _publishedSnapshot.RequestedColorScheme ||
                         _inheritsSystem != _publishedSnapshot.InheritsSystem ||
                         _inheritsScheme != _publishedSnapshot.InheritsColorScheme;
@@ -555,7 +564,7 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
                                 InheritsColorScheme: _inheritsScheme,
                                 StyleVersion: _publishedSnapshot.StyleVersion);
                             _publishedProvider = nextProvider;
-                            if (systemChanged)
+                            if (providerChanged)
                             {
                                 metadataController = _controller;
                             }

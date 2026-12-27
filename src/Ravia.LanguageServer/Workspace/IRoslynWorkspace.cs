@@ -17,6 +17,7 @@ internal sealed class SemanticSnapshot
     public ComponentMetadataTable ComponentMetadata { get; init; }
     public AssetPackageTable AssetPackages { get; init; }
     public CustomThemeModel CustomTheme { get; init; }
+    public StylesheetIdeContext? Stylesheets { get; init; }
     public IReadOnlyDictionary<(string TypeFullName, string MemberName), LspLocation>? LocalizationKeyLocations { get; init; }
     public IReadOnlyList<RazorDocumentModel>? PeerParsedDocuments { get; init; }
 }
@@ -32,6 +33,23 @@ internal interface IRoslynWorkspace : IDisposable
         int probeRaviaOffset = -1,
         string? probeExpression = null,
         CancellationToken ct = default);
+
+    Task<SemanticSnapshot?> GetSemanticSnapshotAsync(
+        OpenDocument document,
+        IReadOnlyDictionary<string, string>? openDocumentTextsOverride,
+        CancellationToken ct = default) =>
+        GetSemanticSnapshotAsync(document, probeRaviaOffset: -1, probeExpression: null, ct);
+
+    Task<StylesheetIdeContext> GetStylesheetContextAsync(
+        OpenDocument document,
+        CancellationToken ct = default) => Task.FromResult(StylesheetIdeContext.Empty);
+
+    Task<StylesheetIdeContext> GetStylesheetContextAsync(
+        OpenDocument document,
+        IReadOnlyDictionary<string, string>? openDocumentTextsOverride,
+        bool throwOnReadError = false,
+        CancellationToken ct = default) =>
+        GetStylesheetContextAsync(document, ct);
 
     void InvalidateFile(string filePath);
 

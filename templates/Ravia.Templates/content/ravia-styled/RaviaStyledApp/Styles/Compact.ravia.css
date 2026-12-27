@@ -1,0 +1,55 @@
+@theme {
+    --spacing-control: 4px;
+    --spacing-card: 10px;
+    --radius-control: 4px;
+    --radius-card: 6px;
+    --font-size-body: 13px;
+    --font-size-title: 16px;
+}
+
+.surface {
+    border-width: 0px;
+    border-radius: var(--radius-card);
+    padding: var(--spacing-card);
+}
+
+Button {
+    padding: 4px 8px;
+    width: 120px;
+    border-radius: var(--radius-control);
+    text-color: var(--color-content);
+}
+
+Button.primary {
+    background: var(--color-brand);
+    text-color: var(--color-on-brand);
+}
+
+Chip.pill {
+    border-radius: 999px;
+    padding: 2px 8px;
+}
+
+Text {
+    font-size: var(--font-size-body);
+}
+
+Panel {
+    @apply surface;
+}
+
+Toolbar {
+    gap: var(--spacing-toolbar);
+}
+
+Slider {
+    @part thumb {
+        @apply rounded-full bg-brand;
+    }
+}
+
+@scope editor {
+    Button {
+        padding: 2px 6px;
+    }
+}

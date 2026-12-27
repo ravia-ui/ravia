@@ -1,7 +1,6 @@
 using Android.Content;
 using Android.Content.Res;
 using Android.OS;
-using Android.Provider;
 using Android.Views;
 using Android.Window;
 using Ravia.Bridge;
@@ -159,94 +158,109 @@ public abstract partial class AndroidRaviaActivity : Activity
         INativeHostBackend? nativeHostBackend = null;
 
         appConfig ??= RaviaAppConfiguration.TryCreateDefaultGeneratedPluginsConfiguration(imageFetcherFactory, videoPlayerFactory);
-
-        if (appConfig is not null)
-        {
-            RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
-            bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
-            bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(() => new AndroidAppDirectories(this));
-            RegisterDefaultD3cBridgeServices(bridgeServices, appConfig);
-            RaviaPluginContext pluginContext = appConfig.ApplyToHost(
-                hostContext,
-                bridgeServices,
-                _externalTextures,
-                _pluginDisposables,
-                imageFetcherFactory,
-                videoPlayerFactory);
-            _bridge = bridgeServices;
-            imageFetcherFactory = pluginContext.ImageFetcherFactory ?? imageFetcherFactory;
-            videoPlayerFactory = pluginContext.VideoPlayerFactory ?? videoPlayerFactory;
-            nativeHostBackend = pluginContext.NativeHostBackend;
-        }
-        else if (BridgeFactory is not null)
-        {
-            _bridge = BridgeFactory(hostContext);
-            if (_bridge is RaviaBridgeServices rbs)
-            {
-                rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
-                rbs.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
-                rbs.RegisterDefaultIfMissing<IAppDirectories>(() => new AndroidAppDirectories(this));
-                RegisterDefaultD3cBridgeServices(rbs, appConfig: null);
-            }
-        }
-        else
-        {
-            var bridgeServices = new RaviaBridgeServices();
-            bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
-            bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
-            bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(() => new AndroidAppDirectories(this));
-            RegisterDefaultD3cBridgeServices(bridgeServices, appConfig: null);
-            _bridge = bridgeServices;
-        }
-
-        _videoManager = new VideoManager(backend: null, videoPlayerFactory?.Invoke());
-        // D23: always created so interactive overlays (e.g. WebView) work without the true-underlay opt-in.
-        _nativeHostBackend = new AndroidNativeHostBackend(_rootLayout, _underlayContainer, () => _surfaceView.DpiScale);
-
-        _nativeHostManager = new NativeHostManager(nativeHostBackend ?? _nativeHostBackend);
-        _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
-
-        if (appConfig is not null && appConfig.TryGetHostExtension<IRaviaScene>(out IRaviaScene? explicitScene))
-        {
-            _scene = explicitScene;
-        }
-        else if (appConfig?.RootFactory is not null)
-        {
-            _scene = ComponentSceneFactory.CreateDeferred(appConfig);
-        }
-        else
-        {
-            _scene = CreateScene() ?? throw new InvalidOperationException(
-                "AndroidRaviaActivity requires either ConfigureApp(builder => builder.UseRoot<TRoot>()) or overriding CreateScene().");
-        }
-
-        if (appConfig?.FocusRingMode is FocusRingMode mode)
-        {
-            _scene.ConfigureFocusRingMode(mode);
-        }
-
-        _scene.SetScrollPhysicsProfile(ScrollPhysicsProfile.AndroidSplineFling);
-        _scene.AttachBridge(_bridge);
-        _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
-        _scene.AttachViewportManager(_viewportManager);
-        _scene.AttachVideoManager(_videoManager);
-        _scene.AttachNativeHostManager(_nativeHostManager);
-        ComponentSceneFactory.MountDeferredRootIfPending(_scene);
-
-        float scale = _surfaceView.DpiScale;
-        _activeDisplayFeatures = CopyDisplayFeatures(_androidHooks.DisplayFeatures);
-        ViewportMetrics initialMetrics = ViewportMetrics
-            .FromLogical(1f, 1f, scale, initialModality: InputModality.Touch)
-            .WithDisplayFeatures(_activeDisplayFeatures);
-        _controller = new FrameLoopController(_scene, _arena, DetachedFrameRenderer.Instance, initialMetrics) { HostNativeHosts = _nativeHostManager };
-        _ = _controller.SetRenderCapabilities(RenderCapabilities.StandardGpu);
-        if (nativeHostBackend is null)
-        {
-            _controller.NativeOverlaySink = _nativeHostBackend;
-        }
         AccessibilityPreferences initialPrefs = QueryAndroidAccessibilityPreferences();
-        _ = _controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
-        _controller.SuspendSurface();
+        HostAppearanceCoordinator? pendingCoordinator = null;
+
+        try
+        {
+            if (appConfig is not null)
+            {
+                RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
+                bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
+                bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(() => new AndroidAppDirectories(this));
+                RegisterDefaultD3cBridgeServices(bridgeServices, appConfig);
+                pendingCoordinator = CreateAppearanceCoordinatorBeforePlugins(appConfig, bridgeServices, initialPrefs.SystemColorScheme);
+                RaviaPluginContext pluginContext = appConfig.ApplyToHost(
+                    hostContext,
+                    bridgeServices,
+                    _externalTextures,
+                    _pluginDisposables,
+                    imageFetcherFactory,
+                    videoPlayerFactory);
+                _bridge = bridgeServices;
+                imageFetcherFactory = pluginContext.ImageFetcherFactory ?? imageFetcherFactory;
+                videoPlayerFactory = pluginContext.VideoPlayerFactory ?? videoPlayerFactory;
+                nativeHostBackend = pluginContext.NativeHostBackend;
+            }
+            else if (BridgeFactory is not null)
+            {
+                _bridge = BridgeFactory(hostContext);
+                if (_bridge is RaviaBridgeServices rbs)
+                {
+                    rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+                    rbs.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
+                    rbs.RegisterDefaultIfMissing<IAppDirectories>(() => new AndroidAppDirectories(this));
+                    RegisterDefaultD3cBridgeServices(rbs, appConfig: null);
+                }
+            }
+            else
+            {
+                var bridgeServices = new RaviaBridgeServices();
+                bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+                bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
+                bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(() => new AndroidAppDirectories(this));
+                RegisterDefaultD3cBridgeServices(bridgeServices, appConfig: null);
+                _bridge = bridgeServices;
+            }
+
+            _videoManager = new VideoManager(backend: null, videoPlayerFactory?.Invoke());
+            // D23: always created so interactive overlays (e.g. WebView) work without the true-underlay opt-in.
+            _nativeHostBackend = new AndroidNativeHostBackend(_rootLayout, _underlayContainer, () => _surfaceView.DpiScale);
+
+            _nativeHostManager = new NativeHostManager(nativeHostBackend ?? _nativeHostBackend);
+            _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
+
+            if (appConfig is not null && appConfig.TryGetHostExtension<IRaviaScene>(out IRaviaScene? explicitScene))
+            {
+                _scene = explicitScene;
+            }
+            else if (appConfig?.RootFactory is not null)
+            {
+                _scene = ComponentSceneFactory.CreateDeferred(appConfig);
+            }
+            else
+            {
+                _scene = CreateScene() ?? throw new InvalidOperationException(
+                    "AndroidRaviaActivity requires either ConfigureApp(builder => builder.UseRoot<TRoot>()) or overriding CreateScene().");
+            }
+
+            if (appConfig?.FocusRingMode is FocusRingMode mode)
+            {
+                _scene.ConfigureFocusRingMode(mode);
+            }
+
+            _scene.SetScrollPhysicsProfile(ScrollPhysicsProfile.AndroidSplineFling);
+            HostAppearanceCoordinator? coordinatorToAttach = pendingCoordinator;
+            pendingCoordinator = null;
+            AttachSceneAppearance(coordinatorToAttach, appConfig, _bridge, _scene);
+            _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
+            _scene.AttachViewportManager(_viewportManager);
+            _scene.AttachVideoManager(_videoManager);
+            _scene.AttachNativeHostManager(_nativeHostManager);
+            ComponentSceneFactory.MountDeferredRootIfPending(_scene);
+
+            float scale = _surfaceView.DpiScale;
+            _activeDisplayFeatures = CopyDisplayFeatures(_androidHooks.DisplayFeatures);
+            ViewportMetrics initialMetrics = ViewportMetrics
+                .FromLogical(1f, 1f, scale, initialModality: InputModality.Touch)
+                .WithDisplayFeatures(_activeDisplayFeatures);
+            _controller = new FrameLoopController(_scene, _arena, DetachedFrameRenderer.Instance, initialMetrics) { HostNativeHosts = _nativeHostManager };
+            BindAppearanceController(_controller);
+            _ = _controller.SetRenderCapabilities(RenderCapabilities.StandardGpu);
+            if (nativeHostBackend is null)
+            {
+                _controller.NativeOverlaySink = _nativeHostBackend;
+            }
+
+            _ = _controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
+            _controller.SuspendSurface();
+        }
+        catch
+        {
+            DisposeAppearanceWiring();
+            pendingCoordinator?.Dispose();
+            throw;
+        }
         _androidHooks.DisplayFeaturesChanged += OnDisplayFeaturesChanged;
 
         _choreographer = new AndroidChoreographerDriver(_controller);
@@ -347,6 +361,7 @@ public abstract partial class AndroidRaviaActivity : Activity
     {
         base.OnStart();
         RegisterPowerSaveReceiver();
+        RegisterAccessibilitySettingsObserver();
         _androidHooks?.DispatchStart();
         _controller?.HandleLifecycleChanged(AppLifecycleState.Active);
         _choreographer?.RequestFrame();
@@ -377,6 +392,7 @@ public abstract partial class AndroidRaviaActivity : Activity
     /// <inheritdoc />
     protected override void OnStop()
     {
+        UnregisterAccessibilitySettingsObserver();
         UnregisterPowerSaveReceiver();
         _touchRecognizer?.Reset();
         _choreographer?.Pause();
@@ -452,11 +468,13 @@ public abstract partial class AndroidRaviaActivity : Activity
     protected override void OnDestroy()
     {
         _shutdownCts?.Cancel();
+        DetachAccessibilitySettingsObserver();
         UnregisterPowerSaveReceiver();
-        _powerSaveReceiver?.Dispose();
+        _powerSaveReceiver?.Detach();
         _powerSaveReceiver = null;
         DisposeLifecycleD3c();
         _controller?.ReleaseDiagnosticsResources();
+        DisposeAppearanceWiring();
         if (_controller is not null)
         {
             _controller.CanHandleBackChanged -= OnCanHandleBackChanged;
@@ -594,87 +612,8 @@ public abstract partial class AndroidRaviaActivity : Activity
         return copy;
     }
 
-    private AccessibilityPreferences QueryAndroidAccessibilityPreferences()
-    {
-        Configuration? cfg = Resources?.Configuration;
-        bool isDark = cfg is not null && (cfg.UiMode & UiMode.NightMask) == UiMode.NightYes;
-        float fontScale = cfg is not null && float.IsFinite(cfg.FontScale) && cfg.FontScale > 0f
-            ? Math.Clamp(cfg.FontScale, 0.5f, 4.0f)
-            : 1f;
-
-        bool reduceMotion = false;
-        bool reduceTransparency = false;
-        bool highContrast = false;
-        bool invertColors = false;
-
-        ContentResolver? resolver = ContentResolver;
-        if (resolver is not null)
-        {
-            try
-            {
-                float animScale = Settings.Global.GetFloat(resolver, Settings.Global.AnimatorDurationScale, 1f);
-                reduceMotion = animScale <= 0f;
-            }
-            catch
-            {
-                // Ignore restricted Settings queries.
-            }
-
-            if (OperatingSystem.IsAndroidVersionAtLeast(31))
-            {
-                try
-                {
-                    // Check explicit developer/accessibility "disable_window_blurs" setting rather than
-                    // WindowManager.IsCrossWindowBlurEnabled so Android emulators do not false-positive degrade glass.
-                    reduceTransparency = Settings.Global.GetInt(resolver, "disable_window_blurs", 0) != 0;
-                }
-                catch
-                {
-                    // Ignore restricted Settings queries.
-                }
-            }
-
-            try
-            {
-                highContrast = Settings.Secure.GetInt(resolver, "high_text_contrast_enabled", 0) != 0;
-            }
-            catch
-            {
-                // Ignore restricted Settings queries.
-            }
-
-            try
-            {
-                invertColors = Settings.Secure.GetInt(resolver, Settings.Secure.AccessibilityDisplayInversionEnabled, 0) != 0;
-            }
-            catch
-            {
-                // Ignore restricted Settings queries.
-            }
-        }
-
-        bool lowPowerMode = false;
-        try
-        {
-            if (GetSystemService(PowerService) is PowerManager powerManager)
-            {
-                lowPowerMode = powerManager.IsPowerSaveMode;
-            }
-        }
-        catch
-        {
-            // Ignore restricted PowerManager queries.
-        }
-
-        return new AccessibilityPreferences(
-            prefersReducedMotion: reduceMotion,
-            prefersReducedTransparency: reduceTransparency,
-            prefersHighContrast: highContrast,
-            invertColors: invertColors,
-            systemColorScheme: isDark ? SystemColorScheme.Dark : SystemColorScheme.Light,
-            osTextScale: fontScale,
-            lowPowerMode: lowPowerMode);
-    }
+    private AccessibilityPreferences QueryAndroidAccessibilityPreferences() =>
+        AndroidAccessibilityPreferencesReader.Query(this);
 
     private void RegisterPowerSaveReceiver()
     {
@@ -742,8 +681,8 @@ public abstract partial class AndroidRaviaActivity : Activity
         }
 
         AccessibilityPreferences prefs = QueryAndroidAccessibilityPreferences();
-        _ = _controller.UpdateAccessibilityPreferences(in prefs);
-        if (_controller.IsDirty)
+        _ = _controller.UpdateAccessibilityPreferences(in prefs, renderIfDirty: false);
+        if (_controller.IsDirty || _controller.HasActiveAnimations)
         {
             _choreographer?.RequestFrame();
         }

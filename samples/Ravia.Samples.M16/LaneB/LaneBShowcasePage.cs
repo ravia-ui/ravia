@@ -3,9 +3,9 @@ using Acme.Controls;
 namespace Ravia.Samples.M16.LaneB;
 
 /// <summary>
-/// Isolated Lane B (<c>B9d</c> — Web Cascade, Multi-System CSS &amp; Atomic Switching)
+/// Isolated Lane B (<c>B9e</c> — Styling Tooling, LSP &amp; Debug Hot Reload)
 /// interactive showcase page fitting the <c>904 x 470</c> <see cref="Shared.M16ShowcaseShell"/> body with
-/// <c>0 B</c> steady-state GC allocation.
+/// <c>0 B</c> steady-state GC allocation and pre-allocated <see cref="ImmutableStyleProvider"/> reload snapshots.
 /// </summary>
 public sealed class LaneBShowcasePage : RaviaComponent
 {
@@ -18,14 +18,26 @@ public sealed class LaneBShowcasePage : RaviaComponent
     /// <summary>Stable key for the interactive Reduced Transparency fallback toggle button.</summary>
     public const uint ToggleReducedTransparencyKey = 88u;
 
+    /// <summary>Stable key for the interactive valid Debug Hot Reload preview button.</summary>
+    public const uint ValidReloadKey = 92u;
+
+    /// <summary>Stable key for the interactive failed Debug Hot Reload preview button.</summary>
+    public const uint FailReloadKey = 94u;
+
+    /// <summary>Stable key for the interactive manifest-shape-changed rebuild-required button.</summary>
+    public const uint ShapeChangeReloadKey = 96u;
+
     private static readonly StyleScopeId InspectorScope = StyleScopeId.FromName("inspector");
+
+    // Pre-allocated reload provider snapshots (zero runtime reflection, PublishAot-safe, 0 B steady-state GC).
+    private static readonly ImmutableStyleProvider[] PreallocatedReloadProviders = BuildPreallocatedReloadProviders();
 
     private static readonly Ravia.Style RootColStyle = Ravia.Style.Default with
     {
         Direction = FlexDirection.Column,
         Width = Dimension.Percent(100f),
         Height = Dimension.Percent(100f),
-        GapRow = 8f,
+        GapRow = 6f,
     };
 
     private static readonly Ravia.Style HeaderRowStyle = Ravia.Style.Default with
@@ -38,14 +50,14 @@ public sealed class LaneBShowcasePage : RaviaComponent
 
     private static readonly Ravia.Style TitleStyle = Ravia.Style.Default with
     {
-        FontSize = 16f,
+        FontSize = 15.5f,
         FontWeight = 600,
         TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
     };
 
     private static readonly Ravia.Style BadgeStyle = Ravia.Style.Default with
     {
-        Padding = Edges.Symmetric(vertical: 3f, horizontal: 8f),
+        Padding = Edges.Symmetric(vertical: 2f, horizontal: 8f),
         BorderRadius = Corners.All(6f),
         BorderWidth = 1f,
         BorderColor = ColorToken.FromTheme(ThemeColorId.BadgeBorder),
@@ -54,7 +66,7 @@ public sealed class LaneBShowcasePage : RaviaComponent
 
     private static readonly Ravia.Style BadgeTextStyle = Ravia.Style.Default with
     {
-        FontSize = 13f,
+        FontSize = 12.5f,
         FontWeight = 600,
         TextColor = ColorToken.FromTheme(ThemeColorId.BadgeText),
     };
@@ -63,7 +75,7 @@ public sealed class LaneBShowcasePage : RaviaComponent
     {
         Direction = FlexDirection.Row,
         FlexGrow = 1f,
-        GapColumn = 12f,
+        GapColumn = 10f,
     };
 
     private static readonly Ravia.Style CardStyle = Ravia.Style.Default with
@@ -71,8 +83,8 @@ public sealed class LaneBShowcasePage : RaviaComponent
         Direction = FlexDirection.Column,
         FlexGrow = 1f,
         FlexBasis = Dimension.Px(0f),
-        Padding = Edges.All(10f),
-        GapRow = 6f,
+        Padding = Edges.All(8f),
+        GapRow = 5f,
         BorderRadius = Corners.All(8f),
         BorderWidth = 1f,
         BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
@@ -86,20 +98,20 @@ public sealed class LaneBShowcasePage : RaviaComponent
 
     private static readonly Ravia.Style CardHeadingStyle = Ravia.Style.Default with
     {
-        FontSize = 14f,
+        FontSize = 13.5f,
         FontWeight = 600,
         TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
     };
 
     private static readonly Ravia.Style MonoLineStyle = Ravia.Style.Default with
     {
-        FontSize = 12.5f,
+        FontSize = 12f,
         TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
     };
 
     private static readonly Ravia.Style DiagLineStyle = Ravia.Style.Default with
     {
-        FontSize = 12.5f,
+        FontSize = 12f,
         TextColor = ColorToken.FromTheme(ThemeColorId.Warning),
     };
 
@@ -113,8 +125,17 @@ public sealed class LaneBShowcasePage : RaviaComponent
     private static readonly Ravia.Style SurfaceCardBaseStyle = Ravia.Style.Default with
     {
         Direction = FlexDirection.Column,
-        Padding = Edges.Symmetric(vertical: 6f, horizontal: 10f),
-        GapRow = 3f,
+        Padding = Edges.Symmetric(vertical: 5f, horizontal: 8f),
+        GapRow = 2f,
+    };
+
+    private static readonly Ravia.Style ReloadChipBaseStyle = Ravia.Style.Default with
+    {
+        Direction = FlexDirection.Row,
+        AlignItems = AlignItems.Center,
+        BorderRadius = Corners.All(6f),
+        BorderColor = ColorToken.FromTheme(ThemeColorId.Accent),
+        Background = ColorToken.FromTheme(ThemeColorId.AppBackground),
     };
 
     private static readonly Ravia.Style FooterBarStyle = Ravia.Style.Default with
@@ -122,7 +143,7 @@ public sealed class LaneBShowcasePage : RaviaComponent
         Direction = FlexDirection.Row,
         AlignItems = AlignItems.Center,
         JustifyContent = JustifyContent.SpaceBetween,
-        Padding = Edges.Symmetric(vertical: 5f, horizontal: 10f),
+        Padding = Edges.Symmetric(vertical: 4f, horizontal: 10f),
         BorderRadius = Corners.All(6f),
         BorderWidth = 1f,
         BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
@@ -131,7 +152,7 @@ public sealed class LaneBShowcasePage : RaviaComponent
 
     private static readonly Ravia.Style FooterTextStyle = Ravia.Style.Default with
     {
-        FontSize = 13f,
+        FontSize = 12.5f,
         TextColor = ColorToken.FromTheme(ThemeColorId.TextMuted),
     };
 
@@ -151,6 +172,9 @@ public sealed class LaneBShowcasePage : RaviaComponent
     private bool _pendingRollbackCheck;
     private bool _rollbackVerified;
     private byte _rollbackRestoredDepth;
+    private int _reloadIndex;
+    private uint _reloadCommitCount;
+    private StyleReloadFailureKind _lastReloadFailure = StyleReloadFailureKind.None;
 
     /// <summary>True when local <c>backdrop-glass-none border-0</c> override is active on the public-class preview.</summary>
     public bool ClearGlassLocally => _clearGlassLocally;
@@ -164,6 +188,15 @@ public sealed class LaneBShowcasePage : RaviaComponent
     /// <summary>Scope chain depth observed immediately after the caught nested-scope throw unwound.</summary>
     public byte RollbackRestoredDepth => _rollbackRestoredDepth;
 
+    /// <summary>Active pre-allocated Hot Reload preview provider version (<c>1u..N</c>).</summary>
+    public uint ActiveReloadVersion => PreallocatedReloadProviders[_reloadIndex].Version;
+
+    /// <summary>Number of committed Hot Reload preview transitions triggered since mount.</summary>
+    public uint ReloadCommitCount => _reloadCommitCount;
+
+    /// <summary>Most recent simulated Hot Reload failure kind (<see cref="StyleReloadFailureKind.None"/> on success).</summary>
+    public StyleReloadFailureKind LastReloadFailure => _lastReloadFailure;
+
     /// <summary>Toggles the interactive Reduced Transparency fallback preview (<c>0 B</c> steady-state GC).</summary>
     public void ToggleReducedTransparencyPreview()
     {
@@ -175,6 +208,29 @@ public sealed class LaneBShowcasePage : RaviaComponent
     public void TriggerScopeRollbackCheck()
     {
         _pendingRollbackCheck = true;
+        StateHasChanged();
+    }
+
+    /// <summary>Advances to the next pre-allocated valid Hot Reload snapshot without remounting (<c>0 B</c> GC).</summary>
+    public void TriggerValidReloadPreview()
+    {
+        _reloadIndex = (_reloadIndex + 1) % PreallocatedReloadProviders.Length;
+        _reloadCommitCount++;
+        _lastReloadFailure = StyleReloadFailureKind.None;
+        StateHasChanged();
+    }
+
+    /// <summary>Simulates a failed Debug Hot Reload retaining the exact last-good provider and version (<c>0 B</c> GC).</summary>
+    public void TriggerFailedReloadPreview()
+    {
+        _lastReloadFailure = StyleReloadFailureKind.BuildFailed;
+        StateHasChanged();
+    }
+
+    /// <summary>Simulates a manifest-shape change requiring a rebuild while retaining last-good state (<c>0 B</c> GC).</summary>
+    public void TriggerShapeChangePreview()
+    {
+        _lastReloadFailure = StyleReloadFailureKind.ManifestShapeChanged;
         StateHasChanged();
     }
 
@@ -194,7 +250,7 @@ public sealed class LaneBShowcasePage : RaviaComponent
 
         // Header bar
         _ = b.OpenRow(in HeaderRowStyle, stableKey: 10u);
-        _ = b.Text(in TitleStyle, "Lane B (B9d) — Web Cascade, Multi-System CSS & Atomic Switching"u8, stableKey: 11u);
+        _ = b.Text(in TitleStyle, "Lane B (B9e) — Styling Tooling, LSP & Debug Hot Reload"u8, stableKey: 11u);
         _ = b.OpenBox(in BadgeStyle, stableKey: 12u);
         _ = b.Text(in BadgeTextStyle, $"System: {systemLabel}", stableKey: 13u);
         b.CloseBox();
@@ -205,17 +261,24 @@ public sealed class LaneBShowcasePage : RaviaComponent
         bool isGlassMode = activeProvider?.Id == M16FakeStyleProviders.GlassId && !_reducedTransparencyPreview && Shared.M16ShowcaseShell.IsGlassVisuallyEnabled(ref b);
         ref readonly Ravia.Style activeCardStyle = ref (isGlassMode ? ref GlassCardStyle : ref CardStyle);
 
-        // Left card: Public Class Surface Preview + Web Cascade & Atomic Root Attributes
+        // Left card: Public Class Surface Preview + Debug Hot Reload Simulator
         _ = b.OpenCol(in activeCardStyle, stableKey: 30u);
-        _ = b.Text(in CardHeadingStyle, "Public Class Switch: <Box Class=\"surface rounded-xl\" />"u8, stableKey: 31u);
+        _ = b.Text(in CardHeadingStyle, "Public Class Switch & Debug Hot Reload (ClearCache -> Commit)"u8, stableKey: 31u);
         RenderPublicClassSurfacePreview(ref b, activeProvider);
-        _ = b.Text(in CardHeadingStyle, "Web Cascade (State-Outer, Breakpoint-Inner) & Diagnostics"u8, stableKey: 32u);
-        _ = b.Text(in MonoLineStyle, "Order: Base[None..Xl] < Hover[None..Xl] < Focus < Active < Disabled < a11y"u8, stableKey: 33u);
+
+        // Interactive Hot Reload buttons (92u Valid Reload, 94u Fail Reload, 96u Shape Change)
+        _ = b.OpenRow(in PreviewRowStyle, stableKey: 32u);
+        RenderReloadActionButton(ref b, ValidReloadKey, "Valid Reload"u8);
+        RenderReloadActionButton(ref b, FailReloadKey, "Fail Reload"u8);
+        RenderReloadActionButton(ref b, ShapeChangeReloadKey, "Shape Change"u8);
+        b.CloseRow();
+
+        RenderReloadPreviewStrip(ref b);
+
         string rtFlag = _reducedTransparencyPreview ? "1" : "0";
         string sysAttr = activeProvider is not null ? activeProvider.Name : "none";
-        _ = b.Text(in MonoLineStyle, $"Root attrs: data-ravia-system=\"{sysAttr}\"  RT={rtFlag}  (0 remounts)", stableKey: 34u);
-        _ = b.Text(in DiagLineStyle, "RAV096: Variant/StyleScope typo suggestions | RAV098: Unstyled+Variant guard"u8, stableKey: 35u);
-        _ = b.Text(in MonoLineStyle, "RTL: logical props + :where(:dir(ltr|rtl)) | Reduced-Transp: var(--ravia-bg-solid)"u8, stableKey: 36u);
+        _ = b.Text(in MonoLineStyle, $"Web attrs: data-ravia-system=\"{sysAttr}\" RT={rtFlag} | LSP: RAV090-099, Def, Rename", stableKey: 34u);
+        _ = b.Text(in DiagLineStyle, "RAV096: Variant/Scope quick fixes | RAV095: @part | 49 Schema Entries (46+3 @apply)"u8, stableKey: 35u);
         b.CloseCol();
 
         // Right card: Live Variants, Unstyled, Nested Scope Restoration & Exception Rollback
@@ -261,17 +324,17 @@ public sealed class LaneBShowcasePage : RaviaComponent
         RenderAcmeMeterPartPreview(ref b);
         b.CloseRow();
 
-        _ = b.Text(in MonoLineStyle, "Multi-system Web CSS: Default + Glass + Compact + F4 Slider parts ready."u8, stableKey: 47u);
+        _ = b.Text(in MonoLineStyle, "T8 Precompiled Acme/Meter: completions, hover, RAV095 & null-safe def ready."u8, stableKey: 47u);
         b.CloseCol();
 
         b.CloseRow();
 
         // Footer status strip
         _ = b.OpenRow(in FooterBarStyle, stableKey: 60u);
-        _ = b.Text(in FooterTextStyle, "Gates: B9d-MF1..MF8 | T1+T6+F4 | NativeAOT-safe | <= 1,000 LOC | 0 B GC"u8, stableKey: 61u);
+        _ = b.Text(in FooterTextStyle, "Gates: B9e-MF1..MF8 | T3+T8+F5 | NativeAOT-safe | <= 1,000 LOC | 0 B GC"u8, stableKey: 61u);
         if (activeProvider is not null)
         {
-            _ = b.Text(in FooterTextStyle, $"Provider v{activeProvider.Version}", stableKey: 62u);
+            _ = b.Text(in FooterTextStyle, $"Provider v{activeProvider.Version} | Preview v{ActiveReloadVersion}", stableKey: 62u);
         }
         else
         {
@@ -304,6 +367,52 @@ public sealed class LaneBShowcasePage : RaviaComponent
         {
             TriggerScopeRollbackCheck();
         }
+        else if (e.StableKey == ValidReloadKey)
+        {
+            TriggerValidReloadPreview();
+        }
+        else if (e.StableKey == FailReloadKey)
+        {
+            TriggerFailedReloadPreview();
+        }
+        else if (e.StableKey == ShapeChangeReloadKey)
+        {
+            TriggerShapeChangePreview();
+        }
+    }
+
+    private void RenderReloadPreviewStrip(ref FrameBuilder b)
+    {
+        ImmutableStyleProvider reloadProvider = PreallocatedReloadProviders[_reloadIndex];
+        var ctx = new ComponentStyleContext(
+            reloadProvider,
+            M16FakeStyleProviders.ButtonTarget,
+            StyleVariantId.None,
+            isUnstyled: false,
+            StyleConditionFlags.None,
+            StyleBreakpointBucket.None,
+            StyleScopeChain.Empty);
+        StyleOverride resolved = ctx.ResolveRoot(StyleOverride.None, StyleOverride.None);
+        Ravia.Style chipStyle = b.BuildStyle(in ReloadChipBaseStyle, in resolved);
+        uint chipIdx = b.OpenRow(in chipStyle, componentId: b.OwnerId.Value, stableKey: 98u);
+        b.ApplyStyleChannels(chipIdx, in resolved);
+
+        float padX = chipStyle.Padding.Left;
+        float borderW = chipStyle.BorderWidth;
+        if (_lastReloadFailure == StyleReloadFailureKind.ManifestShapeChanged)
+        {
+            _ = b.Text(in DiagLineStyle, $"Reload v{reloadProvider.Version} retained | Rebuild required (pad={padX:0}px b={borderW:0}px)", stableKey: 99u);
+        }
+        else if (_lastReloadFailure == StyleReloadFailureKind.BuildFailed)
+        {
+            _ = b.Text(in DiagLineStyle, $"Reload FAILED -> Last-good v{reloadProvider.Version} kept (pad={padX:0}px b={borderW:0}px)", stableKey: 99u);
+        }
+        else
+        {
+            _ = b.Text(in MonoLineStyle, $"Hot Reload v{reloadProvider.Version} OK (commits={_reloadCommitCount}, pad={padX:0}px, b={borderW:0}px)", stableKey: 99u);
+        }
+
+        b.CloseRow();
     }
 
     private void ExecuteOneShotRollbackVerification(ref FrameBuilder b)
@@ -358,6 +467,23 @@ public sealed class LaneBShowcasePage : RaviaComponent
         b.CloseCol();
     }
 
+    private static void RenderReloadActionButton(ref FrameBuilder b, uint key, ReadOnlySpan<byte> labelUtf8)
+    {
+        ComponentStyleContext ctx = b.GetComponentStyle(M16FakeStyleProviders.ButtonTarget);
+        StyleOverride resolved = ctx.ResolveRoot(StyleOverride.None, StyleOverride.None);
+        Ravia.Style btnStyle = b.BuildStyle(FrameBuilder.ButtonDefaultStyle, in resolved);
+        uint nodeIdx = b.OpenButton(
+            in btnStyle,
+            componentId: b.OwnerId.Value,
+            stableKey: key,
+            interaction: InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.Hoverable,
+            eventSlotId: ElementNode.SimpleEventSlot);
+        b.ApplyStyleChannels(nodeIdx, in resolved);
+        Ravia.Style lblStyle = Ravia.Style.Default with { FontSize = 12f, TextColor = btnStyle.TextColor };
+        _ = b.Text(in lblStyle, labelUtf8, stableKey: key + 1u);
+        b.CloseButton();
+    }
+
     private void RenderToggleReducedTransparencyButton(ref FrameBuilder b)
     {
         ComponentStyleContext ctx = b.GetComponentStyle(M16FakeStyleProviders.ButtonTarget);
@@ -370,7 +496,7 @@ public sealed class LaneBShowcasePage : RaviaComponent
             interaction: InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.Hoverable,
             eventSlotId: ElementNode.SimpleEventSlot);
         b.ApplyStyleChannels(nodeIdx, in resolved);
-        Ravia.Style lblStyle = Ravia.Style.Default with { FontSize = 12.5f, TextColor = btnStyle.TextColor };
+        Ravia.Style lblStyle = Ravia.Style.Default with { FontSize = 12f, TextColor = btnStyle.TextColor };
         _ = b.Text(
             in lblStyle,
             _reducedTransparencyPreview ? "RT: ON"u8 : "RT: OFF"u8,
@@ -390,7 +516,7 @@ public sealed class LaneBShowcasePage : RaviaComponent
             interaction: InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.Hoverable,
             eventSlotId: ElementNode.SimpleEventSlot);
         b.ApplyStyleChannels(nodeIdx, in resolved);
-        Ravia.Style lblStyle = Ravia.Style.Default with { FontSize = 12.5f, TextColor = btnStyle.TextColor };
+        Ravia.Style lblStyle = Ravia.Style.Default with { FontSize = 12f, TextColor = btnStyle.TextColor };
         _ = b.Text(
             in lblStyle,
             _clearGlassLocally ? "Restore Glass"u8 : "backdrop-glass-none"u8,
@@ -410,7 +536,7 @@ public sealed class LaneBShowcasePage : RaviaComponent
             interaction: InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.Hoverable,
             eventSlotId: ElementNode.SimpleEventSlot);
         b.ApplyStyleChannels(nodeIdx, in resolved);
-        Ravia.Style lblStyle = Ravia.Style.Default with { FontSize = 12.5f, TextColor = btnStyle.TextColor };
+        Ravia.Style lblStyle = Ravia.Style.Default with { FontSize = 12f, TextColor = btnStyle.TextColor };
         _ = b.Text(in lblStyle, "Test Rollback"u8, stableKey: TestRollbackKey + 1u);
         b.CloseButton();
     }
@@ -453,10 +579,33 @@ public sealed class LaneBShowcasePage : RaviaComponent
         b.ApplyStyleChannels(nodeIdx, in resolved);
         Ravia.Style lblStyle = Ravia.Style.Default with
         {
-            FontSize = 12.5f,
+            FontSize = 12f,
             TextColor = btnStyle.TextColor,
         };
         _ = b.Text(in lblStyle, labelUtf8, stableKey: baseKey + 1u);
         b.CloseButton();
+    }
+
+    private static ImmutableStyleProvider[] BuildPreallocatedReloadProviders()
+    {
+        var key = new StyleRuleLookupKey(M16FakeStyleProviders.ButtonTarget);
+        return
+        [
+            ImmutableStyleProvider.Create(
+                M16FakeStyleProviders.GlassId,
+                "Glass",
+                version: 1u,
+                rules: [new StyleRuleEntry(key, StyleOverride.Empty.WithPadding(Edges.Symmetric(4f, 8f)).WithBorderWidth(1f))]),
+            ImmutableStyleProvider.Create(
+                M16FakeStyleProviders.GlassId,
+                "Glass",
+                version: 2u,
+                rules: [new StyleRuleEntry(key, StyleOverride.Empty.WithPadding(Edges.Symmetric(5f, 12f)).WithBorderWidth(2f))]),
+            ImmutableStyleProvider.Create(
+                M16FakeStyleProviders.GlassId,
+                "Glass",
+                version: 3u,
+                rules: [new StyleRuleEntry(key, StyleOverride.Empty.WithPadding(Edges.Symmetric(6f, 16f)).WithBorderWidth(1f))]),
+        ];
     }
 }

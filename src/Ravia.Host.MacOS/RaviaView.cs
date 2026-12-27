@@ -80,11 +80,26 @@ public sealed class RaviaView : IDisposable
             defaultNativeHostBackend: _nativeHostBackend,
             registerPlatformDefaults: (services, ctx) => MacOsBridge.ConfigureDefaults(services, ctx, restorationOptions: restorationOptions),
             onDisposeSurface: DisposeGpuSurface,
-            onHostInfrastructureReady: _hostContext.AttachHostInfrastructure);
+            onHostInfrastructureReady: _hostContext.AttachHostInfrastructure,
+            initialAccessibilityPreferences: _metalView.QueryCurrentAccessibilityPreferences(),
+            postAppearanceFlush: _hostContext.TryPostCoalescedAction);
 
         _runtime.SetVisible(false);
         _hostContext.AttachRuntime(_runtime);
         _metalView.AttachController(_runtime.Controller);
+        _metalView.SetAccessibilityPreferencesCallback(prefs =>
+        {
+            if (Volatile.Read(ref _disposedFlag) != 0)
+            {
+                return;
+            }
+
+            _ = _runtime.Controller.UpdateAccessibilityPreferences(in prefs, renderIfDirty: false);
+            if (_runtime.NeedsFrame)
+            {
+                _metalView.PostWakeup();
+            }
+        });
         Controller.Recovery.Bind(_metalView.RequestRecovery, _metalView.StopAnimationTimer, () => _runtime.CanRenderFrame);
         _runtime.Scene.AttachWakeup(() =>
         {
@@ -126,6 +141,9 @@ public sealed class RaviaView : IDisposable
 
     /// <summary>Active <see cref="IRaviaBridge"/> bound to this embedded view.</summary>
     public IRaviaBridge Bridge => _runtime.Bridge;
+
+    /// <summary>Active per-view <see cref="IAppearanceService"/> when configured, or <c>null</c>.</summary>
+    public IAppearanceService? Appearance => _runtime.Appearance;
 
     /// <summary>Underlying demand-driven <see cref="FrameLoopController"/>.</summary>
     public FrameLoopController Controller => _runtime.Controller;
@@ -195,6 +213,7 @@ public sealed class RaviaView : IDisposable
             return;
         }
 
+        _metalView.SetAccessibilityPreferencesCallback(null);
         DisposeManagedSequence(_runtime, _hostContext, _lifecycle, _restorationSource, _nativeHostBackend, _metalView);
     }
 
@@ -526,8 +545,23 @@ public sealed class RaviaView : IDisposable
             if (IsMainThread)
             {
                 action();
-                _metalView?.PostWakeup();
+                if (_runtime is { NeedsFrame: true })
+                {
+                    _metalView?.PostWakeup();
+                }
+
                 return true;
+            }
+
+            return TryPostCoalescedAction(action);
+        }
+
+        internal bool TryPostCoalescedAction(Action action)
+        {
+            ArgumentNullException.ThrowIfNull(action);
+            if (Volatile.Read(ref _closing) != 0 || _lifecycle.IsClosed || _runtime is { IsDisposed: true } || ShutdownToken.IsCancellationRequested)
+            {
+                return false;
             }
 
             lock (_queueLock)

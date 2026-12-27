@@ -151,18 +151,37 @@ internal sealed class RaviaLspServer : IDisposable
                     StartRequestTask<TextDocumentPositionParams, List<LspLocation>>(
                         message,
                         p => _documents.TryGet(p.TextDocument.Uri, out OpenDocument doc) ? doc : null,
-                        async (doc, p, token) =>
-                        {
-                            if (doc is null)
-                            {
-                                return new List<LspLocation>();
-                            }
-
-                            LspLocation? loc = await NavigationAndHoverHandler.HandleDefinitionAsync(doc, p.Position, _workspace, token).ConfigureAwait(false);
-                            return loc.HasValue ? new List<LspLocation> { loc.Value } : new List<LspLocation>();
-                        },
+                        (doc, p, token) => doc is not null
+                            ? NavigationAndHoverHandler.HandleDefinitionsAsync(doc, p.Position, _workspace, token)
+                            : Task.FromResult(new List<LspLocation>()),
                         ct);
                     break;
+
+                case "textDocument/prepareRename":
+                    {
+                        IReadOnlyDictionary<string, string> openTextsSnapshot = SnapshotOpenDocumentTexts();
+                        StartRequestTask<TextDocumentPositionParams, PrepareRenameResult?>(
+                            message,
+                            p => _documents.TryGet(p.TextDocument.Uri, out OpenDocument doc) ? doc : null,
+                            (doc, p, token) => doc is not null
+                                ? StylesheetRenameHandler.HandlePrepareRenameAsync(doc, p.Position, _workspace, openTextsSnapshot, token)
+                                : Task.FromResult<PrepareRenameResult?>(null),
+                            ct);
+                        break;
+                    }
+
+                case "textDocument/rename":
+                    {
+                        IReadOnlyDictionary<string, string> openTextsSnapshot = SnapshotOpenDocumentTexts();
+                        StartRequestTask<RenameParams, LspWorkspaceEdit>(
+                            message,
+                            p => _documents.TryGet(p.TextDocument.Uri, out OpenDocument doc) ? doc : null,
+                            (doc, p, token) => doc is not null
+                                ? StylesheetRenameHandler.HandleRenameAsync(doc, p, _workspace, openTextsSnapshot, token)
+                                : throw new LspRequestException(-32602, $"Document not open: {p.TextDocument.Uri}"),
+                            ct);
+                        break;
+                    }
 
                 case "textDocument/semanticTokens/full":
                     StartRequestTask<SemanticTokensParams, SemanticTokensResult>(
@@ -246,6 +265,13 @@ internal sealed class RaviaLspServer : IDisposable
             {
                 await _transport.SendErrorAsync(id, RequestCancelledErrorCode, "Request cancelled", serverCt).ConfigureAwait(false);
             }
+            catch (LspRequestException reqEx)
+            {
+                if (!serverCt.IsCancellationRequested)
+                {
+                    await _transport.SendErrorAsync(id, reqEx.ErrorCode, reqEx.Message, serverCt).ConfigureAwait(false);
+                }
+            }
             catch (Exception ex)
             {
                 _logWriter?.WriteLine($"[ravia-lsp] Error handling '{method}': {ex.Message}");
@@ -300,6 +326,14 @@ internal sealed class RaviaLspServer : IDisposable
         {
             doc = _documents.Upsert(p.TextDocument.Uri, p.TextDocument.Version, p.TextDocument.Text);
             ScheduleDiagnosticsLocked(doc, ct);
+            if (StylesheetProjectHelper.IsStylesheetOrThemeFile(doc.FilePath))
+            {
+                ReschedulePeerProjectDiagnosticsLocked(doc, ct);
+            }
+            else if (doc.Kind == OpenDocumentKind.RaviaMarkup && doc.Parsed.IsImportsFile)
+            {
+                RefreshDependentImportsDocumentsLocked(doc.FilePath, doc.Uri, ct);
+            }
         }
         finally
         {
@@ -322,20 +356,17 @@ internal sealed class RaviaLspServer : IDisposable
             OpenDocument? prior = _documents.TryGet(p.TextDocument.Uri, out OpenDocument existing) ? existing : null;
             OpenDocument doc = _documents.Upsert(p.TextDocument.Uri, p.TextDocument.Version, latestText);
             ScheduleDiagnosticsLocked(doc, ct);
-            if (doc.Parsed.IsImportsFile)
+            if (StylesheetProjectHelper.IsStylesheetOrThemeFile(doc.FilePath))
             {
-                List<OpenDocument> affected = _documents.RefreshMetadata(doc.FilePath);
-                for (int i = 0; i < affected.Count; i++)
-                {
-                    if (!string.Equals(affected[i].Uri, doc.Uri, StringComparison.Ordinal))
-                    {
-                        ScheduleDiagnosticsLocked(affected[i], ct);
-                    }
-                }
+                ReschedulePeerProjectDiagnosticsLocked(doc, ct);
             }
-            else if (HavePageDirectivesChanged(prior, doc))
+            else if (doc.Kind == OpenDocumentKind.RaviaMarkup && doc.Parsed.IsImportsFile)
             {
-                ReschedulePeerPageDiagnosticsLocked(doc, ct);
+                RefreshDependentImportsDocumentsLocked(doc.FilePath, doc.Uri, ct);
+            }
+            else if (doc.Kind == OpenDocumentKind.RaviaMarkup && HavePageDirectivesChanged(prior, doc))
+            {
+                ReschedulePeerProjectDiagnosticsLocked(doc, ct);
             }
         }
         finally
@@ -372,11 +403,14 @@ internal sealed class RaviaLspServer : IDisposable
                     doc = _documents.Upsert(doc.Uri, doc.Version, p.Text);
                 }
 
-                pagesChangedOrPresent = HavePageDirectivesChanged(prior, doc) || !doc.Parsed.Pages.IsEmpty;
+                pagesChangedOrPresent = doc.Kind == OpenDocumentKind.RaviaMarkup &&
+                    (HavePageDirectivesChanged(prior, doc) || !doc.Parsed.Pages.IsEmpty);
                 ScheduleDiagnosticsLocked(doc, ct);
             }
 
-            if (ProjectDiscovery.IsImportsOrThemeFile(path) || pagesChangedOrPresent)
+            if (ProjectDiscovery.IsImportsOrThemeFile(path) ||
+                StylesheetProjectHelper.IsStylesheetOrThemeFile(path) ||
+                pagesChangedOrPresent)
             {
                 for (int i = 0; i < affectedDocs.Count; i++)
                 {
@@ -407,13 +441,24 @@ internal sealed class RaviaLspServer : IDisposable
             OpenDocument? closedDoc = _documents.TryGet(p.TextDocument.Uri, out OpenDocument existing) ? existing : null;
             CancelDiagnosticsForUri(p.TextDocument.Uri);
             _documents.Remove(p.TextDocument.Uri);
+            bool closedImports = closedDoc is not null &&
+                closedDoc.Kind == OpenDocumentKind.RaviaMarkup &&
+                closedDoc.Parsed.IsImportsFile;
+            if (closedImports)
+            {
+                RefreshDependentImportsDocumentsLocked(closedDoc!.FilePath, closedDoc.Uri, ct);
+            }
+
             await _transport.SendNotificationAsync(
                 "textDocument/publishDiagnostics",
                 new PublishDiagnosticsParams { Uri = p.TextDocument.Uri, Diagnostics = new List<LspDiagnostic>() },
                 ct).ConfigureAwait(false);
-            if (closedDoc is not null && !closedDoc.Parsed.Pages.IsEmpty)
+            if (closedDoc is not null &&
+                !closedImports &&
+                (StylesheetProjectHelper.IsStylesheetOrThemeFile(closedDoc.FilePath) ||
+                 (closedDoc.Kind == OpenDocumentKind.RaviaMarkup && !closedDoc.Parsed.Pages.IsEmpty)))
             {
-                ReschedulePeerPageDiagnosticsLocked(closedDoc, ct);
+                ReschedulePeerProjectDiagnosticsLocked(closedDoc, ct);
             }
         }
         finally
@@ -431,7 +476,7 @@ internal sealed class RaviaLspServer : IDisposable
         }
 
         Dictionary<string, IReadOnlySet<string>?> evaluatedRefs = SnapshotEvaluatedRefsForOpenDocuments();
-        var uniquePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var uniquePaths = new HashSet<string>(StylesheetPathComparer.ExactComparer);
         for (int i = 0; i < p.Changes.Count; i++)
         {
             string changedPath = PositionMapper.UriToFilePath(p.Changes[i].Uri);
@@ -461,7 +506,7 @@ internal sealed class RaviaLspServer : IDisposable
 
     private Dictionary<string, string> SnapshotOpenDocumentTexts()
     {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, string>(StylesheetPathComparer.ExactComparer);
         foreach (OpenDocument d in _documents.AllOpenDocuments)
         {
             map[d.FilePath] = d.Text;
@@ -472,7 +517,12 @@ internal sealed class RaviaLspServer : IDisposable
 
     private static bool HavePageDirectivesChanged(OpenDocument? prior, OpenDocument current)
     {
-        if (prior is null)
+        if (current.Kind != OpenDocumentKind.RaviaMarkup)
+        {
+            return false;
+        }
+
+        if (prior is null || prior.Kind != OpenDocumentKind.RaviaMarkup)
         {
             return !current.Parsed.Pages.IsEmpty;
         }
@@ -485,7 +535,19 @@ internal sealed class RaviaLspServer : IDisposable
         return !PageComponentInput.FromDocument(prior.Parsed).Equals(PageComponentInput.FromDocument(current.Parsed));
     }
 
-    private void ReschedulePeerPageDiagnosticsLocked(OpenDocument changedDoc, CancellationToken ct)
+    private void RefreshDependentImportsDocumentsLocked(string importsFilePath, string importsUri, CancellationToken ct)
+    {
+        List<OpenDocument> affected = _documents.RefreshMetadata(importsFilePath);
+        for (int i = 0; i < affected.Count; i++)
+        {
+            if (!string.Equals(affected[i].Uri, importsUri, StringComparison.Ordinal))
+            {
+                ScheduleDiagnosticsLocked(affected[i], ct);
+            }
+        }
+    }
+
+    private void ReschedulePeerProjectDiagnosticsLocked(OpenDocument changedDoc, CancellationToken ct)
     {
         foreach (OpenDocument peer in _documents.AllOpenDocuments)
         {
@@ -494,7 +556,7 @@ internal sealed class RaviaLspServer : IDisposable
                 continue;
             }
 
-            if (string.Equals(peer.ProjectDirectory, changedDoc.ProjectDirectory, StringComparison.OrdinalIgnoreCase))
+            if (StylesheetPathComparer.DirectoryPathsEqual(peer.ProjectDirectory, changedDoc.ProjectDirectory))
             {
                 ScheduleDiagnosticsLocked(peer, ct);
             }
@@ -503,7 +565,7 @@ internal sealed class RaviaLspServer : IDisposable
 
     private Dictionary<string, IReadOnlySet<string>?> SnapshotEvaluatedRefsForOpenDocuments()
     {
-        var map = new Dictionary<string, IReadOnlySet<string>?>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, IReadOnlySet<string>?>(StylesheetPathComparer.ExactComparer);
         foreach (OpenDocument doc in _documents.AllOpenDocuments)
         {
             if (!map.ContainsKey(doc.FilePath))
@@ -663,6 +725,10 @@ internal sealed class RaviaLspServer : IDisposable
             },
             hoverProvider = true,
             definitionProvider = true,
+            renameProvider = new
+            {
+                prepareProvider = true,
+            },
             codeActionProvider = new
             {
                 codeActionKinds = new[] { "quickfix" },

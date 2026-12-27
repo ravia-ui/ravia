@@ -584,6 +584,25 @@ public unsafe ref partial struct FrameBuilder
     }
 
     /// <summary>
+    /// Explicitly opts the emitted node at <paramref name="nodeIndex"/> into preserving existing keyboard
+    /// focus when clicked without <see cref="InteractionFlags.Focusable"/> (for example, toolbar or
+    /// appearance-switch chips). Ordinary non-focusable clickable controls continue to blur the active
+    /// focus target unless opted in via this method (<c>0 B</c> steady-state GC).
+    /// </summary>
+    /// <param name="nodeIndex">Node index returned by an open/emit call during the active frame.</param>
+    /// <exception cref="InvalidOperationException">Thrown when the builder is uninitialized, stale, or inside an active <see cref="CanvasScope"/>.</exception>
+    public void MarkPreserveFocus(uint nodeIndex)
+    {
+        _state.EnsureActive();
+        if (nodeIndex == ElementNode.NoneIndex || nodeIndex >= _state.NodeCount)
+        {
+            return;
+        }
+
+        _state.Arena?.MarkPreserveFocus(nodeIndex);
+    }
+
+    /// <summary>
     /// Emits a self-contained accessible button with a UTF-8 <paramref name="label"/> owned by the
     /// active <see cref="OwnerId"/> and resolved local <paramref name="key"/>, routing activation to
     /// <see cref="RaviaComponent.OnEvent(in UiEvent)"/> via <see cref="ElementNode.SimpleEventSlot"/> (<c>0 B</c> GC).

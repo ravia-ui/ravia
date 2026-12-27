@@ -305,13 +305,17 @@ public sealed partial class InteractionController
 
         if (!TryDeferMobileTextInputFocus(arena, host, in focusHit))
         {
-            _ = ApplyFocusTarget(
-                host,
-                focusHit.Found ? focusHit.ComponentId : 0u,
-                focusHit.Found ? focusHit.StableKey : 0u,
-                focusHit.Found ? focusHit.EventSlotId : ElementNode.NoEventSlot,
-                focusHit.Found ? focusHit.NodeIndex : ElementNode.NoneIndex,
-                modifiers);
+            // Preserve existing focus ONLY when the non-focusable click target explicitly opted in via FrameBuilder.MarkPreserveFocus.
+            if (focusHit.Found || !arena.IsPreserveFocus(clickHit.NodeIndex))
+            {
+                _ = ApplyFocusTarget(
+                    host,
+                    focusHit.Found ? focusHit.ComponentId : 0u,
+                    focusHit.Found ? focusHit.StableKey : 0u,
+                    focusHit.Found ? focusHit.EventSlotId : ElementNode.NoEventSlot,
+                    focusHit.Found ? focusHit.NodeIndex : ElementNode.NoneIndex,
+                    modifiers);
+            }
         }
 
         _capturedComponentId = clickHit.ComponentId;

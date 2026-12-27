@@ -22,6 +22,7 @@ public sealed partial class HostAppearanceCoordinator : IAppearanceService, IDis
     private readonly bool _defaultCoalesceNotifications;
     private readonly Action _cachedFlushAction;
     private readonly WorkerPost _workerPost;
+    private readonly Action<StyleReloadSnapshot>? _cachedReloadHandler;
     private readonly Lock _gate = new();
     private readonly List<WindowAppearanceHandle> _windows = new(4);
     private WindowAppearanceHandle[] _flushScratch = new WindowAppearanceHandle[4];
@@ -132,6 +133,22 @@ public sealed partial class HostAppearanceCoordinator : IAppearanceService, IDis
         _defaultCoalesceNotifications = coalesceNotifications;
         _cachedFlushAction = OnPostedFlush;
         _workerPost = new WorkerPost(this);
+
+        bool hasGeneratedProviders = false;
+        for (int i = 0; i < _providers.Length; i++)
+        {
+            if (RaviaStyleReloadRegistry.HasGeneratedOrigin(_providers[i]))
+            {
+                hasGeneratedProviders = true;
+                break;
+            }
+        }
+
+        if (hasGeneratedProviders)
+        {
+            _cachedReloadHandler = OnProvidersReloaded;
+            RaviaStyleReloadRegistry.ProvidersReloaded += _cachedReloadHandler;
+        }
     }
 
     /// <summary>
@@ -386,6 +403,207 @@ public sealed partial class HostAppearanceCoordinator : IAppearanceService, IDis
     public bool ClearColorSchemeOverride() => false;
 
     /// <summary>
+    /// Atomically replaces an already-registered <see cref="IStyleProvider"/> (matched by
+    /// <see cref="IStyleProvider.Id"/>) with a strictly newer non-zero immutable version
+    /// (<c>updatedProvider.Version &gt; existing.Version</c>). Returns <c>false</c> with zero
+    /// state mutation and zero scheduled work when <paramref name="updatedProvider"/> is <c>null</c>,
+    /// invalid, unregistered (manifest shape change), stale/equal/zero version, or this coordinator
+    /// is disposed — preserving the last-good provider across subsequent color-scheme and OS changes.
+    /// </summary>
+    public bool TryReloadProvider(IStyleProvider? updatedProvider)
+    {
+        if (updatedProvider is null || !updatedProvider.Id.IsValid || updatedProvider.Version == 0u)
+        {
+            return false;
+        }
+
+        bool shouldPost;
+        bool shouldFlushImmediate;
+
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+
+            int idx = -1;
+            for (int i = 0; i < _providers.Length; i++)
+            {
+                if (_providers[i].Id == updatedProvider.Id)
+                {
+                    idx = i;
+                    break;
+                }
+            }
+
+            if (idx < 0)
+            {
+                return false;
+            }
+
+            IStyleProvider existing = _providers[idx];
+            if (ReferenceEquals(existing, updatedProvider) || updatedProvider.Version <= existing.Version)
+            {
+                return false;
+            }
+
+            Volatile.Write(ref _providers[idx], updatedProvider);
+            CommitAppMutationLocked(out shouldPost, out shouldFlushImmediate);
+        }
+
+        FinishAppMutationOutsideLock(shouldPost, shouldFlushImmediate);
+        return true;
+    }
+
+    /// <summary>
+    /// Atomically replaces all matching registered <see cref="IStyleProvider"/> entries from
+    /// <paramref name="updatedProviders"/> whose <see cref="IStyleProvider.Version"/> is strictly newer
+    /// than the currently active provider for that <see cref="DesignSystemId"/>, coalescing all
+    /// affected windows into a single flush. Returns the number of replaced providers (<c>0</c> with
+    /// zero state mutation and zero scheduled work when no entry qualifies or when disposed).
+    /// </summary>
+    public int TryReloadProviders(ReadOnlySpan<IStyleProvider> updatedProviders)
+    {
+        if (updatedProviders.IsEmpty)
+        {
+            return 0;
+        }
+
+        int updatedCount = 0;
+        bool shouldPost = false;
+        bool shouldFlushImmediate = false;
+
+        lock (_gate)
+        {
+            if (_disposed || _providers.Length == 0)
+            {
+                return 0;
+            }
+
+            for (int u = 0; u < updatedProviders.Length; u++)
+            {
+                IStyleProvider? candidate = updatedProviders[u];
+                if (candidate is null || !candidate.Id.IsValid || candidate.Version == 0u)
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < _providers.Length; i++)
+                {
+                    IStyleProvider existing = _providers[i];
+                    if (existing.Id != candidate.Id)
+                    {
+                        continue;
+                    }
+
+                    if (!ReferenceEquals(existing, candidate) && candidate.Version > existing.Version)
+                    {
+                        Volatile.Write(ref _providers[i], candidate);
+                        updatedCount++;
+                    }
+
+                    break;
+                }
+            }
+
+            if (updatedCount > 0)
+            {
+                CommitAppMutationLocked(out shouldPost, out shouldFlushImmediate);
+            }
+        }
+
+        if (updatedCount > 0)
+        {
+            FinishAppMutationOutsideLock(shouldPost, shouldFlushImmediate);
+        }
+
+        return updatedCount;
+    }
+
+    private void OnProvidersReloaded(StyleReloadSnapshot snapshot)
+    {
+        if (snapshot.OriginId == 0UL || snapshot.AsSpan().IsEmpty)
+        {
+            return;
+        }
+
+        _ = TryReloadFromSnapshot(in snapshot);
+    }
+
+    private int TryReloadFromSnapshot(in StyleReloadSnapshot snapshot)
+    {
+        ReadOnlySpan<ImmutableStyleProvider> updatedProviders = snapshot.AsSpan();
+        if (updatedProviders.IsEmpty || snapshot.OriginId == 0UL)
+        {
+            return 0;
+        }
+
+        for (int u = 0; u < updatedProviders.Length; u++)
+        {
+            if (!RaviaStyleReloadRegistry.TryGetProviderOrigin(
+                    updatedProviders[u],
+                    out ulong candidateOriginId,
+                    out bool candidateIsFixedRtl) ||
+                candidateOriginId != snapshot.OriginId ||
+                candidateIsFixedRtl != snapshot.IsFixedRtl)
+            {
+                return 0;
+            }
+        }
+
+        int updatedCount = 0;
+        bool shouldPost = false;
+        bool shouldFlushImmediate = false;
+
+        lock (_gate)
+        {
+            if (_disposed || _providers.Length == 0)
+            {
+                return 0;
+            }
+
+            for (int u = 0; u < updatedProviders.Length; u++)
+            {
+                ImmutableStyleProvider? candidate = updatedProviders[u];
+                if (candidate is null || !candidate.Id.IsValid || candidate.Version == 0u)
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < _providers.Length; i++)
+                {
+                    IStyleProvider existing = _providers[i];
+                    if (existing.Id != candidate.Id)
+                    {
+                        continue;
+                    }
+
+                    if (RaviaStyleReloadRegistry.CanReloadReplace(existing, candidate, in snapshot))
+                    {
+                        Volatile.Write(ref _providers[i], candidate);
+                        updatedCount++;
+                    }
+
+                    break;
+                }
+            }
+
+            if (updatedCount > 0)
+            {
+                CommitAppMutationLocked(out shouldPost, out shouldFlushImmediate);
+            }
+        }
+
+        if (updatedCount > 0)
+        {
+            FinishAppMutationOutsideLock(shouldPost, shouldFlushImmediate);
+        }
+
+        return updatedCount;
+    }
+
+    /// <summary>
     /// Records an OS <see cref="SystemColorScheme"/> update and notifies ONLY live windows effectively
     /// following <see cref="ColorScheme.System"/> whose resolved scheme changed (<see cref="StyleImpact.PaletteOnly"/>).
     /// </summary>
@@ -610,6 +828,11 @@ public sealed partial class HostAppearanceCoordinator : IAppearanceService, IDis
             _windows.Clear();
         }
 
+        if (_cachedReloadHandler is not null)
+        {
+            RaviaStyleReloadRegistry.ProvidersReloaded -= _cachedReloadHandler;
+        }
+
         for (int i = 0; i < toDispose.Length; i++)
         {
             toDispose[i].MarkDisposedFromCoordinator();
@@ -622,9 +845,10 @@ public sealed partial class HostAppearanceCoordinator : IAppearanceService, IDis
         {
             for (int i = 0; i < _providers.Length; i++)
             {
-                if (_providers[i].Id == systemId)
+                IStyleProvider candidate = Volatile.Read(ref _providers[i]);
+                if (candidate.Id == systemId)
                 {
-                    provider = _providers[i];
+                    provider = candidate;
                     return true;
                 }
             }

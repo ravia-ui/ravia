@@ -28,17 +28,32 @@ internal sealed class DiscoveredProjectInfo
     public CustomThemeModel CustomTheme { get; init; }
     public IReadOnlyList<string> LocalizationFiles { get; init; } = Array.Empty<string>();
     public LocalizationIdeData LocalizationData { get; init; } = LocalizationIdeData.Empty;
+    public ProjectItemMembership? MarkupMembership { get; init; }
 }
 
 internal static class ProjectDiscovery
 {
-    private static readonly ConcurrentDictionary<string, DiscoveredProjectInfo> CacheByProjectDir = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly ConcurrentDictionary<string, string> DirToProjectDir = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, DiscoveredProjectInfo> CacheByProjectDir = new(StylesheetPathComparer.ExactComparer);
+    private static readonly ConcurrentDictionary<string, string> DirToProjectDir = new(StylesheetPathComparer.ExactComparer);
 
     public static DiscoveredProjectInfo DiscoverForFile(string filePath)
     {
         string projectDir = ResolveProjectDirectory(filePath);
-        return CacheByProjectDir.GetOrAdd(projectDir, static dir => DiscoverUncached(dir));
+        string key = StylesheetPathComparer.NormalizeFullForFileComparison(projectDir);
+        if (CacheByProjectDir.TryGetValue(key, out DiscoveredProjectInfo? exact))
+        {
+            return exact;
+        }
+
+        foreach (KeyValuePair<string, DiscoveredProjectInfo> kvp in CacheByProjectDir)
+        {
+            if (StylesheetPathComparer.DirectoryPathsEqual(kvp.Key, key))
+            {
+                return kvp.Value;
+            }
+        }
+
+        return CacheByProjectDir.GetOrAdd(key, _ => DiscoverUncached(projectDir));
     }
 
     public static string ResolveProjectDirectory(string? filePath)
@@ -50,10 +65,24 @@ internal static class ProjectDiscovery
 
         string full = Path.GetFullPath(filePath!);
         string startDir = Path.GetDirectoryName(full) ?? full;
-        return DirToProjectDir.GetOrAdd(startDir, static dir =>
+        string key = StylesheetPathComparer.NormalizeFullForFileComparison(startDir);
+        if (DirToProjectDir.TryGetValue(key, out string? exact))
         {
-            string? projectFile = FindOwningCsproj(dir);
-            return projectFile is not null ? (Path.GetDirectoryName(projectFile) ?? dir) : dir;
+            return exact;
+        }
+
+        foreach (KeyValuePair<string, string> kvp in DirToProjectDir)
+        {
+            if (StylesheetPathComparer.DirectoryPathsEqual(kvp.Key, key))
+            {
+                return kvp.Value;
+            }
+        }
+
+        return DirToProjectDir.GetOrAdd(key, _ =>
+        {
+            string? projectFile = FindOwningCsproj(startDir);
+            return projectFile is not null ? (Path.GetDirectoryName(projectFile) ?? startDir) : startDir;
         });
     }
 
@@ -75,23 +104,54 @@ internal static class ProjectDiscovery
     public static RazorDocumentModel MergeImportsForDocument(
         RazorDocumentModel doc,
         DiscoveredProjectInfo info,
-        IReadOnlyDictionary<string, string>? openFileTexts = null)
+        IReadOnlyDictionary<string, string>? openFileTexts = null,
+        Func<string, bool>? isImportIncluded = null,
+        bool readFromDiskIfMissing = true)
     {
-        if (doc.IsImportsFile || (info.ImportsFiles.Count == 0 && info.GlobalUsings.IsEmpty))
+        if (doc.IsImportsFile ||
+            (info.ImportsFiles.Count == 0 &&
+             info.GlobalUsings.IsEmpty &&
+             (openFileTexts is null || openFileTexts.Count == 0)))
         {
             return doc;
         }
 
+        Func<string, bool>? effectiveImportFilter = isImportIncluded;
+        if (effectiveImportFilter is null &&
+            !string.IsNullOrWhiteSpace(info.ProjectFilePath) &&
+            !string.IsNullOrWhiteSpace(info.ProjectDirectory))
+        {
+            ProjectItemMembership membership = info.MarkupMembership ??
+                StylesheetProjectItemFilter.EvaluateMarkupMembership(
+                    info.ProjectFilePath,
+                    info.ProjectDirectory,
+                    throwOnIoError: false);
+            if (membership.HasProjectFile)
+            {
+                effectiveImportFilter = membership.IsIncluded;
+            }
+        }
+
         var parsedImports = new List<RazorDocumentModel>(info.ImportsFiles.Count);
+        var seenImportKeys = new HashSet<string>(StylesheetPathComparer.ExactComparer);
         for (int i = 0; i < info.ImportsFiles.Count; i++)
         {
             string impPath = info.ImportsFiles[i];
+            if (effectiveImportFilter is not null && !effectiveImportFilter(impPath))
+            {
+                continue;
+            }
+
             string? text = null;
-            if (openFileTexts is not null && openFileTexts.TryGetValue(impPath, out string? openText))
+            if (StylesheetPathComparer.TryGetValue(openFileTexts, impPath, out string? openText, out string? matchedKey))
             {
                 text = openText;
+                if (matchedKey is not null)
+                {
+                    seenImportKeys.Add(StylesheetPathComparer.NormalizeFullForFileComparison(matchedKey));
+                }
             }
-            else if (File.Exists(impPath))
+            else if (readFromDiskIfMissing && File.Exists(impPath))
             {
                 try
                 {
@@ -105,8 +165,45 @@ internal static class ProjectDiscovery
 
             if (text is not null)
             {
+                seenImportKeys.Add(StylesheetPathComparer.NormalizeFullForFileComparison(impPath));
                 parsedImports.Add(RazorParser.Parse(impPath, text, info.RootNamespace, info.ProjectDirectory));
             }
+        }
+
+        // Also merge any open/in-memory _Imports.ravia files belonging to this project not yet on disk.
+        if (openFileTexts is not null)
+        {
+            foreach (KeyValuePair<string, string> kvp in openFileTexts)
+            {
+                if (!RazorParser.IsImportsFilePath(kvp.Key))
+                {
+                    continue;
+                }
+
+                string normKey = StylesheetPathComparer.NormalizeFullForFileComparison(kvp.Key);
+                if (!seenImportKeys.Add(normKey))
+                {
+                    continue;
+                }
+
+                if (effectiveImportFilter is not null && !effectiveImportFilter(kvp.Key))
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(info.ProjectDirectory) &&
+                    !ProjectItemMembership.IsWithinDirectory(kvp.Key, info.ProjectDirectory))
+                {
+                    continue;
+                }
+
+                parsedImports.Add(RazorParser.Parse(kvp.Key, kvp.Value, info.RootNamespace, info.ProjectDirectory));
+            }
+        }
+
+        if (parsedImports.Count == 0 && info.GlobalUsings.IsEmpty)
+        {
+            return doc;
         }
 
         return RazorImportsResolver.MergeForDocument(
@@ -165,7 +262,15 @@ internal static class ProjectDiscovery
         }
 
         string projectDir = ResolveProjectDirectory(full);
-        _ = ((IDictionary<string, DiscoveredProjectInfo>)CacheByProjectDir).Remove(projectDir);
+        string key = StylesheetPathComparer.NormalizeFullForFileComparison(projectDir);
+        _ = ((IDictionary<string, DiscoveredProjectInfo>)CacheByProjectDir).Remove(key);
+        foreach (string cachedKey in CacheByProjectDir.Keys)
+        {
+            if (StylesheetPathComparer.DirectoryPathsEqual(cachedKey, key))
+            {
+                _ = ((IDictionary<string, DiscoveredProjectInfo>)CacheByProjectDir).Remove(cachedKey);
+            }
+        }
     }
 
     private static DiscoveredProjectInfo DiscoverUncached(string projectDir)
@@ -183,6 +288,9 @@ internal static class ProjectDiscovery
         CustomThemeModel customTheme = LoadRootCustomTheme(resolvedProjectDir);
         LocalizationIdeData l10nData = LocalizationProjectHelper.BuildFromDisk(projectFile, resolvedProjectDir, rootNs, l10nFiles);
 
+        ProjectItemMembership? markupMembership = projectFile is not null
+            ? StylesheetProjectItemFilter.EvaluateMarkupMembership(projectFile, resolvedProjectDir, throwOnIoError: false)
+            : null;
         var peerMap = new Dictionary<string, string>(StringComparer.Ordinal);
         var importsFiles = new List<string>(4);
         for (int i = 0; i < markupFiles.Count; i++)
@@ -190,7 +298,11 @@ internal static class ProjectDiscovery
             string p = markupFiles[i];
             if (RazorParser.IsImportsFilePath(p))
             {
-                importsFiles.Add(p);
+                if (markupMembership is null || !markupMembership.HasProjectFile || markupMembership.IsIncluded(p))
+                {
+                    importsFiles.Add(p);
+                }
+
                 continue;
             }
 
@@ -220,6 +332,7 @@ internal static class ProjectDiscovery
             CustomTheme = customTheme,
             LocalizationFiles = l10nFiles,
             LocalizationData = l10nData,
+            MarkupMembership = markupMembership,
         };
     }
 
@@ -421,37 +534,79 @@ internal static class ProjectDiscovery
             string searchDir = string.IsNullOrEmpty(baseRel)
                 ? projectDir
                 : Path.Combine(projectDir, baseRel.Replace('/', Path.DirectorySeparatorChar));
-            if (!Directory.Exists(searchDir))
+            string declaredBaseDir = ProjectItemMembership.NormalizeFullPath(searchDir);
+            if (!Directory.Exists(declaredBaseDir) || ProjectItemMembership.IsReparsePointOrSymlink(declaredBaseDir))
             {
                 continue;
             }
 
+            string canonicalBaseDir = ProjectItemMembership.ResolveCanonicalPath(declaredBaseDir);
             string filePattern = Path.GetFileName(normalizedPattern);
             if (string.IsNullOrWhiteSpace(filePattern) || filePattern == "**")
             {
                 filePattern = "*";
             }
 
-            SearchOption opt = normalizedPattern.Contains("**", StringComparison.Ordinal)
-                ? SearchOption.AllDirectories
-                : SearchOption.TopDirectoryOnly;
+            bool recurse = normalizedPattern.Contains("**", StringComparison.Ordinal);
+            var visitedDirs = new HashSet<string>(StringComparer.Ordinal) { canonicalBaseDir };
+            var dirStack = new Stack<string>();
+            dirStack.Push(declaredBaseDir);
 
-            try
+            while (dirStack.Count > 0)
             {
-                foreach (string file in Directory.EnumerateFiles(searchDir, filePattern, opt))
+                string curDir = dirStack.Pop();
+                try
                 {
-                    // Ravia.Three.Addons.targets takes its own output out of every pattern.
-                    string matched = Path.GetFullPath(file);
-                    if (matched.StartsWith(optimizedModels, StringComparison.Ordinal)) continue;
-                    string candidate = overrideTemplate is not null
-                        ? ApplyAssetMetadataTemplate(overrideTemplate, searchDir, matched)
-                        : Path.GetRelativePath(projectDir, matched);
-                    add(matched, RazorCodeEmitter.NormalizeAssetPath(candidate));
+                    foreach (string file in Directory.EnumerateFiles(curDir, filePattern, SearchOption.TopDirectoryOnly))
+                    {
+                        if (ProjectItemMembership.IsReparsePointOrSymlink(file) &&
+                            !ProjectItemMembership.IsWithinDirectory(ProjectItemMembership.ResolveCanonicalPath(file), canonicalBaseDir))
+                        {
+                            continue;
+                        }
+
+                        // Ravia.Three.Addons.targets takes its own output out of every pattern.
+                        string matched = Path.GetFullPath(file);
+                        if (matched.StartsWith(optimizedModels, StringComparison.Ordinal)) continue;
+                        string candidate = overrideTemplate is not null
+                            ? ApplyAssetMetadataTemplate(overrideTemplate, declaredBaseDir, matched)
+                            : Path.GetRelativePath(projectDir, matched);
+                        add(matched, RazorCodeEmitter.NormalizeAssetPath(candidate));
+                    }
                 }
-            }
-            catch
-            {
-                // Ignore transient IO failures.
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
+                {
+                    // Skip unreadable files in this directory; continue discovering remaining siblings.
+                }
+
+                if (!recurse)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    foreach (string sub in Directory.EnumerateDirectories(curDir))
+                    {
+                        if (ProjectItemMembership.IsReparsePointOrSymlink(sub))
+                        {
+                            continue;
+                        }
+
+                        string canonicalSub = ProjectItemMembership.ResolveCanonicalPath(sub);
+                        if (!ProjectItemMembership.IsWithinDirectory(canonicalSub, canonicalBaseDir) ||
+                            !visitedDirs.Add(canonicalSub))
+                        {
+                            continue;
+                        }
+
+                        dirStack.Push(sub);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
+                {
+                    // Skip unreadable subdirectories; continue discovering remaining siblings.
+                }
             }
         }
     }
@@ -497,14 +652,14 @@ internal static class ProjectDiscovery
 
     private static (HashSet<string> Dirs, bool HasUnresolvedGraph) CollectTransitiveReferencedProjectDirs(string? rootProjectFile)
     {
-        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var dirs = new HashSet<string>(StylesheetPathComparer.ExactComparer);
         bool hasUnresolved = false;
         if (rootProjectFile is null || !File.Exists(rootProjectFile))
         {
             return (dirs, false);
         }
 
-        var visitedProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFullPath(rootProjectFile) };
+        var visitedProjects = new HashSet<string>(StylesheetPathComparer.ExactComparer) { Path.GetFullPath(rootProjectFile) };
         var queue = new Queue<string>();
         queue.Enqueue(Path.GetFullPath(rootProjectFile));
 
@@ -672,8 +827,12 @@ internal static class ProjectDiscovery
             return (csFiles, markupFiles, l10nFiles);
         }
 
+        string normRoot = ProjectItemMembership.NormalizeFullPath(projectDir);
+        string canonicalRoot = ProjectItemMembership.ResolveCanonicalPath(normRoot);
+        var visitedCanonicalDirs = new HashSet<string>(StringComparer.Ordinal) { canonicalRoot };
+
         var stack = new Stack<string>();
-        stack.Push(projectDir);
+        stack.Push(normRoot);
         while (stack.Count > 0)
         {
             string dir = stack.Pop();
@@ -681,6 +840,12 @@ internal static class ProjectDiscovery
             {
                 foreach (string file in Directory.EnumerateFiles(dir))
                 {
+                    if (ProjectItemMembership.IsReparsePointOrSymlink(file) &&
+                        !ProjectItemMembership.IsWithinDirectory(ProjectItemMembership.ResolveCanonicalPath(file), canonicalRoot))
+                    {
+                        continue;
+                    }
+
                     if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
                     {
                         csFiles.Add(file);
@@ -695,7 +860,7 @@ internal static class ProjectDiscovery
                     }
                 }
 
-                bool isProjectBoundary = string.Equals(dir, projectDir, StringComparison.OrdinalIgnoreCase) ||
+                bool isProjectBoundary = StylesheetPathComparer.DirectoryPathsEqual(dir, normRoot) ||
                     Directory.EnumerateFiles(dir, "*.csproj", SearchOption.TopDirectoryOnly).Any();
                 foreach (string sub in Directory.EnumerateDirectories(dir))
                 {
@@ -704,6 +869,19 @@ internal static class ProjectDiscovery
                         (isProjectBoundary &&
                          (string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase) ||
                           string.Equals(name, "obj", StringComparison.OrdinalIgnoreCase))))
+                    {
+                        continue;
+                    }
+
+                    // Never traverse symlinked/junctioned directories or escape project-root containment.
+                    if (ProjectItemMembership.IsReparsePointOrSymlink(sub))
+                    {
+                        continue;
+                    }
+
+                    string canonicalSub = ProjectItemMembership.ResolveCanonicalPath(sub);
+                    if (!ProjectItemMembership.IsWithinDirectory(canonicalSub, canonicalRoot) ||
+                        !visitedCanonicalDirs.Add(canonicalSub))
                     {
                         continue;
                     }

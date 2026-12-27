@@ -103,6 +103,7 @@ export default defineConfig({
             { label: 'Vector Canvas, Animated Images & Lottie', slug: 'guides/canvas-animated-lottie' },
             { label: 'Visual Effects, Liquid Glass & Ravia.Fx', slug: 'guides/visual-effects-liquid-glass-and-fx' },
             { label: 'Theming & O(1) swaps', slug: 'styling/theming' },
+            { label: 'Global Styling & Design Systems', slug: 'styling/global-styling-and-design-systems' },
             { label: 'Animations & transitions', slug: 'styling/animations' },
           ],
         },

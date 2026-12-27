@@ -293,6 +293,11 @@ internal readonly struct CustomThemeModel : IEquatable<CustomThemeModel>
     }
 }
 
+internal readonly record struct EmittedThemeColorMember(
+    CustomThemeColorEntry Entry,
+    string PropertyName,
+    string SlotConstName);
+
 internal static class RaviaThemeTokensEmitter
 {
     public const string HintName = "RaviaThemeTokens.g.cs";
@@ -325,32 +330,15 @@ internal static class RaviaThemeTokensEmitter
         sb.AppendLine("public static partial class RaviaThemeTokens");
         sb.AppendLine("{");
 
-        var usedNames = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "Light",
-            "Dark",
-            "CreateLight",
-            "CreateDark",
-        };
-        if (model.HasNonColorTokens)
-        {
-            usedNames.Add("Spacing");
-            usedNames.Add("Radius");
-            usedNames.Add("FontSize");
-        }
-
         if (model.HasColors)
         {
-            for (int i = 0; i < model.Colors.Length; i++)
+            List<EmittedThemeColorMember> allocated = AllocateColorMembers(model);
+            for (int i = 0; i < allocated.Count; i++)
             {
-                CustomThemeColorEntry entry = model.Colors[i];
-                if (entry.IsBuiltInOverride)
-                {
-                    continue;
-                }
-
-                string propName = ToPascalIdentifier(entry.TokenName, usedNames);
-                string slotConst = propName + "Slot";
+                EmittedThemeColorMember member = allocated[i];
+                CustomThemeColorEntry entry = member.Entry;
+                string propName = member.PropertyName;
+                string slotConst = member.SlotConstName;
                 sb.Append("    /// <summary>GPU <see cref=\"global::Ravia.ThemePalette\"/> slot index (<c>")
                     .Append(entry.SlotIndex.ToString(CultureInfo.InvariantCulture))
                     .Append("</c>) for custom theme token <c>")
@@ -434,7 +422,127 @@ internal static class RaviaThemeTokensEmitter
         sb.AppendLine("    }");
     }
 
-    private static string ToPascalIdentifier(string tokenName, HashSet<string> usedNames)
+    internal static List<EmittedThemeColorMember> AllocateColorMembers(CustomThemeModel model)
+    {
+        var customEntries = new List<CustomThemeColorEntry>(model.Colors.Length);
+        for (int i = 0; i < model.Colors.Length; i++)
+        {
+            if (!model.Colors[i].IsBuiltInOverride)
+            {
+                customEntries.Add(model.Colors[i]);
+            }
+        }
+
+        if (customEntries.Count == 0)
+        {
+            return new List<EmittedThemeColorMember>(0);
+        }
+
+        HashSet<string> usedNames = CreateReservedMemberNameSet(model.HasNonColorTokens);
+        string[] assignedProps = new string[customEntries.Count];
+
+        // Allocate non-*Slot candidates before *Slot-suffixed candidates so `--color-brand`
+        // keeps `Brand` + `BrandSlot` while `--color-brand-slot` deterministically disambiguates
+        // to `BrandSlot2` + `BrandSlot2Slot` regardless of declaration order.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < customEntries.Count; i++)
+            {
+                string candidate = ToPascalCandidate(customEntries[i].TokenName);
+                bool endsWithSlot = candidate.EndsWith("Slot", StringComparison.Ordinal);
+                if ((pass == 0) == endsWithSlot)
+                {
+                    continue;
+                }
+
+                string unique = candidate;
+                int suffix = 2;
+                while (usedNames.Contains(unique) || usedNames.Contains(unique + "Slot"))
+                {
+                    unique = candidate + suffix.ToString(CultureInfo.InvariantCulture);
+                    suffix++;
+                }
+
+                usedNames.Add(unique);
+                usedNames.Add(unique + "Slot");
+                assignedProps[i] = unique;
+            }
+        }
+
+        var result = new List<EmittedThemeColorMember>(customEntries.Count);
+        for (int i = 0; i < customEntries.Count; i++)
+        {
+            string propName = assignedProps[i];
+            result.Add(new EmittedThemeColorMember(customEntries[i], propName, propName + "Slot"));
+        }
+
+        return result;
+    }
+
+    internal static bool HasColorMemberCollision(
+        CustomThemeModel model,
+        string oldTokenName,
+        string newTokenName,
+        out string? collidingMember)
+    {
+        collidingMember = null;
+        string newProp = ToPascalCandidate(newTokenName);
+        string newSlot = newProp + "Slot";
+
+        HashSet<string> occupied = CreateReservedMemberNameSet(model.HasNonColorTokens);
+        List<EmittedThemeColorMember> existing = AllocateColorMembers(model);
+        for (int i = 0; i < existing.Count; i++)
+        {
+            if (string.Equals(existing[i].Entry.TokenName, oldTokenName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            occupied.Add(existing[i].PropertyName);
+            occupied.Add(existing[i].SlotConstName);
+        }
+
+        if (occupied.Contains(newProp))
+        {
+            collidingMember = newProp;
+            return true;
+        }
+
+        if (occupied.Contains(newSlot))
+        {
+            collidingMember = newSlot;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static HashSet<string> CreateReservedMemberNameSet(bool hasNonColorTokens)
+    {
+        var usedNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "RaviaThemeTokens",
+            "Light",
+            "Dark",
+            "CreateLight",
+            "CreateDark",
+            "Equals",
+            "ReferenceEquals",
+            "GetHashCode",
+            "GetType",
+            "ToString",
+        };
+        if (hasNonColorTokens)
+        {
+            usedNames.Add("Spacing");
+            usedNames.Add("Radius");
+            usedNames.Add("FontSize");
+        }
+
+        return usedNames;
+    }
+
+    internal static string ToPascalCandidate(string tokenName)
     {
         var sb = new StringBuilder(tokenName.Length);
         bool upperNext = true;
@@ -457,14 +565,6 @@ internal static class RaviaThemeTokensEmitter
             candidate = "Color" + candidate;
         }
 
-        string unique = candidate;
-        int suffix = 2;
-        while (!usedNames.Add(unique))
-        {
-            unique = candidate + suffix.ToString(CultureInfo.InvariantCulture);
-            suffix++;
-        }
-
-        return unique;
+        return candidate;
     }
 }

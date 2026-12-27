@@ -320,6 +320,32 @@ internal sealed class LspCodeAction
     public LspWorkspaceEdit? Edit { get; set; }
 }
 
+internal sealed class PrepareRenameResult
+{
+    [JsonPropertyName("range")]
+    public LspRange Range { get; set; }
+
+    [JsonPropertyName("placeholder")]
+    public string Placeholder { get; set; } = string.Empty;
+}
+
+internal sealed class RenameParams
+{
+    [JsonPropertyName("textDocument")]
+    public TextDocumentIdentifier TextDocument { get; set; } = new();
+
+    [JsonPropertyName("position")]
+    public LspPosition Position { get; set; }
+
+    [JsonPropertyName("newName")]
+    public string NewName { get; set; } = string.Empty;
+}
+
+internal sealed class LspRequestException(int errorCode, string message) : Exception(message)
+{
+    public int ErrorCode { get; } = errorCode;
+}
+
 internal static class LspCompletionItemKind
 {
     public const int Method = 2;

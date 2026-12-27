@@ -25,6 +25,10 @@ dotnet new ravia -n FieldNotes --split
 # Desktop-only layout (omits net11.0-ios / net11.0-android when mobile workloads are not installed)
 dotnet new ravia -n FieldNotes --desktop-only
 
+# Standalone design-system styled app (ravia.theme.css + Default/Glass/Compact Systems + tests)
+dotnet new raviastyled -n StyledNotes
+dotnet new raviastyled -n StyledNotes --desktop-only
+
 # Optional: dogfood directly against a local RaviaUi repo checkout via --ravia-repo /path/to/RaviaUi
 ```
 
@@ -50,6 +54,7 @@ Install `Ravia.Cli` as a .NET tool (`PackAsTool=true`, command `ravia`) or run d
 |---|---|
 | `ravia setup [--target android\|ios\|desktop\|web]` | Installs the workloads, Android SDK, JDK and NativeAOT packages that are missing, after asking. See [Set up your computer](/fundamentals/set-up-your-computer/). |
 | `ravia preview --project <csproj>` | Builds with `-p:EnableRaviaPreview=true`, loads target + referenced local assemblies in a collectible `PreviewAssemblyLoadContext` (works for single-project `Exe`, `--split` `Exe` heads, and `Library` projects), auto-discovers project-generated `RaviaThemeTokens` (overridable via `--theme-type <FullTypeName>`), and renders `<slug>.png`, annotated `<slug>.redline.png`, `<slug>.layout.json`, `<slug>.lint.json`, and `index.json` across `phone`/`tablet`/`desktop` or custom `WxH[@scale][:touch|pointer]` viewports and `light`/`dark` themes (`--fail-on-lint` for CI). |
-| `ravia schema [--format json\|markdown] [--project <path>]` | Dumps the single-source-of-truth Tailwind utility tokens, scales, semantic colors, breakpoints, built-in primitives, `Ravia.Controls` / `Ravia.Navigation` / `Ravia.Video` components, and optional `--project` custom `.ravia`/C# components for AI agents. |
+| `ravia schema [--format json\|markdown] [--project <path>]` | Dumps the single-source-of-truth Tailwind utility tokens, scales, semantic colors, breakpoints, M16 stylesheet properties (`styleProperties`), built-in primitives, `Ravia.Controls` / `Ravia.Navigation` / `Ravia.Video` components, and optional `--project` custom components, `@theme` tokens, and `Styles/*.ravia.css` design systems for AI agents. |
+| `ravia styles init [--project <path>] [--systems default,glass,compact] [--dry-run] [--force] [--no-wire] [--json]` | Scaffolds `ravia.theme.css`, primitive-only `Styles/*.ravia.css` example design systems, and `App.cs` appearance wiring into an existing Ravia app with zero extra NuGet packages. See [Global Styling & Design Systems](/styling/global-styling-and-design-systems/). |
 | `ravia mcp [--url ws://127.0.0.1:5921/] [--token <bearer>]` | Starts the BOM-free stdio MCP server (`RaviaDiagnosticsMcpServer`) bridged to a live `Ravia.Diagnostics` endpoint. |
 | `ravia devices [list [--json] \| forward [--remove] \| grant-android \| grant-ios]` | Lists desktop host, iOS Simulators (`xcrun simctl`), and Android devices/emulators (`adb`) with graceful missing-tool reporting, and manages `adb forward` + CI permission pre-grants. |
