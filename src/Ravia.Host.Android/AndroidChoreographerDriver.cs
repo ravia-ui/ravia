@@ -33,6 +33,9 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object
     private readonly Handler? _mainHandler;
     private readonly Java.Lang.Runnable _gestureTimerRunnable;
     private bool _frameScheduled;
+    // Choreographer can drop a callback without a word; the watch notices and posts it again.
+    private readonly Java.Lang.Runnable _deliveryCheck;
+    private FrameDeliveryWatch _delivery;
     private bool _gestureTimerPosted;
     private long _gestureTimerStartTicks;
     private long _lastFrameNanos;
@@ -46,6 +49,7 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object
         controller.AttachmentChanged = ReplaceCallback;
         _mainHandler = Looper.MainLooper is { } looper ? new Handler(looper) : null;
         _armRecovery = new Java.Lang.Runnable(ArmRecovery);
+        _deliveryCheck = new Java.Lang.Runnable(OnDeliveryCheck);
         _gestureTimerRunnable = new Java.Lang.Runnable(OnGestureTimerFired);
         controller.Recovery.Bind(RequestRecoveryFrame, Pause, eligible ?? IsEligible);
         controller.IsolationChanged += OnIsolationChanged;
@@ -78,8 +82,37 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object
         if (_disposed || _recoveryTicket == 0 || _recoveryTicket != _controller.Recovery.Ticket ||
             !_controller.Recovery.Eligible) return;
         int delay = _controller.Recovery.DelayMilliseconds;
+        PostFrame(delay);
+    }
+
+    private void PostFrame(int delayMilliseconds)
+    {
+        // A callback Choreographer skipped may still sit in its queue; posted twice, it would run two frames at once.
+        if (_frameScheduled) Choreographer.Instance?.RemoveFrameCallback(_callback);
         _frameScheduled = true;
-        Choreographer.Instance?.PostFrameCallbackDelayed(_callback, delay);
+        if (delayMilliseconds > 0) Choreographer.Instance?.PostFrameCallbackDelayed(_callback, delayMilliseconds);
+        else Choreographer.Instance?.PostFrameCallback(_callback);
+        if (_mainHandler is null) return;
+        long check = _delivery.Posted(System.Environment.TickCount64, delayMilliseconds);
+        if (check > 0) _ = _mainHandler.PostDelayed(_deliveryCheck, check);
+    }
+
+    private void OnDeliveryCheck()
+    {
+        if (_disposed) return;
+        if (!_delivery.Check(System.Environment.TickCount64, out long next))
+        {
+            if (next > 0) _ = _mainHandler?.PostDelayed(_deliveryCheck, next);
+            return;
+        }
+
+        if (_recoveryTicket == 0 && !_controller.OrdinaryFrameAllowed)
+        {
+            Pause();
+            return;
+        }
+
+        PostFrame(0);
     }
 
     public void RequestFrame()
@@ -90,8 +123,7 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object
             return;
         }
 
-        _frameScheduled = true;
-        Choreographer.Instance?.PostFrameCallback(_callback);
+        PostFrame(0);
     }
 
     public void SyncGestureTimer()
@@ -132,6 +164,7 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object
         }
 
         CancelGestureTimer();
+        if (_delivery.Cancelled()) _mainHandler?.RemoveCallbacks(_deliveryCheck);
         if (!_frameScheduled)
         {
             return;
@@ -172,6 +205,7 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object
     {
         if (_arming || !_frameScheduled) return;
         _frameScheduled = false;
+        _delivery.Delivered();
         if (_disposed)
         {
             return;
@@ -231,6 +265,7 @@ internal sealed class AndroidChoreographerDriver : Java.Lang.Object
             _controller.AttachmentChanged = null;
             // _callback is not disposed, for the reason given in ReplaceCallback; DoFrame ignores it from here on.
             _armRecovery.Dispose();
+            _deliveryCheck.Dispose();
             _gestureTimerRunnable.Dispose();
             _mainHandler?.Dispose();
             _disposed = true;

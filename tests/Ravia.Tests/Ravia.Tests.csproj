@@ -34,6 +34,9 @@
   <!-- Rules without Android types; the Android host itself cannot be referenced from net11.0. -->
   <ItemGroup>
     <Compile Include="../../src/Ravia.Host.Android/AndroidVideoFrameRules.cs" Link="Linked/AndroidVideoFrameRules.cs" />
+    <Compile Include="../../src/Ravia.Host.Android/FrameDeliveryWatch.cs" Link="Linked/FrameDeliveryWatch.cs" />
+    <!-- Runs on the stand-ins in AndroidTypes. -->
+    <Compile Include="../../src/Ravia.Host.Android/AndroidChoreographerDriver.cs" Link="Linked/AndroidChoreographerDriver.cs" />
   </ItemGroup>
 
   <ItemGroup>
