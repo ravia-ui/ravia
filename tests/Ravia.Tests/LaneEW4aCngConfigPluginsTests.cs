@@ -13,6 +13,7 @@ using Ravia.Host;
 using Ravia.Testing;
 using Ravia.Web;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ravia.Tests;
 
@@ -21,7 +22,7 @@ namespace Ravia.Tests;
 /// unit and MSBuild E2E tests covering Must-Fail scenarios <c>MF1</c>–<c>MF8</c>.
 /// </summary>
 [Collection("M4d1DiagnosticsNonParallel")]
-public sealed class LaneEW4aCngConfigPluginsTests
+public sealed partial class LaneEW4aCngConfigPluginsTests(ITestOutputHelper log)
 {
     // ── MF1: RAV060 ProjectReference (1-hop & 2-hop) + RaviaPermission / root-dict-only Info.plist ──
 
@@ -845,11 +846,8 @@ public sealed class LaneEW4aCngConfigPluginsTests
                 OperatingSystem.IsWindows() ? "ravia_native.lib" : "libravia_native.a");
             if (File.Exists(releaseStaticLib))
             {
-                string pubDir = Path.Combine(Path.GetTempPath(), "ravia-e4a-mf6-aot-pub");
-                if (Directory.Exists(pubDir))
-                {
-                    Directory.Delete(pubDir, recursive: true);
-                }
+                // Keep both the publish and any retry under this fixture's unique cleanup root.
+                string pubDir = Path.Combine(tempRoot, "publish");
 
                 // Ravia.App.targets enables PublishAot=true automatically for Release desktop App targets
                 // without propagating a global -p:PublishAot=true into netstandard2.0 analyzer ProjectReferences.
@@ -860,15 +858,8 @@ public sealed class LaneEW4aCngConfigPluginsTests
                 string exePath = Path.Combine(pubDir, OperatingSystem.IsWindows() ? "RaviaStarterApp.exe" : "RaviaStarterApp");
                 Assert.True(File.Exists(exePath), $"Expected NativeAOT binary at {exePath}");
                 Assert.False(File.Exists(Path.Combine(pubDir, "RaviaStarterApp.dll")), "Expected NativeAOT publish with no managed RaviaStarterApp.dll.");
-                (int warmExit, string warmOut) = await RunProcessAsync(exePath, ["--warmup-shader-cache"], pubDir);
-                Assert.True(warmExit == 0, warmOut);
-                (int smokeExit, string smokeOut) = await RunProcessAsync(exePath, ["--smoke-check"], pubDir);
-                if (smokeExit != 0 && smokeOut.Contains("GPU swapchain init", StringComparison.Ordinal))
-                {
-                    // macOS MTLCompilerService can still be flushing the fresh binary's shader cache on attempt 1.
-                    (smokeExit, smokeOut) = await RunProcessAsync(exePath, ["--smoke-check"], pubDir);
-                }
-
+                (int smokeExit, string smokeOut) = await RunStarterSmokeAsync(exePath, OperatingSystem.IsMacOS(), RunProcessAsync);
+                log.WriteLine(smokeOut);
                 Assert.True(smokeExit == 0, smokeOut);
             }
 

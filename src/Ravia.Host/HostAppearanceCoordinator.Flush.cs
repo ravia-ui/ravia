@@ -2,6 +2,10 @@ namespace Ravia.Host;
 
 public sealed partial class HostAppearanceCoordinator
 {
+    // UI-thread only. Embedded dispatchers can execute a post synchronously on the UI thread.
+    private bool _postingContinuation;
+    private bool _inlineContinuation;
+
     /// <summary>
     /// Flushes all coalesced pending appearance updates across live windows on the UI thread (0 B GC).
     /// </summary>
@@ -57,6 +61,7 @@ public sealed partial class HostAppearanceCoordinator
         bool stateFinalized = false;
         bool exceededMaxPasses = false;
         bool shouldRepostAfterFault = false;
+        bool shouldContinue = false;
         try
         {
             for (int pass = 0; pass < MaxDrainPasses; pass++)
@@ -102,12 +107,17 @@ public sealed partial class HostAppearanceCoordinator
 
             lock (_gate)
             {
-                bool hasEligibleRemaining = HasAnyEligibleDirtyWindowLocked(immediateOnly: false);
+                exceededMaxPasses = HasEligibleUiMutationLocked(immediateOnly: false, out bool workerPending);
                 _flushing = false;
                 _flushPosted = false;
                 Volatile.Write(ref _hasPendingFlush, HasAnyDirtyWindowLocked() ? 1 : 0);
                 stateFinalized = true;
-                exceededMaxPasses = hasEligibleRemaining;
+                // A producer can outrun a bounded drain without any callback being reentrant.
+                // Re-arm the latch under the same lock, then post a single continuation outside.
+                if (!exceededMaxPasses && workerPending)
+                {
+                    shouldContinue = RequestFlushLocked();
+                }
             }
         }
         finally
@@ -139,6 +149,11 @@ public sealed partial class HostAppearanceCoordinator
                     }
                 }
             }
+        }
+
+        if (shouldContinue)
+        {
+            PostWorkerContinuation();
         }
 
         if (exceededMaxPasses)
@@ -206,7 +221,7 @@ public sealed partial class HostAppearanceCoordinator
             {
                 lock (_gate)
                 {
-                    exceededMaxPasses = HasAnyEligibleDirtyWindowLocked(immediateOnly: true);
+                    exceededMaxPasses = HasEligibleUiMutationLocked(immediateOnly: true, out _);
                 }
             }
 
@@ -261,6 +276,67 @@ public sealed partial class HostAppearanceCoordinator
         if (drainSuppressedFullFlush)
         {
             FlushPendingNotifications();
+        }
+    }
+
+    internal bool RequestWorkerContinuationLocked() => !_flushing && RequestFlushLocked();
+
+    internal void PostWorkerContinuation()
+    {
+        _postingContinuation = true;
+        try
+        {
+            _inlineContinuation = false;
+            PostFlushOutsideLock();
+        }
+        finally
+        {
+            _postingContinuation = false;
+        }
+
+        // An inline dispatcher cannot yield the current UI turn by posting from that turn.
+        // Relay just the post from a worker. All publishing still occurs on the UI thread.
+        if (_inlineContinuation && !ThreadPool.UnsafeQueueUserWorkItem(_workerPost, preferLocal: false))
+        {
+            lock (_gate)
+            {
+                _flushPosted = false;
+            }
+        }
+    }
+
+    private void OnPostedFlush()
+    {
+        if (_postingContinuation && IsOnUiThread())
+        {
+            _inlineContinuation = true;
+            return;
+        }
+
+        FlushPendingNotifications();
+    }
+
+    private sealed class WorkerPost(HostAppearanceCoordinator owner) : IThreadPoolWorkItem
+    {
+        public void Execute()
+        {
+            lock (owner._gate)
+            {
+                if (owner._disposed || !owner._flushPosted)
+                {
+                    return;
+                }
+            }
+
+            try
+            {
+                owner.PostFlushOutsideLock();
+            }
+            catch
+            {
+                // A dispatcher shutting down can reject or throw. PostFlushOutsideLock releases
+                // the latch in either case, keeping pending work available for a manual flush.
+            }
         }
     }
 
@@ -350,8 +426,9 @@ public sealed partial class HostAppearanceCoordinator
         return false;
     }
 
-    private bool HasAnyEligibleDirtyWindowLocked(bool immediateOnly)
+    private bool HasEligibleUiMutationLocked(bool immediateOnly, out bool workerPending)
     {
+        workerPending = false;
         for (int i = 0; i < _windows.Count; i++)
         {
             WindowAppearanceHandle handle = _windows[i];
@@ -360,7 +437,12 @@ public sealed partial class HostAppearanceCoordinator
                 !handle.IsControllerStepping &&
                 (!immediateOnly || !handle.CoalesceNotifications))
             {
-                return true;
+                if (handle.HasPendingUiMutationLocked)
+                {
+                    return true;
+                }
+
+                workerPending = true;
             }
         }
 

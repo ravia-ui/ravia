@@ -2,13 +2,13 @@
 
 [Progress](progress.md) · [Plan](dx1.plan.md) · [Verification lane](lanes/lane-d-verification.md)
 
-**Empty template.** No DX1 benchmark, test execution or comparison has been performed. The 40+ minute figure is a developer report. Enter measured results only after an authorized run.
+**DX1.0 in progress.** See the [baseline record](../benchmarks/validation-baseline.md). The [latest standard CI run](../benchmarks/validation-baseline.md#direct-ci-recheck) passed in 46 min 9 s. Standalone desktop AOT failed separately. Baseline trials do not count as selector comparisons.
 
 ## 1. Baseline protocol
 
 Record the branch, base and candidate SHAs, dirty-input fingerprint, CPU, RAM, OS, SDKs, workloads, Rust toolchain, native mode, features, RID, available devices and competing jobs. Record the command, elapsed wall time, exit status, executed tests, report locations and peak disk use. Report unavailable measurements explicitly.
 
-Proposed protocol for each selected scenario on one uncontended host:
+Use the following protocol for each selected scenario on one uncontended host.
 
 1. Fix the exact change and expected outcomes before running the selector. Use an isolated disposable checkout. Protect active caches and other agents' worktrees.
 2. Measure a cold run with empty project compilation outputs. Document whether packages and SDK downloads are warm. Separate tool provisioning from normal validation.
@@ -17,18 +17,30 @@ Proposed protocol for each selected scenario on one uncontended host:
 5. Report CI alone, each extra gate and the total developer wait. Subprocess and test durations explain stage time and must not be added twice.
 6. Measure [cleanup](rust-cleanup.md) inside total wall time. Record run ID, owned roots, peak bytes, bytes removed, time to clean, retained deliverables and residual scratch. Require zero residual disposable bytes on completed runs.
 
+The cold CI column uses the diagnostic retry on a shared host. The language server row uses a separate isolated series. Times are seconds. A dash means no independent measurement. See [attempts and limitations](../benchmarks/validation-baseline.md) for fingerprints, slowest cases, warnings and scratch sizes.
+
 | Stage | Cold | Warm unchanged | Warm edit median | Notes / raw data |
 |---|---:|---:|---:|---|
-| Change planning | — | — | — | Mark unavailable before DX1.2 |
-| Restore, format, analyzer and compiler | — | — | — | Separate rebuilds and generated inputs |
-| Managed suites | — | — | — | Per assembly and slowest test cases |
-| Rust build, Clippy and tests | — | — | — | Default, no-software, Three and M6b as applicable |
-| Coverage | — | — | — | Instrumentation, execution and report processing |
-| Complete standard CI | — | — | — | Observed command time |
-| AOT and smoke | — | — | — | Per desktop and phone application |
-| Docs, packages, IDE, browser | — | — | — | List applicable extras independently |
-| Rust cleanup | — | — | — | Include failure and cancellation observations separately |
-| End-to-end task and integration | — | — | — | Record both separately |
+| Change planning | — | — | — | Unavailable before DX1.2 |
+| Format and preparation | 320.22 | — | — | Includes implicit restore, bindings and compiler |
+| Lint | 484.74 | — | — | Managed build 397.74, Clippy 87.00 |
+| Model tool | 10.35 | — | — | 54 passed |
+| Rust coverage | 129.49 | — | — | Workspace, Three and M6b all passed |
+| Managed test and coverage | 1,907.27 | — | — | 5,139 of 5,140 passed. Separate diagnostic merge 90.14% |
+| Standard CI attempt | 2,853.32 | — | — | Exit 2. First stock attempt failed earlier in Clippy at 311.22 s |
+| Focused language server | 36.94 | 18.74 | 22.17 | 86 passed each. Edits 22.17, 20.85, 31.06 |
+| AOT, smoke, docs, packages, IDE, browser | — | — | — | Initial tooling scope only. Nested publish, packaging and smoke in managed tests |
+| CI scratch cleanup | 6.84 | — | — | 0 residual bytes inside the private root. First failed run 2.11 s |
+| End-to-end CI benchmark | 2,901.11 | — | — | Includes setup and cleanup. No integrated revision yet |
+
+### DX1.0 follow-up checks
+
+The [appearance change](../benchmarks/validation-baseline.md#verification-after-the-appearance-fix) expanded the initial scope to include the [desktop AOT gate](../benchmarks/validation-baseline.md#desktop-nativeaot-after-the-host-change). Keep this evidence separate from the original timing series.
+
+- All 19 tooling tests and 52 portable tests passed. Four deterministic worker interleavings exposed the original convergence exception.
+- Full CI reached 5,156/5,157 managed passes in 3,007.25 s. The external macOS consumer publish timed out. A separate merge measured 90.14%. All 22 macOS tests passed on an isolated rerun with the original timeout.
+- The clean direct recheck passed in 2,768.96 s with 5,157/5,157 managed tests and 90.14% standard merged line coverage. Local tooling warnings remain.
+- Standalone desktop AOT failed. All 15 samples published across the main attempt and diagnostics. Metal startup exceeded limits in three samples and one other run exceeded the frame time limit. The user requested that this gate remain unchanged.
 
 ## 2. Matched comparisons
 

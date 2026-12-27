@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | ⬜ DX1 planned · 0 of 8 slices verified |
+| **Status** | 🟡 DX1.0 CI passed, desktop AOT open · 0 of 8 slices verified |
 | **Updated** | 2026-12-27 |
-| **Next** | DX1.0, agree on the measurement protocol before collecting timings |
+| **Next** | Review the [worktree verification](../benchmarks/validation-baseline.md#worktree-fixes) and obtain explicit permission before moving to main |
 | **Trackers** | [Progress](progress.md) · [Milestone](milestones/dx1.md) · [Waves](lanes/README.md) · [Plan](dx1.plan.md) |
 
 ## 1. Outcome
@@ -19,7 +19,7 @@ Keep one repository and the complete [RaviaUi.slnx](../../RaviaUi.slnx). A modul
 
 | Wave | Slice | Outcome | Status |
 |---|---|---|---|
-| DX-W0 | DX1.0 | Separate build, test, coverage and publish costs. Record warm and cold baselines. | ⬜ Next |
+| DX-W0 | DX1.0 | Separate build, test, coverage and publish costs. Record warm and cold baselines. | 🟡 CI passed, AOT open |
 | DX-W1 | DX1.1 | Keep managed builds incremental and remove all run-owned Rust artifacts on exit. | ⬜ After W0 |
 | DX-W1 | DX1.2 | Preview changes, dependencies, selected checks and reasons without building. | ⬜ After W0 |
 | DX-W2 | DX1.3 | Run quick and affected checks on existing projects. Start with the language server. | ⬜ After both W1 slices |
@@ -63,7 +63,7 @@ Use the [existing platform solutions](../../solutions/) and the [M9 build design
 
 ## 5. Proposed feedback budgets
 
-The team reported checks exceeding 40 minutes. There is no controlled baseline yet. Measure wall time from command invocation to the final result, including setup and subprocesses. Use the same host and input set. Report every run and the median separately for warm and cold conditions. Warm runs can reuse managed outputs and downloaded dependencies. They start without Rust compilation outputs from earlier runs.
+The [first full-length cold attempt](../benchmarks/validation-baseline.md) took 47 min 33 s and failed. It included competing activity and a host-specific workaround. The [direct cold recheck](../benchmarks/validation-baseline.md#direct-ci-recheck) passed in 46 min 9 s. Keep the warm targets provisional. Measure wall time from command invocation to the final result, including setup and subprocesses. Use the same host and input set. Report every run and the median separately for warm and cold conditions. Warm runs can reuse managed outputs and downloaded dependencies. They start without Rust compilation outputs from earlier runs.
 
 | Warm scenario | Target |
 |---|---:|
