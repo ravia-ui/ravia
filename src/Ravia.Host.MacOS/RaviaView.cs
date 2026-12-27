@@ -501,7 +501,14 @@ public sealed class RaviaView : IDisposable
 
         public void DrainMainThreadActions()
         {
-            while (Volatile.Read(ref _closing) == 0)
+            // Let the view step between batches, even when a worker keeps posting changes.
+            int remaining;
+            lock (_queueLock)
+            {
+                remaining = _actions.Count;
+            }
+
+            while (remaining-- > 0 && Volatile.Read(ref _closing) == 0)
             {
                 Action? next;
                 lock (_queueLock)

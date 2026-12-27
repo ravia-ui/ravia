@@ -2,7 +2,7 @@
 
 [Progress](../progress.md) · [Roadmap](../roadmap.md) · [Slice checklist](../milestones/dx1.md) · [Implementation plan](../dx1.plan.md)
 
-**Status** · ⬜ DX-W0 next, planning only. No lane has started implementation.
+**Status** · 🟡 DX-W0 · DX1.0 CI passed with desktop AOT open on `dx/1-0-baseline` at `8d5cb0f3`.
 
 ## 1. Before launching a wave
 
@@ -32,7 +32,7 @@ A wave can start after its predecessors have recorded evidence and the requested
 
 | Wave | Status | DX-A | DX-B | DX-C | DX-D | Serial checkpoint |
 |---|---|---|---|---|---|---|
-| DX-W0 | ⬜ Next | DX1.0 timings | — | — | Define controls | Approve baseline and targets |
+| DX-W0 | 🟡 CI passed, AOT open | [Timings](../../benchmarks/validation-baseline.md) | — | — | Track F16 separately | Approve baseline and targets |
 | DX-W1 | ⬜ Waiting | DX1.1 per-run cleanup | DX1.2 preview | — | Review assumptions | Review each separately on main. Both required before W2. |
 | DX-W2 | ⬜ Waiting | Runner settings | DX1.3 pilot | — | Start comparisons | Demonstrate a scoped language server edit |
 | DX-W3a | ⬜ Waiting | — | SQLite edges | DX1.4a SQLite | Inventory and coverage | Verify preserved cases and savings |
@@ -47,7 +47,7 @@ Use **nine short-lived worktrees for eight slices**. SQLite and Maps each get th
 
 | Step | Make `LANE` | Branch | Start from reviewed main containing | Worktree / main review |
 |---|---|---|---|---|
-| DX1.0 | `dx1-0` | `dx/1-0-baseline` | Roadmap commit on main | Assigned / — |
+| DX1.0 | `dx1-0` | `dx/1-0-baseline` | Roadmap commit `8d5cb0f3` | 🟡 Active / pending |
 | DX1.1 | `dx1-1` | `dx/1-1-cleanup` | DX1.0 | ⬜ / — |
 | DX1.2 | `dx1-2` | `dx/1-2-selector` | DX1.0 | ⬜ / — |
 | DX1.3 | `dx1-3` | `dx/1-3-runner` | DX1.1 and DX1.2 | ⬜ / — |
@@ -57,7 +57,7 @@ Use **nine short-lived worktrees for eight slices**. SQLite and Maps each get th
 | DX1.6 | `dx1-6` | `dx/1-6-verification` | DX1.5 | ⬜ / — |
 | DX1.7 | `dx1-7` | `dx/1-7-policy` | DX1.6 | ⬜ / — |
 
-The [existing helpers](../../../Makefile#L244) create `.worktrees/lane-<LANE>` from local `main`. Supply the branch explicitly. Use the same ID at retirement. Record the base, step tip, final main SHA, review result and removal in the row or linked evidence. Do not copy uncommitted changes from the root into the worktree.
+The [existing helpers](../../../Makefile#L262) create `.worktrees/lane-<LANE>` from local `main`. Supply the branch explicitly. Use the same ID at retirement. Record the base, step tip, final main SHA, review result and removal in the row or linked evidence. Do not copy uncommitted changes from the root into the worktree.
 
 ### Example lifecycle for DX1.0
 
@@ -71,7 +71,7 @@ These are future operator commands. Run each stage separately when its precondit
    ```
 
 2. **Develop.** Work inside `.worktrees/lane-dx1-0`. Use the recorded base for impact selection, follow current validation rules and [clean run-owned Rust artifacts](../rust-cleanup.md). Hand off the reviewed step commit and evidence. Keep the worktree available for fixes.
-3. **Land one step.** Follow the [product lane operator gate](../../roadmap/lanes/README.md#4-serial-merge-gate-run-one-completed-lane-at-a-time-on-main). Wait until the root is safe, on main and free of unrelated pending edits. If main advanced, incorporate the reviewed main changes in the step branch, resolve conflicts and recheck the revised scope before landing. With the required landing approval, the coordinator runs `git merge --no-ff dx/1-0-baseline` from main.
+3. **Land one step.** Follow the [product lane operator gate](../../roadmap/lanes/README.md#4-serial-merge-gate-run-one-completed-lane-at-a-time-on-main). Ask the user whether it is safe to proceed and wait for confirmation. Verify the root is on main and free of unrelated pending edits. If main advanced, incorporate the reviewed main changes in the step branch, resolve conflicts and recheck the revised scope before landing. With the required landing approval, the coordinator runs `git merge --no-ff dx/1-0-baseline` from main.
 4. **Final review on main.** Review the actual integrated diff against the pre-merge main SHA, including conflict resolutions. Fix findings, repeat review of changed areas and verify the final revision under §3. If review or gates fail, leave the step open and block dependent steps. Record evidence before retirement.
 5. **Retire.** Verify the step tip is merged, all workers have stopped, no local work remains and cleanup is complete. From the root run `make worktree-remove LANE=dx1-0`. Delete the merged branch with `git branch -d dx/1-0-baseline` only when authorized. Never force removal.
 

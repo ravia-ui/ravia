@@ -319,6 +319,205 @@ public sealed class LaneDM16LiveAppearancePortableTests
     }
 
     [Fact]
+    public void MF4_ReentrantProviderReloadWithSameSystemIdStillHitsUiConvergenceGuard()
+    {
+        DesignSystemId id = DesignSystemId.FromName("Reload");
+        uint version = 1;
+        using var coordinator = new HostAppearanceCoordinator(
+            [new CustomPaletteProvider(id, ThemePalettes.Light, null)],
+            initialSystem: id,
+            initialColorScheme: ColorScheme.Light,
+            coalesceNotifications: true);
+
+        void Reload()
+        {
+            version++;
+            ThemePalette palette = version % 2 == 0 ? ThemePalettes.Dark : ThemePalettes.Light;
+            Assert.True(coordinator.TryReloadProvider(new CustomPaletteProvider(id, palette, null, version)));
+        }
+
+        var target = new CallbackInvalidationTarget(Reload);
+        using var window = coordinator.AttachWindow(target);
+        Reload();
+        Assert.Throws<InvalidOperationException>(coordinator.FlushPendingNotifications);
+        Assert.Equal(32, target.CallCount);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void MF4_WorkerUpdatesAtEveryCallbackYieldAndRepostWithoutLosingTheLastChange(
+        bool alternateWindows, bool inlineUi, bool supersedeUi)
+    {
+        int uiThread = Environment.CurrentManagedThreadId;
+        var posts = new ConcurrentQueue<Action>();
+        using var posted = new AutoResetEvent(false);
+        int delivered = 0;
+        int depth = 0;
+        int maxDepth = 0;
+        using var coordinator = new HostAppearanceCoordinator(
+            M16FakeStyleProviders.All,
+            initialSystem: M16FakeStyleProviders.GlassId,
+            initialColorScheme: ColorScheme.Light,
+            postToUiThread: action =>
+            {
+                if (inlineUi && delivered > 0 && Environment.CurrentManagedThreadId == uiThread)
+                {
+                    maxDepth = Math.Max(maxDepth, ++depth);
+                    action();
+                    depth--;
+                }
+                else
+                {
+                    posts.Enqueue(action);
+                    posted.Set();
+                }
+
+                return true;
+            },
+            isUiThread: () => Environment.CurrentManagedThreadId == uiThread);
+
+        // Force one fresh worker mutation during each delivery. Changing the same window stresses
+        // the per-window loop. Alternating windows stresses the coordinator's outer loop.
+        using var request = new AutoResetEvent(false);
+        using var completed = new AutoResetEvent(false);
+        IWindowAppearanceHandle? pinned = null;
+        var target = new CallbackInvalidationTarget(() =>
+        {
+            Assert.Equal(uiThread, Environment.CurrentManagedThreadId);
+            if (++delivered <= 64)
+            {
+                if (supersedeUi)
+                {
+                    Assert.True(pinned!.SetDesignSystem(M16FakeStyleProviders.CompactId));
+                }
+
+                request.Set();
+                Assert.True(completed.WaitOne(TimeSpan.FromSeconds(10)));
+                // Neither a same-value pin nor an unrelated app change originates the pending work.
+                Assert.True(pinned!.SetDesignSystem(M16FakeStyleProviders.GlassId));
+                Assert.True(coordinator.SetDesignSystem((delivered & 1) == 0
+                    ? M16FakeStyleProviders.DefaultId
+                    : M16FakeStyleProviders.CompactId));
+            }
+        });
+        using IWindowAppearanceHandle first = coordinator.AttachWindow(target);
+        using IWindowAppearanceHandle second = coordinator.AttachWindow(target);
+        pinned = first;
+        Assert.True(first.SetDesignSystem(M16FakeStyleProviders.GlassId));
+        Assert.True(second.SetDesignSystem(M16FakeStyleProviders.GlassId));
+        bool stop = false;
+        var producer = new Thread(() =>
+        {
+            while (request.WaitOne() && !Volatile.Read(ref stop))
+            {
+                var window = alternateWindows && (delivered & 1) != 0 ? second : first;
+                _ = window.SetColorScheme(window.Current.EffectiveColorScheme == SystemColorScheme.Light
+                    ? ColorScheme.Dark
+                    : ColorScheme.Light);
+                if (supersedeUi)
+                {
+                    _ = first.SetDesignSystem(M16FakeStyleProviders.GlassId);
+                }
+
+                completed.Set();
+            }
+        })
+        {
+            IsBackground = true,
+        };
+        producer.Start();
+        try
+        {
+            Assert.True(first.SetColorScheme(ColorScheme.Dark));
+            foreach (int count in new[] { 32, 64, 65 })
+            {
+                Assert.True(posted.WaitOne(TimeSpan.FromSeconds(10)));
+                Assert.Single(posts);
+                Assert.True(posts.TryDequeue(out Action? flush));
+                flush();
+                Assert.Equal(count, delivered);
+                Assert.Equal(count != 65, coordinator.HasPendingNotifications);
+            }
+
+            Assert.Empty(posts);
+            Assert.Equal(inlineUi ? 1 : 0, maxDepth);
+            Assert.Equal(SystemColorScheme.Dark, first.Current.EffectiveColorScheme);
+            Assert.Equal(SystemColorScheme.Light, second.Current.EffectiveColorScheme);
+        }
+        finally
+        {
+            Volatile.Write(ref stop, true);
+            request.Set();
+            producer.Join();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MF4_NestedPumpDuringStandaloneFlushRearmsWorkerUpdate(bool throwDuringRepost)
+    {
+        int uiThread = Environment.CurrentManagedThreadId;
+        var posts = new ConcurrentQueue<Action>();
+        using var coordinator = new HostAppearanceCoordinator(
+            M16FakeStyleProviders.All,
+            initialColorScheme: ColorScheme.Light,
+            postToUiThread: action =>
+            {
+                if (throwDuringRepost && Environment.CurrentManagedThreadId == uiThread)
+                {
+                    throw new InvalidOperationException("dispatcher failure");
+                }
+
+                posts.Enqueue(action);
+                return true;
+            },
+            isUiThread: () => Environment.CurrentManagedThreadId == uiThread,
+            coalesceNotifications: false);
+
+        int callbacks = 0;
+        IWindowAppearanceHandle? changing = null;
+        var target = new CallbackInvalidationTarget(() =>
+        {
+            if (++callbacks == 1)
+            {
+                var worker = new Thread(() => changing!.SetColorScheme(ColorScheme.Light));
+                worker.Start();
+                worker.Join();
+                Assert.True(posts.TryDequeue(out Action? nested));
+                nested();
+                if (throwDuringRepost)
+                {
+                    throw new InvalidOperationException("invalidation failure");
+                }
+            }
+        });
+        using IWindowAppearanceHandle window = coordinator.AttachWindow(target);
+        changing = window;
+        if (throwDuringRepost)
+        {
+            var fault = Assert.Throws<InvalidOperationException>(() => window.SetColorScheme(ColorScheme.Dark));
+            Assert.Equal("invalidation failure", fault.Message);
+            Assert.True(coordinator.HasPendingNotifications);
+            coordinator.FlushPendingNotifications();
+        }
+        else
+        {
+            Assert.True(window.SetColorScheme(ColorScheme.Dark));
+            Assert.Single(posts);
+            Assert.True(posts.TryDequeue(out Action? pending));
+            pending();
+        }
+
+        Assert.Equal(2, callbacks);
+        Assert.Equal(SystemColorScheme.Light, window.Current.EffectiveColorScheme);
+        Assert.False(coordinator.HasPendingNotifications);
+    }
+
+    [Fact]
     public void MF4_CrossThreadMarshalingCoalescedBurstNoLostWakeupAndDisposedShutdown()
     {
         int uiThreadId = Environment.CurrentManagedThreadId;
@@ -865,11 +1064,11 @@ public sealed class LaneDM16LiveAppearancePortableTests
         public bool TryApplyPublicClass(StyleClassId classId, StyleConditionBucket state, StyleBreakpointBucket breakpoint, ref StyleOverride target, ref StyleImpact impact) => false;
     }
 
-    private sealed class CustomPaletteProvider(DesignSystemId id, ThemePalette? lightOverride, ThemePalette? darkOverride) : IStyleProvider
+    private sealed class CustomPaletteProvider(DesignSystemId id, ThemePalette? lightOverride, ThemePalette? darkOverride, uint version = 1u) : IStyleProvider
     {
         public DesignSystemId Id => id;
         public string Name => "Custom";
-        public uint Version => 1u;
+        public uint Version => version;
         public ThemePalette? LightPaletteOverride => lightOverride;
         public ThemePalette? DarkPaletteOverride => darkOverride;
         public bool HasTarget(StyleTargetId target) => false;

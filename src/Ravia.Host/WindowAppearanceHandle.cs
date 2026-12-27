@@ -27,6 +27,11 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
     private DesignSystemId _overrideSystemId;
     private ColorScheme _overrideScheme;
     private bool _needsMetadataSync;
+    private bool _systemFromUi;
+    private bool _schemeFromUi;
+    private bool _providerFromUi;
+    private IStyleProvider? _lastDesiredProvider;
+    private AppearanceSnapshot _lastDesired;
 
     // Published state (read under _owner.Gate; mutated strictly on UI thread during flush or non-stepping equal-value fast path).
     private AppearanceSnapshot _publishedSnapshot;
@@ -74,6 +79,9 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
 
     /// <summary>True when either visual work or off-thread metadata sync is pending (called under <see cref="HostAppearanceCoordinator.Gate"/>).</summary>
     internal bool NeedsFlushLocked => !_disposed && (Volatile.Read(ref _hasPendingVisualWork) != 0 || _needsMetadataSync);
+
+    // A worker refreshing the desired state must not hide a still-pending UI callback mutation.
+    internal bool HasPendingUiMutationLocked => NeedsFlushLocked && (_systemFromUi || _schemeFromUi || _providerFromUi);
 
     internal bool IsFlushingSingleLocked => _flushingSingle;
 
@@ -405,6 +413,26 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
             out SystemColorScheme desiredEffectiveScheme,
             out ThemePalette desiredPalette);
 
+        // Reevaluation alone is not a UI mutation. A repeated setter or an app default
+        // overridden by this window can leave an outstanding worker update unchanged.
+        var desired = new AppearanceSnapshot(desiredSystem, desiredRequestedScheme, desiredEffectiveScheme,
+            _inheritsSystem, _inheritsScheme, StyleVersion: 0);
+        bool pending = NeedsFlushLocked;
+        _systemFromUi = pending && desired.EffectiveSystemId == _lastDesired.EffectiveSystemId &&
+            desired.InheritsSystem == _lastDesired.InheritsSystem ? _systemFromUi : onUiThread;
+        _schemeFromUi = pending && desired.RequestedColorScheme == _lastDesired.RequestedColorScheme &&
+            desired.EffectiveColorScheme == _lastDesired.EffectiveColorScheme &&
+            desired.InheritsColorScheme == _lastDesired.InheritsColorScheme ? _schemeFromUi : onUiThread;
+        _systemFromUi &= desiredSystem != _publishedSnapshot.EffectiveSystemId || _inheritsSystem != _publishedSnapshot.InheritsSystem;
+        _schemeFromUi &= desiredRequestedScheme != _publishedSnapshot.RequestedColorScheme ||
+            desiredEffectiveScheme != _publishedSnapshot.EffectiveColorScheme || _inheritsScheme != _publishedSnapshot.InheritsColorScheme;
+        // Hot reload can change the provider without switching design systems. Track
+        // its origin independently so a worker reload cannot mask a UI system change.
+        _providerFromUi = !ReferenceEquals(desiredProvider, _publishedProvider) &&
+            (pending && ReferenceEquals(desiredProvider, _lastDesiredProvider) ? _providerFromUi : onUiThread);
+        _lastDesiredProvider = desiredProvider;
+        _lastDesired = desired;
+
         bool systemChanged = desiredSystem != _publishedSnapshot.EffectiveSystemId;
         bool providerChanged = systemChanged || !ReferenceEquals(desiredProvider, _publishedProvider);
         bool schemeChanged = desiredEffectiveScheme != _publishedSnapshot.EffectiveColorScheme;
@@ -472,6 +500,7 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
 
         const int maxSingleDrainPasses = 32;
         bool exceededMaxPasses = false;
+        bool faulted = false;
         try
         {
             for (int pass = 0; pass < maxSingleDrainPasses; pass++)
@@ -603,10 +632,11 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
                     }
                 }
 
-                // Exit immediately unless a reentrant callback dirtied this same handle during delivery.
+                // Only a UI mutation can be reentrant. A concurrent worker has already requested
+                // a coordinator flush and must not consume this callback's convergence budget.
                 lock (_owner.Gate)
                 {
-                    if (!NeedsFlushLocked)
+                    if (!HasPendingUiMutationLocked)
                     {
                         if (refreshCoordinatorFlag)
                         {
@@ -620,20 +650,41 @@ internal sealed class WindowAppearanceHandle : IWindowAppearanceHandle
 
             lock (_owner.Gate)
             {
-                if (NeedsFlushLocked)
-                {
-                    exceededMaxPasses = true;
-                }
+                exceededMaxPasses = HasPendingUiMutationLocked;
             }
+        }
+        catch
+        {
+            faulted = true;
+            throw;
         }
         finally
         {
+            bool repost = false;
             lock (_owner.Gate)
             {
                 _flushingSingle = false;
                 if (refreshCoordinatorFlag)
                 {
                     _owner.RefreshPendingFlushFlagLocked();
+                    // A nested UI pump may have consumed the worker's post while this handle
+                    // was ineligible. Hand remaining work back after releasing the handle.
+                    if (NeedsFlushLocked && !HasPendingUiMutationLocked && !IsControllerStepping)
+                    {
+                        repost = _owner.RequestWorkerContinuationLocked();
+                    }
+                }
+            }
+
+            if (repost)
+            {
+                try
+                {
+                    _owner.PostWorkerContinuation();
+                }
+                catch when (faulted)
+                {
+                    // Preserve the original invalidation failure if the dispatcher also throws.
                 }
             }
         }

@@ -21,6 +21,7 @@ public sealed partial class HostAppearanceCoordinator : IAppearanceService, IDis
     private readonly Func<bool>? _isUiThread;
     private readonly bool _defaultCoalesceNotifications;
     private readonly Action _cachedFlushAction;
+    private readonly WorkerPost _workerPost;
     private readonly Action<StyleReloadSnapshot>? _cachedReloadHandler;
     private readonly Lock _gate = new();
     private readonly List<WindowAppearanceHandle> _windows = new(4);
@@ -130,7 +131,8 @@ public sealed partial class HostAppearanceCoordinator : IAppearanceService, IDis
         _postToUiThread = postToUiThread;
         _isUiThread = isUiThread;
         _defaultCoalesceNotifications = coalesceNotifications;
-        _cachedFlushAction = FlushPendingNotifications;
+        _cachedFlushAction = OnPostedFlush;
+        _workerPost = new WorkerPost(this);
 
         bool hasGeneratedProviders = false;
         for (int i = 0; i < _providers.Length; i++)

@@ -298,7 +298,15 @@ internal sealed partial class DesktopWindowCoordinator : IWindowManager, IDispos
             return;
         }
 
-        while (true)
+        // A producer can keep the appearance drain busy across many batches. Leave actions
+        // posted during this batch for the next pump, with the pending flag still armed.
+        int remaining;
+        lock (_mainThreadQueueLock)
+        {
+            remaining = _managerActions.Count;
+        }
+
+        while (remaining-- > 0)
         {
             Action? next = null;
             lock (_mainThreadQueueLock)

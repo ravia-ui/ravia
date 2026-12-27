@@ -1,9 +1,27 @@
 .DEFAULT_GOAL := help
 
+# Set only in a baseline snapshot. Normal recipes run directly, without a Python process.
+ifneq ($(strip $(RAVIA_TIMINGS)),)
+dx_time = python3 -B tools/validation/reporting.py $(1)
+dx_trx = --logger trx
+endif
+
 COVERAGE_MIN := 90
 DOCS_PORT ?= 9099
 ifeq ($(shell uname -s),Darwin)
 export MACOSX_DEPLOYMENT_TARGET ?= 13.0
+# Cargo loads host proc macros during the build, before a post-build repair can run.
+# Respect Cargo configuration and explicit overrides, including an empty opt-out.
+ifneq ($(filter ci lint coverage,$(MAKECMDGOALS)),)
+ifeq ($(origin CARGO_BUILD_RUSTC_WRAPPER),undefined)
+# On macOS Make 3.81, $(shell ...) cannot see command-line home overrides.
+ifeq ($(filter command,$(origin CARGO_HOME) $(origin HOME)),)
+ifeq ($(shell tools/ravia-macos-rustc.sh --check-config),default)
+lint coverage: export RUSTC_WRAPPER ?= $(CURDIR)/tools/ravia-macos-rustc.sh
+endif
+endif
+endif
+endif
 endif
 DOTNET_SLN := RaviaUi.slnx
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
@@ -171,35 +189,35 @@ fmt: ## Format C# (dotnet format) and Rust (rustfmt) source files
 
 fmt-check: ## Verify C# and Rust formatting without modifying files
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
-		cargo fmt --manifest-path $(RUST_MANIFEST) --all -- --check; \
+		$(call dx_time,fmt.rust) cargo fmt --manifest-path $(RUST_MANIFEST) --all -- --check; \
 	fi
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
-		cargo fmt --manifest-path $(M6B_RUST_MANIFEST) --all -- --check; \
+		$(call dx_time,fmt.m6b) cargo fmt --manifest-path $(M6B_RUST_MANIFEST) --all -- --check; \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		if [ ! -f samples/Ravia.Samples.M6b/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
-			dotnet build samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
+			$(call dx_time,fmt.sample-bindgen) dotnet build samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
 		fi; \
 		if [ ! -f tests/Ravia.Tests/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
-			dotnet build tests/Ravia.Tests/Ravia.Tests.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
+			$(call dx_time,fmt.test-bindgen) dotnet build tests/Ravia.Tests/Ravia.Tests.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
 		fi; \
-		dotnet build src/Ravia.Compiler/Ravia.Compiler.csproj -nr:false; \
-		dotnet format $(DOTNET_SLN) --verify-no-changes; \
+		$(call dx_time,fmt.compiler) dotnet build src/Ravia.Compiler/Ravia.Compiler.csproj -nr:false; \
+		$(call dx_time,fmt.managed) dotnet format $(DOTNET_SLN) --verify-no-changes; \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
 lint: ## Run strict analyzers / clippy (warnings are errors)
 	@set -e; if [ -n "$(RUST_MANIFEST)" ]; then \
-		cargo clippy --manifest-path $(RUST_MANIFEST) --workspace --all-targets -- -D warnings; \
-		env CARGO_TARGET_DIR=$(RUST_NOSW_TARGET) cargo clippy --manifest-path $(RUST_MANIFEST) -p ravia_native --no-default-features --all-targets -- -D warnings; \
-		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo clippy --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --all-targets -- -D warnings; \
+		$(call dx_time,lint.rust) cargo clippy --manifest-path $(RUST_MANIFEST) --workspace --all-targets -- -D warnings; \
+		$(call dx_time,lint.no-software) env CARGO_TARGET_DIR=$(RUST_NOSW_TARGET) cargo clippy --manifest-path $(RUST_MANIFEST) -p ravia_native --no-default-features --all-targets -- -D warnings; \
+		$(call dx_time,lint.three) env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo clippy --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --all-targets -- -D warnings; \
 	fi
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
-		env -u CARGO_TARGET_DIR cargo clippy --manifest-path $(M6B_RUST_MANIFEST) --all-targets -- -D warnings; \
+		$(call dx_time,lint.m6b) env -u CARGO_TARGET_DIR cargo clippy --manifest-path $(M6B_RUST_MANIFEST) --all-targets -- -D warnings; \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
-		dotnet build $(DOTNET_SLN) --no-incremental -p:TreatWarningsAsErrors=true; \
+		$(call dx_time,lint.managed) dotnet build $(DOTNET_SLN) --no-incremental -p:TreatWarningsAsErrors=true; \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
@@ -224,9 +242,9 @@ test-lane: ## Run fast single-project tests for a parallel lane without lingerin
 		exit 2; \
 	fi
 	@if [ -n "$(FILTER)" ]; then \
-		dotnet test -nr:false "$(PROJECT)" --filter "$(FILTER)"; \
+		$(call dx_time,test.lane) dotnet test $(dx_trx) -nr:false "$(PROJECT)" --filter "$(FILTER)"; \
 	else \
-		dotnet test -nr:false "$(PROJECT)"; \
+		$(call dx_time,test.lane) dotnet test $(dx_trx) -nr:false "$(PROJECT)"; \
 	fi
 
 test-portable: ## Run isolated portable ManagedOnly test solution (zero Cargo, zero desktop/mobile hosts)
@@ -263,25 +281,25 @@ worktree-remove: ## Remove a completed parallel agent worktree (LANE=a..e)
 coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 	@set -e; if [ -n "$(RUST_MANIFEST)" ]; then \
 		command -v cargo-llvm-cov >/dev/null 2>&1 || { echo "error: cargo-llvm-cov not installed (run: cargo install cargo-llvm-cov --locked)"; exit 1; }; \
-		cargo llvm-cov --manifest-path $(RUST_MANIFEST) --workspace --summary-only --fail-under-lines $(COVERAGE_MIN); \
-		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo llvm-cov --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --summary-only --fail-under-lines $(COVERAGE_MIN); \
+		$(call dx_time,coverage.rust) cargo llvm-cov --manifest-path $(RUST_MANIFEST) --workspace --summary-only --fail-under-lines $(COVERAGE_MIN); \
+		$(call dx_time,coverage.three) env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo llvm-cov --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --summary-only --fail-under-lines $(COVERAGE_MIN); \
 	fi
 	@set -e; if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
-		env -u CARGO_TARGET_DIR cargo llvm-cov --manifest-path $(M6B_RUST_MANIFEST) --summary-only --fail-under-lines $(COVERAGE_MIN); \
+		$(call dx_time,coverage.m6b) env -u CARGO_TARGET_DIR cargo llvm-cov --manifest-path $(M6B_RUST_MANIFEST) --summary-only --fail-under-lines $(COVERAGE_MIN); \
 		rm -rf samples/Ravia.Samples.M6b/rust/target/llvm-cov-target; \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		set -e; \
 		rm -rf tests/*/TestResults TestResults; \
-		dotnet test $(DOTNET_SLN) --collect:"XPlat Code Coverage"; \
-		python3 -c 'import glob, os, sys, xml.etree.ElementTree as ET; files = glob.glob("tests/*/TestResults/*/coverage.cobertura.xml"); assert files, "No Cobertura XML generated"; merged = {}; [merged.__setitem__((pkg.attrib.get("name",""), os.path.normpath(os.path.join(root.findtext(".//sources/source") or "", cls.attrib.get("filename",""))), ln.attrib["number"]), max(merged.get((pkg.attrib.get("name",""), os.path.normpath(os.path.join(root.findtext(".//sources/source") or "", cls.attrib.get("filename",""))), ln.attrib["number"]), 0), int(ln.attrib["hits"]))) for f in files for root in [ET.parse(f).getroot()] for pkg in root.findall(".//package") for cls in pkg.findall(".//class") for ln in cls.findall("./lines/line")]; valid = len(merged); covered = sum(1 for h in merged.values() if h > 0); pct = (100.0 * covered / valid) if valid else 0.0; print(f"C# Merged Line Coverage: {pct:.2f}% ({covered}/{valid} lines, min $(COVERAGE_MIN)%)"); sys.exit(0 if pct >= $(COVERAGE_MIN) else 1)'; \
+		$(call dx_time,coverage.managed) dotnet test $(dx_trx) $(DOTNET_SLN) --collect:"XPlat Code Coverage"; \
+		$(call dx_time,coverage.merge) python3 -c 'import glob, os, sys, xml.etree.ElementTree as ET; files = glob.glob("tests/*/TestResults/*/coverage.cobertura.xml"); assert files, "No Cobertura XML generated"; merged = {}; [merged.__setitem__((pkg.attrib.get("name",""), os.path.normpath(os.path.join(root.findtext(".//sources/source") or "", cls.attrib.get("filename",""))), ln.attrib["number"]), max(merged.get((pkg.attrib.get("name",""), os.path.normpath(os.path.join(root.findtext(".//sources/source") or "", cls.attrib.get("filename",""))), ln.attrib["number"]), 0), int(ln.attrib["hits"]))) for f in files for root in [ET.parse(f).getroot()] for pkg in root.findall(".//package") for cls in pkg.findall(".//class") for ln in cls.findall("./lines/line")]; valid = len(merged); covered = sum(1 for h in merged.values() if h > 0); pct = (100.0 * covered / valid) if valid else 0.0; print(f"C# Merged Line Coverage: {pct:.2f}% ({covered}/{valid} lines, min $(COVERAGE_MIN)%)"); sys.exit(0 if pct >= $(COVERAGE_MIN) else 1)'; \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
 aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
-		env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) --workspace --release; \
+		$(call dx_time,aot.rust) env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) --workspace --release; \
 		if [ "$$(uname -s)" = "Darwin" ] && [ -f native/target/release/libravia_native.dylib ]; then \
 			tools/ravia-cargo-build.sh --fix-macos-dylib native/target/release/libravia_native.dylib; \
 		fi; \
@@ -293,7 +311,7 @@ aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 			dir=$$(dirname "$$proj"); \
 			pub_dir="$$dir/bin/Release/aot-publish"; \
 			rm -rf "$$pub_dir"; \
-			dotnet publish "$$proj" -c Release -o "$$pub_dir"; \
+			$(call dx_time,aot.publish.$$name) dotnet publish "$$proj" -c Release -o "$$pub_dir"; \
 			bin="$$pub_dir/$$name"; \
 			if [ ! -x "$$bin" ]; then \
 				echo "error: expected NativeAOT executable $$bin was not produced"; \
@@ -307,10 +325,10 @@ aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 				echo "error: NativeAOT publish directory $$pub_dir must not ship sidecar libravia_native dynamic library"; \
 				exit 1; \
 			fi; \
-			"$$bin" --warmup-shader-cache; \
-			"$$bin" --smoke-check; \
+			$(call dx_time,aot.warmup.$$name) "$$bin" --warmup-shader-cache; \
+			$(call dx_time,aot.smoke.$$name) "$$bin" --smoke-check; \
 			if [ "$$name" = "Ravia.Samples.M14" ] || [ "$$name" = "Ravia.Samples.M16" ]; then \
-				RAVIA_NO_ERROR_DIALOG=1 "$$bin" --renderer=software --tab=shared --smoke-check; \
+				RAVIA_NO_ERROR_DIALOG=1 $(call dx_time,aot.software.$$name) "$$bin" --renderer=software --tab=shared --smoke-check; \
 			fi; \
 			if [ "$${KEEP_AOT_PUBLISH:-0}" != "1" ]; then \
 				rm -rf "$$pub_dir" "$$dir/bin/Release/net11.0/osx-arm64" "$$dir/obj/Release/net11.0/osx-arm64"; \
@@ -322,7 +340,7 @@ aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 	fi
 
 aot-check-mobile: ## Publish the phone samples and verify that they are NativeAOT (Android + iPhone, unsigned; needs Xcode and the Android NDK)
-	tools/aot-check-mobile.sh
+	$(call dx_time,aot.mobile) tools/aot-check-mobile.sh
 
 check-software-optout: ## Verify SW4 source opt-out (-p:RaviaEnableSoftwareRenderer=false): NativeAOT link, 0 software:: symbols, fast-fail & size delta
 	@set -eu; \
@@ -370,10 +388,10 @@ check-software-optout: ## Verify SW4 source opt-out (-p:RaviaEnableSoftwareRende
 	if [ "$${KEEP_AOT_PUBLISH:-0}" != "1" ]; then rm -rf "$$pub_nosw" "samples/Ravia.Samples.M14/bin/Release/net11.0/osx-arm64" "samples/Ravia.Samples.M14/obj/Release/net11.0/osx-arm64"; fi
 
 docs: ## Build Ravia UI Learn site and API reference (DocFX metadata + Astro Starlight)
-	dotnet tool restore
-	dotnet docfx metadata learn/docfx.json --warningsAsErrors
-	@if [ ! -d learn/node_modules ]; then pnpm --dir learn install --frozen-lockfile; fi
-	pnpm --dir learn run build
+	$(call dx_time,docs.restore) dotnet tool restore
+	$(call dx_time,docs.metadata) dotnet docfx metadata learn/docfx.json --warningsAsErrors
+	@if [ ! -d learn/node_modules ]; then $(call dx_time,docs.deps) pnpm --dir learn install --frozen-lockfile; fi
+	$(call dx_time,docs.site) pnpm --dir learn run build
 
 docs-serve: ## Build and serve Ravia UI Learn locally at http://localhost:$(DOCS_PORT)/ravia/
 	dotnet tool restore
@@ -406,10 +424,18 @@ bench: ## Run benchmarks
 
 model-tool-test: ## Test the glTF optimizer (tools/ravia-model); skipped without its Node packages (npm ci && npm run fetch)
 	@if [ -d tools/ravia-model/node_modules ] && [ -f tools/ravia-model/vendor/basis_encoder.wasm ]; then \
-		npm --prefix tools/ravia-model test; \
+		$(call dx_time,model.test) npm --prefix tools/ravia-model test; \
 	else \
 		echo "model-tool-test: SKIPPED, run 'npm ci && npm run fetch' in tools/ravia-model first"; \
 	fi
+
+.PHONY: baseline baseline-test
+BASELINE_GATE ?= language
+baseline: ## Measure in disposable scratch (BASELINE_GATE=language|ci|aot-check|aot-check-mobile|docs)
+	python3 -B tools/validation/baseline.py "$(BASELINE_GATE)" --report "artifacts/dx1/$(BASELINE_GATE)-$$$$.json"
+
+baseline-test: ## Test the DX1 measurement tools without starting a product build
+	python3 -B -m unittest discover -s tools/validation/tests
 
 ci: fmt-check lint model-tool-test coverage ## Run full local CI quality gates (fmt, analyzers/clippy, coverage)
 

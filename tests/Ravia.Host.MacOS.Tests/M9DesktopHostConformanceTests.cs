@@ -575,6 +575,40 @@ public sealed class M9DesktopHostConformanceTests
     }
 
     [Fact]
+    public void ManagerDrain_LeavesAppearanceContinuationArmedForNextPump()
+    {
+        using var coordinator = CreateTestCoordinator(new ZeroGcPump());
+        int calls = 0;
+        void Continue()
+        {
+            if (++calls < 3)
+            {
+                Assert.True(coordinator.TryPostManagerAction(Continue));
+            }
+        }
+
+        Assert.True(coordinator.TryPostManagerAction(Continue));
+        for (int i = 1; i <= 3; i++)
+        {
+            coordinator.DrainManagerActions();
+            Assert.Equal(i, calls);
+            Assert.Equal(i < 3, coordinator.HasPendingManagerActions);
+        }
+    }
+
+    private static DesktopWindowCoordinator CreateTestCoordinator(IDesktopEventPump pump) => new(
+        new WindowOptions("GC-Coord", 360, 200),
+        appConfig: null,
+        new DesktopCoordinatorHostHooks
+        {
+            EventPump = pump,
+            UsesNativeGpuContext = false,
+            GetDefaultFailureReporter = static _ => new ConsoleRendererFailureReporter(),
+            CreateBackend = static (o, _, _) => new ConformanceFakeBackend(o, 1, 2),
+            CreateStartupProbe = static (_, _, _) => throw new NotSupportedException(),
+        });
+
+    [Fact]
     public void MF7_ZeroByteSteadyStateGcAllocationGate()
     {
         var renderer1 = new ZeroGcFakeRenderer();
@@ -599,17 +633,7 @@ public sealed class M9DesktopHostConformanceTests
         _ = ctrl1.StepIfDirty();
 
         var pump = new ZeroGcPump();
-        using var coordinator = new DesktopWindowCoordinator(
-            new WindowOptions("GC-Coord", 360, 200),
-            appConfig: null,
-            new DesktopCoordinatorHostHooks
-            {
-                EventPump = pump,
-                UsesNativeGpuContext = false,
-                GetDefaultFailureReporter = static _ => new ConsoleRendererFailureReporter(),
-                CreateBackend = static (o, _, _) => new ConformanceFakeBackend(o, 1, 2),
-                CreateStartupProbe = static (_, _, _) => throw new NotSupportedException(),
-            });
+        using var coordinator = CreateTestCoordinator(pump);
 
         // Optional live MacOsCpuBitmapPresenter zero-GC presentation check on macOS.
         MacOsCpuBitmapPresenter? macPresenter = OperatingSystem.IsMacOS()

@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| **Status** | ⬜ Planned · no assigned worktree or verified revision |
+| **Status** | 🟡 DX1.0 controls · shared measurement record with DX-A |
 | **Owned paths and work** | Independent scenario inventory, comparison records, coverage completeness checks and rollout recommendations |
 | **Coordination** | Do not change the selector to fit a comparison. Send failures to B, fixture gaps to C and cache issues to A. The coordinator owns policy changes. |
 | **References** | [Wave table](README.md) · [Plan](../dx1.plan.md) · [Checklist](../milestones/dx1.md) · [Evidence](../evidence.md) |
 
 ## 1. Wave queue and checklist
 
-- [ ] **DX-W0 · DX1.0** Agree on scenario inputs, controls and repeat counts with A. Identify the existing gates for each case independently of the proposed manifest.
+- [x] **DX-W0 · DX1.0** Agree on scenario inputs, controls and repeat counts with A. Identify the existing gates for each case independently of the proposed manifest.
 - [ ] **DX-W1/2 · DX1.1–3** Review fallback rules and start matched comparisons. Verify fresh reports, correct native modes and nonzero executed cases. Check [cleanup outcomes](../rust-cleanup.md) for failure and interruption, including a live sibling worktree.
 - [ ] **DX-W3/4 · DX1.4–5** Reconcile moved tests, assertions, coverage and expected reports. Reject missing suites even when the merged percentage is green.
 - [ ] **DX-W5 · DX1.6** Complete the comparison register and all eight negative controls. Publish unexplained misses, timing deltas, fallback frequency and a readiness recommendation.
@@ -19,7 +19,7 @@
 
 | Checkpoint | Source revision | Evidence | Pending work |
 |---|---|---|---|
-| First assigned wave | — | — | Await authorization and predecessor checks |
+| DX-W0 | Worktree changes on `8d5cb0f3` | [CI passed](../../benchmarks/validation-baseline.md#direct-ci-recheck) · [AOT open](../../benchmarks/validation-baseline.md#desktop-nativeaot-after-the-host-change) | Confirm main is safe with the user before landing. Final review and integration evidence pending. |
 
 ## 3. Next lane prompt
 
