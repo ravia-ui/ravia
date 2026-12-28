@@ -217,6 +217,22 @@ public sealed class PointerLockControlsTests
     }
 
     [Fact]
+    public void TheViewStaysWhereTheMouseLeftIt()
+    {
+        using var rig = new LookRig(static p => p.ShowOrbit = true);
+        Assert.True(rig.Look.Lock());
+        rig.Settle();
+        rig.Pointer.Target!.Move(100, 0);
+        rig.Settle();
+        Quaternion left = rig.State.Camera.Quaternion;
+        Assert.NotEqual(new Quaternion(), left);
+        rig.Look.Unlock();
+        rig.Settle();
+        Assert.Same(rig.Page.Orbit, rig.State.Control);
+        Assert.Equal(left, rig.State.Camera.Quaternion);
+    }
+
+    [Fact]
     public void RefusalsChangeNothing()
     {
         using var rig = new LookRig(static p => p.ShowOrbit = true);
@@ -423,5 +439,33 @@ public sealed class PointerLockControlsTests
         internal void DragTo(float x0, float y0, float x1, float y1, bool release = true) => _rig.DragTo(x0, y0, x1, y1, release);
 
         public void Dispose() => _rig.Dispose();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AResetWaitsForTheEndOfTheCapture(bool ball)
+    {
+        using var rig = new LookRig(p => (p.ShowOrbit, p.ShowBall) = (!ball, ball));
+        Vector3 start = rig.State.Camera.Position;
+        rig.State.Camera.Position = (3, 0, 5);
+        Assert.True(rig.Look.Lock());
+        rig.Pointer.Target!.Move(100, 0);
+        rig.Settle();
+        Quaternion turned = rig.State.Camera.Quaternion;
+        rig.Page.Orbit?.Reset();
+        rig.Page.Ball?.Reset();
+        rig.Settle();
+        Assert.Equal((new Vector3(3, 0, 5), turned), (rig.State.Camera.Position, rig.State.Camera.Quaternion));
+
+        // A target that is set in the meantime is the later wish.
+        rig.Set(static p => p.Focus = (2, 0, 0));
+        Assert.Equal(turned, rig.State.Camera.Quaternion);
+        rig.Pointer.Lose();
+        rig.Settle();
+        Assert.Equal(start, rig.State.Camera.Position);
+        Vector3 direction = default, wanted = new(2, 0, 0);
+        rig.State.Camera.GetWorldDirection(ref direction);
+        Assert.InRange(wanted.Sub(start).AngleTo(direction), 0, 2e-3f);
     }
 }

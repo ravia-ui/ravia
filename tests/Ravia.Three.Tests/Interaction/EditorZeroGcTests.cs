@@ -263,7 +263,7 @@ public sealed class EditorZeroGcTests
 
         public void Look(float dx, float dy) => _look.Look(dx, dy);
 
-        public void Bind(Camera camera) => _camera = camera;
+        public void Bind(Camera camera, bool takesOver) => _camera = camera;
 
         public bool Update(double dt) => _look.Update(_camera!);
 

@@ -48,6 +48,7 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
   - [x] F3b-3 TrackballControls, DragControls, TransformControls and PointerLockControls (Editor, 304) landed on `main` as `d12e887` on 2026-12-25 with both approvals. Mouse capture was checked by hand on macOS. See the [verification report](../../benchmarks/m10-lane-f-verification.md#editor-and-mouse-capture-f3b-3).
   - [x] F3b-5 3D text (route 305), with plain `<Text>` inside a canvas, landed on `main` as `c7f6948` on 2026-12-25 with both approvals. Touch on the iPhone was not checked. See the [verification report](../../benchmarks/m10-lane-f-verification.md#3d-text-f3b-5).
 - [ ] **`F4` — `M10e` Animation, skinning & instancing at scale** (`lane/f-m10e`)
+  - [x] F4-0 Orbit, Map and Trackball controls face their target from the first frame, as three.js and drei do (issue #16). Landed on `main` on 2026-12-28 with both approvals. See the [verification report](../../benchmarks/m10-lane-f-verification.md#camera-controls-face-their-target-issue-16).
 - [ ] **`F5` — `M10f` Node materials/TSL, render targets, post-processing, and transmission and volume rendering for glTF** (`lane/f-m10f`)
 - [ ] **`F6` — `M10g` DX, docs & agent close-out** (`lane/f-m10g`)
   - [ ] **Mandatory before F6 sign-off** — [physical mid-range Android shadow test](../milestones/m10.md#61-physical-android-shadow-test). Run when hardware is available. Record all three 60 s runs at ≥60 fps with four shadowed lights. On a valid miss ship TiledLighting and pass the same test.

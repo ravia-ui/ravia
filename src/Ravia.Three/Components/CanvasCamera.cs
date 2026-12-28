@@ -12,7 +12,7 @@ public readonly record struct CanvasCamera
     {
     }
 
-    /// <summary>Camera position (default <c>(0, 0, 5)</c>).</summary>
+    /// <summary>Camera position (default <c>(0, 0, 5)</c>). The camera faces the origin, as in R3F; turn it in <c>OnCreated</c>.</summary>
     public Vector3 Position { get; init; } = new(0, 0, 5);
 
     /// <summary>Vertical field of view in degrees (perspective only; default 75).</summary>

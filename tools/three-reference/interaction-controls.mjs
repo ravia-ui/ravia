@@ -2,6 +2,7 @@
 import { PerspectiveCamera, REVISION } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { MapControls } from 'three/addons/controls/MapControls.js';
+import { TrackballControls } from 'three/addons/controls/TrackballControls.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 if (REVISION !== '186') throw new Error('Expected three r186');
@@ -15,6 +16,24 @@ for (const Controls of [OrbitControls, MapControls]) {
   else control.rotateLeft(2 * Math.PI * 30 / 300);
   control.update();
   traces[Controls.name] = camera.position.toArray();
+}
+
+// Aiming without input: at creation, after a new target, at the distance limit and after reset().
+for (const Controls of [OrbitControls, MapControls, TrackballControls]) {
+  const camera = new PerspectiveCamera(50, 1, 0.1, 2000);
+  camera.position.set(0, 1.2, 6);
+  const control = new Controls(camera);
+  const pose = () => [...camera.position.toArray(), ...camera.quaternion.toArray()];
+  const aim = { created: pose() };
+  control.target.set(1, 0.5, -1);
+  control.update();
+  aim.retargeted = pose();
+  control.maxDistance = 3;
+  control.update();
+  aim.limited = pose();
+  control.reset();
+  aim.reset = pose();
+  traces[`${Controls.name}.aim`] = aim;
 }
 const dir = new URL('../../tests/Ravia.Three.Tests/Fixtures/Interaction/', import.meta.url);
 mkdirSync(dir, { recursive: true });

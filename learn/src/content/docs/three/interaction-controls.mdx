@@ -33,6 +33,12 @@ Coordinates use local logical pixels. A move beyond four pixels suppresses the c
 
 Orbit uses a primary drag to rotate, a secondary drag to pan and two fingers to pan and zoom. Map swaps the drag buttons and uses two fingers for rotation and zoom. The last enabled control wins. Damping runs before frame callbacks and stops when the residual motion settles. In `Never` mode, advance the canvas explicitly.
 
+The camera faces the control's `Target`, by default the origin, from the first frame. It turns there again when `Target`, `MinDistance`, `MaxDistance` or the camera changes, and when you turn the control on or it takes over from another one. This is immediate, even with damping. While an object is dragged, the camera waits until the drag ends. A disabled control moves the camera only when you call `Reset()`, so two controls on one canvas do not compete. In between, the camera stays where your code puts it until the next drag or zoom. `Reset()` returns to the first position and target.
+
 The component handles updates automatically. For a manually managed controller the update interval is in seconds.
 
 [!code-csharp[LaneFW3bControls.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3bControls.cs#Damping)]
+
+A controller that you create yourself turns the camera to the origin at once, as in three.js. After you change `Target` or move the camera, call `Update`:
+
+[!code-csharp[LaneFW3bControls.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3bControls.cs#Aim)]

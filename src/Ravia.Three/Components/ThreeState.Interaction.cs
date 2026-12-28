@@ -27,6 +27,8 @@ public sealed partial class ThreeState
     }
 
     private ICameraController? _active;
+    private readonly List<ICameraController> _resets = [];
+    private bool _aimWaits;
     private Camera? _bound;
 
     internal PointerDispatcher EnsureInput()
@@ -71,6 +73,7 @@ public sealed partial class ThreeState
     internal void RemoveControl(ICameraController control)
     {
         _controls.Remove(control);
+        _resets.Remove(control);
         // An app may take the camera controls away while an object is dragged. StepControl drops them.
         if (_active == control && Input?.HoldsEdit != true) CancelRoute();
         Invalidate();
@@ -97,6 +100,12 @@ public sealed partial class ThreeState
     {
         // The mouse was captured to turn a camera that is no longer shown.
         if (_looker != null && _bound != Camera) UnlockPointer();
+        if (_resets.Count > 0 && !HoldsCamera)
+        {
+            foreach (ICameraController control in _resets) control.Reset();
+            _resets.Clear();
+        }
+
         var next = Control;
         if (_bound != Camera || next != _active) SwitchControl(next);
         if (next == null) return;
@@ -109,9 +118,33 @@ public sealed partial class ThreeState
     {
         _active?.Cancel();
         if (_bound != null && (_bound != Camera || Input?.HoldsEdit != true)) CancelRoute();
+        // After PointerLockControls the view stays where the user turned it.
+        bool takesOver = _active != null && _active != next && _active is not ILookControl;
         _bound = Camera;
         _active = next;
-        next?.Bind(Camera);
+        next?.Bind(Camera, takesOver);
+    }
+
+    /// <summary>Whether the camera must stay for now, because the pointer holds an object. The end of the press asks for a frame.</summary>
+    internal bool DefersAim() => _aimWaits = Input?.HoldsEdit == true;
+
+    /// <summary>Whether the user turns the camera with a captured mouse or holds an object, so that nothing else may move the view.</summary>
+    private bool HoldsCamera => _looker != null || Input?.HoldsEdit == true;
+
+    /// <summary>Resets a control when the user lets go, even if it is not the one in use. False if it can happen now.</summary>
+    internal bool ResetLater(ICameraController control)
+    {
+        if (!HoldsCamera) return false;
+        if (!_resets.Contains(control)) _resets.Add(control);
+        return true;
+    }
+
+    /// <summary>The pointer let go of an object, perhaps without having moved it.</summary>
+    internal void EndHold()
+    {
+        if (!_aimWaits && _resets.Count == 0) return;
+        _aimWaits = false;
+        Invalidate();
     }
 
     /// <summary>The scene of things drawn over the user's, such as handles. Not part of <see cref="Scene"/>.</summary>

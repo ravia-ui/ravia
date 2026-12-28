@@ -251,6 +251,7 @@ public sealed partial class ThreeCanvas : RaviaComponent
         }
 
         camera.Position.Copy(description.Position);
+        camera.LookAt(0, 0, 0); // R3F: camera options without a rotation face the origin.
         var state = new ThreeState(renderer, new Scene(), camera, defaultManual: false, FrameLoop.Never);
         _created = true;
         _ = ApplyBackground(state);

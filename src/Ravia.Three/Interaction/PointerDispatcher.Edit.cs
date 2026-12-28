@@ -103,6 +103,7 @@ internal sealed partial class PointerDispatcher
 
         // Nothing hovers after a finger, or outside the view.
         if (_input.Touch || _input.Outside) HoverEditors(false);
+        _state.EndHold();
         edit?.End(cancelled);
     }
 

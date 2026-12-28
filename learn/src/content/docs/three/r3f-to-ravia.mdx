@@ -30,7 +30,7 @@ This is the same `THREE.` prefix you write in JavaScript. If a page imports both
 
 | R3F `<Canvas>` | `<ThreeCanvas>` | Default |
 |---|---|---|
-| `camera={{ position: [0, 0, 5], fov: 75 }}` | `Camera="@(new() { Position = (0, 0, 5), Fov = 75 })"` | position (0, 0, 5), fov 75, near 0.1, far 1000 |
+| `camera={{ position: [0, 0, 5], fov: 75 }}` | `Camera="@(new() { Position = (0, 0, 5), Fov = 75 })"` | position (0, 0, 5), facing the origin, fov 75, near 0.1, far 1000 |
 | `orthographic` | `Camera="@(new() { Orthographic = true, Zoom = 50 })"` | perspective |
 | `frameloop="always"` | `FrameLoop="Always"` | **`Demand`** (R3F: `always`) |
 | `dpr={[1, 2]}` | `Dpr="2"` | 2 on desktop, 1.5 on iOS and Android |

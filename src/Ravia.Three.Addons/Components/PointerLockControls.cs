@@ -80,7 +80,7 @@ public sealed class PointerLockControls : RaviaComponent, ILookControl
     bool ICameraController.CanPinch => false;
     bool ICameraController.Pending => _controls.Pending;
     void ILookControl.Look(float dx, float dy) => _controls.Look(dx, dy);
-    void ICameraController.Bind(Camera camera) => _camera = camera;
+    void ICameraController.Bind(Camera camera, bool takesOver) => _camera = camera;
     bool ICameraController.Update(double dt) => _camera != null && _controls.Update(_camera);
     void ICameraController.Cancel() => _controls.Cancel();
     bool ICameraController.Drag(float x, float y, float width, float height, bool secondary) => false;

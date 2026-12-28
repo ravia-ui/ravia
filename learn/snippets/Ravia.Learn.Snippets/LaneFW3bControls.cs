@@ -23,4 +23,13 @@ public sealed class LaneFW3bControls
         return controls.Update(elapsedSeconds);
     }
     #endregion
+
+    #region Aim
+    public static OrbitControls LookAtHead(PerspectiveCamera camera)
+    {
+        var controls = new OrbitControls(camera) { Target = (0, 1.6f, 0) };
+        controls.Update(0);
+        return controls;
+    }
+    #endregion
 }

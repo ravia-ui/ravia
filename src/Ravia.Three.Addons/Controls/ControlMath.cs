@@ -52,6 +52,50 @@ internal static class ControlMath
         return bounded == requested ? delta : MathF.CopySign(MathF.Min(MathF.Abs(delta), MathF.Abs(accepted) * 1000), delta);
     }
 
+    /// <summary>Turns the camera to the target, after moving it within the distance limits (r186 <c>update()</c>).</summary>
+    internal static void Aim(Camera camera, in Vector3 target, float minDistance, float maxDistance)
+    {
+        Vector3 offset = camera.Position;
+        float radius = offset.Sub(target).Length(), limited = radius;
+        // The tolerance keeps a camera at a limit from creeping: positions far from the origin are coarser than the
+        // distance itself. A minimum above the maximum wins, as in r186.
+        float coarse = 4e-7f * (target.Length() + camera.Position.Length());
+        if (limited > maxDistance + (1e-6f * maxDistance) + coarse) limited = maxDistance;
+        if ((radius == 0 || limited < minDistance - (1e-6f * minDistance) - coarse) && minDistance > limited && float.IsFinite(minDistance)) limited = minDistance;
+        if (limited != radius)
+        {
+            if (radius > 0)
+            {
+                offset.MultiplyScalar(limited / radius);
+            }
+            else
+            {
+                // At the target there is no direction to keep. r186's OrbitControls then looks down from above.
+                Vector3 up = camera.Up;
+                Quaternion tilt = default;
+                tilt.SetFromUnitVectors(new Vector3(0, 1, 0), up.Normalize());
+                offset.SetFromSphericalCoords(limited, 1e-6f, 0).ApplyQuaternion(tilt);
+            }
+
+            camera.Position.AddVectors(target, offset);
+        }
+
+        camera.LookAt(target);
+    }
+
+    /// <summary>Whether the camera is somewhere else, or looks elsewhere, than before.</summary>
+    internal static bool Moved(Camera camera, in Vector3 position, in Quaternion orientation)
+    {
+        if (!position.Equals(camera.Position)) return true;
+
+        // By component, because the dot product cannot tell small turns apart; q and -q are the same turn.
+        Quaternion q = camera.Quaternion;
+        float sign = orientation.Dot(q) < 0 ? -1 : 1;
+        float x = orientation.X - (sign * q.X), y = orientation.Y - (sign * q.Y);
+        float z = orientation.Z - (sign * q.Z), w = orientation.W - (sign * q.W);
+        return (x * x) + (y * y) + (z * z) + (w * w) > 1e-12f;
+    }
+
     /// <summary>Zooms an orthographic camera, which has no distance to change. False for every other camera.</summary>
     internal static bool ZoomLens(Camera camera, float amount)
     {

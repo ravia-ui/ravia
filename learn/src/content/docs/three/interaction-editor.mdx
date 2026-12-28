@@ -47,5 +47,5 @@ The handles need a pointer or a finger. For people who use a keyboard or a scree
 
 - Escape gives the mouse back, and so does switching to another window or app, closing the window, or `Unlock()`. `OnLockChange` reports every change.
 - A click counts at the centre of the view, like a crosshair. Your meshes get their usual pointer events there, and handles do not react.
-- Other camera controls rest meanwhile. `<OrbitControls>` still looks at its target, so its first drag afterwards turns the view back there.
+- Other camera controls rest meanwhile. The view stays where the mouse left it. `<OrbitControls>` still turns around its target, so its first drag afterwards turns the view back there. If you change its target or limits during the capture, the view turns there as soon as the capture ends. A `Reset()` waits for the end, too, and so it does while an object is dragged.
 - Holding Escape closes nothing else on the page.

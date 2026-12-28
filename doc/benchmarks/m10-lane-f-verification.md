@@ -257,6 +257,13 @@ NativeAOT Release builds with a temporary script that worked through the page: e
 
 The iPhone figures are the process footprint, those of the Samsung `TOTAL PSS`. The target on both stays 110 MiB. The Samsung has less than 3 MiB left below its interim limit after all models were loaded one after another.
 
+## Camera controls face their target (issue #16)
+
+On `main`, 2026-12-28, with both approvals. Orbit, Map and Trackball controls turn the camera to their target when they are created, in `Update` and after `Reset`, as r186 does. Before, that happened with the first input, so the picture could jump. The default camera of `<ThreeCanvas>` faces the origin from the start, as in R3F.
+
+- `ControlAimTests` compares the first frame, resets, disabled controls and a radius of zero with traces of r186 (`controls.json`).
+- It was reviewed and checked together with F4-1 (animation), which lands next; the results are recorded there.
+
 ## Precompressed KTX2 (F3a-3 step 3a)
 
 Branch `lane/f-m10c-x`, 2026-12-20, not landed. Step 3a covers precompressed ASTC 4×4, BC7, ETC2 RGBA8 and RGBA8 KTX2 files, `KTX2Loader`, and glTF `KHR_texture_basisu` through `GLTFLoader.SetKTX2Loader`. Basis Universal (step 3b) is not implemented.

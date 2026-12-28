@@ -2,12 +2,17 @@ using Ravia.Three.Components;
 
 namespace Ravia.Three.Addons.Components;
 
-/// <summary>Registers a camera controller with the enclosing canvas.</summary>
+/// <summary>
+/// Registers a camera controller with the enclosing canvas. The camera faces <see cref="Target"/> from the first frame, and
+/// again when the target, a distance limit or the camera changes or the control is turned on.
+/// </summary>
 public class OrbitControls : RaviaComponent, ICameraController
 {
     private ThreeState? _state;
     private Controls.OrbitControls? _controls;
     private Vector3 _target;
+    private bool _aim;
+    private bool _movedOn;
     internal Vector3 CurrentTarget => _controls?.Target ?? Target;
 
     /// <summary>Configures Enabled on the mounted controller.</summary>
@@ -29,7 +34,7 @@ public class OrbitControls : RaviaComponent, ICameraController
     /// <summary>Configures MaxDistance on the mounted controller.</summary>
     [Parameter] public float MaxDistance { get; set; } = float.PositiveInfinity;
 
-    internal virtual Controls.OrbitControls Create(Camera camera) => new(camera);
+    internal virtual Controls.OrbitControls Create(Camera camera) => new(camera, aim: false);
 
     /// <inheritdoc/>
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
@@ -43,6 +48,7 @@ public class OrbitControls : RaviaComponent, ICameraController
             _controls = Create(state.Camera);
             _controls.Target = _target = Target;
             _controls.Save();
+            _aim = true;
             state.AddControl(this);
         }
         return true;
@@ -52,8 +58,14 @@ public class OrbitControls : RaviaComponent, ICameraController
     protected override void OnParametersSet()
     {
         if (_controls is not { } c) return;
-        if (!_target.Equals(Target)) c.Target = _target = Target;
-        if (c.Enabled != Enabled) _state?.Invalidate();
+        if (!_target.Equals(Target))
+        {
+            c.Target = _target = Target;
+            _movedOn = true;
+            Aim();
+        }
+
+        if (!c.MinDistance.Equals(MinDistance) || !c.MaxDistance.Equals(MaxDistance) || c.Enabled != Enabled) Aim();
         c.Enabled = Enabled;
         c.EnableDamping = EnableDamping;
         c.DampingFactor = DampingFactor;
@@ -65,18 +77,50 @@ public class OrbitControls : RaviaComponent, ICameraController
         if (!Enabled) c.Cancel();
     }
 
-    /// <summary>Restores the original pose and requests one frame.</summary>
+    /// <summary>Faces the target in the next frame in which this control is in use.</summary>
+    private void Aim()
+    {
+        _aim = true;
+        _state?.Invalidate();
+    }
+
+    /// <summary>
+    /// Follows input, and faces the target once after each change. In between, the camera stays as the app or
+    /// <see cref="PointerLockControls"/> turned it. While an object is dragged the camera must not move.
+    /// </summary>
+    private bool Step(double dt)
+    {
+        if (_controls is not { } c) return false;
+        bool aim = _aim && _state?.DefersAim() != true;
+        if (!aim && !c.Pending) return false;
+        if (aim) _aim = false;
+        return c.Update(dt);
+    }
+
+    /// <summary>Restores the original pose and requests one frame. While the mouse is captured or holds an object, this
+    /// waits for the end.</summary>
     public void Reset()
     {
-        _controls?.Reset();
+        _movedOn = false;
+        if (_state?.ResetLater(this) == true) return;
+        Restore();
         _state?.Invalidate();
+    }
+
+    private void Restore()
+    {
+        _controls?.Reset();
+        // A target that was set while the reset had to wait is the later wish.
+        if (_movedOn && _controls != null) _controls.Target = _target;
+        _aim = true;
     }
 
     bool ICameraController.Active => Enabled && _controls != null;
     bool ICameraController.CanPinch => Enabled && (EnableZoom || (_controls?.Ground == true ? EnableRotate : EnablePan));
     bool ICameraController.Pending => _controls?.Pending == true;
-    void ICameraController.Bind(Camera camera) => _controls?.Bind(camera);
-    bool ICameraController.Update(double dt) => _controls?.Update(dt) == true;
+    void ICameraController.Bind(Camera camera, bool takesOver) => _aim |= _controls?.Bind(camera) == true || takesOver;
+    bool ICameraController.Update(double dt) => Step(dt);
+    void ICameraController.Reset() => Restore();
     void ICameraController.Cancel() => _controls?.Cancel();
     bool ICameraController.Drag(float x, float y, float width, float height, bool secondary) => _controls?.Drag(x, y, height, secondary, width) == true;
     float ICameraController.Zoom(float delta) => _controls?.Zoom(delta) ?? 0;

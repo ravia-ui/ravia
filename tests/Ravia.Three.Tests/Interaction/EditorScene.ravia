@@ -15,7 +15,11 @@
             }
             @if (ShowOrbit)
             {
-                <OrbitControls @ref="Orbit" Enabled="@OrbitEnabled" EnableDamping="@Damping" />
+                <OrbitControls @ref="Orbit" Enabled="@OrbitEnabled" EnableDamping="@Damping" Target="@Focus" MaxDistance="@Farthest" />
+            }
+            @if (ShowMap)
+            {
+                <MapControls @ref="Map" EnableDamping="@Damping" Target="@Focus" MaxDistance="@Farthest" />
             }
             @if (ShowLook && !LookFirst)
             {
@@ -23,7 +27,7 @@
             }
             @if (ShowBall)
             {
-                <TrackballControls @ref="Ball" EnableDamping="@Damping" />
+                <TrackballControls @ref="Ball" Enabled="@BallEnabled" EnableDamping="@Damping" Target="@Focus" MaxDistance="@Farthest" />
             }
             @if (ShowDrag)
             {
@@ -80,6 +84,7 @@
 @code {
     public ThreeCanvas? Canvas;
     public OrbitControls? Orbit;
+    public MapControls? Map;
     public DragControls? Drag;
     public TrackballControls? Ball;
     public TransformControls? Transform;
@@ -89,6 +94,9 @@
     public CanvasCamera View { get; set; } = new() { Fov = 90 };
     public THREE.FrameLoop Loop { get; set; } = THREE.FrameLoop.Demand;
     public bool ShowCanvas = true, ShowOrbit, ShowBall, OrbitEnabled = true, Damping, ShowDrag, ShowTransform, ShowWall, ShowSecond, ShowPopup, ShowLabel, Tall;
+    public bool ShowMap, BallEnabled = true;
+    public THREE.Vector3 Focus = default;
+    public float Farthest = float.PositiveInfinity;
     public bool EditorsEnabled = true, Recursive = true, MoveGroup, Inline, Listen, Menu;
     public bool ShowLook, LookFirst, LookEnabled = true;
     public float LookSpeed = 1;
