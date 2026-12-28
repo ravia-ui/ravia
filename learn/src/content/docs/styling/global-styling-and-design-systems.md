@@ -5,7 +5,7 @@ description: "Author compile-time .ravia.css design systems, typed @theme non-co
 
 Ravia UI's global styling system compiles project-root `ravia.theme.css` tokens and `Styles/*.ravia.css` design systems into static, NativeAOT-safe, **0 B** steady-state GC style providers (`RaviaStyleProviders`), typed token values (`RaviaThemeTokens`, `RaviaStyleTokens`), typed selectors (`DesignSystems`, `RaviaStyleClasses`, `RaviaStyleTargets`, `RaviaStyleParts`, `RaviaStyleVariants`, `RaviaStyleScopes`), and parity Web CSS (`RaviaWebDesignSystemCss`) with zero runtime reflection and zero new NuGet packages.
 
-Apps that have no `Styles/*.ravia.css`, no `ravia.theme.css`, and no local `[RaviaStyleTarget]` / `[RaviaStylePart]` controls pay **zero overhead**: `Ravia.Compiler` emits zero styling provider or selector files, `.ravia.g.cs` keeps its zero-style fast path, and existing apps keep identical layout, paint, and `0 B` GC behavior. (Projects that annotate local `[RaviaStyleTarget]` / `[RaviaStylePart]` controls without `Styles/*.ravia.css` still emit `RaviaStyleSelectors` so component libraries can publish styleable contracts without shipping stylesheets.)
+Apps that have no `Styles/*.ravia.css`, no `ravia.theme.css`, and no local `[RaviaStyleTarget]` / `[RaviaStylePart]` controls pay **no styling cost**: `Ravia.Compiler` emits no styling provider or selector files, `.ravia.g.cs` keeps its zero-style fast path, and steady frames still allocate `0 B`. The same release also fixes text defaults in the HTML renderer and layout on WebGPU, which can change how an existing web app looks. See [What changes in existing apps](/overview/whats-new/#milestone-m16--global-styling-and-runtime-appearance). (Projects that annotate local `[RaviaStyleTarget]` / `[RaviaStylePart]` controls without `Styles/*.ravia.css` still emit `RaviaStyleSelectors` so component libraries can publish styleable contracts without shipping stylesheets.)
 
 ## Quick Start
 
@@ -116,6 +116,33 @@ Annotate handwritten `RaviaComponent` classes with `[RaviaStyleTarget("...")]` a
 
 [!code-csharp[M16Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/M16Snippets.cs#M16HandwrittenTargetsAndParts)]
 
+### Styling Controls from a NuGet Package
+
+Apps can style your controls without their source code. In the library:
+
+1. Reference the `Ravia` and `Ravia.Compiler` packages. Give `Ravia.Compiler` `PrivateAssets="all"`, so it is not passed on to apps, which reference it themselves.
+2. Add `[RaviaStyleTarget]` and `[RaviaStylePart]` to the controls, as above. The compiler then writes the list of targets into your assembly.
+3. Choose a short name for the library. Without it, the name is the assembly name.
+
+```csharp
+[assembly: RaviaStyleLibraryAlias("Acme")]
+```
+
+The app references the package and uses that name in its stylesheets. The name is required when a control is called the same as a built-in one, because a plain `Button` always means the built-in button, or when two libraries publish the same control name. Otherwise it is optional: `Meter` alone works too. Writing it always is clearer, and keeps working when another library is added.
+
+```css
+Acme/Button {
+    padding: 8px 16px;
+}
+
+Acme/Meter {
+    width: 180px;
+    @part fill { background: var(--color-brand); }
+}
+```
+
+A misspelled control, such as `Acme/Buton`, stops the build with [`RAV094`](/reference/compiler-diagnostics/). Classes in the app's markup still win: `Class="px-5"` on `Acme/Button` changes only the left and right padding.
+
 ## Wiring `RaviaAppBuilder` & Live Runtime Appearance
 
 Register custom theme palettes and generated providers in `App.cs` using zero-allocation `params ReadOnlySpan<IStyleProvider>`:
@@ -126,9 +153,9 @@ Switch design systems and color schemes independently at runtime via the cascade
 
 [!code-csharp[M16Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/M16Snippets.cs#M16RuntimeAppearance)]
 
-- **Independent `O(1)` color-scheme swaps:** Toggling `ColorScheme.Light ↔ ColorScheme.Dark` (or following `ColorScheme.System`) updates the GPU palette uniform buffer and replays cached draw commands (`0` layout solves) independently of the active design system.
+- **Independent `O(1)` color-scheme swaps:** Toggling `ColorScheme.Light ↔ ColorScheme.Dark` (or following `ColorScheme.System`) updates the GPU palette uniform buffer and replays cached draw commands (`0` layout solves) independently of the active design system. The Built-In CPU renderer keeps no draw commands, so it renders one complete frame instead.
 - **Multi-window inheritance:** Secondary windows inherit application defaults until explicitly overridden via their per-window `IAppearanceService`, and return to inheritance via `ClearDesignSystemOverride()` / `ClearColorSchemeOverride()`.
-- **Capability, CPU & Web fallbacks:** On reduced-transparency accessibility settings or the Built-In CPU renderer (`RenderCapabilities.None`), `backdrop-glass-*` effects degrade automatically to opaque surface fallbacks while preserving layout and legibility. When targeting `Ravia.Web`, `Ravia.Compiler` emits `RaviaWebDesignSystemCss.g.cs` with matching cascade precedence.
+- **Capability, CPU & Web fallbacks:** On reduced-transparency accessibility settings or the Built-In CPU renderer (`RenderCapabilities.None`), and with high contrast, `backdrop-glass-*` becomes a nearly solid fill (at least 94% opaque) and the layout stays the same. The fill uses the style's own background color, so tint glass with a theme color such as `bg-surface/40`. A fixed tint such as `#FFFFFF20` turns almost white, which hides light text in the dark scheme. When targeting `Ravia.Web`, `Ravia.Compiler` emits `RaviaWebDesignSystemCss.g.cs` with matching cascade precedence.
 
 ## Effective Style Inspector (`#if DEBUG || RAVIA_DIAGNOSTICS`)
 

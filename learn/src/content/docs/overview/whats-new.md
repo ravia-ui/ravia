@@ -7,6 +7,28 @@ Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every f
 
 ## Shipped Milestones
 
+### Milestone M16 — Global styling and runtime appearance
+- **Style a whole app from CSS-like files.** Put one `Styles/<Name>.ravia.css` file per design system in your project and shared values in `ravia.theme.css`. The compiler checks them and reports mistakes such as a misspelled control name as build errors (`RAV090`–`RAV099`). See [Global Styling & Design Systems](/styling/global-styling-and-design-systems/).
+- **Switch design system and color scheme while the app runs.** The two are independent. Focus, scroll position, selection and component state are kept, and a color scheme change needs no layout on the GPU renderers. The CPU renderer draws one complete frame. Each window can follow the app or have its own setting.
+- **Controls from NuGet packages can be styled too.** A library publishes its controls and their named parts, and the app styles them without the library's source.
+- **Tools:** `ravia styles init`, the `raviastyled` template, stylesheet support in VS Code, hot reload, and an inspector that shows which rule set each value.
+
+**What changes in existing apps:**
+
+- **Web apps: text without a size is now 14 px with a line height of 1.35 in the HTML renderer.** It was the browser's 16 px. The desktop, phone and WebGPU renderers already used 14 px. To keep the old size, set it yourself, for example with `text-lg` (16 px). The new line height also applies to text that has its own size but no line height, so check such text for a small change in height. `RichText` keeps its line height of 1.5.
+- **WebGPU: percentage sizes and size limits in rows and columns are no longer applied twice.** A size such as `w-1/2`, or a limit such as `max-w-[80%]`, could come out too small. `w-full` was not affected. If you made such a size larger to compensate, change it back. Percentage heights inside a grid are not fixed yet, so keep a workaround there. Text with a set width now wraps at its limited width, and an aspect ratio follows the limited size.
+- **Still open on WebGPU:** some layouts differ from the HTML renderer and the native apps, for example automatic margins (`ml-auto`, `mx-auto`), percentage heights, and rows where an item reaches its maximum width. Most of these differences are older than this version. If your app uses percentage heights or percentage minimums on WebGPU, check those screens after the upgrade. See [issue #17](https://github.com/ravia-ui/ravia/issues/17).
+- **Glass styles created by `ravia styles init` or the `raviastyled` template are easier to read without glass.** The old files used the fixed tint `background: #FFFFFF20`. When glass is off (reduced transparency, high contrast or the CPU renderer), it became almost white and hid light text in the dark scheme. New files use `bg-surface/40`. Existing projects keep their own copy, so change it in `Styles/Glass.ravia.css`:
+
+```css
+/* before */
+@apply backdrop-glass-md shadow-inner;
+background: #FFFFFF20;
+
+/* after */
+@apply backdrop-glass-md shadow-inner bg-surface/40;
+```
+
 ### Release `0.1.0-alpha.6` — NativeAOT phone apps
 - **Release builds of Android and iPhone apps are NativeAOT by default** in new apps from `dotnet new ravia` and in the samples. The apps contain no CoreCLR and no `.dll` files. `Debug` and Hot Reload are unchanged, and `<PublishAot>false</PublishAot>` opts out.
 - **Existing apps need the new packages and a few lines in their project files.** After the package update, a Release build prints a message for as long as it still uses CoreCLR. See [Add it to an existing app](/fundamentals/native-aot/#add-it-to-an-existing-app).

@@ -60,6 +60,7 @@ public static class M16FakeStyleProviders
         .WithLiquidGlass(bevelWidthPx: 14f, refractionStrength: 0.35f, dispersion: 0.12f, fresnelIntensity: 0.45f)
         .WithInnerShadow(new InnerShadow(0f, 1f, 6f, 0f, ColorToken.FromHexRgba(0xFFFFFF30u)))
         .WithBackground(ColorToken.FromHexRgba(0xFFFFFF20u))
+        .WithBackdropFallbackColor(ColorToken.FromTheme(ThemeColorId.Surface)) // without glass, white would hide light text
         .WithBorderWidth(1f)
         .WithBorderColor(ColorToken.FromHexRgba(0xFFFFFF40u));
 

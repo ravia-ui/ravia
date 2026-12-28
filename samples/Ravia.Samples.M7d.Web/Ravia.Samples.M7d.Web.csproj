@@ -26,6 +26,7 @@
     <ProjectReference Include="../../src/Ravia.MapLibre.Web/Ravia.MapLibre.Web.csproj" />
     <ProjectReference Include="../../src/Ravia.Audio.Web/Ravia.Audio.Web.csproj" />
     <ProjectReference Include="../../src/Ravia.Camera.Web/Ravia.Camera.Web.csproj" />
+    <ProjectReference Include="../Ravia.Samples.M16.Web/Ravia.Samples.M16.Web.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false"

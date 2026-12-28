@@ -8,7 +8,7 @@ namespace Ravia.Web.Tests;
 /// <summary>
 /// Headless smoke, accessibility (<c>&lt;Image&gt;</c>/<c>&lt;SvgImage&gt;</c> <c>aria-label</c>),
 /// <see cref="RaviaWebGpuHost.CopyLabeledLayoutBoxes"/>, and <c>0 B</c> steady-state GC coverage
-/// for all 8 <c>M12p</c>/<c>M13</c>/<c>M15</c> parity scenarios across <see cref="RaviaWebHost"/> and <see cref="RaviaWebGpuHost"/>.
+/// for all 9 <c>M12p</c>/<c>M13</c>/<c>M15</c>/<c>M16</c> parity scenarios across <see cref="RaviaWebHost"/> and <see cref="RaviaWebGpuHost"/>.
 /// </summary>
 [Collection("WebZeroGc")]
 public sealed class ParityScenarioCatalogSmokeTests
@@ -25,9 +25,9 @@ public sealed class ParityScenarioCatalogSmokeTests
     }
 
     [Fact]
-    public void Catalog_ExposesAllEightCanonicalSlugs_AndRejectsUnknown()
+    public void Catalog_ExposesAllNineCanonicalSlugs_AndRejectsUnknown()
     {
-        Assert.Equal(8, ParityScenarioCatalog.All.Count);
+        Assert.Equal(9, ParityScenarioCatalog.All.Count);
         string[] expected =
         [
             "layout-flex-grid",
@@ -38,6 +38,7 @@ public sealed class ParityScenarioCatalogSmokeTests
             "controls-rich",
             "visual-fx-glass-light",
             "m15-authoring-canvas",
+            "m16-global-styling",
         ];
 
         for (int i = 0; i < expected.Length; i++)
@@ -67,12 +68,23 @@ public sealed class ParityScenarioCatalogSmokeTests
         var domBackend = new InMemoryWebDomBackend();
         using var htmlHost = new RaviaWebHost(domBackend, navigationController: new NavigationController(routes, "/"));
         htmlHost.UpdateViewport(def!.DefaultWidth, def.DefaultHeight, 1f);
+        ParityScenarioStyling? styling = def.Styling?.Invoke();
+        if (styling is not null)
+        {
+            htmlHost.RegisterStyleProviders(styling.Providers);
+        }
+
         RaviaComponent htmlComp = def.Factory();
         ComponentId htmlRootId = htmlHost.MountRoot(htmlComp, "parity-root");
 
         var gpuBackend = new MockWebGpuBackend();
         using var gpuHost = new RaviaWebGpuHost(gpuBackend, navigationController: new NavigationController(routes, "/"));
         Assert.True(await gpuHost.InitializeAsync("parity-canvas", def.DefaultWidth, def.DefaultHeight, 2f));
+        if (styling is not null)
+        {
+            _ = gpuHost.ConfigureAppearance(styling.Providers, DesignSystemId.Default, ColorScheme.Dark, styling.Light, styling.Dark);
+        }
+
         RaviaComponent gpuComp = def.Factory();
         ComponentId gpuRootId = gpuHost.MountRoot(gpuComp);
 

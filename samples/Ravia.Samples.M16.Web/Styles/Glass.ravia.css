@@ -1,0 +1,56 @@
+.glass {
+    @apply backdrop-glass-md shadow-inner bg-surface/40;
+    border-width: 1px;
+    border-color: #FFFFFF40;
+}
+
+.surface {
+    @apply glass;
+    padding: 16px;
+}
+
+Button {
+    @apply glass;
+    padding: 10px 16px;
+    text-color: var(--color-content);
+}
+
+Button.primary {
+    background: var(--color-brand);
+    text-color: var(--color-on-brand);
+}
+
+Acme/Button {
+    @apply glass;
+    padding: 10px 16px;
+    text-color: var(--color-content);
+}
+
+Acme/Button.primary {
+    background: var(--color-brand);
+    text-color: var(--color-on-brand);
+}
+
+Acme/Meter {
+    width: 180px;
+    @part fill {
+        background: var(--color-brand);
+    }
+}
+
+Acme/Panel {
+    @apply glass;
+    padding: 16px;
+}
+
+Slider {
+    @part thumb {
+        background: var(--color-brand);
+    }
+}
+
+@scope editor {
+    Button {
+        padding: 7px 14px;
+    }
+}

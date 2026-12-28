@@ -1,0 +1,15 @@
+@namespace StyledConsumerApp
+
+<Col Class="w-full h-full p-6 gap-3 bg-app">
+    <Text TestId="clicks" Class="text-primary">Clicks: @_clicks</Text>
+    <Row Class="gap-3 items-center">
+        <Button TestId="local-raw" Class="px-5" OnClick="Increment">Save</Button>
+        <Button TestId="global-raw">Cancel</Button>
+    </Row>
+    <Row Class="gap-3 items-center">
+        <Acme.Controls.Button TestId="local-packed" Label="@LocalLabel" Class="px-5" OnClick="Increment" />
+        <Acme.Controls.Button TestId="global-packed" Label="Packed global" />
+    </Row>
+    <Acme.Controls.Meter TestId="packed-meter" Value="0.6" />
+    <Acme.Controls.Meter TestId="packed-meter-local" Value="0.6" Class="w-[160px]" />
+</Col>

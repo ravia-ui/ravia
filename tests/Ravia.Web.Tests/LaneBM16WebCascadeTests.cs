@@ -371,6 +371,17 @@ public sealed class LaneBM16WebCascadeTests
         Assert.Equal(nativeRtlLeftOrigin.Origin, rtlMixedRes.GetOrigin("padding-left"));
     }
 
+    // E9c T6: the HTML writer omits the default text size and line height, so the stylesheet must supply both.
+    [Fact]
+    public void E9c_DefaultTextMetrics_MatchOtherRenderers_WithoutRescalingRem()
+    {
+        string expected = string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $":where([data-ravia-theme]:not(:root)) {{ font-size: {Style.Default.FontSize}px; line-height: 1.35; }}");
+        string css = System.Text.RegularExpressions.Regex.Replace(LoadRaviaWebCss(), @"\s+", " ");
+        Assert.Contains(expected, css, StringComparison.Ordinal);
+    }
+
     // B9d-MF4: Computed style & bounds parity vs managed oracle + Tier-3 custom slot/per-side border + Unstyled + F4-ready Slider parts.
     [Fact]
     public void B9d_MF4_ComputedParityUnstyledTier3CustomSlotsAndF4ScopedSliderParts()

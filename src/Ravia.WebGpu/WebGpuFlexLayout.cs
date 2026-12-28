@@ -87,6 +87,8 @@ public sealed unsafe partial class WebGpuFlexLayout
             originY: 0f,
             availW: packet.LogicalWidth,
             availH: packet.LogicalHeight,
+            percentBasisW: packet.LogicalWidth,
+            percentBasisH: packet.LogicalHeight,
             isRoot: true,
             forceWidth: false,
             forceHeight: false,
@@ -118,18 +120,22 @@ public sealed unsafe partial class WebGpuFlexLayout
         float originY,
         float availW,
         float availH,
+        float percentBasisW,
+        float percentBasisH,
         bool forceWidth,
         bool forceHeight,
         bool ambientRtl,
         int scratchTop,
         ref int overlayCount) =>
-        LayoutNode(in packet, nodeIndex, originX, originY, availW, availH, isRoot: false, forceWidth, forceHeight, ambientRtl, scratchTop, lineTop: _activeLineTop, ref overlayCount);
+        LayoutNode(in packet, nodeIndex, originX, originY, availW, availH, percentBasisW, percentBasisH, isRoot: false, forceWidth, forceHeight, ambientRtl, scratchTop, lineTop: _activeLineTop, ref overlayCount);
 
     private int _activeLineTop;
 
     internal void MeasureChildIntrinsic(in FramePacket packet, uint nodeIndex, float availW, float availH, bool ambientRtl, out float w, out float h) =>
         MeasureIntrinsic(in packet, nodeIndex, availW, availH, ambientRtl, out w, out h);
 
+    // availW/availH are usually the size the parent already resolved for this node, so percentages must use the
+    // parent's content size (percentBasisW/percentBasisH) or they would be applied twice.
     private void LayoutNode(
         in FramePacket packet,
         uint nodeIndex,
@@ -137,6 +143,8 @@ public sealed unsafe partial class WebGpuFlexLayout
         float originY,
         float availW,
         float availH,
+        float percentBasisW,
+        float percentBasisH,
         bool isRoot,
         bool forceWidth,
         bool forceHeight,
@@ -165,15 +173,15 @@ public sealed unsafe partial class WebGpuFlexLayout
         {
             int prevLineTop = _activeLineTop;
             _activeLineTop = lineTop;
-            _gridLayout.LayoutGrid(this, in packet, nodeIndex, originX, originY, availW, availH, isRoot, forceWidth || overrideWidth, forceHeight || overrideHeight, isRtl, scratchTop, ref overlayCount);
+            _gridLayout.LayoutGrid(this, in packet, nodeIndex, originX, originY, availW, availH, percentBasisW, percentBasisH, isRoot, forceWidth, forceHeight, overrideWidth, overrideHeight, isRtl, scratchTop, ref overlayCount);
             _activeLineTop = prevLineTop;
             return;
         }
 
         ResolveBoxInsets(in packet, nodeIndex, node, out float padL, out float padR, out float padT, out float padB);
 
-        float width = ResolveExplicitSize(node->Style.Width, availW, out bool hasWidth);
-        float height = ResolveExplicitSize(node->Style.Height, availH, out bool hasHeight);
+        float width = ResolveExplicitSize(node->Style.Width, percentBasisW, out bool hasWidth);
+        float height = ResolveExplicitSize(node->Style.Height, percentBasisH, out bool hasHeight);
 
         if (float.IsFinite(availW) && (overrideWidth || ((forceWidth || isRoot) && !hasWidth)))
         {
@@ -187,14 +195,18 @@ public sealed unsafe partial class WebGpuFlexLayout
             hasHeight = true;
         }
 
+        // Limits come first: text wraps in, and an aspect ratio follows, the limited size.
+        if (hasWidth) width = ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, percentBasisW);
+        if (hasHeight) height = ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, percentBasisH);
+
         if (node->Kind is ElementKind.Text or ElementKind.RichText)
         {
             float measureAvailW = hasWidth ? width : availW;
             MeasureLeafText(in packet, nodeIndex, measureAvailW, isRtl, out float estW, out float estH);
             if (!hasWidth) width = estW;
             if (!hasHeight) height = estH;
-            width = ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, availW);
-            height = ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, availH);
+            width = ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, percentBasisW);
+            height = ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, percentBasisH);
             packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(originX, originY, width, height, estW, estH);
             return;
         }
@@ -202,8 +214,8 @@ public sealed unsafe partial class WebGpuFlexLayout
         if (node->Kind is ElementKind.Image or ElementKind.Icon)
         {
             ResolveMediaLeafSize(in packet, nodeIndex, availW, availH, ref width, ref height, ref hasWidth, ref hasHeight);
-            width = ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, availW);
-            height = ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, availH);
+            width = ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, percentBasisW);
+            height = ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, percentBasisH);
             packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(originX, originY, width, height, width, height);
             return;
         }
@@ -217,6 +229,10 @@ public sealed unsafe partial class WebGpuFlexLayout
         float crossGap = isRow ? node->Style.GapRow : node->Style.GapColumn;
         bool scrollX = node->Style.EffectiveOverflowX == OverflowMode.Scroll;
         bool scrollY = node->Style.EffectiveOverflowY == OverflowMode.Scroll;
+
+        // A size from the aspect ratio has limits too, and children take percentages of the limited size.
+        if (hasWidth) width = ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, percentBasisW);
+        if (hasHeight) height = ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, percentBasisH);
 
         float innerAvailW = MathF.Max(0f, (hasWidth ? width : (float.IsFinite(availW) ? availW : 0f)) - padL - padR);
         float innerAvailH = MathF.Max(0f, (hasHeight ? height : (float.IsFinite(availH) ? availH : 0f)) - padT - padB);
@@ -257,7 +273,7 @@ public sealed unsafe partial class WebGpuFlexLayout
             if ((c->Style.Flags & StyleFlags.GridItemSpan) == 0 && c->Style.FlexBasis.Unit != DimensionUnit.Auto)
             {
                 float basisVal = ResolveExplicitSize(c->Style.FlexBasis, mainBasisLimit, out bool hasBasis);
-                if (hasBasis) mainSize = basisVal;
+                if (hasBasis) mainSize = LimitFlexBasis(c, basisVal, isRow, mainBasisLimit);
             }
 
             float crossSize = isRow ? ch : cw;
@@ -300,8 +316,8 @@ public sealed unsafe partial class WebGpuFlexLayout
         }
 
         ApplyAspectRatio(in packet, nodeIndex, ref width, ref height, hasWidth, hasHeight);
-        width = ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, availW);
-        height = ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, availH);
+        width = ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, percentBasisW);
+        height = ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, percentBasisH);
 
         packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(
             originX,
@@ -382,7 +398,7 @@ public sealed unsafe partial class WebGpuFlexLayout
                             // Re-measure cross-axis height when a horizontal row child shrinks (e.g., wrapped titles/buttons).
                             if (isRow && c->Style.Height.Unit == DimensionUnit.Auto)
                             {
-                                MeasureIntrinsic(in packet, _stackIndices[slot], newMain, finalCross, isRtl, out _, out float newCrossH);
+                                MeasureIntrinsic(in packet, _stackIndices[slot], newMain, finalCross, isRtl, out _, out float newCrossH, widthIsFinal: true);
                                 _stackCross[slot] = newCrossH;
                                 float crossWithMargin = newCrossH + _stackMarginCross[slot];
                                 if (crossWithMargin > lineCrossSize)
@@ -396,7 +412,7 @@ public sealed unsafe partial class WebGpuFlexLayout
                     distributedShrink = true;
                     if (isRow && !hasHeight && lineCount == 1 && lineCrossSize + padT + padB > height)
                     {
-                        height = ClampMinMax(lineCrossSize + padT + padB, node->Style.MinHeight, node->Style.MaxHeight, availH);
+                        height = ClampMinMax(lineCrossSize + padT + padB, node->Style.MinHeight, node->Style.MaxHeight, percentBasisH);
                         finalInnerH = MathF.Max(0f, height - padT - padB);
                         finalCross = finalInnerH;
                         packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(
@@ -491,8 +507,14 @@ public sealed unsafe partial class WebGpuFlexLayout
                 bool overrideChildW = isRow && overrideMain;
                 bool overrideChildH = !isRow && overrideMain;
 
-                LayoutNode(in packet, cIdx, cx, cy, cw, ch, isRoot: false, forceChildW, forceChildH, isRtl, childScratchTop, childLineTop, ref overlayCount, overrideChildW, overrideChildH);
+                LayoutNode(in packet, cIdx, cx, cy, cw, ch, innerAvailW, innerAvailH, isRoot: false, forceChildW, forceChildH, isRtl, childScratchTop, childLineTop, ref overlayCount, overrideChildW, overrideChildH);
                 float actualMain = cMain;
+                if (overrideMain)
+                {
+                    // A minimum can make the item larger than its share. The next item must not overlap it.
+                    actualMain = MathF.Max(actualMain, isRow ? packet.LayoutBoxesOut[cIdx].Width : packet.LayoutBoxesOut[cIdx].Height);
+                }
+
                 if (!isRow && !overrideChildH && c->Style.Height.Unit == DimensionUnit.Auto)
                 {
                     float laidOutH = packet.LayoutBoxesOut[cIdx].Height;
@@ -518,7 +540,7 @@ public sealed unsafe partial class WebGpuFlexLayout
                 float actualTotalH = MathF.Max(0f, cursorMain - mainGap - extraBetween) + padT + padB;
                 if (actualTotalH > height)
                 {
-                    height = ClampMinMax(actualTotalH, node->Style.MinHeight, node->Style.MaxHeight, availH);
+                    height = ClampMinMax(actualTotalH, node->Style.MinHeight, node->Style.MaxHeight, percentBasisH);
                     packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(
                         originX,
                         originY,
@@ -533,7 +555,7 @@ public sealed unsafe partial class WebGpuFlexLayout
                 float actualTotalH = cursorCross + lineCrossSize + padT + padB;
                 if (actualTotalH > height)
                 {
-                    height = ClampMinMax(actualTotalH, node->Style.MinHeight, node->Style.MaxHeight, availH);
+                    height = ClampMinMax(actualTotalH, node->Style.MinHeight, node->Style.MaxHeight, percentBasisH);
                     packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(
                         originX,
                         originY,
@@ -630,7 +652,7 @@ public sealed unsafe partial class WebGpuFlexLayout
                 float ay = (float.IsFinite(c->Style.Inset.Top)
                     ? padBoxY + c->Style.Inset.Top
                     : (float.IsFinite(c->Style.Inset.Bottom) ? padBoxY + padBoxH - c->Style.Inset.Bottom - ah : padBoxY)) - scrollY;
-                LayoutNode(in packet, child, ax, ay, aw, ah, isRoot: false, forceWidth: false, forceHeight: false, isRtl, childScratchTop, _activeLineTop, ref overlayCount);
+                LayoutNode(in packet, child, ax, ay, aw, ah, padBoxW, padBoxH, isRoot: false, forceWidth: false, forceHeight: false, isRtl, childScratchTop, _activeLineTop, ref overlayCount);
             }
 
             child = c->NextSiblingIndex;
@@ -701,7 +723,15 @@ public sealed unsafe partial class WebGpuFlexLayout
 
         ox = Math.Clamp(ox, 0f, MathF.Max(0f, packet.LogicalWidth - ow));
         oy = Math.Clamp(oy, 0f, MathF.Max(0f, packet.LogicalHeight - oh));
-        LayoutNode(in packet, overlayIdx, ox, oy, ow, oh, isRoot: false, forceWidth: false, forceHeight: false, rootRtl, scratchTop: 0, lineTop: 0, ref overlayCount);
+        LayoutNode(in packet, overlayIdx, ox, oy, ow, oh, packet.LogicalWidth, packet.LogicalHeight, isRoot: false, forceWidth: false, forceHeight: false, rootRtl, scratchTop: 0, lineTop: 0, ref overlayCount);
+    }
+
+    // An item that does not grow is at least as large as its minimum. The basis of an item that grows decides its share of
+    // the space, and a maximum must not change how items shrink, so both stay as they are here.
+    private static float LimitFlexBasis(ElementNode* c, float basis, bool isRow, float available)
+    {
+        Dimension minimum = isRow ? c->Style.MinWidth : c->Style.MinHeight;
+        return c->Style.FlexGrow > 0f || minimum.Unit == DimensionUnit.Auto ? basis : MathF.Max(basis, ResolveDim(minimum, available, 0f));
     }
 
     private static float ComputeFlexShrinkMinDim(ElementNode* c, bool isRow, float finalMain, float currentMain)

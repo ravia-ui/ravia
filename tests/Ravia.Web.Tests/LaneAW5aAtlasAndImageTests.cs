@@ -778,6 +778,162 @@ public sealed class LaneAW5aAtlasAndImageTests
         Assert.Equal(20f, rects[1].Y, 1e-3f);
     }
 
+    /// <summary>
+    /// Text must be measured at the width it really gets. Measured wider, it is too short and the next element overlaps it.
+    /// </summary>
+    [Theory]
+    [InlineData("full width with a maximum")]
+    [InlineData("automatic width with a maximum")]
+    [InlineData("in a limited column")]
+    [InlineData("in a grid cell")]
+    public void TextWithAWidthLimit_WrapsAtTheLimitedWidth(string layout)
+    {
+        using var backend = new MockWebGpuBackend();
+        var cache = new WebGpuGlyphCache(backend);
+        var measure = new WebGpuTextMeasure(cache);
+        var solver = new WebGpuFlexLayout();
+
+        (LayoutBox limited, LayoutBox next) = Solve(layout, limit: true);
+        (LayoutBox plain, _) = Solve("plain", limit: true);
+        Assert.Equal(100f, limited.Width, 0.5f);
+        Assert.True(limited.Height > 20f, $"The text did not wrap: {limited.Height}.");
+        Assert.Equal(plain.Height, limited.Height, 0.5f);
+        Assert.True(next.Y >= limited.Y + limited.Height - 0.5f, $"The next element at {next.Y} overlaps text ending at {limited.Y + limited.Height}.");
+
+        (LayoutBox Text, LayoutBox Next) Solve(string name, bool limit)
+        {
+            using var arena = new FrameArena();
+            FrameBuilder b = arena.BeginFrame(400f, 600f, 1f);
+            Style parent = Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(200f), AlignItems = AlignItems.FlexStart, FlexShrink = 0f };
+            Style text = Style.Default with { FontSize = 14f, LineHeight = 20f, FlexShrink = 0f };
+            Dimension half = limit ? Dimension.Percent(50f) : Dimension.Auto;
+            b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(400f), AlignItems = AlignItems.FlexStart }, 1u, 1u);
+            if (name == "in a grid cell") parent.GridColumns = 1;
+            b.OpenCol(in parent, 1u, 2u);
+            bool wrapped = name == "in a limited column";
+            if (wrapped) b.OpenCol(Style.Default with { Direction = FlexDirection.Column, MaxWidth = half, FlexShrink = 0f }, 1u, 5u);
+            text = name switch
+            {
+                "full width with a maximum" => text with { Width = Dimension.Percent(100f), MaxWidth = half },
+                "automatic width with a maximum" => text with { MaxWidth = half, MinWidth = half },
+                "in a limited column" => text with { Width = Dimension.Percent(100f) },
+                "in a grid cell" => text with { Width = half },
+                _ => text with { Width = Dimension.Px(100f) },
+            };
+            b.Text(in text, "These words need several lines at half of the width"u8, 1u, 3u);
+            if (wrapped) b.CloseCol();
+            b.Box(Style.Default with { Width = Dimension.Px(50f), Height = Dimension.Px(20f), FlexShrink = 0f }, 1u, 4u);
+            b.CloseCol();
+            b.CloseCol();
+            solver.ComputeLayout(arena, cache, measure, images: null, currentFrame: 1u);
+            return (FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 3u), FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 4u));
+        }
+    }
+
+    /// <summary>A square follows its limited width, so it stays a square. Expected sizes are from Chromium.</summary>
+    [Theory]
+    [InlineData(100f, 110f)]
+    [InlineData(20f, 80f)]
+    public void SquareWithAPercentageWidth_FollowsTheLimitedWidth(float percent, float maximum)
+    {
+        using var arena = new FrameArena();
+        FrameBuilder b = arena.BeginFrame(400f, 500f, 1f);
+        b.OpenCol(Style.Default with { Direction = FlexDirection.Column, AlignItems = AlignItems.FlexStart, Width = Dimension.Px(400f), Height = Dimension.Px(500f) }, 1u, 1u);
+        b.Box(Style.Default with { AspectRatio = AspectRatioPreset.Square, Width = Dimension.Percent(percent), MaxWidth = Dimension.Px(maximum), MinHeight = Dimension.Px(0f) }, 1u, 2u);
+        b.Box(Style.Default with { Width = Dimension.Px(10f), Height = Dimension.Px(10f) }, 1u, 3u);
+        b.CloseCol();
+        new WebGpuFlexLayout().ComputeLayout(arena);
+
+        float size = MathF.Min(400f * percent / 100f, maximum);
+        LayoutBox square = FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 2u);
+        Assert.Equal(size, square.Width, 0.01f);
+        Assert.Equal(size, square.Height, 0.01f);
+        Assert.Equal(size, FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 3u).Y, 0.01f);
+    }
+
+    /// <summary>
+    /// A minimum can be larger than the basis or the share of an item. The next item must start after it.
+    /// Expected positions without growing are from Chromium.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void PercentageMinimumAboveTheFlexBasis_DoesNotOverlapTheNextItem(bool row, bool grows)
+    {
+        using var arena = new FrameArena();
+        FrameBuilder b = arena.BeginFrame(200f, 200f, 1f);
+        Style parent = Style.Default with { Direction = row ? FlexDirection.Row : FlexDirection.Column, AlignItems = AlignItems.FlexStart, Width = Dimension.Px(200f), Height = Dimension.Px(200f) };
+        _ = row ? b.OpenRow(in parent, 1u, 1u) : b.OpenCol(in parent, 1u, 1u);
+        Style first = Style.Default with { FlexBasis = Dimension.Px(grows ? 0f : 40f), FlexGrow = grows ? 1f : 0f, FlexShrink = 0f };
+        first = row
+            ? first with { MinWidth = Dimension.Percent(50f), Height = Dimension.Px(20f) }
+            : first with { MinHeight = Dimension.Percent(50f), Width = Dimension.Px(20f) };
+        b.Box(in first, 1u, 2u);
+        if (grows) b.Box(Style.Default with { FlexBasis = Dimension.Px(0f), FlexGrow = 2f, Width = row ? Dimension.Auto : Dimension.Px(20f), Height = row ? Dimension.Px(20f) : Dimension.Auto }, 1u, 3u);
+        else b.Box(Style.Default with { Width = Dimension.Px(60f), Height = Dimension.Px(20f), FlexShrink = 0f }, 1u, 3u);
+        b.CloseCol();
+        new WebGpuFlexLayout().ComputeLayout(arena);
+
+        LayoutBox box = FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 2u);
+        LayoutBox next = FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 3u);
+        Assert.Equal((100f, 100f), row ? (box.Width, next.X) : (box.Height, next.Y));
+    }
+
+    /// <summary>An item that grows shares the space starting from its basis, not from its minimum. Expected widths are from Chromium.</summary>
+    [Fact]
+    public void GrowingItemWithAMinimum_KeepsItsShare()
+    {
+        using var arena = new FrameArena();
+        FrameBuilder b = arena.BeginFrame(200f, 100f, 1f);
+        b.OpenRow(Style.Default with { Direction = FlexDirection.Row, Width = Dimension.Px(200f), Height = Dimension.Px(100f) }, 1u, 1u);
+        b.Box(Style.Default with { FlexBasis = Dimension.Px(0f), FlexGrow = 1f, MinWidth = Dimension.Px(60f) }, 1u, 2u);
+        b.Box(Style.Default with { FlexBasis = Dimension.Px(0f), FlexGrow = 1f }, 1u, 3u);
+        b.CloseRow();
+        new WebGpuFlexLayout().ComputeLayout(arena);
+
+        Assert.Equal(100f, FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 2u).Width);
+        Assert.Equal(100f, FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 3u).Width);
+    }
+
+    /// <summary>A maximum that is not reached does not change how items shrink. Expected widths are from Chromium.</summary>
+    [Fact]
+    public void ShrinkingItemsWithAMaximum_ShareTheSpaceEqually()
+    {
+        using var arena = new FrameArena();
+        FrameBuilder b = arena.BeginFrame(200f, 100f, 1f);
+        b.OpenRow(Style.Default with { Direction = FlexDirection.Row, Width = Dimension.Px(200f), Height = Dimension.Px(100f) }, 1u, 1u);
+        Style card = Style.Default with { FlexBasis = Dimension.Px(200f), FlexShrink = 1f };
+        b.Box(card with { MaxWidth = Dimension.Px(120f) }, 1u, 2u);
+        b.Box(in card, 1u, 3u);
+        b.CloseRow();
+        new WebGpuFlexLayout().ComputeLayout(arena);
+
+        Assert.Equal(100f, FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 2u).Width);
+        Assert.Equal(100f, FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 3u).Width);
+    }
+
+    /// <summary>An item with a percentage height that is aligned to the center or the end stays inside its grid row.</summary>
+    [Theory]
+    [InlineData(AlignItems.Center)]
+    [InlineData(AlignItems.FlexEnd)]
+    public void AlignedItemWithAPercentageHeight_StaysInItsGridRow(AlignItems align)
+    {
+        using var arena = new FrameArena();
+        FrameBuilder b = arena.BeginFrame(200f, 150f, 1f);
+        b.OpenCol(Style.Default with { GridColumns = 2, AlignItems = align, OverflowY = OverflowAxis.Scroll, Width = Dimension.Px(200f), Height = Dimension.Px(150f) }, 1u, 1u);
+        b.Box(Style.Default with { Height = Dimension.Percent(100f), MinHeight = Dimension.Px(20f) }, 1u, 2u);
+        b.Box(Style.Default with { Height = Dimension.Px(100f) }, 1u, 3u);
+        b.Box(Style.Default with { Height = Dimension.Px(30f) }, 1u, 4u);
+        b.CloseCol();
+        new WebGpuFlexLayout().ComputeLayout(arena);
+
+        LayoutBox item = FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 2u);
+        LayoutBox next = FindBoxByKey(arena.ActiveNodes, arena.ActiveLayoutBoxes, 4u);
+        Assert.True(item.Y + item.Height <= next.Y, $"The item ends at {item.Y + item.Height}, and the next row starts at {next.Y}.");
+    }
+
     private static LayoutBox FindBoxByKey(ReadOnlySpan<ElementNode> nodes, ReadOnlySpan<LayoutBox> boxes, uint stableKey)
     {
         int count = Math.Min(nodes.Length, boxes.Length);

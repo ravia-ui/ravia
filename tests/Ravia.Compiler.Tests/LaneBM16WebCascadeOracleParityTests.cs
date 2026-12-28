@@ -1678,8 +1678,17 @@ public sealed class LaneBM16WebCascadeOracleParityTests
                     {
                         int cl = FindParen(c, i + 6);
                         string inner = c.Substring(i + 7, cl - (i + 7)).Trim();
-                        if (inner == ":dir(ltr)" && rtl) return false;
-                        if (inner == ":dir(rtl)" && !rtl) return false;
+                        if (inner is ":dir(ltr)" or ":dir(rtl)")
+                        {
+                            if ((inner == ":dir(rtl)") != rtl) return false;
+                        }
+                        else
+                        {
+                            // `:where` adds no specificity, but its content must still match.
+                            int ignored = 0;
+                            if (!MatchCompound(inner, tag, classes, attrs, rtl, hover, focus, active, disabled, ref ignored)) return false;
+                        }
+
                         i = cl + 1;
                     }
                     else if (c.AsSpan(i).StartsWith(":not(", StringComparison.Ordinal))

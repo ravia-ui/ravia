@@ -114,6 +114,7 @@
     <Project Path="samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj" />
     <Project Path="samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj" />
     <Project Path="samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj" />
+    <Project Path="samples/Ravia.Samples.M16.Web/Ravia.Samples.M16.Web.csproj" />
   </Folder>
   <Folder Name="/learn/">
     <Project Path="learn/snippets/Ravia.Learn.Snippets/Ravia.Learn.Snippets.csproj" />

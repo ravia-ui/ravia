@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -531,6 +532,53 @@ public sealed class LaneBM16ReloadAndStaleFilesTests
         finally
         {
             ResetStyleReloadRegistryForTests();
+        }
+    }
+
+    [Fact]
+    public void E9c_ChangedPrivateHelper_UpdatesEveryRuleThatAppliesIt()
+    {
+        CSharpCompilation comp = RazorParserTests.CreateBaseCompilation([]);
+        ISourceGenerator[] gens = [new RaviaStylesheetGenerator().AsSourceGenerator()];
+        var optsProvider = new ProjectOptionsProvider("HelperApp", "/app", emitWeb: true);
+        AdditionalText before = new InMemoryAdditionalText("/app/Styles/Default.ravia.css", HelperCss(11));
+        AdditionalText after = new InMemoryAdditionalText("/app/Styles/Default.ravia.css", HelperCss(13));
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(gens, [before], CreateParseOpts(isDebug: true), optsProvider);
+        driver = driver.RunGenerators(comp);
+        AssertRadius(driver.GetRunResult(), present: 11, absent: 13);
+        driver = driver.ReplaceAdditionalText(before, after).RunGenerators(comp);
+        AssertRadius(driver.GetRunResult(), present: 13, absent: 11);
+
+        static string HelperCss(int radius) => $$"""
+            .helper { border-radius: {{radius}}px; }
+            Button { @apply helper; }
+            TextInput { @apply helper; }
+            """;
+
+        static void AssertRadius(GeneratorDriverRunResult run, int present, int absent)
+        {
+            Assert.Empty(run.Diagnostics);
+            string providers = run.GeneratedTrees.Single(t => t.FilePath.EndsWith("RaviaStyleProviders.g.cs", StringComparison.Ordinal)).ToString();
+            string css = run.GeneratedTrees.Single(t => t.FilePath.EndsWith("RaviaWebDesignSystemCss.g.cs", StringComparison.Ordinal)).ToString();
+            foreach (string output in new[] { providers, css })
+            {
+                string unit = output == css ? "px" : "f";
+                Assert.DoesNotContain($"{absent}{unit}", output, StringComparison.Ordinal);
+            }
+
+            // One rule sets four corners, so a plain count would pass with a single updated control.
+            foreach (string target in new[] { "Button", "TextInput" })
+            {
+                Match rule = Regex.Match(providers, $@"StyleTargetId\(0x{StyleTargetId.ForPrimitive(target).Value:X}UL\)\), (?<patch>\w+)\(\)");
+                Assert.True(rule.Success, $"No generated rule for {target}.");
+                Assert.Matches(
+                    $@"StyleOverride {rule.Groups["patch"].Value}\(\) => [^;]*Corners\({present}f, {present}f, {present}f, {present}f\)",
+                    providers);
+                Assert.Matches(
+                    $@"\[data-ravia-target=\\""ravia/{target}\\""\][^{{}}]*\{{ border-top-left-radius: {present}px; border-top-right-radius: {present}px; border-bottom-left-radius: {present}px; border-bottom-right-radius: {present}px; \}}",
+                    css);
+            }
         }
     }
 

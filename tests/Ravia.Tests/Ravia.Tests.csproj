@@ -96,6 +96,7 @@
     <ProjectReference Include="../../src/Ravia.App/Ravia.App.csproj" />
     <ProjectReference Include="../../src/Ravia.Web/Ravia.Web.csproj" />
     <ProjectReference Include="../../src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
+    <ProjectReference Include="../../samples/Ravia.Samples.M16.Web/Ravia.Samples.M16.Web.csproj" />
     <PackageReference Include="Microsoft.Build.Framework" />
   </ItemGroup>
 

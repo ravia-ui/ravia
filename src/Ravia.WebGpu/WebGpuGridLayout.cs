@@ -77,9 +77,13 @@ internal sealed unsafe class WebGpuGridLayout
         float originY,
         float availW,
         float availH,
+        float percentBasisW,
+        float percentBasisH,
         bool isRoot,
         bool forceWidth,
         bool forceHeight,
+        bool overrideWidth,
+        bool overrideHeight,
         bool isRtl,
         int scratchTop,
         ref int overlayCount)
@@ -87,20 +91,22 @@ internal sealed unsafe class WebGpuGridLayout
         ElementNode* node = packet.Nodes + nodeIndex;
         WebGpuFlexLayout.ResolveBoxInsets(in packet, nodeIndex, node, out float padL, out float padR, out float padT, out float padB);
 
-        float width = WebGpuFlexLayout.ResolveExplicitSize(node->Style.Width, availW, out bool hasWidth);
-        float height = WebGpuFlexLayout.ResolveExplicitSize(node->Style.Height, availH, out bool hasHeight);
-        if ((forceWidth || isRoot) && !hasWidth && float.IsFinite(availW))
+        float width = WebGpuFlexLayout.ResolveExplicitSize(node->Style.Width, percentBasisW, out bool hasWidth);
+        float height = WebGpuFlexLayout.ResolveExplicitSize(node->Style.Height, percentBasisH, out bool hasHeight);
+        if (float.IsFinite(availW) && (overrideWidth || ((forceWidth || isRoot) && !hasWidth)))
         {
             width = availW;
             hasWidth = true;
         }
 
-        if ((forceHeight || isRoot) && !hasHeight && float.IsFinite(availH))
+        if (float.IsFinite(availH) && (overrideHeight || ((forceHeight || isRoot) && !hasHeight)))
         {
             height = availH;
             hasHeight = true;
         }
 
+        if (hasWidth) width = WebGpuFlexLayout.ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, percentBasisW);
+        if (hasHeight) height = WebGpuFlexLayout.ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, percentBasisH);
         float basisW = hasWidth ? width : (float.IsFinite(availW) ? availW : 0f);
         float innerAvailW = MathF.Max(0f, basisW - padL - padR);
         bool scrollY = node->Style.EffectiveOverflowY == OverflowMode.Scroll;
@@ -141,8 +147,8 @@ internal sealed unsafe class WebGpuGridLayout
         }
 
         owner.ApplyAspectRatio(in packet, nodeIndex, ref width, ref height, hasWidth, hasHeight);
-        width = WebGpuFlexLayout.ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, availW);
-        height = WebGpuFlexLayout.ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, availH);
+        width = WebGpuFlexLayout.ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, percentBasisW);
+        height = WebGpuFlexLayout.ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, percentBasisH);
 
         packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(
             originX,
@@ -204,6 +210,8 @@ internal sealed unsafe class WebGpuGridLayout
                 cellY + p.MarginT + offsetY,
                 availChildW,
                 stretch && !hasExplicitH ? availChildH : childH,
+                percentBasisW: availChildW,
+                percentBasisH: childH,
                 forceWidth: !hasExplicitW,
                 forceHeight: stretch && !hasExplicitH,
                 isRtl,

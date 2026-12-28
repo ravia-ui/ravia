@@ -1,0 +1,12 @@
+/* Custom names only. Theme CSS is not scoped, so overriding a built-in color would affect every other scenario. */
+@theme {
+    --color-brand: #2563EB;
+    --color-content: #18181B;
+    --color-on-brand: #FFFFFF;
+}
+
+@theme dark {
+    --color-brand: #60A5FA;
+    --color-content: #F4F4F5;
+    --color-on-brand: #09090B;
+}

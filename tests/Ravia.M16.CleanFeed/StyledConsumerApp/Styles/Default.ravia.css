@@ -1,0 +1,16 @@
+Button {
+    padding: 6px 12px;
+    text-color: var(--color-content);
+}
+
+Acme/Button {
+    padding: 6px 12px;
+    text-color: var(--color-content);
+}
+
+Acme/Meter {
+    width: 140px;
+    @part fill {
+        background: var(--color-brand);
+    }
+}

@@ -16,15 +16,25 @@ public interface IParityScenarioComponent
 /// <param name="DefaultWidth">Default logical container width in points.</param>
 /// <param name="DefaultHeight">Default logical container height in points.</param>
 /// <param name="Factory">Zero-reflection component factory.</param>
+/// <param name="Styling">
+/// Optional design systems and palettes. A delegate, so the stylesheet library loads only for the scenario that uses it.
+/// </param>
 public sealed record ParityScenarioDefinition(
     string Slug,
     string Title,
     float DefaultWidth,
     float DefaultHeight,
-    Func<RaviaComponent> Factory);
+    Func<RaviaComponent> Factory,
+    Func<ParityScenarioStyling>? Styling = null);
+
+/// <summary>Design systems and theme palettes that a parity host must register before it mounts the scenario.</summary>
+/// <param name="Providers">Generated style providers.</param>
+/// <param name="Light">Light palette, including custom theme colors.</param>
+/// <param name="Dark">Dark palette, including custom theme colors.</param>
+public sealed record ParityScenarioStyling(IStyleProvider[] Providers, ThemePalette Light, ThemePalette Dark);
 
 /// <summary>
-/// Canonical registry of all 8 <c>M12p</c>/<c>M13</c>/<c>M15</c> capability scenario groups shared by headless
+/// Canonical registry of all 9 <c>M12p</c>/<c>M13</c>/<c>M15</c>/<c>M16</c> capability scenario groups shared by headless
 /// smoke tests (<c>Ravia.Web.Tests</c>) and live Chromium parity verification (<c>make verify-web-parity</c>).
 /// </summary>
 public static class ParityScenarioCatalog
@@ -39,9 +49,19 @@ public static class ParityScenarioCatalog
         new("controls-rich", "Ravia.Controls, DataGrid, RichTextEditor & A2UiSurface", 600f, 820f, static () => new ParityControlsRichScenario()),
         new("visual-fx-glass-light", "Visual FX, Liquid/Fluted Glass, LightScene & Compute", 600f, 520f, static () => new ParityVisualFxGlassLightScenario()),
         new("m15-authoring-canvas", "M15 1-Arg Render, Fragments & Scoped Canvas", 600f, 560f, static () => new ParityM15AuthoringCanvasScenario()),
+        new(
+            "m16-global-styling",
+            "Default, Glass & Compact Design Systems",
+            600f,
+            560f,
+            static () => new ParityM16GlobalStylingScenario(),
+            static () => new ParityScenarioStyling(
+                M16.Web.RaviaStyleProviders.CreateAll(),
+                M16.Web.RaviaThemeTokens.Light,
+                M16.Web.RaviaThemeTokens.Dark)),
     ];
 
-    /// <summary>All 8 canonical parity scenario definitions in deterministic execution order.</summary>
+    /// <summary>All 9 canonical parity scenario definitions in deterministic execution order.</summary>
     public static IReadOnlyList<ParityScenarioDefinition> All => s_scenarios;
 
     /// <summary>Attempts to resolve a scenario definition by its canonical slug (case-insensitive).</summary>

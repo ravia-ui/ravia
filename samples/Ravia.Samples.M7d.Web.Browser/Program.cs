@@ -111,6 +111,15 @@ public static partial class BrowserEntry
             htmlHost.UpdateViewport(logicalW, logicalH, dpiScale: 1f);
         }
 
+        ParityScenarioStyling? styling =
+            ParityScenarioCatalog.TryGet(s_activeParityScenario, out ParityScenarioDefinition? definition)
+                ? definition?.Styling?.Invoke()
+                : null;
+        if (styling is not null)
+        {
+            htmlHost.RegisterStyleProviders(styling.Providers);
+        }
+
         domBackend.AttachHost(htmlHost);
         if (!isParityMode)
         {
@@ -126,6 +135,16 @@ public static partial class BrowserEntry
         var gpuHost = new RaviaWebGpuHost(gpuBackend, bridges, navigationController: gpuNav);
         ThemePalette palette = s_isDark ? ThemePalettes.Dark : ThemePalettes.Light;
         gpuHost.SetThemePalette(in palette);
+        if (styling is not null)
+        {
+            _ = gpuHost.ConfigureAppearance(
+                styling.Providers,
+                DesignSystemId.Default,
+                s_isDark ? ColorScheme.Dark : ColorScheme.Light,
+                styling.Light,
+                styling.Dark);
+        }
+
         gpuBackend.AttachHost(gpuHost);
         bool gpuReady = await gpuHost.InitializeAsync("ravia-webgpu-canvas", width: logicalW, height: logicalH, dpiScale: 2f).ConfigureAwait(false);
         ComponentId gpuRootId = default;
@@ -175,12 +194,73 @@ public static partial class BrowserEntry
 
         if (s_gpuHost is not null)
         {
-            ThemePalette palette = s_isDark ? ThemePalettes.Dark : ThemePalettes.Light;
-            s_gpuHost.SetThemePalette(in palette);
+            if (s_gpuHost.Appearance is { } appearance)
+            {
+                _ = appearance.SetColorScheme(s_isDark ? ColorScheme.Dark : ColorScheme.Light);
+            }
+            else
+            {
+                ThemePalette palette = s_isDark ? ThemePalettes.Dark : ThemePalettes.Light;
+                s_gpuHost.SetThemePalette(in palette);
+            }
+
             _ = s_gpuHost.RenderFrame();
         }
 
         return s_isDark;
+    }
+
+    private static bool s_htmlNeededFrame;
+    private static bool s_gpuNeededFrame;
+
+    /// <summary>Selects a design system on both hosts. Returns <c>false</c> when it is not registered.</summary>
+    [JSExport]
+    public static bool SetParityDesignSystem(string name)
+    {
+        if (s_htmlHost is null || s_gpuHost?.Appearance is not { } appearance)
+        {
+            return false;
+        }
+
+        DesignSystemId id = DesignSystemId.FromName(name);
+        bool htmlAccepted = s_htmlHost.SetDesignSystem(id);
+        bool gpuAccepted = appearance.SetDesignSystem(id);
+        if (htmlAccepted != gpuAccepted)
+        {
+            throw new InvalidOperationException($"Design system '{name}': html={htmlAccepted}, webGpu={gpuAccepted}.");
+        }
+
+        // Read before rendering: afterwards both hosts are idle again, whatever the request did.
+        s_htmlNeededFrame = s_htmlHost.NeedsFrame;
+        s_gpuNeededFrame = s_gpuHost.NeedsFrame;
+        RenderPendingFrames();
+        return htmlAccepted;
+    }
+
+    /// <summary>Applies accessibility preferences to both hosts and keeps the current color scheme.</summary>
+    [JSExport]
+    public static void SetParityAccessibility(bool reducedTransparency, bool highContrast)
+    {
+        var preferences = new AccessibilityPreferences(
+            prefersReducedTransparency: reducedTransparency,
+            prefersHighContrast: highContrast,
+            systemColorScheme: s_isDark ? SystemColorScheme.Dark : SystemColorScheme.Light);
+        _ = s_htmlHost?.UpdateMediaPreferences(in preferences);
+        _ = s_gpuHost?.SetAccessibilityPreferences(in preferences);
+        RenderPendingFrames();
+    }
+
+    private static void RenderPendingFrames()
+    {
+        if (s_htmlHost is { NeedsFrame: true })
+        {
+            _ = s_htmlHost.RenderFrame();
+        }
+
+        if (s_gpuHost is { NeedsFrame: true })
+        {
+            _ = s_gpuHost.RenderFrame();
+        }
     }
 
     [JSExport]
@@ -281,6 +361,29 @@ public static partial class BrowserEntry
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
+    /// <summary>Label of the focused WebGPU element, or an empty string.</summary>
+    private static string FindWebGpuFocusLabel()
+    {
+        if (s_gpuHost is null)
+        {
+            return string.Empty;
+        }
+
+        InteractionSnapshot focus = s_gpuHost.InteractionSnapshot;
+        ReadOnlySpan<ElementNode> nodes = s_gpuHost.Arena.ActiveNodes;
+        for (int i = 0; focus.FocusedComponentId != 0 && i < nodes.Length; i++)
+        {
+            if (nodes[i].ComponentId == focus.FocusedComponentId &&
+                nodes[i].StableKey == focus.FocusedStableKey &&
+                s_gpuHost.Components.AccessibilityMetadata.TryGetNodeMetadata((uint)i, out NodeMetadataSnapshot meta))
+            {
+                return meta.Label ?? string.Empty;
+            }
+        }
+
+        return string.Empty;
+    }
+
     [JSExport]
     public static string GetHostStateJson()
     {
@@ -296,6 +399,13 @@ public static partial class BrowserEntry
         writer.WriteBoolean("webGpuNeedsFrame", s_gpuHost?.NeedsFrame ?? false);
         writer.WriteNumber("webGpuLayoutPassCount", s_gpuHost?.LayoutPassCount ?? 0);
         writer.WriteNumber("webGpuInstanceCount", s_gpuHost?.InstanceCount ?? 0);
+        writer.WriteNumber("webGpuBackdropBlurCount", s_gpuHost?.GetM13Metrics().BackdropBlurCount ?? 0);
+        writer.WriteNumber("htmlFrame", s_htmlHost?.Components.CurrentFrame ?? 0u);
+        writer.WriteNumber("webGpuFrame", s_gpuHost?.Components.CurrentFrame ?? 0u);
+        writer.WriteString("webGpuFocus", FindWebGpuFocusLabel());
+        writer.WriteBoolean("lastSwitchNeededHtmlFrame", s_htmlNeededFrame);
+        writer.WriteBoolean("lastSwitchNeededWebGpuFrame", s_gpuNeededFrame);
+        writer.WriteString("webGpuSystem", s_gpuHost?.Appearance?.Current.EffectiveSystemId.ToString() ?? string.Empty);
         writer.WriteEndObject();
         writer.Flush();
         return Encoding.UTF8.GetString(buffer.WrittenSpan);

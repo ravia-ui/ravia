@@ -105,6 +105,9 @@ try {
             document.documentElement.dataset.raviaTheme = actual ? 'dark' : 'light';
             return actual;
         },
+        setDesignSystem: (name) => entry.SetParityDesignSystem(name),
+        setAccessibility: (reducedTransparency, highContrast) =>
+            entry.SetParityAccessibility(Boolean(reducedTransparency), Boolean(highContrast)),
         setViewport: (w, h) => {
             applyParityPaneSize(w, h);
             entry.SetParityViewport(w, h);

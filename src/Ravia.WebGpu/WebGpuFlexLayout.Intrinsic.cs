@@ -2,9 +2,12 @@ namespace Ravia.WebGpu;
 
 public sealed unsafe partial class WebGpuFlexLayout
 {
-    private void MeasureIntrinsic(in FramePacket packet, uint nodeIndex, float availW, float availH, bool ambientRtl, out float w, out float h)
+    // widthIsFinal: availW is the width the node gets after shrinking. It must not be resolved again, or cached as a
+    // normal measurement.
+    private void MeasureIntrinsic(in FramePacket packet, uint nodeIndex, float availW, float availH, bool ambientRtl, out float w, out float h, bool widthIsFinal = false)
     {
-        if (_intrinsicStamp[nodeIndex] == _frameStamp &&
+        if (!widthIsFinal &&
+            _intrinsicStamp[nodeIndex] == _frameStamp &&
             (_intrinsicAvailW[nodeIndex] == availW || MathF.Abs(_intrinsicAvailW[nodeIndex] - availW) < 0.01f) &&
             (_intrinsicAvailH[nodeIndex] == availH || MathF.Abs(_intrinsicAvailH[nodeIndex] - availH) < 0.01f))
         {
@@ -17,6 +20,15 @@ public sealed unsafe partial class WebGpuFlexLayout
         bool isRtl = ResolveContainerRtl(in packet, nodeIndex, ambientRtl);
         w = ResolveExplicitSize(n->Style.Width, availW, out bool hasW);
         h = ResolveExplicitSize(n->Style.Height, availH, out bool hasH);
+        if (widthIsFinal)
+        {
+            w = availW;
+            hasW = true;
+        }
+
+        // Limits come first: text wraps in, and an aspect ratio follows, the limited size.
+        if (hasW && !widthIsFinal) w = ClampMinMax(w, n->Style.MinWidth, n->Style.MaxWidth, availW);
+        if (hasH) h = ClampMinMax(h, n->Style.MinHeight, n->Style.MaxHeight, availH);
 
         if (n->Kind is ElementKind.Text or ElementKind.RichText)
         {
@@ -87,7 +99,7 @@ public sealed unsafe partial class WebGpuFlexLayout
                         if ((cn->Style.Flags & StyleFlags.GridItemSpan) == 0 && cn->Style.FlexBasis.Unit != DimensionUnit.Auto)
                         {
                             float basisVal = ResolveExplicitSize(cn->Style.FlexBasis, mainLimit, out bool hasBasis);
-                            if (hasBasis) childMain = basisVal;
+                            if (hasBasis) childMain = LimitFlexBasis(cn, basisVal, isRow, mainLimit);
                         }
 
                         float itemMain = childMain + mMain;
@@ -129,8 +141,12 @@ public sealed unsafe partial class WebGpuFlexLayout
         }
 
         ApplyAspectRatio(in packet, nodeIndex, ref w, ref h, hasW, hasH);
-        w = ClampMinMax(w, n->Style.MinWidth, n->Style.MaxWidth, availW);
+        if (!widthIsFinal) w = ClampMinMax(w, n->Style.MinWidth, n->Style.MaxWidth, availW);
         h = ClampMinMax(h, n->Style.MinHeight, n->Style.MaxHeight, availH);
+        if (widthIsFinal)
+        {
+            return;
+        }
 
         _intrinsicStamp[nodeIndex] = _frameStamp;
         _intrinsicAvailW[nodeIndex] = availW;

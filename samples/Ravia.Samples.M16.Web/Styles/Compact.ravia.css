@@ -1,0 +1,49 @@
+.surface {
+    border-width: 0px;
+    padding: 8px;
+}
+
+Button {
+    padding: 4px 8px;
+    width: 120px;
+    text-color: var(--color-content);
+}
+
+Button.primary {
+    background: var(--color-brand);
+    text-color: var(--color-on-brand);
+}
+
+Acme/Button {
+    padding: 4px 8px;
+    width: 120px;
+    text-color: var(--color-content);
+}
+
+Acme/Button.primary {
+    background: var(--color-brand);
+    text-color: var(--color-on-brand);
+}
+
+Acme/Meter {
+    width: 96px;
+    @part fill {
+        background: var(--color-brand);
+    }
+}
+
+Acme/Panel {
+    padding: 8px;
+}
+
+Slider {
+    @part thumb {
+        background: var(--color-content);
+    }
+}
+
+@scope editor {
+    Button {
+        padding: 2px 6px;
+    }
+}

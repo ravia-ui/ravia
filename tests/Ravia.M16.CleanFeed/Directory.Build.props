@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <!-- Acme.StyledControls 1.0.0 is a stable package that depends on a prerelease Ravia. -->
+    <NoWarn>$(NoWarn);NU5104</NoWarn>
+    <!-- The script passes the version under test. -->
+    <RaviaPackageVersion Condition="'$(RaviaPackageVersion)' == ''">0.1.0-alpha.6</RaviaPackageVersion>
+  </PropertyGroup>
+
+  <!-- A finished background GC makes 0-byte tests fail at random (dotnet/runtime#134724). -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+</Project>

@@ -98,7 +98,7 @@ export async function assertZeroSteadyStateGc(page) {
  */
 export async function compareLandmarks(
     page,
-    { defaultTolerancePx = 3.0, relaxedHeightLabels = [], relaxedTextLabels = [], ignoreLabels = [] } = {},
+    { defaultTolerancePx = 3.0, relaxedHeightLabels = [], relaxedTextLabels = [], relaxedTextPx = null, ignoreLabels = [] } = {},
 ) {
     const relaxedSet = new Set(relaxedHeightLabels);
     const relaxedTextSet = new Set(relaxedTextLabels);
@@ -249,10 +249,12 @@ export async function compareLandmarks(
             maxStructuralDrift = maxPosDim;
         }
 
-        const xLimit = isRelaxedText ? 16.0 : defaultTolerancePx;
-        const wLimit = isRelaxedText ? 16.0 : defaultTolerancePx;
-        const heightLimit = isRelaxedH || isRelaxedText ? 36.0 : defaultTolerancePx;
-        const yLimit = isRelaxedH || isRelaxedText ? 36.0 : defaultTolerancePx;
+        // With relaxedTextPx, text may differ only horizontally and only by that much.
+        const isTallText = isRelaxedText && relaxedTextPx === null;
+        const xLimit = isRelaxedText ? relaxedTextPx ?? 16.0 : defaultTolerancePx;
+        const wLimit = isRelaxedText ? relaxedTextPx ?? 16.0 : defaultTolerancePx;
+        const heightLimit = isRelaxedH || isTallText ? 36.0 : defaultTolerancePx;
+        const yLimit = isRelaxedH || isTallText ? 36.0 : defaultTolerancePx;
         if (dx > xLimit || dw > wLimit || dy > yLimit || dh > heightLimit) {
             diffs.push({
                 label,
@@ -347,10 +349,9 @@ export function assertLandmarkComparison(cmp, runTag) {
 }
 
 /**
- * Decodes a PNG Buffer (8-bit RGB/RGBA, non-interlaced) using Node built-in zlib
- * and computes average luminance and non-blank unique color count.
+ * Decodes a PNG Buffer (8-bit RGB/RGBA, non-interlaced) using Node built-in zlib.
  */
-export function inspectPngBuffer(pngBuffer) {
+export function decodePngBuffer(pngBuffer) {
     if (pngBuffer.length < 33 || pngBuffer.readUInt32BE(0) !== 0x89504e47) {
         throw new Error('Invalid PNG buffer captured from browser.');
     }
@@ -401,6 +402,14 @@ export function inspectPngBuffer(pngBuffer) {
         }
     }
 
+    return { width, height, bpp, stride, pixels: recon };
+}
+
+/**
+ * Computes average luminance and non-blank unique color count of a PNG Buffer.
+ */
+export function inspectPngBuffer(pngBuffer) {
+    const { width, height, bpp, stride, pixels: recon } = decodePngBuffer(pngBuffer);
     let lumSum = 0;
     let samples = 0;
     const colorBuckets = new Set();

@@ -483,7 +483,9 @@ public sealed class LaneAW5aLayoutAndShaderTests
 
         LayoutBox sv = FindBoxByKey(nodes, boxes, 60u);
         LayoutBox svChildBefore = FindBoxByKey(nodes, boxes, 61u);
-        Assert.Equal(60f, svChildBefore.Height, 0.5f);
+        // 50% of the 140px scroll content (10 + 60 + 70), as in taffy. The next child must start where this one ends.
+        Assert.Equal(70f, svChildBefore.Height, 0.5f);
+        Assert.Equal(svChildBefore.Y + svChildBefore.Height, FindBoxByKey(nodes, boxes, 62u).Y, 0.5f);
         Assert.True(sv.ContentHeight > sv.Height, $"Expected ScrollView ContentHeight ({sv.ContentHeight}) > Height ({sv.Height})");
 
         // Apply non-zero ScrollOffsetY = 30f -> child LayoutBox.Y & emitted quad RectY shift by -30f while ClipY/ClipHeight stay viewport-anchored!

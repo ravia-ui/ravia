@@ -108,6 +108,115 @@ internal static class ParityDifferentialTrees
         b.CloseCol();
     }
 
+    /// <summary>
+    /// Sizes other than 100%: a percentage resolved twice still looks right at 100%, so only these reveal it.
+    /// </summary>
+    public static void BuildPartialPercentageTree(ref FrameBuilder b)
+    {
+        b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) }, 1u, 150u);
+
+        // In-flow children of a row and of a column, on both axes.
+        b.OpenRow(Style.Default with { Direction = FlexDirection.Row, Width = Dimension.Px(200f), Height = Dimension.Px(80f), FlexShrink = 0f }, 1u, 151u);
+        b.Box(Style.Default with { Width = Dimension.Percent(60f), Height = Dimension.Percent(50f), FlexShrink = 0f }, 1u, 152u);
+        b.CloseRow();
+        b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(200f), Height = Dimension.Px(80f), FlexShrink = 0f }, 1u, 153u);
+        b.Box(Style.Default with { Width = Dimension.Percent(60f), Height = Dimension.Percent(50f), FlexShrink = 0f }, 1u, 154u);
+        b.CloseCol();
+
+        // A percentage limit on a fixed size.
+        b.OpenRow(Style.Default with { Direction = FlexDirection.Row, Width = Dimension.Px(200f), Height = Dimension.Px(80f), FlexShrink = 0f }, 1u, 155u);
+        b.Box(Style.Default with { Width = Dimension.Px(180f), MaxWidth = Dimension.Percent(50f), Height = Dimension.Px(70f), MaxHeight = Dimension.Percent(50f), FlexShrink = 0f }, 1u, 156u);
+        b.CloseRow();
+
+        // A percentage of a parent whose own size is limited: 50% of 120px and of 60px, not of 200px and 100px.
+        b.OpenRow(Style.Default with { Direction = FlexDirection.Row, Width = Dimension.Px(200f), MaxWidth = Dimension.Px(120f), Height = Dimension.Px(100f), MaxHeight = Dimension.Px(60f), FlexShrink = 0f }, 1u, 160u);
+        b.Box(Style.Default with { Width = Dimension.Percent(50f), Height = Dimension.Percent(50f), FlexShrink = 0f }, 1u, 161u);
+        b.CloseRow();
+
+        // A full-width grid that must shrink beside a fixed sibling.
+        b.OpenRow(Style.Default with { Direction = FlexDirection.Row, Width = Dimension.Px(200f), Height = Dimension.Px(40f), FlexShrink = 0f }, 1u, 162u);
+        b.Box(Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(20f), FlexShrink = 0f }, 1u, 163u);
+        Style grid = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Px(20f), FlexShrink = 1f };
+        grid.IsGrid = true;
+        grid.GridColumns = 2;
+        b.OpenCol(in grid, 1u, 164u);
+        b.Box(Style.Default with { Height = Dimension.Px(20f) }, 1u, 165u);
+        b.Box(Style.Default with { Height = Dimension.Px(20f) }, 1u, 166u);
+        b.CloseCol();
+        b.CloseRow();
+
+        // A shrunk 80% child whose items fit on one line at its final 100px, but not at 80% of it.
+        b.OpenRow(Style.Default with { Direction = FlexDirection.Row, Width = Dimension.Px(200f), FlexShrink = 0f }, 1u, 167u);
+        b.Box(Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(10f), FlexShrink = 0f }, 1u, 168u);
+        b.OpenRow(Style.Default with { Direction = FlexDirection.Row, FlexWrap = FlexWrap.Wrap, Width = Dimension.Percent(80f), FlexShrink = 1f }, 1u, 169u);
+        for (uint i = 0u; i < 3u; i++)
+        {
+            b.Box(Style.Default with { Width = Dimension.Px(30f), Height = Dimension.Px(19f), FlexShrink = 0f }, 1u, 170u + i);
+        }
+
+        b.CloseRow();
+        b.CloseRow();
+
+        // An absolute child, with a percentage child of its own.
+        b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Px(200f), Height = Dimension.Px(80f), FlexShrink = 0f }, 1u, 157u);
+        b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Position = PositionMode.Absolute, Inset = Edges.All(0f), Width = Dimension.Percent(50f), Height = Dimension.Percent(50f) }, 1u, 158u);
+        b.Box(Style.Default with { Width = Dimension.Percent(25f), Height = Dimension.Percent(50f), FlexShrink = 0f }, 1u, 159u);
+        b.CloseCol();
+        b.CloseCol();
+
+        // A dialog takes percentages of the window.
+        Style dialog = Style.Default with { Direction = FlexDirection.Column, Flags = StyleFlags.OverlayPortal, OverlayPlacement = OverlayPlacement.ViewportCenter, Width = Dimension.Percent(50f), Height = Dimension.Px(80f) };
+        b.OpenCol(in dialog, 1u, 174u);
+        b.Box(Style.Default with { Width = Dimension.Percent(50f), Height = Dimension.Px(20f), FlexShrink = 0f }, 1u, 175u);
+        b.CloseCol();
+
+        b.CloseCol();
+    }
+
+    /// <summary>Grid placement cases: hidden and absolute children, row spans, vertical alignment and aspect ratios.</summary>
+    public static void BuildGridPlacementTree(ref FrameBuilder b)
+    {
+        b.OpenCol(Style.Default with { Direction = FlexDirection.Column, Width = Dimension.Percent(100f), Height = Dimension.Percent(100f), GapRow = 8f }, 1u, 180u);
+
+        // Hidden and absolute children take no cell. The tall item spans two rows, so later items go around it.
+        Style grid = Style.Default with { Width = Dimension.Px(320f), GapColumn = 10f, GapRow = 6f, FlexShrink = 0f };
+        grid.GridColumns = 3;
+        b.OpenCol(in grid, 1u, 181u);
+        Style tall = Style.Default with { Height = Dimension.Px(66f) };
+        tall.GridRowSpan = 2;
+        b.Box(in tall, 1u, 182u);
+        b.Box(Style.Default with { Height = Dimension.Px(30f), Flags = StyleFlags.DisplayNone }, 1u, 183u);
+        b.Box(Style.Default with { Position = PositionMode.Absolute, Inset = Edges.All(0f), Width = Dimension.Px(10f), Height = Dimension.Px(10f) }, 1u, 184u);
+        for (uint i = 0u; i < 5u; i++)
+        {
+            b.Box(Style.Default with { Height = Dimension.Px(30f) }, 1u, 185u + i);
+        }
+
+        b.CloseCol();
+
+        // Short items next to a tall one, aligned to the center and to the end of the row.
+        foreach (AlignItems align in new[] { AlignItems.Center, AlignItems.FlexEnd })
+        {
+            Style aligned = Style.Default with { Width = Dimension.Px(300f), AlignItems = align, FlexShrink = 0f };
+            aligned.GridColumns = 2;
+            uint key = 190u + ((uint)align * 4u);
+            b.OpenCol(in aligned, 1u, key);
+            b.Box(Style.Default with { Width = Dimension.Px(40f), Height = Dimension.Px(50f) }, 1u, key + 1u);
+            b.Box(Style.Default with { Width = Dimension.Px(40f), Height = Dimension.Px(20f) }, 1u, key + 2u);
+            b.CloseCol();
+        }
+
+        // One size is set and the ratio gives the other. A hidden child in a row takes no space.
+        b.OpenRow(Style.Default with { Direction = FlexDirection.Row, Width = Dimension.Px(300f), AlignItems = AlignItems.FlexStart, GapColumn = 8f, FlexShrink = 0f }, 1u, 220u);
+        b.Box(Style.Default with { Width = Dimension.Px(40f), AspectRatio = AspectRatioPreset.Square, FlexShrink = 0f }, 1u, 221u);
+        b.Box(Style.Default with { Width = Dimension.Px(50f), Height = Dimension.Px(50f), Flags = StyleFlags.DisplayNone }, 1u, 222u);
+        b.Box(Style.Default with { Height = Dimension.Px(30f), AspectRatio = AspectRatioPreset.Photo, FlexShrink = 0f }, 1u, 223u);
+        b.Box(Style.Default with { Height = Dimension.Px(48f), AspectRatio = AspectRatioPreset.Portrait, FlexShrink = 0f }, 1u, 224u);
+        b.CloseRow();
+
+        b.CloseCol();
+    }
+
     /// <summary>Group 2 (<c>typography-icons-media</c>): constrained text/icon/image/canvas cards and aspect-ratio media frames.</summary>
     public static void BuildTypographyIconsMediaTree(ref FrameBuilder b)
     {

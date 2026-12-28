@@ -41,6 +41,21 @@ public sealed class WebGpuLayoutDifferentialParityTests
 
     [Theory]
     [MemberData(nameof(BreakpointWidths))]
+    [Trait("Scenario", "layout-flex-grid")]
+    public void Tier1_PartialPercentages_MatchTaffyAndApplyOnce(float viewportWidth)
+    {
+        AssertTreeMatchesTaffy("partial-percentages", viewportWidth, ParityDifferentialTrees.BuildPartialPercentageTree);
+    }
+
+    [Fact]
+    [Trait("Scenario", "layout-flex-grid")]
+    public void Tier1_GridPlacement_MatchesTaffyWithinTolerance()
+    {
+        AssertTreeMatchesTaffy("grid-placement", 600f, ParityDifferentialTrees.BuildGridPlacementTree);
+    }
+
+    [Theory]
+    [MemberData(nameof(BreakpointWidths))]
     [Trait("Scenario", "typography-icons-media")]
     public void Tier1_TypographyIconsMedia_MatchesTaffyWithinTolerance(float viewportWidth)
     {

@@ -106,6 +106,16 @@
 @layer ravia-fallback {
     /* Primitive element & overlay defaults placed BEFORE fallback utilities so both fallback
        and compile-time generated utility classes cleanly override primitive defaults. */
+
+    /* Same text defaults as the native and WebGPU renderers: Style.Default.FontSize and a line height of 1.35 times
+       the size. The HTML writer omits both, so without the rule text falls back to the browser's 16px and "normal".
+       The line height also reaches text with a size of its own. Rich text sets 1.5 below.
+       :root is excluded because a size there would also rescale every rem value. */
+    :where([data-ravia-theme]:not(:root)) {
+        font-size: 14px;
+        line-height: 1.35;
+    }
+
     button {
         cursor: pointer;
         border: none;

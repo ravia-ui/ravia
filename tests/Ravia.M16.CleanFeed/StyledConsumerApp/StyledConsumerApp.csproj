@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(Configuration)' == 'Release'">true</PublishAot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Ravia.App" Version="$(RaviaPackageVersion)" />
+    <PackageReference Include="Ravia.Host.MacOS" Version="$(RaviaPackageVersion)" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
+    <PackageReference Include="Ravia.Native.osx-arm64" Version="$(RaviaPackageVersion)" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
+    <PackageReference Include="Acme.StyledControls" Version="1.0.0" />
+  </ItemGroup>
+</Project>

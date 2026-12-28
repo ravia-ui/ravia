@@ -2,6 +2,23 @@ using Ravia;
 
 namespace Acme.Controls;
 
+/// <summary>Attaches optional test and accessibility identifiers to a control's root node (stable key <c>1</c>).</summary>
+internal static class AcmeIdentity
+{
+    public static void Apply(scoped ref FrameBuilder b, uint rootIndex, string? testId, string? ariaLabel)
+    {
+        if (!string.IsNullOrEmpty(testId))
+        {
+            b.SetTestId(rootIndex, b.OwnerId.Value, 1u, testId);
+        }
+
+        if (!string.IsNullOrEmpty(ariaLabel))
+        {
+            b.SetAccessibilityLabel(rootIndex, b.OwnerId.Value, 1u, ariaLabel);
+        }
+    }
+}
+
 /// <summary>
 /// Non-friend two-assembly same-named <c>Button</c> control (<c>Acme/Button</c>) proving
 /// cross-assembly target disambiguation against built-in <c>ravia/Button</c> strictly via public APIs.
@@ -18,6 +35,8 @@ public sealed class Button : RaviaComponent
     [Parameter] public StyleClassId PublicClass { get; set; }
     [Parameter] public bool Unstyled { get; set; }
     [Parameter] public StyleOverride Style { get; set; }
+    [Parameter] public string? TestId { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
     [Parameter] public RaviaCallback OnClick { get; set; }
 
     public override void Render(scoped ref FrameBuilder b)
@@ -54,6 +73,7 @@ public sealed class Button : RaviaComponent
             interaction: InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.Hoverable,
             eventSlotId: ElementNode.SimpleEventSlot);
         b.ApplyStyleChannels(nodeIdx, in resolved);
+        AcmeIdentity.Apply(ref b, nodeIdx, TestId, AriaLabel);
 
         Ravia.Style labelStyle = Ravia.Style.Default with
         {
@@ -92,6 +112,8 @@ public sealed class Meter : RaviaComponent
     [Parameter] public float Value { get; set; } = 0.5f;
     [Parameter] public bool Unstyled { get; set; }
     [Parameter] public StyleOverride Style { get; set; }
+    [Parameter] public string? TestId { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
 
     public override void Render(scoped ref FrameBuilder b)
     {
@@ -110,6 +132,7 @@ public sealed class Meter : RaviaComponent
             in resolvedRoot);
         uint rootIdx = b.OpenRow(in rootStyle, componentId: b.OwnerId.Value, stableKey: 1u);
         b.ApplyStyleChannels(rootIdx, in resolvedRoot);
+        AcmeIdentity.Apply(ref b, rootIdx, TestId, AriaLabel);
 
         StyleOverride fillDefaults = StyleOverride.Empty
             .WithBackground(ColorToken.FromTheme(ThemeColorId.AccentMuted))
@@ -140,6 +163,8 @@ public sealed class Panel : RaviaComponent
     [Parameter] public bool Unstyled { get; set; }
     [Parameter] public StyleClassId PublicClass { get; set; }
     [Parameter] public StyleOverride Style { get; set; }
+    [Parameter] public string? TestId { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
     [Parameter] public RenderFragment ChildContent { get; set; }
 
     public override void Render(scoped ref FrameBuilder b)
@@ -161,6 +186,7 @@ public sealed class Panel : RaviaComponent
         Ravia.Style panelStyle = b.BuildStyle(in structural, in resolved);
         uint idx = b.OpenCol(in panelStyle, componentId: b.OwnerId.Value, stableKey: 1u);
         b.ApplyStyleChannels(idx, in resolved);
+        AcmeIdentity.Apply(ref b, idx, TestId, AriaLabel);
         ChildContent.Invoke(ref b);
         b.CloseCol();
     }
@@ -176,6 +202,8 @@ public sealed class Toolbar : RaviaComponent
 
     [Parameter] public bool Unstyled { get; set; }
     [Parameter] public StyleOverride Style { get; set; }
+    [Parameter] public string? TestId { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
     [Parameter] public RenderFragment ChildContent { get; set; }
 
     public override void Render(scoped ref FrameBuilder b)
@@ -196,6 +224,7 @@ public sealed class Toolbar : RaviaComponent
         Ravia.Style barStyle = b.BuildStyle(in structural, in resolved);
         uint idx = b.OpenRow(in barStyle, componentId: b.OwnerId.Value, stableKey: 1u);
         b.ApplyStyleChannels(idx, in resolved);
+        AcmeIdentity.Apply(ref b, idx, TestId, AriaLabel);
         ChildContent.Invoke(ref b);
         b.CloseRow();
     }

@@ -547,6 +547,7 @@ if [ "${SKIP_GPU_PREVIEW}" -eq 1 ]; then
   M15_EXT_ARGS+=(--skip-gpu-preview)
 fi
 bash "${SCRIPT_DIR}/verify-nuget-m15-external.sh" "${M15_EXT_ARGS[@]}"
+bash "${SCRIPT_DIR}/verify-nuget-m16-styles.sh" "${M15_EXT_ARGS[@]}" --feed "${FEED_ABS}" --template-hive "${TEMPLATE_HIVE}"
 
 echo "=== 6. Validating 'dotnet new raviaplugin' in pure NuGet mode (Must-Fail #4b) ==="
 PLUGIN_DIR="${STAGE_DIR}/SamplePlugin"

@@ -4,7 +4,7 @@
   "graph": {
     "properties": {"RaviaRepoRoot": "/@repo", "_RaviaSourceRepoRoot": "/@repo/"},
     "external": {"MAPLIBRE_NATIVE_C_DIR": "Developer override for a MapLibre download outside the repository"},
-    "opaque": ["templates/Ravia.Templates/content/**", "tests/Ravia.M9c.ExternalFixtures/**"],
+    "opaque": ["templates/Ravia.Templates/content/**", "tests/Ravia.M9c.ExternalFixtures/**", "tests/Ravia.M16.CleanFeed/**"],
     "standalone": {
       "tests/SurfaceTimeoutVerification/Android/Ravia.Verification.Timeout.Android.csproj": "Manual device check, see its README",
       "tests/SurfaceTimeoutVerification/Mac/Ravia.Verification.Timeout.Mac.csproj": "Manual device check, see its README",
@@ -158,14 +158,15 @@
     {"id": "samples-m10", "inputs": ["samples/Ravia.Samples.M10/**", "samples/Ravia.Samples.M10.*/**"], "projects": ["samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj", "samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj", "samples/Ravia.Samples.M10.iOS/Ravia.Samples.M10.iOS.csproj", "samples/Ravia.Samples.M10.Android/Ravia.Samples.M10.Android.csproj"]},
     {"id": "samples-m6b", "inputs": ["samples/Ravia.Samples.M6b/**"], "except": ["samples/Ravia.Samples.M6b/rust/**"], "projects": ["samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj"]},
     {"id": "samples-m6b-crate", "inputs": ["samples/Ravia.Samples.M6b/rust/**"], "projects": ["samples/Ravia.Samples.M6b/rust/Cargo.toml"], "checks": ["fmt.m6b"]},
-    {"id": "samples-web", "inputs": ["samples/Ravia.Samples.M7d.Web/**", "samples/Ravia.Samples.M7d.Web.Browser/**"], "projects": ["samples/Ravia.Samples.M7d.Web/Ravia.Samples.M7d.Web.csproj", "samples/Ravia.Samples.M7d.Web.Browser/Ravia.Samples.M7d.Web.Browser.csproj"], "integration": ["web.e2e", "web.parity"]},
+    {"id": "samples-web", "inputs": ["samples/Ravia.Samples.M7d.Web/**", "samples/Ravia.Samples.M7d.Web.Browser/**", "samples/Ravia.Samples.M16.Web/**"], "projects": ["samples/Ravia.Samples.M16.Web/Ravia.Samples.M16.Web.csproj", "samples/Ravia.Samples.M7d.Web/Ravia.Samples.M7d.Web.csproj", "samples/Ravia.Samples.M7d.Web.Browser/Ravia.Samples.M7d.Web.Browser.csproj"], "integration": ["web.e2e", "web.parity"]},
 
     {"id": "tests-ravia", "inputs": ["tests/Ravia.Tests/**"], "projects": ["tests/Ravia.Tests/Ravia.Tests.csproj"]},
     {"id": "tests-portable", "inputs": ["tests/Ravia.Portable.Tests/**"], "projects": ["tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj"]},
-    {"id": "tests-fixture-library", "inputs": ["tests/Ravia.M16.FixtureLib/**"], "projects": ["tests/Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj"]},
+    {"id": "tests-fixture-library", "inputs": ["tests/Ravia.M16.FixtureLib/**"], "projects": ["tests/Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj"], "integration": ["package.verify"]},
     {"id": "tests-macos", "inputs": ["tests/Ravia.Host.MacOS.Tests/**"], "projects": ["tests/Ravia.Host.MacOS.Tests/Ravia.Host.MacOS.Tests.csproj"]},
     {"id": "tests-external-fixtures", "inputs": ["tests/Ravia.M9c.ExternalFixtures/**"],
       "consumers": [{"node": "tests/Ravia.Host.MacOS.Tests/Ravia.Host.MacOS.Tests.csproj", "reason": "LaneDM9c2ExternalFixtureTests copies, packs and builds these projects"}]},
+    {"id": "tests-clean-feed-styles", "inputs": ["tests/Ravia.M16.CleanFeed/**"], "checks": ["text.whitespace"], "integration": ["package.verify"]},
     {"id": "tests-compiler", "inputs": ["tests/Ravia.Compiler.Tests/**"], "projects": ["tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj"]},
     {"id": "tests-language-server", "inputs": ["tests/Ravia.LanguageServer.Tests/**"], "projects": ["tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj"]},
     {"id": "tests-web", "inputs": ["tests/Ravia.Web.Tests/**"], "projects": ["tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj"]},

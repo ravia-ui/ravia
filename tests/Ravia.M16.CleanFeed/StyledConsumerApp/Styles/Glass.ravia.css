@@ -1,0 +1,24 @@
+.glass {
+    @apply backdrop-glass-md shadow-inner bg-surface/40;
+    border-width: 1px;
+    border-color: #FFFFFF40;
+}
+
+Button {
+    @apply glass;
+    padding: 10px 16px;
+    text-color: var(--color-content);
+}
+
+Acme/Button {
+    @apply glass;
+    padding: 10px 16px;
+    text-color: var(--color-content);
+}
+
+Acme/Meter {
+    width: 180px;
+    @part fill {
+        background: var(--color-brand);
+    }
+}

@@ -184,7 +184,7 @@ public sealed class LaneBM16StylesheetParserTests
         Assert.Equal(14f, glassBtnBase.Patch.RadiusTopLeft); // rounded-xl == 14f
         Assert.Equal(TailwindDimension.Px(96f), glassBtnBase.Patch.MinWidth);
         Assert.Equal((ushort)25, glassBtnBase.Patch.TextColor.CustomSlotIndex); // content == slot 25
-        Assert.Equal(0xFFFFFF20u, glassBtnBase.Patch.Background.LiteralRgba8);
+        Assert.Equal(TailwindColor.FromTheme("Surface", 102), glassBtnBase.Patch.Background); // bg-surface/40 == 102
         Assert.Equal(1f, glassBtnBase.Patch.BorderWidth);
         Assert.Equal(0xFFFFFF40u, glassBtnBase.Patch.BorderColor.LiteralRgba8);
         Assert.True((glassBtnBase.Patch.FxPatch.Mask & ResolvedNodeFxPatchMask.BackdropGlass) != 0);

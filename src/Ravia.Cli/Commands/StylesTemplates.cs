@@ -70,8 +70,7 @@ internal static class StylesTemplates
         }
 
         .glass {
-            @apply backdrop-glass-md shadow-inner;
-            background: #FFFFFF20;
+            @apply backdrop-glass-md shadow-inner bg-surface/40;
             border-width: 1px;
             border-color: #FFFFFF40;
         }

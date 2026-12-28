@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Acme.Controls</RootNamespace>
+    <PackageId>Acme.StyledControls</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>Acme Fixtures</Authors>
+    <Description>Independently compiled control library used to verify Ravia global styling.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Ravia" Version="$(RaviaPackageVersion)" />
+    <PackageReference Include="Ravia.Compiler" Version="$(RaviaPackageVersion)" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

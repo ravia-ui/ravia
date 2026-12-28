@@ -1,0 +1,7 @@
+@namespace Ravia.Samples.M7d.Web.Parity
+@using Ravia
+@using Ravia.Samples.M16.Web
+
+<Col Class="w-full h-full p-4 bg-app" AriaLabel="p:root">
+    <GlobalStylingParityView OnIncrement="Increment" />
+</Col>

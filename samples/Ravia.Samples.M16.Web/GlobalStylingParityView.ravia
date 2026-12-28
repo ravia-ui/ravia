@@ -1,0 +1,34 @@
+@namespace Ravia.Samples.M16.Web
+@using Ravia
+@using Ravia.Controls
+
+<Col Class="w-full gap-3" AriaLabel="p:m16-view">
+    <Row Class="w-full gap-3 items-center" AriaLabel="p:raw-row">
+        <Button Class="px-5" AriaLabel="p:btn-local" OnClick="NotifyIncrement">Local</Button>
+        <Button AriaLabel="p:btn-global">Global</Button>
+        <Button Variant="primary" AriaLabel="p:btn-primary">Primary</Button>
+    </Row>
+    <Row Class="w-full gap-3 items-center" AriaLabel="p:clear-row">
+        <Button Class="backdrop-glass-none border-0 shadow-inner-none" AriaLabel="p:btn-clear">Clear</Button>
+        <Button Unstyled="true" Class="px-5" AriaLabel="p:btn-unstyled">Unstyled</Button>
+        <StyleScope Name="editor">
+            <Button AriaLabel="p:btn-scoped">Scoped</Button>
+        </StyleScope>
+    </Row>
+    <Row Class="w-full gap-3 items-center" AriaLabel="p:acme-row">
+        <Acme.Controls.Button AriaLabel="p:acme-local" Label="Local" Class="px-5" OnClick="NotifyIncrement" />
+        <Acme.Controls.Button AriaLabel="p:acme-global" Label="Global" />
+    </Row>
+    <Col Class="w-full gap-2" AriaLabel="p:meters">
+        <Acme.Controls.Meter AriaLabel="p:acme-meter" Value="0.6" />
+        <Acme.Controls.Meter AriaLabel="p:acme-meter-local" Value="0.6" Class="w-[160px]" />
+    </Col>
+    <Box Class="surface w-full rounded-xl" AriaLabel="p:surface">
+        <Box Class="w-full h-[20px]" AriaLabel="p:surface-content" />
+    </Box>
+    <Acme.Controls.Panel AriaLabel="p:acme-panel">
+        <Box Class="w-full h-[20px]" AriaLabel="p:panel-content" />
+    </Acme.Controls.Panel>
+    <Slider AriaLabel="p:slider" Value="@_level" ValueChanged="OnLevelChanged" Min="0" Max="100" />
+    <Box Class="w-[96px] h-[24px] bg-brand" AriaLabel="p:brand" />
+</Col>

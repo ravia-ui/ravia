@@ -125,6 +125,7 @@ async function main() {
                         defaultTolerancePx: spec.tolerancePx,
                         relaxedHeightLabels: spec.relaxedHeightLabels,
                         relaxedTextLabels: spec.relaxedTextLabels,
+                        relaxedTextPx: spec.relaxedTextPx ?? null,
                         ignoreLabels: spec.ignoreLabels,
                     });
                     result.landmarks = {
