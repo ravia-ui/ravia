@@ -527,4 +527,69 @@ public sealed class DocumentTests
         loop.Wait(() => stages.Count == 2 && AssetWorker.Requests.CurrentCount == 5);
         Assert.Equal([LoadStage.Started, LoadStage.Cancelled], stages);
     }
+
+    [Fact]
+    public void ProgressPostedBeforeCancellationIsNotReportedAfterIt()
+    {
+        using var loop = new Loop();
+        var stages = new List<LoadStage>();
+        loop.Manager.Progress += p => stages.Add(p.Stage);
+        var loader = new GLTFLoader((_, _) => Source(Minimal), loop.Manager);
+
+        // The loader handles a cancellation on a pool thread. Repeat, so that posted progress runs before that.
+        for (int i = 0; i < 20; i++)
+        {
+            stages.Clear();
+            using var stop = new CancellationTokenSource();
+            var cancelled = loader.ParseAsync(Root, stop.Token);
+            Assert.True(SpinWait.SpinUntil(() => loop.HasPendingPost, 10000));
+            stop.Cancel();
+            loop.Wait(() => stages.Contains(LoadStage.Cancelled) && AssetWorker.Requests.CurrentCount == 5, false);
+            Assert.True(cancelled.IsCanceled);
+            Assert.Equal([LoadStage.Started, LoadStage.Cancelled], stages);
+        }
+    }
+
+    [Fact]
+    public void ProgressPostedBeforeShutdownIsNotReportedAfterIt()
+    {
+        using var loop = new Loop();
+        var stages = new List<LoadStage>();
+        for (int i = 0; i < 20; i++)
+        {
+            stages.Clear();
+            using var manager = loop.NewManager();
+            manager.Progress += p => stages.Add(p.Stage);
+            var stopped = new GLTFLoader((_, _) => Source(Minimal), manager).ParseAsync(Root);
+            Assert.True(SpinWait.SpinUntil(() => loop.HasPendingPost, 10000));
+            manager.Dispose();
+            loop.Wait(() => stages.Contains(LoadStage.Cancelled) && AssetWorker.Requests.CurrentCount == 5, false);
+            Assert.True(stopped.IsCanceled);
+            Assert.Equal([LoadStage.Started, LoadStage.Cancelled], stages);
+        }
+    }
+
+    [Fact]
+    public async Task ProgressContinuesWhileAnotherCallerStillWaits()
+    {
+        using var loop = new Loop();
+        var stages = new List<LoadStage>();
+        loop.Manager.Progress += p => stages.Add(p.Stage);
+        var loader = new GLTFLoader((_, _) => Source(Minimal), loop.Manager);
+        for (int i = 0; i < 20; i++)
+        {
+            stages.Clear();
+            using var stop = new CancellationTokenSource();
+            var kept = loader.ParseAsync(Root);
+            var cancelled = loader.ParseAsync(Root, stop.Token);
+            Assert.True(SpinWait.SpinUntil(() => loop.HasPendingPost, 10000));
+            stop.Cancel();
+            loop.Wait(() => kept.IsCompleted && cancelled.IsCanceled && AssetWorker.Requests.CurrentCount == 5);
+            using GltfDocument document = await kept;
+            Assert.Equal(LoadStage.Started, stages[0]);
+            Assert.True(stages.Count > 2);
+            Assert.Equal(LoadStage.Completed, stages[^1]);
+            Assert.DoesNotContain(LoadStage.Cancelled, stages);
+        }
+    }
 }

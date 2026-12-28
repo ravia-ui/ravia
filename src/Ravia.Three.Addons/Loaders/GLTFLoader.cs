@@ -303,6 +303,9 @@ public sealed partial class GLTFLoader : Loader
                 if (!_posted || _ended) return;
                 progress = _latest;
                 _posted = false;
+                // The manager stopped or every caller cancelled, but a pool thread has not ended the request yet.
+                // Report nothing more, unless a new caller joins.
+                if (_manager.Lifetime.IsCancellationRequested || _waiters.TrueForAll(static waiter => waiter.IsCancelled)) return;
             }
 
             _manager.Notify(progress);
