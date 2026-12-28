@@ -2,7 +2,9 @@
 
 [Schedule](README.md) · [Implementation](../dx2.plan.md) · [Checklist](../milestones/dx2.md)
 
-Own the [DX2 evidence register](../dx2-evidence.md), comparison design, full-gate accounting and activation recommendation.
+**Wave assignments.** Review every wave against the [release conditions](README.md#release-conditions-and-integration-order). Freeze expectations before observing results. Retain the right to block release on incomplete proof. Hand off results to the coordinator for the [wave record](../dx2-evidence.md#wave-record).
+
+Own comparison design, full-gate accounting and the activation recommendation. The coordinator maintains the [DX2 evidence register](../dx2-evidence.md).
 
 1. Freeze [required and forbidden case sets](../dx2.plan.md#independence-acceptance-cases) before observing the selector. Compare planned and executed cases with cold and warm builds. A full fallback cannot prove independence. Pair passing and deliberately broken changes with reference runs on identical inputs.
 2. Reject a missing, duplicate, stale or partial suite report. Reconcile all moved cases, affected product lines, enabled Rust packages and applicable tools.

@@ -29,7 +29,7 @@ For a change confined to [language server project discovery](../../tests/Ravia.L
 1. Resolve an explicit `BASE` to a commit when provided. Otherwise use the agreed merge base with the integration branch for a topic branch. On direct `main` work use the last verified integration SHA or a known, verified upstream baseline. Check ancestry and record both SHAs. A shallow clone, invalid baseline, missing history or ambiguous branch selects broad validation with a reason.
 2. Collect the union of committed changes since the baseline, the staged delta, the unstaged delta and non-ignored untracked files. Use NUL-separated paths. Include both sides of copies and renames. Resolve deletions against the prior inventory. A missing former owner widens the result.
 3. Record the source state, including content of dirty and untracked inputs. Detect edits during planning and execution. If inputs changed, mark the run stale and replan. A verified empty range may report no changes. It provides no new integration evidence.
-4. Use [one worktree per step](lanes/README.md#2-one-worktree-per-step) as the unit of local validation. Record the base commit and review each integrated step on main. A handpicked file list can guide `quick` but cannot certify a task.
+4. Use [one worktree per step](lanes/README.md#worktrees-and-capacity) as the unit of local validation. Record the base commit and review each integrated step on main. A handpicked file list can guide `quick` but cannot certify a task.
 
 ### Build graph and module manifest
 

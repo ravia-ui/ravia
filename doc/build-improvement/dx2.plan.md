@@ -4,7 +4,7 @@
 
 **[Canonical Ravia architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture)** · **[Target architecture, execution diagrams and area inventory](dx2-architecture.md)** · Use this reference for every extraction.
 
-The first deliverable is a Maps test project that can run with GPU, host, sample and Rust source directories physically absent. Before moving native code, prove that independent tests overlap safely and that sample production is separate from measurement. The first native deliverable is a Rust geometry library that tests without .NET, graphics or fonts. Apply the same rule to the harder boundaries before changing validation policy.
+**[Implementation schedule · W0–W7](lanes/README.md#wave-schedule)** · Use the waves for launch order and the stages below for technical requirements. W0 verifies the handoff and inventory. W1 starts native rebuild tracking, routing foundations and managed Maps isolation together. W2 can extract geometry once native rebuild tracking is verified, while managed isolation continues. Scheduling and sample proofs remain mandatory before Stage 1 closes in W4.
 
 [Stage 1 · Managed tests](#3-stage-1--make-managed-changes-independently-testable) · [Stage 2 · Native boundaries](#4-stage-2--enforce-the-layer-boundaries) · [Stage 3 · Services and plugins](#5-stage-3--separate-services-and-platform-plugins) · [Activation](#6-prove-the-workflow-before-switching)
 
@@ -20,7 +20,7 @@ The first deliverable is a Maps test project that can run with GPU, host, sample
 | Repository | One monorepo, existing package IDs, solutions and compiler syntax. Use test projects grouped by required dependencies. | Provisional | A test project per package would still mix unrelated execution requirements. |
 | Compatibility | Preserve the managed API, generator behavior, symbols, target RIDs, feature defaults and static/dynamic linking. | Provisional | No flag day for app owners. |
 | Scheduling | One coordinator schedules ready checks from declared prerequisites and resources. Prove overlap on independent projects. Preserve serial execution for unsafe work. | Provisional | Eliminate fixed groups and artificial test ordering. |
-| Sequencing | Maps first. Runtime tests next. Extract geometry before moving layout or plugins. | Provisional | The proofs in the evidence log narrow the first two risks. |
+| Delivery | Three parallel implementation lanes, independent verification and serial integration under the [wave schedule](lanes/README.md#wave-schedule). | Accepted | Replaces the requirement to finish Stage 1 before native work. Retain the technical prerequisites and full gates. |
 
 Accepted rows record the agreed scope. Provisional rows specify the working implementation and apply unless a reviewed change supersedes them. The [engineering constraints](#8-engineering-constraints-and-review) apply at every step. No public API or ABI changes are authorized.
 
@@ -39,6 +39,16 @@ Start with portable domain behavior and tests. Put native access behind a capabi
 For example, a camera or map plugin owns stream or tile policy. The graphics backend owns handle validation, import, retirement and composition. Changing a tile source cannot add code to the GPU or require an OS host in the portable suite. Add a shared primitive only when two existing consumers need the same semantics and the ABI review covers its cost.
 
 ## 2. Entry and example usage
+
+### Wave coordination
+
+The [lane guide](lanes/README.md) defines owners, shared file reservations, integration order and release evidence. No current gate is relaxed by concurrent development. Keep the validation scheduler in §3 separate from the human and agent work schedule. An integrated wave is the prerequisite for the next launch. Record progress by both step and wave.
+
+- **W0** completes DX2.0, then 1.0. All file moves wait for verified case and coverage accounting.
+- **W1–W3** split 1.4 across graph and ownership, runner and boundary enforcement, then verification against the final fixture moves. Apply registration and negative checks to every new owner as it lands. B may prototype 1.5 against synthetic jobs in W3.
+- **W1–W4** advance 2.0 → 2.1 → 2.2 → 2.3 → 2.4 alongside the managed work. W4 joins live 1.5 and 1.6 after 1.4 is verified. Record each step separately.
+- **W5–W6** split 3.1a and 3.1b across A and B after common preparation. C works on 3.3 and 3.4 against stable hooks. A and B combine 3.2 and its routing after both services pass.
+- **W7** applies §6 only after combined verification of all prerequisite waves.
 
 ### DX2.0 · Handoff
 
@@ -73,6 +83,8 @@ make affected BASE="$TASK_BASE"
 Editing projection must exercise the antimeridian and zoom round trips without an engine build. Editing overlay placement must exercise RTL and auto-flip without building wgpu. An ABI change must instead widen the plan. These examples do not grant permission to skip today's gates.
 
 ## 3. Stage 1 · Make managed changes independently testable
+
+W0–W4. The Stage 1 exit applies to the managed and scheduling workstream. Native work proceeds on its own verified prerequisites.
 
 ### 1.0 · Inventory and harness
 
@@ -162,6 +174,8 @@ A = add if absent, M = modify, D = remove only the named obsolete input after mi
 
 ## 4. Stage 2 · Enforce the layer boundaries
 
+W1–W4. Start 2.0 on the verified W0 base. Before 2.1 require 2.0 and the W1 owner schema. Integrate the native test command with B’s W2 result parser, including the empty-run control. No scheduler dependency is needed for these single-package checks.
+
 ### 2.0 · Protect rebuilds before moving files
 
 Introduce a shared in-repo Rust input list for desktop, Three, Android and iOS. The [desktop source target](../../src/Ravia.App/msbuild/Ravia.Native.SourceBuild.proj) and [Three](../../src/Ravia.Three/Ravia.Three.csproj) enumerate specific crate paths. Missing a new directory can silently leave an old library.
@@ -246,6 +260,8 @@ Record OS, architecture, toolchain, ABI, features, configuration, consumer input
 
 ## 5. Stage 3 · Separate services and platform plugins
 
+W5–W6. In the serial W5 preparation, freeze borrowed interfaces, isolate the custom font registration path below using the existing implementation, assign framework links and verify the common revision. Only then branch A and B for the service moves. The coordinator supplies shared manifest, registration and façade changes. C can work on Android independently against those stable contracts. Repeat cross-service tests after combining the branches.
+
 ### 3.1a · Images
 
 Extract unpublished `ravia_images` over frame. Move decode, encode, compressed and animated image processing, SVG and CPU image staging. Keep GPU residency in the renderer. Pass OS decode capability into the image service or move its leaf implementation alongside that service if it has no renderer imports. Preserve subsampling, errors, generation checks, memory caps and purge. Test against pure fixtures before exercising native OS paths.
@@ -256,7 +272,7 @@ Extract unpublished `ravia_images` over frame. Move decode, encode, compressed a
 
 Extract `ravia_text` over frame. Move atlas, shaping, icon and font code together where inherent Rust impls require it. Keep system-font access isolated from deterministic test fonts. Replace cross-crate field access with narrowly documented methods. Retain existing shaping and min-content behavior, font fallback, caret selection, bounded caches and physical subpixel bins. Run each package's tests with no GPU crate. Test context destruction, font replacement and background purge through the façade.
 
-**Platform linkage for 3.1a and 3.1b.** Audit [build.rs](../../native/ravia_native/build.rs) before either service moves. Put target-gated link declarations in the crate that uses each symbol, including ImageIO/CoreGraphics for image decoding, CoreText for fonts, CoreFoundation where used and CoreVideo, IOSurface and objc at their actual owners. Avoid duplicate linkage. A standalone test cannot rely on its downstream façade to provide frameworks. Require separate macOS package test links, the final iOS static AOT link and checks for unexpected or missing libraries.
+**Platform linkage for 3.1a and 3.1b.** During W5 preparation audit [build.rs](../../native/ravia_native/build.rs) before either service moves. Put target-gated link declarations in the crate that uses each symbol, including ImageIO/CoreGraphics for image decoding, CoreText for fonts, CoreFoundation where used and CoreVideo, IOSurface and objc at their actual owners. Avoid duplicate linkage. A standalone test cannot rely on its downstream façade to provide frameworks. Require separate macOS package test links, the final iOS static AOT link and checks for unexpected or missing libraries.
 
 ### 3.2 · Graphics and OS implementations
 
@@ -355,7 +371,9 @@ Require zero unexplained misses, zero unjustified extra tests on reduced routes,
 
 ### Switch as one reviewed change
 
-Stage policy edits in the final candidate before the two full verification runs. Keep the old rules active throughout verification. Any later change to source, rules or the candidate revision invalidates those runs. Update `AGENTS.md`, `CONTRIBUTING.md`, root README, product lane instructions, Make help and every conflicting review/handoff skill together. Until merged, all current gates apply.
+In W7 B proposes the policy diff. The coordinator applies it to `AGENTS.md`, `CONTRIBUTING.md`, root README, product lane instructions, Make help and every conflicting review/handoff skill together. State in those edits that existing gates apply until V3 confirms activation. Follow the [serial integration rules](../roadmap/lanes/README.md#4-serial-merge-gate-run-one-completed-lane-at-a-time-on-main) with approval. Run V2 twice on the actual final merge revision on main, including all policy changes. Branch runs cannot stand in for these runs.
+
+Keep live results outside tracked files during V2. Any further change to source, rules or candidate revision before activation invalidates both runs. At V3 confirm the same clean SHA and previous baseline, then record activation without editing the verified tree. Update tracked evidence afterward as a separate documentation change referencing that exact SHA. On failure retain current gates and leave activation pending.
 
 After activation a focused pass is local feedback. An affected pass records a task result with explicit outstanding integration work. The coordinator computes the combined delta against the last verified integration revision, including merge resolutions, runs full gates on the final tree, and records the exact verified revision only on success.
 

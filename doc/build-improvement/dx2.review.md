@@ -111,3 +111,21 @@ The readiness pass also found assumptions in the current toolchain.
 ### Independent recheck
 
 All three findings are resolved in the revised plan and architecture. The façade coordinates SVG font registration and resolves Three handles. Both renderers explicitly depend on Text and Images. The plan includes isolation and lifecycle checks for each decision. Implementation remains unverified.
+
+## Parallel wave review
+
+29 December 2026 · Independent review of the W0–W7 schedule. The report below is verbatim.
+
+### Verdict
+
+Sound with fixes. The extraction sequence works if registration travels with each delivery and activation verifies the actual integration revision.
+
+### Findings
+
+1. **[Major] W7 can invalidate its own proof.** The linked integration playbook uses `git merge --no-ff`, creating a different revision after V2. Section 6 invalidates both runs on any revision change. Prepare the final merge commit before V2, then advance main to that exact verified commit after approval. Keep evidence updates outside the candidate until activation.
+2. **[Major] W3, W4 and W6 integrate A before B delivers shared registration.** B owns manifest, runner and coverage changes required in each extraction diff. Require B to supply separable registration patches for the coordinator to integrate atomically with A’s and C’s changes. Reserve B’s later slot for remaining tooling and verification.
+3. **[Minor] W7 assigns policy edits twice.** The wave table gives B policy edits while the shared-file table assigns them to the coordinator. Specify that B proposes the diff and the coordinator applies it before V2.
+
+### Resolution
+
+[W7](dx2.plan.md#switch-as-one-reviewed-change) follows the repository's approved serial merge sequence and verifies the actual merged revision twice before activation. Live evidence stays outside that candidate. B proposes the policy changes and the coordinator applies them. [Every integration slot](lanes/README.md#release-conditions-and-integration-order) includes the registrations needed for that change even if the remaining tooling lands later.

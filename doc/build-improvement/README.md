@@ -4,6 +4,8 @@
 
 Start with the **[canonical Ravia architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture)**. Use the [DX2 ownership map and diagrams](dx2-architecture.md) to place code and the [independence acceptance cases](dx2.plan.md#independence-acceptance-cases) to decide which tests must run or stay out.
 
+Use the **[W0–W7 schedule](lanes/README.md#wave-schedule)** to launch implementation lanes. W0 is the DX1.3 handoff and inventory. W1 releases native rebuild tracking, routing foundations and Maps isolation together.
+
 Start with [progress and the next-session prompt](progress.md). The [roadmap](roadmap.md) explains why the work is ordered this way. The [implementation plan](dx2.plan.md) specifies what to change and how to verify it.
 
 | Need | Document |

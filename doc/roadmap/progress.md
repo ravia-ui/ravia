@@ -186,11 +186,13 @@ Rules:
 ### Build improvement after DX1.3
 
 ```text
-Start DX2 in RaviaUi after DX1.3. Read AGENTS.md, the canonical architecture in doc/02-architecture-and-rendering.md, and doc/build-improvement/{README.md,progress.md,dx2.plan.md,dx2-architecture.md,dx2.review.md,milestones/dx2.md,lanes/README.md,dx2-evidence.md}.
+Coordinate DX2 in RaviaUi after DX1.3. Read AGENTS.md, the canonical architecture in doc/02-architecture-and-rendering.md and doc/build-improvement/{progress.md,lanes/README.md,dx2.plan.md,dx2-architecture.md,dx2.review.md,milestones/dx2.md,dx2-evidence.md}. Follow the W0–W7 schedule.
 
-Check git status, git log -5, git worktree list and make help. Confirm DX1.3 has ended. If still active, leave it untouched and report the blocker. Otherwise complete DX2.0. Record what actually landed on main, runner and coverage behavior, outstanding checks and owners. Preserve pending work. Do not resume DX1.4–DX1.7.
+Check git status, git log -5, git worktree list and make help. Confirm DX1.3 ended. If still active, leave it untouched and report the blocker. Preserve unrelated work. Do not resume DX1.4–DX1.7.
 
-Then implement DX2.1.0 in a dedicated worktree. Inventory test cases, fixtures, hidden builds, dependencies, timings and coverage. Prove missing or duplicate results fail. Verify the step before moving to DX2.1.1, the separate Maps and fake MapLibre suites.
+Start W0 on the verified main base in a dedicated worktree. Complete DX2.0 by recording what landed, runner and coverage behavior, failures and owners. Then implement 1.0, inventory cases, fixtures, hidden builds, timings and coverage, and prove missing or duplicate results fail. Obtain independent review and run the current gates.
 
-Keep current gates active. Building a prerequisite must not trigger its unit tests. Preserve one shipped native library and Android NuGet compatibility. Update the DX2 checklist, evidence and handoff. Do not commit or push unless I ask.
+Prepare W1 assignments and reserve shared files. Only after W0 is verified and integrated on main, launch A for native rebuild tracking, B for routing foundations and C for Maps and fake MapLibre isolation in separate worktrees. D verifies independently. Serialize integration and performance measurements.
+
+Record evidence, blockers and next steps. Keep current validation policy until W7. Do not commit, merge or push without my approval.
 ```

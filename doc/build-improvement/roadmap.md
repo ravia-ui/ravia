@@ -14,19 +14,34 @@ Preserve the measured baseline, per-run cleanup and affected-plan graph. Reconci
 
 The new organizing rule is the minimum set of dependencies needed to execute a test. Separate Maps from fake MapLibre API tests so projection never requires a provider build. Keep screenshot and real-layout cases with rendering. Select behavior by case, compile by dependency and schedule ready work by resource availability across [all areas](dx2-architecture.md#areas). A project named after a feature can still pull in the entire engine.
 
-## 3. Sequence and estimates
+## 3. Parallel delivery and estimates
 
-| Order | Output | Dependency | Effort for one experienced engineer |
+Follow the [wave schedule and release conditions](lanes/README.md#wave-schedule). Stages group technical work and cost. Waves determine when work starts. Up to three implementers can run in parallel. D independently verifies the combined changes. The coordinator serializes integration.
+
+| Wave | Deliverable |
+|---|---|
+| W0 | Close the DX1.3 handoff, then establish one verified inventory and baseline. |
+| W1 | Native rebuild tracking, routing foundations and Maps isolation in parallel. |
+| W2 | Geometry, selection enforcement, runtime and control-state tests. |
+| W3 | Frame ABI, expensive fixture isolation, final routing proof and scheduler prototype. |
+| W4 | Independent layout and engine probe, live scheduling and isolated sample phases. |
+| W5 | Shared font and platform preparation, then images, typography and Android video. |
+| W6 | Renderer separation, native routing and Web map boundaries. |
+| W7 | Combined verification, recovery and policy activation. |
+
+### Effort by workstream
+
+| Workstream | Output | Dependency | Effort for one experienced engineer |
 |---|---|---|---|
 | DX2.0 | Reconciled DX1.3 handoff, final base and open failures | Current session has ended | Included in Stage 1 |
 | Stage 1 · 1.0–1.4 | Managed test projects, explicit fixtures, focused and affected routing with required and forbidden case sets | DX2.0 | 3–6 person-weeks, including 2–4 days for Maps |
-| Stage 1 · 1.5–1.6 | Bounded parallel checks, isolated sample production and exclusive measured smoke | Verified 1.4 selection and fixtures | Additional 2–4 person-weeks |
-| Stage 2 · 2.0–2.1 | Rebuild tracking and first independent native package | Verified Stage 1 | 1–2 person-weeks |
+| Stage 1 · 1.5–1.6 | Bounded parallel checks, isolated sample production and exclusive measured smoke | Prototype during W3. Live runs require verified 1.4 and fixtures | Additional 2–4 person-weeks |
+| Stage 2 · 2.0–2.1 | Rebuild tracking and first independent native package | W0 for tracking, verified 2.0 for extraction | 1–2 person-weeks |
 | Stage 2 · 2.2–2.4 and Stage 3 · 3.1–3.2 | Independent frame, layout, text, image and graphics builds. Compatible engine smoke consumer | Geometry and build input checks | 4–8 person-weeks combined |
-| Stage 3 · 3.3–3.4 | Android video and Web map boundaries, compatibility fixtures | Renderer contracts stable | 3–6 person-weeks |
+| Stage 3 · 3.3–3.4 | Android video and Web map boundaries, compatibility fixtures | Stable platform hooks and viewport contracts | 3–6 person-weeks |
 | Activation | Verified selection, integration and rollback | All applicable rows and negative controls | Evidence gathered throughout, included above |
 
-**Working estimate of 13–26 person-weeks.** The added range assumes one coordinator and a two-app pilot using existing tools. It includes a serial fallback for publishers that cannot safely overlap. This estimate assumes the existing runner and validation tools can be extended. Re-estimate at the handoff if those inputs are missing and again after Maps, the scheduler pilot and geometry from actual migration, coverage and review costs. Platform SDK failures, worktree queues, public API breaks and release coordination can extend the schedule. Stop expanding a split that removes no dependency and yields no useful improvement. Record the remaining limitation and agree a revised scope before claiming completion.
+**Working estimate of 13–26 person-weeks.** A preliminary calendar range of 5–11 weeks assumes three available implementers, independent verification and enough build capacity. Reforecast from actual lane durations, shared preparation, review and serial integration after W2. The added range assumes one coordinator and a two-app pilot using existing tools. It includes a serial fallback for publishers that cannot safely overlap. This estimate assumes the existing runner and validation tools can be extended. Re-estimate at the handoff if those inputs are missing and again after Maps, the scheduler pilot and geometry from actual migration, coverage and review costs. Platform SDK failures, worktree queues, public API breaks and release coordination can extend the schedule. Stop expanding a split that removes no dependency and yields no useful improvement. Record the remaining limitation and agree a revised scope before claiming completion.
 
 ## 4. Development and integration
 

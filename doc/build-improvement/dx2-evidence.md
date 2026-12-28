@@ -47,6 +47,21 @@ At `8e20e28d` a disposable source copy used three separate managed projects with
 
 The six plain trials ran serial, concurrent, concurrent, serial, serial, concurrent. The coverage pair ran concurrent then serial. All 32 cases passed in each comparison. Intervals overlapped and covered line sets matched by assembly and path for the instrumented pair. The initial coverage attempt failed a file-count assertion because recursive discovery counted the TRX attachment copy. Compare canonical collector outputs only. The dense polyline case took 6–8 s plain and about 40 s with coverage. Competing builds affected the timings. No repository-wide speedup, sample concurrency, or DX1.3 coverage mode is established.
 
+## Wave record
+
+The coordinator maintains one record per [wave](lanes/README.md#wave-schedule). Before launch record the verified main SHA, shared preparation, assigned people or agents, worktree paths, reserved files, hardware slots and frozen expected results. At close record delivered revisions in integration order, review results, exact combined revision, gate and cleanup evidence, blockers and next release. Preserve per-step records separately. W5 also needs the verified preparation SHA before service worktrees are created.
+
+| Wave | Base and reservations | Lane deliveries and D verdict | Combined proof and release |
+|---|---|---|---|
+| W0 | Pending DX1.3 closure | — | Not released |
+| W1 | Pending W0 | — | Not released |
+| W2 | Pending W1 | — | Not released |
+| W3 | Pending W2 | — | Not released |
+| W4 | Pending W3 | — | Not released |
+| W5 | Pending W4 and shared preparation | — | Not released |
+| W6 | Pending W5 | — | Not released |
+| W7 | Pending W6 | — | Not released |
+
 ## 3. Per-step record
 
 Append one dated entry for each integrated step. Keep summaries here with durable references. Never depend on a deleted worktree for evidence.

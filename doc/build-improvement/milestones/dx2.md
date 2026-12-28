@@ -4,6 +4,19 @@
 
 **Planned · no implementation verified.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
 
+## Wave release tracker
+
+Update the wave and its technical steps together. Follow the [lane schedule](../lanes/README.md#wave-schedule). A partial step stays open until its last required proof. No lane pass alone releases a wave.
+
+- [ ] **W0** DX2.0 → 1.0. Record the verified starting revision and W1 reservations.
+- [ ] **W1** 2.0, 1.4 foundations and 1.1. Prove native invalidation and independent Maps discovery.
+- [ ] **W2** 2.1, 1.4 enforcement and 1.2. Verify package evidence and migrated routes.
+- [ ] **W3** 2.2, 1.3a, 1.3b, completion of 1.4 and 1.5 prototype. Verify ABI and fixture isolation.
+- [ ] **W4** 2.3 → 2.4 and live 1.5 → 1.6. Verify both workstreams on one combined revision.
+- [ ] **W5** Verify shared preparation, then 3.1a, 3.1b and 3.3. Recheck font lifetime and Android compatibility together.
+- [ ] **W6** 3.2 with native routing and 3.4. Recheck renderer, Web and platform consumers.
+- [ ] **W7** V1 → V2 → V3. Complete the activation record.
+
 ## Entry
 
 - [ ] **DX2.0** Confirm DX1.3 session closure. Record the final source state and pilot results. Identify accepted runner and coverage changes, gaps, owners and conflicting edits. Verify actual commands, inherited coverage groups, report parsing and counting mode. Keep retired work out of the queue.
@@ -38,7 +51,7 @@
 ## Activation
 
 - [ ] **V1** Reconcile all current owners, fixtures, platforms and variants. Complete paired comparisons for each route, all eight fault controls and a rollback drill. Resolve every selection miss and every unexplained extra test on reduced routes.
-- [ ] **V2** Include the policy diff in the final candidate. Verify two consecutive green full runs on the same revision plus applicable extras. Review policy, instructions, skill changes and baseline ownership together.
+- [ ] **V2** Include the policy diff with delayed activation. Verify two consecutive green full runs on the approved final merge SHA plus applicable extras. Keep live evidence outside the candidate. Review policy, instructions, skill changes and baseline ownership together.
 - [ ] **V3** Activate focused/edit, affected/task and full/integration only after verification. Prove combined-change validation and update the baseline only on successful integration. Record the first real integration and its recovery path.
 
 If a step fails, keep dependent steps open, record the exact reproduction and restore the previous safe route. Retain the old solution as a full verification path.
