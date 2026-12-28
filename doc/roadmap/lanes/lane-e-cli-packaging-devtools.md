@@ -131,6 +131,7 @@ Follow the slice planning, review and serial integration rules. Return proof and
   - Design · [Stylesheet language — Build and rejection tests](../design/m16/stylesheet-language.md#build-and-rejection-tests) · [Style resolution — Acceptance](../design/m16/style-resolution.md#acceptance) · [Runtime appearance — Acceptance](../design/m16/runtime-appearance.md#acceptance)
   - Pack compiler, runtime and control fixtures together. Build a clean app with an independently compiled control, verify all systems and document measured switch costs and fallback screenshots. Verify T1–T8.
   - Scope: `tools/pack-nuget.sh, learn/`.
+  - Implemented on `main` (`8e20e28d`). The remaining checks are listed in [M16](../milestones/m16.md#serial-close-out--e9c).
 
 ### [M17 Geometry and editing foundations](../milestones/m17.md)
 
