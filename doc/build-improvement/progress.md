@@ -38,7 +38,6 @@ Use ⬜ for queued work, 🟡 for active or unverified work and ✅ for complete
 ## 5. Known issues and open points
 
 - **F16** · M1 measured 9.608 ms p95 against 8.33 ms, with 0 B allocated. Later desktop samples did not run on the integrated revision. Keep the standalone gate unchanged per user instruction.
-- **F18** · The phone Rust check lacks its Android compiler, for a product lane. See the [findings](milestones/dx1.md#4-work-found-during-planning-and-building).
 - Formatter, iOS SDK, Gradle and linker warnings remain in the [review record](evidence.md#dx10-main-review). Coordinate heavy runs with active lanes and remove only [run-owned outputs](rust-cleanup.md).
 
 ## 6. Working locally
@@ -53,7 +52,7 @@ Newest first. Keep five entries at most. Record actual revision and evidence whe
 
 - DX1.0 signed off with the amended budgets. DX1.1 and DX1.2 built, reviewed twice each and committed as `52cdf27b` and `16f15bb4` after the user's review. `make rust-adopt` moved 14 GB of existing Rust output on main and lost no file.
 - Six full CI runs: 2 and 4 failed only on F17. Runs 5 and 6 passed back to back with the fix from the web-zerogc session. See the [gate table](evidence.md#dx-w1-main-review).
-- The final checks exposed one defect in DX1.1, the cold proc-macro failure in `check-rust-mobile`. Fixed with a test. F17 and F18 recorded for product lanes.
+- The final checks exposed one defect in DX1.1, the cold proc-macro failure in `check-rust-mobile`. Fixed with a test. F17 was fixed by the web-zerogc session (`100d5f65`) and F18, the missing Android compiler in `check-rust-mobile`, in a follow-up.
 
 ### 2026-12-27 · DX1.0 handoff
 

@@ -149,6 +149,74 @@ if [ "${1:-}" = "--fix-macos-deps" ]; then
   exit 0
 fi
 
+detect_ndk_llvm_bin() {
+  local ndk_dir="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+  if [ -z "${ndk_dir}" ]; then
+    local sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+    if [ -z "${sdk_root}" ] && [ -d "${HOME}/Library/Android/sdk" ]; then
+      sdk_root="${HOME}/Library/Android/sdk"
+    fi
+    if [ -n "${sdk_root}" ] && [ -d "${sdk_root}/ndk" ]; then
+      ndk_dir="$(find "${sdk_root}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+    fi
+  fi
+  if [ -z "${ndk_dir}" ] || [ ! -d "${ndk_dir}" ]; then
+    echo "error: Android NDK not found. Set ANDROID_NDK_HOME or install NDK under \$ANDROID_HOME/ndk/." >&2
+    exit 1
+  fi
+
+  local prebuilt_root="${ndk_dir}/toolchains/llvm/prebuilt"
+  local host_tag=""
+  case "$(uname -s)" in
+    Darwin)
+      if [ -d "${prebuilt_root}/darwin-arm64/bin" ]; then
+        host_tag="darwin-arm64"
+      elif [ -d "${prebuilt_root}/darwin-x86_64/bin" ]; then
+        host_tag="darwin-x86_64"
+      fi
+      ;;
+    Linux)
+      if [ -d "${prebuilt_root}/linux-x86_64/bin" ]; then
+        host_tag="linux-x86_64"
+      fi
+      ;;
+  esac
+  if [ -z "${host_tag}" ]; then
+    echo "error: could not locate LLVM prebuilt toolchain under ${prebuilt_root}" >&2
+    exit 1
+  fi
+  echo "${prebuilt_root}/${host_tag}/bin"
+}
+
+# Points Cargo and the C and C++ code in its dependencies at the NDK compiler. Sets NDK_LLVM_BIN.
+export_android_toolchain() {
+  NDK_LLVM_BIN="$(detect_ndk_llvm_bin)"
+  local clang="${NDK_LLVM_BIN}/aarch64-linux-android${ANDROID_API}-clang"
+  if [ ! -x "${clang}" ]; then
+    echo "error: NDK clang wrapper not found: ${clang}" >&2
+    exit 1
+  fi
+  export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${clang}"
+  export CC_aarch64_linux_android="${clang}"
+  export CXX_aarch64_linux_android="${clang}++"
+  export AR_aarch64_linux_android="${NDK_LLVM_BIN}/llvm-ar"
+  export RANLIB_aarch64_linux_android="${NDK_LLVM_BIN}/llvm-ranlib"
+}
+
+ANDROID_API="28"
+NDK_LLVM_BIN=""
+
+# Runs any command, such as cargo check, with the compiler that the Android builds use.
+if [ "${1:-}" = "--android-env" ]; then
+  shift
+  if [ $# -eq 0 ]; then
+    echo "Usage: $0 --android-env <command> [args...]" >&2
+    exit 2
+  fi
+  export_android_toolchain
+  exec "$@"
+fi
+
 MANIFEST=""
 PACKAGE=""
 LIB_NAME=""
@@ -156,7 +224,6 @@ TARGET_OS="desktop"
 RID=""
 PROFILE="debug"
 CRATE_TYPE="cdylib"
-ANDROID_API="28"
 EXTRA_ARGS=""
 META_OUT=""
 STAGE_CDYLIB=""
@@ -229,47 +296,7 @@ if [ "${PROFILE_LOWER}" = "release" ]; then
 fi
 
 TRIPLE=""
-NDK_LLVM_BIN=""
 CALLER_RUSTFLAGS="${RUSTFLAGS:-}"
-
-detect_ndk_llvm_bin() {
-  local ndk_dir="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
-  if [ -z "${ndk_dir}" ]; then
-    local sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-    if [ -z "${sdk_root}" ] && [ -d "${HOME}/Library/Android/sdk" ]; then
-      sdk_root="${HOME}/Library/Android/sdk"
-    fi
-    if [ -n "${sdk_root}" ] && [ -d "${sdk_root}/ndk" ]; then
-      ndk_dir="$(find "${sdk_root}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-    fi
-  fi
-  if [ -z "${ndk_dir}" ] || [ ! -d "${ndk_dir}" ]; then
-    echo "error: Android NDK not found. Set ANDROID_NDK_HOME or install NDK under \$ANDROID_HOME/ndk/." >&2
-    exit 1
-  fi
-
-  local prebuilt_root="${ndk_dir}/toolchains/llvm/prebuilt"
-  local host_tag=""
-  case "$(uname -s)" in
-    Darwin)
-      if [ -d "${prebuilt_root}/darwin-arm64/bin" ]; then
-        host_tag="darwin-arm64"
-      elif [ -d "${prebuilt_root}/darwin-x86_64/bin" ]; then
-        host_tag="darwin-x86_64"
-      fi
-      ;;
-    Linux)
-      if [ -d "${prebuilt_root}/linux-x86_64/bin" ]; then
-        host_tag="linux-x86_64"
-      fi
-      ;;
-  esac
-  if [ -z "${host_tag}" ]; then
-    echo "error: could not locate LLVM prebuilt toolchain under ${prebuilt_root}" >&2
-    exit 1
-  fi
-  echo "${prebuilt_root}/${host_tag}/bin"
-}
 
 ensure_rust_target() {
   local triple="$1"
@@ -299,18 +326,7 @@ case "${TARGET_OS}" in
   android)
     TRIPLE="aarch64-linux-android"
     ensure_rust_target "${TRIPLE}"
-    NDK_LLVM_BIN="$(detect_ndk_llvm_bin)"
-    CLANG_BIN="${NDK_LLVM_BIN}/aarch64-linux-android${ANDROID_API}-clang"
-    CLANGXX_BIN="${NDK_LLVM_BIN}/aarch64-linux-android${ANDROID_API}-clang++"
-    if [ ! -x "${CLANG_BIN}" ]; then
-      echo "error: NDK clang wrapper not found: ${CLANG_BIN}" >&2
-      exit 1
-    fi
-    export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${CLANG_BIN}"
-    export CC_aarch64_linux_android="${CLANG_BIN}"
-    export CXX_aarch64_linux_android="${CLANGXX_BIN}"
-    export AR_aarch64_linux_android="${NDK_LLVM_BIN}/llvm-ar"
-    export RANLIB_aarch64_linux_android="${NDK_LLVM_BIN}/llvm-ranlib"
+    export_android_toolchain
 
     ANDROID_EXTRA_FLAGS="-C link-arg=-Wl,-soname,lib${LIB_NAME}.so -C link-arg=-Wl,-z,max-page-size=16384"
     MERGED_FLAGS="${CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS:-}"

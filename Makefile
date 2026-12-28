@@ -134,14 +134,15 @@ check: ## Type-check C# and Rust targets without full packaging
 check-rust-mobile: ## Cross-check ravia_native & M6b Rust crates for iOS, iOS Simulator, and Android
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios-sim
-	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-linux-android
+	env -u CARGO_TARGET_DIR tools/ravia-cargo-build.sh --android-env cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-linux-android
 	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --lib --target aarch64-apple-ios
 	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --lib --target aarch64-apple-ios-sim
-	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --lib --target aarch64-linux-android
+	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) tools/ravia-cargo-build.sh --android-env cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --lib --target aarch64-linux-android
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
+		set -e; \
 		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-apple-ios; \
 		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-apple-ios-sim; \
-		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-linux-android; \
+		env -u CARGO_TARGET_DIR tools/ravia-cargo-build.sh --android-env cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-linux-android; \
 		rm -rf samples/Ravia.Samples.M6b/rust/target/aarch64-apple-ios samples/Ravia.Samples.M6b/rust/target/aarch64-apple-ios-sim samples/Ravia.Samples.M6b/rust/target/aarch64-linux-android; \
 	fi
 
