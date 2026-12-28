@@ -476,6 +476,10 @@ baseline: ## Measure in disposable scratch (BASELINE_GATE=language|ci|aot-check|
 baseline-test: ## Test the DX1 measurement tools without starting a product build
 	python3 -B -m unittest discover -s tools/validation/tests
 
+.PHONY: affected-plan
+affected-plan: ## Explain which checks the current changes need, without building (BASE=<commit>)
+	@python3 -B tools/validation/planner.py $(if $(BASE),--base "$(BASE)")
+
 ci: fmt-check lint model-tool-test coverage ## Run full local CI quality gates (fmt, analyzers/clippy, coverage)
 
 clean: ## Remove .NET, Rust, and coverage build artifacts

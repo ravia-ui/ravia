@@ -1,0 +1,576 @@
+#!/usr/bin/env python3
+"""Explain which checks a change needs. Read-only and advisory: it runs nothing but Git.
+
+Exit codes: 0 for a plan, including one that asks for full validation. 2 when no plan could
+be made. 3 when files kept changing while the plan was made.
+"""
+
+import argparse
+from collections import defaultdict
+import json
+from pathlib import Path
+import posixpath
+import re
+import shlex
+import sys
+
+sys.dont_write_bytecode = True  # Before the sibling imports, so a preview leaves no cache.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import changes
+import graph
+from graph import Edge, matches
+
+SCHEMA_VERSION = 1
+MANIFEST = "tools/validation/modules.json"
+ATTEMPTS = 3
+FALLBACK = "Run `make ci` and the applicable integration checks instead."
+CHECK_DEFAULTS = {
+    "stage": "task", "cwd": ".", "tools": [], "configuration": None, "native_mode": None,
+    "features": [], "framework": None, "rid": None, "outputs": [], "depends": [], "note": None,
+    "projects": [], "inputs": [], "on": "affected", "suite": False, "filtered_command": None,
+    "covered_by": None, "within": None, "depends_for": {}, "projects_from": None, "projects_except": None, "cleanup": None}
+# Make starts this for its own goals. Other commands that may build Rust need it in front.
+RUNNER = ["python3", "-B", "tools/validation/cleanup.py"]
+# The catalog fields a plan repeats for each check, so a reader needs no second file.
+RESOLVED = ("stage", "cwd", "tools", "configuration", "native_mode", "features", "framework",
+            "rid", "outputs", "depends", "note")
+MODULE_DEFAULTS = {"projects": [], "except": [], "consumers": [], "checks": [], "integration": [],
+                   "test_groups": [], "escalate": None}
+EDGE_DEFAULTS = {"from": None, "inputs": None}
+STAGES = {"task", "integration", "full", "prerequisite"}
+
+
+class ManifestError(ValueError):
+    pass
+
+
+# Manifest
+
+
+def fill(value, name, text):
+    """Replace {name} in strings and lists of strings."""
+    if isinstance(value, str):
+        return value.replace("{" + name + "}", text)
+    return [fill(item, name, text) for item in value] if isinstance(value, list) else value
+
+
+def with_defaults(entry, defaults, required, where):
+    unknown = set(entry) - set(defaults) - set(required)
+    missing = set(required) - set(entry)
+    if unknown or missing:
+        raise ManifestError(f"{where}: unknown fields {sorted(unknown)}, missing {sorted(missing)}")
+    return {**{key: list(value) if isinstance(value, list) else value
+               for key, value in defaults.items()}, **entry}
+
+
+def load_manifest(root):
+    root = Path(root)
+    try:
+        data = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
+        return normalize(data, root)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise ManifestError(f"{MANIFEST} cannot be used: {exc}") from exc
+
+
+def normalize(data, root):
+    if data.get("schema_version") != SCHEMA_VERSION:
+        raise ManifestError(f"schema_version must be {SCHEMA_VERSION}")
+    checks = {}
+    for entry in data["checks"]:
+        for each in entry.get("each", [None]):
+            item = {key: value if each is None else fill(value, "each", each)
+                    for key, value in entry.items() if key != "each"}
+            item = with_defaults(item, CHECK_DEFAULTS, ("id", "command"), item.get("id", "check"))
+            if item["id"] in checks or item["stage"] not in STAGES:
+                raise ManifestError(f"{item['id']}: duplicate ID or unknown stage")
+            if item["cleanup"]:
+                for name in ("command", "filtered_command"):
+                    if item[name]:
+                        item[name] = [*RUNNER, item["cleanup"], "--", *item[name]]
+            if item["projects_from"]:
+                text = (root / item["projects_from"]).read_text(encoding="utf-8")
+                found = set(re.findall(graph.TOP + r"/[\w./-]+\.csproj", text))
+                item["projects"] = sorted({*item["projects"], *found})
+            checks[item["id"]] = item
+    for item in checks.values():
+        if item["projects_except"]:
+            item["projects"] = sorted(set(item["projects"]) - set(checks[item["projects_except"]]["projects"]))
+    modules, seen = [], set()
+    for entry in data["modules"]:
+        module = with_defaults(entry, MODULE_DEFAULTS, ("id", "inputs"), entry.get("id", "module"))
+        if module["id"] in seen:
+            raise ManifestError(f"{module['id']}: duplicate ID")
+        seen.add(module["id"])
+        module["consumers"] = [with_defaults(edge, EDGE_DEFAULTS, ("node", "reason"), module["id"])
+                               for edge in module["consumers"]]
+        module["test_groups"] = [
+            with_defaults(group, {"note": None}, ("id", "check", "filter", "inputs"), module["id"])
+            for group in module["test_groups"]]
+        modules.append(module)
+    manifest = {"schema_version": SCHEMA_VERSION, "solution": data["solution"], "full": data["full"],
+                "full_integration": data.get("full_integration", []),
+                "templates": data.get("templates", {}), "graph": data.get("graph", {}),
+                "checks": checks, "modules": modules}
+    named = [*manifest["full"], *manifest["full_integration"], *manifest["templates"].values()]
+    for item in checks.values():
+        named += [*item["depends"], *(name for names in item["depends_for"].values() for name in names),
+                  *filter(None, (item["covered_by"], item["within"]))]
+    for module in modules:
+        named += [*module["checks"], *module["integration"], *(g["check"] for g in module["test_groups"])]
+    if set(named) - set(checks):
+        raise ManifestError(f"unknown checks {sorted(set(named) - set(checks))}")
+    if not manifest["full"]:
+        raise ManifestError("full names no check, so an escalation would select nothing")
+    return manifest
+
+
+def covers(module, path):
+    return (any(matches(glob, path) for glob in module["inputs"])
+            and not any(matches(glob, path) for glob in module["except"]))
+
+
+def owners(manifest, path):
+    return [module["id"] for module in manifest["modules"] if covers(module, path)]
+
+
+# Selection
+
+
+def describe(chain):
+    """One readable dependency path: file -> project (why) -> project (why)."""
+    return " -> ".join(step["node"] if step["edge"] is None else f"{step['node']} ({step['edge']})"
+                       for step in chain)
+
+
+class Composer:
+    def __init__(self, snapshot, current, prior, manifest):
+        self.snapshot, self.manifest = snapshot, manifest
+        self.graph = current if prior is None or prior is current else current.merge(prior)
+        self.current = current
+        self.catalog = manifest["checks"]
+        self.modules = {module["id"]: module for module in manifest["modules"]}
+        self.suites = {node: item["id"] for item in self.catalog.values() if item["suite"]
+                       for node in item["projects"]}
+        self.escalations = []
+        self.reached = set()               # changed paths that led to a check
+        self.changed = defaultdict(list)   # module -> changed paths
+        self.starts = {}                   # module -> node -> (path, Edge)
+        self.edited = {}                   # node -> changed file in its own folder
+        self.chains = {}                   # node -> shortest chain from any changed file
+        self.by_module = {}                # module -> node -> chain
+        self.selected = {}                 # (check, subject) -> {"required", "reasons", "files"}
+        self.cases = defaultdict(dict)     # suite -> reader or group -> {"filter", "reasons"}
+        self.whole = defaultdict(set)      # suite -> reasons to run it unfiltered
+
+    def escalate(self, reason):
+        if reason not in [item["reason"] for item in self.escalations]:
+            self.escalations.append({"reason": reason})
+
+    def select(self, check, reason, subject=None, required=False, files=()):
+        """Add a check. Integration checks stay extras unless the change requires them now."""
+        item = self.selected.setdefault((check, subject or ""),
+                                        {"required": False, "reasons": set(), "files": set()})
+        item["reasons"].add(reason)
+        item["files"].update(files)
+        item["required"] |= required or self.catalog[check]["stage"] == "task"
+
+    def compose(self):
+        for problem in [*self.snapshot.baseline.problems, *self.snapshot.problems]:
+            self.escalate(problem)
+        for item in self.graph.unresolved:
+            self.escalate(f"{item['source']} {item['detail']}")
+        self.compare_manifest()
+        self.read_changes()
+        self.follow_consumers()
+        self.select_checks()
+        self.select_readers()
+        self.select_formatting()
+        self.settle_suites()
+        self.select_builds()
+        for path in self.snapshot.paths:
+            if path not in self.reached and self.ownership[path] and not self.widened(path):
+                self.escalate(f"{path} leads to no check")
+        if self.snapshot.stale:
+            self.escalate("Inputs changed while the plan was made, so it may miss a change")
+        return self.report()
+
+    def compare_manifest(self):
+        """A manifest that no longer matches the projects cannot be trusted to select checks."""
+        listed = {node for module in self.manifest["modules"] for node in module["projects"]}
+        named = listed.union(*(item["projects"] for item in self.catalog.values()))
+        for node in sorted(self.current.nodes - listed):
+            self.escalate(f"{node} is missing from the projects in {MANIFEST}")
+        for node in sorted(named - self.current.nodes):
+            self.escalate(f"{node} is listed in {MANIFEST} but does not exist")
+
+    def widened(self, path):
+        return path in self.graph.shared or any(
+            self.modules[name]["escalate"] for name in self.ownership[path])
+
+    def read_changes(self):
+        self.ownership = {path: owners(self.manifest, path) for path in self.snapshot.paths}
+        for path, found in self.ownership.items():
+            if not found:
+                lost = "" if path in self.graph.files else \
+                    " and is gone, so its former owner and consumers are unknown"
+                self.escalate(f"{path} has no owner in {MANIFEST}{lost}")
+            for name in found:
+                self.changed[name].append(path)
+                if self.modules[name]["escalate"]:
+                    self.escalate(f"{path}: {self.modules[name]['escalate']}")
+            if path in self.graph.shared:
+                self.escalate(f"{path}: Every project imports this build file")
+            direct = self.graph.direct(path)
+            for node, edge in direct.items():
+                if edge.kind == "owns":
+                    self.edited.setdefault(node, path)
+            for name in found:
+                for edge in self.modules[name]["consumers"]:
+                    if edge["from"] is None and (edge["inputs"] is None or any(
+                            matches(glob, path) for glob in edge["inputs"])):
+                        direct.setdefault(edge["node"], Edge("declared", edge["reason"]))
+            starts = self.starts.setdefault(found[0] if found else "", {})
+            for node, edge in direct.items():
+                starts.setdefault(node, (path, edge))
+            if direct:
+                self.reached.add(path)  # Every affected node is built, tested or linted below.
+
+    def follow_consumers(self):
+        declared = defaultdict(dict)
+        for module in self.manifest["modules"]:
+            for edge in module["consumers"]:
+                if edge["from"]:
+                    declared[edge["from"]][edge["node"]] = Edge("declared", edge["reason"])
+        # One walk per changed module, so that each check keeps a reason from every module.
+        for name, starts in sorted(self.starts.items()):
+            self.by_module[name] = self.graph.impact(starts, declared)
+            for node, chain in self.by_module[name].items():
+                if node not in self.chains or len(chain) < len(self.chains[node]):
+                    self.chains[node] = chain
+
+    def why(self, node):
+        return [describe(chains[node]) for _, chains in sorted(self.by_module.items()) if node in chains]
+
+    def select_checks(self):
+        for item in self.catalog.values():
+            if item["stage"] in ("full", "prerequisite"):
+                continue
+            for node in item["projects"]:
+                hit = node in (self.edited if item["on"] == "direct" else self.chains)
+                for reason in self.why(node) if hit else ():
+                    if item["suite"]:
+                        self.whole[item["id"]].add(reason)
+                    else:
+                        self.select(item["id"], reason)
+            for path in self.snapshot.paths:
+                if any(matches(glob, path) for glob in item["inputs"]):
+                    self.select(item["id"], path)
+                    self.reached.add(path)
+        for name, module in self.modules.items():
+            paths = self.changed.get(name, [])
+            hits = [describe(self.chains[node]) for node in module["projects"] if node in self.chains]
+            for check in module["checks"] if paths else ():
+                self.select(check, f"{paths[0]} belongs to {name}", required=True)
+                self.reached.update(paths)
+            for check in module["integration"] if paths or hits else ():
+                self.select(check, f"{paths[0]} belongs to {name}" if paths else hits[0])
+                self.reached.update(paths)
+            for group in module["test_groups"]:
+                found = [path for path in paths if any(matches(glob, path) for glob in group["inputs"])]
+                if found:
+                    self.add_cases(group["check"], group["id"], group["filter"], found[0], group["note"])
+
+    def add_cases(self, suite, name, terms, reason, note=None):
+        entry = self.cases[suite].setdefault(name, {"filter": terms, "note": note, "reasons": set()})
+        entry["reasons"].add(reason)
+
+    def select_readers(self):
+        """Tests that open a changed file, or that build a project the change reaches."""
+        # A test that names only a project's folder reads or evaluates its settings, so source edits
+        # further down do not concern it.
+        folders = {posixpath.dirname(node): node for node, chain in sorted(self.chains.items())
+                   if "#" not in node and chain[0]["node"].endswith(graph.BUILD_FILES)}
+        for reader in self.graph.readers:
+            found = [path for path in self.snapshot.paths
+                     if path == reader.target or path.startswith(reader.target + "/")
+                     and (path.endswith(graph.BUILD_FILES) or not reader.settings_only)]
+            reasons = [f"{path} is read by {reader.test}" for path in found[:1]]
+            built = reader.target if reader.target in self.chains else folders.get(reader.target)
+            if not found and reader.starts_process and built:
+                reasons = [f"{describe(self.chains[built])}, which {reader.test} may build"]
+            if not reasons:
+                continue
+            self.reached.update(found)
+            suite = self.suites.get(reader.project)
+            if suite is None:
+                self.escalate(f"{reader.test} reads {reader.target} but belongs to no known suite")
+            elif reader.classes:
+                for name in reader.classes:
+                    self.add_cases(suite, name, f"FullyQualifiedName~{name}", reasons[0])
+            else:
+                self.whole[suite].add(f"{reasons[0]}, whose cases cannot be named")
+
+    def select_formatting(self):
+        templates = self.manifest["templates"]
+        for path in self.snapshot.paths:
+            if path not in self.graph.files or any(matches(glob, path) for glob in self.graph.opaque):
+                continue
+            project = self.current.owner(path)
+            if path.endswith(".cs") and "format" in templates and project in self.current.solution:
+                self.select(templates["format"], f"C# files of {project} changed", project, files=[path])
+            if path.endswith(".sh") and "shell" in templates:
+                self.select(templates["shell"], "Shell scripts changed", files=[path])
+                self.reached.add(path)
+
+    def settle_suites(self):
+        """Choose each suite whole or filtered, and drop cases that already run in it."""
+        for suite, reasons in self.whole.items():
+            for reason in reasons:
+                self.select(suite, reason)
+        for suite, cases in self.cases.items():
+            if suite not in self.whole:
+                for case in cases.values():
+                    for reason in case["reasons"]:
+                        self.select(suite, reason)
+        for check, item in self.catalog.items():
+            if item["within"] in self.whole:
+                self.selected.pop((check, ""), None)
+
+    def built_by(self, keys):
+        nodes = set()
+        for check, _ in keys:
+            item = self.catalog[check]
+            if item["stage"] != "full" and (not item["suite"] or check in self.whole):
+                for node in item["projects"]:
+                    nodes |= {node} | self.graph.prerequisites(node)
+        return nodes
+
+    def select_builds(self):
+        """Compile affected projects that no selected suite compiles already."""
+        build = self.manifest["templates"].get("build")
+        if build is None:
+            return
+        affected = {node for node in self.chains
+                    if node in self.current.solution and node in self.current.nodes}
+        suites = self.built_by([key for key in self.selected if self.catalog[key[0]]["suite"]])
+        phones = {node for node in affected if self.only_phones(node)}
+        for group, done in ((affected - phones, suites), (phones, self.built_by(self.selected))):
+            left = group - done
+            below = set().union(*(self.graph.prerequisites(node) for node in left)) if left else set()
+            for node in sorted(left - below | {node for node in phones & group if node in self.edited}):
+                required = node not in phones or node in self.edited
+                for reason in self.why(node):
+                    self.select(build, reason, node)
+                self.selected[build, node]["required"] = required
+
+    def only_phones(self, node):
+        platforms = self.graph.platforms.get(node, ())
+        return bool(platforms) and all(re.search(r"-(ios|android)", name) for name in platforms)
+
+    # Report
+
+    def entry(self, check, subject, item):
+        catalog = self.catalog[check]
+        cases = sorted(self.cases.get(check, {}).items())
+        terms = None
+        command = catalog["command"]
+        if catalog["suite"] and check not in self.whole and cases:
+            terms = "|".join(sorted({term for _, case in cases for term in case["filter"].split("|")}))
+            command = catalog["filtered_command"] or [*command, "FILTER={filter}"]
+        words = []
+        for word in command:
+            if word == "{files}":
+                words += sorted(item["files"])
+            else:
+                for name, text in (("subject", subject), ("filter", terms or ""),
+                                   ("base", self.snapshot.baseline.sha or "HEAD")):
+                    word = fill(word, name, text)
+                words.append(word)
+        targets = [subject] if subject else catalog["projects"]
+        builds = set(targets).union(*(self.graph.prerequisites(node) for node in targets)) \
+            if catalog["suite"] or check == self.manifest["templates"].get("build") else set()
+        return {"check": check, "subject": subject, "command": words, "filter": terms,
+                "focus": [{"group": name, "filter": case["filter"], "note": case["note"],
+                           "reasons": sorted(case["reasons"])} for name, case in cases],
+                "builds": sorted(builds), "reasons": sorted(item["reasons"]),
+                **{name: catalog[name] for name in RESOLVED}}
+
+    def add_dependencies(self):
+        """Checks that another check needs first. Prerequisites are listed on their own."""
+        needed, queue = defaultdict(set), sorted(self.selected)
+        while queue:
+            check, subject = queue.pop(0)
+            item = self.catalog[check]
+            for name in [*item["depends"], *item["depends_for"].get(subject, ())]:
+                source = f"{check} {subject}".strip()
+                if self.catalog[name]["stage"] == "prerequisite":
+                    needed[name].add(source)
+                elif (name, "") not in self.selected:
+                    self.select(name, f"Needed by {source}", required=self.selected[check, subject]["required"])
+                    queue.append((name, ""))
+        return needed
+
+    def widen(self):
+        """Full validation, plus what the change selected and the full gates do not cover."""
+        reason = "Full validation, see the escalations"
+        for check in [*self.manifest["full"], *self.manifest["full_integration"]]:
+            self.select(check, reason)
+        names = {check for check, _ in self.selected}
+        for check, subject in list(self.selected):
+            if self.catalog[check]["covered_by"] in names:
+                del self.selected[check, subject]
+        build = self.manifest["templates"].get("build")
+        for (check, subject), item in self.selected.items():
+            # The full gates build the solution, so only the extras remain separate obligations.
+            item["required"] = check in self.manifest["full"] or (
+                item["required"] and check not in self.manifest["full_integration"] and check != build)
+
+    def report(self):
+        mode = "full" if self.escalations else "affected" if self.snapshot.changes else "none"
+        if mode == "full":
+            self.widen()
+        needed = self.add_dependencies()
+        entries = [(self.entry(check, subject, item), item["required"])
+                   for (check, subject), item in sorted(self.selected.items())]
+        chosen = {check for check, _ in self.selected}
+        templates = set(self.manifest["templates"].values())
+        excluded = [{"check": name, "reason": self.excuse(item, mode)}
+                    for name, item in sorted(self.catalog.items())
+                    if name not in chosen | templates and item["stage"] != "prerequisite"]
+        notes = ["This plan is advisory. The current close-out gates still apply."]
+        baseline = self.snapshot.baseline.report()
+        if baseline["usable"] and not baseline["recorded_as_verified"]:
+            notes.append(f"The baseline ({baseline['source']}) is not recorded as verified. Failures that "
+                         "already existed there are not covered by this plan.")
+        if mode == "none":
+            notes.append("No changes since the baseline. This gives no new integration evidence.")
+        return {
+            "schema_version": SCHEMA_VERSION, "mode": mode, "stale": self.snapshot.stale,
+            "baseline": self.snapshot.baseline.report(), "source": self.snapshot.fingerprint,
+            "changed": [{**item, "module": (self.ownership[item["path"]] or [None])[0]}
+                        for item in self.snapshot.report()],
+            "modules": [{"id": name, "changed": sorted(paths)}
+                        for name, paths in sorted(self.changed.items()) if paths],
+            "affected": [{"node": node, "path": chain} for node, chain in sorted(self.chains.items())],
+            "escalations": self.escalations,
+            "prerequisites": [{"check": name, "command": self.catalog[name]["command"],
+                               "needed_by": sorted(sources)} for name, sources in sorted(needed.items())],
+            "checks": [entry for entry, required in entries if required],
+            "integration_extras": [entry for entry, required in entries if not required],
+            "excluded": excluded, "unresolved": self.graph.unresolved, "notes": notes}
+
+    def excuse(self, item, mode):
+        if mode == "full" and item["covered_by"]:
+            return f"Covered by {item['covered_by']}"
+        if item["stage"] == "full":
+            return "Only for full validation"
+        if item["within"] in self.whole:
+            return f"Runs within {item['within']}"
+        return "No changed input reaches it"
+
+
+def compose(snapshot, current, prior, manifest):
+    return Composer(snapshot, current, prior, manifest).compose()
+
+
+def needs_prior(snapshot, tree):
+    """Only a removed file or an edited build file can have lost an edge."""
+    return any(path not in tree.files or path.endswith(graph.BUILD_FILES)
+               or posixpath.basename(path) == "Cargo.toml" for path in snapshot.paths)
+
+
+def plan(root, base=None):
+    snapshot = changes.collect(root, base)
+    for _ in range(ATTEMPTS):
+        manifest = load_manifest(root)
+        tree = graph.work_tree(root)
+        current = prior = graph.build(tree, manifest)
+        if snapshot.baseline.sha and needs_prior(snapshot, tree):
+            prior = graph.build(graph.commit_tree(root, snapshot.baseline.sha), manifest)
+        result = compose(snapshot, current, prior, manifest)
+        latest = changes.collect(root, base)
+        if latest.fingerprint == snapshot.fingerprint:
+            return result
+        snapshot = latest
+    snapshot.stale = True
+    return compose(snapshot, current, prior, manifest)
+
+
+# Text
+
+
+def clean(text):
+    return text if text.isprintable() else ascii(text)[1:-1]
+
+
+def render_check(item):
+    settings = [f"{label} {value}" for label, value in (
+        ("configuration", item["configuration"]), ("framework", item["framework"]), ("RID", item["rid"]),
+        ("native", item["native_mode"]), ("features", ", ".join(item["features"]))) if value]
+    lines = [f"  {item['check']}" + (f"  [{item['subject']}]" if item["subject"] else ""),
+             f"    run: {shlex.join(item['command'])}"]
+    if item["cwd"] != ".":
+        lines.append(f"    in: {item['cwd']}")
+    if settings:
+        lines.append(f"    settings: {'; '.join(settings)}")
+    lines += [f"    why: {reason}" for reason in item["reasons"]]
+    if item["filter"]:
+        lines.append("    only these cases, not the whole suite")
+    elif item["focus"]:
+        lines.append("    most relevant cases: " + ", ".join(case["group"] for case in item["focus"]))
+    if item["note"]:
+        lines.append(f"    note: {item['note']}")
+    return lines
+
+
+def render(result):
+    base = result["baseline"]
+    lines = [f"Affected-check plan (schema {result['schema_version']})",
+             f"Mode: {result['mode']}" + (" (stale)" if result["stale"] else ""),
+             f"Baseline: {base['sha'] or 'none'} ({base['source']})",
+             f"HEAD: {base['head'] or 'none'} on {base['branch'] or 'no branch'}",
+             f"Source: {result['source']}"]
+
+    def section(title, rows):
+        if rows:
+            lines.extend(["", f"{title} ({len(rows)})"])
+            for row in rows:
+                lines.extend(row if isinstance(row, list) else [f"  {row}"])
+
+    section("Why this needs full validation", [item["reason"] for item in result["escalations"]])
+    section("Changed", [f"{item['path']}  [{item['module'] or 'no owner'}]  {', '.join(item['states'])}"
+                        + (f"  <-> {', '.join(item['related'])}" if item["related"] else "")
+                        for item in result["changed"]])
+    section("Affected projects", [describe(item["path"]) for item in result["affected"]])
+    section("Build first", [f"{item['check']}: {shlex.join(item['command'])}"
+                            for item in result["prerequisites"]])
+    section("Task checks", [render_check(item) for item in result["checks"]])
+    section("Integration extras, still owed after the task checks",
+            [render_check(item) for item in result["integration_extras"]])
+    section("Unresolved", [f"{item['source']} {item['detail']}" for item in result["unresolved"]])
+    excuses = defaultdict(list)
+    for item in result["excluded"]:
+        excuses[item["reason"]].append(item["check"])
+    section("Excluded", [f"{reason}: {', '.join(names)}" for reason, names in sorted(excuses.items())])
+    section("Notes", result["notes"])
+    return "\n".join(clean(line) for line in lines) + "\n"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--base", help="commit to compare with, instead of the default baseline")
+    parser.add_argument("--json", action="store_true", help="print the plan as JSON")
+    args = parser.parse_args(argv)
+    try:
+        result = plan(args.root, args.base)
+    except (ManifestError, changes.GitError, OSError) as exc:
+        print(clean(f"No plan: {exc}. {FALLBACK}"), file=sys.stderr)
+        return 2
+    text = json.dumps(result, indent=2) + "\n" if args.json else render(result)
+    print(text, end="")
+    return 3 if result["stale"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
