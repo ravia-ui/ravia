@@ -40,6 +40,12 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- When a background GC ends, GC.GetAllocatedBytesForCurrentThread() counts the unused rest of the thread's
+       allocation context as allocated (dotnet/runtime#134724), so 0-byte tests fail at random. -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(IsTestProject)' != 'true' and !$(MSBuildProjectName.EndsWith('.Tests'))">
     <IsAotCompatible>true</IsAotCompatible>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>

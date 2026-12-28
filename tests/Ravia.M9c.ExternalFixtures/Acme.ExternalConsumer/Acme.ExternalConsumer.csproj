@@ -6,6 +6,8 @@
     <IsPackable>false</IsPackable>
     <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Its 0-byte checks need background GC off (dotnet/runtime#134724). -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
 
   <ItemGroup>

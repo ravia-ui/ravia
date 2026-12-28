@@ -298,6 +298,14 @@ public sealed class LaneBW3WebGpuTests
         }
     }
 
+    /// <summary>
+    /// Background GC makes the per-thread allocation counter report bytes that nobody allocated
+    /// (dotnet/runtime#134724), so the 0-byte tests need it off (see Directory.Build.props).
+    /// </summary>
+    [Fact]
+    public void ZeroGcTests_RunWithoutBackgroundGc() =>
+        Assert.Equal(System.Runtime.GCLatencyMode.Batch, System.Runtime.GCSettings.LatencyMode);
+
     [Fact]
     public async Task WebGpu_Layout_Over64Children_FlexGrow_And_CanvasRoundedClip_ZeroGc()
     {
