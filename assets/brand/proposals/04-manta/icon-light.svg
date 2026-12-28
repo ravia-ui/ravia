@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 120 120" role="img" aria-label="Ravia UI — Manta, icon (light)">
+  <title>Ravia UI — Manta, icon (light)</title>
+  <g transform="translate(10 10) scale(1)">
+    <defs>
+      <linearGradient id="rv-manta-icon-light-metal" x1="22" y1="39" x2="86" y2="87" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#26364B"/>
+        <stop offset="0.333" stop-color="#0F172A"/>
+        <stop offset="0.667" stop-color="#080F18"/>
+        <stop offset="1.000" stop-color="#213147"/>
+      </linearGradient>
+      <linearGradient id="rv-manta-icon-light-core" x1="18" y1="7" x2="67" y2="54" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#14B8A6"/>
+        <stop offset="0.333" stop-color="#0DAB8E"/>
+        <stop offset="0.667" stop-color="#009678"/>
+        <stop offset="1.000" stop-color="#047857"/>
+      </linearGradient>
+      <linearGradient id="rv-manta-icon-light-wing" x1="88" y1="24" x2="52" y2="55" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#0EA789"/>
+        <stop offset="0.500" stop-color="#028266"/>
+        <stop offset="1.000" stop-color="#024F40"/>
+      </linearGradient>
+    </defs>
+    <g transform="translate(38 50) rotate(25) scale(1.12 .94) translate(-50 -50)">
+      <path d="M0 21C16 27 30 23 40 7Q50 14 60 7C70 23 84 27 100 21C82 52 54 46 61 74C64 86 76 90 86 94C50 94 46 75 37 61C25 44 12 48 0 21Z" fill="url(#rv-manta-icon-light-metal)" fill-rule="evenodd"/>
+      <path d="M0 21C16 27 30 23 40 7Q50 14 60 7C70 23 84 27 100 21C70 43 63 22 50 58C37 22 30 43 0 21Z" fill="url(#rv-manta-icon-light-core)" fill-rule="evenodd"/>
+      <path d="M50 10.5Q55 10.5 60 7C70 23 84 27 100 21C70 43 63 22 50 58Z" fill="url(#rv-manta-icon-light-wing)" fill-rule="evenodd"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 120 120" role="img" aria-label="Ravia UI — Reveal, icon (dark)">
+  <title>Ravia UI — Reveal, icon (dark)</title>
+  <g transform="translate(10 10) scale(1)">
+    <defs>
+      <linearGradient id="rv-reveal-icon-dark-metal" x1="12" y1="6" x2="77" y2="70" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#DCE9F0"/>
+        <stop offset="0.333" stop-color="#FFFFFF"/>
+        <stop offset="0.667" stop-color="#C0D3E1"/>
+        <stop offset="1.000" stop-color="#F8FAFC"/>
+      </linearGradient>
+      <linearGradient id="rv-reveal-icon-dark-core" x1="12" y1="1" x2="78" y2="70" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#99F6E4"/>
+        <stop offset="0.333" stop-color="#5EEAD4"/>
+        <stop offset="0.667" stop-color="#34D399"/>
+        <stop offset="1.000" stop-color="#0D9488"/>
+      </linearGradient>
+      <linearGradient id="rv-reveal-icon-dark-turn" x1="36" y1="38" x2="61" y2="72" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#49E8C4"/>
+        <stop offset="0.500" stop-color="#11B88E"/>
+        <stop offset="1.000" stop-color="#047266"/>
+      </linearGradient>
+    </defs>
+    <path d="M9 85C20 69 34 68 55 68C76 68 92 59 100 43V70C100 90 90 100 70 100H35C24 100 14 95 9 85Z" fill="url(#rv-reveal-icon-dark-metal)" fill-rule="evenodd"/>
+    <path d="M0 30C0 10 10 0 30 0H100C100 32 86 55 56 55C25 55 13 57 0 73Z" fill="url(#rv-reveal-icon-dark-core)" fill-rule="evenodd"/>
+    <path d="M100 0C100 32 86 55 56 55C25 55 13 57 0 73C15 47 40 41 60 39C87 36 96 23 100 0Z" fill="url(#rv-reveal-icon-dark-turn)" fill-rule="evenodd"/>
+  </g>
+</svg>

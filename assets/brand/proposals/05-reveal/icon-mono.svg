@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 120 120" role="img" aria-label="Ravia UI — Reveal, icon (mono)">
+  <title>Ravia UI — Reveal, icon (mono)</title>
+  <g transform="translate(10 10) scale(1)">
+    <path d="M9 85C20 69 34 68 55 68C76 68 92 59 100 43V70C100 90 90 100 70 100H35C24 100 14 95 9 85Z" fill="currentColor" fill-rule="evenodd"/>
+    <path d="M0 30C0 10 10 0 30 0H100C100 32 86 55 56 55C25 55 13 57 0 73Z" fill="currentColor" fill-rule="evenodd"/>
+  </g>
+</svg>

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 520" width="1280" height="520" role="img" aria-label="Ravia UI — Arc banner">
+  <title>Ravia UI — Arc banner</title>
+  <rect width="1280" height="520" fill="#102039"/>
+  <g transform="translate(88 198) scale(1.24)">
+    <path d="M17 0H63C84 0 98 14 98 33C98 44 93 53 84.5 59.5L95.37 73.17A16.5 16.5 0 1 1 66 83.5V74C66 51.91 48.09 34 26 34H17A17 17 0 1 1 17 0Z" fill="#F6F9FD"/>
+    <circle cx="26" cy="74" r="24.5" fill="#46E4BD"/>
+    <g transform="translate(128 12) scale(.8)">
+      <g fill="#F6F9FD" fill-rule="evenodd">
+        <path d="M0 90V12Q0 0 12 0H40C63 0 76 12 76 32C76 46.5 69 57 56 61.5L74 85C82.5 96.5 67 107 58.5 96L36 64H19.5V90C19.5 103.8 0 103.8 0 90ZM19.5 47.5H39C50 47.5 56.5 42 56.5 32C56.5 22 50 17 39 17H19.5Z"/>
+        <g transform="translate(85 0)">
+          <path d="M47.7 91C43 98 35 101.5 24.7 101.5C10 101.5 0 92.5 0 79C0 63.5 12 56 33 55L47 54.5V51.5C47 43 41.5 39.5 32.5 39.5C26 39.5 21.3 41.7 17.5 45C9.2 52.3 -1.5 42.8 6.4 33.9C11.6 28 21 24.5 33 24.5C54 24.5 65.5 34 65.5 52V91.5C65.5 104 47.7 104 47.7 91ZM47 67L34 67.5C23 68 18.5 71.5 18.5 78C18.5 83.5 22.8 87.3 30 87.3C39.5 87.3 47 81.7 47 73Z"/>
+        </g>
+        <g transform="translate(158 0)">
+          <path d="M1 38.5C-3.7 25.2 14.3 19.8 18.7 32.1L35 81L51.3 32.1C55.7 19.8 73.7 25.2 69 38.5L48 91C43.1 104.5 26.9 104.5 22 91Z"/>
+        </g>
+        <g transform="translate(237 0)">
+          <path d="M0 35C0 22 19 22 19 35V91C19 104 0 104 0 91Z"/>
+          <circle cx="9.5" cy="4" r="10.6" fill="#F6F9FD"/>
+        </g>
+        <g transform="translate(268 0)">
+          <path d="M47.7 91C43 98 35 101.5 24.7 101.5C10 101.5 0 92.5 0 79C0 63.5 12 56 33 55L47 54.5V51.5C47 43 41.5 39.5 32.5 39.5C26 39.5 21.3 41.7 17.5 45C9.2 52.3 -1.5 42.8 6.4 33.9C11.6 28 21 24.5 33 24.5C54 24.5 65.5 34 65.5 52V91.5C65.5 104 47.7 104 47.7 91ZM47 67L34 67.5C23 68 18.5 71.5 18.5 78C18.5 83.5 22.8 87.3 30 87.3C39.5 87.3 47 81.7 47 73Z"/>
+        </g>
+      </g>
+    </g>
+  </g>
+  <g stroke-width="2.2" fill="none">
+    <circle cx="1120" cy="374" r="154" stroke="#42D4B2"/>
+    <circle cx="1120" cy="374" r="164" stroke="#40CEAE"/>
+    <circle cx="1120" cy="374" r="174" stroke="#3EC9AB"/>
+    <circle cx="1120" cy="374" r="184" stroke="#3DC3A7"/>
+    <circle cx="1120" cy="374" r="194" stroke="#3BBDA3"/>
+    <circle cx="1120" cy="374" r="204" stroke="#3AB79F"/>
+    <circle cx="1120" cy="374" r="214" stroke="#38B19B"/>
+    <circle cx="1120" cy="374" r="224" stroke="#36AB97"/>
+    <circle cx="1120" cy="374" r="234" stroke="#35A593"/>
+    <circle cx="1120" cy="374" r="244" stroke="#339F8F"/>
+    <circle cx="1120" cy="374" r="254" stroke="#319A8B"/>
+    <circle cx="1120" cy="374" r="264" stroke="#309487"/>
+    <circle cx="1120" cy="374" r="274" stroke="#2E8E83"/>
+    <circle cx="1120" cy="374" r="284" stroke="#2D887F"/>
+    <circle cx="1120" cy="374" r="294" stroke="#2B827B"/>
+    <circle cx="1120" cy="374" r="304" stroke="#297C77"/>
+    <circle cx="1120" cy="374" r="314" stroke="#287673"/>
+    <circle cx="1120" cy="374" r="324" stroke="#26706F"/>
+    <circle cx="1120" cy="374" r="334" stroke="#256A6B"/>
+    <circle cx="1120" cy="374" r="344" stroke="#236567"/>
+    <circle cx="1120" cy="374" r="354" stroke="#215F63"/>
+    <circle cx="1120" cy="374" r="364" stroke="#20595F"/>
+    <circle cx="1120" cy="374" r="374" stroke="#1E535B"/>
+    <circle cx="1120" cy="374" r="384" stroke="#1C4D57"/>
+    <circle cx="1120" cy="374" r="394" stroke="#1B4753"/>
+    <circle cx="1120" cy="374" r="404" stroke="#19414F"/>
+    <circle cx="1120" cy="374" r="414" stroke="#183B4B"/>
+    <circle cx="1120" cy="374" r="424" stroke="#163648"/>
+    <circle cx="1120" cy="374" r="434" stroke="#143044"/>
+    <circle cx="1120" cy="374" r="444" stroke="#132A40"/>
+  </g>
+  <circle cx="1120" cy="374" r="125" fill="#46E4BD"/>
+</svg>

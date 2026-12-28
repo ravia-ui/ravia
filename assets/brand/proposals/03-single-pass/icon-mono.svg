@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 120 120" role="img" aria-label="Ravia UI — Single Pass, icon (mono)">
+  <title>Ravia UI — Single Pass, icon (mono)</title>
+  <g transform="translate(10 10)">
+    <path d="M0 32C0 13 14 0 38 0H60C83 0 98 13 98 32C98 47 87 54 80 59C68.8 67 100 74 100 87.5C100 95.1 94 100 85 100C54 100 58 52 6 46C31 38 67 49 67 31C67 16 24 24 0 32ZM0 56C19 56 40 66 40 81C40 92 32 100 20 100C9 100 0 92 0 80Z" fill="currentColor"/>
+  </g>
+</svg>

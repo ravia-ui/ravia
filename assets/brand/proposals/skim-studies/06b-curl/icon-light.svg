@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 120 120" role="img" aria-label="Ravia UI — Skim Curl, icon (light)">
+  <title>Ravia UI — Skim Curl, icon (light)</title>
+  <g transform="translate(10 10) scale(1)">
+    <defs>
+      <linearGradient id="rv-06b-curl-icon-light-metal" x1="12" y1="6" x2="77" y2="70" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#26364B"/>
+        <stop offset="0.333" stop-color="#0F172A"/>
+        <stop offset="0.667" stop-color="#080F18"/>
+        <stop offset="1.000" stop-color="#213147"/>
+      </linearGradient>
+      <linearGradient id="rv-06b-curl-icon-light-core" x1="6" y1="7" x2="39" y2="50" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#14B8A6"/>
+        <stop offset="0.333" stop-color="#0DAB8E"/>
+        <stop offset="0.667" stop-color="#009678"/>
+        <stop offset="1.000" stop-color="#047857"/>
+      </linearGradient>
+      <linearGradient id="rv-06b-curl-icon-light-turn" x1="39" y1="32" x2="61" y2="66" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#405472"/>
+        <stop offset="0.500" stop-color="#22384D"/>
+        <stop offset="1.000" stop-color="#070E1C"/>
+      </linearGradient>
+      <linearGradient id="rv-06b-curl-icon-light-back" x1="95" y1="5" x2="74" y2="71" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#45627A"/>
+        <stop offset="0.5" stop-color="#17273C"/>
+        <stop offset="1" stop-color="#070D17"/>
+      </linearGradient>
+    </defs>
+    <path d="M0 71C48 72 52 27.266 75.538 27.266C69.824 15.011 58.240 6.000 40.000 6.000H77C92 6 100 14 100 30C100 58 79 94 40 94Q11 94 0 71Z" fill="url(#rv-06b-curl-icon-light-metal)"/>
+    <path d="M0 28a22 22 0 1 1 44 0a22 22 0 1 1 -44 0Z" fill="url(#rv-06b-curl-icon-light-core)"/>
+    <path d="M0 71C48 72 52 27.266 75.538 27.266C55 41 59 78 0 71Z" fill="url(#rv-06b-curl-icon-light-turn)"/>
+    <path d="M40 6H77C92 6 100 14 100 30C100 58 79 94 40 94C89.000 94.000 97.000 6.000 40.000 6.000Z" fill="url(#rv-06b-curl-icon-light-back)"/>
+  </g>
+</svg>

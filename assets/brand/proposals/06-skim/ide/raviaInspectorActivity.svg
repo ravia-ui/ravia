@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 16 16" role="img" aria-label="Ravia UI — Skim, compact (mono)">
+  <title>Ravia UI — Skim, compact (mono)</title>
+  <g transform="translate(1 1) scale(0.14)">
+    <path d="M0 71C54 72 53 8 100 8C79 22 90 61 66 81C45 99 15 92 0 71Z" fill="currentColor" fill-rule="evenodd"/>
+    <path d="M0 29a21 21 0 1 1 42 0a21 21 0 1 1 -42 0Z" fill="currentColor" fill-rule="evenodd"/>
+  </g>
+</svg>

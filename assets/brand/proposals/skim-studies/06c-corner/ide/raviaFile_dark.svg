@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" role="img" aria-label="Ravia UI — Skim Corner, compact (dark)">
+  <title>Ravia UI — Skim Corner, compact (dark)</title>
+  <g transform="translate(1 1) scale(0.14)">
+    <path d="M0 71C47 71 48 32 73 32C77 65 63 94 38 94Q12 94 0 71ZM48 6H77Q100 6 100 29V57C95 28 80 20 61 20Q55 11 48 6Z" fill="#F8FAFC"/>
+    <path d="M0 27a21 21 0 1 1 42 0a21 21 0 1 1 -42 0Z" fill="#46E4BD"/>
+  </g>
+</svg>

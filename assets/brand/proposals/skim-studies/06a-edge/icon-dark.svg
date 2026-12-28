@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 120 120" role="img" aria-label="Ravia UI — Skim Edge, icon (dark)">
+  <title>Ravia UI — Skim Edge, icon (dark)</title>
+  <g transform="translate(10 10) scale(1)">
+    <defs>
+      <linearGradient id="rv-06a-edge-icon-dark-metal" x1="12" y1="6" x2="77" y2="70" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#DCE9F0"/>
+        <stop offset="0.333" stop-color="#FFFFFF"/>
+        <stop offset="0.667" stop-color="#C0D3E1"/>
+        <stop offset="1.000" stop-color="#F8FAFC"/>
+      </linearGradient>
+      <linearGradient id="rv-06a-edge-icon-dark-core" x1="6" y1="7" x2="39" y2="50" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#99F6E4"/>
+        <stop offset="0.333" stop-color="#5EEAD4"/>
+        <stop offset="0.667" stop-color="#34D399"/>
+        <stop offset="1.000" stop-color="#0D9488"/>
+      </linearGradient>
+      <linearGradient id="rv-06a-edge-icon-dark-turn" x1="39" y1="32" x2="61" y2="66" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#EFF5FA"/>
+        <stop offset="0.500" stop-color="#9BB2C3"/>
+        <stop offset="1.000" stop-color="#E4F6F4"/>
+      </linearGradient>
+    </defs>
+    <path d="M0 71C55 72 52 6 84 6H100V30C100 65 79 94 42 94Q12 94 0 71Z" fill="url(#rv-06a-edge-icon-dark-metal)"/>
+    <path d="M0 28a22 22 0 1 1 44 0a22 22 0 1 1 -44 0Z" fill="url(#rv-06a-edge-icon-dark-core)"/>
+    <path d="M0 71C55 72 52 6 84 6H100C68 12 70 82 0 71Z" fill="url(#rv-06a-edge-icon-dark-turn)"/>
+  </g>
+</svg>

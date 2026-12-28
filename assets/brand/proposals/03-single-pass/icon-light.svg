@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 120 120" role="img" aria-label="Ravia UI — Single Pass, icon (light)">
+  <title>Ravia UI — Single Pass, icon (light)</title>
+  <g transform="translate(10 10)">
+    <defs>
+      <linearGradient id="rv-sp-icon-light-page" x1="12" y1="5" x2="85" y2="57" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#41596E"/>
+        <stop offset="0.250" stop-color="#0F172A"/>
+        <stop offset="0.500" stop-color="#090D16"/>
+        <stop offset="0.750" stop-color="#25374A"/>
+        <stop offset="1.000" stop-color="#111928"/>
+      </linearGradient>
+      <linearGradient id="rv-sp-icon-light-fold" x1="76" y1="15" x2="62" y2="63" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#04080F"/>
+        <stop offset="0.250" stop-color="#122136"/>
+        <stop offset="0.500" stop-color="#456372"/>
+        <stop offset="0.750" stop-color="#1C3044"/>
+        <stop offset="1.000" stop-color="#0E1B30"/>
+      </linearGradient>
+      <linearGradient id="rv-sp-icon-light-base" x1="76" y1="60" x2="55" y2="83" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#02070B"/>
+        <stop offset="0.333" stop-color="#0F172A"/>
+        <stop offset="0.667" stop-color="#3D596E"/>
+        <stop offset="1.000" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="rv-sp-icon-light-drop" x1="7" y1="56" x2="28" y2="100" gradientUnits="userSpaceOnUse">
+        <stop offset="0.000" stop-color="#5EEAD4"/>
+        <stop offset="0.333" stop-color="#2DD4BF"/>
+        <stop offset="0.667" stop-color="#10B981"/>
+        <stop offset="1.000" stop-color="#047857"/>
+      </linearGradient>
+    </defs>
+    <path d="M0 32C0 13 14 0 38 0H60C83 0 98 13 98 32C98 47 87 54 80 59C68.8 67 100 74 100 87.5C100 95.1 94 100 85 100C54 100 58 52 6 46C31 38 67 49 67 31C67 16 24 24 0 32Z" fill="url(#rv-sp-icon-light-page)"/>
+    <path d="M80 59C68.8 67 100 74 100 87.5C100 95.1 94 100 85 100C54 100 58 52 6 46C38 47 61 72.57 80 59Z" fill="url(#rv-sp-icon-light-base)"/>
+    <path d="M6 46C31 38 67 49 67 31C67 13 93 9 98 32C98 47 87 54 80 59C61 72.57 38 47 6 46Z" fill="url(#rv-sp-icon-light-fold)"/>
+    <path d="M0 56C19 56 40 66 40 81C40 92 32 100 20 100C9 100 0 92 0 80Z" fill="url(#rv-sp-icon-light-drop)"/>
+  </g>
+</svg>

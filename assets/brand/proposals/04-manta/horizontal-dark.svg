@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="120" viewBox="0 0 420 120" role="img" aria-label="Ravia UI — Manta, horizontal (dark)">
+  <title>Ravia UI — Manta, horizontal (dark)</title>
+  <g transform="translate(9.2 10) scale(1)">
+    <g transform="translate(0 -1.5) scale(1.04)">
+      <defs>
+        <linearGradient id="rv-manta-horizontal-dark-metal" x1="22" y1="39" x2="86" y2="87" gradientUnits="userSpaceOnUse">
+          <stop offset="0.000" stop-color="#DCE9F0"/>
+          <stop offset="0.333" stop-color="#FFFFFF"/>
+          <stop offset="0.667" stop-color="#C0D3E1"/>
+          <stop offset="1.000" stop-color="#F8FAFC"/>
+        </linearGradient>
+        <linearGradient id="rv-manta-horizontal-dark-core" x1="18" y1="7" x2="67" y2="54" gradientUnits="userSpaceOnUse">
+          <stop offset="0.000" stop-color="#99F6E4"/>
+          <stop offset="0.333" stop-color="#5EEAD4"/>
+          <stop offset="0.667" stop-color="#34D399"/>
+          <stop offset="1.000" stop-color="#0D9488"/>
+        </linearGradient>
+        <linearGradient id="rv-manta-horizontal-dark-wing" x1="88" y1="24" x2="52" y2="55" gradientUnits="userSpaceOnUse">
+          <stop offset="0.000" stop-color="#5EEAD4"/>
+          <stop offset="0.500" stop-color="#13C59B"/>
+          <stop offset="1.000" stop-color="#047862"/>
+        </linearGradient>
+      </defs>
+      <g transform="translate(38 50) rotate(25) scale(1.12 .94) translate(-50 -50)">
+        <path d="M0 21C16 27 30 23 40 7Q50 14 60 7C70 23 84 27 100 21C82 52 54 46 61 74C64 86 76 90 86 94C50 94 46 75 37 61C25 44 12 48 0 21Z" fill="url(#rv-manta-horizontal-dark-metal)" fill-rule="evenodd"/>
+        <path d="M0 21C16 27 30 23 40 7Q50 14 60 7C70 23 84 27 100 21C70 43 63 22 50 58C37 22 30 43 0 21Z" fill="url(#rv-manta-horizontal-dark-core)" fill-rule="evenodd"/>
+        <path d="M50 10.5Q55 10.5 60 7C70 23 84 27 100 21C70 43 63 22 50 58Z" fill="url(#rv-manta-horizontal-dark-wing)" fill-rule="evenodd"/>
+      </g>
+    </g>
+    <g transform="translate(128 12) scale(.8)">
+      <g fill="#F8FAFC" fill-rule="evenodd">
+        <path d="M0 100V0H40C63 0 77 12.5 77 32.5C77 48 68 59.5 53.8 63.5L81 100H70C62.5 100 58 98.5 53 91.5L33.5 65H19V100ZM19 48H39.5C51.5 48 57.5 41.5 57.5 32.5C57.5 23 51.5 17 39.5 17H19Z"/>
+        <g transform="translate(87 0)">
+          <path d="M48 100V91C43.3 98 35.6 101.7 24.8 101.7C10 101.7 0 93 0 79.5C0 64.5 11 57 30 55L47.5 53.2V51C47.5 43.3 42.5 38.9 33.6 38.9C25.2 38.9 20 42.6 18.8 49H1.5C3 33.8 15 24.3 34.2 24.3C54.7 24.3 66 34.7 66 52.5V100ZM47.5 66L32 67.7C22.5 68.7 18.3 71.9 18.3 78.1C18.3 84 22.8 87.4 30.1 87.4C40.5 87.4 47.5 80.4 47.5 71.2Z"/>
+        </g>
+        <g transform="translate(159 0)">
+          <path d="M0 26H20.5L39 80L57 26H77.3L49.5 100H40.7C32.5 100 27.1 97.4 23.8 88.7Z"/>
+        </g>
+        <g transform="translate(245 0)">
+          <path d="M0 26H19V100H0Z"/>
+          <circle cx="9.5" cy="4" r="10.7" fill="#F8FAFC"/>
+        </g>
+        <g transform="translate(276 0)">
+          <path d="M48 100V91C43.3 98 35.6 101.7 24.8 101.7C10 101.7 0 93 0 79.5C0 64.5 11 57 30 55L47.5 53.2V51C47.5 43.3 42.5 38.9 33.6 38.9C25.2 38.9 20 42.6 18.8 49H1.5C3 33.8 15 24.3 34.2 24.3C54.7 24.3 66 34.7 66 52.5V100ZM47.5 66L32 67.7C22.5 68.7 18.3 71.9 18.3 78.1C18.3 84 22.8 87.4 30.1 87.4C40.5 87.4 47.5 80.4 47.5 71.2Z"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

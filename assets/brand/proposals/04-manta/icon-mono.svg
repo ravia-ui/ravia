@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 120 120" role="img" aria-label="Ravia UI — Manta, icon (mono)">
+  <title>Ravia UI — Manta, icon (mono)</title>
+  <g transform="translate(10 10) scale(1)">
+    <g transform="translate(38 50) rotate(25) scale(1.12 .94) translate(-50 -50)">
+      <path d="M0 21C16 27 30 23 40 7Q50 14 60 7C70 23 84 27 100 21C82 52 54 46 61 74C64 86 76 90 86 94C50 94 46 75 37 61C25 44 12 48 0 21Z" fill="currentColor" fill-rule="evenodd"/>
+    </g>
+  </g>
+</svg>
