@@ -2,7 +2,7 @@
 
 [Progress](../progress.md) · [Roadmap](../roadmap.md) · [Slice checklist](../milestones/dx1.md) · [Implementation plan](../dx1.plan.md)
 
-**Status** · 🟡 DX-W1 · DX1.0 signed off at `0c089e3e` · [evidence](../evidence.md#dx10-main-review) · DX1.1 and DX1.2 started from `17833951`.
+**Status** · ✅ DX-W1 complete at `16f15bb4` · [evidence](../evidence.md#dx-w1-main-review) · DX-W2 is ready and awaits authorization.
 
 ## 1. Before launching a wave
 
@@ -33,8 +33,8 @@ A wave can start after its predecessors have recorded evidence and the requested
 | Wave | Status | DX-A | DX-B | DX-C | DX-D | Serial checkpoint |
 |---|---|---|---|---|---|---|
 | DX-W0 | ✅ `0c089e3e` | [Baseline recorded](../../benchmarks/validation-baseline.md) | — | — | [CI and docs passed](../evidence.md#dx10-main-review), F16 separate | Signed off, budgets accepted |
-| DX-W1 | 🟡 Active from `17833951` | DX1.1 per-run cleanup | DX1.2 preview | — | Review assumptions | Review each separately on main. Both required before W2. |
-| DX-W2 | ⬜ Waiting | Runner settings | DX1.3 pilot | — | Start comparisons | Demonstrate a scoped language server edit |
+| DX-W1 | ✅ `16f15bb4` | DX1.1 per-run cleanup | DX1.2 preview | — | [Reviews and gates](../evidence.md#dx-w1-main-review) | Approved and committed |
+| DX-W2 | ⬜ Ready, not authorized | Runner settings | DX1.3 pilot | — | Start comparisons | Demonstrate a scoped language server edit |
 | DX-W3a | ⬜ Waiting | — | SQLite edges | DX1.4a SQLite | Inventory and coverage | Verify preserved cases and savings |
 | DX-W3b | ⬜ Waiting | — | Maps edges | DX1.4b Maps | Inventory and coverage | Verify native and Web consumers |
 | DX-W4 | ⬜ Waiting | Profile bottleneck | Update edges | DX1.5 split | Check isolation | Accept measured improvement |
@@ -48,8 +48,8 @@ Use **nine short-lived worktrees for eight slices**. SQLite and Maps each get th
 | Step | Make `LANE` | Branch | Start from reviewed main containing | Worktree / main review |
 |---|---|---|---|---|
 | DX1.0 | `dx1-0` | `dx/1-0-baseline` | Roadmap commit `8d5cb0f3` | ✅ Worktree removed, branch kept · `6f8fd25a` merged onto `43b2accf` as `0c089e3e` · signed off, F16 separate |
-| DX1.1 | `dx1-1` | `dx/1-1-cleanup` | DX1.0 | 🟡 Created from `17833951` / — |
-| DX1.2 | `dx1-2` | `dx/1-2-selector` | DX1.0 | 🟡 Created from `17833951` / — |
+| DX1.1 | `dx1-1` | `dx/1-1-cleanup` | DX1.0 | ✅ Worktree removed, branch kept · reviewed on main, committed as `52cdf27b` |
+| DX1.2 | `dx1-2` | `dx/1-2-selector` | DX1.0 | ✅ Worktree removed, branch kept · reviewed on main, committed as `16f15bb4` |
 | DX1.3 | `dx1-3` | `dx/1-3-runner` | DX1.1 and DX1.2 | ⬜ / — |
 | DX1.4a | `dx1-4a` | `dx/1-4a-sqlite` | DX1.3 | ⬜ / — |
 | DX1.4b | `dx1-4b` | `dx/1-4b-maps` | DX1.4a | ⬜ / — |
@@ -57,7 +57,7 @@ Use **nine short-lived worktrees for eight slices**. SQLite and Maps each get th
 | DX1.6 | `dx1-6` | `dx/1-6-verification` | DX1.5 | ⬜ / — |
 | DX1.7 | `dx1-7` | `dx/1-7-policy` | DX1.6 | ⬜ / — |
 
-The [existing helpers](../../../Makefile#L262) create `.worktrees/lane-<LANE>` from local `main`. Supply the branch explicitly. Use the same ID at retirement. Record the base, step tip, final main SHA, review result and removal in the row or linked evidence. Do not copy uncommitted changes from the root into the worktree.
+The [existing helpers](../../../Makefile) create `.worktrees/lane-<LANE>` from local `main`. Supply the branch explicitly. Use the same ID at retirement. Record the base, step tip, final main SHA, review result and removal in the row or linked evidence. Do not copy uncommitted changes from the root into the worktree.
 
 ### Example lifecycle for DX1.0
 
@@ -77,7 +77,7 @@ These are future operator commands. Run each stage separately when its precondit
 
 ### Independent work
 
-- Only DX1.1 and DX1.2 are initially eligible to overlap. Start them from the same reviewed DX1.0 base if working in parallel. Land them one at a time, with a separate final review on main for each. The second must reconcile the first before landing. Do not batch both into one merge.
+- Only DX1.1 and DX1.2 are initially eligible to overlap. Start them from the same reviewed DX1.0 base if working in parallel. Land them one at a time, with a separate final review on main for each. The second must reconcile the first before landing. Do not batch both into one merge. **Exception, 2026-12-27:** the user asked for both slices on main together, uncommitted, for one final review.
 - Share the measurement machine serially. Record competing workload if a timing is affected. Do not mix those results with uncontended samples.
 - Keep reviewers read-only. Report the exact source state, changed paths, tests, skips, pending gates, unresolved findings and required shared edits at handoff.
 - Preserve the existing repository's integration approval process. Do not merge, push or remove worktrees owned by others.
@@ -87,3 +87,5 @@ These are future operator commands. Run each stage separately when its precondit
 Through DX1.7, apply all current gates. After the verified switch, validate each task with affected checks and recompute the full integrated scope at the coordinator's revision. Run full CI once plus applicable additional gates. Rerun failures and invalidate stale results. A missing required check keeps the revision pending.
 
 Record the revision, commands and evidence in the [milestone](../milestones/dx1.md). Update this table, the [roadmap](../roadmap.md), [progress](../progress.md) and relevant lane pages together. Keep the five newest session summaries. Preserve historical decisions and finding IDs.
+
+**Baseline of the selection preview.** On a branch, `make affected-plan` compares with the merge base. On main it needs `BASE=<commit>` or a recorded verified revision, and otherwise asks for full validation. After a revision passes, the coordinator can record it with `git update-ref refs/ravia/verified-integration <sha>`. DX1.7 decides when that becomes routine.

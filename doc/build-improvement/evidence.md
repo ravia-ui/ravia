@@ -21,7 +21,7 @@ The cold CI column uses the diagnostic retry on a shared host. The language serv
 
 | Stage | Cold | Warm unchanged | Warm edit median | Notes / raw data |
 |---|---:|---:|---:|---|
-| Change planning | — | — | — | Unavailable before DX1.2 |
+| Change planning | 6.16 | 1.7 | — | DX1.2 on main, 33 changed files. CPU 1.5 s. 7 to 38 s while other builds load the disk |
 | Format and preparation | 320.22 | — | — | Includes implicit restore, bindings and compiler |
 | Lint | 484.74 | — | — | Managed build 397.74, Clippy 87.00 |
 | Model tool | 10.35 | — | — | 54 passed |
@@ -29,6 +29,7 @@ The cold CI column uses the diagnostic retry on a shared host. The language serv
 | Managed test and coverage | 1,907.27 | — | — | 5,139 of 5,140 passed. Separate diagnostic merge 90.14% |
 | Standard CI attempt | 2,853.32 | — | — | Exit 2. First stock attempt failed earlier in Clippy at 311.22 s |
 | Focused language server | 36.94 | 18.74 | 22.17 | 86 passed each. Edits 22.17, 20.85, 31.06 |
+| Language server after Wave 9E | 60.18 | 34.90 | 37.49 | 148 passed each. Edits 37.31, 38.24, 37.49. No competing builds. Tests alone take 31 to 32 s when warm |
 | AOT, smoke, docs, packages, IDE, browser | — | — | — | Initial tooling scope only. Nested publish, packaging and smoke in managed tests |
 | CI scratch cleanup | 6.84 | — | — | 0 residual bytes inside the private root. First failed run 2.11 s |
 | End-to-end CI benchmark | 2,901.11 | — | — | Includes setup and cleanup. No integrated revision yet |
@@ -60,6 +61,32 @@ Each gate ran serially on a separate disposable archive of `0c089e3e` with local
 The formatter reported workspace warnings, the iOS SDK reported two local Xamarin settings warnings, Gradle reported deprecations and the native linker warned about duplicates. Keep F16 separate and the desktop gate unchanged. The final review of `43b2accf..0c089e3e` found no defects. The user signed off and accepted the [amended budgets](roadmap.md#5-proposed-feedback-budgets). The worktree was removed after copying its 26 local logs to `artifacts/dx1/` on main.
 
 Two points carry forward. The 90.03% result leaves room for about 122 more uncovered lines before the gate fails. M1 measured 5.910, 8.430, 8.193 and 9.608 ms p95 across four runs and failed twice, with no run on a revision before DX1.0 to compare. Start F16 with a control on `43b2accf`.
+
+### DX-W1 main review
+
+The user reviewed DX1.1 and DX1.2 together on main and approved the commits: `52cdf27b` and `16f15bb4`, on top of the web-zerogc fixes `100d5f65` and `b1d8ea11`. CI runs 5 and 6 used the same code, before it was committed, in `.worktrees/lane-dx1-1`. Each commit passes its tooling tests in a clean clone. Both worktrees are removed. Local logs and run reports are in `artifacts/dx1/` on main. Nothing was pushed.
+
+**Reviews.** Independent code reviews found 8 medium and 11 low findings in DX1.1, and 5 major and 4 minor in DX1.2. All are fixed except the limits in the [design](dx1-1.plan.md#6-limits) and one accepted trade-off: repository-wide scans stay integration extras. Both re-reviews and the spec audit ended without open blockers.
+
+**Selection inventory.** MSBuild evaluated the projects 105 times and reported 4,792 links between projects and files. The planner's graph had all but 8, which are packed files that the package checks cover. The comparison exposed one real gap, the Rust binding scripts, now fixed. All 117 tooling tests pass, 98 of them new.
+
+| Gate | Result |
+|---|---|
+| `make ci`, run 1 | Passed in 3,330 s before the audit fixes. The 54 model tests were skipped, because the worktree lacked their tools. |
+| `make ci`, run 2 | Failed in 2,884 s. One of 5,331 managed tests measured 7,176 B instead of 0 (F17). |
+| `make ci`, run 3 | Passed in 3,367 s with other builds running. 5,331 managed tests, 0 skipped, 90.04% (331,000 / 367,632 lines). 725 Rust executions, 54 model tests. |
+| `make ci`, run 4 | Failed in 3,352 s with other builds running. The F17 test measured exactly 7,176 B again. The other 5,330 managed tests, Rust and model checks passed. |
+| `make ci`, run 5 | Passed in 2,983 s with the F17 fix and the glTF loader fix from the web-zerogc session. 5,335 managed tests, 0 skipped, 90.03% (330,994 / 367,633 lines). |
+| `make ci`, run 6 | Passed in 2,861 s on the same source. 5,335 managed tests, 0 skipped, 90.04% (331,002 / 367,633 lines). **Second consecutive pass.** |
+| `make docs` | Passed in 230 s. 2,153 pages, zero warnings. |
+| `make aot-check` | **Failed** at M2c. All 15 samples published and allocated 0 B where measured. With another project building, three missed timing limits: M2c Metal startup 59.43 ms (limit 50), M4b first frame 130.47 ms (limit 100), M14 startup 467.38 ms, first frame 476.26 ms and 8.920 ms p95 (limit 8.33). The samples behind each stop ran separately and passed. The three passed one rerun: startup 13.7 to 17.0 ms, first frame 23 to 56 ms, p95 2.7 to 4.0 ms. No single run covered all samples (F16). |
+| `make aot-check-mobile` | Passed in 849 s. Four phone samples are NativeAOT. |
+| `make check-software-optout`, `build-three`, `test-portable` | Passed in 101, 175 and 8 s |
+| `make check-rust-mobile` | Failed from cold on proc macros, now fixed in the runner. Then failed on a missing Android C++ compiler (F18). Passed in 247 s with the compiler supplied. |
+
+**Cleanup.** Every run left 0 disposable bytes, including the failed ones. A full run peaked at 8.7 to 9.3 GB, 8.11 GB of it Rust, and cleanup took 6 to 9 s. The worktree did not grow between runs. In a stale-file control, a fake engine library was placed in a test's `bin` and in the kept build. The gate built a fresh one, passed 12 of 12 tests, removed the copy in `bin` and left the kept build alone.
+
+Not run for this review: IDE, package and browser gates. Neither slice changes a product, package or Learn file. The glTF loader fix is `b1d8ea11`.
 
 ## 2. Matched comparisons
 

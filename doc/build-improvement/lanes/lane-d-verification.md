@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | 🟡 DX1.0 controls · shared measurement record with DX-A |
+| **Status** | 🟡 DX1.0 signed off · matched comparisons start with DX1.3 |
 | **Owned paths and work** | Independent scenario inventory, comparison records, coverage completeness checks and rollout recommendations |
 | **Coordination** | Do not change the selector to fit a comparison. Send failures to B, fixture gaps to C and cache issues to A. The coordinator owns policy changes. |
 | **References** | [Wave table](README.md) · [Plan](../dx1.plan.md) · [Checklist](../milestones/dx1.md) · [Evidence](../evidence.md) |
@@ -19,7 +19,8 @@
 
 | Checkpoint | Source revision | Evidence | Pending work |
 |---|---|---|---|
-| DX-W0 | `43b2accf` → `0c089e3e` | [Main review](../evidence.md#dx10-main-review) | Review gate results and budgets. Keep the worktree until sign-off. |
+| DX-W0 | `43b2accf` → `0c089e3e` | [Main review](../evidence.md#dx10-main-review) | Signed off |
+| DX-W1 | `52cdf27b`, `16f15bb4` | [Reviews and gates](../evidence.md#dx-w1-main-review) | Start the comparison register with DX1.3 |
 
 ## 3. Next lane prompt
 

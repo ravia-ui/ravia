@@ -6,21 +6,21 @@ Read this after [AGENTS.md](../../AGENTS.md). Keep this handoff short. Put task 
 
 | | |
 |---|---|
-| **Updated** | 2026-12-27 · DX1.0 signed off, DX-W1 started |
-| **Branch** | `main` · local `origin/main` also at `17833951` when checked |
-| **Last commit** | `17833951` · docs(build): record DX1.0 main review and integrated gate results |
-| **Uncommitted** | DX1 owns only the trackers in `doc/build-improvement/`. Other uncommitted files on main belong to product lanes — `progress.md`, `roadmap.md`, `evidence.md`, `lanes/README.md`, `milestones/dx1.md` |
-| **Workspaces** | `.worktrees/lane-dx1-1` · `dx/1-1-cleanup` and `.worktrees/lane-dx1-2` · `dx/1-2-selector`, both from `17833951`. DX1.0 worktree removed, branch kept. |
-| **Current milestone** | 🟡 DX1 · DX-W1 · 1/8 slices signed off, 0/30 comparisons and 0/8 blocking scenarios verified |
-| **Next step** | Build DX1.1 and DX1.2 in their worktrees. Record the pending language server measurement. |
-| **Tests at `0c089e3e`** | CI passed in 47 min 12 s. 5,308 managed passes, 0 skipped, 90.03% merged lines, 725 Rust executions, 54 model tests. Docs passed with 2,153 pages. Desktop AOT stopped at M1 (F16). |
+| **Updated** | 2026-12-28 · DX-W1 complete |
+| **Branch** | `main` · ahead of `origin/main`, not pushed |
+| **Last commit** | `16f15bb4` · feat(build): explain which checks a change needs with make affected-plan (DX1.2), then this tracker update |
+| **Uncommitted** | No DX1 files. `assets/brand/proposals/` belongs to other work. |
+| **Workspaces** | No DX1 worktree. The branches `dx/1-0-baseline`, `dx/1-1-cleanup` and `dx/1-2-selector` are kept. |
+| **Current milestone** | 🟡 DX1 · DX-W1 complete · 3/8 slices signed off, 0/30 comparisons and 0/8 blocking scenarios verified |
+| **Next step** | Authorize DX1.3. |
+| **Tests on the code of `16f15bb4`** | Two consecutive CI passes, 49 min 43 s and 47 min 41 s: 5,335 managed tests, 0 skipped, 90.04% merged lines, 725 Rust executions, 54 model tests. Docs and phone AOT passed. Desktop AOT failed on timing under load, and its three samples passed a rerun (F16). |
 | **Policy** | Current gates remain active. Affected checks per task and full checks once per integrated revision are the agreed destination. |
 
 ## 2. Milestones
 
 | Milestone | Status | Links |
 |---|---|---|
-| DX1 · Modular monorepo and affected validation | 🟡 DX1.0 signed off at `0c089e3e`, DX1.1 and DX1.2 active | [Roadmap](roadmap.md) · [Steps](milestones/dx1.md) · [Waves](lanes/README.md) |
+| DX1 · Modular monorepo and affected validation | 🟡 DX1.0 signed off at `0c089e3e`, DX1.1 at `52cdf27b`, DX1.2 at `16f15bb4` | [Roadmap](roadmap.md) · [Steps](milestones/dx1.md) · [Waves](lanes/README.md) |
 
 Use ⬜ for queued work, 🟡 for active or unverified work and ✅ for completed work with evidence and revision. Tick checkboxes only when verified.
 
@@ -28,24 +28,32 @@ Use ⬜ for queued work, 🟡 for active or unverified work and ✅ for complete
 
 - The [DX1 plan](dx1.plan.md) keeps the monorepo and gives each step an isolated worktree and final review on main.
 - DX1.0 added disposable [baseline measurements](../benchmarks/validation-baseline.md), cold Clippy and starter fixture fixes, and bounded appearance updates. The reviewed step tree matches merge `0c089e3e`. Only documentation changed in `17833951`.
+- [DX1.1](dx1-1.plan.md) (`52cdf27b`) deletes each gate's Rust output when it ends. DX1.2 (`16f15bb4`) adds `make affected-plan`, which explains the checks a change needs and runs nothing.
 
 ## 4. Next
 
-1. Build DX1.1 cleanup and DX1.2 selection preview in their [worktrees](lanes/README.md#2-one-worktree-per-step). Take turns with product lanes for heavy runs. Land one at a time after fresh safety confirmation.
-2. Record the language server re-measurement for 148 tests. The 22.17 s median covered 86.
+1. When authorized, start DX1.3 in `.worktrees/lane-dx1-3`: run the planned checks, beginning with the language server suite.
+2. Record the first matched comparisons with DX1.3.
 
 ## 5. Known issues and open points
 
 - **F16** · M1 measured 9.608 ms p95 against 8.33 ms, with 0 B allocated. Later desktop samples did not run on the integrated revision. Keep the standalone gate unchanged per user instruction.
+- **F18** · The phone Rust check lacks its Android compiler, for a product lane. See the [findings](milestones/dx1.md#4-work-found-during-planning-and-building).
 - Formatter, iOS SDK, Gradle and linker warnings remain in the [review record](evidence.md#dx10-main-review). Coordinate heavy runs with active lanes and remove only [run-owned outputs](rust-cleanup.md).
 
 ## 6. Working locally
 
-Use the [current lane instructions](../roadmap/lanes/README.md) for existing work. The proposed `affected-plan`, `quick`, `affected` and `ci-full` targets are unavailable. Keep all DX1 tracker updates within this directory.
+Use the [current lane instructions](../roadmap/lanes/README.md) for existing work. `make affected-plan` is available and advisory. The proposed `quick`, `affected` and `ci-full` targets are not. A gate that needs the engine compiles it from cold and removes it. After a gate, build an app again before you start it directly. Keep all DX1 tracker updates within this directory.
 
 ## 7. Session log
 
 Newest first. Keep five entries at most. Record actual revision and evidence when a slice lands.
+
+### 2026-12-28 · DX-W1 complete
+
+- DX1.0 signed off with the amended budgets. DX1.1 and DX1.2 built, reviewed twice each and committed as `52cdf27b` and `16f15bb4` after the user's review. `make rust-adopt` moved 14 GB of existing Rust output on main and lost no file.
+- Six full CI runs: 2 and 4 failed only on F17. Runs 5 and 6 passed back to back with the fix from the web-zerogc session. See the [gate table](evidence.md#dx-w1-main-review).
+- The final checks exposed one defect in DX1.1, the cold proc-macro failure in `check-rust-mobile`. Fixed with a test. F17 and F18 recorded for product lanes.
 
 ### 2026-12-27 · DX1.0 handoff
 
@@ -70,20 +78,14 @@ Newest first. Keep five entries at most. Record actual revision and evidence whe
 - Added opt-in instrumentation and a disposable benchmark driver on `8d5cb0f3`. All 16 initial observer tests passed.
 - Recorded [CI and language timings](../benchmarks/validation-baseline.md), nested builds and zero remaining private scratch. One of 5,140 managed tests failed. No policy change.
 
-### 2026-12-27 · Planning handoff
-
-- Inspected `main` at `e91e923c`. Documented DX-W0 through DX-W6, including the SQLite and Maps checkpoints.
-- Recorded the target policy and open verification work. No implementation or performance results.
-- Added mandatory per-run Rust cleanup and nine step worktrees with individual main reviews. Only DX1.0 is assigned for initial setup.
-
 ## 8. Prompt for the next session
 
 ```text
 Continue the Ravia UI build-improvement roadmap in /Users/pawelr/work/RaviaUi. Check git status, git log -5 and git worktree list first. Read AGENTS.md, then doc/build-improvement/{progress.md,roadmap.md,milestones/dx1.md,lanes/README.md,evidence.md,rust-cleanup.md} and doc/benchmarks/validation-baseline.md.
 
-At handoff, main was at 17833951 (DX1.0 review evidence) with four uncommitted handoff docs. Review git diff 43b2accf 0c089e3e. CI passed in 47m12s with 5,308 managed tests and 90.03% coverage. Docs passed. Desktop AOT failed at M1 with 9.608 ms p95 against 8.33 ms.
+At handoff, main contained DX1.1 (per-run Rust cleanup, 52cdf27b) and DX1.2 (make affected-plan, 16f15bb4), signed off and not pushed. Two consecutive CI runs passed on that code with 5,335 managed tests. make docs passed. make aot-check failed on timing under load, and the three samples passed a rerun (F16, separate).
 
-Finish DX1.0 review and discuss the proposed warm budgets in roadmap.md §5. Keep F16 separate and the standalone gate unchanged. Retain .worktrees/lane-dx1-0 until sign-off. Only after DX-W0 clears and I authorize it, start DX1.1 cleanup and DX1.2 selection preview in separate worktrees.
+Only when I authorize it, start DX1.3 in its own worktree: a runner for the planned checks, beginning with the language server suite.
 
-Keep current gates active. The target is affected checks per task and full checks once per integrated revision after the selector proves reliable. Clean run-owned Rust outputs after every run. Ask whether main is safe before any landing. Do not commit or push unless I ask. Use session-handoff for the DX trackers at close-out.
+Keep current gates active and the standalone AOT gate unchanged. The target is affected checks per task and full checks once per integrated revision after the selector proves reliable. Ask whether main is safe before any landing. Do not commit or push unless I ask. Use session-handoff for the DX trackers at close-out.
 ```
