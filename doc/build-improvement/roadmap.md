@@ -10,7 +10,7 @@ Follow the [canonical Ravia architecture](../02-architecture-and-rendering.md#ca
 
 ## 2. Transition from DX1
 
-Preserve the measured baseline, per-run cleanup and affected-plan graph. Reconcile whatever the current DX1.3 session delivers, including runner and coverage changes if they land. Neither the old SQLite-first sequence nor the alternate eleven-project split sets the new order. DX1.4 through DX1.7 are superseded. No retired exit counter or pending approval transfers to DX2.
+Preserve the measured baseline, per-run cleanup and affected-plan graph. DX1.3 is complete (`5d02e1f6`). It added the runner and the coverage changes. Reconcile them in DX2.0. Neither the old SQLite-first sequence nor the alternate eleven-project split sets the new order. DX1.4 through DX1.7 are superseded. No retired exit counter or pending approval transfers to DX2.
 
 The new organizing rule is the minimum set of dependencies needed to execute a test. Separate Maps from fake MapLibre API tests so projection never requires a provider build. Keep screenshot and real-layout cases with rendering. Select behavior by case, compile by dependency and schedule ready work by resource availability across [all areas](dx2-architecture.md#areas). A project named after a feature can still pull in the entire engine.
 
@@ -33,7 +33,7 @@ Follow the [wave schedule and release conditions](lanes/README.md#wave-schedule)
 
 | Workstream | Output | Dependency | Effort for one experienced engineer |
 |---|---|---|---|
-| DX2.0 | Reconciled DX1.3 handoff, final base and open failures | Current session has ended | Included in Stage 1 |
+| DX2.0 | Reconciled DX1.3 handoff, final base and open failures | ✅ DX1.3 complete | Included in Stage 1 |
 | Stage 1 · 1.0–1.4 | Managed test projects, explicit fixtures, focused and affected routing with required and forbidden case sets | DX2.0 | 3–6 person-weeks, including 2–4 days for Maps |
 | Stage 1 · 1.5–1.6 | Bounded parallel checks, isolated sample production and exclusive measured smoke | Prototype during W3. Live runs require verified 1.4 and fixtures | Additional 2–4 person-weeks |
 | Stage 2 · 2.0–2.1 | Rebuild tracking and first independent native package | W0 for tracking, verified 2.0 for extraction | 1–2 person-weeks |

@@ -2,7 +2,7 @@
 
 [Handoff](../progress.md) · [Plan](../dx2.plan.md) · [Checklist](../milestones/dx2.md) · [Evidence](../dx2-evidence.md) · [Architecture](../dx2-architecture.md)
 
-**Schedule of record.** DX2 starts after the DX1.3 session ends. No wave is released yet. Stage numbers group technical work. The wave table sets the order for agents. The [test execution graph](../dx2-architecture.md#execution) controls jobs inside a validation run independently of this schedule.
+**Schedule of record.** DX1.3 is complete (`5d02e1f6`). **W0 is released and can start.** W1 and later waves are not released. Stage numbers group technical work. The wave table sets the order for agents. The [test execution graph](../dx2-architecture.md#execution) controls jobs inside a validation run independently of this schedule.
 
 ## Wave schedule
 
@@ -26,7 +26,7 @@ The order below applies to combining work. It does not sequence independent codi
 | Wave | Order within the wave | Evidence required to close |
 |---|---|---|
 | W0 | Coordinator completes DX2.0 first. Then 1.0 in one inventory worktree with A/B inputs and D review. | Record the actual DX1.3 outcome, accepted base, gaps and owners. Reconcile test and asset inventory, cold and warm baseline, coverage and loss controls. No test moves yet. |
-| W1 | B → A → C | Graph accepts new owners. A proves edit, deletion and feature invalidation. C demonstrates separate projects with forbidden sources absent. Keep explicit project checks if the DX1.3 runner is missing. |
+| W1 | B → A → C | Graph accepts new owners. A proves edit, deletion and feature invalidation. C demonstrates separate projects with forbidden sources absent. The DX1.3 runner is on main, and its results are advisory. |
 | W2 | B → A → C | Ship geometry registration with the package and verified result parser. Prove geometry excludes the engine. Verify routes for all migrated owners. Keep 1.4 open for W3. |
 | W3 | A → C → B | Map every moved fixture and packet consumer before closing 1.4. Exercise 1.5 only against synthetic jobs until routing is verified. No production scheduling switch. |
 | W4 | A → B → C | C may test isolated app phases immediately. Wait for B's verified scheduler before parallel publishing trials. Recheck 1.5 with C's sample jobs. Require 1.6 isolation or documented serial publishing fallback. Close Stages 1 and 2. |

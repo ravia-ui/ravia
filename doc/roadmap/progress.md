@@ -188,7 +188,7 @@ Rules:
 ```text
 Coordinate DX2 in RaviaUi after DX1.3. Read AGENTS.md, the canonical architecture in doc/02-architecture-and-rendering.md and doc/build-improvement/{progress.md,lanes/README.md,dx2.plan.md,dx2-architecture.md,dx2.review.md,milestones/dx2.md,dx2-evidence.md}. Follow the W0–W7 schedule.
 
-Check git status, git log -5, git worktree list and make help. Confirm DX1.3 ended. If still active, leave it untouched and report the blocker. Preserve unrelated work. Do not resume DX1.4–DX1.7.
+Check git status, git log -5, git worktree list and make help. DX1.3 is complete on main at 5d02e1f6 and blocks nothing. Read section 12 of doc/build-improvement/dx1-3.plan.md. Preserve unrelated work. Do not resume DX1.4–DX1.7.
 
 Start W0 on the verified main base in a dedicated worktree. Complete DX2.0 by recording what landed, runner and coverage behavior, failures and owners. Then implement 1.0, inventory cases, fixtures, hidden builds, timings and coverage, and prove missing or duplicate results fail. Obtain independent review and run the current gates.
 

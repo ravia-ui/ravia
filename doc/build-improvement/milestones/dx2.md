@@ -2,7 +2,7 @@
 
 [Canonical architecture](../../02-architecture-and-rendering.md#canonical-ravia-architecture) · [Plan](../dx2.plan.md) · [Diagrams](../dx2-architecture.md) · [Evidence](../dx2-evidence.md) · [Owners](../lanes/README.md) · [Handoff](../progress.md)
 
-**Planned · no implementation verified.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
+**W0 can start, DX1.3 is complete (`5d02e1f6`) · no implementation verified.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
 
 ## Wave release tracker
 

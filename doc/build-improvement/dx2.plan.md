@@ -1,6 +1,6 @@
 # DX2 implementation plan · Independent layers
 
-**Reviewed 29 December 2026 · Implementation waits for the DX1.3 handoff.** [Roadmap](roadmap.md) · [Checklist](milestones/dx2.md) · [Evidence](dx2-evidence.md) · [Review](dx2.review.md)
+**Reviewed 29 December 2026 · DX1.3 is complete (`5d02e1f6`). Implementation can start with W0.** [Roadmap](roadmap.md) · [Checklist](milestones/dx2.md) · [Evidence](dx2-evidence.md) · [Review](dx2.review.md)
 
 **[Canonical Ravia architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture)** · **[Target architecture, execution diagrams and area inventory](dx2-architecture.md)** · Use this reference for every extraction.
 

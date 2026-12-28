@@ -108,6 +108,8 @@ The readiness pass also found assumptions in the current toolchain.
 
 **Entry verdict · not ready to start implementation.** The current DX1.3 handoff is pending. The next action is [DX2.0](dx2.plan.md#dx20--handoff) after that session ends. No implementation gate, performance target or policy switch has been verified by this review.
 
+**Update, 29 December 2026.** DX1.3 is complete (`5d02e1f6`), so its handoff no longer blocks the start. The next action is still DX2.0.
+
 ### Independent recheck
 
 All three findings are resolved in the revised plan and architecture. The façade coordinates SVG font registration and resolves Three handles. Both renderers explicitly depend on Text and Images. The plan includes isolation and lifecycle checks for each decision. Implementation remains unverified.

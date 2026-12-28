@@ -1,6 +1,6 @@
 # DX1 · Historical milestones and findings
 
-**Retired after the DX1.3 session.** The [DX2 plan](../dx2.plan.md) replaces the remaining queue. Record the final DX1.3 handoff in [the entry record](../dx2-evidence.md#1-entry-record). Preserve the findings below for context.
+**Complete and retired. DX1.3 was the last slice.** The [DX2 plan](../dx2.plan.md) replaces the remaining queue. The DX1.3 handoff is in [the entry record](../dx2-evidence.md#1-entry-record). Preserve the findings below for context.
 
 ## 1. Slices
 
@@ -9,7 +9,7 @@
 | DX1.0 | [A](../lanes/lane-a-build.md) + [D](../lanes/lane-d-verification.md) | Baseline | ✅ Signed off | [`0c089e3e` results](../evidence.md#dx10-main-review) · recorded in `17833951` |
 | DX1.1 | [A](../lanes/lane-a-build.md) | Incremental build and cleanup | ✅ Signed off | `52cdf27b` · [evidence](../evidence.md#dx-w1-main-review) |
 | DX1.2 | [B](../lanes/lane-b-selection.md) | Read-only planner | ✅ Signed off | `16f15bb4` · [evidence](../evidence.md#dx-w1-main-review) |
-| DX1.3 | Runner session | Execution pilot | ✅ Accepted without the full comparisons | [Closing record](../dx1-3.plan.md#12-closing-record) |
+| DX1.3 | Runner session | Execution pilot | ✅ Complete, accepted without the full comparisons | `5d02e1f6` · [Closing record](../dx1-3.plan.md#12-closing-record) |
 | DX1.4–DX1.7 | — | Subsequent work and alternate grouped migration | Superseded | [New checklist](dx2.md) |
 
 ## 2. Steps per slice
