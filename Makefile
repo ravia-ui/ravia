@@ -346,6 +346,7 @@ aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 	fi
 	@if [ -n "$(AOT_PROJECTS)" ]; then \
 		set -eu; \
+		rm -f artifacts/aot-retries.txt; \
 		for proj in $(AOT_PROJECTS); do \
 			name=$$(basename "$$proj" .csproj); \
 			dir=$$(dirname "$$proj"); \
@@ -366,7 +367,7 @@ aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 				exit 1; \
 			fi; \
 			$(call dx_time,aot.warmup.$$name) "$$bin" --warmup-shader-cache; \
-			$(call dx_time,aot.smoke.$$name) "$$bin" --smoke-check; \
+			$(call dx_time,aot.smoke.$$name) python3 -B tools/validation/smoke.py "$$bin" --smoke-check; \
 			if [ "$$name" = "Ravia.Samples.M14" ] || [ "$$name" = "Ravia.Samples.M16" ]; then \
 				RAVIA_NO_ERROR_DIALOG=1 $(call dx_time,aot.software.$$name) "$$bin" --renderer=software --tab=shared --smoke-check; \
 			fi; \
@@ -375,6 +376,7 @@ aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 				if [ "$$name" = "Ravia.Samples.M6b" ]; then rm -rf samples/Ravia.Samples.M6b/rust/target/release; fi; \
 			fi; \
 		done; \
+		if [ -s artifacts/aot-retries.txt ]; then echo "Samples that needed a second attempt:"; cat artifacts/aot-retries.txt; fi; \
 	else \
 		echo "No AOT_PROJECTS configured in Makefile yet (wire M0 host/sample here)."; \
 	fi

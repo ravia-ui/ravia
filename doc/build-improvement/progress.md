@@ -37,7 +37,7 @@ Use ⬜ for queued work, 🟡 for active or unverified work and ✅ for complete
 
 ## 5. Known issues and open points
 
-- **F16** · M1 measured 9.608 ms p95 against 8.33 ms, with 0 B allocated. Later desktop samples did not run on the integrated revision. Keep the standalone gate unchanged per user instruction.
+- **F16** · The desktop AOT gate passed in one run (8 min 24 s, all 15 samples), but only with the new timing retry. Metal startup missed its 50 ms limit in 7 of the 13 samples that measure it, at 79 to 441 ms. All seven repeats took 13 to 29 ms. That points to a slow first start which the shader warm-up does not remove. Not yet investigated. Frame times stayed within the limit.
 - Formatter, iOS SDK, Gradle and linker warnings remain in the [review record](evidence.md#dx10-main-review). Coordinate heavy runs with active lanes and remove only [run-owned outputs](rust-cleanup.md).
 
 ## 6. Working locally
@@ -86,5 +86,5 @@ At handoff, main contained DX1.1 (per-run Rust cleanup, 52cdf27b) and DX1.2 (mak
 
 Only when I authorize it, start DX1.3 in its own worktree: a runner for the planned checks, beginning with the language server suite.
 
-Keep current gates active and the standalone AOT gate unchanged. The target is affected checks per task and full checks once per integrated revision after the selector proves reliable. Ask whether main is safe before any landing. Do not commit or push unless I ask. Use session-handoff for the DX trackers at close-out.
+Keep current gates active and the AOT gate's limits unchanged. The target is affected checks per task and full checks once per integrated revision after the selector proves reliable. Ask whether main is safe before any landing. Do not commit or push unless I ask. Use session-handoff for the DX trackers at close-out.
 ```

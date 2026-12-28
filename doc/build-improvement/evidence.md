@@ -84,6 +84,20 @@ The user reviewed DX1.1 and DX1.2 together on main and approved the commits: `52
 | `make check-software-optout`, `build-three`, `test-portable` | Passed in 101, 175 and 8 s |
 | `make check-rust-mobile` | Failed from cold on proc macros, now fixed in the runner. Then failed on a missing Android C++ compiler (F18). Passed in 247 s with the compiler supplied. |
 
+**Desktop AOT with the timing retry, 2026-12-28.** `make aot-check` passed in 504 s while other builds ran. All 15 samples published. Seven needed a second attempt, in every case for Metal startup and first frame.
+
+| Sample | Metal startup, first attempt (limit 50 ms) | Second attempt |
+|---|---:|---:|
+| M1 | 164.51 | 15.63 |
+| M2a | 413.84 | 14.56 |
+| M2b | 78.87 | 12.92 |
+| M3a | 440.88 | 16.52 |
+| M3b | 110.38 | 29.11 |
+| M15 | 152.61 | 14.37 |
+| M16 | 169.66 | 13.84 |
+
+Frame time p95 was at most 7.260 ms against 8.33 ms. Load alone would be expected to slow some of the second attempts too.
+
 **Cleanup.** Every run left 0 disposable bytes, including the failed ones. A full run peaked at 8.7 to 9.3 GB, 8.11 GB of it Rust, and cleanup took 6 to 9 s. The worktree did not grow between runs. In a stale-file control, a fake engine library was placed in a test's `bin` and in the kept build. The gate built a fresh one, passed 12 of 12 tests, removed the copy in `bin` and left the kept build alone.
 
 Not run for this review: IDE, package and browser gates. Neither slice changes a product, package or Learn file. The glTF loader fix is `b1d8ea11`.
