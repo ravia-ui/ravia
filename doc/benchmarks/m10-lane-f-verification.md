@@ -259,14 +259,14 @@ The iPhone figures are the process footprint, those of the Samsung `TOTAL PSS`. 
 
 ## Camera controls face their target (issue #16)
 
-On `main`, 2026-12-28, with both approvals. Orbit, Map and Trackball controls turn the camera to their target when they are created, in `Update` and after `Reset`, as r186 does. Before, that happened with the first input, so the picture could jump. The default camera of `<ThreeCanvas>` faces the origin from the start, as in R3F.
+On `main` as `517c49f`, 2026-12-28, with both approvals. Orbit, Map and Trackball controls turn the camera to their target when they are created, in `Update` and after `Reset`, as r186 does. Before, that happened with the first input, so the picture could jump. The default camera of `<ThreeCanvas>` faces the origin from the start, as in R3F.
 
 - `ControlAimTests` compares the first frame, resets, disabled controls and a radius of zero with traces of r186 (`controls.json`).
 - It was reviewed and checked together with F4-1; see the next section for both.
 
 ## Animation (F4-1)
 
-On `main`, 2026-12-28, with both approvals. `AnimationMixer`, `AnimationAction`, clips, tracks and `AnimationObjectGroup` as in r186, clips of glTF files in `GltfAsset.Animations`, `ThreeState.AddMixer`, and `Motion` on 3D elements. Route 35, *Animation*, shows them; `RAVIA_M10_BENCH=animation` opens it at start. The operator tested the page and the camera pages by hand on macOS. **Not run on phones or emulators**; `make aot-check-mobile` only builds for them.
+On `main` as `37db440`, 2026-12-28, with both approvals. `AnimationMixer`, `AnimationAction`, clips, tracks and `AnimationObjectGroup` as in r186, clips of glTF files in `GltfAsset.Animations`, `ThreeState.AddMixer`, and `Motion` on 3D elements. Route 35, *Animation*, shows them; `RAVIA_M10_BENCH=animation` opens it at start. The operator tested the page and the camera pages by hand on macOS. **Not run on phones or emulators**; `make aot-check-mobile` only builds for them.
 
 - **Against r186:** 11 recorded runs and a file with every interpolation match within 1e-5 (`MixerTraceTests`). The names that a glTF file gives its objects match traces of `GLTFLoader`.
 - **Zero-GC and idle:** 0 B per warm frame with playing clips, blends and `Motion`; a canvas rests when nothing moves.
