@@ -1,5 +1,7 @@
 # DX1 measurement and verification register
 
+> **Historical DX1 record.** The current DX1.3 session is the final handoff. DX1.4–DX1.7 and the original rollout criteria are superseded. Use the [DX2 plan](dx2.plan.md) and [current status](progress.md) for all subsequent work.
+
 [Progress](progress.md) · [Plan](dx1.plan.md) · [Verification lane](lanes/lane-d-verification.md)
 
 **DX1.0 signed off 2026-12-27.** See the [baseline record](../benchmarks/validation-baseline.md). The [integrated CI run](#dx10-main-review) passed in 47 min 12 s. Standalone desktop AOT failed separately. Baseline trials do not count as selector comparisons.

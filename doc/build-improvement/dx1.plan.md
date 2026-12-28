@@ -1,5 +1,7 @@
 # DX1 implementation plan
 
+> **Historical DX1 record.** The current DX1.3 session is the final handoff. DX1.4–DX1.7 and the original rollout criteria are superseded. Use the [DX2 plan](dx2.plan.md) and [current status](progress.md) for all subsequent work.
+
 **Draft for review · 2026-12-27**
 
 [Roadmap](roadmap.md) · [Decisions and checklist](milestones/dx1.md) · [Critique](dx1.review.md) · [Evidence](evidence.md)

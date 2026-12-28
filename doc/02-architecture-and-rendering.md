@@ -1,5 +1,44 @@
 # 02 — Core Architecture: Razor Compiler, Frame Arena & Direct GPU
 
+## Canonical Ravia architecture
+
+This is the logical architecture for Ravia on desktop and mobile. Use it to place new code, review dependencies and decide what a change should invalidate. [DX2](build-improvement/dx2-architecture.md) maps these responsibilities to projects, crates and tests. Some boundaries still share assemblies or test suites today.
+
+```text
+┌──────────────────────────────────────────────────────────┐
+│                       Applications                       │
+├──────────────────────────────────────────────────────────┤
+│   Controls   │   Maps   │   Video   │  Other plugins     │
+├──────────────────────────────────────────────────────────┤
+│                    Ravia UI Runtime                      │
+│   Components · State · Styling · Input · FrameArena      │
+├──────────────────────────────────────────────────────────┤
+│                  Rendering Contracts                     │
+│   Geometry · Frame packets · Textures · Layout metrics   │
+├──────────────────────────────────────────────────────────┤
+│     Layout    │ Typography │ Images │ GPU / Software     │
+├──────────────────────────────────────────────────────────┤
+│                 Platform Abstractions                    │
+├──────────┬───────────┬──────────┬──────────┬─────────────┤
+│  macOS   │  Windows  │  Linux   │   iOS    │  Android    │
+│  Metal   │   DX12    │  Vulkan  │  Metal   │  Vulkan     │
+└──────────┴───────────┴──────────┴──────────┴─────────────┘
+```
+
+**Capabilities flow down the stack. Change impact follows consumers.** Applications compose features and choose hosts. Features use the portable runtime. The runtime describes work through rendering contracts. Layout, typography, images and renderers implement that work using narrow platform capabilities. The bottom row shows the [default graphics backend for each OS](../native/ravia_native/src/platform/mod.rs#L146).
+
+The rows describe responsibilities. They do not require a separate package per row or a direct import of the row below. Both sides can depend on the same contract. For example, managed GPU bindings consume the runtime's frame packet types. The runtime remains independent of the GPU binding. A host or native façade connects implementations without moving feature policy into the engine.
+
+### Independence rules
+
+1. **Keep lower layers independent.** A reusable implementation must build and run its own unit tests without its consumers. Give it contract fixtures or fake providers when needed. Never import an application, sample or concrete feature into a shared lower layer.
+2. **Follow change impact upward.** For a known private change, focus on the owning behavior. At task scope include affected consumers and contract checks. An unchanged prerequisite does not inherit a unit-test obligation from its caller.
+3. **Isolate sibling features.** Controls, Maps, Video and other plugins are independent by default. Declare actual dependencies, including optional integrations, at the narrowest owner. A shared runtime alone creates no test dependency between siblings.
+4. **Separate building from retesting.** Reuse compatible inputs within the permitted build scope. Build missing or stale prerequisites as needed. A Controls test can render through the GPU without scheduling the GPU unit suite.
+5. **Enforce both directions.** Check actual dependencies and test selection. Reject forbidden imports, missing required tests and extra suites with no impact reason. Widen validation for changed shared contracts, uncertain inputs or unknown dependencies. Preserve full integration gates.
+
+The [DX2 verification plan](build-improvement/dx2.plan.md#6-prove-the-workflow-before-switching) defines when reduced checks can take effect. Current contribution gates remain in force until activation. The pipeline below describes frame processing within this architecture.
+
 ## 1. The Architectural Insight: Blazor Meets `gpui`
 
 Unlike WPF, WinUI, MAUI, or Avalonia—which retain *every visual widget* as a long-lived `class` on the GC heap—**Blazor and Zed's Rust `gpui` framework share the exact same top-level architecture**:

@@ -1,21 +1,23 @@
 # Ravia UI build improvement
 
-**DX1 · Modular monorepo and affected validation**
+**DX2 · Independent layers** replaces the remaining DX1 roadmap. Finish the current DX1.3 session and record its actual handoff before starting DX2. Do not start DX1.4–DX1.7 or the alternate grouped test migration.
 
-Planning snapshot, 2026-12-27. Implementation has not started.
+Start with the **[canonical Ravia architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture)**. Use the [DX2 ownership map and diagrams](dx2-architecture.md) to place code and the [independence acceptance cases](dx2.plan.md#independence-acceptance-cases) to decide which tests must run or stay out.
 
-Start with [progress](progress.md) for the next action. The [roadmap](roadmap.md) defines the outcome. The [milestone checklist](milestones/dx1.md) tracks the work needed to get there.
+Start with [progress and the next-session prompt](progress.md). The [roadmap](roadmap.md) explains why the work is ordered this way. The [implementation plan](dx2.plan.md) specifies what to change and how to verify it.
 
-| If you are… | Open |
+| Need | Document |
 |---|---|
-| Picking up a session | [Snapshot and handoff prompt](progress.md) |
-| Coordinating work | [Wave order, ownership and integration](lanes/README.md) |
-| Starting or retiring a step | [Worktree register and main review](lanes/README.md#2-one-worktree-per-step) |
-| Managing Rust outputs | [Per-run cleanup contract](rust-cleanup.md) |
-| Designing a slice | [Implementation plan](dx1.plan.md) and [review findings](dx1.review.md) |
-| Working on a lane | [Build](lanes/lane-a-build.md) · [Selection](lanes/lane-b-selection.md) · [Test isolation](lanes/lane-c-tests.md) · [Verification](lanes/lane-d-verification.md) |
-| Recording results | [Evidence template](evidence.md) and [slice tracker](milestones/dx1.md) |
+| Find the next step and its exit conditions | [DX2 checklist](milestones/dx2.md) |
+| Coordinate concurrent work and integration | [Ownership and worktrees](lanes/README.md) |
+| Reproduce the starting measurements or record new ones | [DX2 evidence](dx2-evidence.md) |
+| Check design risks and responses | [Independent review](dx2.review.md) |
+| Manage native outputs | [Rust cleanup contract](rust-cleanup.md) |
 
-The agreed destination is affected checks for each task and one complete validation per integrated revision. [Current repository rules](../../AGENTS.md) remain in effect until DX1.7. The proposed commands in these documents are design examples.
+Keep one native library with independent internal crates. After verification, use focused checks per edit, affected checks per task and full gates on integration. [Current gate requirements](../../AGENTS.md) apply until the policy change lands.
 
-This track follows the [product roadmap](../roadmap/roadmap.md) conventions. Its wave IDs and lane assignments are local to DX1. Keep build-improvement status here so product teams can continue updating [their own trackers](../roadmap/progress.md) independently.
+## Historical records
+
+[DX1 results](evidence.md) · [DX1 milestones and findings](milestones/dx1.md) · [Original plan](dx1.plan.md) · [Review](dx1.review.md) · [Cleanup design](dx1-1.plan.md) · [Baseline](../benchmarks/validation-baseline.md)
+
+These records explain earlier decisions. If another worktree carries a different queue, preserve its verification evidence and use DX2 for scheduling.

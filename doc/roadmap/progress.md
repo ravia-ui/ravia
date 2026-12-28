@@ -19,7 +19,7 @@ Rules:
 | **Updated** | 2026-12-28 · **`E9c` (`M16j`) implemented on `main` (`8e20e28d`)**: packaged styling check, browser scenario, Glass fallbacks and the M16 report. Its final checks wait for the WebGPU layout work in [issue #17](https://github.com/ravia-ui/ravia/issues/17). |
 | **Branch** | `main` |
 | **Last commit** | `8e20e28d` (`feat(m16): package and check global styling end to end (E9c)`) |
-| **Uncommitted** | Only `doc/build-improvement/**` from the separate DX1 session |
+| **Uncommitted** | Check `git status --short` for current changes. The [DX2 handoff](../build-improvement/progress.md) is tracked separately. |
 | **Current milestone** | 🟡 [M16](milestones/m16.md) in progress (`M16.0` ✅ `584f571` → Wave `9A` ✅ `f218555` → `M9c.1 ∥ M9c.2` ✅ `9144cbe` → Wave `9B` ✅ `52ce7d8` → Wave `9C` ✅ `60dc35c` → Wave `9D` ✅ `d2e3e6f` → `M9c.3` ✅ `954060b5` → **Wave `9E` ✅ `b03f037a`** → **`E9c` (`M16j`)** 🟡 `8e20e28d`, final checks open); [M9](milestones/m9.md) `M9.1` ✅ `26b2c00`, `M9c.1 ∥ M9c.2` ✅ `9144cbe`, `M9c.3` ✅ `954060b5`, **`G-arm64` / `H-arm64`** independent off `26b2c00`, `M9d` waits for `G5 + H4` across all four RIDs. M6c.2b and M10 stay separate. |
 | **Next step** | WebGPU layout rework ([issue #17](https://github.com/ravia-ui/ravia/issues/17)), then the open `E9c` checks and M16 close. Independently, **`G-arm64`** / **`H-arm64`** off `26b2c00` on dedicated ARM64 machines. |
 | **Tests** | **`E9c` (`8e20e28d`):** `make ci` stopped at 1 failing test of 2,098 in `Ravia.Tests` (6,216 B instead of 0 B in `M4cZeroGcAndTestIdTests`, then 3 of 3 runs passed with its class). Format, lint, Rust tests and coverage, and the other C# projects pass: LanguageServer 148, Host.MacOS 25, Compiler 547, Portable 65, Web 233, Three 2,547. Merged C# coverage of the same run is **90.09%** (333,826 of 370,528 lines). `make docs`, `make baseline-test` and 12 browser comparison runs pass. **Not run on this version:** AOT, packaging, `verify-web`, sample timing and phones. |
@@ -153,7 +153,7 @@ Standard commands from the repository root (`make help` lists every target):
 
 ## 8. Prompt for the next session
 
-Copy everything inside the block into a new chat in this repository.
+For the product roadmap, copy the first block. The [DX2 handoff](#build-improvement-after-dx13) is separate.
 
 ```text
 You are continuing work on Ravia UI in this repository.
@@ -166,7 +166,7 @@ Start by reading, in this order:
 5. doc/benchmarks/m16.md (measured results and known gaps)
 6. doc/roadmap/lanes/README.md (worktree protocol, §1.4 Live Parallel Wave Roadmap, and serial merge gate)
 
-State: branch main, E9c (M16j) committed at 8e20e28d and pushed, followed by a roadmap commit. doc/build-improvement/** belongs to the separate DX1 session. make ci stopped at one allocation test that passes when repeated (M4cZeroGcAndTestIdTests). Merged C# coverage is 90.09%. AOT, packaging, verify-web, sample timing and phone checks were left open on purpose. Check git status --short, git log -n 5 --oneline, and git worktree list FIRST.
+State: branch main, E9c (M16j) committed at 8e20e28d and pushed, followed by a roadmap commit. doc/build-improvement/** belongs to the separate build improvement track. make ci stopped at one allocation test that passes when repeated (M4cZeroGcAndTestIdTests). Merged C# coverage is 90.09%. AOT, packaging, verify-web, sample timing and phone checks were left open on purpose. Check git status --short, git log -n 5 --oneline, and git worktree list FIRST.
 
 - Independent **Lane F (M10 Ravia.Three)** and any unrelated sibling worktrees (e.g., `.worktrees/lane-f`, `.worktrees/lane-dx1-0`, `.worktrees/claude-port`) may be active on separate tracks: NEVER touch unrelated worktrees, `native/target/three`, or `/tmp/ravia-lane-f-*`.
 - Dedicated **Lane G (`Ravia.Host.Windows`)** and **Lane H (`Ravia.Host.Linux`)** are off-limits to Mac lanes.
@@ -181,4 +181,16 @@ Rules:
 - Use `gemini-4-neon-high` for `plan-critic`, fresh-context reviewers (Lens A & Lens B), and `spec-auditor` (or `cross-model-review` when requested).
 - Before landing any completed worktrees onto `main`, stop and ask me first (another agent such as Lane F or DX1 may be landing on `main`).
 - Never commit or push `main` without my explicit confirmation; use `Co-Authored-By: Gemini 4 Neon <noreply@google.com>` on commits when asked; use `session-handoff` when wrapping up — and always sync `doc/roadmap/lanes/README.md` (§1.4 Live Parallel Wave Roadmap) alongside `progress.md`, `roadmap.md`, and `milestones/m<N>.md`.
+```
+
+### Build improvement after DX1.3
+
+```text
+Start DX2 in RaviaUi after DX1.3. Read AGENTS.md, the canonical architecture in doc/02-architecture-and-rendering.md, and doc/build-improvement/{README.md,progress.md,dx2.plan.md,dx2-architecture.md,dx2.review.md,milestones/dx2.md,lanes/README.md,dx2-evidence.md}.
+
+Check git status, git log -5, git worktree list and make help. Confirm DX1.3 has ended. If still active, leave it untouched and report the blocker. Otherwise complete DX2.0. Record what actually landed on main, runner and coverage behavior, outstanding checks and owners. Preserve pending work. Do not resume DX1.4–DX1.7.
+
+Then implement DX2.1.0 in a dedicated worktree. Inventory test cases, fixtures, hidden builds, dependencies, timings and coverage. Prove missing or duplicate results fail. Verify the step before moving to DX2.1.1, the separate Maps and fake MapLibre suites.
+
+Keep current gates active. Building a prerequisite must not trigger its unit tests. Preserve one shipped native library and Android NuGet compatibility. Update the DX2 checklist, evidence and handoff. Do not commit or push unless I ask.
 ```

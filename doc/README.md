@@ -28,6 +28,8 @@ It builds on the productive Razor component model and CSS Flexbox/Tailwind-style
 
 ## Documentation Index
 
+Start with the [canonical Ravia architecture and independence rules](02-architecture-and-rendering.md#canonical-ravia-architecture). The [DX2 implementation plan](build-improvement/dx2.plan.md) tracks migration and validation.
+
 1. [**01 — Vision, Problem Statement & Motivation**](./01-vision-and-motivation.md)
    Why existing C# desktop and mobile apps bloat to 300–500 MB, where the memory actually goes, how C# 15 + NativeAOT changes the equation, and Ravia's target memory and performance budgets.
 2. [**02 — Core Architecture: Razor Compiler, Frame Arena & Direct GPU**](./02-architecture-and-rendering.md)

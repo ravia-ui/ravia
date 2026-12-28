@@ -1,5 +1,7 @@
 # DX1 planning review
 
+> **Historical DX1 record.** The current DX1.3 session is the final handoff. DX1.4–DX1.7 and the original rollout criteria are superseded. Use the [DX2 plan](dx2.plan.md) and [current status](progress.md) for all subsequent work.
+
 [Implementation plan](dx1.plan.md) · [Milestone findings](milestones/dx1.md#4-work-found-during-planning-and-building)
 
 **2026-12-27 · Planning review only.** The following independent critique covered the draft before the policy choice. The team selected affected task checks and full checks once per integrated revision. The design incorporates the findings. Verification remains open.

@@ -1,20 +1,6 @@
-# DX1 — Modular monorepo and affected validation
+# DX1 · Historical milestones and findings
 
-| | |
-|---|---|
-| **Status** | 🟡 DX-W1 [complete](../evidence.md#dx-w1-main-review) at `16f15bb4` · DX1.3 awaits authorization |
-| **Updated** | 2026-12-27 |
-| **Spec** | [Roadmap](../roadmap.md) · [Plan](../dx1.plan.md) · [Review](../dx1.review.md) · [Lane playbook](../lanes/README.md) |
-
-**Done when** a developer can preview and run the checks for a change, isolated changes meet the agreed feedback targets, and the coordinator records one successful full validation per integrated revision, including all applicable additional gates. A missed dependency restores full validation until corrected.
-
-## 0. Before starting
-
-- DX1.0 to DX1.2 are complete. Later slices need authorization. Follow [AGENTS.md](../../../AGENTS.md) and current validation rules through the activation change itself.
-- Confirm the branch, base, dirty files, active worktrees and the owner of the validation machine. Coordinate with [product lanes](../../roadmap/lanes/README.md) before touching shared files.
-- Use the [worktree register](../lanes/README.md#2-one-worktree-per-step). Each step, including 4a and 4b separately, requires its own branch, final main review, verified integration record and worktree retirement.
-- Keep the existing renderer, compiler, host, ABI, NativeAOT, zero-allocation and idle behavior intact. Maintain the 1,000-line limit for each non-test source file.
-- For each slice, agree on scope, review its design, implement only the agreed changes, obtain a fresh review, fix findings and record [evidence](../evidence.md). Follow the repository's commit and integration instructions.
+**Retired after the DX1.3 session.** The [DX2 plan](../dx2.plan.md) replaces the remaining queue. Record the final DX1.3 handoff in [the entry record](../dx2-evidence.md#1-entry-record). Preserve the findings below for context.
 
 ## 1. Slices
 
@@ -23,11 +9,8 @@
 | DX1.0 | [A](../lanes/lane-a-build.md) + [D](../lanes/lane-d-verification.md) | Baseline | ✅ Signed off | [`0c089e3e` results](../evidence.md#dx10-main-review) · recorded in `17833951` |
 | DX1.1 | [A](../lanes/lane-a-build.md) | Incremental build and cleanup | ✅ Signed off | `52cdf27b` · [evidence](../evidence.md#dx-w1-main-review) |
 | DX1.2 | [B](../lanes/lane-b-selection.md) | Read-only planner | ✅ Signed off | `16f15bb4` · [evidence](../evidence.md#dx-w1-main-review) |
-| DX1.3 | [B](../lanes/lane-b-selection.md) + A | Execution pilot | ⬜ | — |
-| DX1.4 | [C](../lanes/lane-c-tests.md) | SQLite → Maps | ⬜ | — |
-| DX1.5 | [C](../lanes/lane-c-tests.md) | Measured integration split | ⬜ | — |
-| DX1.6 | [D](../lanes/lane-d-verification.md) | Comparison and failure evidence | ⬜ | — |
-| DX1.7 | Coordinator + D | Policy activation | ⬜ | — |
+| DX1.3 | Runner session | Execution pilot | Handoff pending | [Entry record](../dx2-evidence.md#1-entry-record) |
+| DX1.4–DX1.7 | — | Subsequent work and alternate grouped migration | Superseded | [New checklist](dx2.md) |
 
 ## 2. Steps per slice
 
@@ -48,38 +31,11 @@
 
 ### DX1.3 · Run the selected work
 
-- [ ] Start with the dedicated language server suite. Add compiler, portable, Web and Three examples with their actual native modes.
-- [ ] Reuse existing Make targets where compatible. Capture per-suite results, expected test counts, unavailable environments and actual subprocess failures.
-- [ ] Compare the pilot with full checks. Measure selection overhead, warm time and unintended builds before splitting assemblies.
-
-### DX1.4 · Isolate optional modules
-
-- [ ] **4a, SQLite.** Inventory tests and coverage, then move generator, database and host cases. Preserve row fixtures, analyzer references, native pruning and the combined live-query/render allocation test.
-- [ ] Verify old-to-new test identities and coverage contributions. Register the new suites in the complete solution. Measure warm time and remaining dependency paths.
-- [ ] **4b, Maps.** Use the SQLite evidence to choose the smallest useful grouping. Separate geography, component, native and Web cases where their build needs differ.
-- [ ] Repeat identity and coverage comparison. Keep CLI, packaging, native viewport and web parity checks reachable. Record both checkpoint revisions.
-
-### DX1.5 · Remove the next measured bottleneck
-
-- [ ] Rank remaining work by wall time, nested builds and dependency fan-out. Choose the most expensive separable group.
-- [ ] Move only that group and its required fixtures, or record evidence that a split would not help and agree on a smaller improvement.
-- [ ] Show the before/after graph and elapsed times. Verify serial isolation for shared state, devices and GC-sensitive checks.
-
-### DX1.6 · Prove selection
-
-- [ ] Complete the [comparison register](../evidence.md) on identical inputs. Recheck any evidence invalidated by routing changes.
-- [ ] Demonstrate all eight [blocking scenarios](../dx1.plan.md#6-blocking-scenarios) with negative controls and a restored passing control.
-- [ ] Reconcile fresh coverage and test inventories. Resolve all missed failures, missing gates and unexplained skips. Review feedback budgets and fallback frequency.
-
-### DX1.7 · Activate the policy
-
-- [ ] Name the integration owner and the durable location of revision evidence. Rehearse a combined revision, failure, correction and rollback.
-- [ ] Update repository instructions, contributor documentation, review skills and handoff rules together. Verify the release entry point invokes every required gate without publishing.
-- [ ] Run the final existing gates and fresh-context review. Record the activation revision and only then change the default handoff policy.
+The current session owns the runner pilot and its results. Do not treat activity in its worktree as evidence of integration.
 
 ## 3. Order and next step
 
-DX-W0 and DX-W1 are complete. DX1.3 starts from main when the user authorizes it. Follow the [worktree register](../lanes/README.md#2-one-worktree-per-step) for subsequent checkpoints.
+After the session ends, reconcile the actual delivery as DX2.0. See [the handoff](../progress.md).
 
 ## 4. Work found during planning and building
 
@@ -128,11 +84,4 @@ Keep IDs stable. Add discoveries as they arise. Once a slice is committed and ve
 
 ## 6. Done-when check
 
-- [ ] Contributors can explain and run isolated or broad changes without guessing test names.
-- [ ] Accepted feedback budgets are met on comparable inputs, with cold and warm numbers published.
-- [ ] Moved suites retain their tests, zero-byte assertions and fresh coverage contributions.
-- [ ] Full CI retains ≥90% coverage and zero warnings. All applicable AOT, mobile, docs and specialist gates are accounted for.
-- [ ] A verified revision has one authoritative integration record. Changes after validation invalidate it.
-- [ ] Each step has a main review record and its worktree has been safely retired. No abandoned Rust outputs remain from validation.
-- [ ] Missing dependencies, results or tools cannot become a green status. Rollback has been demonstrated.
-- [ ] All four trackers, lane handoffs and contributor rules agree on the active policy.
+The former DX1 completion criteria have been retired. Check [DX2 acceptance](dx2.md#activation) instead.

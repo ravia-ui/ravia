@@ -1,28 +1,14 @@
-# DX-C · Test and module isolation
+# DX2 C · Test and plugin ownership
 
-| | |
-|---|---|
-| **Status** | ⬜ Planned · no assigned worktree or verified revision |
-| **Owned paths and work** | Scoped test projects, their fixtures, new solutions and the migration inventory |
-| **Coordination** | Reserve edits to existing shared test projects and friend assemblies with the coordinator. B owns routing. Preserve production APIs. |
-| **References** | [Wave table](README.md) · [Plan](../dx1.plan.md) · [Checklist](../milestones/dx1.md) · [Evidence](../evidence.md) |
+[Schedule](README.md) · [Implementation](../dx2.plan.md) · [Checklist](../milestones/dx2.md)
 
-## 1. Wave queue and checklist
+Own test projects, fixtures and the division between portable logic, engine behavior and real platforms. Coordinate public contracts with the platform owners.
 
-- [ ] **DX-W3a · DX1.4a** Inventory [SQLite generator tests](../../../tests/Ravia.Tests/LaneDW4cSqliteGeneratorTests.cs) and [database tests](../../../tests/Ravia.Tests/LaneDW4cSqliteTests.cs). Keep the combined allocation and host test intact. Preserve analyzer loading, generated rows, internals access and native asset selection.
-- [ ] **DX-W3b · DX1.4b** Inventory M5c suites and Web map consumers. Separate geography from renderer and browser integration. Verify shared CLI, package and viewport cases remain selected.
-- [ ] **DX-W4 · DX1.5** Select the next group by measured cost. Candidates include MSBuild subprocesses, packaging, M6b bindgen, mobile configuration and Three math. Preserve the serialization documented in [Ravia.Tests](../../../tests/Ravia.Tests/AssemblyInfo.cs) and [Three](../../../tests/Ravia.Three.Tests/AssemblyInfo.cs) until isolation is proven.
-- [ ] **DX-W5 · DX1.6** Reconcile each moved test and theory case with its new identity, coverage contribution and required native configuration.
+1. Inventory cases and theory rows before any move. Assign logical owners and distinguish unit, contract and integration cases even inside one assembly. Use separate projects for Maps and fake providers. Separate projection checks from dense stress. Keep real decoding, rendering, frame retirement and live integrations visible to routing.
+2. Extract runtime and control-state tests. Keep pure projects free of the rendering harness. Preserve collection and allocation behavior.
+3. Isolate real subprocesses and M2a and M4b outputs, then M6b bindgen. Separate SQLite generator, database and render requirements. Rank remaining groups by observed cost and dependencies.
+4. Identify eligible jobs, hidden writers and sample fixtures for 1.5 and 1.6.
+5. Supply a small managed engine consumer and preserve broad compatibility tests. Cover the Android source-only boundary, legacy package consumers and Web adapter behavior.
+6. Demonstrate each new suite from a clean tree with unrelated inputs absent. Give B the full ownership mapping, including cases that stayed behind.
 
-## 2. Handoff
-
-| Checkpoint | Source revision | Evidence | Pending work |
-|---|---|---|---|
-| First assigned wave | — | — | Await authorization and predecessor checks |
-
-## 3. Next lane prompt
-
-```text
-Read AGENTS.md, doc/build-improvement/progress.md, the DX1 wave table and this lane's checklist. Confirm the current assignment and authorized scope first.
-Start at DX1.4a after the runner pilot. Inventory SQLite consumers and fixtures before moving cases. Explain what will remain in Ravia.Tests and why. Give DX-B the new routing edges and DX-D the before/after discovery inventories and coverage reports.
-```
+Hand off before/after discovery, required assets, changed dependencies, test outcomes and coverage by product assembly to [verification](lane-d-verification.md).
