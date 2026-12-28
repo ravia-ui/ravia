@@ -11,6 +11,7 @@
 | [06A Edge](./skim-studies/06a-edge/) | The sweep ends in a short horizontal edge and a vertical side. The silhouette stays open and reads cleanly at 16 px. | [NuGet](./skim-studies/06a-edge/nuget-128.png) · [IDE](./skim-studies/06a-edge/ide/) |
 | [06B Curl](./skim-studies/06b-curl/) | The silver blade curls back toward the mint dot. The top of the fold aligns with the top of the dot, framing the space between them. | [NuGet](./skim-studies/06b-curl/nuget-128.png) · [IDE](./skim-studies/06b-curl/ide/) |
 | [06C Corner](./skim-studies/06c-corner/) | A separate corner suggests the edge of a screen. It frames the dot most explicitly and has three shapes to read at small sizes. | [NuGet](./skim-studies/06c-corner/nuget-128.png) · [IDE](./skim-studies/06c-corner/ide/) |
+| | | |
 
 Each folder includes light, dark and monochrome SVGs, horizontal and stacked layouts, a banner, a square app master, a package tile and compact icons. The reference designs remain in [05 Reveal](./05-reveal/) and [06 Skim](./06-skim/).
 
