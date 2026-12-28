@@ -160,7 +160,7 @@ public sealed partial class LaneDM9c2ExternalFixtureTests
         // MF1 source audit: external fixtures must contain ZERO RaviaRepoRoot, InternalsVisibleTo, or repo ProjectReference.
         AuditExternalFixtureSources(fixturesSourceDir);
 
-        string tempBase = OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath();
+        string tempBase = OperatingSystem.IsMacOS() ? (Environment.GetEnvironmentVariable("RAVIA_RUN_TMP") ?? "/private/tmp") : Path.GetTempPath();
         string tempRoot = Path.Combine(tempBase, $"ravia-m9c2-{Guid.NewGuid():N}");
         try
         {

@@ -21,7 +21,7 @@ Session handoff:
 - [ ] 2. Read `doc/roadmap/progress.md`, `doc/roadmap/roadmap.md`, `doc/roadmap/lanes/README.md`, `doc/roadmap/milestones/README.md`, and the active `doc/roadmap/milestones/m<N>.md`
 - [ ] 3. Verify what is truly complete & gate-verified vs. still in flight / uncommitted
 - [ ] 4. Update `doc/roadmap/milestones/m<N>.md`, `doc/roadmap/roadmap.md`, `doc/roadmap/lanes/README.md` (§1.4 Live Parallel Wave Roadmap), and `doc/roadmap/progress.md` (plus `known-issues-later.md` if needed)
-- [ ] 5. Run `make clean-temp` to reclaim disposable coverage/AOT/mobile/docs/packaging caches (keeps desktop `debug`/`release` and `native/target/three` warm; never touch active sibling-lane worktrees or `/tmp/ravia-lane-f-*`)
+- [ ] 5. Run `make clean-temp` to reclaim disposable coverage/AOT/mobile/docs/packaging caches (gates already delete their own Rust output, and `artifacts/rust-kept` keeps `make build*` output; never touch active sibling-lane worktrees or `/tmp/ravia-lane-f-*`)
 - [ ] 6. Print a concise summary of changes and the copy-pasteable next-session prompt directly in chat
 ```
 
@@ -43,7 +43,7 @@ Session handoff:
 5. **Sync [`doc/roadmap/roadmap.md`](../../../doc/roadmap/roadmap.md) and [`doc/roadmap/lanes/README.md`](../../../doc/roadmap/lanes/README.md):**
    - Update the affected milestone's `*Status: ...*` line in `roadmap.md` whenever its status or commit hashes change (`⬜` → `🟡` → `✅`). If moving into a milestone that only has an outline (`M5`–`M7`), note in `Next step` and the handoff prompt that its `milestones/m<N>.md` file should be created first against the `pt_app` reference benchmark.
    - **Always update `doc/roadmap/lanes/README.md` §1.4 Live Parallel Wave Roadmap** (and the Separate-Machine / Independent Tracks table when relevant): flip completed wave/window rows from `⬜` to `✅ Done` with their verified commit SHA and lane cell checkmarks, and mark the newly released next wave clearly so the wave table never drifts behind `progress.md`.
-6. **Keep builds lean on handoff:** Run `make clean-temp` before closing out a session after heavy gates (`make ci`, `make aot-check`, `make build-mobile`, `make docs`, `make pack`, `make verify-nuget`) so disposable `TestResults`, NativeAOT `osx-arm64` intermediates, `llvm-cov-target`, mobile cross-compile targets, `learn/_site`, and `artifacts/*` do not accumulate. Never remove another active lane's worktree, `native/target/three`, or active `/tmp/ravia-lane-*` directories.
+6. **Keep builds lean on handoff:** Run `make clean-temp` before closing out a session after heavy gates (`make ci`, `make aot-check`, `make build-mobile`, `make docs`, `make pack`, `make verify-nuget`) so disposable `TestResults`, NativeAOT `osx-arm64` intermediates, `learn/_site`, and packages do not accumulate. Gates remove their own Rust output. Never remove another active lane's worktree, its `artifacts/rust-kept`, or active `/tmp/ravia-lane-*` directories.
 
 ## Next-Session Prompt Template (`progress.md` §8 & Chat Output)
 

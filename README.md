@@ -155,6 +155,7 @@ You need only the .NET 11 SDK to start; Rust and the Android NDK are not needed.
 
 - **.NET 11 SDK** (`11.0.100`+, pinned in [`global.json`](https://github.com/ravia-ui/ravia/blob/main/global.json))
 - **Rust stable toolchain** (`cargo`, `rustfmt`, `clippy`) + [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov) (for the `≥ 90%` Rust coverage gate)
+- **Python 3.12+** as `python3` for most Make targets, including `make build` and `make ci` (the Python that comes with macOS is older). If a target reports that `native/target` is a real directory, run `make rust-adopt`. It moves the directory and deletes nothing
 - **macOS (Apple Silicon)** with Xcode Command Line Tools to run the native desktop samples
 - **C and C++17 compiler** to build the optional 3D engine (`Ravia.Three`, `make build-three`) from source. It compiles the Basis Universal texture transcoder, the Zstd decoder and `meshoptimizer`:
   - macOS: Xcode Command Line Tools; iOS: full Xcode

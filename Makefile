@@ -1,5 +1,38 @@
 .DEFAULT_GOAL := help
 
+# Goals that build Rust run once more under tools/validation/cleanup.py, which owns native/target.
+# Gates get a disposable root, builds a kept one. A baseline snapshot disposes of its own copy.
+RUST_GATES := ci lint fmt fmt-check test test-lane test-macos coverage check check-rust-mobile check-three-flavour check-software-optout check-native-modes aot-check aot-check-mobile pack verify-nuget verify-web verify-web-parity bench
+RUST_KEEPS := build build-release build-three build-ios build-android build-ios-three build-android-three build-mobile clean clean-temp
+ifneq ($(OS),Windows_NT)
+ifneq ($(RAVIA_RUN_EXTERNAL),$(CURDIR))
+# The first word of MAKEFLAGS holds the single-letter flags. Under -n, -q and -t nothing may run.
+rust_flags := $(filter-out -%,$(firstword $(MAKEFLAGS)))
+ifeq ($(if $(findstring =,$(rust_flags)),,$(findstring n,$(rust_flags))$(findstring q,$(rust_flags))$(findstring t,$(rust_flags))),)
+rust_gate := $(filter $(RUST_GATES),$(MAKECMDGOALS))
+rust_keep := $(filter $(RUST_KEEPS),$(MAKECMDGOALS))
+ifneq ($(rust_gate)$(rust_keep),)
+ifneq ($(if $(RAVIA_RUN_ID),$(shell python3 -B tools/validation/cleanup.py inside)),yes)
+rust_mode := $(if $(rust_gate),gate,keep)
+endif
+endif
+endif
+endif
+endif
+
+ifneq ($(rust_mode),)
+ifneq ($(if $(rust_gate),$(rust_keep)),)
+$(error Run $(rust_keep) and $(rust_gate) separately. They use different Rust output folders)
+endif
+# A value on the command line reaches every nested Make, where the runner cannot remove it.
+$(foreach name,CARGO_TARGET_DIR RAVIA_CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR CARGO_BUILD_BUILD_DIR,$(if $(findstring command,$(origin $(name))),$(error $(name) cannot be set for this goal. Cleanup would miss that directory)))
+.PHONY: $(MAKECMDGOALS)
+$(firstword $(MAKECMDGOALS)):
+	@exec python3 -B tools/validation/cleanup.py $(rust_mode) -- $(MAKE) $(MAKECMDGOALS)
+$(filter-out $(firstword $(MAKECMDGOALS)),$(MAKECMDGOALS)): $(firstword $(MAKECMDGOALS))
+	@:
+else
+
 # Set only in a baseline snapshot. Normal recipes run directly, without a Python process.
 ifneq ($(strip $(RAVIA_TIMINGS)),)
 dx_time = python3 -B tools/validation/reporting.py $(1)
@@ -33,20 +66,20 @@ RUST_THREE_TARGET := native/target/three
 RUST_NOSW_TARGET := native/target/no-software
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj
 
-.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-portable test-macos test-web-sln check-native-modes worktree-add worktree-list worktree-remove coverage aot-check aot-check-mobile docs docs-serve model-tool-test pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage
+.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-portable test-macos test-web-sln check-native-modes worktree-add worktree-list worktree-remove coverage aot-check aot-check-mobile docs docs-serve model-tool-test pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage rust-adopt
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: ## Build C# solution (and Rust native workspace if present) in Debug
-	@if [ -n "$(RUST_MANIFEST)" ]; then \
+build: ## Build incrementally in Debug: the solution and Rust workspace, or one project ([PROJECT=src/...])
+	@if [ -n "$(RUST_MANIFEST)" ] && [ -z "$(PROJECT)" ]; then \
 		env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) --workspace; \
 		if [ "$$(uname -s)" = "Darwin" ] && [ -f native/target/debug/libravia_native.dylib ]; then \
 			tools/ravia-cargo-build.sh --fix-macos-dylib native/target/debug/libravia_native.dylib; \
 		fi; \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
-		dotnet build $(DOTNET_SLN); \
+		dotnet build $(or $(PROJECT),$(DOTNET_SLN)); \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
@@ -77,6 +110,8 @@ check-three-flavour: ## Must-fail checks: an unknown RaviaNativeFlavor fails wit
 	fi
 	@grep -q "RAVIA_FLAVOR" artifacts/check-three-flavour.log || { cat artifacts/check-three-flavour.log; exit 1; }
 	@echo "Verified RaviaNativeFlavor=foo fails with RAVIA_FLAVOR"
+	tools/ravia-cargo-build.sh --manifest $(RUST_MANIFEST) --package ravia_native --lib-name ravia_native --target-os desktop --profile debug --crate-type both
+	@test -f native/target/debug/libravia_native.a || { echo "error: no default-flavour library to check"; exit 1; }
 	@for lib in native/target/debug/libravia_native.a native/target/release/libravia_native.a; do \
 		if [ -f "$$lib" ] && nm -g "$$lib" 2>/dev/null | grep -q "ravia_three_"; then \
 			echo "error: default-flavour $$lib exports ravia_three_* symbols"; exit 1; \
@@ -267,6 +302,8 @@ worktree-add: ## Create an isolated parallel agent worktree under .worktrees/lan
 	@mkdir -p .worktrees
 	@branch="$${BRANCH:-lane/$(LANE)}"; \
 	git worktree add ".worktrees/lane-$(LANE)" -b "$$branch" main
+	@# Link native/target from the start, so that a raw cargo or dotnet build does not create a real folder.
+	@runner=".worktrees/lane-$(LANE)/tools/validation/cleanup.py"; [ ! -f "$$runner" ] || python3 -B "$$runner" adopt
 
 worktree-list: ## List active git worktrees on this machine
 	git worktree list
@@ -276,6 +313,8 @@ worktree-remove: ## Remove a completed parallel agent worktree (LANE=a..e)
 		echo "usage: make worktree-remove LANE=a"; \
 		exit 2; \
 	fi
+	@# A crashed run keeps its scratch outside the worktree. Only this worktree's records can find it.
+	@runner=".worktrees/lane-$(LANE)/tools/validation/cleanup.py"; [ ! -f "$$runner" ] || python3 -B "$$runner" recover
 	git worktree remove ".worktrees/lane-$(LANE)"
 
 coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
@@ -440,19 +479,15 @@ baseline-test: ## Test the DX1 measurement tools without starting a product buil
 ci: fmt-check lint model-tool-test coverage ## Run full local CI quality gates (fmt, analyzers/clippy, coverage)
 
 clean: ## Remove .NET, Rust, and coverage build artifacts
-	@if [ -n "$(RUST_MANIFEST)" ]; then \
-		env -u CARGO_TARGET_DIR cargo clean --manifest-path $(RUST_MANIFEST); \
-	fi
-	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
-		env -u CARGO_TARGET_DIR cargo clean --manifest-path $(M6B_RUST_MANIFEST); \
-	fi
+	@# Not `cargo clean`: it would remove only the link and leave the kept build behind.
+	rm -rf native/target/* native/target/.[!.]* samples/Ravia.Samples.M6b/rust/target/* samples/Ravia.Samples.M6b/rust/target/.[!.]*
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet clean $(DOTNET_SLN); \
 	fi
 	rm -rf target TestResults tests/*/TestResults BenchmarkDotNet.Artifacts artifacts/nuget *.profraw *.profdata learn/_site learn/.astro learn/api/*.yml learn/api/.manifest learn/src/content/docs/api learn/obj
 
 clean-temp: ## Remove disposable test results, AOT/mobile caches, llvm-cov/no-software/M6b Cargo caches, Learn build outputs, and packed artifacts (keeps desktop debug/release and three caches warm)
-	rm -rf TestResults tests/*/TestResults samples/*/bin/Release/aot-publish samples/*/bin/Release/aot-publish-nosw samples/*/bin/Release/net11.0/osx-arm64 samples/*/obj/Release/net11.0/osx-arm64 native/target/llvm-cov-target native/target/no-software native/target/aarch64-apple-ios native/target/aarch64-apple-ios-sim native/target/aarch64-linux-android native/target/xcframework samples/Ravia.Samples.M6b/rust/target learn/_site learn/.astro learn/api learn/src/content/docs/api learn/obj tools/rider-plugin/build artifacts/nuget artifacts/coverage artifacts/previews artifacts/web-e2e artifacts/web-parity *.profraw *.profdata BenchmarkDotNet.Artifacts
+	rm -rf TestResults tests/*/TestResults samples/*/bin/Release/aot-publish samples/*/bin/Release/aot-publish-nosw samples/*/bin/Release/net11.0/osx-arm64 samples/*/obj/Release/net11.0/osx-arm64 native/target/llvm-cov-target native/target/no-software native/target/aarch64-apple-ios native/target/aarch64-apple-ios-sim native/target/aarch64-linux-android native/target/xcframework samples/Ravia.Samples.M6b/rust/target/* learn/_site learn/.astro learn/api learn/src/content/docs/api learn/obj tools/rider-plugin/build artifacts/nuget artifacts/coverage artifacts/previews artifacts/web-e2e artifacts/web-parity *.profraw *.profdata BenchmarkDotNet.Artifacts
 
 disk-usage: ## Show top workspace, Rust target, and /tmp/ravia-* disk consumers
 	@echo "=== Workspace ==="
@@ -461,3 +496,8 @@ disk-usage: ## Show top workspace, Rust target, and /tmp/ravia-* disk consumers
 	@du -sh native/target/* 2>/dev/null | sort -hr || true
 	@echo "=== /tmp/ravia-* ==="
 	@du -shc /tmp/ravia-* 2>/dev/null | sort -hr | head -n 10 || echo "none"
+
+rust-adopt: ## Move an existing native/target directory into the kept build root (deletes nothing)
+	python3 -B tools/validation/cleanup.py adopt
+
+endif

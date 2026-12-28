@@ -224,9 +224,11 @@ def benchmark(gate, temp, report):
     env = dict(os.environ, TMPDIR=str(scratch) + "/", TMP=str(scratch),
                TEMP=str(scratch), MSBUILDDISABLENODEREUSE="1")
     for key in ("CARGO_TARGET_DIR", "RAVIA_CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR",
-                "CARGO_BUILD_BUILD_DIR", "RAVIA_TIMINGS", "MAKEFLAGS", "MAKEOVERRIDES",
+                "CARGO_BUILD_BUILD_DIR", "RAVIA_TIMINGS", "RAVIA_RUN_ID", "RAVIA_RUN_TMP", "MAKEFLAGS", "MAKEOVERRIDES",
                 "MFLAGS", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
         env.pop(key, None)
+    # The snapshot is this run's private checkout, so Make must not start a second owner in it.
+    env["RAVIA_RUN_EXTERNAL"] = str(root)
     report["inputs"] = snapshot(root)
     check_cargo_paths(root, env)
     if gate == "language":

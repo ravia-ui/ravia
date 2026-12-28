@@ -573,7 +573,7 @@ public sealed class LaneBM16ReloadAndStaleFilesTests
         // Part 2: Real multi-step MSBuild dotnet build under /tmp/ravia-b9e-* with EmitCompilerGeneratedFiles=true
         // using SDK default $(IntermediateOutputPath)generated (NOT setting CompilerGeneratedFilesOutputPath!).
         string repoRoot = FindRepoRoot();
-        string baseTmp = Directory.Exists("/private/tmp") ? "/private/tmp" : "/tmp";
+        string baseTmp = Directory.Exists("/private/tmp") ? (Environment.GetEnvironmentVariable("RAVIA_RUN_TMP") ?? "/private/tmp") : "/tmp";
         string tempDir = Path.Combine(baseTmp, "ravia-b9e-" + Guid.NewGuid().ToString("N"));
         try
         {

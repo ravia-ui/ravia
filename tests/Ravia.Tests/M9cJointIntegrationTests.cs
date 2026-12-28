@@ -91,7 +91,7 @@ public sealed class M9cJointIntegrationTests
         string repoRoot = LocateRepoRoot();
         string repoVersion = ReadRepoVersion(repoRoot);
         string tempBase = OperatingSystem.IsMacOS() && Directory.Exists("/private/tmp")
-            ? "/private/tmp"
+            ? Environment.GetEnvironmentVariable("RAVIA_RUN_TMP") ?? "/private/tmp"
             : Path.GetTempPath();
         string tempRoot = Path.Combine(tempBase, $"ravia-m9c-joint-{Guid.NewGuid():N}");
 

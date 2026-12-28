@@ -556,7 +556,7 @@ public sealed class M9MacOsBaselineTests(Xunit.Abstractions.ITestOutputHelper ou
     {
         string macProj = Path.Combine(repoRoot, "src", "Ravia.Host.MacOS", "Ravia.Host.MacOS.csproj");
         string macTargets = Path.Combine(repoRoot, "src", "Ravia.Host.MacOS", "buildTransitive", "Ravia.Host.MacOS.targets");
-        string tempBase = OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath();
+        string tempBase = OperatingSystem.IsMacOS() ? (Environment.GetEnvironmentVariable("RAVIA_RUN_TMP") ?? "/private/tmp") : Path.GetTempPath();
         string tempRoot = Path.Combine(tempBase, $"ravia-m9-1d-smoke-{Guid.NewGuid():N}");
         try
         {

@@ -51,7 +51,7 @@ The five points form one managed-only experiment. They share managed outputs, ne
 | `native/target/{debug,aarch64-apple-ios-sim}` | Desktop and simulator builds, including dependencies and incremental objects. |
 | `native/target/{no-software,three}` | Isolated Clippy configurations. Three also built simulator outputs. |
 | `native/target/llvm-cov-target` and `native/target/three/llvm-cov-target` | Instrumented builds, raw profiles and coverage data. |
-| `samples/Ravia.Samples.M6b/rust/target` | Sample artifacts and separate LLVM coverage. [Make](../../Makefile#L289) removes the nested coverage directory after the check. |
+| `samples/Ravia.Samples.M6b/rust/target` | Sample artifacts and separate LLVM coverage. [Make](../../Makefile) removes the nested coverage directory after the check. |
 | Project `bin`, `obj`, native staging, test fixtures and private temporary directory | Additional generated files and copies of native libraries. Counted in total scratch only. |
 
 Redirecting Cargo alone would miss [wrapper overrides](../../tools/ravia-cargo-build.sh#L195), [MSBuild project paths](../../src/Ravia.App/msbuild/Ravia.Native.SourceBuild.proj#L17) and test fixtures. The baseline uses a disposable source copy for that reason. The normal `make clean-temp` leaves desktop and Three caches warm. Per-run disposal for ordinary development commands belongs to DX1.1.
@@ -134,7 +134,7 @@ DX1_FIX="$PWD/tools/ravia-cargo-build.sh" RUSTC_WRAPPER="$PWD/artifacts/dx1/host
 | **Command** | **2,853.32** | Includes wrapper and Make overhead |
 | **Driver total** | **2,901.11** | Includes 6.84 s deleting the scratch directory |
 
-The managed stage consumed **66.8%** of elapsed command time. Formatting and lint together consumed another **28.2%**. The build summary reported two iOS SDK warnings for deprecated Xamarin settings. Gradle also reported deprecations. After test failure a separate diagnostic used the same [merge expression](../../Makefile#L295) against all seven fresh Cobertura reports before disposal. The result was **90.14%** (320,618 / 355,708 lines). The gate remains failed.
+The managed stage consumed **66.8%** of elapsed command time. Formatting and lint together consumed another **28.2%**. The build summary reported two iOS SDK warnings for deprecated Xamarin settings. Gradle also reported deprecations. After test failure a separate diagnostic used the same [merge expression](../../Makefile) against all seven fresh Cobertura reports before disposal. The result was **90.14%** (320,618 / 355,708 lines). The gate remains failed.
 
 ### Managed suites
 
@@ -212,7 +212,7 @@ The first three snapshots started from `8d5cb0f3d9fe28309a2f596e71b9733b5609d473
 
 ### F8 · Cold Clippy on macOS
 
-[Make](../../Makefile#L11) supplies a [compiler wrapper](../../tools/ravia-macos-rustc.sh) for `lint` and `coverage`, including those stages of `ci`. The wrapper waits for successful proc-macro compilation, then passes just the emitted dylib to the existing alignment check before Cargo can load it. It runs other compiler commands directly and propagates failures. Other platforms, raw Cargo and the public runtime are unchanged.
+[Make](../../Makefile) supplies a [compiler wrapper](../../tools/ravia-macos-rustc.sh) for `lint` and `coverage`, including those stages of `ci`. The wrapper waits for successful proc-macro compilation, then passes just the emitted dylib to the existing alignment check before Cargo can load it. It runs other compiler commands directly and propagates failures. Other platforms, raw Cargo and the public runtime are unchanged.
 
 The hook defers to explicit wrapper environment settings, including an empty `RUSTC_WRAPPER`. It also defers on Cargo configuration files mentioning wrappers or includes, and on command-line `CARGO_HOME` or `HOME` overrides. Older macOS Make can see different values during parsing and recipe execution. Configurations that opt out still need a working host linker or their own wrapper.
 

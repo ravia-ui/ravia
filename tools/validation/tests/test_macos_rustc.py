@@ -64,6 +64,7 @@ class MacRustcTests(unittest.TestCase):
             uname.chmod(0o755)
             env["PATH"] = str(self.root) + os.pathsep + env["PATH"]
             env["CARGO_HOME"] = str(self.root)
+            env["RAVIA_RUN_EXTERNAL"] = str(self.root)  # Inspect the recipes behind the cleanup runner.
             env.update(overrides)
             # Exercise the target-specific environment with the real recipe replaced.
             return subprocess.check_output(

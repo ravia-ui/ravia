@@ -2510,7 +2510,7 @@ public sealed class LaneEM9c3RegistrationAndDiagnosticsTests
 
     private static string CreateTempDir(string prefix)
     {
-        string baseDir = OperatingSystem.IsMacOS() && Directory.Exists("/private/tmp") ? "/private/tmp" : Path.GetTempPath();
+        string baseDir = OperatingSystem.IsMacOS() && Directory.Exists("/private/tmp") ? (Environment.GetEnvironmentVariable("RAVIA_RUN_TMP") ?? "/private/tmp") : Path.GetTempPath();
         string path = Path.Combine(baseDir, $"{prefix}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;

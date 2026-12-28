@@ -224,7 +224,7 @@ public sealed unsafe partial class M6a2SwiftPluginPipelineAndTemplateTests
         }
 
         string tempBase = OperatingSystem.IsMacOS() && Directory.Exists("/private/tmp")
-            ? "/private/tmp"
+            ? Environment.GetEnvironmentVariable("RAVIA_RUN_TMP") ?? "/private/tmp"
             : Path.GetTempPath();
         string tempRoot = Path.Combine(tempBase, $"ravia-plugin-tpl-{Guid.NewGuid():N}");
         string hiveDir = Path.Combine(tempRoot, "hive");

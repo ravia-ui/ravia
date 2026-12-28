@@ -6,7 +6,7 @@
 
 ## 1. Scope and examples
 
-The problem is the work a developer must repeat after a small edit. The repository has an existing set of scoped solutions, but [lint](../../Makefile#L210) forces a full managed rebuild and [coverage](../../Makefile#L281) invokes multiple Rust configurations and the complete managed solution. [Desktop AOT](../../Makefile#L300) publishes 15 samples in sequence. It is separate from [CI](../../Makefile#L440), as are [phone publishes](../../tools/aot-check-mobile.sh), Learn and several specialist checks. Measure them separately.
+The problem is the work a developer must repeat after a small edit. The repository has an existing set of scoped solutions, but [lint](../../Makefile) forces a full managed rebuild and [coverage](../../Makefile) invokes multiple Rust configurations and the complete managed solution. [Desktop AOT](../../Makefile) publishes 15 samples in sequence. It is separate from [CI](../../Makefile), as are [phone publishes](../../tools/aot-check-mobile.sh), Learn and several specialist checks. Measure them separately.
 
 The following commands describe the intended interface after implementation.
 
@@ -70,7 +70,7 @@ Reuse one successful full validation of the identical revision and configuration
 
 ### Runner safeguards
 
-- Prefer existing Make targets when they preserve requested settings. [Test-lane](../../Makefile#L239) currently forwards only project and optional filter. Extend the runner to pass native mode, fresh result paths and configuration explicitly. Preserve `-nr:false`. Avoid starting overlapping builds in one working tree.
+- Prefer existing Make targets when they preserve requested settings. [Test-lane](../../Makefile) currently forwards only project and optional filter. Extend the runner to pass native mode, fresh result paths and configuration explicitly. Preserve `-nr:false`. Avoid starting overlapping builds in one working tree.
 - Keep compiler, trim, AOT and Clippy strictness. Reuse build output only when the exact configuration was built successfully and all required native/generated assets are current. Keep clean verification available.
 - Require fresh, per-suite execution evidence. Reject missing reports, absent required cases, zero executed tests, unexpected skips, failed subprocesses and incomplete pipelines. A task may explicitly require only a build or document check if no tests apply. An unknown code change cannot take that path.
 - Follow the [Rust cleanup contract](rust-cleanup.md) for all repository validation entry points. Keep flavours isolated, reuse compatible Rust outputs within a run and delete run-owned Rust builds, coverage files and scratch on exit. Treat failed cleanup as a failed check.
@@ -83,7 +83,7 @@ These are **future** changes. A means add and M means modify. Moves require pres
 | Slice | Files | Reuse and result |
 |---|---|---|
 | DX1.0 | A `tools/validation/reporting.py`, `tools/validation/tests/test_reporting.py`, `doc/benchmarks/validation-baseline.md`. M `Makefile` | Time current recipes, capture real exit status, record nested time without double counting. |
-| DX1.1 | M `Makefile`, `tools/ravia-cargo-build.sh`, `src/Ravia.App/msbuild/Ravia.Native.SourceBuild.proj` and affected staging paths. M `AGENTS.md` and handoff instructions for cleanup only. A `tools/validation/cleanup.py` and tests. | Enforce per-run ownership and cleanup across nested processes. Preserve native staging and stale-output safeguards. |
+| DX1.1 | M `Makefile` and the test fixtures with fixed temporary paths. The [design](dx1-1.plan.md) uses links, so the Cargo wrapper and MSBuild files stay unchanged. M `AGENTS.md` and handoff instructions for cleanup only. A `tools/validation/cleanup.py` and tests. | Enforce per-run ownership and cleanup across nested processes. Preserve native staging and stale-output safeguards. |
 | DX1.2 | A `tools/validation/{modules.json,changes.py,graph.py,planner.py}` and matching tests. M `Makefile` | Reuse the root solution and existing scoped solutions. Audit explicit edges. |
 | DX1.3 | A `tools/validation/runner.py` and `tests/test_runner.py` beneath that directory. M reporting, manifest and `Makefile` | Wrap existing scoped test and Cargo commands. Pilot on the language server before broadening. |
 | DX1.4a | A `solutions/Ravia.Sqlite.slnx` and `tests/Ravia.Sqlite{,.Generators,.Integration}.Tests/`. M `RaviaUi.slnx`, test projects, affected friend assemblies, manifest, coverage checks. Move `tests/Ravia.Tests/LaneDW4cSqlite*Tests.cs` cases. | Preserve source generator references, database fixtures, host and package tests. |

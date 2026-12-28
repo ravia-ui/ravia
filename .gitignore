@@ -36,7 +36,8 @@ project.fragment.lock.json
 launchSettings.json.user
 
 # Native Symbols & Rust (ravia_native / wgpu)
-target/
+# No trailing slash: native/target is a link that tools/validation/cleanup.py manages.
+target
 *.pdb
 *.dSYM/
 *.ilk
