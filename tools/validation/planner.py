@@ -110,6 +110,8 @@ def normalize(data, root):
     manifest = {"schema_version": SCHEMA_VERSION, "solution": data["solution"], "full": data["full"],
                 "full_integration": data.get("full_integration", []),
                 "templates": data.get("templates", {}), "graph": data.get("graph", {}),
+                "quick_suites": data.get("quick_suites", {}),
+                "allowed_skips": allowed_skips(data.get("allowed_skips", [])),
                 "checks": checks, "modules": modules}
     named = [*manifest["full"], *manifest["full_integration"], *manifest["templates"].values()]
     for item in checks.values():
@@ -119,9 +121,20 @@ def normalize(data, root):
         named += [*module["checks"], *module["integration"], *(g["check"] for g in module["test_groups"])]
     if set(named) - set(checks):
         raise ManifestError(f"unknown checks {sorted(set(named) - set(checks))}")
+    for node, name in manifest["quick_suites"].items():
+        if name not in checks or not checks[name]["suite"] or not any(node in m["projects"] for m in modules):
+            raise ManifestError(f"quick_suites: {node} or {name} is unknown")
     if not manifest["full"]:
         raise ManifestError("full names no check, so an escalation would select nothing")
     return manifest
+
+
+def allowed_skips(entries):
+    """Tests that may be skipped, by full name. Each needs a reason that a reader can check."""
+    for entry in entries:
+        if set(entry) != {"test", "reason"} or not all(str(entry[key]).strip() for key in entry):
+            raise ManifestError(f"allowed_skips needs a test and a reason: {entry}")
+    return {entry["test"]: entry["reason"] for entry in entries}
 
 
 def covers(module, path):

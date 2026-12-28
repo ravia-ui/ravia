@@ -1,0 +1,9 @@
+{
+  "solution": {
+    "path": "../../RaviaUi.slnx",
+    "projects": [
+      "tests/Ravia.Tests/Ravia.Tests.csproj",
+      "tests/Ravia.Three.Tests/Ravia.Three.Tests.csproj"
+    ]
+  }
+}

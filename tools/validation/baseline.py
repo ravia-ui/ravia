@@ -18,6 +18,7 @@ import tomllib
 import xml.etree.ElementTree as ET
 
 from processes import NestedBuilds
+from results import suites
 
 ROOT = Path(__file__).resolve().parents[2]
 LSP = "tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj"
@@ -67,20 +68,6 @@ def sample_disk(run, root, temp):
         run["peak_bytes"] = max(total, run.get("peak_bytes", 0))
     if None not in rust:
         run["repo_rust_target_peak_bytes"] = max(sum(rust), run.get("repo_rust_target_peak_bytes", 0))
-
-
-def suites(root):
-    reports = []
-    for path in sorted(root.glob("tests/*/TestResults/*.trx")):
-        tree = ET.parse(path)
-        times = tree.find("{*}Times")
-        slow = sorted(((r.get("duration", ""), r.get("testName", ""))
-                       for r in tree.findall(".//{*}UnitTestResult")), reverse=True)
-        reports.append({"project": path.parents[1].name,
-                        "counts": tree.find(".//{*}Counters").attrib,
-                        "times": times.attrib if times is not None else {},
-                        "slowest": slow[:5]})
-    return reports
 
 
 def stop_group(proc):

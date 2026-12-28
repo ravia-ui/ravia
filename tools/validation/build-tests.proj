@@ -1,0 +1,11 @@
+<Project DefaultTargets="Build">
+  <!-- Builds every test project with what it needs, side by side. `make coverage` runs this before any suite starts,
+       because `dotnet test` on a solution otherwise mixes building and testing. -->
+  <ItemGroup>
+    <TestProject Include="$(MSBuildThisFileDirectory)../../tests/*/*.Tests.csproj" />
+  </ItemGroup>
+
+  <Target Name="Build">
+    <MSBuild Projects="@(TestProject)" BuildInParallel="true" />
+  </Target>
+</Project>

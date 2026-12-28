@@ -6,10 +6,10 @@
 
 | Required handoff | Recorded state |
 |---|---|
-| DX1.3 session closure and owner | Pending |
-| Reviewed base, final main revision, pending diff and conflicts | Pending. Planning snapshot was `a2a17475`. |
-| Runner and coverage changes actually present | Pending. Inspect targets, tool sources and results independently. |
-| CI, coverage, AOT, other checks, failures and follow-up owners | Pending. Keep the existing F16 timing history. |
+| DX1.3 session closure and owner | Work finished on 29 December 2026 in the runner session. Accepted by the user and committed on main the same day. |
+| Reviewed base, final main revision, pending diff and conflicts | CI base `8e20e28d`, then updated to `d2dcaf50`, which changed only documents. No conflicts. The final main revision is the commit that adds [the closing record](dx1-3.plan.md#12-closing-record). |
+| Runner and coverage changes actually present | `make quick`, `make affected` and the faster `make coverage`, listed in [the closing record](dx1-3.plan.md#12-closing-record). All results of the first two are advisory. |
+| CI, coverage, AOT, other checks, failures and follow-up owners | Full CI passed on the second run, after one failure of [F14](milestones/dx1.md#4-work-found-during-planning-and-building). Coverage 90.10%. AOT and docs were not run. F10, F14, F16 and F19 need owners. |
 | DX2.0 verification and inventory base | Pending |
 
 ### Pre-handoff observations on 29 December 2026

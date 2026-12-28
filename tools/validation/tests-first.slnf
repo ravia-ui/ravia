@@ -1,0 +1,12 @@
+{
+  "solution": {
+    "path": "../../RaviaUi.slnx",
+    "projects": [
+      "tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj",
+      "tests/Ravia.Host.MacOS.Tests/Ravia.Host.MacOS.Tests.csproj",
+      "tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj",
+      "tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj",
+      "tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj"
+    ]
+  }
+}

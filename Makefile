@@ -2,7 +2,7 @@
 
 # Goals that build Rust run once more under tools/validation/cleanup.py, which owns native/target.
 # Gates get a disposable root, builds a kept one. A baseline snapshot disposes of its own copy.
-RUST_GATES := ci lint fmt fmt-check test test-lane test-macos coverage check check-rust-mobile check-three-flavour check-software-optout check-native-modes aot-check aot-check-mobile pack verify-nuget verify-web verify-web-parity bench
+RUST_GATES := ci lint fmt fmt-check test test-lane test-macos coverage check check-rust-mobile check-three-flavour check-software-optout check-native-modes aot-check aot-check-mobile pack verify-nuget verify-web verify-web-parity bench quick affected
 RUST_KEEPS := build build-release build-three build-ios build-android build-ios-three build-android-three build-mobile clean clean-temp
 ifneq ($(OS),Windows_NT)
 ifneq ($(RAVIA_RUN_EXTERNAL),$(CURDIR))
@@ -38,6 +38,8 @@ ifneq ($(strip $(RAVIA_TIMINGS)),)
 dx_time = python3 -B tools/validation/reporting.py $(1)
 dx_trx = --logger trx
 endif
+# A runner passes its own empty folder, so an old report can never count.
+test_reports = $(if $(TEST_RESULTS),--logger trx --results-directory "$(TEST_RESULTS)",$(dx_trx))
 
 COVERAGE_MIN := 90
 DOCS_PORT ?= 9099
@@ -278,19 +280,19 @@ test-lane: ## Run fast single-project tests for a parallel lane without lingerin
 		exit 2; \
 	fi
 	@if [ -n "$(FILTER)" ]; then \
-		$(call dx_time,test.lane) dotnet test $(dx_trx) -nr:false "$(PROJECT)" --filter "$(FILTER)"; \
+		$(call dx_time,test.lane) dotnet test $(test_reports) -nr:false "$(PROJECT)" --filter "$(FILTER)"; \
 	else \
-		$(call dx_time,test.lane) dotnet test $(dx_trx) -nr:false "$(PROJECT)"; \
+		$(call dx_time,test.lane) dotnet test $(test_reports) -nr:false "$(PROJECT)"; \
 	fi
 
 test-portable: ## Run isolated portable ManagedOnly test solution (zero Cargo, zero desktop/mobile hosts)
-	dotnet test solutions/Ravia.Core.slnx -nr:false -p:RaviaNativeMode=ManagedOnly
+	dotnet test $(test_reports) solutions/Ravia.Core.slnx -nr:false -p:RaviaNativeMode=ManagedOnly
 
 test-macos: ## Run isolated macOS desktop host test solution (Ravia.MacOS.slnx)
 	dotnet test solutions/Ravia.MacOS.slnx -nr:false
 
 test-web-sln: ## Run isolated Web test solution (solutions/Ravia.Web.slnx) in ManagedOnly mode
-	dotnet test solutions/Ravia.Web.slnx -nr:false -p:RaviaNativeMode=ManagedOnly
+	dotnet test $(test_reports) solutions/Ravia.Web.slnx -nr:false -p:RaviaNativeMode=ManagedOnly
 
 check-native-modes: ## Verify isolated M9.1E native modes, RaviaTargets, Prebuilt, ManagedOnly, and per-OS split heads against local NuGet feed
 	tools/verify-nuget-m9-modes.sh
@@ -318,6 +320,12 @@ worktree-remove: ## Remove a completed parallel agent worktree (LANE=a..e)
 	@runner=".worktrees/lane-$(LANE)/tools/validation/cleanup.py"; [ ! -f "$$runner" ] || python3 -B "$$runner" recover
 	git worktree remove ".worktrees/lane-$(LANE)"
 
+# Record that a line ran, not how often. Counting made one test take 211 s instead of 9 s, with the same covered lines.
+COVERAGE_ONCE := DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.SingleHit=true
+# The compiler, macOS and Ravia.Tests suites build repository projects in place, so Ravia.Tests waits for the other two.
+# Three starts no builds and takes longest, so it runs beside Ravia.Tests.
+TEST_GROUPS := tools/validation/tests-first.slnf tools/validation/tests-second.slnf
+
 coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 	@set -e; if [ -n "$(RUST_MANIFEST)" ]; then \
 		command -v cargo-llvm-cov >/dev/null 2>&1 || { echo "error: cargo-llvm-cov not installed (run: cargo install cargo-llvm-cov --locked)"; exit 1; }; \
@@ -330,9 +338,13 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		set -e; \
-		rm -rf tests/*/TestResults TestResults; \
-		$(call dx_time,coverage.managed) dotnet test $(dx_trx) $(DOTNET_SLN) --collect:"XPlat Code Coverage"; \
-		$(call dx_time,coverage.merge) python3 -c 'import glob, os, sys, xml.etree.ElementTree as ET; files = glob.glob("tests/*/TestResults/*/coverage.cobertura.xml"); assert files, "No Cobertura XML generated"; merged = {}; [merged.__setitem__((pkg.attrib.get("name",""), os.path.normpath(os.path.join(root.findtext(".//sources/source") or "", cls.attrib.get("filename",""))), ln.attrib["number"]), max(merged.get((pkg.attrib.get("name",""), os.path.normpath(os.path.join(root.findtext(".//sources/source") or "", cls.attrib.get("filename",""))), ln.attrib["number"]), 0), int(ln.attrib["hits"]))) for f in files for root in [ET.parse(f).getroot()] for pkg in root.findall(".//package") for cls in pkg.findall(".//class") for ln in cls.findall("./lines/line")]; valid = len(merged); covered = sum(1 for h in merged.values() if h > 0); pct = (100.0 * covered / valid) if valid else 0.0; print(f"C# Merged Line Coverage: {pct:.2f}% ({covered}/{valid} lines, min $(COVERAGE_MIN)%)"); sys.exit(0 if pct >= $(COVERAGE_MIN) else 1)'; \
+		rm -rf tests/*/TestResults TestResults artifacts/coverage.json; \
+		$(call dx_time,coverage.restore) dotnet restore $(DOTNET_SLN); \
+		$(call dx_time,coverage.build) dotnet msbuild tools/validation/build-tests.proj; \
+		failed=0; for group in $(TEST_GROUPS); do \
+			$(call dx_time,coverage.managed) dotnet test $(dx_trx) $$group --no-build --collect:"XPlat Code Coverage" -- $(COVERAGE_ONCE) || failed=1; \
+		done; [ $$failed = 0 ] || exit 1; \
+		$(call dx_time,coverage.merge) python3 -B tools/validation/coverage.py $(DOTNET_SLN) --minimum $(COVERAGE_MIN) --report artifacts/coverage.json; \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
@@ -482,6 +494,13 @@ baseline-test: ## Test the DX1 measurement tools without starting a product buil
 .PHONY: affected-plan
 affected-plan: ## Explain which checks the current changes need, without building (BASE=<commit>)
 	@python3 -B tools/validation/planner.py $(if $(BASE),--base "$(BASE)")
+
+.PHONY: quick affected
+quick: ## Check formatting and the most relevant tests of the current changes (BASE=<commit>), advisory
+	@python3 -B tools/validation/runner.py quick $(if $(BASE),--base "$(BASE)")
+
+affected: ## Run every task check the current changes need, with complete suites (BASE=<commit>), advisory
+	@python3 -B tools/validation/runner.py affected $(if $(BASE),--base "$(BASE)")
 
 ci: fmt-check lint model-tool-test coverage ## Run full local CI quality gates (fmt, analyzers/clippy, coverage)
 

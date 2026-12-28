@@ -1,6 +1,6 @@
 # Ravia UI build improvement
 
-**DX2 · Independent layers** replaces the remaining DX1 roadmap. Finish the current DX1.3 session and record its actual handoff before starting DX2. Do not start DX1.4–DX1.7 or the alternate grouped test migration.
+**DX2 · Independent layers** replaces the remaining DX1 roadmap. DX1.3 is finished, see its [closing record](dx1-3.plan.md#12-closing-record). DX2 can start. Do not start DX1.4–DX1.7 or the alternate grouped test migration.
 
 Start with the **[canonical Ravia architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture)**. Use the [DX2 ownership map and diagrams](dx2-architecture.md) to place code and the [independence acceptance cases](dx2.plan.md#independence-acceptance-cases) to decide which tests must run or stay out.
 
@@ -20,6 +20,6 @@ Keep one native library with independent internal crates. After verification, us
 
 ## Historical records
 
-[DX1 results](evidence.md) · [DX1 milestones and findings](milestones/dx1.md) · [Original plan](dx1.plan.md) · [Review](dx1.review.md) · [Cleanup design](dx1-1.plan.md) · [Baseline](../benchmarks/validation-baseline.md)
+[DX1 results](evidence.md) · [DX1 milestones and findings](milestones/dx1.md) · [Original plan](dx1.plan.md) · [Review](dx1.review.md) · [Cleanup design](dx1-1.plan.md) · [Runner](dx1-3.plan.md) · [Test split measurements](dx1-4.plan.md) · [Baseline](../benchmarks/validation-baseline.md)
 
 These records explain earlier decisions. If another worktree carries a different queue, preserve its verification evidence and use DX2 for scheduling.

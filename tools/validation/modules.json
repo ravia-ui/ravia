@@ -15,6 +15,12 @@
     }
   },
   "templates": {"format": "fmt.managed", "build": "build.strict", "shell": "text.shell-syntax"},
+  "quick_suites": {
+    "src/Ravia/Ravia.csproj": "test.portable", "src/Ravia.Bridge/Ravia.Bridge.csproj": "test.portable",
+    "src/Ravia.Controls/Ravia.Controls.csproj": "test.portable", "src/Ravia.Navigation/Ravia.Navigation.csproj": "test.web",
+    "src/Ravia.RichText/Ravia.RichText.csproj": "test.web", "src/Ravia.Video/Ravia.Video.csproj": "test.web"
+  },
+  "allowed_skips": [],
   "full": ["ci.full"],
   "full_integration": [
     "aot.desktop", "aot.mobile-android", "aot.mobile-ios", "build.android", "build.ios", "build.android-three", "build.ios-three",
@@ -24,8 +30,8 @@
   "checks": [
     {"id": "ci.full", "stage": "full", "command": ["make", "ci"], "tools": ["dotnet", "cargo", "cargo-llvm-cov", "python3"], "configuration": "Debug", "native_mode": "Source", "features": ["default", "no-default-features", "three"], "outputs": ["Merged C# coverage >= 90%", "Rust coverage >= 90% per configuration"]},
 
-    {"id": "text.whitespace", "command": ["git", "diff", "--check", "{base}"], "tools": ["git"], "outputs": ["Exit 0"], "note": "Untracked files are not covered until they are added"},
-    {"id": "text.shell-syntax", "command": ["bash", "-n", "{files}"], "tools": ["bash"], "outputs": ["Exit 0"]},
+    {"id": "text.whitespace", "command": ["bash", "tools/validation/textcheck.sh", "whitespace", "{base}"], "tools": ["bash", "git"], "outputs": ["Exit 0"]},
+    {"id": "text.shell-syntax", "command": ["bash", "tools/validation/textcheck.sh", "syntax", "{files}"], "tools": ["bash"], "outputs": ["Exit 0"]},
     {"id": "validation.selftest", "command": ["make", "baseline-test"], "tools": ["python3", "git"], "outputs": ["All planner and measurement tests pass"]},
 
     {"id": "prep.compiler", "stage": "prerequisite", "command": ["dotnet", "build", "src/Ravia.Compiler/Ravia.Compiler.csproj", "-nr:false"], "tools": ["dotnet"], "configuration": "Debug", "framework": "netstandard2.0", "native_mode": "none", "outputs": ["src/Ravia.Compiler/bin/Debug/netstandard2.0/Ravia.Compiler.dll"], "covered_by": "ci.full"},
@@ -38,7 +44,7 @@
     {"id": "build.strict", "cleanup": "gate", "command": ["dotnet", "build", "{subject}", "-nr:false", "-p:TreatWarningsAsErrors=true"], "tools": ["dotnet"], "configuration": "Debug", "outputs": ["0 warnings"], "covered_by": "ci.full"},
 
     {"id": "test.ravia", "suite": true, "command": ["make", "test-lane", "PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj"], "projects": ["tests/Ravia.Tests/Ravia.Tests.csproj"], "depends": ["prep.sample-m4b"], "tools": ["dotnet", "cargo", "uniffi-bindgen-cs"], "configuration": "Debug", "framework": "net11.0", "native_mode": "Source", "features": ["default"], "outputs": ["Executed tests > 0", "Failed tests = 0"], "covered_by": "ci.full"},
-    {"id": "test.portable", "suite": true, "command": ["make", "test-portable"], "filtered_command": ["make", "test-lane", "PROJECT=tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj", "FILTER={filter}"], "projects": ["tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj"], "tools": ["dotnet"], "configuration": "Debug", "framework": "net11.0", "native_mode": "ManagedOnly", "outputs": ["Executed tests > 0", "Failed tests = 0"], "covered_by": "ci.full"},
+    {"id": "test.portable", "suite": true, "command": ["make", "test-portable"], "filtered_command": ["dotnet", "test", "-nr:false", "tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj", "-p:RaviaNativeMode=ManagedOnly", "--filter", "{filter}"], "projects": ["tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj"], "tools": ["dotnet"], "configuration": "Debug", "framework": "net11.0", "native_mode": "ManagedOnly", "outputs": ["Executed tests > 0", "Failed tests = 0"], "covered_by": "ci.full"},
     {"id": "test.macos", "suite": true, "command": ["make", "test-lane", "PROJECT=tests/Ravia.Host.MacOS.Tests/Ravia.Host.MacOS.Tests.csproj"], "projects": ["tests/Ravia.Host.MacOS.Tests/Ravia.Host.MacOS.Tests.csproj"], "tools": ["dotnet", "cargo"], "configuration": "Debug", "framework": "net11.0", "rid": "osx-arm64", "native_mode": "Source", "features": ["default"], "outputs": ["Executed tests > 0", "Failed tests = 0"], "covered_by": "ci.full"},
     {"id": "test.compiler", "suite": true, "command": ["make", "test-lane", "PROJECT=tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj"], "projects": ["tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj"], "tools": ["dotnet"], "configuration": "Debug", "framework": "net11.0", "native_mode": "none", "outputs": ["Executed tests > 0", "Failed tests = 0"], "covered_by": "ci.full"},
     {"id": "test.language-server", "suite": true, "command": ["make", "test-lane", "PROJECT=tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj"], "projects": ["tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj"], "tools": ["dotnet"], "configuration": "Debug", "framework": "net11.0", "native_mode": "none", "outputs": ["Executed tests > 0", "Failed tests = 0"], "covered_by": "ci.full"},
