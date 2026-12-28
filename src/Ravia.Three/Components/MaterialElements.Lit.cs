@@ -62,19 +62,19 @@ public abstract partial class StandardMaterialElement<TMaterial> : MaterialEleme
         bool changed = false;
         if (Changed(ref _color, Color, fresh))
         {
-            Object.Color = _color!.Value;
+            Place(AnimatedKind.Color, _color!.Value, fresh);
             changed = true;
         }
 
         if (Changed(ref _emissive, Emissive, fresh))
         {
-            Object.Emissive = _emissive!.Value;
+            Place(AnimatedKind.Emissive, _emissive!.Value, fresh);
             changed = true;
         }
 
         if (Changed(ref _emissiveIntensity, EmissiveIntensity, fresh))
         {
-            Object.EmissiveIntensity = _emissiveIntensity!.Value;
+            Place(AnimatedKind.EmissiveIntensity, _emissiveIntensity!.Value, fresh);
             changed = true;
         }
 
@@ -98,13 +98,13 @@ public abstract partial class StandardMaterialElement<TMaterial> : MaterialEleme
 
         if (Changed(ref _roughness, Roughness, fresh))
         {
-            Object.Roughness = _roughness!.Value;
+            Place(AnimatedKind.Roughness, _roughness!.Value, fresh);
             changed = true;
         }
 
         if (Changed(ref _metalness, Metalness, fresh))
         {
-            Object.Metalness = _metalness!.Value;
+            Place(AnimatedKind.Metalness, _metalness!.Value, fresh);
             changed = true;
         }
 
@@ -160,19 +160,19 @@ public sealed partial class MeshLambertMaterial : MaterialElement<THREE.MeshLamb
         bool changed = false;
         if (Changed(ref _color, Color, fresh))
         {
-            Object.Color = _color!.Value;
+            Place(AnimatedKind.Color, _color!.Value, fresh);
             changed = true;
         }
 
         if (Changed(ref _emissive, Emissive, fresh))
         {
-            Object.Emissive = _emissive!.Value;
+            Place(AnimatedKind.Emissive, _emissive!.Value, fresh);
             changed = true;
         }
 
         if (Changed(ref _emissiveIntensity, EmissiveIntensity, fresh))
         {
-            Object.EmissiveIntensity = _emissiveIntensity!.Value;
+            Place(AnimatedKind.EmissiveIntensity, _emissiveIntensity!.Value, fresh);
             changed = true;
         }
 
@@ -247,19 +247,19 @@ public sealed partial class MeshPhongMaterial : MaterialElement<THREE.MeshPhongM
         bool changed = false;
         if (Changed(ref _color, Color, fresh))
         {
-            Object.Color = _color!.Value;
+            Place(AnimatedKind.Color, _color!.Value, fresh);
             changed = true;
         }
 
         if (Changed(ref _emissive, Emissive, fresh))
         {
-            Object.Emissive = _emissive!.Value;
+            Place(AnimatedKind.Emissive, _emissive!.Value, fresh);
             changed = true;
         }
 
         if (Changed(ref _emissiveIntensity, EmissiveIntensity, fresh))
         {
-            Object.EmissiveIntensity = _emissiveIntensity!.Value;
+            Place(AnimatedKind.EmissiveIntensity, _emissiveIntensity!.Value, fresh);
             changed = true;
         }
 
@@ -548,19 +548,19 @@ public sealed partial class MeshToonMaterial : MaterialElement<THREE.MeshToonMat
         bool changed = false;
         if (Changed(ref _color, Color, fresh))
         {
-            Object.Color = _color!.Value;
+            Place(AnimatedKind.Color, _color!.Value, fresh);
             changed = true;
         }
 
         if (Changed(ref _emissive, Emissive, fresh))
         {
-            Object.Emissive = _emissive!.Value;
+            Place(AnimatedKind.Emissive, _emissive!.Value, fresh);
             changed = true;
         }
 
         if (Changed(ref _emissiveIntensity, EmissiveIntensity, fresh))
         {
-            Object.EmissiveIntensity = _emissiveIntensity!.Value;
+            Place(AnimatedKind.EmissiveIntensity, _emissiveIntensity!.Value, fresh);
             changed = true;
         }
 
@@ -609,7 +609,7 @@ public sealed partial class MeshMatcapMaterial : MaterialElement<THREE.MeshMatca
         bool changed = false;
         if (Changed(ref _color, Color, fresh))
         {
-            Object.Color = _color!.Value;
+            Place(AnimatedKind.Color, _color!.Value, fresh);
             changed = true;
         }
 

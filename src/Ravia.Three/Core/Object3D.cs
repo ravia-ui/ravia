@@ -10,7 +10,7 @@
 // Not ported: isObject3D (use `is`), EventDispatcher events ('added', 'removed', 'childadded', 'childremoved',
 // 'dispose') and dispose(), toJSON, getObjectByProperty/getObjectsByProperty (JS-dynamic property lookup; use
 // GetObjectById/GetObjectByName or Traverse), onBeforeRender/onAfterRender/onBeforeShadow/onAfterShadow (F1b
-// renderer hooks), intersectsFrustum (renderer hook), raycast (Raycaster ships in M10d), animations (M10e),
+// renderer hooks), intersectsFrustum (renderer hook), raycast (Raycaster ships in M10d), animations (a glTF asset has them),
 // customDepthMaterial/customDistanceMaterial (shadows, later milestone). userData and the tag are copied by
 // reference (three.js deep-clones userData through JSON).
 
@@ -29,6 +29,7 @@ public partial class Object3D
 
     private readonly ChildCollection _children = new();
     private string? _uuid;
+    private ImportedName? _imported;
     private object? _tag;
     private Vector3 _up;
     private Vector3 _position;
@@ -77,6 +78,39 @@ public partial class Object3D
     /// <summary>The name of the object (default empty; not required to be unique).</summary>
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The name three.js would give this object of a glTF file: sanitized, and unique within the file. Clips go by it while the
+    /// object has the <see cref="Name"/> it had when this was set. Null at other times and for all other objects.
+    /// </summary>
+    internal string? ClipName
+    {
+        get => _imported is { } imported && string.Equals(imported.Name, Name, StringComparison.Ordinal) ? imported.ClipName : null;
+        set => Import(value, isNode: false);
+    }
+
+    private sealed record ImportedName(string Name, string ClipName, bool IsNode);
+
+    /// <summary>Sets <see cref="ClipName"/>.</summary>
+    /// <param name="clipName">The name.</param>
+    /// <param name="isNode">Whether three.js gives the object the name of its node instead, so that clips must not find it by this one
+    /// while <see cref="StandsForParent"/> is set.</param>
+    internal void Import(string? clipName, bool isNode) =>
+        _imported = clipName == null && !isNode ? null : new ImportedName(Name, clipName ?? string.Empty, isNode);
+
+    /// <summary>
+    /// Whether this mesh, camera or light is all that its parent has, a node of a glTF file. In three.js it would be that node. Ends
+    /// when the object gets another parent.
+    /// </summary>
+    internal bool StandsForParent { get; set; }
+
+    /// <summary>Whether a path with this node name means the object. Also takes a UUID, but does not create one.</summary>
+    internal bool Matches(string name) =>
+        (!(StandsForParent && ClipName != null && _imported!.IsNode) && MatchesName(name)) || (_uuid != null && string.Equals(_uuid, name, StringComparison.Ordinal));
+
+    private bool MatchesName(string name) => ClipName is { } clipName
+        ? PropertyBinding.IsSanitized(name, clipName)
+        : string.Equals(Name, name, StringComparison.Ordinal) || PropertyBinding.IsSanitized(Name, name);
+
     /// <summary>The type of the object (three.js <c>type</c>, e.g. <c>"Object3D"</c>, <c>"Mesh"</c>).</summary>
     public virtual string Type => "Object3D";
 
@@ -87,6 +121,7 @@ public partial class Object3D
         private set
         {
             field = value;
+            StandsForParent = false;
             if (value is not null) DetachedTarget = false;
         }
     }
@@ -206,6 +241,7 @@ public partial class Object3D
     {
         ArgumentNullException.ThrowIfNull(source);
         Name = source.Name;
+        _imported = source._imported;
         _up = source._up;
         _position = source._position;
         source.EnsureQuaternion();
@@ -242,6 +278,7 @@ public partial class Object3D
                 {
                     pending = children[i].Clone();
                     Add(pending);
+                    pending.StandsForParent = children[i].StandsForParent;
                     pending = null;
                 }
             }

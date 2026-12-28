@@ -130,4 +130,5 @@ Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every f
 
 - **Milestone 9 — Windows & Linux Desktop Hosts *(Separate Hardware Track)*:** Native Win32 + D3D12/WARP and Wayland/X11 + Vulkan/Lavapipe hosts.
 - **Milestone 10 — `Ravia.Three` *(Active Independent Track)*:** three.js-compatible native 3D scene graph and R3F-style `.ravia` components over the shared `wgpu` device. Lately:
+  - **Animation:** `Motion` lets parameters of 3D elements glide to new values, and `AnimationMixer` plays and blends clips. `GltfAsset.Animations` now holds clips that you can play; code that reads the raw channels uses `GltfAsset.SourceAnimations` instead. See [Animate a scene](/three/animation/).
   - **Changed: camera controls face their target from the first frame.** Before, the first picture looked straight ahead until someone dragged. The default camera of `<ThreeCanvas>` faces the origin from the start, too. If your first picture looks different now, set the `Target` of the controls, or turn the camera in `OnCreated`.

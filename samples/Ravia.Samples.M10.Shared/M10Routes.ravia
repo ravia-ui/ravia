@@ -117,6 +117,10 @@
         {
             <TextLabels />
         }
+        else if (_route == AnimationRoute)
+        {
+            <AnimatedNodes />
+        }
         else if (_route == PickingRoute)
         {
             <InteractivePicking />
@@ -167,6 +171,11 @@
     /// <summary>Shows real glTF models (plan m10c F3a-4 part 3).</summary>
     public void ShowLoaderGallery() => Show(LoaderGalleryRoute);
 
+    private const int AnimationRoute = 35;
+
+    /// <summary>Shows clips on named objects and gliding parameters (plan m10e F4-1).</summary>
+    public void ShowAnimation() => Show(AnimationRoute);
+
     // Route 33: the scripted SciFiHelmet + HDR memory run (plan m10c §8), opt-in via RAVIA_M10_BENCH=helmet. It is not
     // in the page list and hides that list (full-height canvas).
     private const int HelmetBenchRoute = 33;
@@ -186,6 +195,7 @@
         "text" => TextLabelsRoute,
         "gltf" => LoaderInspectRoute,
         "gallery" => LoaderGalleryRoute,
+        "animation" => AnimationRoute,
         _ => SeamsRoute,
     };
 
@@ -285,6 +295,7 @@
         new(nameof(LabeledViewerRoute), "Labeled viewer"),
         new(nameof(EditorRoute), "Editor"),
         new(nameof(TextLabelsRoute), "3D text"),
+        new(nameof(AnimationRoute), "Animation"),
     ];
 
     private static string? PageOf(int route) => route switch
@@ -308,6 +319,7 @@
         LabeledViewerRoute => nameof(LabeledViewerRoute),
         EditorRoute => nameof(EditorRoute),
         TextLabelsRoute => nameof(TextLabelsRoute),
+        AnimationRoute => nameof(AnimationRoute),
         _ => null,
     };
 
@@ -332,6 +344,7 @@
         nameof(LabeledViewerRoute) => LabeledViewerRoute,
         nameof(EditorRoute) => EditorRoute,
         nameof(TextLabelsRoute) => TextLabelsRoute,
+        nameof(AnimationRoute) => AnimationRoute,
         _ => _route,
     });
 

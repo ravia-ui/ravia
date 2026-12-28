@@ -243,6 +243,37 @@ fn camera_constraints_survive_float_conversion() {
 }
 
 #[test]
+fn groups_around_shared_parts_count() {
+    let model = |count: usize, node: Value, joint: bool| {
+        let part = json!({"attributes":{"POSITION":0}});
+        let mut root = json!({"asset":{"version":"2.0"},"meshes":[{"primitives":[part, part]}],
+            "cameras":[{"type":"perspective","perspective":{"znear":1,"yfov":1}}],
+            "extensionsUsed":["KHR_lights_punctual"],
+            "extensions":{"KHR_lights_punctual":{"lights":[{"type":"point"}]}},
+            "nodes":vec![node; count],"scenes":[{"nodes":(0..count).collect::<Vec<_>>()}]});
+        if joint {
+            root["skins"] = json!([{"joints":(0..count).collect::<Vec<_>>()}]);
+        }
+        header(&root)
+    };
+    let light = json!({"KHR_lights_punctual":{"light":0}});
+    // One object for the scene, and 3, 4, 5 or 6 for each node.
+    assert!(model(5461, json!({"mesh":0}), false).is_ok());
+    assert!(model(4095, json!({"mesh":0}), true).is_ok());
+    assert_eq!(model(4096, json!({"mesh":0}), true), Err(Error::LIMIT));
+    assert!(model(3276, json!({"mesh":0,"camera":0}), false).is_ok());
+    assert_eq!(
+        model(3277, json!({"mesh":0,"camera":0}), false),
+        Err(Error::LIMIT)
+    );
+    assert!(model(2730, json!({"mesh":0,"extensions":light}), false).is_ok());
+    assert_eq!(
+        model(2731, json!({"mesh":0,"extensions":light}), false),
+        Err(Error::LIMIT)
+    );
+}
+
+#[test]
 fn metadata_camera_and_expansion() {
     let mut root = json!({"asset":{"version":"2.0"},"cameras":[{"type":"perspective","perspective":{"znear":0.1,"yfov":0.9}},{"type":"orthographic","orthographic":{"znear":0,"zfar":1,"xmag":1,"ymag":1}}],"nodes":[{"camera":0}],"scenes":[{"nodes":[0]}]});
     let src = root.to_string();

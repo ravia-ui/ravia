@@ -73,6 +73,9 @@ function instances(json) {
   const nodes = list(json.nodes);
   const meshes = new Set();
   const scenes = list(json.scenes);
+  const joints = new Set(list(json.skins).flatMap(skin => list(skin.joints)));
+  const uses = new Map(); // mesh -> nodes
+  for (const { mesh } of nodes) uses.set(mesh, (uses.get(mesh) ?? 0) + 1);
   let objects = Math.max(1, scenes.length);
   let bytes = 512 + 8 * scenes.length + 2048 * list(json.cameras).length + 1024 * objects;
   for (const scene of scenes) {
@@ -90,17 +93,23 @@ function instances(json) {
       const primitives = list(json.meshes?.[node.mesh]?.primitives);
       if (primitives.length) meshes.add(node.mesh);
       objects += primitives.length;
-      const joints = list(json.skins?.[node.skin]?.joints).length;
+      const light = node.extensions?.KHR_lights_punctual;
+      // The parts of a shared mesh get a group, unless the node is that group (validate.rs, `hierarchy`).
+      if (primitives.length > 1 && uses.get(node.mesh) > 1 && (node.camera !== undefined || light || joints.has(index))) {
+        objects++;
+        bytes += 1024;
+      }
+      const bones = list(json.skins?.[node.skin]?.joints).length;
       for (const { mode = 4, targets } of primitives) {
         if (mode < 4) bytes += 256; // a warning
-        else bytes += 1280 + 4 * list(targets).length + (node.skin === undefined ? 0 : 128 + 8 * joints);
+        else bytes += 1280 + 4 * list(targets).length + (node.skin === undefined ? 0 : 128 + 8 * bones);
         if (mode >= 4 && node.skin !== undefined) skinned.set(node.skin, (skinned.get(node.skin) ?? 0) + 1);
       }
       if (node.camera !== undefined) {
         objects++;
         bytes += 2048;
       }
-      if (node.extensions?.KHR_lights_punctual) {
+      if (light) {
         objects += 2;
         bytes += 8192;
       }
@@ -110,6 +119,78 @@ function instances(json) {
     for (const [skin, count] of skinned) bytes += 256 * count * list(json.skins?.[skin]?.joints).filter(joint => !shown.has(joint)).length;
   }
   return { bytes, meshes, objects: Math.max(objects, nodes.length) };
+}
+
+/** The nodes that get a name (GltfNames.cs, `AddTree`): those below a scene or a target of a clip, and the joints of their skins. */
+function namedNodes(json) {
+  const nodes = list(json.nodes);
+  const targets = list(json.animations).flatMap(({ channels }) => list(channels).map(({ target }) => target?.node));
+  const open = [...list(json.scenes).flatMap(scene => list(scene.nodes)), ...targets];
+  const complete = new Set();
+  while (open.length) {
+    const index = open.pop();
+    if (!nodes[index] || complete.has(index)) continue;
+    complete.add(index);
+    for (const child of list(nodes[index].children)) open.push(child);
+  }
+  // What is below a joint gets none from the skin.
+  const skins = new Set([...complete].map(index => nodes[index].skin));
+  const joints = [...skins].flatMap(skin => list(json.skins?.[skin]?.joints)).filter(joint => nodes[joint]);
+  return new Set([...complete, ...joints]);
+}
+
+/**
+ * What the names that clips use take, and the clips beside their keys (GltfNames.cs, GltfClips.cs). A little too much: every name
+ * counts as if another object had it too, so that it needs a number.
+ */
+function clips(json) {
+  const text = length => 96 + 2 * length;
+  // Each name once, because many nodes may share a part with a long one. `length` is without the characters that a path uses,
+  // and with a number; `own` is for cleaning it, and once more with the number.
+  const names = (parts, fallback = 0) => parts.map(({ name }) => {
+    const clean = name ? name.replace(/[[\].:/]/g, '').length : fallback;
+    const length = clean && clean + 12;
+    return { length, own: (name || fallback ? text(name?.length || fallback) : 0) + text(length) };
+  });
+  const [scenes, nodes, meshes] = [list(json.scenes), list(json.nodes), list(json.meshes)];
+  const kinds = [names(meshes, 12), names(list(json.cameras)), names(list(json.extensions?.KHR_lights_punctual?.lights), 12)];
+  const nodeNames = names(nodes);
+  let bytes = 256 * (1 + scenes.length + nodes.length + total(kinds, kind => kind.length));
+  bytes += total(names(scenes), scene => scene.own) + total(kinds[1], camera => camera.own);
+
+  // All nodes decide whether a part is shared, but only those with a name use it.
+  const uses = kinds.map(() => new Map());
+  const parts = nodes.map(({ mesh, camera, extensions }) => [mesh, camera, extensions?.KHR_lights_punctual?.light]);
+  parts.forEach(ids => ids.forEach((id, kind) => uses[kind].set(id, (uses[kind].get(id) ?? 0) + 1)));
+  const named = [...namedNodes(json)];
+  const [usedMeshes, , usedLights] = kinds.map((_, kind) => new Set(named.map(i => parts[i][kind])));
+  for (const i of named) {
+    // A node without a name gets one of up to 64 characters.
+    bytes += nodeNames[i].own + (nodeNames[i].length ? 0 : text(64));
+    parts[i].forEach((id, kind) => {
+      const part = kinds[kind][id];
+      if (!part || uses[kind].get(id) < 2) return;
+      // A name for each node that shares the part. The group around several primitives has none itself.
+      bytes += text((kind === 0 && list(meshes[id].primitives).length > 1 ? 0 : part.length) + 24);
+    });
+  }
+  kinds[2].forEach((light, i) => { if (usedLights.has(i)) bytes += light.own; });
+  // Every primitive has a name.
+  kinds[0].forEach((mesh, i) => {
+    if (usedMeshes.has(i)) bytes += 64 + mesh.own + list(meshes[i].primitives).length * (8 + text(mesh.length));
+  });
+
+  const paths = new Set();
+  for (const { channels } of list(json.animations)) {
+    bytes += 256 + 192 * list(channels).length;
+    for (const { target } of list(channels)) {
+      const key = `${target?.node} ${target?.path}`;
+      if (!nodes[target?.node] || paths.has(key)) continue;
+      paths.add(key);
+      bytes += text((nodeNames[target.node].length || 64) + 12);
+    }
+  }
+  return bytes;
 }
 
 /** The maps of a material in the order in which GltfMaterials.cs checks them, and as it names them. */
@@ -279,7 +360,7 @@ export function measure(json, before, glb, bin, packed, images) {
     images: total(unique(images), bytes => bytes.length),
     // The text three times, 512 bytes for every value, the table, and the data packed and unpacked.
     load: 3 * text + 512 * count + table + tables + bin.length + geometry + largest,
-    kept: table + metadata + tables + bin.length + geometry + scenes.bytes + numbers(before, scenes.meshes) + variants(before, scenes.meshes)
+    kept: table + metadata + tables + bin.length + geometry + scenes.bytes + numbers(before, scenes.meshes) + variants(before, scenes.meshes) + clips(before)
       + 2048 * (materials.length + 2) + 1024 * total(materials, material => knownSlots(material).length) + 256 * (images.length + chains.length) + 2048 * plain.length
       + total(chains, ({ size }) => size),
     texture: most(chains, ({ work }) => work),
@@ -304,7 +385,7 @@ function exceeded(use, limits) {
   const amount = key => (key === 'decode' ? use.decode(limits.page) : use[key]);
   const parts = Object.keys(NAMES).filter(key => (key === 'file' ? use.file >= limits.file : amount(key) > limits[key])).map(key => `${NAMES[key]} ${mib(amount(key))} (limit ${mib(limits[key])})`);
   if (use.side > limits.side) parts.push(`uncompressed image ${use.side} pixels wide or high (limit ${limits.side})`);
-  if (use.objects > MAX_OBJECTS) parts.push(`more than ${MAX_OBJECTS} nodes, primitives, lights (each counts twice), cameras and scenes together`);
+  if (use.objects > MAX_OBJECTS) parts.push(`more than ${MAX_OBJECTS} nodes, primitives, groups around the primitives of shared meshes, lights (each counts twice), cameras and scenes together`);
   if (use.nodeDepth > MAX_NODE_DEPTH) parts.push(`more than ${MAX_NODE_DEPTH} nodes below each other`);
   if (use.jsonDepth > MAX_JSON_DEPTH) parts.push(`JSON values nested ${use.jsonDepth} deep (limit ${MAX_JSON_DEPTH})`);
   if (use.elements > MAX_ELEMENTS) parts.push(`${use.elements} elements in all accessors (limit ${MAX_ELEMENTS})`);

@@ -191,10 +191,105 @@ test('objects count once per scene, and meshes that no scene shows not at all', 
   await check([
     [lights(1), [], null, null],
     [lights(13), [], phone, /^memory kept 3\d\.\d MiB \(limit 30\.0 MiB\)$/],
-    [lights(20), [], both, /^more than 16384 nodes, primitives, lights \(each counts twice\), cameras and scenes together$/],
+    [lights(20), [], both, /^more than 16384 nodes, primitives, groups around the primitives of shared meshes, lights \(each counts twice\), cameras and scenes together$/],
     [hidden, [], null, null],
     [shown(hidden), [], phone, /^memory kept/],
   ]);
+});
+
+test('a group around the parts of a shared mesh counts, but only beside something else', async () => {
+  const model = (count, extra) => {
+    const part = { attributes: { POSITION: 0 } };
+    const built = build({
+      cameras: [{ type: 'perspective', perspective: { yfov: 1, znear: 1 } }], meshes: [{ primitives: [part, part] }],
+      accessors: [{ bufferView: 0, componentType: 5126, type: 'VEC3', count: 3 }],
+    }, [{ bytes: Buffer.alloc(36) }]);
+    return { ...built, json: { ...built.json, nodes: Array.from({ length: count }, () => ({ mesh: 0, ...extra })), scenes: [{ nodes: Array.from({ length: count }, (_, i) => i) }] } };
+  };
+  // Five objects for each node with a camera, and one for the scene.
+  await check([
+    [model(3300, { camera: 0 }), [], both, /more than 16384 nodes, primitives, groups around the primitives of shared meshes, /],
+    [model(3276, { camera: 0 }), [], null, null],
+    [model(3300, {}), [], null, null],
+  ]);
+});
+
+test('long names count as often as the reader keeps them', async () => {
+  const lens = { type: 'perspective', perspective: { yfov: 1, znear: 1 } };
+  const scene = (nodes, more) => ({ json: { asset: { version: '2.0' }, nodes, scenes: [{ nodes: nodes.map((_, i) => i) }], ...more }, bin: Buffer.alloc(0) });
+  // As in BindingTests.ANameWithoutUsableCharactersCountsOnce: nothing is left of the names, however many nodes use them.
+  const dots = '.'.repeat(100_000);
+  const light = { KHR_lights_punctual: { light: 0 } };
+  const cleaned = scene(Array.from({ length: 1600 }, () => ({ camera: 0, extensions: light })), {
+    cameras: [{ name: dots, ...lens }], extensionsUsed: ['KHR_lights_punctual'], extensions: { KHR_lights_punctual: { lights: [{ name: dots, type: 'point' }] } },
+  });
+  // 1600 cameras with a name of their own that is 20,000 long: 62 MiB.
+  const shared = scene(Array.from({ length: 1600 }, () => ({ camera: 0 })), { cameras: [{ name: 'a'.repeat(20_000), ...lens }] });
+  // Clips that move the same node share the path.
+  const moved = count => {
+    const model = scene([{ name: 'a'.repeat(100_000) }], {
+      accessors: [{ bufferView: 0, componentType: 5126, type: 'SCALAR', count: 2, min: [0], max: [1] }, { bufferView: 1, componentType: 5126, type: 'VEC3', count: 2 }],
+      bufferViews: [{ buffer: 0, byteLength: 8 }, { buffer: 0, byteOffset: 8, byteLength: 24 }], buffers: [{ byteLength: 32 }],
+      animations: Array.from({ length: count }, () => ({ samplers: [{ input: 0, output: 1 }], channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }] })),
+    });
+    const bin = Buffer.alloc(32);
+    bin.writeFloatLE(1, 4);
+    return { ...model, bin };
+  };
+  // The same where a scene shows only the first node, or where a clip or a skin asks for all of them.
+  const hidden = { ...shared, json: { ...shared.json, scenes: [{ nodes: [0] }] } };
+  const all = shared.json.nodes.map((_, i) => i);
+  const boned = { ...hidden, json: { ...hidden.json, nodes: [{ camera: 0, skin: 0 }, ...shared.json.nodes.slice(1)], skins: [{ joints: all.slice(1) }] } };
+  const aimed = moved(1600);
+  aimed.json = { ...aimed.json, nodes: shared.json.nodes, cameras: shared.json.cameras, scenes: [{ nodes: [0] }], animations: aimed.json.animations.map((clip, node) => ({ ...clip, channels: [{ sampler: 0, target: { node, path: 'translation' } }] })) };
+  await check([
+    [cleaned, [], null, null],
+    [shared, [], phone, /^memory kept 6\d\.\d MiB/],
+    [hidden, [], null, null],
+    [boned, [], phone, /^memory kept 6\d\.\d MiB/],
+    [aimed, [], phone, /^memory kept 6\d\.\d MiB/],
+    [moved(700), [], null, null],
+  ]);
+});
+
+test('names of parts that nothing shows cost nothing, and shared ones are cleaned once', () => {
+  const measured = (nodes, more, shown = nodes.map((_, i) => i)) => {
+    const json = { asset: { version: '2.0' }, nodes, scenes: [{ nodes: shown }], ...more };
+    return measure(json, json, writeGlb(json, Buffer.alloc(0)), Buffer.alloc(0), [], []).kept;
+  };
+  const part = { attributes: {}, mode: 0 };
+  const mesh = name => ({ meshes: [{ name, primitives: Array(100).fill(part) }] });
+  const light = name => ({ extensions: { KHR_lights_punctual: { lights: [{ name, type: 'point' }] } } });
+  const lit = { extensions: { KHR_lights_punctual: { light: 0 } } };
+  const long = 'a'.repeat(1000);
+  for (const [node, more, copies] of [[{ mesh: 0 }, mesh, 101], [lit, light, 2]]) {
+    const extra = shown => measured([{}, node], more(long), shown) - measured([{}, node], more('a'), shown);
+    // Only the JSON itself: its text in the table and in an object.
+    assert.ok(extra([0]) <= 3 * 999, `${extra([0])}`);
+    assert.ok(extra([0, 1]) >= 2 * 999 * copies, `${extra([0, 1])}`);
+  }
+
+  // What is below a joint has no name either, unless a scene or a clip reaches it.
+  const bones = [{ skin: 0 }, { children: [2] }, { name: long }];
+  const skins = { skins: [{ joints: [1] }] };
+  assert.ok(measured(bones, skins, [0, 1]) - measured(bones, skins, [0]) >= 2 * 999);
+
+  // Cleaning takes as long as the name, so it must not happen for each node.
+  const { replace } = String.prototype;
+  const cleanings = count => {
+    let calls = 0;
+    String.prototype.replace = function (...args) {
+      if (this.length === 1000) calls++;
+      return replace.apply(this, args);
+    };
+    try {
+      measured(Array.from({ length: count }, () => ({ mesh: 0, camera: 0, ...lit })), { ...mesh(long), ...light(long), cameras: [{ name: long }] });
+    } finally {
+      String.prototype.replace = replace;
+    }
+    return calls;
+  };
+  assert.deepEqual([cleanings(1), cleanings(500)], [3, 3]);
 });
 
 test('vertices of 16 bits need no more room than others', async () => {

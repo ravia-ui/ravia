@@ -50,6 +50,10 @@ public abstract partial class Object3DElement : RaviaComponent, IViewLifetime, I
     [Parameter]
     public Vector3? Scale { get; set; }
 
+    /// <summary>How changes of position, rotation and scale are shown, and of colour and intensity of a light.</summary>
+    [Parameter]
+    public Motion3D Motion { get; set; }
+
     /// <summary><c>object.visible</c>; <see langword="null"/> leaves the object's value.</summary>
     [Parameter]
     public bool? Visible { get; set; }
@@ -101,6 +105,7 @@ public abstract partial class Object3DElement : RaviaComponent, IViewLifetime, I
             }
 
             UnregisterInput();
+            if (_attached is { } moving) _state?.StopMotion(moving);
             OnStateChanging(_state, state);
             _state = state;
             changed = true;
@@ -251,6 +256,7 @@ public abstract partial class Object3DElement : RaviaComponent, IViewLifetime, I
         UnregisterInput();
         if (_attached is { } attached)
         {
+            _state?.StopMotion(attached);
             if (attached.Parent is { } parent && (ReferenceEquals(parent, _parent) || _parent is null))
             {
                 _ = parent.Remove(attached);
@@ -269,19 +275,26 @@ public abstract partial class Object3DElement : RaviaComponent, IViewLifetime, I
         bool changed = false;
         if (Changed(ref _position, Position, fresh))
         {
-            target.Position.Copy(_position!.Value);
+            Place(target, AnimatedKind.Position, _position!.Value, fresh);
             changed = true;
         }
 
         if (Changed(ref _rotation, Rotation, fresh))
         {
-            target.Rotation.Copy(_rotation!.Value);
+            Euler next = _rotation!.Value;
+            if (target.Rotation.Order != next.Order)
+            {
+                _state?.StopMotion(AnimatedProperty.Of(target, AnimatedKind.Rotation));
+                target.Rotation.Reorder(next.Order);
+            }
+
+            Place(target, AnimatedKind.Rotation, new Vector3(next.X, next.Y, next.Z), fresh);
             changed = true;
         }
 
         if (Changed(ref _scale, Scale, fresh))
         {
-            target.Scale.Copy(_scale!.Value);
+            Place(target, AnimatedKind.Scale, _scale!.Value, fresh);
             changed = true;
         }
 
@@ -324,6 +337,9 @@ public abstract partial class Object3DElement : RaviaComponent, IViewLifetime, I
         _name = Name;
         return changed;
     }
+
+    private void Place(Object3D target, AnimatedKind kind, Vector3 value, bool fresh) =>
+        ThreeState.Place(_state, AnimatedProperty.Of(target, kind), [value.X, value.Y, value.Z], Motion, fresh);
 
     private void SyncSubscription()
     {

@@ -1,0 +1,47 @@
+@namespace Ravia.Three.Tests.Animation
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+@* Every element whose parameters can glide. *@
+<ThreeCanvas @ref="Canvas">
+    @if (ShowLight)
+    {
+        <PointLight @ref="Lamp" Motion="@Motion" Position="@Place" Color="@Tint" Intensity="@Amount" />
+    }
+    <Mesh @ref="Box" Motion="@Motion" Position="@Place" Rotation="@Turn" Scale="@Size">
+        <BoxGeometry />
+        <MeshStandardMaterial @ref="Paint" Motion="@Motion" Color="@Tint" Emissive="@Tint" EmissiveIntensity="@Amount"
+                              Opacity="@Amount" Roughness="@Amount" Metalness="@Amount" />
+    </Mesh>
+    <Mesh><BoxGeometry /><MeshLambertMaterial @ref="Lambert" Motion="@Motion" Color="@Tint" Emissive="@Tint" EmissiveIntensity="@Amount" /></Mesh>
+    <Mesh><BoxGeometry /><MeshPhongMaterial @ref="Phong" Motion="@Motion" Color="@Tint" Emissive="@Tint" EmissiveIntensity="@Amount" /></Mesh>
+    <Mesh><BoxGeometry /><MeshToonMaterial @ref="Toon" Motion="@Motion" Color="@Tint" Emissive="@Tint" EmissiveIntensity="@Amount" /></Mesh>
+    <Mesh><BoxGeometry /><MeshMatcapMaterial @ref="Matcap" Motion="@Motion" Color="@Tint" /></Mesh>
+    <Mesh><BoxGeometry /><MeshBasicMaterial @ref="Basic" Motion="@Motion" Color="@Tint" /></Mesh>
+</ThreeCanvas>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public PointLight? Lamp;
+    public Mesh? Box;
+    public MeshStandardMaterial? Paint;
+    public MeshLambertMaterial? Lambert;
+    public MeshPhongMaterial? Phong;
+    public MeshToonMaterial? Toon;
+    public MeshMatcapMaterial? Matcap;
+    public MeshBasicMaterial? Basic;
+    public bool ShowLight { get; set; } = true;
+    public Motion3D Motion { get; set; }
+    public THREE.Vector3 Place { get; set; }
+    public THREE.Vector3 Size { get; set; } = (1, 1, 1);
+    public THREE.Euler Turn { get; set; } = new();
+    public THREE.Color Tint { get; set; } = new(0f, 0f, 0f);
+    public float Amount { get; set; }
+
+    public void Set(Action<MotionScene> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+}

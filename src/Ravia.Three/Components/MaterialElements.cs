@@ -31,6 +31,10 @@ public abstract partial class MaterialElement<TMaterial> : RaviaComponent
     private bool? _vertexColors;
     private string? _name;
 
+    /// <summary>How changes of colours, opacity, emissive intensity, roughness and metalness are shown.</summary>
+    [Parameter]
+    public Motion3D Motion { get; set; }
+
     /// <summary>The material (R3F <c>ref.current</c>).</summary>
     public TMaterial Object { get; } = new();
 
@@ -105,6 +109,7 @@ public abstract partial class MaterialElement<TMaterial> : RaviaComponent
     public override void OnUnmount()
     {
         Release();
+        _state?.StopMotion(Object);
         Object.Dispose();
         if (_state is { IsDisposed: false } state)
         {
@@ -131,6 +136,14 @@ public abstract partial class MaterialElement<TMaterial> : RaviaComponent
         return next.HasValue;
     }
 
+    /// <summary>Shows a new number, with <see cref="Motion"/> unless the element is new.</summary>
+    private protected void Place(AnimatedKind kind, float value, bool fresh) =>
+        ThreeState.Place(_state, AnimatedProperty.Of(Object, kind), [value], Motion, fresh);
+
+    /// <summary>Shows a new colour, with <see cref="Motion"/> unless the element is new.</summary>
+    private protected void Place(AnimatedKind kind, Color value, bool fresh) =>
+        ThreeState.Place(_state, AnimatedProperty.Of(Object, kind), [value.R, value.G, value.B], Motion, fresh);
+
     private bool ApplyBase(bool fresh)
     {
         TMaterial m = Object;
@@ -149,7 +162,7 @@ public abstract partial class MaterialElement<TMaterial> : RaviaComponent
 
         if (Changed(ref _opacity, Opacity, fresh))
         {
-            m.Opacity = _opacity!.Value;
+            Place(AnimatedKind.Opacity, _opacity!.Value, fresh);
             changed = true;
         }
 
@@ -282,7 +295,7 @@ public sealed partial class MeshBasicMaterial : MaterialElement<THREE.MeshBasicM
         bool changed = false;
         if (Changed(ref _color, Color, fresh))
         {
-            Object.Color = _color!.Value;
+            Place(AnimatedKind.Color, _color!.Value, fresh);
             changed = true;
         }
 

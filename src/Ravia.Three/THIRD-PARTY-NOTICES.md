@@ -53,6 +53,15 @@ Ported areas:
 - Unit tests from `test/unit/src/{math,core,geometries}/` and `test/unit/utils/` → `tests/Ravia.Three.Tests/`
   (repository only, not packed)
 
+M10e (animation):
+
+- `src/animation/` (AnimationAction, AnimationClip, AnimationMixer, AnimationObjectGroup, AnimationUtils, KeyframeTrack,
+  PropertyBinding, PropertyMixer, `tracks/`) → `Animation/`, and the blending of `PropertyMixer.js` →
+  `native/ravia_three/src/animation/blend.rs`
+- `src/math/Interpolant.js` and `src/math/interpolants/` (Discrete, Linear, Cubic, QuaternionLinear), and the cubic spline
+  interpolants of `examples/jsm/loaders/GLTFLoader.js` → `native/ravia_three/src/animation/interpolate.rs`
+- The animation part of `examples/jsm/loaders/GLTFLoader.js` → `Loaders/GltfClips.cs` and `Loaders/GltfNames.cs` in `Ravia.Three.Addons`
+
 F2b (textures) — C# CPU API:
 
 - `src/textures/Texture.js`, `src/textures/TextureSource.js` (r186's renamed `Source.js`), `src/textures/DataTexture.js`

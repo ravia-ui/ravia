@@ -44,18 +44,24 @@ public abstract class LightElement<TLight> : Object3DElement
         bool changed = false;
         if (Changed(ref _color, Color, fresh))
         {
-            Object.Color = _color!.Value;
+            Place(AnimatedKind.LightColor, _color!.Value, fresh);
             changed = true;
         }
 
         if (Changed(ref _intensity, Intensity, fresh))
         {
-            Object.Intensity = _intensity!.Value;
+            Place(AnimatedKind.Intensity, _intensity!.Value, fresh);
             changed = true;
         }
 
         return ApplyLight(fresh) | changed;
     }
+
+    private void Place(AnimatedKind kind, float value, bool fresh) =>
+        ThreeState.Place(State, AnimatedProperty.Of(Object, kind), [value], Motion, fresh);
+
+    private void Place(AnimatedKind kind, Color value, bool fresh) =>
+        ThreeState.Place(State, AnimatedProperty.Of(Object, kind), [value.R, value.G, value.B], Motion, fresh);
 
     /// <summary>Copies the light's own changed parameters; returns whether anything changed.</summary>
     private protected virtual bool ApplyLight(bool fresh) => false;

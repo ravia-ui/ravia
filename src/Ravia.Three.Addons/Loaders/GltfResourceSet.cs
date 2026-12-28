@@ -15,6 +15,10 @@ internal sealed class GltfResourceSet
     internal Material[] Materials = [];
     internal GltfSkin[] Skins = [];
     internal GltfAnimation[] Animations = [];
+    internal AnimationClip[] Clips = [];
+
+    /// <summary>The names by which clips find objects.</summary>
+    internal GltfNames Names = null!;
     internal GltfTextures? Images;
 
     /// <summary>The KTX2 capability mask for KHR_texture_basisu images; <see langword="null"/> without a KTX2 loader.</summary>

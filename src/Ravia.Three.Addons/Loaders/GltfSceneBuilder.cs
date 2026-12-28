@@ -11,6 +11,7 @@ internal sealed class GltfSceneBuilder
     private readonly CancellationToken _token;
     private readonly Dictionary<(int, int), GltfPrimitive> _primitives = [];
     private readonly GltfMaterials _materials;
+    private readonly List<GltfMesh> _skinned = [];
     // All subscribers build the same scene layout against one shared warning list.
     private bool _reportedSceneWarnings;
 
@@ -22,6 +23,7 @@ internal sealed class GltfSceneBuilder
         _accessors = new GltfAccessors(resources, token);
         resources.Charge(2048);
         resources.Warnings.AddRange(resources.Document.Warnings);
+        resources.Names = new GltfNames(resources, token);
         GltfAnimations.Read(resources, _accessors);
         resources.Images = new GltfTextures(resources, manager, token);
         _materials = new GltfMaterials(resources);
@@ -47,16 +49,13 @@ internal sealed class GltfSceneBuilder
                 roots[i] = scene;
                 if (scenes.Count == 0) continue;
                 scene.Name = scenes[i]["name"].Text();
+                scene.ClipName = _set.Names.Scenes[i];
                 var nodes = scenes[i]["nodes"];
                 scene.Charge(256 + 8L * _root["nodes"].Count);
                 var mapped = new Object3D?[_root["nodes"].Count];
+                _skinned.Clear();
                 for (int j = 0; j < nodes.Count; j++) AddNode(scene, scene, mapped, instances, nodes[j].Int());
-                for (int j = 0; j < mapped.Length; j++)
-                {
-                    if (mapped[j] is not { } node) continue;
-                    foreach (var child in node.Children)
-                        if (child is GltfMesh mesh) Bind(scene, mapped, mesh);
-                }
+                foreach (var mesh in _skinned) Bind(scene, mapped, mesh);
             }
 
             for (int i = 0; i < instances.Length; i++) instances[i] ??= GltfNodes.Camera(cameras[i]);
@@ -80,12 +79,22 @@ internal sealed class GltfSceneBuilder
         var node = new Group();
         map[index] = node;
         GltfNodes.Transform(node, item);
+        node.ClipName = _set.Names.Nodes[index];
         parent.Add(node);
+        bool isItsPart = _set.Names.IsItsPart(index), hasName = item["name"].Text().Length > 0;
         int meshId = item["mesh"].Int();
         if (meshId >= 0)
         {
             var mesh = _root["meshes"][meshId];
             var primitives = mesh["primitives"];
+            var holder = node;
+            if (_set.Names.MeshGroups[index] is { } group)
+            {
+                scene.Charge(1024);
+                holder = new Group { ClipName = group };
+                node.Add(holder);
+            }
+
             for (int i = 0; i < primitives.Count; i++)
             {
                 var p = primitives[i];
@@ -116,7 +125,10 @@ internal sealed class GltfSceneBuilder
                 {
                     Name = mesh["name"].Text()
                 };
-                node.Add(instance);
+                holder.Add(instance);
+                instance.StandsForParent = isItsPart && primitives.Count == 1;
+                instance.Import(_set.Names.Meshes[index]![i], instance.StandsForParent && hasName);
+                if (bindings.Skin >= 0) _skinned.Add(instance);
             }
         }
 
@@ -126,14 +138,19 @@ internal sealed class GltfSceneBuilder
             scene.Charge(2048);
             var camera = GltfNodes.Camera(_root["cameras"][cameraId]);
             cameras[cameraId] ??= camera;
+            camera.Import(_set.Names.Cameras[index], isItsPart && hasName);
             node.Add(camera);
+            camera.StandsForParent = isItsPart;
         }
 
         int light = item["extensions"]["KHR_lights_punctual"]["light"].Int();
         if (light >= 0)
         {
             scene.Charge(8192);
-            node.Add(GltfNodes.Light(_root["extensions"]["KHR_lights_punctual"]["lights"][light]));
+            var lamp = GltfNodes.Light(_root["extensions"]["KHR_lights_punctual"]["lights"][light]);
+            lamp.Import(_set.Names.Lights[index], isItsPart && hasName);
+            node.Add(lamp);
+            lamp.StandsForParent = isItsPart;
         }
 
         var children = item["children"];
@@ -143,7 +160,6 @@ internal sealed class GltfSceneBuilder
     private void Bind(GltfScene scene, Object3D?[] map, GltfMesh mesh)
     {
         int id = mesh.Bindings.Skin;
-        if (id < 0) return;
         var skin = _set.Skins[id];
         scene.Charge(128 + 8L * skin.Joints.Count);
         var joints = new Object3D?[skin.Joints.Count];

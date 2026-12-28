@@ -121,11 +121,11 @@ public sealed class SceneGoldenTests
 
         Assert.Equal(model.GetProperty("cameras").GetArrayLength(), asset.Cameras.Count);
         var clips = model.GetProperty("clips");
-        Assert.Equal(clips.GetArrayLength(), asset.Animations.Count);
-        for (int i = 0; i < asset.Animations.Count; i++)
+        Assert.Equal(clips.GetArrayLength(), asset.SourceAnimations.Count);
+        for (int i = 0; i < asset.SourceAnimations.Count; i++)
         {
-            Assert.Equal(clips[i].GetProperty("name").GetString(), asset.Animations[i].Name);
-            var clip = asset.Animations[i];
+            Assert.Equal(clips[i].GetProperty("name").GetString(), asset.SourceAnimations[i].Name);
+            var clip = asset.SourceAnimations[i];
             Assert.Equal(clips[i].GetProperty("channels").GetInt32(), clip.Channels.Count);
             var tracks = clips[i].GetProperty("tracks");
             for (int j = 0; j < clip.Channels.Count; j++)

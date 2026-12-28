@@ -120,6 +120,8 @@ An `OnFrame` callback that calls `frame.State.Invalidate()` gets one more frame,
 
 [!code-csharp[LaneF1cSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1cSnippets.cs#Advance)]
 
+For values that should glide and for the clips of a model (drei's `useAnimations`), you need no `OnFrame`: see [Animate a scene](/three/animation/).
+
 When the canvas is resized or gets a new GPU device, it draws the last frame again without running `OnFrame`. In `Demand` mode the first `Delta` after a pause covers the whole pause, as `Clock.getDelta` does in R3F.
 
 ## Objects you already have

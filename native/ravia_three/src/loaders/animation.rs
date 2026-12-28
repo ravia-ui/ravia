@@ -16,10 +16,10 @@ pub(super) fn validate(root: &Value, available: usize) -> Result<()> {
         let mut keys = reserved(channels.len())?;
         for c in channels {
             let target = &c["target"];
-            keys.push((
-                number(&target["node"])?,
-                target["path"].as_str().ok_or(Error::ROOT)?,
-            ));
+            let path = target["path"].as_str().ok_or(Error::ROOT)?;
+            if let Some(node) = target.get("node") {
+                keys.push((number(node)?, path));
+            }
         }
         keys.sort_unstable();
         if keys.windows(2).any(|p| p[0] == p[1]) {

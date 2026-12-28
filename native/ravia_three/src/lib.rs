@@ -12,6 +12,7 @@
 //! attribution header; see `src/Ravia.Three/THIRD-PARTY-NOTICES.md`.
 
 pub mod abi;
+pub mod animation;
 mod background;
 pub mod budget;
 pub mod bvh;

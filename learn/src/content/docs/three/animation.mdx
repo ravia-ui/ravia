@@ -1,0 +1,96 @@
+---
+title: Animate a scene
+description: Let 3D objects glide to new values with Motion, and play and blend animation clips from glTF files or your own code with AnimationMixer.
+---
+
+Open **Animation** in the M10 sample. The robot arm blends between two clips and bows on top of them, and the ball moves with a spring. Press **Pause**: the scene stands still and the canvas stops drawing.
+
+There are two ways to animate. Use **`Motion`** when a value of your component changes and the object should glide there. Use an **`AnimationMixer`** for clips: recorded movements from a model, or your own keyframes.
+
+## Glide to a new value
+
+Set `Motion` on an element. From then on, a changed parameter moves there instead of jumping.
+
+[!code-razor[LaneFW4aMotion.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneFW4aMotion.ravia)]
+
+| `Motion` | Effect |
+|---|---|
+| `Motion3D.Spring()` | A spring. It keeps its speed when the value changes on the way. Pass a `SpringConfig` to make it softer or stiffer |
+| `Motion3D.Tween(0.3f)` | Arrives after 0.3 seconds. Pass an `EasingCurve` as the second argument to change the curve |
+| `Motion3D.None` | Changes happen at once. This is the default |
+
+These parameters glide; all others change at once:
+
+| Element | Parameters |
+|---|---|
+| Meshes, groups, cameras and other objects | `Position`, `Rotation`, `Scale` |
+| Lights | also `Color` and `Intensity` |
+| Materials | `Color`, `Opacity`, `Emissive`, `EmissiveIntensity`, `Roughness`, `Metalness`, if the material has them |
+
+- An element that appears starts at its values without moving.
+- `Rotation` moves its three angles. For a turn of more than half a circle, that is what you want; for the shortest way between two directions, use a clip.
+- Opacity needs `Transparent="true"` on the material, as always.
+- When someone has asked their device for less motion, all changes happen at once.
+- One canvas moves up to 384 parameters at the same time. Further ones change at once.
+
+## Play the clips of a model
+
+`GltfAsset.Animations` holds the clips of a file. A mixer plays them on the objects below its root:
+
+[!code-csharp[LaneFW4aSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW4aSnippets.cs#PlayClip)]
+
+`AddMixer` lets the canvas advance the mixer in every frame, after the camera controls and before `OnFrame`. The canvas draws while an action moves, and rests when all actions are finished, paused or stopped. The time of a rest does not count. Without `AddMixer`, call `mixer.Update(seconds)` yourself, as in three.js.
+
+Clones of a scene can play different clips: give each one its own mixer. The keys of a clip are kept in memory once.
+
+A clip from another file works too, if the nodes have the same names. When a name occurs more than once in a file, the tracks of its clips count on: `Hand`, `Hand_1`, `Hand_2`. `Object3D.Name` keeps the name from the file. An object that you rename is found by its new name.
+
+Nodes that a file places with a `matrix` do not follow a clip; set `MatrixAutoUpdate = true` on such an object first.
+
+`GltfAsset.SourceAnimations` has the channels and samplers as they are written in the file.
+
+:::note
+Animated nodes move everything attached to them. Skinned meshes, such as people and animals, and morph targets do not follow their skeleton yet, so they keep their rest pose.
+:::
+
+## Write your own clip
+
+A track names what it changes: `Lid.quaternion`, `Lamp.visible` or `Box.material.color`. The first part is the `Name` of an object below the mixer's root; without it (`.position`) the root itself is meant.
+
+[!code-csharp[LaneFW4aSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW4aSnippets.cs#OwnClip)]
+
+| Track | For |
+|---|---|
+| `VectorKeyframeTrack` | `position`, `scale`, `rotation` |
+| `QuaternionKeyframeTrack` | `quaternion` |
+| `NumberKeyframeTrack` | One part such as `position[x]`; `material.opacity`, `material.emissiveIntensity`, `material.roughness`, `material.metalness`; `intensity` of a light |
+| `ColorKeyframeTrack` | `material.color`, `material.emissive`, `color` of a light |
+| `BooleanKeyframeTrack`, `StringKeyframeTrack` | `visible`, `name` |
+
+Other properties cannot be animated by a clip. A track that matches nothing is skipped and listed in `mixer.UnresolvedTracks`. The mixer looks for the objects when an action plays for the first time, so read the list after `Play()`.
+
+A track reads the arrays you give it. Do not change them afterwards.
+
+## Combine actions
+
+| To | Use |
+|---|---|
+| Blend from one clip to another | `next.Reset().Play().CrossFadeFrom(current, seconds)` |
+| Match the steps of a walk and a run | `CrossFadeFrom(current, seconds, warp: true)` |
+| Play once and stay at the end | `SetLoop(AnimationLoop.Once)` and `ClampWhenFinished = true` |
+| Play back and forth | `SetLoop(AnimationLoop.PingPong)` |
+| Start later | `StartAt(mixer.Time + seconds)` |
+| Add a movement on top of others | `AnimationUtils.MakeClipAdditive(clip)` |
+| Use a part of a clip | `AnimationUtils.Subclip(clip, name, startFrame, endFrame)` |
+| Drive several objects in the same way | `new AnimationMixer(new AnimationObjectGroup(a, b))` |
+
+`mixer.Finished` and `mixer.Looped` tell you when an action ended or started over. They are raised after the new values are in place. An event handler may start, stop or remove actions.
+
+## Good to know
+
+- Call `RemoveMixer` before you dispose of the objects it moves.
+- A mixer belongs to one canvas at a time.
+- If an event handler throws, the canvas gives its mixer back and goes on without it.
+- When a mixer and `Motion` change the same property, `Motion` wins while it moves.
+- Clips keep playing when the device asks for less motion. Decide in your app which ones to leave out.
+- Playing, blending and gliding allocate no managed memory per frame.

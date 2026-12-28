@@ -87,6 +87,17 @@ three.js's `setAnimationLoop` callback runs on every animation frame for as long
 
 Without an animation loop, the view draws only when something changes, so an idle 3D view uses no CPU. Call `renderer.Render(scene, camera)` after you change the scene, or call `Invalidate()` on the view. The renderer remembers the last scene and camera it rendered and draws them again after a resize or a GPU device change. `<ThreeView FrameLoop="FrameLoop.Always">` draws on every frame instead, and `FrameLoop.Never` never runs the loop.
 
+## Animation
+
+`AnimationMixer`, `AnimationAction`, `AnimationClip` and the keyframe tracks work as in three.js; see [Animate a scene](/three/animation/). The differences:
+
+- Hand the mixer to the canvas with `state.AddMixer(mixer)`, and the canvas draws only while something moves. `mixer.update(dt)` is `mixer.Update(dt)`.
+- `mixer.addEventListener('finished', …)` is `mixer.Finished += …`, and `'loop'` is `Looped`. Both come after the new values are written.
+- A clip can change the properties listed on that page, not every property by name.
+- `new AnimationClip(name, tracks, duration)` takes the tracks before the duration, so that you can leave the duration out.
+- `ClipAction` takes a clip, not its name. Find one with `AnimationClip.FindByName(asset.Animations, "Walk")`.
+- `track.name`, `track.times` and `track.values` are read-only. Use `Shift`, `Scale`, `Trim` and `Optimize`, or make a new track.
+
 ## Memory and GPU resources
 
 As in three.js, call `Dispose()` on the geometries, materials and renderers you create. The GPU buffers are freed at the renderer's next `Render`, and rendering the object again uploads it again.

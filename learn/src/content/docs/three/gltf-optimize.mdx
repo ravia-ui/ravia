@@ -98,7 +98,7 @@ A phone accepts less than a desktop. The build warns with the numbers if a model
 | The 4 bytes per pixel alone | 32 MiB | 64 MiB |
 | Longest side of an image that stays PNG or JPEG, also of a fallback | 2,048 pixels | 4,096 pixels |
 
-On every device, a model may have 16,384 objects, 128 nodes below each other, 16,777,216 elements in all accessors together, and JSON values nested 64 deep. The objects are those of all scenes: each scene, node, primitive of a mesh and camera counts once, and each light twice.
+On every device, a model may have 16,384 objects, 128 nodes below each other, 16,777,216 elements in all accessors together, and JSON values nested 64 deep. The objects are those of all scenes: each scene, node, primitive of a mesh and camera counts once, and each light twice. A mesh of several primitives that several nodes use counts once more on each node that also has a camera or a light or is a joint.
 
 The memory rows are estimates for one model on its own, on the careful side. Memory is reserved in pages, and the tool assumes the largest: 64 KiB is right for Windows, while macOS and Linux often need less. For textures they assume that the device is ready and reads ASTC, BC7 or ETC2, as current phones and desktops do. Without one of these, or for a model that loads before the first frame is drawn, a texture is unpacked to 4 bytes per pixel. It then takes four times as much, and a phone refuses one of 2048×2048. Try a smaller `MaxTextureSize` first, and give the model normals: without them every triangle gets three vertices of its own.
 

@@ -19,7 +19,7 @@ For a single instance, attach `asset.Scene` directly and retain the asset until 
 
 The canvas keeps its active camera. Inspect `asset.Cameras` before selecting a model camera. The default root is `asset.Scene`, and `asset.Scenes` lists all roots. Each triangle primitive produces a `GltfMesh`. Use `SourceIds` to identify its original node, mesh and primitive. Pass the first element offset of a rendered triangle to `TryGetSourceFace` to recover source indices, including strip winding.
 
-Inspect `asset.Warnings` for import diagnostics. The loader handles meshopt compression and quantized attributes. Skin, morph and animation data are available for inspection. Animation playback and Draco decoding are outside this loader profile. For KTX2 textures (`KHR_texture_basisu`), see [Precompressed KTX2 textures](/three/ktx2-textures/). Transmission and volume data do not guarantee a matching rendered effect.
+Inspect `asset.Warnings` for import diagnostics. The loader handles meshopt compression and quantized attributes. `asset.Animations` holds clips that you can [play](/three/animation/). Skin and morph data are available for inspection. Draco decoding is outside this loader profile. For KTX2 textures (`KHR_texture_basisu`), see [Precompressed KTX2 textures](/three/ktx2-textures/). Transmission and volume data do not guarantee a matching rendered effect.
 
 ## Prepare texture images
 

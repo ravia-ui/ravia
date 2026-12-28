@@ -118,6 +118,7 @@ export default defineConfig({
             { label: 'Shadows', slug: 'three/shadows' },
             { label: 'Environments and reflections', slug: 'three/environments' },
             { label: 'Canvas and video textures', slug: 'three/dynamic-textures' },
+            { label: 'Animate a scene', slug: 'three/animation' },
             { label: 'Show a model with Gltf', slug: 'three/gltf-component' },
             { label: 'Make a model smaller', slug: 'three/gltf-optimize' },
             { label: 'Inspect a glTF document', slug: 'three/gltf-loading' },

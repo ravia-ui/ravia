@@ -8,7 +8,7 @@ internal static class DropdownDriver
     private static readonly string[] s_pages =
     [
         "seams", "wireframes", "creating-a-scene", "stress", "r3f-basic", "lights-materials", "textures", "shadows", "spotlight", "environments",
-        "dynamic-textures", "loader-inspect", "loader-ktx2", "loader-gallery", "picking", "cubes", "labels", "editor", "text-labels"
+        "dynamic-textures", "loader-inspect", "loader-ktx2", "loader-gallery", "picking", "cubes", "labels", "editor", "text-labels", "animation"
     ];
 
     internal static Task ShowPageAsync(this RaviaTestHost host, string page) => host.PickAsync("m10-page", Array.IndexOf(s_pages, page));

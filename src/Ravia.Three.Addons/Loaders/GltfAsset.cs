@@ -15,7 +15,8 @@ public sealed class GltfAsset : IDisposable
         Scene = roots[selected];
         Cameras = Array.AsReadOnly(cameras);
         Materials = Array.AsReadOnly(resources.Materials);
-        Animations = Array.AsReadOnly(resources.Animations);
+        Animations = Array.AsReadOnly(resources.Clips);
+        SourceAnimations = Array.AsReadOnly(resources.Animations);
         Skins = Array.AsReadOnly(resources.Skins);
         Warnings = resources.Warnings.AsReadOnly();
     }
@@ -28,8 +29,12 @@ public sealed class GltfAsset : IDisposable
     public IReadOnlyList<Camera> Cameras { get; }
     /// <summary>Materials in source order.</summary>
     public IReadOnlyList<Material> Materials { get; }
-    /// <summary>Animation channels and sampler data for later playback.</summary>
-    public IReadOnlyList<GltfAnimation> Animations { get; }
+    /// <summary>
+    /// Clips for an <see cref="AnimationMixer"/>. They belong to all scenes and clones of this asset and work after its disposal.
+    /// </summary>
+    public IReadOnlyList<AnimationClip> Animations { get; }
+    /// <summary>Animation channels and sampler data as written in the file.</summary>
+    public IReadOnlyList<GltfAnimation> SourceAnimations { get; }
     /// <summary>Source joint indices and inverse bind transforms.</summary>
     public IReadOnlyList<GltfSkin> Skins { get; }
     /// <summary>Diagnostics for preserved features with limited rendering support.</summary>

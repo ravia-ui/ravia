@@ -262,7 +262,24 @@ The iPhone figures are the process footprint, those of the Samsung `TOTAL PSS`. 
 On `main`, 2026-12-28, with both approvals. Orbit, Map and Trackball controls turn the camera to their target when they are created, in `Update` and after `Reset`, as r186 does. Before, that happened with the first input, so the picture could jump. The default camera of `<ThreeCanvas>` faces the origin from the start, as in R3F.
 
 - `ControlAimTests` compares the first frame, resets, disabled controls and a radius of zero with traces of r186 (`controls.json`).
-- It was reviewed and checked together with F4-1 (animation), which lands next; the results are recorded there.
+- It was reviewed and checked together with F4-1; see the next section for both.
+
+## Animation (F4-1)
+
+On `main`, 2026-12-28, with both approvals. `AnimationMixer`, `AnimationAction`, clips, tracks and `AnimationObjectGroup` as in r186, clips of glTF files in `GltfAsset.Animations`, `ThreeState.AddMixer`, and `Motion` on 3D elements. Route 35, *Animation*, shows them; `RAVIA_M10_BENCH=animation` opens it at start. The operator tested the page and the camera pages by hand on macOS. **Not run on phones or emulators**; `make aot-check-mobile` only builds for them.
+
+- **Against r186:** 11 recorded runs and a file with every interpolation match within 1e-5 (`MixerTraceTests`). The names that a glTF file gives its objects match traces of `GLTFLoader`.
+- **Zero-GC and idle:** 0 B per warm frame with playing clips, blends and `Motion`; a canvas rests when nothing moves.
+- **Review:** nine rounds by another model (gpt-6.3-astra, high) over #16 and F4-1 together. All findings were valid and are fixed. The fixes of the four low ones from the last round (two in the documentation, two about steps of more than 2³² rounds) were not reviewed again.
+
+| Check on `main` | Result |
+|---|---|
+| `make ci` | Passed. 2,547 tests in `Ravia.Three.Tests`; C# merged coverage 90.09 %; 99.6 % of the changed C# lines |
+| `make docs` | Failed once, then passed without a change (2,172 pages). The first run did not find the new page `three/animation`; the content cache in `learn/node_modules/.astro` got it only during that run |
+| `make aot-check-mobile` | Passed |
+| `make aot-check` | **No complete run passed.** M0 to M2a2 passed in both runs, M2b failed in both. M2b then passed alone, and M2c to M16 passed in a separate run, all with the same target. M3a (swapchain 80.91 ms) and M3b (swapchain 75.52 ms, first frame 128.99 ms) needed the allowed second attempt. The operator accepted this |
+
+**M2b memory.** Both failures were idle memory, 45.33 and 45.31 MiB against the limit of 45 MiB. The binary has no 3D code. Started directly, the same code reads about 39 MiB: all of about 60 runs stayed within the limit. `footprint` shows what differs: about 3 MB of unmapped graphics memory that the driver has not freed yet, and about 3 MB that it has not marked as reclaimable yet. In 3 of 38 runs that memory was still there 1.5 s after the start and gone when the check measured. In the second full run, M0 to M2a2 read 5.5 to 8 MiB more than in the first as well. The Mac was busy with other work (one-minute load 23 to 35 around the second run); whether that is the cause is not known. The limit and the measurement are outside Lane F and were not changed.
 
 ## Precompressed KTX2 (F3a-3 step 3a)
 

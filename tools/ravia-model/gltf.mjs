@@ -274,6 +274,8 @@ const isText = value => typeof value === 'string' && value !== '';
 
 /** The lists of objects at the top of a model (validate.rs, `header`). */
 const TABLES = ['scenes', 'nodes', 'meshes', 'materials', 'buffers', 'bufferViews', 'accessors', 'images', 'textures', 'samplers', 'cameras', 'animations', 'skins'];
+/** Those with names that the reader uses. */
+const NAMED = { scenes: 'scene', nodes: 'node', meshes: 'mesh', materials: 'material', textures: 'texture', cameras: 'camera', animations: 'animation', skins: 'skin' };
 
 /**
  * Checks every list that Ravia's reader takes as one (mod.rs, `array`): it may be left out, but not be empty or something
@@ -293,7 +295,14 @@ function checkLists(json) {
     const names = check(json, key, key, { every: isText, of: 'a name' });
     if (new Set(names).size !== names.length) throw new ModelError(`${key} has a name twice`);
   }
-  for (const key of TABLES) check(json, key, key, objects);
+  // The reader takes them as text (GltfMetadata.cs, `Text`). It never asks for those of the other lists.
+  const checkNames = (items, what) => items.forEach(({ name }, i) => {
+    if (name !== undefined && typeof name !== 'string') throw new ModelError(`the name of ${what} ${i} must be text, not ${show(name)}`);
+  });
+  for (const key of TABLES) {
+    const items = check(json, key, key, objects);
+    if (NAMED[key]) checkNames(items, NAMED[key]);
+  }
   list(json.nodes).forEach((node, i) => check(node, 'children', `children of node ${i}`));
   list(json.scenes).forEach((scene, i) => check(scene, 'nodes', `nodes of scene ${i}`));
   list(json.meshes).forEach((mesh, i) => {
@@ -305,7 +314,7 @@ function checkLists(json) {
   });
   list(json.skins).forEach((skin, i) => check(skin, 'joints', `joints of skin ${i}`, { required: true }));
   const lights = json.extensions?.KHR_lights_punctual;
-  if (isObject(lights)) check(lights, 'lights', 'lights of KHR_lights_punctual', objects);
+  if (isObject(lights)) checkNames(check(lights, 'lights', 'lights of KHR_lights_punctual', objects), 'light');
   if (json.scene !== undefined && !(Number.isInteger(json.scene) && json.scene >= 0 && json.scene < list(json.scenes).length)) throw new ModelError(`the default scene (${show(json.scene)}) does not exist`);
 }
 

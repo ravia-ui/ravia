@@ -109,7 +109,7 @@ public sealed class OptimizedModelTests
         }
 
         lines.AddRange(asset.Skins.Select(s => $"skin {s.Name} {string.Join(',', s.Joints)} {Bits(s.InverseBindMatrices.SelectMany(m => Enumerable.Range(0, 16).Select(k => m.Elements[k])))}"));
-        foreach (var clip in asset.Animations)
+        foreach (var clip in asset.SourceAnimations)
         {
             lines.Add($"clip {clip.Name} {string.Join(' ', clip.Channels)}");
             lines.AddRange(clip.Samplers.Select(s => $"sampler {s.Interpolation} {Bits(s.Times)} {Bits(s.Values)}"));

@@ -1,0 +1,27 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Three.Components
+
+<Col Class="flex-1 gap-2">
+    <Button OnClick="Toggle">Move</Button>
+    <ThreeCanvas Class="flex-1">
+        <AmbientLight />
+        <DirectionalLight Position="@((3, 4, 5))" Intensity="3" />
+        <Mesh Position="@_place" Motion="@Motion3D.Spring()">
+            <BoxGeometry />
+            <MeshStandardMaterial Color="@_colour" Motion="@Motion3D.Tween(0.3f)" />
+        </Mesh>
+    </ThreeCanvas>
+</Col>
+
+@code {
+    private Ravia.Three.Vector3 _place = (-1, 0, 0);
+    private Ravia.Three.Color _colour = "teal";
+
+    private void Toggle()
+    {
+        bool left = _place.X < 0;
+        _place = left ? (1, 0, 0) : (-1, 0, 0);
+        _colour = left ? "orange" : "teal";
+        StateHasChanged();
+    }
+}

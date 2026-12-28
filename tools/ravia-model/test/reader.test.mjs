@@ -105,8 +105,16 @@ test('a list that is empty or no list is an error, and one that is left out is n
     [{ scenes: [{}], scene: 'x'.repeat(1000) }, `the default scene ("${'x'.repeat(60)}") does not exist`],
     [{ scenes: [{}], scene: [0] }, 'the default scene (a list) does not exist'],
     [{ nodes: [{ children: [{ toString: 0 }] }] }, 'node 0 has a child that does not exist (an object)'],
+    // Names, also of parts that nothing uses.
+    ...['scene', 'node', 'material', 'texture', 'camera', 'animation', 'skin'].map(what => {
+      const more = { samplers: [{}], channels: [{}], joints: [0] };
+      return [{ [`${what}s`]: [{ name: '', ...more }, { name: 7, ...more }] }, `the name of ${what} 1 must be text, not 7`];
+    }),
+    [mesh({ name: false }), 'the name of mesh 0 must be text, not false'],
+    [lights([{ name: null }]), 'the name of light 0 must be text, not null'],
+    [{ nodes: [{ name: ['a'] }] }, 'the name of node 0 must be text, not a list'],
   ]) assert.throws(() => read(more), error => error instanceof ModelError && error.message.startsWith(message), message);
-  for (const more of [{}, { scenes: [{}] }, { nodes: [{}], scenes: [{}, { nodes: [0] }], scene: 1 }]) read(more);
+  for (const more of [{ nodes: [{ name: '' }] }, { samplers: [{ name: 7 }] }, {}, { scenes: [{}] }, { nodes: [{}], scenes: [{}, { nodes: [0] }], scene: 1 }]) read(more);
   writeFileSync(file, '{"asset":{"version":"2.0"},"scenes":[]}');
   assert.match((await run([file, file.replace('m.gltf', 'out.glb')])).stderr, /m\.gltf : error RAVM001: scenes must be a list with at least one entry, or be left out\n/);
 });

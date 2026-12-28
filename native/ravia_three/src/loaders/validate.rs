@@ -79,11 +79,39 @@ pub(super) fn header(root: &Value, mut scratch: usize) -> Result<()> {
     super::materials::validate(root)?;
     super::animation::validate(root, scratch)?;
     let per_node = size_of::<bool>()
+        + size_of::<bool>()
         + size_of::<usize>()
         + size_of::<(usize, usize)>()
         + size_of::<Option<usize>>();
     charge(&mut scratch, array(root, "nodes")?.len() * per_node)?;
+    charge(
+        &mut scratch,
+        array(root, "meshes")?.len() * size_of::<usize>(),
+    )?;
     hierarchy(root)
+}
+
+/// The nodes that are joints, and how many nodes use each mesh. Wrong references are reported elsewhere.
+fn uses(root: &Value) -> Result<(Vec<bool>, Vec<usize>)> {
+    let nodes = array(root, "nodes")?;
+    let mut joints = super::reserved(nodes.len())?;
+    joints.resize(nodes.len(), false);
+    for skin in array(root, "skins")? {
+        for joint in array(skin, "joints")? {
+            if let Some(flag) = number(joint).ok().and_then(|n| joints.get_mut(n)) {
+                *flag = true;
+            }
+        }
+    }
+    let count = array(root, "meshes")?.len();
+    let mut meshes = super::reserved(count)?;
+    meshes.resize(count, 0);
+    for mesh in nodes.iter().filter_map(|n| n.get("mesh")) {
+        if let Some(count) = number(mesh).ok().and_then(|n| meshes.get_mut(n)) {
+            *count += 1;
+        }
+    }
+    Ok((joints, meshes))
 }
 
 fn hierarchy(root: &Value) -> Result<()> {
@@ -97,17 +125,20 @@ fn hierarchy(root: &Value) -> Result<()> {
     let mut parent = super::reserved(nodes.len())?;
     parent.resize(nodes.len(), false);
     let mut weights = super::reserved(nodes.len())?;
+    let (joints, mesh_uses) = uses(root)?;
     for (i, node) in nodes.iter().enumerate() {
         reference(node, "camera", array(root, "cameras")?.len())?;
         reference(node, "skin", array(root, "skins")?.len())?;
-        let mut weight = 1
-            + usize::from(node.get("camera").is_some())
-            + 2 * usize::from(node["extensions"].get("KHR_lights_punctual").is_some());
+        let camera = node.get("camera").is_some();
+        let light = node["extensions"].get("KHR_lights_punctual").is_some();
+        let mut weight = 1 + usize::from(camera) + 2 * usize::from(light);
         if let Some(id) = node.get("mesh") {
-            let mesh = meshes
-                .get(number(id)?)
-                .ok_or_else(|| Error::at("/nodes", i))?;
-            weight += array(mesh, "primitives")?.len();
+            let id = number(id)?;
+            let mesh = meshes.get(id).ok_or_else(|| Error::at("/nodes", i))?;
+            let primitives = array(mesh, "primitives")?.len();
+            // C# puts a group around the parts of a shared mesh, unless the node is that group.
+            let group = primitives > 1 && mesh_uses[id] > 1 && (camera || light || joints[i]);
+            weight += primitives + usize::from(group);
         }
         weights.push(weight);
         for (k, n) in [
@@ -392,6 +423,10 @@ fn rig(root: &Value, accessors: &[Accessor], available: usize) -> Result<()> {
                 .get(number(&channel["sampler"])?)
                 .ok_or(Error::ROOT)?;
             let target = &channel["target"];
+            // Without a node, the channel belongs to an extension. It is kept but not played.
+            if target.get("node").is_none() {
+                continue;
+            }
             let output = get(&sampler["output"])?;
             let mut count = get(&sampler["input"])?.count;
             match sampler.get("interpolation") {

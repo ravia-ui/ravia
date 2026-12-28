@@ -14,7 +14,8 @@ public sealed class AnimationTests
         Assert.Equal(24, skin.Joints.Count);
         Assert.Equal(24, skin.InverseBindMatrices.Count);
         Assert.Equal(new[] { "Survey", "Walk", "Run" }, asset.Animations.Select(x => x.Name));
-        Assert.All(asset.Animations, clip => Assert.Equal(21, clip.Channels.Count));
+        Assert.All(asset.Animations, clip => Assert.Equal(21, clip.Tracks.Count));
+        Assert.All(asset.SourceAnimations, source => Assert.Equal(21, source.Channels.Count));
     }
 
     [Fact]
@@ -105,7 +106,7 @@ public sealed class AnimationTests
         Assert.Same(clone.Children[1].Children[0], copy.Bindings.Joints[1]);
         copy.Bindings.Weights[0] = 0;
         Assert.Equal(0.75f, mesh.Bindings.Weights[0]);
-        var clip = Assert.Single(asset.Animations);
+        var clip = Assert.Single(asset.SourceAnimations);
         var sampler = Assert.Single(clip.Samplers);
         Assert.Equal("CUBICSPLINE", sampler.Interpolation);
         Assert.Equal(new[] { 0f, 1f }, sampler.Times);

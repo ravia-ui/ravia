@@ -145,6 +145,7 @@ public sealed class GltfScene : Group, IDisposable, ICloneLeaseRoot
                 }
                 var added = pending;
                 destination.Add(added);
+                added.StandsForParent = child.StandsForParent;
                 pending = null;
                 map.Add(child, added);
                 CopyChildren(child, added, added as GltfScene ?? owner, map, ref externalTarget);

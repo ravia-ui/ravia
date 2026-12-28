@@ -13,7 +13,7 @@ public sealed class M10PageListTests
         using var host = RaviaTestHost.Create(new M10Routes(), new RaviaTestHostOptions { LogicalWidth = 960, LogicalHeight = 640 });
         foreach ((string page, string label, string element) in new[]
         {
-            ("text-labels", "3D text", "text-status"), ("editor", "Editor", "editor-status"), ("labels", "Labeled viewer", "labels-status"), ("cubes", "Interactive cubes", "cubes"),
+            ("animation", "Animation", "animation-status"), ("text-labels", "3D text", "text-status"), ("editor", "Editor", "editor-status"), ("labels", "Labeled viewer", "labels-status"), ("cubes", "Interactive cubes", "cubes"),
             ("picking", "Picking", "pick-status"), ("loader-gallery", "Model gallery", "gallery-status"), ("loader-ktx2", "KTX2", "ktx2-result"), ("loader-inspect", "Inspect glTF", "loader-result"),
             ("dynamic-textures", "Dynamic textures", "dyn-play"), ("environments", "Environments", "env-light"), ("shadows", "Shadows", "shadow-nexttype"),
             ("textures", "Textures", "tex-status"), ("lights-materials", "Lights & materials", "lm-status"), ("r3f-basic", "R3F basic", "r3f-status"),
@@ -44,9 +44,9 @@ public sealed class M10PageListTests
         await host.TapAsync(UiTarget.ByKey("m10-page"));
         await host.SendKeyAsync(KeyCode.End);
         for (int i = 0; i < 60; i++) _ = host.AdvanceTime(1f / 60);
-        UiElementRef last = Assert.IsType<UiElementRef>(await host.FindByTextAsync("3D text"));
+        UiElementRef last = Assert.IsType<UiElementRef>(await host.FindByTextAsync("Animation"));
         Assert.InRange(last.Bounds.Y + last.Bounds.Height, 0, 390);
         await host.TapAsync(UiTarget.At(last.Bounds.X + 5, last.Bounds.Y + (last.Bounds.Height / 2)));
-        Assert.NotNull(await host.FindByKeyAsync("text-status"));
+        Assert.NotNull(await host.FindByKeyAsync("animation-status"));
     }
 }

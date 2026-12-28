@@ -6,7 +6,7 @@ public sealed record GltfSampler(string Interpolation, IReadOnlyList<float> Time
 /// <summary>Binding from one animation sampler to a source node and property.</summary>
 public sealed record GltfChannel(int Sampler, int Node, string Path);
 
-/// <summary>Immutable animation data. Loading an asset does not start playback.</summary>
+/// <summary>One animation as it is written in the file. <see cref="GltfAsset.Animations"/> has the clip to play.</summary>
 public sealed record GltfAnimation(string Name, IReadOnlyList<GltfSampler> Samplers, IReadOnlyList<GltfChannel> Channels);
 
 internal static class GltfAnimations
@@ -39,6 +39,7 @@ internal static class GltfAnimations
         }
 
         set.Animations = new GltfAnimation[animations.Count];
+        set.Clips = new AnimationClip[animations.Count];
         for (int i = 0; i < animations.Count; i++)
         {
             var animation = animations[i];
@@ -61,6 +62,7 @@ internal static class GltfAnimations
             }
 
             set.Animations[i] = new GltfAnimation(animation["name"].Text(), Array.AsReadOnly(tracks), Array.AsReadOnly(links));
+            set.Clips[i] = GltfClips.Create(set, animation, i, accessors);
         }
     }
 }

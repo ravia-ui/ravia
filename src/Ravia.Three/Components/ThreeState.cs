@@ -106,6 +106,9 @@ public sealed partial class ThreeState
     /// <summary>Number of rendered canvas frames (tests).</summary>
     internal long FrameCount { get; private set; }
 
+    /// <summary>Time of the last frame in milliseconds (tests).</summary>
+    internal double LastFrameMs => _lastMs;
+
     /// <summary>The 3D text of this canvas; created by the first text.</summary>
     internal SdfText.SdfTextStore? Texts { get; private set; }
 
@@ -298,6 +301,7 @@ public sealed partial class ThreeState
         IsDisposed = true;
         Texts?.Dispose();
         Texts = null;
+        EndAnimations();
         AssetShutdown?.Invoke();
         AssetShutdown = null;
         DeviceBecameReady = null;
@@ -353,6 +357,9 @@ public sealed partial class ThreeState
         AssetPump?.Drain(FrameCount);
         UpdateCamera();
         StepControl(delta);
+        StepAnimations(delta);
+        // An event handler may have closed the canvas.
+        if (IsDisposed) return;
 
         // Subscribers added during this frame run from the next one.
         int count = _subscriberCount;
