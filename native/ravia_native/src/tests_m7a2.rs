@@ -35,10 +35,7 @@ use crate::ffi_m7a::{
 };
 use crate::gpu::RaviaHeadless;
 use crate::layout::RaviaContext;
-use crate::overlay::{
-    place_overlay_box, PLACEMENT_BOTTOM_END, PLACEMENT_BOTTOM_START, PLACEMENT_LEFT_CENTER,
-    PLACEMENT_RIGHT_CENTER, PLACEMENT_TOP_START,
-};
+use crate::overlay::PLACEMENT_BOTTOM_START;
 
 fn px(v: f32) -> Dimension {
     Dimension {
@@ -865,107 +862,8 @@ fn rtl_flexbox_grid_overlay_and_per_side_layout_borders() {
         g_boxes[2]
     );
 
-    // 4. OverlayPlacement RTL mirroring: BottomStart -> right-aligned (BottomEnd); LeftCenter stays physical!
-    let anchor = LayoutBox {
-        x: 100.0,
-        y: 50.0,
-        width: 80.0,
-        height: 24.0,
-        content_width: 80.0,
-        content_height: 24.0,
-    };
-    let (ltr_x, _) = place_overlay_box(
-        anchor,
-        40.0,
-        20.0,
-        400.0,
-        300.0,
-        PLACEMENT_BOTTOM_START,
-        4,
-        false,
-    );
-    let (rtl_x, _) = place_overlay_box(
-        anchor,
-        40.0,
-        20.0,
-        400.0,
-        300.0,
-        PLACEMENT_BOTTOM_START,
-        4,
-        true,
-    );
-    assert!((ltr_x - 100.0).abs() < 0.1);
-    assert!(
-        (rtl_x - 140.0).abs() < 0.1,
-        "RTL BottomStart must align right edge (100+80-40=140), got {rtl_x}"
-    );
-    let (rtl_end_x, _) = place_overlay_box(
-        anchor,
-        40.0,
-        20.0,
-        400.0,
-        300.0,
-        PLACEMENT_BOTTOM_END,
-        4,
-        true,
-    );
-    assert!((rtl_end_x - 100.0).abs() < 0.1);
-    let (rtl_top_start_x, _) = place_overlay_box(
-        anchor,
-        40.0,
-        20.0,
-        400.0,
-        300.0,
-        PLACEMENT_TOP_START,
-        4,
-        true,
-    );
-    assert!((rtl_top_start_x - 140.0).abs() < 0.1);
-    // Physical LeftCenter/RightCenter never flip in RTL.
-    let (lc_ltr, _) = place_overlay_box(
-        anchor,
-        40.0,
-        20.0,
-        400.0,
-        300.0,
-        PLACEMENT_LEFT_CENTER,
-        4,
-        false,
-    );
-    let (lc_rtl, _) = place_overlay_box(
-        anchor,
-        40.0,
-        20.0,
-        400.0,
-        300.0,
-        PLACEMENT_LEFT_CENTER,
-        4,
-        true,
-    );
-    assert!((lc_ltr - lc_rtl).abs() < 0.1);
-    let (rc_ltr, _) = place_overlay_box(
-        anchor,
-        40.0,
-        20.0,
-        400.0,
-        300.0,
-        PLACEMENT_RIGHT_CENTER,
-        4,
-        false,
-    );
-    let (rc_rtl, _) = place_overlay_box(
-        anchor,
-        40.0,
-        20.0,
-        400.0,
-        300.0,
-        PLACEMENT_RIGHT_CENTER,
-        4,
-        true,
-    );
-    assert!((rc_ltr - rc_rtl).abs() < 0.1);
-
-    // 5. End-to-end OverlayPortal inside RTL tree inherits parent RTL automatically.
+    // 4. End-to-end OverlayPortal inside RTL tree inherits parent RTL automatically.
+    // Pure `place_overlay_box` RTL/physical unit coverage lives in `ravia_geometry::tests`.
     let mut ov_root_s = default_style();
     ov_root_s.width = px(400.0);
     ov_root_s.height = px(300.0);

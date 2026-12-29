@@ -1,0 +1,14 @@
+[package]
+name = "ravia_geometry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Pure, zero-dependency geometry primitives and overlay placement for Ravia UI."
+
+[lib]
+name = "ravia_geometry"
+crate-type = ["rlib"]
+
+[lints]
+workspace = true

@@ -241,11 +241,27 @@ class Run:
         finally:
             record["seconds"] = round(time.monotonic() - clock, 2)
         text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
-        evidence = results.read_trx(folder, began, configuration=item.get("configuration"),
-                                    run_id=self.run_id) if source == "trx" else results.read_log(source, text)
+        if source == "trx":
+            evidence = results.read_trx(folder, began, configuration=item.get("configuration"),
+                                        run_id=self.run_id)
+        elif source == "cargo-package":
+            crate, features, target = results.extract_cargo_expectation(command, item)
+            unwrapped = results._unwrap_command(command)
+            evidence = results.read_cargo_package(
+                text,
+                expected_crate=crate,
+                expected_features=features or None,
+                expected_target=target,
+                allow_filtered=bool(item.get("filter")),
+                require_metadata=unwrapped[:1] == ["make"] and "test-native-layer" in unwrapped[1:],
+            )
+        else:
+            evidence = results.read_log(source, text)
         projects = self.manifest["checks"][item["check"]]["projects"]
         problems = [f"Exit code {code}"] if code else []
         problems += results.judge(evidence, projects, item.get("filter"), self.manifest["allowed_skips"])
+        if item.get("filter") and source in ("trx", "cargo-package"):
+            problems += results.check_executed_filter_bounds(evidence, expected_filter=item.get("filter"))
         planned = {Path(node).stem for node in item.get("builds", ())}
         record.update(exit=code, status="failed" if problems else "passed", problems=problems,
                       tests=evidence.report() if source != "exit code" else None,

@@ -25,6 +25,7 @@ AREA_BY_MODULE = {
     "maps": ("Maps", "Plugins & Features", "C"),
     "sqlite": ("Storage and interop", "Plugins & Features", "C"),
     "rust-bindings": ("Storage and interop", "Plugins & Features", "C"),
+    "native-geometry": ("Native", "L0-geometry", "A"),
     "native-engine": ("Native", "Layout, Typography, Images, GPU & Software", "A"),
     "gpu": ("Native", "Rendering Contracts", "A"),
     "three": ("Three", "Plugins & Features", "C"),
@@ -60,6 +61,8 @@ AREA_BY_MODULE = {
     "samples-m6b-crate": ("Samples", "Applications", "A"),
     "samples-web": ("Samples", "Applications", "C"),
     "tests-ravia": ("Test ownership", "Tests & Verification", "C"),
+    "tests-runtime": ("Test ownership", "Tests & Verification", "C"),
+    "tests-controls": ("Test ownership", "Tests & Verification", "C"),
     "tests-portable": ("Test ownership", "Tests & Verification", "C"),
     "tests-maps": ("Test ownership", "Tests & Verification", "C"),
     "tests-maplibre": ("Test ownership", "Tests & Verification", "C"),
@@ -87,8 +90,8 @@ CONTRACT_MARKERS = (
     "src/Ravia.Bridge/",
     "src/Ravia.Host/",
     "src/Ravia.Gpu/NativeMethods",
+    "native/ravia_geometry/src/lib.rs",
     "native/ravia_native/src/abi",
-    "native/ravia_native/src/overlay.rs",
     "native/ravia_native/src/platform/mod.rs",
 )
 

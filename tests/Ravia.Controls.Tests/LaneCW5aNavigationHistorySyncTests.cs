@@ -1,8 +1,7 @@
 using Ravia.Navigation;
-using Ravia.Testing;
 using Xunit;
 
-namespace Ravia.Tests;
+namespace Ravia.Controls.Tests;
 
 /// <summary>
 /// Wave 5B Slice C5a (<c>M12c.1</c>) tests for <see cref="NavigationHistorySynchronizer"/>,
@@ -365,7 +364,7 @@ public sealed class LaneCW5aNavigationHistorySyncTests
         Assert.True(transport.BeforeUnloadAttached);
 
         // Zero-GC check on steady-state SyncBeforeUnload (no state transition -> 0 B GC).
-        ZeroGcAssert.AssertZeroAllocations(
+        ZeroGcTestHelper.AssertZeroAllocations(
             () => _ = sync.SyncBeforeUnload(),
             warmupIterations: 4,
             measuredIterations: 20,
@@ -379,7 +378,7 @@ public sealed class LaneCW5aNavigationHistorySyncTests
 
         // Clean #fragment popstate alternating between branch 0 ("/#top") and branch 1 ("/orders#list") -> 0 B GC!
         bool toggle = false;
-        ZeroGcAssert.AssertZeroAllocations(
+        ZeroGcTestHelper.AssertZeroAllocations(
             () =>
             {
                 toggle = !toggle;

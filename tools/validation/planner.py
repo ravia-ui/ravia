@@ -17,6 +17,7 @@ import sys
 sys.dont_write_bytecode = True  # Before the sibling imports, so a preview leaves no cache.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import changes
+import choice
 import graph
 from graph import Edge, matches
 
@@ -38,16 +39,18 @@ RESOLVED = ("stage", "cwd", "tools", "configuration", "native_mode", "features",
 MODULE_DEFAULTS = {"projects": [], "except": [], "consumers": [], "checks": [], "integration": [],
                    "test_groups": [], "escalate": None, "layer": None, "owner": None,
                    "allowed_dependencies": [], "contract_inputs": [], "private_inputs": [],
-                   "sibling_edges": [], "fixtures": []}
+                   "private_checks": [], "sibling_edges": [], "fixtures": []}
 EDGE_DEFAULTS = {"from": None, "inputs": None}
 SIBLING_EDGE_DEFAULTS = {"inputs": None, "checks": []}
 FIXTURE_DEFAULTS = {"build_check": None, "outputs": [], "note": None}
+PACKAGE_VARIANT_DEFAULTS = {"lint_check": None, "coverage_check": None}
 STAGES = {"task", "integration", "full", "prerequisite"}
 LAYERS = frozenset({
     "Applications",
     "Plugins & Features",
     "Ravia UI Runtime",
     "Rendering Contracts",
+    "L0-geometry",
     "Layout, Typography, Images, GPU & Software",
     "Platform Abstractions",
     "OS & Graphics Implementations",
@@ -140,7 +143,9 @@ def normalize(data, root):
             item["projects"] = sorted(set(item["projects"]) - set(checks[item["projects_except"]]["projects"]))
     modules, seen = [], set()
     for entry in data["modules"]:
+        allowed_declared = "allowed_dependencies" in entry
         module = with_defaults(entry, MODULE_DEFAULTS, ("id", "inputs"), entry.get("id", "module"))
+        module["allowed_dependencies_declared"] = allowed_declared
         if module["id"] in seen:
             raise ManifestError(f"{module['id']}: duplicate ID")
         seen.add(module["id"])
@@ -148,6 +153,7 @@ def normalize(data, root):
         check_string_list(module["allowed_dependencies"], f"{module['id']}.allowed_dependencies")
         check_string_list(module["contract_inputs"], f"{module['id']}.contract_inputs")
         check_string_list(module["private_inputs"], f"{module['id']}.private_inputs")
+        check_string_list(module["private_checks"], f"{module['id']}.private_checks")
         overlap = sorted(set(module["contract_inputs"]) & set(module["private_inputs"]))
         if overlap:
             raise ManifestError(f"{module['id']}: inputs cannot be both contract and private: {overlap}")
@@ -161,6 +167,23 @@ def normalize(data, root):
             with_defaults(group, {"note": None}, ("id", "check", "filter", "inputs"), module["id"])
             for group in module["test_groups"]]
         modules.append(module)
+    raw_inventory = data.get("package_feature_inventory", {})
+    if not isinstance(raw_inventory, dict):
+        raise ManifestError("package_feature_inventory must be an object")
+    package_feature_inventory = {}
+    for variant, spec in raw_inventory.items():
+        if not isinstance(variant, str) or not variant.strip() or not isinstance(spec, dict):
+            raise ManifestError(f"package_feature_inventory.{variant!r} must be an object")
+        item = with_defaults(spec, PACKAGE_VARIANT_DEFAULTS, ("manifest", "features", "enabled_packages"),
+                             f"package_feature_inventory.{variant}")
+        check_string_list(item["features"], f"package_feature_inventory.{variant}.features", allow_empty=False)
+        check_string_list(item["enabled_packages"],
+                          f"package_feature_inventory.{variant}.enabled_packages", allow_empty=False)
+        for ck_field in ("lint_check", "coverage_check"):
+            if item[ck_field] is not None and item[ck_field] not in checks:
+                raise ManifestError(
+                    f"package_feature_inventory.{variant}.{ck_field}: unknown check {item[ck_field]!r}")
+        package_feature_inventory[variant] = item
     fixtures = {}
     for entry in data.get("fixtures", []):
         if not isinstance(entry, dict):
@@ -182,6 +205,7 @@ def normalize(data, root):
                 "templates": data.get("templates", {}), "graph": data.get("graph", {}),
                 "quick_suites": data.get("quick_suites", {}),
                 "allowed_skips": allowed_skips(data.get("allowed_skips", [])),
+                "package_feature_inventory": package_feature_inventory,
                 "fixtures": fixtures, "checks": checks, "modules": modules}
     named = [*manifest["full"], *manifest["full_integration"], *manifest["templates"].values()]
     for item in checks.values():
@@ -192,7 +216,8 @@ def normalize(data, root):
             raise ManifestError(f"{item['id']}: unknown fixtures {sorted(unknown_fixtures)}")
     for module in modules:
         mid = module["id"]
-        named += [*module["checks"], *module["integration"], *(g["check"] for g in module["test_groups"])]
+        named += [*module["checks"], *module["integration"], *module["private_checks"],
+                  *(g["check"] for g in module["test_groups"])]
         if mid in module["allowed_dependencies"]:
             raise ManifestError(f"{mid}: allowed_dependencies cannot reference self")
         unknown_deps = set(module["allowed_dependencies"]) - seen
@@ -253,10 +278,12 @@ def describe(chain):
 
 
 class Composer:
-    def __init__(self, snapshot, current, prior, manifest):
+    def __init__(self, snapshot, current, prior, manifest, before_tree=None, after_tree=None, file_diffs=None):
         self.snapshot, self.manifest = snapshot, manifest
         self.graph = current if prior is None or prior is current else current.merge(prior)
         self.current = current
+        self.before_tree, self.after_tree = before_tree, after_tree
+        self.file_diffs = dict(file_diffs or {})
         self.catalog = manifest["checks"]
         self.modules = {module["id"]: module for module in manifest["modules"]}
         self.node_module = {node: module["id"] for module in manifest["modules"]
@@ -270,6 +297,10 @@ class Composer:
         self.edited = {}                   # node -> changed file in its own folder
         self.chains = {}                   # node -> shortest chain from any changed file
         self.by_module = {}                # module -> node -> chain
+        self.full_chains = {}              # full consumer graph (used for deferred integration)
+        self.full_by_module = {}
+        self.edit_classifications = {}     # path -> {path, scope, reasons, surface_changes}
+        self.private_modules = set()       # modules whose edits are all proven private
         self.selected = {}                 # (check, subject) -> {"required", "reasons", "files"}
         self.cases = defaultdict(dict)     # suite -> reader or group -> {"filter", "reasons"}
         self.whole = defaultdict(set)      # suite -> reasons to run it unfiltered
@@ -278,13 +309,16 @@ class Composer:
         if reason not in [item["reason"] for item in self.escalations]:
             self.escalations.append({"reason": reason})
 
-    def select(self, check, reason, subject=None, required=False, files=()):
+    def select(self, check, reason, subject=None, required=None, files=()):
         """Add a check. Integration checks stay extras unless the change requires them now."""
         item = self.selected.setdefault((check, subject or ""),
                                         {"required": False, "reasons": set(), "files": set()})
         item["reasons"].add(reason)
         item["files"].update(files)
-        item["required"] |= required or self.catalog[check]["stage"] == "task"
+        if required is None:
+            item["required"] |= self.catalog[check]["stage"] == "task"
+        else:
+            item["required"] |= bool(required)
 
     def compose(self):
         for problem in [*self.snapshot.baseline.problems, *self.snapshot.problems]:
@@ -319,6 +353,37 @@ class Composer:
         return path in self.graph.shared or any(
             self.modules[name]["escalate"] for name in self.ownership[path])
 
+    def _read_text_pair(self, path):
+        if path in self.file_diffs:
+            return self.file_diffs[path]
+        if (self.before_tree is not None and self.after_tree is not None
+                and path in self.before_tree.files and path in self.after_tree.files):
+            try:
+                before_raw = self.before_tree.read([path]).get(path)
+                after_raw = self.after_tree.read([path]).get(path)
+                if before_raw is not None and after_raw is not None:
+                    return (before_raw.decode("utf-8-sig", errors="replace"),
+                            after_raw.decode("utf-8-sig", errors="replace"))
+            except OSError:
+                return None, None
+        return None, None
+
+    def classify_edits(self):
+        for path, found in self.ownership.items():
+            if len(found) == 1:
+                mod = self.modules[found[0]]
+                before_text, after_text = self._read_text_pair(path)
+                self.edit_classifications[path] = choice.classify_csharp_edit(path, before_text, after_text, mod)
+        for mid, paths in self.changed.items():
+            mod = self.modules[mid]
+            if not paths or not mod["private_checks"] or mod["escalate"]:
+                continue
+            if any(p in self.graph.shared or p.endswith(graph.BUILD_FILES)
+                   or posixpath.basename(p) == "Cargo.toml" for p in paths):
+                continue
+            if all(self.edit_classifications.get(p, {}).get("scope") == "private" for p in paths):
+                self.private_modules.add(mid)
+
     def read_changes(self):
         self.ownership = {path: owners(self.manifest, path) for path in self.snapshot.paths}
         for path, found in self.ownership.items():
@@ -346,6 +411,7 @@ class Composer:
                 starts.setdefault(node, (path, edge))
             if direct:
                 self.reached.add(path)  # Every affected node is built, tested or linted below.
+        self.classify_edits()
 
     def follow_consumers(self):
         declared = defaultdict(dict)
@@ -355,21 +421,36 @@ class Composer:
                     declared[edge["from"]][edge["node"]] = Edge("declared", edge["reason"])
         # One walk per changed module, so that each check keeps a reason from every module.
         for name, starts in sorted(self.starts.items()):
-            self.by_module[name] = self.graph.impact(starts, declared)
-            for node, chain in self.by_module[name].items():
+            full_impact = self.graph.impact(starts, declared)
+            self.full_by_module[name] = full_impact
+            for node, chain in full_impact.items():
+                if node not in self.full_chains or len(chain) < len(self.full_chains[node]):
+                    self.full_chains[node] = chain
+            if name in self.private_modules:
+                allowed_nodes = set(self.modules[name]["projects"])
+                for ck in self.modules[name]["private_checks"]:
+                    allowed_nodes.update(self.catalog[ck]["projects"])
+                scoped = {node: chain for node, chain in full_impact.items() if node in allowed_nodes}
+            else:
+                scoped = full_impact
+            self.by_module[name] = scoped
+            for node, chain in scoped.items():
                 if node not in self.chains or len(chain) < len(self.chains[node]):
                     self.chains[node] = chain
 
-    def why(self, node):
-        return [describe(chains[node]) for _, chains in sorted(self.by_module.items()) if node in chains]
+    def why(self, node, full=False):
+        source = self.full_by_module if full else self.by_module
+        return [describe(chains[node]) for _, chains in sorted(source.items()) if node in chains]
 
     def select_checks(self):
         for item in self.catalog.values():
             if item["stage"] in ("full", "prerequisite"):
                 continue
+            is_integration = item["stage"] == "integration"
+            target_chains = self.full_chains if is_integration else self.chains
             for node in item["projects"]:
-                hit = node in (self.edited if item["on"] == "direct" else self.chains)
-                for reason in self.why(node) if hit else ():
+                hit = node in (self.edited if item["on"] == "direct" else target_chains)
+                for reason in self.why(node, full=is_integration) if hit else ():
                     if item["suite"]:
                         self.whole[item["id"]].add(reason)
                     else:
@@ -380,14 +461,19 @@ class Composer:
                     self.reached.add(path)
         for name, module in self.modules.items():
             paths = self.changed.get(name, [])
-            hits = [describe(self.chains[node]) for node in module["projects"] if node in self.chains]
+            hits = [describe(self.full_chains[node]) for node in module["projects"] if node in self.full_chains]
+            is_private = name in self.private_modules
+            priv_checks = set(module["private_checks"])
             for check in module["checks"] if paths else ():
                 self.select(check, f"{paths[0]} belongs to {name}", required=True)
                 self.reached.update(paths)
             for check in module["integration"] if paths or hits else ():
-                self.select(check, f"{paths[0]} belongs to {name}" if paths else hits[0])
+                req = False if (is_private and check not in priv_checks) else None
+                self.select(check, f"{paths[0]} belongs to {name}" if paths else hits[0], required=req)
                 self.reached.update(paths)
             for group in module["test_groups"]:
+                if is_private and group["check"] not in priv_checks:
+                    continue
                 found = [path for path in paths if any(matches(glob, path) for glob in group["inputs"])]
                 if found:
                     self.add_cases(group["check"], group["id"], group["filter"], found[0], group["note"])
@@ -397,6 +483,8 @@ class Composer:
                 if matched:
                     reason = f"{matched[0]}: sibling edge to {edge['target']} ({edge['reason']})"
                     for check in edge["checks"]:
+                        if is_private and self.catalog[check]["stage"] != "integration" and check not in priv_checks:
+                            continue
                         if self.catalog[check]["suite"]:
                             self.whole[check].add(reason)
                         else:
@@ -423,8 +511,17 @@ class Composer:
                 reasons = [f"{describe(self.chains[built])}, which {reader.test} may build"]
             if not reasons:
                 continue
-            self.reached.update(found)
             suite = self.suites.get(reader.project)
+            # Directory-level / subprocess scanners in unrelated suites (e.g., packaging/adoption
+            # scanners in Ravia.Tests) defer to integration on proven-private body-only edits.
+            exact_file_hit = any(path == reader.target for path in found)
+            trigger_mods = ({m for p in found for m in self.ownership.get(p, ())}
+                            if found else ({self.node_module[built]} if built in self.node_module else set()))
+            if (suite is not None and not exact_file_hit and trigger_mods
+                    and trigger_mods <= self.private_modules
+                    and not any(suite in self.modules[m]["private_checks"] for m in trigger_mods)):
+                continue
+            self.reached.update(found)
             if suite is None:
                 self.escalate(f"{reader.test} reads {reader.target} but belongs to no known suite")
             elif reader.classes:
@@ -612,6 +709,7 @@ class Composer:
             "baseline": self.snapshot.baseline.report(), "source": self.snapshot.fingerprint,
             "changed": [{**item, "module": (self.ownership[item["path"]] or [None])[0]}
                         for item in self.snapshot.report()],
+            "edit_classifications": self.edit_classifications,
             "modules": [{"id": name, "layer": self.modules[name]["layer"],
                          "owner": self.modules[name]["owner"], "changed": sorted(paths)}
                         for name, paths in sorted(self.changed.items()) if paths],
@@ -634,8 +732,9 @@ class Composer:
         return "No changed input reaches it"
 
 
-def compose(snapshot, current, prior, manifest):
-    return Composer(snapshot, current, prior, manifest).compose()
+def compose(snapshot, current, prior, manifest, before_tree=None, after_tree=None, file_diffs=None):
+    return Composer(snapshot, current, prior, manifest, before_tree=before_tree,
+                    after_tree=after_tree, file_diffs=file_diffs).compose()
 
 
 def needs_prior(snapshot, tree):
@@ -644,21 +743,38 @@ def needs_prior(snapshot, tree):
                or posixpath.basename(path) == "Cargo.toml" for path in snapshot.paths)
 
 
+def needs_surface_diff(snapshot, manifest):
+    """True when any changed C# or Rust file lies in a module's reviewed private_inputs."""
+    for path in snapshot.paths:
+        if not path.endswith((".cs", ".rs")):
+            continue
+        for mid in owners(manifest, path):
+            mod = next((m for m in manifest["modules"] if m["id"] == mid), None)
+            if mod and mod["private_inputs"] and any(matches(glob, path) for glob in mod["private_inputs"]):
+                return True
+    return False
+
+
 def plan(root, base=None):
     snapshot = changes.collect(root, base)
     for _ in range(ATTEMPTS):
         manifest = load_manifest(root)
         tree = graph.work_tree(root)
         current = prior = graph.build(tree, manifest)
-        if snapshot.baseline.sha and needs_prior(snapshot, tree):
-            prior = graph.build(graph.commit_tree(root, snapshot.baseline.sha), manifest)
-        result = compose(snapshot, current, prior, manifest)
+        prior_tree = None
+        if snapshot.baseline.sha and (needs_prior(snapshot, tree) or needs_surface_diff(snapshot, manifest)):
+            prior_tree = graph.commit_tree(root, snapshot.baseline.sha)
+            if needs_prior(snapshot, tree):
+                prior = graph.build(prior_tree, manifest)
+        result = (compose(snapshot, current, prior, manifest, before_tree=prior_tree, after_tree=tree)
+                  if prior_tree is not None else compose(snapshot, current, prior, manifest))
         latest = changes.collect(root, base)
         if latest.fingerprint == snapshot.fingerprint:
             return result
         snapshot = latest
     snapshot.stale = True
-    return compose(snapshot, current, prior, manifest)
+    return (compose(snapshot, current, prior, manifest, before_tree=prior_tree, after_tree=tree)
+            if prior_tree is not None else compose(snapshot, current, prior, manifest))
 
 
 # Text

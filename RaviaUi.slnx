@@ -128,6 +128,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Ravia.Tests/Ravia.Tests.csproj" />
+    <Project Path="tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.csproj" />
+    <Project Path="tests/Ravia.Controls.Tests/Ravia.Controls.Tests.csproj" />
     <Project Path="tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj" />
     <Project Path="tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj" />
     <Project Path="tests/Ravia.MapLibre.Tests/Ravia.MapLibre.Tests.csproj" />

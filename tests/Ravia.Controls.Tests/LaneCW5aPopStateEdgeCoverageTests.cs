@@ -1,7 +1,7 @@
 using Ravia.Navigation;
 using Xunit;
 
-namespace Ravia.Tests;
+namespace Ravia.Controls.Tests;
 
 /// <summary>
 /// Targeted behavioral edge-case tests for <see cref="NavigationHistorySynchronizer"/>

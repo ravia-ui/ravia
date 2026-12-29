@@ -547,23 +547,7 @@ impl ElementNode {
     }
 }
 
-/// Computed global logical bounding box written back into `FrameArena` (`24` bytes, align `4`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq)]
-pub struct LayoutBox {
-    /// Global logical X coordinate.
-    pub x: f32,
-    /// Global logical Y coordinate.
-    pub y: f32,
-    /// Computed logical width.
-    pub width: f32,
-    /// Computed logical height.
-    pub height: f32,
-    /// Measured content width.
-    pub content_width: f32,
-    /// Measured content height.
-    pub content_height: f32,
-}
+pub use ravia_geometry::LayoutBox;
 
 /// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`280` bytes, align `8`).
 #[repr(C)]

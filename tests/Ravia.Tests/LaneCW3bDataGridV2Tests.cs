@@ -48,35 +48,6 @@ public sealed class LaneCW3bDataGridV2Tests
             .FirstOrDefault(n => n.Role == AccessibilityRole.TableCell && n.Value is { } v && (valuePrefix is null || v.StartsWith(valuePrefix, StringComparison.Ordinal)));
 
     [Fact]
-    public void MemoryExtensions_SortWithStructComparer_AllocatesZeroBytes_P2a()
-    {
-        int[] values = new int[4096];
-        int[] scratch = new int[4096];
-        for (int i = 0; i < values.Length; i++)
-        {
-            values[i] = (int)((uint)(i + 1) * 2654435761u % 10007u);
-        }
-
-        var cmp = new KeyComparer(values);
-        ZeroGcAssert.AssertZeroAllocations(
-            () =>
-            {
-                for (int i = 0; i < scratch.Length; i++)
-                {
-                    scratch[i] = i;
-                }
-
-                MemoryExtensions.Sort(scratch.AsSpan(), cmp);
-            },
-            warmupIterations: 4,
-            measuredIterations: 10);
-        for (int i = 1; i < scratch.Length; i++)
-        {
-            Assert.True(values[scratch[i - 1]] <= values[scratch[i]]);
-        }
-    }
-
-    [Fact]
     public void DataGridV2_SortPermutation_ScratchSwap_Gating()
     {
         var scene = new GridV2Scene(60, 6);
@@ -437,12 +408,4 @@ public sealed class LaneCW3bDataGridV2Tests
         }
     }
 
-    private readonly struct KeyComparer(int[] keys) : IComparer<int>
-    {
-        public int Compare(int x, int y)
-        {
-            int c = keys[x].CompareTo(keys[y]);
-            return c != 0 ? c : x.CompareTo(y);
-        }
-    }
 }

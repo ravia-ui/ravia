@@ -164,7 +164,9 @@ class EvidenceTests(Folder):
     def test_each_real_command_has_the_right_evidence(self):
         kinds = {name: results.kind(runner.direct_command(item["command"]))
                  for name, item in planner.load_manifest(ROOT)["checks"].items()}
-        self.assertEqual({"trx"}, {kind for name, kind in kinds.items() if name.startswith(("test.", "scan."))})
+        self.assertEqual({"trx"}, {kind for name, kind in kinds.items()
+                                   if name.startswith(("test.", "scan.")) and not name.startswith("test.native.")})
+        self.assertEqual("cargo-package", kinds["test.native.geometry"])
         self.assertEqual({"cargo"}, {kind for name, kind in kinds.items() if name.startswith("rust.coverage")})
         self.assertEqual("node", kinds["model.test"])
         self.assertEqual("exit code", kinds["fmt.managed"])
@@ -203,8 +205,8 @@ class QuickTests(unittest.TestCase):
     def test_a_product_edit_runs_the_closest_complete_suite(self):
         for path, suite in ((LSP, "test.language-server"),
                             ("src/Ravia.Compiler/RaviaRazorGenerator.cs", "test.compiler"),
-                            ("src/Ravia.Controls/Adaptive/AdaptiveDestination.cs", "test.portable"),
-                            ("src/Ravia.Navigation/DeactivationGuard.cs", "test.web")):
+                            ("src/Ravia.Controls/Adaptive/AdaptiveDestination.cs", "test.controls"),
+                            ("src/Ravia.Navigation/DeactivationGuard.cs", "test.controls")):
             items, why = self.choose(path)
             self.assertEqual({"fmt.managed", suite}, set(items))
             self.assertIsNone(items[suite]["filter"])
@@ -215,12 +217,24 @@ class QuickTests(unittest.TestCase):
         self.assertIn("FullyQualifiedName~M5c1MapsRenderingTests", items["test.ravia"]["filter"])
         self.assertIn("maps cases", " ".join(why))
 
+    def test_maps_tiles_quick_focus_selects_portable_and_retained_native_decode(self):
+        items, why = self.choose("src/Ravia.Maps/Tiles/MemoryMapTileCache.cs")
+        self.assertIn("test.maps", items)
+        self.assertIn("test.ravia", items)
+        self.assertIn("FullyQualifiedName~M5c1MapsProjectionGpxTests.MapController_AndTileSources",
+                      items["test.maps"]["filter"])
+        self.assertIn("FullyQualifiedName~M5c1MapsProjectionGpxTests.TileCacheAndHttpSource",
+                      items["test.maps"]["filter"])
+        self.assertIn("DiskAndMemoryTileCaches_HttpRetinaTemplates_MagicGuard_AndProceduralNativeDecode",
+                      items["test.ravia"]["filter"])
+        self.assertIn("maps-tiles cases", " ".join(why))
+
     def test_a_focus_group_does_not_stand_in_for_other_files(self):
         color = "src/Ravia.Controls/Color/ColorPicker.Popover.cs"
         items, _ = self.choose(color)
         self.assertEqual("FullyQualifiedName~LaneCW3bSplitColorTests", items["test.ravia"]["filter"])
         items, _ = self.choose(color, "src/Ravia.Controls/Adaptive/AdaptiveDestination.cs")
-        self.assertIsNone(items["test.portable"]["filter"])
+        self.assertIsNone(items["test.controls"]["filter"])
 
     def test_portable_and_web_filters_keep_managed_only(self):
         for path, check in (("tests/Ravia.Portable.Tests/LaneAM16ContextAndInvalidationTests.cs", "test.portable"),
@@ -501,12 +515,100 @@ class RunTests(Folder):
     def test_inherited_settings_do_not_reach_a_check(self):
         noise = {"FILTER": "x", "MAKEFLAGS": "e", "RaviaNativeMode": "ManagedOnly", "Configuration": "Release",
                  "VSTestTestCaseFilter": "x", "SCENARIO": "x", "SUITE": "x", "RunAnalyzers": "false", "NoWarn": "x",
-                 "RAVIA_WEB_E2E_ALLOW_HTML_ONLY": "1", "RAVIA_TIMINGS": "x", "RUSTFLAGS": "x"}
+                 "RAVIA_WEB_E2E_ALLOW_HTML_ONLY": "1", "RAVIA_TIMINGS": "x", "RUSTFLAGS": "x",
+                 "CRATE": "other", "FEATURES": "none", "TARGET": "bogus", "CARGO_TARGET_DIR": "/tmp/bad",
+                 "RAVIA_FLAVOR": "three"}
         kept = {"RAVIA_RUN_ID": "0123abcd", "PATH": "/bin", "TMPDIR": "/tmp", "LC_ALL": "C"}
         self.add_suite()
         with patch.dict(os.environ, {**noise, **kept}, clear=True):
             self.assertEqual(0, self.run_mode())
         self.assertEqual(kept, self.env)
+
+    def test_native_layer_package_command_passes_and_rejects_negative_controls(self):
+        good_log = (
+            "[native-layer] crate=ravia_geometry features=default target=lib\n"
+            "     Running unittests src/lib.rs (target/debug/deps/ravia_geometry-0123456789abcdef)\n\n"
+            "running 2 tests\n"
+            "test overlay::tests::place_below ... ok\n"
+            "test overlay::tests::place_rtl ... ok\n\n"
+            "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+        )
+        for cmd in (
+            ["make", "test-native-layer", "CRATE=ravia_geometry"],
+            ["cargo", "test", "--locked", "--manifest-path", "native/Cargo.toml", "-p", "ravia_geometry", "--lib"],
+        ):
+            with self.subTest(cmd=cmd):
+                self.setUp()
+                self.output[cmd[0]] = good_log
+                self.add("test.native.geometry", cmd, features=["default"])
+                self.assertEqual(0, self.run_mode())
+                self.assertEqual("passed", self.report["result"])
+                self.assertEqual(2, self.report["checks"][0]["tests"]["executed"])
+                self.assertEqual("cargo-package", self.report["checks"][0]["tests"]["source"])
+
+        # Filtered native-layer run that silently runs an unrequested test must fail in runner.py!
+        self.setUp()
+        self.output["make"] = (
+            "[native-layer] crate=ravia_geometry features=default target=lib\n"
+            "     Running unittests src/lib.rs (target/debug/deps/ravia_geometry-0123456789abcdef)\n\n"
+            "running 2 tests\n"
+            "test overlay::tests::place_below ... ok\n"
+            "test layout_box_abi_layout_and_defaults ... ok\n\n"
+            "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+        )
+        self.add("test.native.geometry", ["make", "test-native-layer", "CRATE=ravia_geometry", "FILTER=overlay"],
+                 features=["default"], filter="overlay")
+        self.assertEqual(1, self.run_mode())
+        self.assertTrue(any("silently widened" in p for p in self.report["checks"][0]["problems"]),
+                        self.report["checks"][0]["problems"])
+
+        bad_logs = {
+            "zero_cases": (
+                "     Running unittests src/lib.rs (target/debug/deps/ravia_geometry-0123456789abcdef)\n\n"
+                "running 0 tests\n\n"
+                "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+            ),
+            "truncated": (
+                "     Running unittests src/lib.rs (target/debug/deps/ravia_geometry-0123456789abcdef)\n\n"
+                "running 2 tests\n"
+                "test overlay::tests::place_below ... ok\n"
+            ),
+            "wrong_crate": (
+                "     Running unittests src/lib.rs (target/debug/deps/ravia_three-0123456789abcdef)\n\n"
+                "running 1 test\n"
+                "test scene::ok ... ok\n\n"
+                "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+            ),
+            "ignored_case": (
+                "     Running unittests src/lib.rs (target/debug/deps/ravia_geometry-0123456789abcdef)\n\n"
+                "running 2 tests\n"
+                "test overlay::tests::place_below ... ok\n"
+                "test overlay::tests::place_rtl ... ignored\n\n"
+                "test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out\n"
+            ),
+            "windows_unsupported_exit_zero": (
+                "test-native-layer: unsupported on Windows; run make ci instead.\n"
+            ),
+        }
+        for label_name, log_text in bad_logs.items():
+            with self.subTest(negative=label_name):
+                self.setUp()
+                self.output["make"] = log_text
+                self.add("test.native.geometry", ["make", "test-native-layer", "CRATE=ravia_geometry"],
+                         features=["default"])
+                self.assertEqual(1, self.run_mode())
+                self.assertEqual("failed", self.report["result"])
+
+    def test_unreliable_or_missing_base_escalates_and_runs_nothing(self):
+        self.add("ci.full", ["make", "ci"])
+        self.plan.update(
+            mode="full",
+            baseline={"sha": None, "source": "explicit BASE", "usable": False},
+            escalations=[{"reason": "BASE 'nonexistent' is not a commit in this repository"}],
+        )
+        self.assertEqual(4, self.run_mode("affected"))
+        self.assertEqual([], self.calls)
+        self.assertIn("not a commit", self.text)
 
     def test_make_variables_of_the_catalog_are_not_passed_on(self):
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")

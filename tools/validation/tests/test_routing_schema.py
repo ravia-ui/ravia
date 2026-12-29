@@ -373,6 +373,40 @@ class RoutingSchemaValidationTests(unittest.TestCase):
         feat_wire, = [c for c in plan_wire["checks"] if c["check"] == "test.feat"]
         self.assertEqual(["integration.feat"], feat_wire["deferred_integration"])
 
+    def test_private_checks_l0_geometry_and_package_feature_inventory_schema(self):
+        data = mini_manifest(
+            package_feature_inventory={
+                "default": {
+                    "manifest": "native/Cargo.toml",
+                    "features": ["default"],
+                    "enabled_packages": ["ravia_geometry", "ravia_native"],
+                    "lint_check": "build.strict",
+                    "coverage_check": None,
+                },
+            },
+        )
+        data["modules"][0]["layer"] = "L0-geometry"
+        data["modules"][1]["private_checks"] = ["test.feat"]
+        manifest = planner.normalize(data, ROOT)
+        self.assertIn("default", manifest["package_feature_inventory"])
+        self.assertEqual(["test.feat"], manifest["modules"][1]["private_checks"])
+
+        bad_priv = mini_manifest()
+        bad_priv["modules"][1]["private_checks"] = ["no.such.check"]
+        with self.assertRaisesRegex(planner.ManifestError, "unknown checks"):
+            planner.normalize(bad_priv, ROOT)
+
+        bad_inv = mini_manifest(package_feature_inventory={
+            "default": {
+                "manifest": "native/Cargo.toml",
+                "features": ["default"],
+                "enabled_packages": ["ravia_geometry"],
+                "lint_check": "no.such.lint",
+            },
+        })
+        with self.assertRaisesRegex(planner.ManifestError, "unknown check"):
+            planner.normalize(bad_inv, ROOT)
+
 
 class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
     """Verify DX2 W1 Step 1.4 ownership metadata and impact vs prerequisite separation on RaviaUi."""
@@ -390,8 +424,8 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
             snapshot.add(path, "committed: modified")
         return planner.compose(snapshot, self.graph, self.graph, self.manifest)
 
-    def test_all_61_modules_have_canonical_layer_and_owner_matching_inventory(self):
-        self.assertEqual(61, len(self.manifest["modules"]))
+    def test_all_64_modules_have_canonical_layer_and_owner_matching_inventory(self):
+        self.assertEqual(64, len(self.manifest["modules"]))
         for module in self.manifest["modules"]:
             mid = module["id"]
             self.assertIn(mid, inventory_audit.AREA_BY_MODULE, mid)
@@ -404,7 +438,7 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
         by_id = {m["id"]: m for m in self.manifest["modules"]}
         node_to_mod = {p: m["id"] for m in self.manifest["modules"] for p in m["projects"]}
         key_owners = ("maps", "engine", "gpu", "native-engine", "controls", "host-android",
-                      "tests-ravia", "tests-portable", "tests-maps", "tests-maplibre")
+                      "tests-ravia", "tests-runtime", "tests-controls", "tests-portable", "tests-maps", "tests-maplibre")
         for mid in key_owners:
             mod = by_id[mid]
             self.assertTrue(mod["allowed_dependencies"], f"{mid} missing allowed_dependencies")

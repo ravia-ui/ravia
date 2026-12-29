@@ -385,9 +385,9 @@ class RealRepositoryInventoryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.snapshot = inventory.build_snapshot(ROOT)
 
-    def test_all_61_modules_are_classified_with_zero_unclassified(self):
+    def test_all_64_modules_are_classified_with_zero_unclassified(self):
         areas = self.snapshot["areas"]
-        self.assertEqual(61, areas["module_count"])
+        self.assertEqual(64, areas["module_count"])
         self.assertNotIn("Unclassified", areas["areas"])
         self.assertEqual(16, areas["area_count"])
 
@@ -399,7 +399,7 @@ class RealRepositoryInventoryTests(unittest.TestCase):
 
     def test_expected_and_on_disk_test_suites_match(self):
         self.assertEqual(self.snapshot["expected_test_suites"], self.snapshot["on_disk_test_suites"])
-        self.assertEqual(9, len(self.snapshot["expected_test_suites"]))
+        self.assertEqual(11, len(self.snapshot["expected_test_suites"]))
 
     def test_standalone_fixtures_and_samples_are_inventoried(self):
         standalone_paths = {item["path"] for item in self.snapshot["hidden_builds_and_fixtures"]["standalone_fixtures"]}

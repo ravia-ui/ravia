@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using Xunit;
 
-namespace Ravia.Tests;
+namespace Ravia.Runtime.Tests;
 
 public sealed class FrameArenaAndUtf8Tests
 {

@@ -939,6 +939,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2d43a8c8c74056248124068fde0df374d1ddf9039e747d190f01c36faeaab08"
 
 [[package]]
+name = "ravia_geometry"
+version = "0.1.0"
+
+[[package]]
 name = "ravia_native"
 version = "0.1.0"
 dependencies = [
@@ -956,6 +960,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "png",
  "pollster",
+ "ravia_geometry",
  "ravia_three",
  "raw-window-handle",
  "resvg",

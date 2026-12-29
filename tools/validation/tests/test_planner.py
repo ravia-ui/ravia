@@ -417,14 +417,19 @@ class RealRepository(unittest.TestCase):
                   and node in self.graph.solution}
         registered_suites = {name: item for name, item in self.manifest["checks"].items() if item["suite"]}
         self.assertLessEqual(SUITES, set(registered_suites))
-        self.assertEqual(suites, {path for item in registered_suites.values()
-                                  for path in item["projects"]})
+        registered_csproj_suites = {path for item in registered_suites.values()
+                                    for path in item["projects"] if path.endswith(".csproj")}
+        registered_cargo_suites = {path for item in registered_suites.values()
+                                   for path in item["projects"] if path.endswith("Cargo.toml")}
+        self.assertEqual(suites, registered_csproj_suites)
+        self.assertEqual({"native/ravia_geometry/Cargo.toml"}, registered_cargo_suites)
         files = [path for path in self.tree.files if path.startswith("tests/") and path.endswith(".cs")]
         stems = {Path(path).name.split(".")[0] for path in files}
         for module in self.manifest["modules"]:
             for group in module["test_groups"]:
                 for term in group["filter"].split("|"):
-                    self.assertIn(term.split("~")[1].split(".")[0], stems, group["id"])
+                    if "~" in term:
+                        self.assertIn(term.split("~")[1].split(".")[0], stems, group["id"])
 
     def test_declared_edges_name_real_nodes_and_are_not_already_discovered(self):
         for module in self.manifest["modules"]:
@@ -584,6 +589,108 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(before, (state(self.repo.root), state(source)))
         self.assertEqual([], list(fake.glob("called-*")))
+
+    def test_same_file_private_vs_public_edit_through_git_plan(self):
+        self.repo.write("tools/validation/modules.json", json.dumps({
+            "schema_version": 1, "solution": "All.slnx", "full": ["ci.full"], "graph": {},
+            "templates": {"format": "fmt.managed", "build": "build.strict"},
+            "checks": [
+                {"id": "ci.full", "stage": "full", "command": ["make", "ci"]},
+                {"id": "fmt.managed", "command": ["dotnet", "format", "{subject}", "{files}"]},
+                {"id": "build.strict", "command": ["dotnet", "build", "{subject}"]},
+                {"id": "test.app", "command": ["dotnet", "test", "tests/App.Tests/App.Tests.csproj"],
+                 "projects": ["tests/App.Tests/App.Tests.csproj"], "suite": True},
+                {"id": "test.consumer", "command": ["dotnet", "test", "tests/Consumer.Tests/Consumer.Tests.csproj"],
+                 "projects": ["tests/Consumer.Tests/Consumer.Tests.csproj"], "suite": True}],
+            "modules": [
+                {"id": "app", "inputs": ["src/App/**"], "projects": ["src/App/App.csproj"],
+                 "private_inputs": ["src/App/Calc.cs"], "private_checks": ["test.app"]},
+                {"id": "app-tests", "inputs": ["tests/App.Tests/**"],
+                 "projects": ["tests/App.Tests/App.Tests.csproj"]},
+                {"id": "consumer-tests", "inputs": ["tests/Consumer.Tests/**"],
+                 "projects": ["tests/Consumer.Tests/Consumer.Tests.csproj"]},
+                {"id": "rules", "inputs": ["tools/validation/**", "All.slnx", "Makefile"],
+                 "escalate": "The validation rules changed"}]}))
+        self.repo.write("All.slnx", '<Solution><Project Path="src/App/App.csproj" />'
+                        '<Project Path="tests/App.Tests/App.Tests.csproj" />'
+                        '<Project Path="tests/Consumer.Tests/Consumer.Tests.csproj" /></Solution>')
+        self.repo.write("tests/Consumer.Tests/Consumer.Tests.csproj",
+                        '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                        '<ProjectReference Include="../../src/App/App.csproj" /></ItemGroup></Project>')
+        self.repo.write("tests/Consumer.Tests/ConsumerTests.cs", "class ConsumerTests;\n")
+        orig = (
+            "public static class Calc\n{\n"
+            "    public const int DefaultSize = 256;\n"
+            "    public static int Wrap(int x)\n    {\n"
+            "        int wrapped = x % DefaultSize;\n"
+            "        return wrapped;\n"
+            "    }\n}\n"
+        )
+        self.repo.write("src/App/Calc.cs", orig)
+        base = self.repo.commit()
+
+        # Private edit: rename local variable `wrapped` -> stays scoped to test.app (excludes test.consumer).
+        self.repo.write("src/App/Calc.cs", orig.replace("wrapped", "wrappedVal"))
+        priv_plan = self.plan("--base", base)
+        self.assertEqual("private", priv_plan["edit_classifications"]["src/App/Calc.cs"]["scope"])
+        priv_checks = {c["check"] for c in priv_plan["checks"]}
+        self.assertIn("test.app", priv_checks)
+        self.assertNotIn("test.consumer", priv_checks)
+
+        # Public edit: change `DefaultSize = 512` -> widens to test.consumer!
+        self.repo.write("src/App/Calc.cs", orig.replace("256", "512"))
+        pub_plan = self.plan("--base", base)
+        self.assertEqual("public_surface", pub_plan["edit_classifications"]["src/App/Calc.cs"]["scope"])
+        pub_checks = {c["check"] for c in pub_plan["checks"]}
+        self.assertIn("test.app", pub_checks)
+        self.assertIn("test.consumer", pub_checks)
+
+    def test_same_file_rust_private_vs_public_edit_through_git_plan(self):
+        self.repo.write("tools/validation/modules.json", json.dumps({
+            "schema_version": 1, "solution": "All.slnx", "full": ["ci.full"], "graph": {},
+            "templates": {},
+            "checks": [
+                {"id": "ci.full", "stage": "full", "command": ["make", "ci"]},
+                {"id": "fmt.rust", "command": ["cargo", "fmt", "--manifest-path", "native/Cargo.toml", "--check"]},
+                {"id": "test.native.geo", "suite": True, "command": ["make", "test-native-layer", "CRATE=geo"],
+                 "projects": ["native/geo/Cargo.toml"]},
+                {"id": "rust.coverage.default", "command": ["cargo", "llvm-cov", "--manifest-path", "native/Cargo.toml"],
+                 "projects": ["native/geo/Cargo.toml", "native/engine/Cargo.toml"]},
+                {"id": "rust.coverage.three", "command": ["cargo", "llvm-cov", "--features", "three"],
+                 "projects": ["native/engine/Cargo.toml#three"]}],
+            "modules": [
+                {"id": "geo", "inputs": ["native/geo/**"], "projects": ["native/geo/Cargo.toml"],
+                 "private_inputs": ["native/geo/src/overlay.rs"], "private_checks": ["test.native.geo"],
+                 "checks": ["fmt.rust"], "integration": ["rust.coverage.three"]},
+                {"id": "engine", "inputs": ["native/Cargo.toml", "native/engine/**"],
+                 "projects": ["native/Cargo.toml", "native/engine/Cargo.toml", "native/engine/Cargo.toml#three"]},
+                {"id": "rules", "inputs": ["tools/validation/**", "All.slnx", "Makefile", "src/**", "tests/**"],
+                 "escalate": "Rules changed"}]}))
+        self.repo.write("native/Cargo.toml", '[workspace]\nmembers = ["geo", "engine"]\n')
+        self.repo.write("native/geo/Cargo.toml", '[package]\nname = "geo"\nversion = "0.1.0"\n')
+        self.repo.write("native/geo/src/lib.rs", "pub mod overlay;\n")
+        orig_rs = "pub const PLACEMENT_A: u8 = 1;\npub fn place(x: f32) -> f32 {\n    let v = x + 1.0;\n    v\n}\n"
+        self.repo.write("native/geo/src/overlay.rs", orig_rs)
+        self.repo.write("native/engine/Cargo.toml", (
+            '[package]\nname = "engine"\nversion = "0.1.0"\n'
+            '[features]\nthree = []\n'
+            '[dependencies]\ngeo = { path = "../geo" }\n'
+        ))
+        self.repo.write("native/engine/src/lib.rs", "pub fn run() -> f32 { geo::overlay::place(1.0) }\n")
+        base = self.repo.commit()
+
+        # Private body edit to .rs file: planner.plan() MUST load prior_tree via needs_surface_diff().
+        self.repo.write("native/geo/src/overlay.rs", orig_rs.replace("let v =", "let val =").replace("\n    v\n", "\n    val\n"))
+        priv_plan = self.plan("--base", base)
+        self.assertEqual("private", priv_plan["edit_classifications"]["native/geo/src/overlay.rs"]["scope"])
+        self.assertNotIn("rust.coverage.three", {c["check"] for c in priv_plan["checks"]})
+        self.assertIn("rust.coverage.three", {c["check"] for c in priv_plan["integration_extras"]})
+
+        # Public constant edit widens to rust.coverage.three.
+        self.repo.write("native/geo/src/overlay.rs", orig_rs.replace("= 1;", "= 2;"))
+        pub_plan = self.plan("--base", base)
+        self.assertEqual("public_surface", pub_plan["edit_classifications"]["native/geo/src/overlay.rs"]["scope"])
+        self.assertIn("rust.coverage.three", {c["check"] for c in pub_plan["checks"]})
 
 
 if __name__ == "__main__":

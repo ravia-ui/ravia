@@ -1,7 +1,7 @@
 //! Deterministic same-frame anchor placement, auto-flip, and viewport clamping for
-//! [`crate::abi::STYLE_FLAG_OVERLAY_PORTAL`] subtrees (`<Popover>` / `<Tooltip>`).
+//! `STYLE_FLAG_OVERLAY_PORTAL` subtrees (`<Popover>` / `<Tooltip>`).
 
-use crate::abi::LayoutBox;
+use crate::LayoutBox;
 
 /// `OverlayPlacement::None` (defaults to `BottomStart`).
 pub const PLACEMENT_NONE: u8 = 0;

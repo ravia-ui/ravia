@@ -3,9 +3,17 @@
 import posixpath
 import re
 
-import planner
 import results
 from graph import matches
+from surface import (  # noqa: F401 - re-exported for callers
+    CS_MODIFIERS,
+    CS_PREPROC_SURFACE,
+    CS_SURFACE_ATTRS,
+    CS_TYPE_KINDS,
+    classify_csharp_edit,
+    extract_csharp_surface,
+    extract_rust_surface,
+)
 
 FORMATTING = ("fmt.", "text.")
 # Everything else counts as code. A shell script has its own syntax check.
@@ -115,7 +123,8 @@ class Choice:
     def run(self):
         products = {}
         for path in self.paths:
-            home = self.homes.get(owner(path, self.homes))
+            home_node = owner(path, self.homes)
+            home = self.homes.get(home_node) if home_node and not home_node.endswith("/Cargo.toml") else None
             node = owner(path, self.direct)
             if home:
                 self.changed_test(path, home)
@@ -135,7 +144,7 @@ class Choice:
     def filtered(self, name):
         template = self.catalog[name]["filtered_command"] or [*self.catalog[name]["command"], "FILTER={filter}"]
         text = "|".join(sorted(self.terms[name]))
-        return {**self.suites[name], "command": planner.fill(template, "filter", text), "filter": text}
+        return {**self.suites[name], "command": [word.replace("{filter}", text) for word in template], "filter": text}
 
     def changed_test(self, path, home):
         file = self.root / path
@@ -149,6 +158,13 @@ class Choice:
             self.whole[home] = f"{path} has no test cases that can be named"
 
     def product(self, node, paths):
+        classifications = self.plan.get("edit_classifications", {})
+        widened_paths = [p for p in paths if classifications.get(p, {}).get("scope") in ("public_surface", "contract")]
+        if widened_paths:
+            closest = self.closest(node)
+            if closest is not None:
+                self.take(closest, f"the closest tests to {node} (public surface or contract changed in {widened_paths[0]})")
+                return
         focus = [(name, case) for name, item in self.suites.items() for case in item["focus"]
                  if case["group"] in self.groups
                  and any(matches(glob, path) for glob in self.groups[case["group"]]["inputs"] for path in paths)]

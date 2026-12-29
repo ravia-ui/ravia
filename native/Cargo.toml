@@ -1,5 +1,5 @@
 [workspace]
-members = ["ravia_native", "ravia_three"]
+members = ["ravia_geometry", "ravia_native", "ravia_three"]
 exclude = ["third_party"]
 resolver = "2"
 

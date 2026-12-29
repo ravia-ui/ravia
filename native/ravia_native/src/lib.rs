@@ -51,7 +51,7 @@ pub mod layout;
 mod layout_cache;
 pub mod layout_direction;
 mod native_heap;
-pub mod overlay;
+pub use ravia_geometry::overlay;
 pub mod paint_common;
 pub mod platform;
 #[cfg(any(

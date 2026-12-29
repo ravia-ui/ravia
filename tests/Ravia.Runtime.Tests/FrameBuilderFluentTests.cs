@@ -1,6 +1,6 @@
 using Xunit;
 
-namespace Ravia.Tests;
+namespace Ravia.Runtime.Tests;
 
 public sealed class FrameBuilderFluentTests
 {
