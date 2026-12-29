@@ -338,13 +338,14 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		set -e; \
-		rm -rf tests/*/TestResults TestResults artifacts/coverage.json; \
+		rm -rf tests/*/TestResults TestResults artifacts/coverage.json artifacts/coverage-lines.json; \
+		cov_start=$$(python3 -B -c "import time; print(int(time.time()))"); \
 		$(call dx_time,coverage.restore) dotnet restore $(DOTNET_SLN); \
 		$(call dx_time,coverage.build) dotnet msbuild tools/validation/build-tests.proj; \
 		failed=0; for group in $(TEST_GROUPS); do \
 			$(call dx_time,coverage.managed) dotnet test $(dx_trx) $$group --no-build --collect:"XPlat Code Coverage" -- $(COVERAGE_ONCE) || failed=1; \
 		done; [ $$failed = 0 ] || exit 1; \
-		$(call dx_time,coverage.merge) python3 -B tools/validation/coverage.py $(DOTNET_SLN) --minimum $(COVERAGE_MIN) --report artifacts/coverage.json; \
+		$(call dx_time,coverage.merge) python3 -B tools/validation/coverage.py $(DOTNET_SLN) --minimum $(COVERAGE_MIN) --since "$$cov_start" --configuration Debug --run-id "$${RAVIA_RUN_ID:-local}" --report artifacts/coverage.json --lines-report artifacts/coverage-lines.json; \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi

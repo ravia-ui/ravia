@@ -163,9 +163,10 @@ def stream(command, cwd, env, log):
 
 
 class Run:
-    def __init__(self, root, mode, base, plan, manifest, scratch, execute=stream):
+    def __init__(self, root, mode, base, plan, manifest, scratch, execute=stream, run_id=None):
         self.root, self.mode, self.base = root, mode, base
         self.plan, self.manifest, self.scratch, self.execute = plan, manifest, scratch, execute
+        self.run_id = run_id
         self.env = clean_env(os.environ)
         self.done = {}    # label -> record
         self.stale = False
@@ -240,7 +241,8 @@ class Run:
         finally:
             record["seconds"] = round(time.monotonic() - clock, 2)
         text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
-        evidence = results.read_trx(folder, began) if source == "trx" else results.read_log(source, text)
+        evidence = results.read_trx(folder, began, configuration=item.get("configuration"),
+                                    run_id=self.run_id) if source == "trx" else results.read_log(source, text)
         projects = self.manifest["checks"][item["check"]]["projects"]
         problems = [f"Exit code {code}"] if code else []
         problems += results.judge(evidence, projects, item.get("filter"), self.manifest["allowed_skips"])
@@ -363,7 +365,7 @@ def start(root, mode, base=None, execute=stream):
     if plan["mode"] == "none":
         return finish("nothing verified", 0, ["No changes since the baseline. Nothing was verified."])
     with tempfile.TemporaryDirectory(prefix="ravia-checks-") as scratch:
-        run = Run(root, mode, base, plan, manifest, scratch, execute)
+        run = Run(root, mode, base, plan, manifest, scratch, execute, run_id=report["id"])
         missing = missing_tools([*run.first.values(), *run.items], root)
         if missing:
             return finish("failed", 1, ["Nothing was run, because tools are missing.",

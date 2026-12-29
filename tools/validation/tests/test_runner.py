@@ -95,6 +95,56 @@ class EvidenceTests(Folder):
     def test_a_report_of_another_assembly_does_not_count(self):
         self.assertIn("No test of A.Tests was executed", self.judge(trx(PASSING, assembly="B.Tests")))
 
+    def test_duplicate_assembly_trx_and_theory_row_multiset(self):
+        (self.root / "one.trx").write_text(trx(PASSING))
+        (self.root / "two.trx").write_text(trx(PASSING))
+        ev = results.read_trx(self.root, configuration="Debug", run_id="r1")
+        self.assertTrue(any("Duplicate test report for a.tests" in p for p in ev.problems))
+        self.assertEqual("Debug", ev.configuration)
+        self.assertEqual("r1", ev.run_id)
+
+        # Empty sibling TRX must NOT hide behind a passing TRX in the same folder.
+        (self.root / "two.trx").write_text(trx([]))
+        ev_empty_sib = results.read_trx(self.root)
+        self.assertTrue(any("no test was executed in this report" in p for p in ev_empty_sib.problems))
+
+        # Malformed <Counters/> without executed attribute is caught cleanly (TypeError).
+        (self.root / "two.trx").unlink()
+        bad_counters = (
+            '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results/>'
+            '<TestDefinitions/><ResultSummary outcome="Completed"><Counters/></ResultSummary></TestRun>'
+        )
+        (self.root / "one.trx").write_text(bad_counters)
+        ev_bad = results.read_trx(self.root)
+        self.assertTrue(any("cannot be read" in p for p in ev_bad.problems))
+
+        # Outcome=Failed on second TRX without its own failed test is flagged even if first TRX had a failure.
+        (self.root / "one.trx").write_text(trx([("N.OneTests", "Works", "Failed")], assembly="A.Tests"))
+        (self.root / "two.trx").write_text(trx([("N.TwoTests", "Ok", "Passed")], assembly="B.Tests", outcome="Failed"))
+        ev_fail = results.read_trx(self.root)
+        self.assertTrue(any("two.trx: the test run failed outside its test cases" in p for p in ev_fail.problems))
+        (self.root / "two.trx").unlink()
+
+        # Two theory rows sharing one TestMethod stay distinct in ev.cases.
+        theory_xml = (
+            '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>'
+            '<UnitTestResult executionId="e1" testId="1" testName="N.T.M(x: 1)" outcome="Passed" duration="00:00:00.010"/>'
+            '<UnitTestResult executionId="e2" testId="2" testName="N.T.M(x: 2)" outcome="Passed" duration="00:00:00.020"/>'
+            '</Results><TestDefinitions>'
+            '<UnitTest id="1" storage="/x/a.tests.dll"><TestMethod className="N.T" name="M"/></UnitTest>'
+            '<UnitTest id="2" storage="/x/a.tests.dll"><TestMethod className="N.T" name="M"/></UnitTest>'
+            '</TestDefinitions><ResultSummary outcome="Completed"><Counters executed="2"/></ResultSummary></TestRun>'
+        )
+        (self.root / "one.trx").write_text(theory_xml)
+        ev2 = results.read_trx(self.root)
+        self.assertEqual([], ev2.problems)
+        self.assertEqual({"N.T.M(x: 1)": 1, "N.T.M(x: 2)": 1}, ev2.cases)
+        self.assertEqual({"N.T.M": 2}, ev2.methods)
+
+        # Attachment mirror detection works for both TestResults/ and private --results-directory roots.
+        self.assertTrue(results.is_attachment_mirror(Path("/tmp/check-123/user_host_2026/In/host/guid/coverage.cobertura.xml")))
+        self.assertFalse(results.is_attachment_mirror(Path("/tmp/check-123/guid/coverage.cobertura.xml")))
+
     def test_cargo_and_node_counts(self):
         def judged(source, text):
             return " | ".join(results.judge(results.read_log(source, text)))

@@ -98,6 +98,83 @@ class CoverageTests(unittest.TestCase):
                          saved["assemblies"])
         self.assertEqual(["One.Tests", "Two.Tests"], saved["suites"])
 
+    def test_stale_report_and_empty_suite_report_fail(self):
+        self.report("One.Tests", {1: 1})
+        self.report("Two.Tests", {1: 1})
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            code = coverage.main([str(self.solution), "--minimum", "0", "--since", "4000000000"])
+        self.assertEqual(1, code)
+        self.assertIn("Stale coverage report", output.getvalue())
+
+        # Empty report from Two.Tests fails even though One.Tests has 100% coverage.
+        self.report("Two.Tests", {}, run="empty")
+        (self.root / "tests/Two.Tests/TestResults/a/coverage.cobertura.xml").unlink()
+        code, text = self.gate(0)
+        self.assertEqual(1, code)
+        self.assertIn("Empty coverage report", text)
+
+        # Zero-hit report (all lines hits="0") fails even though One.Tests covers the assembly.
+        self.report("Two.Tests", {1: 0, 2: 0}, run="zerohit")
+        (self.root / "tests/Two.Tests/TestResults/empty/coverage.cobertura.xml").unlink()
+        code, text = self.gate(0)
+        self.assertEqual(1, code)
+        self.assertIn("Zero covered lines", text)
+
+        # Missing line/@number attribute fails cleanly.
+        bad = self.root / "tests/Two.Tests/TestResults/zerohit/coverage.cobertura.xml"
+        bad.write_text('<coverage><sources><source>/repo/src/</source></sources><packages><package name="Ravia">'
+                       '<classes><class filename="A.cs"><methods/><lines><line hits="1"/></lines></class></classes>'
+                       '</package></packages></coverage>')
+        code, text = self.gate(0)
+        self.assertEqual(1, code)
+        self.assertIn("cannot be read", text)
+
+    def test_attachment_mirrors_are_ignored_in_discovery_and_rejected_if_passed_directly(self):
+        self.report("One.Tests", {1: 1})
+        self.report("Two.Tests", {1: 1})
+        mirror = self.root / "tests/One.Tests/TestResults/run_host/In/host/a/coverage.cobertura.xml"
+        mirror.parent.mkdir(parents=True)
+        mirror.write_text((self.root / "tests/One.Tests/TestResults/a/coverage.cobertura.xml").read_text())
+        code, output = self.gate(100)
+        self.assertEqual(0, code, output)
+        self.assertTrue(any("Attachment mirror" in p for p in coverage.validate_report_paths([mirror])))
+        # Non-TestResults private --results-directory attachment mirror is also rejected.
+        private_mirror = self.root / "check-abc/user_host_2026/In/host/guid-1/coverage.cobertura.xml"
+        self.assertTrue(any("Attachment mirror" in p for p in coverage.validate_report_paths([private_mirror])))
+
+    def test_multiple_sources_and_posix_normalization(self):
+        norm = coverage.normalize_source_path(["/other/", f"{self.root}/src/"], "Sub\\A.cs", repo_root=self.root)
+        self.assertEqual("src/Sub/A.cs", norm)
+        norm_no_root = coverage.normalize_source_path(["/x/src/"], "Sub\\A.cs")
+        self.assertEqual("/x/src/Sub/A.cs", norm_no_root)
+
+    def test_unregistered_istestproject_without_tests_suffix_fails(self):
+        self.report("One.Tests", {1: 1})
+        self.report("Two.Tests", {1: 1})
+        extra = self.root / "tests/ExtraSuite"
+        extra.mkdir()
+        (extra / "ExtraSuite.csproj").write_text("<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>")
+        code, output = self.gate(0)
+        self.assertEqual(1, code)
+        self.assertIn("ExtraSuite is not in", output)
+
+    def test_lines_report_and_run_metadata_are_written(self):
+        self.report("One.Tests", {1: 1, 2: 0}, source=f"{self.root}/src/", file="A.cs")
+        self.report("Two.Tests", {1: 0, 2: 1}, source=f"{self.root}/src/", file="A.cs")
+        lines_out = self.root / "out/lines.json"
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            code = coverage.main([str(self.solution), "--minimum", "100",
+                                  "--configuration", "Debug", "--run-id", "run-42",
+                                  "--report", str(self.root / "out/coverage.json"),
+                                  "--lines-report", str(lines_out)])
+        self.assertEqual(0, code, output.getvalue())
+        saved = json.loads(lines_out.read_text())
+        self.assertEqual("Debug", saved["configuration"])
+        self.assertEqual("run-42", saved["run_id"])
+        self.assertEqual({"Ravia": ["src/A.cs:1", "src/A.cs:2"]}, saved["covered_lines"])
+
 
 class RepositoryTests(unittest.TestCase):
     def test_every_test_project_is_in_the_solution(self):
