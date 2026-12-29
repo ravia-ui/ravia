@@ -2,13 +2,13 @@
 
 [Canonical architecture](../../02-architecture-and-rendering.md#canonical-ravia-architecture) · [Plan](../dx2.plan.md) · [Diagrams](../dx2-architecture.md) · [Evidence](../dx2-evidence.md) · [Owners](../lanes/README.md) · [Handoff](../progress.md)
 
-**W0 can start, DX1.3 is complete (`5d02e1f6`) · no implementation verified.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
+**✅ W0 (`DX2.0` + `1.0`) complete on `main` (`debbbcf9`). W1 is released and active.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
 
 ## Wave release tracker
 
 Update the wave and its technical steps together. Follow the [lane schedule](../lanes/README.md#wave-schedule). A partial step stays open until its last required proof. No lane pass alone releases a wave.
 
-- [ ] **W0** DX2.0 → 1.0. Record the verified starting revision and W1 reservations.
+- [x] **W0** DX2.0 → 1.0. Record the verified starting revision and W1 reservations. *(Integrated `debbbcf9`; [evidence](../dx2-evidence.md#wave-record).)*
 - [ ] **W1** 2.0, 1.4 foundations and 1.1. Prove native invalidation and independent Maps discovery.
 - [ ] **W2** 2.1, 1.4 enforcement and 1.2. Verify package evidence and migrated routes.
 - [ ] **W3** 2.2, 1.3a, 1.3b, completion of 1.4 and 1.5 prototype. Verify ABI and fixture isolation.
@@ -19,11 +19,11 @@ Update the wave and its technical steps together. Follow the [lane schedule](../
 
 ## Entry
 
-- [ ] **DX2.0** Confirm DX1.3 session closure. Record the final source state and pilot results. Identify accepted runner and coverage changes, gaps, owners and conflicting edits. Verify actual commands, inherited coverage groups, report parsing and counting mode. Keep retired work out of the queue.
+- [x] **DX2.0** Confirm DX1.3 session closure. Record the final source state and pilot results. Identify accepted runner and coverage changes, gaps, owners and conflicting edits. Verify actual commands, inherited coverage groups, report parsing and counting mode. Keep retired work out of the queue. *(Integrated `debbbcf9`; [entry record](../dx2-evidence.md#1-entry-record).)*
 
 ## Stage 1 · Managed isolation
 
-- [ ] **1.0** Assign each input and case a layer, owner and role. Record shared contracts and allowed sibling edges. Inventory cases, theory rows, fixtures, hidden subprocesses, coverage and cold/warm timings. Demonstrate rejection of a lost test or missing report.
+- [x] **1.0** Assign each input and case a layer, owner and role. Record shared contracts and allowed sibling edges. Inventory cases, theory rows, fixtures, hidden subprocesses, coverage and cold/warm timings. Demonstrate rejection of a lost test or missing report. *(Integrated `debbbcf9`; [per-step record](../dx2-evidence.md#3-per-step-record).)*
 - [ ] **1.1** Land Maps and fake MapLibre in separate suites from a clean snapshot and full tree. Prove Maps runs without MapLibre. Split slow polyline stress after case equivalence. Verify filtered and unfiltered commands propagate ManagedOnly. Prove a projection fault fails. Preserve all native render and Web consumers.
 - [ ] **1.2** Isolate runtime and managed control-state tests. Verify 0-byte and HiDPI cases in the owning test projects and unchanged integration behavior.
 - [ ] **1.3a** Isolate subprocess tests and current-configuration sample fixtures, including M2a and M4b. Demonstrate that stale Debug or Release output cannot satisfy the test.
