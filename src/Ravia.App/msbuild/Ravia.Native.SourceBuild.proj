@@ -36,16 +36,18 @@
     <_RaviaStaticLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.lib</_RaviaStaticLib>
   </PropertyGroup>
 
-  <ItemGroup>
-    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/Cargo.toml" />
-    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/Cargo.lock" />
-    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/third_party/gpu-alloc/Cargo.toml" />
-    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/third_party/gpu-alloc/src/**/*" />
-    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/ravia_native/Cargo.toml" />
-    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/ravia_native/build.rs" />
-    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/ravia_native/src/**/*" />
-    <RaviaRustInputs Include="$(_RaviaNativeRepoRoot)/native/ravia_native/assets/*" />
-  </ItemGroup>
+  <Import Project="$(MSBuildThisFileDirectory)../../../tools/Ravia.NativeInputs.targets"
+          Condition="Exists('$(MSBuildThisFileDirectory)../../../tools/Ravia.NativeInputs.targets')" />
+
+  <PropertyGroup>
+    <_RaviaDesktopFlavor Condition="'$(RaviaEnableSoftwareRenderer)' == 'false'">no-software</_RaviaDesktopFlavor>
+    <_RaviaDesktopFlavor Condition="'$(_RaviaDesktopFlavor)' == ''">default</_RaviaDesktopFlavor>
+    <_RaviaDesktopStampRid Condition="'$(RaviaTargetRid)' != ''">$(RaviaTargetRid)</_RaviaDesktopStampRid>
+    <_RaviaDesktopStampRid Condition="'$(_RaviaDesktopStampRid)' == ''">$(_RaviaNativeHostRid)</_RaviaDesktopStampRid>
+    <_RaviaDesktopStampFile>$(_RaviaCargoTargetRoot)/.ravia-stamps/desktop-$(_RaviaDesktopStampRid)-$(RaviaNativeProfile)-$(_RaviaDesktopFlavor).stamp</_RaviaDesktopStampFile>
+    <_RaviaDesktopTripleArg Condition="'$(_RaviaWindowsCargoTriple)' != ''">--triple &quot;$(_RaviaWindowsCargoTriple)&quot;</_RaviaDesktopTripleArg>
+    <_RaviaDesktopNoDefaultArg Condition="'$(RaviaEnableSoftwareRenderer)' == 'false'">--no-default-features</_RaviaDesktopNoDefaultArg>
+  </PropertyGroup>
 
   <Target Name="_ValidateRaviaSourceBuildTargetArch"
           BeforeTargets="BuildRaviaNativeDesktop">
@@ -54,9 +56,16 @@
            Text="Cross-architecture Linux Source build for '$(RaviaTargetRid)' on host architecture '$(_RaviaHostArch)' is not supported because host Cargo would produce a mismatched binary. Build on a matching Linux architecture or use -p:RaviaNativeMode=Prebuilt." />
   </Target>
 
-  <Target Name="BuildRaviaNativeDesktop"
+  <Target Name="_RaviaStampNativeDesktop"
           DependsOnTargets="_ValidateRaviaSourceBuildTargetArch"
-          Inputs="@(RaviaRustInputs)"
+          Condition="'$(RaviaPackNuGet)' != 'true' and Exists('$(_RaviaCargoManifestPath)') and Exists('$(_RaviaNativeStampScript)')">
+    <Exec Command="$(RaviaPythonCommand) -B &quot;$(_RaviaNativeStampScript)&quot; --manifest &quot;$(_RaviaCargoManifestPath)&quot; --package ravia_native --lib-name ravia_native --target-os desktop --rid &quot;$(_RaviaDesktopStampRid)&quot; --profile &quot;$(RaviaNativeProfile)&quot; --flavor &quot;$(_RaviaDesktopFlavor)&quot; --target-dir &quot;$(_RaviaCargoTargetRoot)&quot; --stamp-file &quot;$(_RaviaDesktopStampFile)&quot; $(_RaviaDesktopTripleArg) $(_RaviaDesktopNoDefaultArg)" />
+  </Target>
+
+  <Target Name="BuildRaviaNativeDesktop"
+          DependsOnTargets="_ValidateRaviaSourceBuildTargetArch;_RaviaStampNativeDesktop"
+          Condition="'$(RaviaPackNuGet)' != 'true' and Exists('$(_RaviaCargoManifestPath)')"
+          Inputs="@(RaviaNativeRustInputs);$(_RaviaDesktopStampFile)"
           Outputs="$(_RaviaNativeOutDir)/$(_RaviaDynamicLib);$(_RaviaNativeOutDir)/$(_RaviaStaticLib)">
     <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaEnableSoftwareRenderer)' != 'false'"
           Command="bash &quot;$(_RaviaNativeRepoRoot)/tools/ravia-cargo-build.sh&quot; --manifest &quot;$(_RaviaCargoManifestPath)&quot; --package ravia_native --lib-name ravia_native --target-os desktop --profile &quot;$(RaviaNativeProfile)&quot; --crate-type both" />
@@ -69,5 +78,7 @@
     <Exec Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(RaviaEnableSoftwareRenderer)' == 'false'"
           EnvironmentVariables="CARGO_TARGET_DIR=$(_RaviaCargoTargetRoot)"
           Command="cargo build --manifest-path &quot;$(_RaviaCargoManifestPath)&quot; -p ravia_native --lib $(_RaviaCargoFlag) $(_RaviaWindowsTargetFlag) $(_RaviaCargoExtraArgs)" />
+    <Exec Condition="Exists('$(_RaviaNativeStampScript)')"
+          Command="$(RaviaPythonCommand) -B &quot;$(_RaviaNativeStampScript)&quot; --post-build --manifest &quot;$(_RaviaCargoManifestPath)&quot; --package ravia_native --lib-name ravia_native --target-os desktop --rid &quot;$(_RaviaDesktopStampRid)&quot; --profile &quot;$(RaviaNativeProfile)&quot; --flavor &quot;$(_RaviaDesktopFlavor)&quot; --target-dir &quot;$(_RaviaCargoTargetRoot)&quot; --stamp-file &quot;$(_RaviaDesktopStampFile)&quot; --extra-output &quot;$(_RaviaNativeOutDir)/$(_RaviaDynamicLib)&quot; --extra-output &quot;$(_RaviaNativeOutDir)/$(_RaviaStaticLib)&quot; $(_RaviaDesktopTripleArg) $(_RaviaDesktopNoDefaultArg)" />
   </Target>
 </Project>

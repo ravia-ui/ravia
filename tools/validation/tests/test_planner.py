@@ -415,14 +415,16 @@ class RealRepository(unittest.TestCase):
                 self.assertIn(node, self.graph.nodes, item["id"])
         suites = {node for node in self.graph.nodes if node.endswith(".Tests.csproj")
                   and node in self.graph.solution}
-        self.assertEqual(suites, {path for name in SUITES
-                                  for path in self.manifest["checks"][name]["projects"]})
+        registered_suites = {name: item for name, item in self.manifest["checks"].items() if item["suite"]}
+        self.assertLessEqual(SUITES, set(registered_suites))
+        self.assertEqual(suites, {path for item in registered_suites.values()
+                                  for path in item["projects"]})
         files = [path for path in self.tree.files if path.startswith("tests/") and path.endswith(".cs")]
         stems = {Path(path).name.split(".")[0] for path in files}
         for module in self.manifest["modules"]:
             for group in module["test_groups"]:
                 for term in group["filter"].split("|"):
-                    self.assertIn(term.split("~")[1], stems, group["id"])
+                    self.assertIn(term.split("~")[1].split(".")[0], stems, group["id"])
 
     def test_declared_edges_name_real_nodes_and_are_not_already_discovered(self):
         for module in self.manifest["modules"]:

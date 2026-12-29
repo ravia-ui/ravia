@@ -73,12 +73,23 @@ AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.S
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
+HOST_RID := $(shell uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/osx/')-$(shell uname -m | sed 's/x86_64/x64/;s/aarch64/arm64/')
+HOST_DYLIB := $(if $(filter Darwin,$(shell uname -s)),libravia_native.dylib,libravia_native.so)
+define stamp_desktop_pre
+python3 -B tools/ravia-native-stamp.py --manifest $(RUST_MANIFEST) --package ravia_native --lib-name ravia_native --target-os desktop --rid "$(HOST_RID)" --profile "$(1)" --flavor "$(2)" --target-dir "$(3)" $(4)
+endef
+define stamp_desktop_post
+python3 -B tools/ravia-native-stamp.py --post-build --manifest $(RUST_MANIFEST) --package ravia_native --lib-name ravia_native --target-os desktop --rid "$(HOST_RID)" --profile "$(1)" --flavor "$(2)" --target-dir "$(3)" $(4) --extra-output "$(3)/$(1)/$(HOST_DYLIB)" --extra-output "$(3)/$(1)/libravia_native.a"
+endef
+
 build: ## Build incrementally in Debug: the solution and Rust workspace, or one project ([PROJECT=src/...])
 	@if [ -n "$(RUST_MANIFEST)" ] && [ -z "$(PROJECT)" ]; then \
+		$(call stamp_desktop_pre,debug,default,native/target,); \
 		env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) --workspace; \
 		if [ "$$(uname -s)" = "Darwin" ] && [ -f native/target/debug/libravia_native.dylib ]; then \
 			tools/ravia-cargo-build.sh --fix-macos-dylib native/target/debug/libravia_native.dylib; \
 		fi; \
+		$(call stamp_desktop_post,debug,default,native/target,); \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet build $(or $(PROJECT),$(DOTNET_SLN)); \
@@ -88,10 +99,12 @@ build: ## Build incrementally in Debug: the solution and Rust workspace, or one 
 
 build-release: ## Build C# solution (and Rust native workspace if present) in Release
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
+		$(call stamp_desktop_pre,release,default,native/target,); \
 		env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) --workspace --release; \
 		if [ "$$(uname -s)" = "Darwin" ] && [ -f native/target/release/libravia_native.dylib ]; then \
 			tools/ravia-cargo-build.sh --fix-macos-dylib native/target/release/libravia_native.dylib; \
 		fi; \
+		$(call stamp_desktop_post,release,default,native/target,); \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet build $(DOTNET_SLN) -c Release; \
@@ -274,15 +287,19 @@ test: ## Run all C# and Rust unit/integration tests
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
+MANAGED_ONLY_TEST_PROJECTS := tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj tests/Ravia.Maps.Tests tests/Ravia.MapLibre.Tests/Ravia.MapLibre.Tests.csproj tests/Ravia.MapLibre.Tests tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj tests/Ravia.Portable.Tests tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj tests/Ravia.Web.Tests
+norm_project = $(patsubst ./%,%,$(patsubst %/,%,$(PROJECT)))
+test_lane_native_args = $(if $(filter $(MANAGED_ONLY_TEST_PROJECTS),$(norm_project)),-p:RaviaNativeMode=ManagedOnly,)
+
 test-lane: ## Run fast single-project tests for a parallel lane without lingering MSBuild nodes (PROJECT=tests/... [FILTER=...])
 	@if [ -z "$(PROJECT)" ]; then \
 		echo "usage: make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj [FILTER=FullyQualifiedName~Lane]"; \
 		exit 2; \
 	fi
 	@if [ -n "$(FILTER)" ]; then \
-		$(call dx_time,test.lane) dotnet test $(test_reports) -nr:false "$(PROJECT)" --filter "$(FILTER)"; \
+		$(call dx_time,test.lane) dotnet test $(test_reports) -nr:false $(test_lane_native_args) "$(PROJECT)" --filter "$(FILTER)"; \
 	else \
-		$(call dx_time,test.lane) dotnet test $(test_reports) -nr:false "$(PROJECT)"; \
+		$(call dx_time,test.lane) dotnet test $(test_reports) -nr:false $(test_lane_native_args) "$(PROJECT)"; \
 	fi
 
 test-portable: ## Run isolated portable ManagedOnly test solution (zero Cargo, zero desktop/mobile hosts)
@@ -352,10 +369,12 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 
 aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
+		$(call stamp_desktop_pre,release,default,native/target,); \
 		$(call dx_time,aot.rust) env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) --workspace --release; \
 		if [ "$$(uname -s)" = "Darwin" ] && [ -f native/target/release/libravia_native.dylib ]; then \
 			tools/ravia-cargo-build.sh --fix-macos-dylib native/target/release/libravia_native.dylib; \
 		fi; \
+		$(call stamp_desktop_post,release,default,native/target,); \
 	fi
 	@if [ -n "$(AOT_PROJECTS)" ]; then \
 		set -eu; \
@@ -399,9 +418,11 @@ aot-check-mobile: ## Publish the phone samples and verify that they are NativeAO
 
 check-software-optout: ## Verify SW4 source opt-out (-p:RaviaEnableSoftwareRenderer=false): NativeAOT link, 0 software:: symbols, fast-fail & size delta
 	@set -eu; \
+	$(call stamp_desktop_pre,release,no-software,$(RUST_NOSW_TARGET),--no-default-features); \
 	RAVIA_CARGO_TARGET_DIR=$(RUST_NOSW_TARGET) tools/ravia-cargo-build.sh \
 		--manifest $(RUST_MANIFEST) --package ravia_native --lib-name ravia_native \
 		--target-os desktop --profile release --crate-type both --extra-args "--no-default-features"; \
+	$(call stamp_desktop_post,release,no-software,$(RUST_NOSW_TARGET),--no-default-features); \
 	nosw_a="$(RUST_NOSW_TARGET)/release/libravia_native.a"; \
 	test -f "$$nosw_a"; \
 	nm -g "$$nosw_a" 2>/dev/null | grep -q "ravia_software_create" || { echo "error: opt-out $$nosw_a missing exported ravia_software_create stub"; exit 1; }; \

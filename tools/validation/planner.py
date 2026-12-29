@@ -28,16 +28,34 @@ CHECK_DEFAULTS = {
     "stage": "task", "cwd": ".", "tools": [], "configuration": None, "native_mode": None,
     "features": [], "framework": None, "rid": None, "outputs": [], "depends": [], "note": None,
     "projects": [], "inputs": [], "on": "affected", "suite": False, "filtered_command": None,
-    "covered_by": None, "within": None, "depends_for": {}, "projects_from": None, "projects_except": None, "cleanup": None}
+    "covered_by": None, "within": None, "depends_for": {}, "projects_from": None,
+    "projects_except": None, "cleanup": None, "layer": None, "owner": None, "fixtures": []}
 # Make starts this for its own goals. Other commands that may build Rust need it in front.
 RUNNER = ["python3", "-B", "tools/validation/cleanup.py"]
 # The catalog fields a plan repeats for each check, so a reader needs no second file.
 RESOLVED = ("stage", "cwd", "tools", "configuration", "native_mode", "features", "framework",
-            "rid", "outputs", "depends", "note")
+            "rid", "outputs", "depends", "fixtures", "note")
 MODULE_DEFAULTS = {"projects": [], "except": [], "consumers": [], "checks": [], "integration": [],
-                   "test_groups": [], "escalate": None}
+                   "test_groups": [], "escalate": None, "layer": None, "owner": None,
+                   "allowed_dependencies": [], "contract_inputs": [], "private_inputs": [],
+                   "sibling_edges": [], "fixtures": []}
 EDGE_DEFAULTS = {"from": None, "inputs": None}
+SIBLING_EDGE_DEFAULTS = {"inputs": None, "checks": []}
+FIXTURE_DEFAULTS = {"build_check": None, "outputs": [], "note": None}
 STAGES = {"task", "integration", "full", "prerequisite"}
+LAYERS = frozenset({
+    "Applications",
+    "Plugins & Features",
+    "Ravia UI Runtime",
+    "Rendering Contracts",
+    "Layout, Typography, Images, GPU & Software",
+    "Platform Abstractions",
+    "OS & Graphics Implementations",
+    "Tooling & Verification",
+    "Distribution & Packaging",
+    "Tests & Verification",
+    "Documentation",
+})
 
 
 class ManifestError(ValueError):
@@ -72,6 +90,29 @@ def load_manifest(root):
         raise ManifestError(f"{MANIFEST} cannot be used: {exc}") from exc
 
 
+def check_string_list(values, where, allow_empty=True):
+    if not isinstance(values, list):
+        raise ManifestError(f"{where} must be a list of strings")
+    if not allow_empty and not values:
+        raise ManifestError(f"{where} must not be empty")
+    seen = set()
+    for value in values:
+        if not isinstance(value, str) or not value.strip():
+            raise ManifestError(f"{where} contains a blank or non-string entry: {value!r}")
+        if value in seen:
+            raise ManifestError(f"{where} contains duplicate entry {value!r}")
+        seen.add(value)
+
+
+def check_layer_owner(entry, where):
+    layer = entry["layer"]
+    if layer is not None and (not isinstance(layer, str) or layer not in LAYERS):
+        raise ManifestError(f"{where}: unknown layer {layer!r}")
+    owner = entry["owner"]
+    if owner is not None and (not isinstance(owner, str) or not owner.strip()):
+        raise ManifestError(f"{where}: owner must be a non-empty string")
+
+
 def normalize(data, root):
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ManifestError(f"schema_version must be {SCHEMA_VERSION}")
@@ -83,6 +124,8 @@ def normalize(data, root):
             item = with_defaults(item, CHECK_DEFAULTS, ("id", "command"), item.get("id", "check"))
             if item["id"] in checks or item["stage"] not in STAGES:
                 raise ManifestError(f"{item['id']}: duplicate ID or unknown stage")
+            check_layer_owner(item, item["id"])
+            check_string_list(item["fixtures"], f"{item['id']}.fixtures")
             if item["cleanup"]:
                 for name in ("command", "filtered_command"):
                     if item[name]:
@@ -101,24 +144,78 @@ def normalize(data, root):
         if module["id"] in seen:
             raise ManifestError(f"{module['id']}: duplicate ID")
         seen.add(module["id"])
+        check_layer_owner(module, module["id"])
+        check_string_list(module["allowed_dependencies"], f"{module['id']}.allowed_dependencies")
+        check_string_list(module["contract_inputs"], f"{module['id']}.contract_inputs")
+        check_string_list(module["private_inputs"], f"{module['id']}.private_inputs")
+        overlap = sorted(set(module["contract_inputs"]) & set(module["private_inputs"]))
+        if overlap:
+            raise ManifestError(f"{module['id']}: inputs cannot be both contract and private: {overlap}")
+        check_string_list(module["fixtures"], f"{module['id']}.fixtures")
         module["consumers"] = [with_defaults(edge, EDGE_DEFAULTS, ("node", "reason"), module["id"])
                                for edge in module["consumers"]]
+        module["sibling_edges"] = [
+            with_defaults(edge, SIBLING_EDGE_DEFAULTS, ("target", "reason"), f"{module['id']}.sibling_edges")
+            for edge in module["sibling_edges"]]
         module["test_groups"] = [
             with_defaults(group, {"note": None}, ("id", "check", "filter", "inputs"), module["id"])
             for group in module["test_groups"]]
         modules.append(module)
+    fixtures = {}
+    for entry in data.get("fixtures", []):
+        if not isinstance(entry, dict):
+            raise ManifestError(f"fixture entry must be an object: {entry!r}")
+        fixture = with_defaults(entry, FIXTURE_DEFAULTS, ("id", "owner", "inputs"),
+                                entry.get("id", "fixture"))
+        fid = fixture["id"]
+        if not isinstance(fid, str) or not fid.strip() or fid in fixtures:
+            raise ManifestError(f"{fid!r}: duplicate or blank fixture ID")
+        if fixture["owner"] not in seen:
+            raise ManifestError(f"fixture {fid}: unknown owner module {fixture['owner']!r}")
+        check_string_list(fixture["inputs"], f"fixture {fid}.inputs", allow_empty=False)
+        check_string_list(fixture["outputs"], f"fixture {fid}.outputs")
+        if fixture["build_check"] is not None and fixture["build_check"] not in checks:
+            raise ManifestError(f"fixture {fid}: unknown build_check {fixture['build_check']!r}")
+        fixtures[fid] = fixture
     manifest = {"schema_version": SCHEMA_VERSION, "solution": data["solution"], "full": data["full"],
                 "full_integration": data.get("full_integration", []),
                 "templates": data.get("templates", {}), "graph": data.get("graph", {}),
                 "quick_suites": data.get("quick_suites", {}),
                 "allowed_skips": allowed_skips(data.get("allowed_skips", [])),
-                "checks": checks, "modules": modules}
+                "fixtures": fixtures, "checks": checks, "modules": modules}
     named = [*manifest["full"], *manifest["full_integration"], *manifest["templates"].values()]
     for item in checks.values():
         named += [*item["depends"], *(name for names in item["depends_for"].values() for name in names),
                   *filter(None, (item["covered_by"], item["within"]))]
+        unknown_fixtures = set(item["fixtures"]) - set(fixtures)
+        if unknown_fixtures:
+            raise ManifestError(f"{item['id']}: unknown fixtures {sorted(unknown_fixtures)}")
     for module in modules:
+        mid = module["id"]
         named += [*module["checks"], *module["integration"], *(g["check"] for g in module["test_groups"])]
+        if mid in module["allowed_dependencies"]:
+            raise ManifestError(f"{mid}: allowed_dependencies cannot reference self")
+        unknown_deps = set(module["allowed_dependencies"]) - seen
+        if unknown_deps:
+            raise ManifestError(f"{mid}: unknown allowed_dependencies {sorted(unknown_deps)}")
+        unknown_fixtures = set(module["fixtures"]) - set(fixtures)
+        if unknown_fixtures:
+            raise ManifestError(f"{mid}: unknown fixtures {sorted(unknown_fixtures)}")
+        seen_siblings = set()
+        for edge in module["sibling_edges"]:
+            target = edge["target"]
+            if target not in seen or target == mid:
+                raise ManifestError(f"{mid}.sibling_edges: invalid target module {target!r}")
+            if not isinstance(edge["reason"], str) or not edge["reason"].strip():
+                raise ManifestError(f"{mid}.sibling_edges: reason must be a non-empty string")
+            if edge["inputs"] is not None:
+                check_string_list(edge["inputs"], f"{mid}.sibling_edges[{target}].inputs", allow_empty=False)
+            check_string_list(edge["checks"], f"{mid}.sibling_edges[{target}].checks")
+            named += edge["checks"]
+            key = (target, tuple(edge["inputs"] or ()))
+            if key in seen_siblings:
+                raise ManifestError(f"{mid}.sibling_edges: duplicate sibling edge to {target!r}")
+            seen_siblings.add(key)
     if set(named) - set(checks):
         raise ManifestError(f"unknown checks {sorted(set(named) - set(checks))}")
     for node, name in manifest["quick_suites"].items():
@@ -162,6 +259,8 @@ class Composer:
         self.current = current
         self.catalog = manifest["checks"]
         self.modules = {module["id"]: module for module in manifest["modules"]}
+        self.node_module = {node: module["id"] for module in manifest["modules"]
+                            for node in module["projects"]}
         self.suites = {node: item["id"] for item in self.catalog.values() if item["suite"]
                        for node in item["projects"]}
         self.escalations = []
@@ -292,6 +391,17 @@ class Composer:
                 found = [path for path in paths if any(matches(glob, path) for glob in group["inputs"])]
                 if found:
                     self.add_cases(group["check"], group["id"], group["filter"], found[0], group["note"])
+            for edge in module["sibling_edges"] if paths else ():
+                matched = paths if edge["inputs"] is None else [
+                    path for path in paths if any(matches(glob, path) for glob in edge["inputs"])]
+                if matched:
+                    reason = f"{matched[0]}: sibling edge to {edge['target']} ({edge['reason']})"
+                    for check in edge["checks"]:
+                        if self.catalog[check]["suite"]:
+                            self.whole[check].add(reason)
+                        else:
+                            self.select(check, reason)
+                    self.reached.update(matched)
 
     def add_cases(self, suite, name, terms, reason, note=None):
         entry = self.cases[suite].setdefault(name, {"filter": terms, "note": note, "reasons": set()})
@@ -382,7 +492,16 @@ class Composer:
 
     # Report
 
-    def entry(self, check, subject, item):
+    def reason_modules(self, reasons):
+        """Module IDs whose changed files appear as roots of these impact reasons."""
+        found = set()
+        for reason in reasons:
+            head = reason.split(" -> ", 1)[0].split(":", 1)[0].split(" ", 1)[0]
+            if head in self.ownership:
+                found.update(self.ownership[head])
+        return found
+
+    def entry(self, check, subject, item, deferred=()):
         catalog = self.catalog[check]
         cases = sorted(self.cases.get(check, {}).items())
         terms = None
@@ -402,10 +521,26 @@ class Composer:
         targets = [subject] if subject else catalog["projects"]
         builds = set(targets).union(*(self.graph.prerequisites(node) for node in targets)) \
             if catalog["suite"] or check == self.manifest["templates"].get("build") else set()
+        prereq_nodes = self.graph.build_prerequisites(targets) if targets else []
+        dep_checks = sorted({*catalog["depends"], *catalog["depends_for"].get(subject, ())})
+        fixtures = set(catalog["fixtures"])
+        for target in targets:
+            mid = self.node_module.get(target)
+            if mid and mid in self.modules:
+                fixtures.update(self.modules[mid]["fixtures"])
+        build_prerequisites = {
+            "nodes": prereq_nodes,
+            "unchanged_nodes": [node for node in prereq_nodes if node not in self.chains],
+            "checks": dep_checks,
+            "fixtures": sorted(fixtures),
+        }
         return {"check": check, "subject": subject, "command": words, "filter": terms,
                 "focus": [{"group": name, "filter": case["filter"], "note": case["note"],
                            "reasons": sorted(case["reasons"])} for name, case in cases],
-                "builds": sorted(builds), "reasons": sorted(item["reasons"]),
+                "builds": sorted(builds),
+                "build_prerequisites": build_prerequisites,
+                "deferred_integration": sorted(deferred),
+                "reasons": sorted(item["reasons"]),
                 **{name: catalog[name] for name in RESOLVED}}
 
     def add_dependencies(self):
@@ -443,8 +578,23 @@ class Composer:
         if mode == "full":
             self.widen()
         needed = self.add_dependencies()
-        entries = [(self.entry(check, subject, item), item["required"])
-                   for (check, subject), item in sorted(self.selected.items())]
+        extras_by_module = defaultdict(set)
+        all_extras = set()
+        for (check, _), item in self.selected.items():
+            if not item["required"]:
+                all_extras.add(check)
+                for mid in self.reason_modules(item["reasons"]):
+                    extras_by_module[mid].add(check)
+        entries = []
+        for (check, subject), item in sorted(self.selected.items()):
+            if not item["required"]:
+                deferred = ()
+            elif mode == "full":
+                deferred = all_extras
+            else:
+                mods = self.reason_modules(item["reasons"])
+                deferred = set().union(*(extras_by_module[mid] for mid in mods)) if mods else set()
+            entries.append((self.entry(check, subject, item, deferred=deferred), item["required"]))
         chosen = {check for check, _ in self.selected}
         templates = set(self.manifest["templates"].values())
         excluded = [{"check": name, "reason": self.excuse(item, mode)}
@@ -462,7 +612,8 @@ class Composer:
             "baseline": self.snapshot.baseline.report(), "source": self.snapshot.fingerprint,
             "changed": [{**item, "module": (self.ownership[item["path"]] or [None])[0]}
                         for item in self.snapshot.report()],
-            "modules": [{"id": name, "changed": sorted(paths)}
+            "modules": [{"id": name, "layer": self.modules[name]["layer"],
+                         "owner": self.modules[name]["owner"], "changed": sorted(paths)}
                         for name, paths in sorted(self.changed.items()) if paths],
             "affected": [{"node": node, "path": chain} for node, chain in sorted(self.chains.items())],
             "escalations": self.escalations,
@@ -470,6 +621,7 @@ class Composer:
                                "needed_by": sorted(sources)} for name, sources in sorted(needed.items())],
             "checks": [entry for entry, required in entries if required],
             "integration_extras": [entry for entry, required in entries if not required],
+            "deferred_integration": {"count": len(all_extras), "checks": sorted(all_extras)},
             "excluded": excluded, "unresolved": self.graph.unresolved, "notes": notes}
 
     def excuse(self, item, mode):
@@ -527,6 +679,11 @@ def render_check(item):
     if settings:
         lines.append(f"    settings: {'; '.join(settings)}")
     lines += [f"    why: {reason}" for reason in item["reasons"]]
+    prereqs = item.get("build_prerequisites", {})
+    if prereqs.get("unchanged_nodes"):
+        lines.append(f"    build-only prerequisites (not impacted): {len(prereqs['unchanged_nodes'])}")
+    if item.get("deferred_integration"):
+        lines.append("    deferred integration: " + ", ".join(item["deferred_integration"]))
     if item["filter"]:
         lines.append("    only these cases, not the whole suite")
     elif item["focus"]:

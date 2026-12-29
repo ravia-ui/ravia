@@ -1,0 +1,47 @@
+<Project>
+  <!--
+    Shared in-repo native Rust input tracking for desktop (default / no-software), Three, iOS, and Android.
+    Replaces duplicated per-project Rust input lists so adding a new workspace crate under native/
+    automatically participates in rebuild tracking without editing four .csproj/.proj files.
+    NuGet builds (RaviaPackNuGet=true or absent native/Cargo.toml) skip input enumeration and stamping cleanly.
+  -->
+  <PropertyGroup>
+    <_RaviaNativeInputsRepoRoot Condition="'$(_RaviaNativeInputsRepoRoot)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)..'))</_RaviaNativeInputsRepoRoot>
+    <_RaviaNativeInputsDir>$(_RaviaNativeInputsRepoRoot)/native</_RaviaNativeInputsDir>
+    <_RaviaNativeInputsManifest>$(_RaviaNativeInputsDir)/Cargo.toml</_RaviaNativeInputsManifest>
+    <_RaviaNativeStampScript>$(_RaviaNativeInputsRepoRoot)/tools/ravia-native-stamp.py</_RaviaNativeStampScript>
+
+    <RaviaPythonCommand Condition="'$(RaviaPythonCommand)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">python</RaviaPythonCommand>
+    <RaviaPythonCommand Condition="'$(RaviaPythonCommand)' == ''">python3</RaviaPythonCommand>
+
+    <_RaviaNativeHostArch>$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)</_RaviaNativeHostArch>
+    <_RaviaNativeHostRid Condition="$([MSBuild]::IsOSPlatform('OSX')) and '$(_RaviaNativeHostArch)' == 'Arm64'">osx-arm64</_RaviaNativeHostRid>
+    <_RaviaNativeHostRid Condition="'$(_RaviaNativeHostRid)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$(_RaviaNativeHostArch)' == 'X64'">osx-x64</_RaviaNativeHostRid>
+    <_RaviaNativeHostRid Condition="'$(_RaviaNativeHostRid)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$(_RaviaNativeHostArch)' == 'Arm64'">linux-arm64</_RaviaNativeHostRid>
+    <_RaviaNativeHostRid Condition="'$(_RaviaNativeHostRid)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$(_RaviaNativeHostArch)' == 'X64'">linux-x64</_RaviaNativeHostRid>
+    <_RaviaNativeHostRid Condition="'$(_RaviaNativeHostRid)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and '$(_RaviaNativeHostArch)' == 'Arm64'">win-arm64</_RaviaNativeHostRid>
+    <_RaviaNativeHostRid Condition="'$(_RaviaNativeHostRid)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and '$(_RaviaNativeHostArch)' == 'X64'">win-x64</_RaviaNativeHostRid>
+    <_RaviaNativeHostRid Condition="'$(_RaviaNativeHostRid)' == ''">host</_RaviaNativeHostRid>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(RaviaPackNuGet)' != 'true' and Exists('$(_RaviaNativeInputsManifest)')">
+    <RaviaNativeRustInputs Include="$(_RaviaNativeInputsDir)/Cargo.toml" />
+    <RaviaNativeRustInputs Include="$(_RaviaNativeInputsDir)/Cargo.lock" />
+    <RaviaNativeRustInputs Include="$(_RaviaNativeInputsDir)/*/Cargo.toml"
+                           Exclude="$(_RaviaNativeInputsDir)/target/**/*" />
+    <RaviaNativeRustInputs Include="$(_RaviaNativeInputsDir)/*/build.rs"
+                           Exclude="$(_RaviaNativeInputsDir)/target/**/*" />
+    <RaviaNativeRustInputs Include="$(_RaviaNativeInputsDir)/*/src/**/*"
+                           Exclude="$(_RaviaNativeInputsDir)/target/**/*" />
+    <RaviaNativeRustInputs Include="$(_RaviaNativeInputsDir)/*/shaders/**/*"
+                           Exclude="$(_RaviaNativeInputsDir)/target/**/*" />
+    <RaviaNativeRustInputs Include="$(_RaviaNativeInputsDir)/*/assets/**/*"
+                           Exclude="$(_RaviaNativeInputsDir)/target/**/*" />
+    <RaviaNativeRustInputs Include="$(_RaviaNativeInputsDir)/*/third_party/**/*"
+                           Exclude="$(_RaviaNativeInputsDir)/target/**/*" />
+    <RaviaNativeRustInputs Include="$(_RaviaNativeInputsDir)/third_party/**/*"
+                           Exclude="$(_RaviaNativeInputsDir)/third_party/**/target/**/*" />
+    <RaviaNativeRustInputs Remove="$(_RaviaNativeInputsDir)/ravia_three/**/*"
+                           Condition="'$(_RaviaNativeInputsIncludeThree)' != 'true'" />
+  </ItemGroup>
+</Project>

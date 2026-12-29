@@ -61,6 +61,8 @@ AREA_BY_MODULE = {
     "samples-web": ("Samples", "Applications", "C"),
     "tests-ravia": ("Test ownership", "Tests & Verification", "C"),
     "tests-portable": ("Test ownership", "Tests & Verification", "C"),
+    "tests-maps": ("Test ownership", "Tests & Verification", "C"),
+    "tests-maplibre": ("Test ownership", "Tests & Verification", "C"),
     "tests-compiler": ("Test ownership", "Tests & Verification", "C"),
     "tests-language-server": ("Test ownership", "Tests & Verification", "C"),
     "tests-macos": ("Test ownership", "Tests & Verification", "C"),

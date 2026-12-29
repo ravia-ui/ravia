@@ -385,9 +385,9 @@ class RealRepositoryInventoryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.snapshot = inventory.build_snapshot(ROOT)
 
-    def test_all_59_modules_are_classified_with_zero_unclassified(self):
+    def test_all_61_modules_are_classified_with_zero_unclassified(self):
         areas = self.snapshot["areas"]
-        self.assertEqual(59, areas["module_count"])
+        self.assertEqual(61, areas["module_count"])
         self.assertNotIn("Unclassified", areas["areas"])
         self.assertEqual(16, areas["area_count"])
 
@@ -399,7 +399,7 @@ class RealRepositoryInventoryTests(unittest.TestCase):
 
     def test_expected_and_on_disk_test_suites_match(self):
         self.assertEqual(self.snapshot["expected_test_suites"], self.snapshot["on_disk_test_suites"])
-        self.assertEqual(7, len(self.snapshot["expected_test_suites"]))
+        self.assertEqual(9, len(self.snapshot["expected_test_suites"]))
 
     def test_standalone_fixtures_and_samples_are_inventoried(self):
         standalone_paths = {item["path"] for item in self.snapshot["hidden_builds_and_fixtures"]["standalone_fixtures"]}
@@ -423,10 +423,11 @@ class RealRepositoryInventoryTests(unittest.TestCase):
         by_file = {}
         for entry in self.snapshot["source_tests"]["csharp"]:
             by_file.setdefault(entry["source_file"], set()).add(entry["class_name"])
+        self.assertEqual({"M5c1MapsProjectionGpxTests"}, by_file["tests/Ravia.Maps.Tests/M5c1MapsProjectionGpxTests.cs"])
         self.assertEqual({"M5c1MapsProjectionGpxTests"}, by_file["tests/Ravia.Tests/M5c1MapsProjectionGpxTests.cs"])
-        self.assertEqual({"M5c3aMapLibreTier1NativeTests"}, by_file["tests/Ravia.Tests/M5c3aMapLibreTier1NativeTests.cs"])
-        self.assertEqual({"M5c3bMapLibreTier2NativeTests"}, by_file["tests/Ravia.Tests/M5c3bMapLibreTier2NativeTests.cs"])
-        self.assertEqual({"M5c3cMapLibreTier3NativeTests"}, by_file["tests/Ravia.Tests/M5c3cMapLibreTier3NativeTests.cs"])
+        self.assertEqual({"M5c3aMapLibreTier1NativeTests"}, by_file["tests/Ravia.MapLibre.Tests/M5c3aMapLibreTier1NativeTests.cs"])
+        self.assertEqual({"M5c3bMapLibreTier2NativeTests"}, by_file["tests/Ravia.MapLibre.Tests/M5c3bMapLibreTier2NativeTests.cs"])
+        self.assertEqual({"M5c3cMapLibreTier3NativeTests"}, by_file["tests/Ravia.MapLibre.Tests/M5c3cMapLibreTier3NativeTests.cs"])
         # Verify PtEngineSmoke fixture files are inventoried.
         pt_smoke = next(s for s in self.snapshot["hidden_builds_and_fixtures"]["standalone_fixtures"]
                         if s["path"] == "samples/Ravia.Samples.M6b.PtEngineSmoke")

@@ -211,6 +211,18 @@ class Graph:
                     queue.append(target)
         return seen
 
+    def build_prerequisites(self, nodes):
+        """Build-only prerequisite closure for target nodes (excludes the targets themselves).
+
+        Walking references backward finds what must be compiled to build these targets,
+        never what is impacted by changing them.
+        """
+        targets = set(nodes)
+        prereqs = set()
+        for node in targets:
+            prereqs |= self.prerequisites(node)
+        return sorted(prereqs - targets)
+
     def merge(self, prior):
         """Add edges that existed before the change, so a removed link keeps its consumers."""
         both = Graph(nodes=self.nodes | prior.nodes, files=self.files,
@@ -474,6 +486,95 @@ class Builder:
 
     # Cargo
 
+    def _workspace_dep_paths(self, manifests):
+        """Map workspace Cargo.toml -> {dep_name: (workspace_base, path, features, default_features)}."""
+        ws_deps = {}
+        for path, data in manifests.items():
+            workspace = data.get("workspace")
+            if not isinstance(workspace, dict):
+                continue
+            entries = {}
+            for name, value in workspace.get("dependencies", {}).items():
+                if isinstance(value, dict) and "path" in value:
+                    entries[name] = (path, value["path"], tuple(value.get("features", ())),
+                                     value.get("default-features", True))
+            if entries:
+                ws_deps[path] = entries
+        return ws_deps
+
+    def _find_workspace(self, crate_path, ws_deps):
+        for folder in itertools.chain(parents(crate_path), [""]):
+            candidate = posixpath.join(folder, "Cargo.toml") if folder else "Cargo.toml"
+            if candidate != crate_path and candidate in ws_deps:
+                return candidate
+        return None
+
+    def _collect_crate_deps(self, path, data, ws_deps):
+        """Collect (local, optional) maps of dep_name -> [(base, where, section, features, default_features)]."""
+        tables = [data, *(t for t in data.get("target", {}).values() if isinstance(t, dict))]
+        ws_path = self._find_workspace(path, ws_deps)
+        ws_table = ws_deps.get(ws_path, {}) if ws_path else {}
+        local, optional = defaultdict(list), defaultdict(list)
+        for table in tables:
+            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                for name, value in table.get(section, {}).items():
+                    if not isinstance(value, dict):
+                        continue
+                    if "path" in value:
+                        entry = (path, value["path"], section, tuple(value.get("features", ())),
+                                 value.get("default-features", True))
+                    elif value.get("workspace") and name in ws_table:
+                        wbase, wwhere, wfeats, wdef = ws_table[name]
+                        combined = tuple(dict.fromkeys([*wfeats, *value.get("features", ())]))
+                        entry = (wbase, wwhere, section, combined,
+                                 value.get("default-features", wdef))
+                    else:
+                        continue
+                    (optional if value.get("optional") else local)[name].append(entry)
+        return local, optional
+
+    def _ensure_crate_flavour(self, crate_path, feature, defaults):
+        flavour = crate_path if feature in defaults[crate_path] else f"{crate_path}#{feature}"
+        if flavour != crate_path:
+            self.graph.nodes.add(flavour)
+            self.graph.references[flavour].setdefault(crate_path, Edge("cargo feature", crate_path))
+        return flavour
+
+    @staticmethod
+    def _all_optional_dep_names(data):
+        tables = [data, *(t for t in data.get("target", {}).values() if isinstance(t, dict))]
+        names = set()
+        for table in tables:
+            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                for name, value in table.get(section, {}).items():
+                    if isinstance(value, dict) and value.get("optional"):
+                        names.add(name)
+        return names
+
+    def _forward_crate_feature(self, source_node, source_manifest, target, sub_feature,
+                               defaults, crate_deps, weak=False):
+        target_data = self.crates[target]
+        target_features = target_data.get("features", {})
+        _, target_optional = crate_deps[target]
+        all_target_opt = self._all_optional_dep_names(target_data)
+        if sub_feature not in target_features and sub_feature not in all_target_opt:
+            self.graph.problem(source_manifest,
+                               f"forwards unknown feature {sub_feature} to {target}")
+            return
+        if sub_feature not in target_features and sub_feature not in target_optional:
+            # Optional external (non-path) dependency on target: valid feature, no local crate edge.
+            return
+        target_flavour = self._ensure_crate_flavour(target, sub_feature, defaults)
+        if sub_feature in target_optional and sub_feature not in target_features:
+            for base, where, section, dep_feats, _ in target_optional[sub_feature]:
+                dep_target = self.add_crate_edge(target_flavour, base, where, section, source_base=target)
+                if dep_target:
+                    for feat in dep_feats:
+                        self._forward_crate_feature(target_flavour, target, dep_target, feat,
+                                                    defaults, crate_deps)
+        kind = "cargo weak feature" if weak else "cargo feature"
+        self.graph.references[source_node].setdefault(target_flavour, Edge(kind, source_manifest))
+
     def read_crates(self):
         manifests = {}
         paths = sorted(path for path in self.tree.files
@@ -486,42 +587,81 @@ class Builder:
                 manifests[path] = {}
         self.crates = manifests
         self.graph.nodes.update(manifests)
+        ws_deps = self._workspace_dep_paths(manifests)
+        defaults = {path: self.default_features(data) for path, data in manifests.items()}
+        crate_deps = {path: self._collect_crate_deps(path, data, ws_deps)
+                      for path, data in manifests.items()}
         for path, data in manifests.items():
-            tables = [data, *data.get("target", {}).values()]
-            local, optional = {}, {}
-            for table in tables:
-                for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-                    for name, value in table.get(section, {}).items():
-                        if isinstance(value, dict) and "path" in value:
-                            (optional if value.get("optional") else local)[name] = (value["path"], section)
-            for name, (where, section) in local.items():
-                self.add_crate_edge(path, path, where, section)
-            enabled = self.default_features(data)
-            for feature, members in data.get("features", {}).items():
-                for name, (where, section) in optional.items():
-                    if f"dep:{name}" in members or name in members:
-                        flavour = path if feature in enabled else f"{path}#{feature}"
-                        if flavour != path:
-                            self.graph.nodes.add(flavour)
-                            self.graph.references[flavour][path] = Edge("cargo feature", path)
-                        self.add_crate_edge(flavour, path, where, section)
+            local, optional = crate_deps[path]
+            all_deps = {name: [*local.get(name, ()), *optional.get(name, ())]
+                        for name in set(local) | set(optional)}
+            for entries in local.values():
+                for base, where, section, dep_feats, _ in entries:
+                    target = self.add_crate_edge(path, base, where, section, source_base=path)
+                    if target:
+                        for sub_feature in dep_feats:
+                            self._forward_crate_feature(path, path, target, sub_feature,
+                                                        defaults, crate_deps)
+            for feature in data.get("features", {}):
+                _, members = self.expand_feature(data, feature)
+                for member in members:
+                    if "/" in member:
+                        dep_part, sub_feature = member.split("/", 1)
+                        weak = dep_part.endswith("?")
+                        dep_name = dep_part[:-1] if weak else dep_part
+                        if dep_name not in all_deps:
+                            continue
+                        flavour = self._ensure_crate_flavour(path, feature, defaults)
+                        for base, where, section, dep_feats, _ in all_deps[dep_name]:
+                            target = self.locate(posixpath.join(where, "Cargo.toml"), base)
+                            if target not in self.crates:
+                                self.graph.problem(path, f"depends on the crate {where}, which does not exist")
+                                continue
+                            if dep_name in optional and not weak:
+                                self.add_crate_edge(flavour, base, where, section, source_base=path)
+                                for feat in dep_feats:
+                                    self._forward_crate_feature(flavour, path, target, feat,
+                                                                defaults, crate_deps)
+                            self._forward_crate_feature(flavour, path, target, sub_feature,
+                                                        defaults, crate_deps, weak=weak)
+                    else:
+                        dep_name = member[4:] if member.startswith("dep:") else member
+                        if dep_name not in optional:
+                            continue
+                        flavour = self._ensure_crate_flavour(path, feature, defaults)
+                        for base, where, section, dep_feats, _ in optional[dep_name]:
+                            target = self.add_crate_edge(flavour, base, where, section, source_base=path)
+                            if target:
+                                for feat in dep_feats:
+                                    self._forward_crate_feature(flavour, path, target, feat,
+                                                                defaults, crate_deps)
             self.read_workspace(path, data)
 
     @staticmethod
-    def default_features(data):
-        features, enabled = data.get("features", {}), {"default"}
-        while True:
-            more = {name for item in enabled for name in features.get(item, ())} | enabled
-            if more == enabled:
-                return enabled
-            enabled = more
+    def expand_feature(data, start):
+        features = data.get("features", {})
+        seen, queue, members = {start}, deque([start]), []
+        while queue:
+            item = queue.popleft()
+            for member in features.get(item, ()):
+                members.append(member)
+                if member in features and member not in seen:
+                    seen.add(member)
+                    queue.append(member)
+        return seen, members
 
-    def add_crate_edge(self, node, base, where, kind):
+    @staticmethod
+    def default_features(data):
+        return Builder.expand_feature(data, "default")[0]
+
+    def add_crate_edge(self, node, base, where, kind, source_base=None):
         target = self.locate(posixpath.join(where, "Cargo.toml"), base)
+        via = source_base or base
         if target in self.crates:
-            self.graph.references[node][target] = Edge("cargo " + kind, base)
-        else:
-            self.graph.problem(base, f"depends on the crate {where}, which does not exist")
+            self.graph.references[node].setdefault(target, Edge("cargo " + kind, via))
+            return target
+        self.graph.problem(via, f"depends on the crate {where}, which does not exist")
+        return None
 
     def read_workspace(self, path, data):
         workspace = data.get("workspace")

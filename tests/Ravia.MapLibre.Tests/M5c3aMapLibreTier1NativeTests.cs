@@ -1,11 +1,10 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using Ravia.MapLibre;
 using Ravia.MapLibre.Native;
 using Ravia.Maps;
 using Xunit;
 
-namespace Ravia.Tests;
+namespace Ravia.MapLibre.Tests;
 
 public sealed class M5c3aMapLibreTier1NativeTests
 {

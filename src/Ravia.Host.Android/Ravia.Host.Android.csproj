@@ -29,25 +29,30 @@
     <ProjectReference Include="../Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" Private="false" GlobalPropertiesToRemove="RaviaNativeFlavor" />
   </ItemGroup>
 
-  <ItemGroup>
-    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.toml" />
-    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.lock" />
-    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/third_party/gpu-alloc/Cargo.toml" />
-    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/third_party/gpu-alloc/src/**/*" />
-    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/Cargo.toml" />
-    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/build.rs" />
-    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/src/**/*" />
-    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/assets/*" />
-    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_three/Cargo.toml" Condition="'$(RaviaNativeFlavor)' == 'three'" />
-    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_three/src/**/*" Condition="'$(RaviaNativeFlavor)' == 'three'" />
-  </ItemGroup>
+  <PropertyGroup>
+    <_RaviaNativeInputsIncludeThree Condition="'$(RaviaNativeFlavor)' == 'three'">true</_RaviaNativeInputsIncludeThree>
+    <_RaviaAndroidStampFlavor Condition="'$(RaviaNativeFlavor)' == 'three'">three</_RaviaAndroidStampFlavor>
+    <_RaviaAndroidStampFlavor Condition="'$(_RaviaAndroidStampFlavor)' == ''">default</_RaviaAndroidStampFlavor>
+    <_RaviaAndroidStampFile>$(RaviaAndroidTargetRoot)/.ravia-stamps/android-android-arm64-$(RaviaAndroidProfile)-$(_RaviaAndroidStampFlavor).stamp</_RaviaAndroidStampFile>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)../../tools/Ravia.NativeInputs.targets"
+          Condition="Exists('$(MSBuildThisFileDirectory)../../tools/Ravia.NativeInputs.targets')" />
+
+  <Target Name="_RaviaStampNativeAndroid"
+          Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaBuildAndroidNativeRust)' == 'true' and Exists('$(_RaviaNativeInputsManifest)') and Exists('$(_RaviaNativeStampScript)')">
+    <Exec Command="$(RaviaPythonCommand) -B &quot;$(_RaviaNativeStampScript)&quot; --manifest &quot;$(_RaviaNativeInputsManifest)&quot; --package ravia_native --lib-name ravia_native --target-os android --rid android-arm64 --profile &quot;$(RaviaAndroidProfile)&quot; --flavor &quot;$(_RaviaAndroidStampFlavor)&quot; --triple aarch64-linux-android --target-dir &quot;$(RaviaAndroidTargetRoot)&quot; --stamp-file &quot;$(_RaviaAndroidStampFile)&quot;" />
+  </Target>
 
   <Target Name="BuildRaviaNativeAndroid"
+          DependsOnTargets="_RaviaStampNativeAndroid"
           BeforeTargets="BeforeBuild;AssignTargetPaths;_CategorizeAndroidLibraries"
-          Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaBuildAndroidNativeRust)' == 'true'"
-          Inputs="@(RaviaAndroidRustInputs)"
+          Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaBuildAndroidNativeRust)' == 'true' and Exists('$(_RaviaNativeInputsManifest)')"
+          Inputs="@(RaviaNativeRustInputs);$(_RaviaAndroidStampFile)"
           Outputs="$(RaviaAndroidSharedLib)">
     <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os android --profile &quot;$(RaviaAndroidProfile)&quot; --crate-type cdylib --android-api 28$(RaviaAndroidCargoExtraArgs)" EnvironmentVariables="$(RaviaAndroidCargoEnv)" />
+    <Exec Condition="Exists('$(_RaviaNativeStampScript)')"
+          Command="$(RaviaPythonCommand) -B &quot;$(_RaviaNativeStampScript)&quot; --post-build --manifest &quot;$(_RaviaNativeInputsManifest)&quot; --package ravia_native --lib-name ravia_native --target-os android --rid android-arm64 --profile &quot;$(RaviaAndroidProfile)&quot; --flavor &quot;$(_RaviaAndroidStampFlavor)&quot; --triple aarch64-linux-android --target-dir &quot;$(RaviaAndroidTargetRoot)&quot; --stamp-file &quot;$(_RaviaAndroidStampFile)&quot; --extra-output &quot;$(RaviaAndroidSharedLib)&quot;" />
   </Target>
 
   <!-- Must run before _CategorizeAndroidLibraries, which turns a library's AndroidNativeLibrary items into the

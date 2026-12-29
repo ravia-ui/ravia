@@ -295,8 +295,11 @@ class QuickTests(unittest.TestCase):
         self.assertNotIn("test.ravia", items)
 
     def test_every_test_file_names_its_classes(self):
-        files = subprocess.check_output(["git", "ls-files", "tests/*.cs"], cwd=ROOT, text=True).split()
-        odd = [path for path in files if (text := (ROOT / path).read_text(encoding="utf-8", errors="replace"))
+        files = subprocess.check_output(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "tests/*.cs"],
+            cwd=ROOT, text=True).split()
+        odd = [path for path in files if (ROOT / path).is_file()
+               and (text := (ROOT / path).read_text(encoding="utf-8", errors="replace"))
                and "\n    [Fact]" in text and choice.test_classes(text) is None]
         self.assertEqual([], odd)
 

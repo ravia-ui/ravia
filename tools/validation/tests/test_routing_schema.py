@@ -1,0 +1,476 @@
+"""Tests for DX2 Step 1.4 ownership schema, Cargo feature forwarding, and impact/prerequisite separation."""
+
+import copy
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import changes
+import graph
+import inventory_audit
+import planner
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def mini_manifest(**overrides):
+    base = {
+        "schema_version": 1,
+        "solution": "App.slnx",
+        "full": ["ci.full"],
+        "graph": {},
+        "templates": {"format": "fmt.managed", "build": "build.strict"},
+        "checks": [
+            {"id": "ci.full", "stage": "full", "command": ["make", "ci"]},
+            {"id": "fmt.managed", "command": ["dotnet", "format", "{subject}", "{files}"]},
+            {"id": "build.strict", "command": ["dotnet", "build", "{subject}"]},
+            {"id": "test.core", "suite": True, "command": ["dotnet", "test", "tests/Core.Tests/Core.Tests.csproj"],
+             "projects": ["tests/Core.Tests/Core.Tests.csproj"]},
+            {"id": "test.feat", "suite": True, "command": ["dotnet", "test", "tests/Feat.Tests/Feat.Tests.csproj"],
+             "projects": ["tests/Feat.Tests/Feat.Tests.csproj"]},
+            {"id": "integration.feat", "stage": "integration", "command": ["make", "feat-int"]},
+        ],
+        "modules": [
+            {"id": "core", "layer": "Ravia UI Runtime", "owner": "B/C",
+             "inputs": ["src/Core/**"], "projects": ["src/Core/Core.csproj"]},
+            {"id": "feat", "layer": "Plugins & Features", "owner": "C",
+             "inputs": ["src/Feat/**"], "projects": ["src/Feat/Feat.csproj"],
+             "allowed_dependencies": ["core"]},
+            {"id": "tests-core", "layer": "Tests & Verification", "owner": "C",
+             "inputs": ["tests/Core.Tests/**"], "projects": ["tests/Core.Tests/Core.Tests.csproj"],
+             "allowed_dependencies": ["core"]},
+            {"id": "tests-feat", "layer": "Tests & Verification", "owner": "C",
+             "inputs": ["tests/Feat.Tests/**"], "projects": ["tests/Feat.Tests/Feat.Tests.csproj"],
+             "allowed_dependencies": ["core", "feat"]},
+        ],
+    }
+    base.update(overrides)
+    return base
+
+
+def memory_tree(files):
+    encoded = {path: content.encode("utf-8") if isinstance(content, str) else content
+               for path, content in files.items()}
+    return graph.Tree(encoded.keys(), lambda paths: {p: encoded[p] for p in paths})
+
+
+class CargoFeatureForwardingTests(unittest.TestCase):
+    """DX2 Step 2.0 / 1.4 Cargo optional dependency and feature forwarding graph fixtures."""
+
+    def _build_native_tree(self, native_toml, gpu_toml, three_toml=None, extra_files=None):
+        files = {
+            "App.slnx": "<Solution />",
+            "native/Cargo.toml": (
+                '[workspace]\nmembers = ["ravia_native", "ravia_gpu", "ravia_three"]\n'
+            ),
+            "native/ravia_native/Cargo.toml": native_toml,
+            "native/ravia_native/src/lib.rs": "pub fn f() {}\n",
+            "native/ravia_gpu/Cargo.toml": gpu_toml,
+            "native/ravia_gpu/src/lib.rs": "pub fn g() {}\n",
+            "native/ravia_three/Cargo.toml": three_toml or '[package]\nname = "ravia_three"\nversion = "0.1.0"\n',
+            "native/ravia_three/src/lib.rs": "pub fn t() {}\n",
+        }
+        if extra_files:
+            files.update(extra_files)
+        manifest = {"solution": "App.slnx", "graph": {}}
+        return graph.build(memory_tree(files), manifest)
+
+    def test_non_optional_crate_forwards_feature_to_local_flavour(self):
+        """ravia_native#three -> ravia_gpu/three -> ravia_gpu#three -> ravia_three."""
+        g = self._build_native_tree(
+            native_toml=(
+                '[package]\nname = "ravia_native"\nversion = "0.1.0"\n'
+                '[features]\ndefault = []\nthree = ["ravia_gpu/three"]\n'
+                '[dependencies]\nravia_gpu = { path = "../ravia_gpu" }\n'
+            ),
+            gpu_toml=(
+                '[package]\nname = "ravia_gpu"\nversion = "0.1.0"\n'
+                '[features]\ndefault = []\nthree = ["dep:ravia_three"]\n'
+                '[dependencies]\nravia_three = { path = "../ravia_three", optional = true }\n'
+            ),
+        )
+        self.assertEqual([], g.unresolved)
+        self.assertIn("native/ravia_gpu/Cargo.toml#three", g.nodes)
+        self.assertIn("native/ravia_native/Cargo.toml#three", g.nodes)
+        # Editing ravia_three impacts ravia_gpu#three and ravia_native#three, NOT default builds.
+        starts = {node: ("native/ravia_three/src/lib.rs", edge)
+                  for node, edge in g.direct("native/ravia_three/src/lib.rs").items()}
+        impacted = g.impact(starts)
+        self.assertIn("native/ravia_three/Cargo.toml", impacted)
+        self.assertIn("native/ravia_gpu/Cargo.toml#three", impacted)
+        self.assertIn("native/ravia_native/Cargo.toml#three", impacted)
+        self.assertNotIn("native/ravia_gpu/Cargo.toml", impacted)
+        self.assertNotIn("native/ravia_native/Cargo.toml", impacted)
+        # Build prerequisites of ravia_native#three include ravia_gpu#three and ravia_three.
+        prereqs = g.build_prerequisites(["native/ravia_native/Cargo.toml#three"])
+        self.assertIn("native/ravia_gpu/Cargo.toml#three", prereqs)
+        self.assertIn("native/ravia_three/Cargo.toml", prereqs)
+
+    def test_weak_optional_feature_forwarding_connects_flavour(self):
+        """ravia_gpu?/three forwards to ravia_gpu/Cargo.toml#three without error."""
+        g = self._build_native_tree(
+            native_toml=(
+                '[package]\nname = "ravia_native"\nversion = "0.1.0"\n'
+                '[features]\ndefault = []\ngpu = ["dep:ravia_gpu"]\nthree = ["ravia_gpu?/three"]\n'
+                '[dependencies]\nravia_gpu = { path = "../ravia_gpu", optional = true }\n'
+            ),
+            gpu_toml=(
+                '[package]\nname = "ravia_gpu"\nversion = "0.1.0"\n'
+                '[features]\ndefault = []\nthree = ["dep:ravia_three"]\n'
+                '[dependencies]\nravia_three = { path = "../ravia_three", optional = true }\n'
+            ),
+        )
+        self.assertEqual([], g.unresolved)
+        starts = {node: ("native/ravia_three/src/lib.rs", edge)
+                  for node, edge in g.direct("native/ravia_three/src/lib.rs").items()}
+        impacted = g.impact(starts)
+        self.assertIn("native/ravia_native/Cargo.toml#three", impacted)
+        self.assertEqual("cargo weak feature",
+                         g.references["native/ravia_native/Cargo.toml#three"]["native/ravia_gpu/Cargo.toml#three"].kind)
+        self.assertNotIn("native/ravia_native/Cargo.toml", impacted)
+
+    def test_missing_forwarded_edge_fails_expected_impact_negative_control(self):
+        """Dropping `ravia_gpu/three` from ravia_native breaks impact from ravia_three to ravia_native#three."""
+        g = self._build_native_tree(
+            native_toml=(
+                '[package]\nname = "ravia_native"\nversion = "0.1.0"\n'
+                '[features]\ndefault = []\nthree = []\n'
+                '[dependencies]\nravia_gpu = { path = "../ravia_gpu" }\n'
+            ),
+            gpu_toml=(
+                '[package]\nname = "ravia_gpu"\nversion = "0.1.0"\n'
+                '[features]\ndefault = []\nthree = ["dep:ravia_three"]\n'
+                '[dependencies]\nravia_three = { path = "../ravia_three", optional = true }\n'
+            ),
+        )
+        starts = {node: ("native/ravia_three/src/lib.rs", edge)
+                  for node, edge in g.direct("native/ravia_three/src/lib.rs").items()}
+        impacted = g.impact(starts)
+        self.assertIn("native/ravia_gpu/Cargo.toml#three", impacted)
+        self.assertNotIn("native/ravia_native/Cargo.toml#three", impacted)
+
+    def test_unknown_forwarded_subfeature_reports_unresolved_problem(self):
+        """Forwarding a nonexistent local feature is reported as unresolved instead of silently dropped."""
+        g = self._build_native_tree(
+            native_toml=(
+                '[package]\nname = "ravia_native"\nversion = "0.1.0"\n'
+                '[features]\nthree = ["ravia_gpu/does_not_exist"]\n'
+                '[dependencies]\nravia_gpu = { path = "../ravia_gpu" }\n'
+            ),
+            gpu_toml=(
+                '[package]\nname = "ravia_gpu"\nversion = "0.1.0"\n'
+                '[features]\ndefault = []\n'
+            ),
+        )
+        self.assertTrue(any("does_not_exist" in item["detail"] for item in g.unresolved), g.unresolved)
+
+    def test_default_features_inline_features_build_deps_targets_and_workspace_deps(self):
+        """Covers default forwarding, inline dep features, build-dependencies, target cfgs, and workspace deps."""
+        extra = {
+            "native/Cargo.toml": (
+                '[workspace]\nmembers = ["ravia_native", "ravia_gpu", "ravia_three", "ravia_build_helper"]\n'
+                '[workspace.dependencies]\nravia_gpu = { path = "ravia_gpu" }\n'
+            ),
+            "native/ravia_build_helper/Cargo.toml": '[package]\nname = "ravia_build_helper"\nversion = "0.1.0"\n',
+            "native/ravia_build_helper/src/lib.rs": "pub fn h() {}\n",
+        }
+        g = self._build_native_tree(
+            native_toml=(
+                '[package]\nname = "ravia_native"\nversion = "0.1.0"\n'
+                '[features]\ndefault = ["bundle"]\nbundle = ["ravia_gpu/three"]\n'
+                'all = ["ext_alias"]\next_alias = ["ravia_gpu/ext_opt"]\n'
+                '[dependencies]\nravia_gpu = { workspace = true, default-features = false }\n'
+                '[target.\'cfg(target_os = "macos")\'.build-dependencies]\n'
+                'ravia_build_helper = { path = "../ravia_build_helper" }\n'
+            ),
+            gpu_toml=(
+                '[package]\nname = "ravia_gpu"\nversion = "0.1.0"\n'
+                '[features]\ndefault = []\nthree = ["dep:ravia_three"]\n'
+                '[dependencies]\n'
+                'ravia_three = { path = "../ravia_three", optional = true }\n'
+                'ext_opt = { version = "1.0", optional = true }\n'
+            ),
+            extra_files=extra,
+        )
+        self.assertEqual([], g.unresolved)
+        # Default feature `bundle` forwarded `ravia_gpu/three` onto ravia_native default node.
+        starts_three = {node: ("native/ravia_three/src/lib.rs", edge)
+                        for node, edge in g.direct("native/ravia_three/src/lib.rs").items()}
+        impacted_three = g.impact(starts_three)
+        self.assertIn("native/ravia_native/Cargo.toml", impacted_three)
+        self.assertNotIn("native/ravia_gpu/Cargo.toml", impacted_three)
+        # Target-specific build-dependency impacts ravia_native.
+        starts_helper = {node: ("native/ravia_build_helper/src/lib.rs", edge)
+                         for node, edge in g.direct("native/ravia_build_helper/src/lib.rs").items()}
+        self.assertIn("native/ravia_native/Cargo.toml", g.impact(starts_helper))
+
+
+class RoutingSchemaValidationTests(unittest.TestCase):
+    """Strict validation of DX2 ownership and routing fields in planner.normalize()."""
+
+    def test_valid_dx2_metadata_normalizes_cleanly(self):
+        data = mini_manifest(
+            fixtures=[{
+                "id": "fixture.core-data",
+                "owner": "core",
+                "inputs": ["src/Core/data/**"],
+                "outputs": ["src/Core/bin/data.bin"],
+            }],
+        )
+        data["modules"][1]["contract_inputs"] = ["src/Feat/IContract.cs"]
+        data["modules"][1]["private_inputs"] = ["src/Feat/Internal.cs"]
+        data["modules"][1]["fixtures"] = ["fixture.core-data"]
+        data["modules"][1]["sibling_edges"] = [{
+            "target": "core",
+            "reason": "Explicit compatibility bridge",
+            "inputs": ["src/Feat/IContract.cs"],
+            "checks": ["integration.feat"],
+        }]
+        data["checks"][4]["fixtures"] = ["fixture.core-data"]
+        manifest = planner.normalize(data, ROOT)
+        self.assertIn("fixture.core-data", manifest["fixtures"])
+        self.assertEqual(["fixture.core-data"], manifest["checks"]["test.feat"]["fixtures"])
+
+    def test_invalid_layer_or_owner_is_rejected(self):
+        bad_layer = mini_manifest()
+        bad_layer["modules"][0]["layer"] = "Made Up Layer"
+        with self.assertRaisesRegex(planner.ManifestError, "unknown layer"):
+            planner.normalize(bad_layer, ROOT)
+
+        bad_check_layer = mini_manifest()
+        bad_check_layer["checks"][3]["layer"] = "Not A Layer"
+        with self.assertRaisesRegex(planner.ManifestError, "unknown layer"):
+            planner.normalize(bad_check_layer, ROOT)
+
+        bad_owner = mini_manifest()
+        bad_owner["modules"][0]["owner"] = "   "
+        with self.assertRaisesRegex(planner.ManifestError, "owner"):
+            planner.normalize(bad_owner, ROOT)
+
+    def test_malformed_allowed_dependencies_are_rejected(self):
+        for bad_deps, pattern in (
+            (["does-not-exist"], "unknown allowed_dependencies"),
+            (["feat"], "cannot reference self"),
+            (["core", "core"], "duplicate"),
+            ([""], "blank or non-string"),
+            ("core", "must be a list"),
+        ):
+            with self.subTest(bad_deps=bad_deps):
+                data = mini_manifest()
+                data["modules"][1]["allowed_dependencies"] = bad_deps
+                with self.assertRaisesRegex(planner.ManifestError, pattern):
+                    planner.normalize(data, ROOT)
+
+    def test_duplicate_and_unknown_fixtures_are_rejected(self):
+        dup_fixture = mini_manifest(fixtures=[
+            {"id": "fixture.a", "owner": "core", "inputs": ["src/Core/**"]},
+            {"id": "fixture.a", "owner": "core", "inputs": ["src/Core/**"]},
+        ])
+        with self.assertRaisesRegex(planner.ManifestError, "duplicate or blank fixture"):
+            planner.normalize(dup_fixture, ROOT)
+
+        bad_owner = mini_manifest(fixtures=[
+            {"id": "fixture.a", "owner": "ghost", "inputs": ["src/Core/**"]},
+        ])
+        with self.assertRaisesRegex(planner.ManifestError, "unknown owner module"):
+            planner.normalize(bad_owner, ROOT)
+
+        bad_build_check = mini_manifest(fixtures=[
+            {"id": "fixture.a", "owner": "core", "inputs": ["src/Core/**"], "build_check": "prep.missing"},
+        ])
+        with self.assertRaisesRegex(planner.ManifestError, "unknown build_check"):
+            planner.normalize(bad_build_check, ROOT)
+
+        unknown_mod_ref = mini_manifest()
+        unknown_mod_ref["modules"][0]["fixtures"] = ["fixture.missing"]
+        with self.assertRaisesRegex(planner.ManifestError, "unknown fixtures"):
+            planner.normalize(unknown_mod_ref, ROOT)
+
+        unknown_check_ref = mini_manifest()
+        unknown_check_ref["checks"][3]["fixtures"] = ["fixture.missing"]
+        with self.assertRaisesRegex(planner.ManifestError, "unknown fixtures"):
+            planner.normalize(unknown_check_ref, ROOT)
+
+        dup_check_ref = mini_manifest(fixtures=[
+            {"id": "fixture.a", "owner": "core", "inputs": ["src/Core/**"]},
+        ])
+        dup_check_ref["checks"][3]["fixtures"] = ["fixture.a", "fixture.a"]
+        with self.assertRaisesRegex(planner.ManifestError, "duplicate"):
+            planner.normalize(dup_check_ref, ROOT)
+
+    def test_contract_private_overlap_and_bad_sibling_edges_are_rejected(self):
+        overlap = mini_manifest()
+        overlap["modules"][0]["contract_inputs"] = ["src/Core/A.cs"]
+        overlap["modules"][0]["private_inputs"] = ["src/Core/A.cs"]
+        with self.assertRaisesRegex(planner.ManifestError, "both contract and private"):
+            planner.normalize(overlap, ROOT)
+
+        for edge, pattern in (
+            ({"target": "missing", "reason": "r"}, "invalid target"),
+            ({"target": "feat", "reason": "r"}, "invalid target"),
+            ({"target": "core", "reason": "  "}, "non-empty string"),
+            ({"target": "core", "reason": "r", "checks": ["no.such.check"]}, "unknown checks"),
+        ):
+            with self.subTest(edge=edge):
+                data = mini_manifest()
+                data["modules"][1]["sibling_edges"] = [edge]
+                with self.assertRaisesRegex(planner.ManifestError, pattern):
+                    planner.normalize(data, ROOT)
+
+    def test_sibling_edge_fires_only_for_declared_inputs_and_never_implicitly(self):
+        data = mini_manifest()
+        data["modules"][1]["sibling_edges"] = [{
+            "target": "core",
+            "reason": "Shared wire contract",
+            "inputs": ["src/Feat/Wire.cs"],
+            "checks": ["integration.feat"],
+        }]
+        manifest = planner.normalize(data, ROOT)
+        tree = memory_tree({
+            "App.slnx": (
+                '<Solution><Project Path="src/Core/Core.csproj" />'
+                '<Project Path="src/Feat/Feat.csproj" />'
+                '<Project Path="tests/Core.Tests/Core.Tests.csproj" />'
+                '<Project Path="tests/Feat.Tests/Feat.Tests.csproj" /></Solution>'
+            ),
+            "src/Core/Core.csproj": '<Project Sdk="Microsoft.NET.Sdk" />',
+            "src/Core/Core.cs": "class Core;\n",
+            "src/Feat/Feat.csproj": (
+                '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                '<ProjectReference Include="../Core/Core.csproj" /></ItemGroup></Project>'
+            ),
+            "src/Feat/Private.cs": "class Private;\n",
+            "src/Feat/Wire.cs": "class Wire;\n",
+            "tests/Core.Tests/Core.Tests.csproj": (
+                '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                '<ProjectReference Include="../../src/Core/Core.csproj" /></ItemGroup></Project>'
+            ),
+            "tests/Feat.Tests/Feat.Tests.csproj": (
+                '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                '<ProjectReference Include="../../src/Feat/Feat.csproj" /></ItemGroup></Project>'
+            ),
+        })
+        g = graph.build(tree, manifest)
+        base = changes.Baseline(sha="a" * 40, head="b" * 40, branch="topic", source="test")
+
+        # Private edit does NOT fire sibling edge and does NOT pull Core into affected.
+        snap_priv = changes.Snapshot(base, fingerprint="1" * 64)
+        snap_priv.add("src/Feat/Private.cs", "unstaged: modified")
+        plan_priv = planner.compose(snap_priv, g, g, manifest)
+        self.assertNotIn("integration.feat", {c["check"] for c in plan_priv["integration_extras"]})
+        self.assertNotIn("test.core", {c["check"] for c in plan_priv["checks"]})
+        self.assertNotIn("src/Core/Core.csproj", [a["node"] for a in plan_priv["affected"]])
+        feat_check, = [c for c in plan_priv["checks"] if c["check"] == "test.feat"]
+        self.assertIn("src/Core/Core.csproj", feat_check["build_prerequisites"]["unchanged_nodes"])
+
+        # Wire edit fires the explicit sibling edge.
+        snap_wire = changes.Snapshot(base, fingerprint="2" * 64)
+        snap_wire.add("src/Feat/Wire.cs", "unstaged: modified")
+        plan_wire = planner.compose(snap_wire, g, g, manifest)
+        self.assertIn("integration.feat", {c["check"] for c in plan_wire["integration_extras"]})
+        feat_wire, = [c for c in plan_wire["checks"] if c["check"] == "test.feat"]
+        self.assertEqual(["integration.feat"], feat_wire["deferred_integration"])
+
+
+class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
+    """Verify DX2 W1 Step 1.4 ownership metadata and impact vs prerequisite separation on RaviaUi."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.manifest = planner.load_manifest(ROOT)
+        cls.tree = graph.work_tree(ROOT)
+        cls.graph = graph.build(cls.tree, cls.manifest)
+
+    def _plan(self, *paths):
+        base = changes.Baseline(sha="a" * 40, head="b" * 40, branch="topic", source="test")
+        snapshot = changes.Snapshot(base, fingerprint="f" * 64)
+        for path in paths:
+            snapshot.add(path, "committed: modified")
+        return planner.compose(snapshot, self.graph, self.graph, self.manifest)
+
+    def test_all_61_modules_have_canonical_layer_and_owner_matching_inventory(self):
+        self.assertEqual(61, len(self.manifest["modules"]))
+        for module in self.manifest["modules"]:
+            mid = module["id"]
+            self.assertIn(mid, inventory_audit.AREA_BY_MODULE, mid)
+            _, expected_layer, expected_owner = inventory_audit.AREA_BY_MODULE[mid]
+            self.assertEqual(expected_layer, module["layer"], mid)
+            self.assertEqual(expected_owner, module["owner"], mid)
+            self.assertIn(module["layer"], planner.LAYERS, mid)
+
+    def test_key_w1_w2_owners_declare_accurate_dependencies_contracts_and_fixtures(self):
+        by_id = {m["id"]: m for m in self.manifest["modules"]}
+        node_to_mod = {p: m["id"] for m in self.manifest["modules"] for p in m["projects"]}
+        key_owners = ("maps", "engine", "gpu", "native-engine", "controls", "host-android",
+                      "tests-ravia", "tests-portable", "tests-maps", "tests-maplibre")
+        for mid in key_owners:
+            mod = by_id[mid]
+            self.assertTrue(mod["allowed_dependencies"], f"{mid} missing allowed_dependencies")
+            actual_deps = {
+                node_to_mod[t]
+                for p in mod["projects"]
+                for t in self.graph.references.get(p, {})
+                if t in node_to_mod and node_to_mod[t] != mid
+            }
+            self.assertLessEqual(actual_deps, set(mod["allowed_dependencies"]),
+                                 f"{mid} actual direct deps exceed allowed_dependencies")
+        for mid in ("tests-ravia", "tests-portable"):
+            self.assertTrue(by_id[mid]["fixtures"], f"{mid} missing declared fixtures")
+        for mod in self.manifest["modules"]:
+            for kind in ("contract_inputs", "private_inputs"):
+                for glob in mod[kind]:
+                    self.assertTrue(any(graph.matches(glob, path) for path in self.tree.files),
+                                    f"{mod['id']}.{kind} glob {glob!r} matches no tracked file")
+
+    def test_build_prerequisites_are_separate_from_affected_and_explain_deferred_integration(self):
+        # M0 app-only edit: Ravia runtime is compiled as a build prerequisite, never affected or unit-tested.
+        m0_plan = self._plan("samples/Ravia.Samples.M0/Program.cs")
+        self.assertEqual("affected", m0_plan["mode"])
+        affected_nodes = {item["node"] for item in m0_plan["affected"]}
+        self.assertEqual({"samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj"}, affected_nodes)
+        build_m0, = [c for c in m0_plan["checks"] if c["check"] == "build.strict"]
+        self.assertIn("src/Ravia/Ravia.csproj", build_m0["build_prerequisites"]["unchanged_nodes"])
+        self.assertNotIn("src/Ravia/Ravia.csproj", affected_nodes)
+        self.assertIn("aot.M0", build_m0["deferred_integration"])
+        self.assertEqual([], [c for c in m0_plan["integration_extras"] if c["check"] == "aot.M0"][0]["deferred_integration"])
+
+        # Mixed edit attributes deferred integration per changed module.
+        mixed = self._plan("src/Ravia.LanguageServer/Program.cs", "src/Ravia.Host.Android/FrameDeliveryWatch.cs")
+        lsp_check, = [c for c in mixed["checks"] if c["check"] == "test.language-server"]
+        android_build, = [c for c in mixed["checks"]
+                          if c["check"] == "build.strict"
+                          and c["subject"] == "src/Ravia.Host.Android/Ravia.Host.Android.csproj"]
+        self.assertIn("scan.render-signature", lsp_check["deferred_integration"])
+        self.assertNotIn("aot.mobile-android", lsp_check["deferred_integration"])
+        self.assertNotIn("build.android", lsp_check["deferred_integration"])
+        self.assertIn("aot.mobile-android", android_build["deferred_integration"])
+        self.assertIn("src/Ravia.Compiler/Ravia.Compiler.csproj",
+                      lsp_check["build_prerequisites"]["unchanged_nodes"])
+        self.assertNotIn("src/Ravia.Compiler/Ravia.Compiler.csproj",
+                         {item["node"] for item in mixed["affected"]})
+
+    def test_every_tracked_file_has_exact_one_owner_and_zero_unresolved_edges(self):
+        self.assertEqual([], self.graph.unresolved)
+        tracked = changes.split(changes.git(ROOT, "ls-files", "-z"))
+        bad = {path: found for path in tracked if len(found := planner.owners(self.manifest, path)) != 1}
+        self.assertEqual({}, bad)
+
+    def test_sibling_edge_for_suite_runs_unfiltered_and_maplibre_web_stays_scoped(self):
+        # Editing Ravia.MapLibre.Web must NOT drag in unfiltered desktop test.ravia via maps.sibling_edges[0].
+        web_plan = self._plan("src/Ravia.MapLibre.Web/BrowserMapLibreEngine.QueriesSpritesAndEnvironment.cs")
+        ravia_checks = [c for c in web_plan["checks"] if c["check"] == "test.ravia"]
+        for c in ravia_checks:
+            self.assertNotIn("sibling edge to tests-ravia", " ".join(c["reasons"]))
+
+        # When a sibling_edge DOES fire for a suite:true check alongside a reader/focus filter,
+        # it must schedule the suite unfiltered (via self.whole), never silently swallowed by a narrow reader filter.
+        maps_plan = self._plan("src/Ravia.Maps/WebMercatorProjection.cs")
+        ravia_entry, = [c for c in maps_plan["checks"] if c["check"] == "test.ravia"]
+        self.assertIsNone(ravia_entry["filter"])
+        self.assertIn("sibling edge to tests-ravia", " ".join(ravia_entry["reasons"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

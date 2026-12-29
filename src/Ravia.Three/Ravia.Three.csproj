@@ -36,30 +36,39 @@
     </PropertyGroup>
   </Target>
 
-  <ItemGroup>
-    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.toml" />
-    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.lock" />
-    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/third_party/gpu-alloc/Cargo.toml" />
-    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/third_party/gpu-alloc/src/**/*" />
-    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/Cargo.toml" />
-    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/build.rs" />
-    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/src/**/*" />
-    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/assets/*" />
-    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_three/Cargo.toml" />
-    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_three/src/**/*" />
-  </ItemGroup>
+  <PropertyGroup>
+    <_RaviaNativeInputsIncludeThree>true</_RaviaNativeInputsIncludeThree>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)../../tools/Ravia.NativeInputs.targets"
+          Condition="Exists('$(MSBuildThisFileDirectory)../../tools/Ravia.NativeInputs.targets')" />
+
+  <PropertyGroup>
+    <_RaviaThreeStampRid Condition="'$(RuntimeIdentifier)' != ''">$([System.String]::Copy('$(RuntimeIdentifier)').ToLowerInvariant())</_RaviaThreeStampRid>
+    <_RaviaThreeStampRid Condition="'$(_RaviaThreeStampRid)' == '' and '$(NETCoreSdkPortableRuntimeIdentifier)' != ''">$([System.String]::Copy('$(NETCoreSdkPortableRuntimeIdentifier)').ToLowerInvariant())</_RaviaThreeStampRid>
+    <_RaviaThreeStampRid Condition="'$(_RaviaThreeStampRid)' == ''">$(_RaviaNativeHostRid)</_RaviaThreeStampRid>
+    <_RaviaThreeStampFile>$(RaviaThreeTargetRoot)/.ravia-stamps/desktop-$(_RaviaThreeStampRid)-$(RaviaThreeTargetProfile)-three.stamp</_RaviaThreeStampFile>
+  </PropertyGroup>
 
   <!--
     Repo mode, desktop: builds the three-flavour engine (ravia_native with the three cargo feature) into native/target/three/<profile>/,
     where projects that set RaviaNativeFlavor=three copy (JIT) or statically link (NativeAOT) it from (Directory.Build.targets).
     Mirrors Ravia.Gpu's BuildRaviaNative for the default engine; mobile hosts build their own slices.
   -->
+  <Target Name="_RaviaStampNativeThree"
+          Condition="'$(RaviaExcludeDesktopNativeLib)' != 'true' and '$(RaviaPackNuGet)' != 'true' and !$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(_RaviaNativeInputsManifest)') and Exists('$(_RaviaNativeStampScript)')">
+    <Exec Command="$(RaviaPythonCommand) -B &quot;$(_RaviaNativeStampScript)&quot; --manifest &quot;$(_RaviaNativeInputsManifest)&quot; --package ravia_native --lib-name ravia_native --target-os desktop --rid &quot;$(_RaviaThreeStampRid)&quot; --profile &quot;$(RaviaThreeTargetProfile)&quot; --flavor three --target-dir &quot;$(RaviaThreeTargetRoot)&quot; --stamp-file &quot;$(_RaviaThreeStampFile)&quot;" />
+  </Target>
+
   <Target Name="BuildRaviaNativeThree"
+          DependsOnTargets="_RaviaStampNativeThree"
           BeforeTargets="BeforeBuild;GetCopyToOutputDirectoryItems"
-          Condition="'$(RaviaExcludeDesktopNativeLib)' != 'true' and '$(RaviaPackNuGet)' != 'true' and !$([MSBuild]::IsOSPlatform('Windows'))"
-          Inputs="@(RaviaThreeRustInputs)"
+          Condition="'$(RaviaExcludeDesktopNativeLib)' != 'true' and '$(RaviaPackNuGet)' != 'true' and !$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(_RaviaNativeInputsManifest)')"
+          Inputs="@(RaviaNativeRustInputs);$(_RaviaThreeStampFile)"
           Outputs="$(RaviaThreeTargetRoot)/$(RaviaThreeTargetProfile)/libravia_native.a;$(RaviaThreeTargetRoot)/$(RaviaThreeTargetProfile)/$(RaviaDesktopNativeDynamicLib)">
     <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os desktop --profile &quot;$(RaviaThreeTargetProfile)&quot; --crate-type both --extra-args &quot;--features three&quot;"
           EnvironmentVariables="RAVIA_CARGO_TARGET_DIR=$(RaviaThreeTargetRoot)" />
+    <Exec Condition="Exists('$(_RaviaNativeStampScript)')"
+          Command="$(RaviaPythonCommand) -B &quot;$(_RaviaNativeStampScript)&quot; --post-build --manifest &quot;$(_RaviaNativeInputsManifest)&quot; --package ravia_native --lib-name ravia_native --target-os desktop --rid &quot;$(_RaviaThreeStampRid)&quot; --profile &quot;$(RaviaThreeTargetProfile)&quot; --flavor three --target-dir &quot;$(RaviaThreeTargetRoot)&quot; --stamp-file &quot;$(_RaviaThreeStampFile)&quot; --extra-output &quot;$(RaviaThreeTargetRoot)/$(RaviaThreeTargetProfile)/libravia_native.a&quot; --extra-output &quot;$(RaviaThreeTargetRoot)/$(RaviaThreeTargetProfile)/$(RaviaDesktopNativeDynamicLib)&quot;" />
   </Target>
 </Project>
