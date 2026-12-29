@@ -19,6 +19,7 @@
                       SetTargetFramework="TargetFramework=netstandard2.0"
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
     <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Sqlite.Tests" />
   </ItemGroup>
 
   <Import Project="buildTransitive/Ravia.Sqlite.targets" />

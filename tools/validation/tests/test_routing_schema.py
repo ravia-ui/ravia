@@ -424,8 +424,8 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
             snapshot.add(path, "committed: modified")
         return planner.compose(snapshot, self.graph, self.graph, self.manifest)
 
-    def test_all_64_modules_have_canonical_layer_and_owner_matching_inventory(self):
-        self.assertEqual(64, len(self.manifest["modules"]))
+    def test_all_69_modules_have_canonical_layer_and_owner_matching_inventory(self):
+        self.assertEqual(69, len(self.manifest["modules"]))
         for module in self.manifest["modules"]:
             mid = module["id"]
             self.assertIn(mid, inventory_audit.AREA_BY_MODULE, mid)
@@ -437,20 +437,20 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
     def test_key_w1_w2_owners_declare_accurate_dependencies_contracts_and_fixtures(self):
         by_id = {m["id"]: m for m in self.manifest["modules"]}
         node_to_mod = {p: m["id"] for m in self.manifest["modules"] for p in m["projects"]}
-        key_owners = ("maps", "engine", "gpu", "native-engine", "controls", "host-android",
-                      "tests-ravia", "tests-runtime", "tests-controls", "tests-portable", "tests-maps", "tests-maplibre")
+        key_owners = ("maps", "engine", "gpu", "native-frame", "native-engine", "controls", "host-android",
+                      "rust-bindings", "sqlite", "tests-ravia", "tests-integration", "tests-rust", "tests-sqlite", "tests-runtime", "tests-controls", "tests-portable", "tests-maps", "tests-maplibre")
         for mid in key_owners:
             mod = by_id[mid]
             self.assertTrue(mod["allowed_dependencies"], f"{mid} missing allowed_dependencies")
             actual_deps = {
                 node_to_mod[t]
                 for p in mod["projects"]
-                for t in self.graph.references.get(p, {})
-                if t in node_to_mod and node_to_mod[t] != mid
+                for t, edge in self.graph.references.get(p, {}).items()
+                if t in node_to_mod and node_to_mod[t] != mid and edge.kind not in ("cargo workspace", "cargo patch")
             }
             self.assertLessEqual(actual_deps, set(mod["allowed_dependencies"]),
                                  f"{mid} actual direct deps exceed allowed_dependencies")
-        for mid in ("tests-ravia", "tests-portable"):
+        for mid in ("tests-ravia", "tests-integration", "tests-rust", "tests-portable"):
             self.assertTrue(by_id[mid]["fixtures"], f"{mid} missing declared fixtures")
         for mod in self.manifest["modules"]:
             for kind in ("contract_inputs", "private_inputs"):

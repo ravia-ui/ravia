@@ -152,7 +152,7 @@ TRX elapsed time spans test-run start to finish, including setup and teardown. P
 
 The [color round-trip](../../tests/Ravia.Tests/LaneCW3bSplitColorTests.Color.cs#L10) exhaustively checks 16,777,216 colors. The [Three orbit test](../../tests/Ravia.Three.Tests/Interaction/OverlayZeroGcTests.cs#L13) runs 1,024 warm-up cycles and 5,000 measured cycles. Keep these assertions in their relevant modules and full integration. Measure them without coverage before attributing cost to instrumentation.
 
-In `Ravia.Tests`, the [clean-feed consumer](../../tests/Ravia.Tests/LaneEM9c3CleanConsumerAndRegistrationTests.cs#L21) took 276.75 s. The [starter template](../../tests/Ravia.Tests/LaneEW4aCngConfigPluginsTests.cs#L764) took 229.15 s and failed at the final Metal smoke assertion after its built-in retry. GPU swapchain initialization measured 473.22 ms (limit 50 ms) and first frame 481.90 ms (limit 100 ms). GC allocation over 120 frames was zero. This failure blocked the initial worktree handoff.
+In `Ravia.Tests`, the [clean-feed consumer](../../tests/Ravia.Integration.Tests/LaneEM9c3CleanConsumerAndRegistrationTests.cs#L22) took 276.75 s. The [starter template](../../tests/Ravia.Integration.Tests/LaneEW4aCngConfigPluginsTests.cs#L563) took 229.15 s and failed at the final Metal smoke assertion after its built-in retry. GPU swapchain initialization measured 473.22 ms (limit 50 ms) and first frame 481.90 ms (limit 100 ms). GC allocation over 120 frames was zero. This failure blocked the initial worktree handoff.
 
 After all benchmarks stopped, the same published executable (SHA-256 `627c2cccfd6d2a6c80ce81e1aa594a686df63612bb73593f6749a65ca0229baa`) ran in a separate disposable directory with `RAVIA_NO_ERROR_DIALOG=1`. Shader warm-up passed in 0.97 s. The first smoke attempt passed in 2.56 s, measuring 12.06 ms, 20.15 ms and 0 B respectively. The directory was removed. The difference warrants a controlled investigation. A different path, load or cache state may matter. This check covered the binary only.
 
@@ -175,7 +175,7 @@ In 3,202 samples across CI, the observer saw two iOS simulator Cargo builds duri
 | `dotnet run` | 2 | 46 |
 | `dotnet test` | 2 | 17 |
 
-The [macOS fixture](../../tests/Ravia.Host.MacOS.Tests/LaneDM9c2ExternalFixtureTests.cs#L163) creates an external package feed and publishes a NativeAOT consumer. The starter test also invokes a nested test, phone builds, desktop publish and smoke. These are candidates for a dedicated integration suite. Measure actual changes to the longest path before predicting savings.
+The [macOS fixture](../../tests/Ravia.Integration.Tests/LaneDM9c2ExternalFixtureTests.cs#L164) creates an external package feed and publishes a NativeAOT consumer. The starter test also invokes a nested test, phone builds, desktop publish and smoke. These are candidates for a dedicated integration suite. Measure actual changes to the longest path before predicting savings.
 
 The retry sampled **12,895,531,008 bytes** of peak scratch and **8,147,304,448 bytes** in the two repository Cargo target trees. The driver deleted **12,238,118,912 bytes** present at teardown. Residual private scratch was **0 bytes**. A separate observer tracked eight additional temporary paths seen in this process group during part of the managed run. None remained. That sample cannot establish complete external cleanup on interruption.
 
@@ -220,7 +220,7 @@ A fresh no-software Clippy probe with the hook passed in 31.58 s. All 19 offline
 
 ### F11 · Starter app Metal smoke
 
-The [starter fixture](../../tests/Ravia.Tests/LaneEW4aCngConfigPluginsTests.cs#L764) formerly deleted a shared publish directory under the system temporary path. A second worktree could be using that directory. Each test now publishes under its own unique cleanup root. This removes a race. The original timing spike could not be tied conclusively to that race.
+The [starter fixture](../../tests/Ravia.Integration.Tests/LaneEW4aCngConfigPluginsTests.cs#L563) formerly deleted a shared publish directory under the system temporary path. A second worktree could be using that directory. Each test now publishes under its own unique cleanup root. This removes a race. The original timing spike could not be tied conclusively to that race.
 
 A fresh NativeAOT starter binary passed six runs across three locations, including the original layout. Swapchain initialization ranged from 12.90 to 22.93 ms and first frame from 20.43 to 35.37 ms. The [test harness](../../tests/Ravia.Tests/LaneEW4aCngConfigPluginsTests.Smoke.cs) retains one retry. It only retries a macOS Metal swapchain threshold failure, optionally accompanied by a first-frame threshold failure. It copies the published app to a fresh directory, repeats shader warm-up and runs the same smoke check. A successful retry must report `MetalWindow`. The fixture logs both measurements. A CPU or headless retry, warm-up failure, mixed failure or repeated failure cannot pass. The 50 ms and 100 ms limits and zero-allocation checks are unchanged.
 

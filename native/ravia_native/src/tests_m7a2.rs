@@ -2039,3 +2039,72 @@ fn m7a2_review_regressions_clip_selection_bidi_controls_wrap_and_decorations() {
     );
     assert!(ov_w > 0.0);
 }
+
+#[test]
+fn layout_cache_invalidates_on_default_rtl_and_node_layout_ext_changes() {
+    let mut ctx = RaviaContext::new();
+    let node = ElementNode {
+        kind: 0,
+        interaction_flags: 0,
+        event_slot_id: 0,
+        first_child_index: crate::abi::NONE_INDEX,
+        next_sibling_index: crate::abi::NONE_INDEX,
+        child_count: 0,
+        text_utf8_offset: 0,
+        text_utf8_length: 0,
+        component_id: 1,
+        stable_key: 1,
+        scroll_offset_x: 0.0,
+        scroll_offset_y: 0.0,
+        overlay_anchor_index: crate::abi::NONE_INDEX,
+        style: unsafe { std::mem::zeroed::<Style>() },
+    };
+    let nodes = [node];
+    let mut boxes = [LayoutBox::default()];
+    let mut layout_exts = [NodeLayoutExt::default()];
+
+    let mut pkt = FramePacket {
+        nodes: nodes.as_ptr(),
+        layout_boxes_out: boxes.as_mut_ptr(),
+        node_count: 1,
+        root_node_index: 0,
+        logical_width: 400.0,
+        logical_height: 200.0,
+        dpi_scale: 1.0,
+        node_layout_exts: layout_exts.as_ptr(),
+        ..FramePacket::default()
+    };
+
+    let mut v1 = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid v1");
+    assert!(!v1.is_default_rtl());
+    assert_eq!(v1.node_layout_ext(0), Some(&NodeLayoutExt::default()));
+    ctx.compute_layout(&mut v1).expect("solve 1");
+    assert_eq!(ctx.layout_solve_count(), 1);
+
+    // Identical frame hits cache.
+    let mut v2 = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid v2");
+    ctx.compute_layout(&mut v2).expect("cache hit");
+    assert_eq!(ctx.layout_solve_count(), 1);
+
+    // Inactive per-side widths (HAS_PER_SIDE_BORDERS == 0) must NOT trigger spurious relayout.
+    layout_exts[0].border_top_px16 = 64;
+    pkt.node_layout_exts = layout_exts.as_ptr();
+    let mut v3 = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid v3");
+    ctx.compute_layout(&mut v3).expect("canonical cache hit");
+    assert_eq!(ctx.layout_solve_count(), 1);
+
+    // Flipping FRAME_FLAG_DEFAULT_RTL invalidates LayoutCache.
+    pkt.frame_flags = FRAME_FLAG_DEFAULT_RTL;
+    let mut v4 = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid v4");
+    assert!(v4.is_default_rtl());
+    ctx.compute_layout(&mut v4).expect("solve 2 on rtl flip");
+    assert_eq!(ctx.layout_solve_count(), 2);
+
+    // Enabling HAS_PER_SIDE_BORDERS invalidates LayoutCache.
+    layout_exts[0].flags = NODE_LAYOUT_FLAG_HAS_PER_SIDE_BORDERS;
+    pkt.node_layout_exts = layout_exts.as_ptr();
+    let mut v5 = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid v5");
+    ctx.compute_layout(&mut v5)
+        .expect("solve 3 on per-side borders");
+    assert_eq!(ctx.layout_solve_count(), 3);
+}

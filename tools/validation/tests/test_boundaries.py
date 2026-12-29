@@ -8,6 +8,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import acceptance
 import boundaries
 import changes
 import choice
@@ -190,6 +191,42 @@ class LiveBoundaryCheckTests(unittest.TestCase):
         picked = choice.quick(plan, self.manifest, ROOT)
         return fixture, plan, picked
 
+    def test_low_level_crates_refuse_every_external_crate_that_is_not_listed(self):
+        self.assertLessEqual(boundaries.EXTERNAL_CRATES.keys(), {mod["id"] for mod in self.manifest["modules"]})
+        self.assertEqual([], boundaries.check_external_crates(self.manifest, self.tree))
+        frame, geometry, workspace = (f"native/{name}Cargo.toml" for name in ("ravia_frame/", "ravia_geometry/", ""))
+        texts = {path: raw.decode() for path, raw in self.tree.read([frame, geometry, workspace]).items()}
+        unix = "target.cfg(unix)."
+        cases = [
+            ('[dependencies.wgpu]\nversion = "1"\n', "dependencies", "wgpu"),
+            ('[dev-dependencies]\nwgpu = "1"\n', "dev-dependencies", "wgpu"),
+            ('[build-dependencies]\ntaffy = "1"\n', "build-dependencies", "taffy"),
+            ('[build_dependencies]\ntaffy = "1"\n', "build-dependencies", "taffy"),
+            ("[target.'cfg(unix)'.dependencies]\ntaffy = \"1\"\n", unix + "dependencies", "taffy"),
+            ("[target.'cfg(unix)'.dev-dependencies]\nwgpu = \"1\"\n", unix + "dev-dependencies", "wgpu"),
+            ("[target.'cfg(unix)'.build-dependencies]\nwgpu = \"1\"\n", unix + "build-dependencies", "wgpu"),
+            ('[dependencies.bytes]\npackage = "wgpu"\nversion = "1"\n', "dependencies", "wgpu"),
+            ('[dependencies.taffy]\nversion = "1"\noptional = true\n', "dependencies", "taffy"),
+            ('[dependencies.wgpu]\ngit = "https://example.com/wgpu"\n', "dependencies", "wgpu"),
+            ('[dependencies.gpu]\nworkspace = true\n', "dependencies", "wgpu"),
+            ('[dev-dependencies]\nbytemuck = "1"\n', "dev-dependencies", "bytemuck"),
+        ]
+        shared = texts[workspace] + '\n[workspace.dependencies]\ngpu = { package = "wgpu", version = "1" }\n'
+        for owner, path in (("native-frame", frame), ("native-geometry", geometry)):
+            for text, kind, crate in cases:
+                with self.subTest(owner=owner, text=text):
+                    tree = self.overlay(added={path: f"{texts[path]}\n{text}".encode(), workspace: shared.encode()})
+                    self.assertEqual([f"Forbidden external crate for {owner}: {path} [{kind}] -> {crate}"],
+                                     boundaries.check_external_crates(self.manifest, tree))
+            script = f"Forbidden build script for {owner}: {path}"
+            for added in ({path.replace("Cargo.toml", "build.rs"): b"fn main() {}\n"},
+                          {path: texts[path].replace("[package]\n", '[package]\nbuild = "make.rs"\n').encode()}):
+                with self.subTest(owner=owner, script=sorted(added)):
+                    self.assertEqual([script], boundaries.check_external_crates(self.manifest, self.overlay(added=added)))
+        tree = self.overlay(added={geometry: (texts[geometry] + '\n[dependencies]\nbytemuck = "1"\n').encode()})
+        problems, _ = boundaries.check_forbidden_dependencies(None, self.manifest, tree, self.graph)
+        self.assertIn(f"Forbidden external crate for native-geometry: {geometry} [dependencies] -> bytemuck", problems)
+
     def test_b8_injecting_extra_lower_layer_suite_fails_boundary_check(self):
         fixture, plan, picked = self._run_fixture("m0-app-only")
         tampered = copy.deepcopy(plan)
@@ -205,6 +242,23 @@ class LiveBoundaryCheckTests(unittest.TestCase):
         problems = boundaries.evaluate_fixture(fixture, tampered, picked)
         self.assertTrue(any("Unjustified extra affected suite(s)" in p and "test.three" in p for p in problems),
                         problems)
+
+    def test_narrow_fixtures_refuse_every_suite_that_they_do_not_name(self):
+        self.assertEqual({name for name in self.manifest["checks"] if name.startswith("test.")}, acceptance.SUITES)
+        for name, undecided in acceptance.NARROW.items():
+            fixture, plan, picked = self._run_fixture(name)
+            self.assertEqual([], boundaries.evaluate_fixture(fixture, plan, picked))
+            for suite in acceptance.SUITES - fixture.required_affected_checks - undecided:
+                with self.subTest(fixture=name, suite=suite):
+                    more = {**plan, "checks": [*plan["checks"], {"check": suite, "filter": None, "command": ["make"]}]}
+                    self.assertEqual([f"[{name}] Unjustified extra affected suite(s): {[suite]}"],
+                                     boundaries.evaluate_fixture(fixture, more, picked))
+            for suite in acceptance.SUITES - fixture.required_quick_checks:
+                with self.subTest(fixture=name, quick=suite):
+                    more = copy.deepcopy(picked)
+                    more.chosen[suite] = {"check": suite, "filter": None, "command": ["make"]}
+                    self.assertEqual([f"[{name}] Unjustified extra quick suite(s): {[suite]}"],
+                                     boundaries.evaluate_fixture(fixture, plan, more))
 
     def test_b8_dropping_affected_consumer_fails_boundary_check(self):
         fixture, plan, picked = self._run_fixture("maps-projection-private")

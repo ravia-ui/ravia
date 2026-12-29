@@ -3,7 +3,6 @@
 //! validation, platform GPU/font/image dispatch, and live macOS `RaviaSurface` teardown.
 
 use std::ffi::c_void;
-use std::mem::{align_of, offset_of, size_of};
 use std::ptr;
 
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
@@ -13,15 +12,11 @@ use crate::abi_m14::{
     RaviaAdapterAttemptInfo, RaviaGpuSelectionReport, FAILURE_STAGE_SURFACE_CREATION,
 };
 use crate::abi_surface::{
-    RAVIA_SURFACE_DESC_ALIGN_32, RAVIA_SURFACE_DESC_ALIGN_64, RAVIA_SURFACE_DESC_SIZE_32,
-    RAVIA_SURFACE_DESC_SIZE_64, SURFACE_KIND_ANDROID_NATIVE_WINDOW,
-    SURFACE_KIND_CORE_ANIMATION_LAYER, SURFACE_KIND_NONE, SURFACE_KIND_WAYLAND, SURFACE_KIND_WIN32,
-    SURFACE_KIND_X11,
+    SURFACE_KIND_ANDROID_NATIVE_WINDOW, SURFACE_KIND_CORE_ANIMATION_LAYER, SURFACE_KIND_NONE,
+    SURFACE_KIND_WAYLAND, SURFACE_KIND_WIN32, SURFACE_KIND_X11,
 };
 use crate::ffi_software::ravia_surface_create_with_report;
-use crate::gpu::{
-    select_surface_format_for_flags, select_swapchain_alpha_mode, RaviaSurface,
-};
+use crate::gpu::{select_surface_format_for_flags, select_swapchain_alpha_mode, RaviaSurface};
 use crate::platform::{
     self, is_surface_kind_supported_on_current_target, preferred_transparent_alpha_mode,
     supports_edr_rgba16f, surface_wgpu_backends, validate_surface_desc_handles,
@@ -43,48 +38,6 @@ fn make_desc(kind: u32, primary: *mut c_void, secondary: *mut c_void) -> RaviaSu
         physical_height: 480,
         dpi_scale: 2.0,
         flags: 0,
-    }
-}
-
-#[test]
-fn m9_surface_desc_layout_and_kind_values_are_frozen() {
-    assert_eq!(SURFACE_KIND_NONE, 0);
-    assert_eq!(SURFACE_KIND_CORE_ANIMATION_LAYER, 1);
-    assert_eq!(SURFACE_KIND_ANDROID_NATIVE_WINDOW, 2);
-    assert_eq!(SURFACE_KIND_WIN32, 3);
-    assert_eq!(SURFACE_KIND_WAYLAND, 4);
-    assert_eq!(SURFACE_KIND_X11, 5);
-    assert_eq!(RAVIA_SURFACE_DESC_SIZE_64, 40);
-    assert_eq!(RAVIA_SURFACE_DESC_ALIGN_64, 8);
-    assert_eq!(RAVIA_SURFACE_DESC_SIZE_32, 32);
-    assert_eq!(RAVIA_SURFACE_DESC_ALIGN_32, 4);
-
-    #[cfg(target_pointer_width = "64")]
-    {
-        assert_eq!(size_of::<RaviaSurfaceDesc>(), RAVIA_SURFACE_DESC_SIZE_64);
-        assert_eq!(align_of::<RaviaSurfaceDesc>(), RAVIA_SURFACE_DESC_ALIGN_64);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, native_handle_primary), 0);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, native_handle_secondary), 8);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, kind), 16);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, present_mode), 20);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, physical_width), 24);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, physical_height), 28);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, dpi_scale), 32);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, flags), 36);
-    }
-
-    #[cfg(target_pointer_width = "32")]
-    {
-        assert_eq!(size_of::<RaviaSurfaceDesc>(), RAVIA_SURFACE_DESC_SIZE_32);
-        assert_eq!(align_of::<RaviaSurfaceDesc>(), RAVIA_SURFACE_DESC_ALIGN_32);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, native_handle_primary), 0);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, native_handle_secondary), 4);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, kind), 8);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, present_mode), 12);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, physical_width), 16);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, physical_height), 20);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, dpi_scale), 24);
-        assert_eq!(offset_of!(RaviaSurfaceDesc, flags), 28);
     }
 }
 

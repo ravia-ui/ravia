@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../Shared/TestEngineLibrary.cs" Link="Shared/TestEngineLibrary.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
     <ProjectReference Include="../../src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />

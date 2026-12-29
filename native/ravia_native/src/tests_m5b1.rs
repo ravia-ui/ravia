@@ -14,8 +14,8 @@ use crate::abi_m5b1::{
     CanvasCommand, CanvasPoint, CANVAS_FLAG_CLOSED_POLYLINE, CANVAS_FLAG_FILL_ACTIVE,
     CANVAS_FLAG_HAS_STROKE_HALO, CANVAS_FLAG_ROUND_CAPS_JOINS, CANVAS_FLAG_STROKE_ACTIVE,
     CANVAS_OP_DASHED_LINE, CANVAS_OP_DASHED_RECT, CANVAS_OP_IMAGE_RECT, CANVAS_OP_LINE,
-    CANVAS_OP_OVAL, CANVAS_OP_POLYLINE, CANVAS_OP_POP_CLIP, CANVAS_OP_PUSH_CLIP_RECT,
-    CANVAS_OP_PUSH_CLIP_ROUNDED_RECT, CANVAS_OP_RECT, ELEMENT_KIND_CANVAS,
+    CANVAS_OP_OVAL, CANVAS_OP_POLYLINE, CANVAS_OP_POP_CLIP, CANVAS_OP_PUSH_CLIP_ROUNDED_RECT,
+    CANVAS_OP_RECT, ELEMENT_KIND_CANVAS,
 };
 use crate::abi_visual::VisualEffect;
 use crate::gpu::RaviaHeadless;
@@ -104,103 +104,6 @@ fn base_packet(nodes: &[ElementNode], boxes: &mut [LayoutBox], w: f32, h: f32) -
 fn pixel(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
     let i = ((y * w + x) * 4) as usize;
     [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
-}
-
-#[test]
-fn validate_rejects_unbalanced_canvas_clips_per_node() {
-    let mut root = make_node(ELEMENT_KIND_CONTAINER, 100.0, 100.0);
-    root.first_child_index = 1;
-    root.child_count = 2;
-    let mut c1 = make_node(ELEMENT_KIND_CANVAS, 50.0, 50.0);
-    c1.next_sibling_index = 2;
-    let c2 = make_node(ELEMENT_KIND_CANVAS, 50.0, 50.0);
-    let nodes = [root, c1, c2];
-    let mut boxes = [LayoutBox::default(); 3];
-
-    // Canvas 1 pushes without popping; Canvas 2 pops without pushing — must fail per-node!
-    let cmds = [
-        CanvasCommand {
-            op: CANVAS_OP_PUSH_CLIP_RECT,
-            params: [0.0, 0.0, 40.0, 40.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-            ..CanvasCommand::default()
-        },
-        CanvasCommand {
-            op: CANVAS_OP_POP_CLIP,
-            ..CanvasCommand::default()
-        },
-    ];
-    let ext_indices = [0_u16, 1, 2];
-    let exts = [
-        NodeExt {
-            canvas_cmd_start: 0,
-            canvas_cmd_count: 1,
-            ..NodeExt::default()
-        },
-        NodeExt {
-            canvas_cmd_start: 1,
-            canvas_cmd_count: 1,
-            ..NodeExt::default()
-        },
-    ];
-    let mut pkt = base_packet(&nodes, &mut boxes, 100.0, 100.0);
-    pkt.node_ext_indices = ext_indices.as_ptr();
-    pkt.node_exts = exts.as_ptr();
-    pkt.node_ext_count = exts.len() as u32;
-    pkt.canvas_commands = cmds.as_ptr();
-    pkt.canvas_command_count = cmds.len() as u32;
-
-    let res = unsafe { validate_frame_packet(&raw const pkt) };
-    assert_eq!(res.err(), Some(RaviaStatus::InvalidPacket));
-}
-
-#[test]
-fn validate_rejects_oob_polyline_points_and_non_finite_params() {
-    let nodes = [make_node(ELEMENT_KIND_CANVAS, 100.0, 100.0)];
-    let mut boxes = [LayoutBox::default(); 1];
-    let ext_indices = [1_u16];
-    let exts = [NodeExt {
-        canvas_cmd_start: 0,
-        canvas_cmd_count: 1,
-        ..NodeExt::default()
-    }];
-    let pts = [CanvasPoint { x: 1.0, y: 2.0 }];
-    let bad_poly = [CanvasCommand {
-        op: CANVAS_OP_POLYLINE,
-        u0: 0,
-        u1: 3, // out of bounds
-        params: [2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        ..CanvasCommand::default()
-    }];
-    let mut pkt = base_packet(&nodes, &mut boxes, 100.0, 100.0);
-    pkt.node_ext_indices = ext_indices.as_ptr();
-    pkt.node_exts = exts.as_ptr();
-    pkt.node_ext_count = 1;
-    pkt.canvas_commands = bad_poly.as_ptr();
-    pkt.canvas_command_count = 1;
-    pkt.canvas_points = pts.as_ptr();
-    pkt.canvas_point_count = 1;
-    assert_eq!(
-        unsafe { validate_frame_packet(&raw const pkt) }.err(),
-        Some(RaviaStatus::InvalidPacket)
-    );
-
-    let nan_cmd = [CanvasCommand {
-        op: CANVAS_OP_LINE,
-        params: [f32::NAN, 0.0, 10.0, 10.0, 2.0, 0.0, 0.0, 0.0, 0.0],
-        ..CanvasCommand::default()
-    }];
-    pkt.canvas_commands = nan_cmd.as_ptr();
-    assert_eq!(
-        unsafe { validate_frame_packet(&raw const pkt) }.err(),
-        Some(RaviaStatus::InvalidPacket)
-    );
-}
-
-#[test]
-fn gpu_palette_tag_literal_does_not_collide_with_rclip_bits() {
-    let tok = lit(0xFF00_00FF);
-    assert_eq!(tok.gpu_palette_tag(), GPU_LITERAL_PALETTE_TAG);
-    assert_eq!(tok.gpu_palette_tag() & 0x80, 0);
 }
 
 #[test]

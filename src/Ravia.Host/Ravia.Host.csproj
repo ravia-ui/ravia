@@ -18,6 +18,7 @@
     <InternalsVisibleTo Include="Ravia.Host.Android" />
     <InternalsVisibleTo Include="Ravia.Host.iOS" />
     <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Integration.Tests" />
     <InternalsVisibleTo Include="Ravia.Portable.Tests" />
     <InternalsVisibleTo Include="Ravia.Host.MacOS.Tests" />
     <InternalsVisibleTo Include="Ravia.Host.Windows.Tests" />

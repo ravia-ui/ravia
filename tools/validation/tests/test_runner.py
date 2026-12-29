@@ -257,12 +257,17 @@ class QuickTests(unittest.TestCase):
         items, _ = self.choose("src/Ravia.Controls/Adaptive/AdaptiveDestination.cs")
         self.assertNotIn("test.ravia", items)
 
+    def test_the_suite_that_builds_apps_comes_after_the_general_one(self):
+        items, _ = self.choose("src/Ravia.Fx/Lighting/LightSceneCollector.cs")
+        self.assertIn("test.ravia", items)
+        self.assertNotIn("test.integration", items)
+
     def test_files_outside_every_project_are_tested_or_named(self):
         items, _ = self.choose("tools/ravia-model/budget.mjs")
         self.assertIn("model.test", items)
         items, _ = self.choose("templates/Ravia.Templates/content/ravia-app/RaviaStarterApp.Tests/AppWidgetTests.cs")
-        self.assertIn("test.ravia", items)
-        for path in ("tools/vscode-extension/package.json", "tests/SurfaceTimeoutVerification/Mac/Program.cs"):
+        self.assertIn("test.integration", items)
+        for path in ("tools/vscode-extension/package.json", "tests/SurfaceTimeoutVerification/prepare_observer.py"):
             self.choose(path)
             self.assertEqual([path], self.choice.unchecked)
         self.choose("doc/README.md")
@@ -277,13 +282,30 @@ class QuickTests(unittest.TestCase):
         self.assertEqual([], self.choice.unchecked)
 
     def test_scripts_and_project_files_count_as_code(self):
-        for path in ("tools/gen_fallback_font.py",
-                     "tests/SurfaceTimeoutVerification/Mac/Ravia.Verification.Timeout.Mac.csproj"):
+        for path in ("tools/gen_fallback_font.py", "tests/SurfaceTimeoutVerification/Shared/Observer.cs",
+                     "samples/Ravia.Samples.M6b.PtEngineSmoke/Ravia.Samples.M6b.PtEngineSmoke.csproj.in"):
             self.choose(path)
             self.assertEqual([path], choice.uncompiled(self.choice.plan, self.manifest, ROOT))
         for path in ("doc/README.md", "tools/pack-nuget.sh", "AGENTS.md", "LICENSE"):
             self.choose(path)
             self.assertEqual([], choice.uncompiled(self.choice.plan, self.manifest, ROOT))
+
+    def test_manual_device_checks_are_compiled_when_they_change(self):
+        """Compiled only. Edits of the libraries below them do not start these six builds."""
+        folder = "tests/SurfaceTimeoutVerification/"
+        modes = [f"compile.timeout-{head}-{mode}" for head in ("android", "ios", "mac") for mode in ("Embedded", "Window")]
+        shared = {path.relative_to(ROOT).as_posix() for path in (ROOT / folder / "Shared").glob("*.cs")}
+        for path in sorted(shared - {folder + "Shared/Observer.cs"} | {folder + "Fixture.props"}):
+            self.choose(path)
+            self.assertEqual(modes, sorted(item["check"] for item in self.choice.plan["checks"]
+                                           if item["check"].startswith("compile.timeout-")), path)
+            self.assertEqual([], choice.uncompiled(self.choice.plan, self.manifest, ROOT), path)
+        items, _ = self.choose(folder + "Mac/Program.cs")
+        self.assertEqual(modes[4:], sorted(item["check"] for item in self.choice.plan["checks"]
+                                           if item["check"].startswith("compile.timeout-")))
+        self.assertTrue(set(modes[4:]) & set(items))
+        self.choose("src/Ravia.Host/FrameLoopController.cs")
+        self.assertFalse([item for item in self.choice.plan["checks"] if item["check"].startswith("compile.")])
 
     def test_every_tracked_file_leads_to_a_check_or_is_named(self):
         """One file for each folder and extension. Silence is the failure this guards against."""
@@ -325,7 +347,7 @@ class QuickTests(unittest.TestCase):
 
     def test_tools_of_every_task_check_can_be_looked_for(self):
         named = {check for module in self.manifest["modules"] for check in module["checks"]}
-        known = {*runner.PROGRAMS, "dotnet", "java", "uniffi-bindgen-cs", "docfx", "wasm-tools", "Chromium"}
+        known = {*runner.PROGRAMS, "dotnet", "java", "uniffi-bindgen-cs", "docfx", *runner.WORKLOADS, "Chromium"}
         for name, item in self.manifest["checks"].items():
             if name in named or item["stage"] in ("task", "prerequisite"):
                 self.assertEqual(set(), {tool for tool in item["tools"] if "/" not in tool} - known, name)

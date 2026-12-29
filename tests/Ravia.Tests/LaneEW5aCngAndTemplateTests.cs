@@ -516,15 +516,7 @@ public sealed class LaneEW5aCngAndTemplateTests
 
         if (includeWebGpu)
         {
-            string webGpuDll = Path.Combine(RepoRoot, "src", "Ravia.WebGpu", "bin", "Debug", "net11.0", "Ravia.WebGpu.dll");
-            if (File.Exists(webGpuDll))
-            {
-                refs.Add(MetadataReference.CreateFromFile(webGpuDll));
-            }
-            else
-            {
-                sources = [.. sources, WebGpuApiShimSource];
-            }
+            refs.Add(MetadataReference.CreateFromFile(typeof(Ravia.WebGpu.WebGpuAtlasOptions).Assembly.Location));
         }
 
         if (includeJsAndNet)
@@ -588,37 +580,4 @@ public sealed class LaneEW5aCngAndTemplateTests
 
         throw new DirectoryNotFoundException("Could not locate RaviaUi repository root.");
     }
-
-    private const string WebGpuApiShimSource = """
-        namespace Ravia.WebGpu
-        {
-            [global::System.Runtime.Versioning.SupportedOSPlatform("browser")]
-            public sealed class BrowserWebGpuBackend
-            {
-                public static global::System.Threading.Tasks.Task EnsureModuleLoadedAsync(string moduleUrl = "../_content/Ravia.WebGpu/ravia-webgpu.js") => global::System.Threading.Tasks.Task.CompletedTask;
-                public void AttachHost(RaviaWebGpuHost host) { }
-                public void RequestDemandFrame() { }
-            }
-            public sealed class WebGpuInstanceEmitter
-            {
-                public global::System.ReadOnlySpan<int> DrawBatches => default;
-                public global::System.ReadOnlySpan<int> Instances => default;
-            }
-            public sealed class RaviaWebGpuHost : global::System.IDisposable
-            {
-                public RaviaWebGpuHost(BrowserWebGpuBackend backend, global::Ravia.Bridge.IRaviaBridge? bridge = null, global::System.IServiceProvider? services = null) { }
-                public global::Ravia.ComponentHost Components { get; } = new();
-                public global::Ravia.FrameArena Arena { get; } = new();
-                public WebGpuInstanceEmitter Emitter { get; } = new();
-                public int LayoutPassCount => 0;
-                public bool NeedsFrame => false;
-                public void SetWakeupCallback(global::System.Action? wakeup) { }
-                public void SetThemePalette(in global::Ravia.ThemePalette palette) { }
-                public global::System.Threading.Tasks.ValueTask<bool> InitializeAsync(string canvasElementId, float width, float height, float dpiScale = 1f) => new(true);
-                public global::Ravia.ComponentId MountRoot(global::Ravia.RaviaComponent root) => default;
-                public bool RenderFrame(float deltaTimeSeconds = 1f / 60f) => false;
-                public void Dispose() { }
-            }
-        }
-        """;
 }

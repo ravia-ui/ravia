@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Ravia.Bridge;
 using Ravia.Gpu;
 using Ravia.Host.MacOS.Bridge;
+using Ravia.Tests.Fixtures;
 using Xunit;
 
 namespace Ravia.Host.MacOS.Tests;
@@ -1025,20 +1026,18 @@ public sealed class M9CoverageHardeningTests
         Assert.Equal(HostWindowLifecycleEvent.Restored, MacOsWindowBackend.ResolveWindowStateLifecycleEvent(WindowState.Maximized, WindowState.Normal));
         Assert.Null(MacOsWindowBackend.ResolveWindowStateLifecycleEvent(WindowState.Normal, WindowState.Maximized));
 
-        // P2-11: ResolveSelectedNativeDylibPath prefers active test output / Prebuilt runtimes/osx-arm64/native over stale repo target.
+        // P2-11: TestEngineLibrary uses the test output, else its Prebuilt runtime folder, and never a stale repo target.
         string tmp = Path.Combine(Path.GetTempPath(), $"ravia-dylib-sel-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmp);
         try
         {
-            string rootDylib = Path.Combine(tmp, "root.dylib");
-            string prebuiltDylib = Path.Combine(tmp, "prebuilt.dylib");
-            string relDylib = Path.Combine(tmp, "release.dylib");
-            string dbgDylib = Path.Combine(tmp, "debug.dylib");
-            File.WriteAllText(relDylib, "rel");
+            string rootDylib = Path.Combine(tmp, TestEngineLibrary.FileName);
+            string prebuiltDylib = Path.Combine(tmp, "runtimes", RuntimeInformation.RuntimeIdentifier, "native", TestEngineLibrary.FileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(prebuiltDylib)!);
             File.WriteAllText(prebuiltDylib, "pre");
-            Assert.Equal(prebuiltDylib, M9MacOsBaselineTests.ResolveSelectedNativeDylibPath(rootDylib, prebuiltDylib, relDylib, dbgDylib));
+            Assert.Equal(prebuiltDylib, TestEngineLibrary.Resolve(tmp));
             File.WriteAllText(rootDylib, "root");
-            Assert.Equal(rootDylib, M9MacOsBaselineTests.ResolveSelectedNativeDylibPath(rootDylib, prebuiltDylib, relDylib, dbgDylib));
+            Assert.Equal(rootDylib, TestEngineLibrary.Resolve(tmp));
         }
         finally
         {

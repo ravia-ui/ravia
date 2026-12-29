@@ -11,6 +11,7 @@ using Ravia.Gpu;
 using Ravia.Samples.M16.LaneC;
 using Ravia.Samples.M16.Shared;
 using Ravia.Testing;
+using Ravia.Tests.Fixtures;
 using Xunit;
 
 namespace Ravia.Tests;
@@ -112,7 +113,7 @@ public sealed class LaneCM16CompositePartsTests
         // 2. Compile independent non-friend third-party library Studio/Knob via Roslyn, then compile a downstream app
         //    with Styles/{Default,Glass,Compact}.ravia.css targeting ALL 12 Ravia.Controls parts, Acme/Meter, and Studio/Knob,
         //    and execute the compiled @scope editor Slider provider live!
-        string compilerDllPath = FindCompilerAssemblyPath();
+        string compilerDllPath = BuiltFixtures.Get("Ravia.Compiler").AssemblyPath;
         var compilerAlc = new AssemblyLoadContext("C9cCompilerLoader", isCollectible: true);
         AssemblyLoadContext? appAlc = null;
         try
@@ -1514,31 +1515,6 @@ public sealed class LaneCM16CompositePartsTests
         }
 
         throw new DirectoryNotFoundException("Could not locate repository root containing RaviaUi.slnx.");
-    }
-
-    private static string FindCompilerAssemblyPath()
-    {
-#if DEBUG
-        const string primaryConfig = "Debug";
-        const string fallbackConfig = "Release";
-#else
-        const string primaryConfig = "Release";
-        const string fallbackConfig = "Debug";
-#endif
-        string repoRoot = FindRepoRoot();
-        string primary = Path.Combine(repoRoot, "src", "Ravia.Compiler", "bin", primaryConfig, "netstandard2.0", "Ravia.Compiler.dll");
-        if (File.Exists(primary))
-        {
-            return primary;
-        }
-
-        string fallback = Path.Combine(repoRoot, "src", "Ravia.Compiler", "bin", fallbackConfig, "netstandard2.0", "Ravia.Compiler.dll");
-        if (File.Exists(fallback))
-        {
-            return fallback;
-        }
-
-        throw new FileNotFoundException("Could not locate Ravia.Compiler.dll.");
     }
 
     private static List<MetadataReference> CollectDownstreamReferences()

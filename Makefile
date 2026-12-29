@@ -62,18 +62,18 @@ DOTNET_SLN := RaviaUi.slnx
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
 M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
 # Explicit package × feature sets (keep synchronized with tools/validation/modules.json):
-#   default     : --workspace (ravia_geometry, ravia_native[software-renderer], ravia_three[basisu])
-#   no-software : ravia_geometry + ravia_native (--no-default-features)
-#   three       : ravia_geometry + ravia_native[default,three] + ravia_three[default]
-RUST_NOSW_ARGS := -p ravia_geometry -p ravia_native --no-default-features
-RUST_THREE_ARGS := -p ravia_geometry -p ravia_native -p ravia_three --features ravia_native/three
-# Single-library cdylib/staticlib cross-check (ravia_native links ravia_geometry & ravia_three transitively).
+#   default     : --workspace (ravia_frame, ravia_geometry, ravia_native[software-renderer], ravia_three[basisu])
+#   no-software : ravia_frame + ravia_geometry + ravia_native (--no-default-features)
+#   three       : ravia_frame + ravia_geometry + ravia_native[default,three] + ravia_three[default]
+RUST_NOSW_ARGS := -p ravia_frame -p ravia_geometry -p ravia_native --no-default-features
+RUST_THREE_ARGS := -p ravia_frame -p ravia_geometry -p ravia_native -p ravia_three --features ravia_native/three
+# Single-library cdylib/staticlib cross-check (ravia_native links ravia_frame, ravia_geometry & ravia_three transitively).
 RUST_THREE_LIB_ARGS := -p ravia_native --features three
 RUST_THREE_TARGET := native/target/three
 # Source opt-out software-renderer build (`--no-default-features`), isolated in its own target dir.
 RUST_NOSW_TARGET := native/target/no-software
 # Approved standalone workspace library crates runnable via `make test-native-layer CRATE=<crate>`.
-NATIVE_LAYER_CRATES := ravia_geometry
+NATIVE_LAYER_CRATES := ravia_frame ravia_geometry
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj
 
 .PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-native-layer test-portable test-macos test-web-sln check-native-modes worktree-add worktree-list worktree-remove coverage aot-check aot-check-mobile docs docs-serve model-tool-test pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage rust-adopt
@@ -238,8 +238,8 @@ fmt: ## Format C# (dotnet format) and Rust (rustfmt) source files
 		if [ ! -f samples/Ravia.Samples.M6b/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
 			dotnet build samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
 		fi; \
-		if [ ! -f tests/Ravia.Tests/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
-			dotnet build tests/Ravia.Tests/Ravia.Tests.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
+		if [ ! -f tests/Ravia.Rust.Tests/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
+			dotnet build tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
 		fi; \
 		dotnet format $(DOTNET_SLN); \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
@@ -257,8 +257,8 @@ fmt-check: ## Verify C# and Rust formatting without modifying files
 		if [ ! -f samples/Ravia.Samples.M6b/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
 			$(call dx_time,fmt.sample-bindgen) dotnet build samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
 		fi; \
-		if [ ! -f tests/Ravia.Tests/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
-			$(call dx_time,fmt.test-bindgen) dotnet build tests/Ravia.Tests/Ravia.Tests.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
+		if [ ! -f tests/Ravia.Rust.Tests/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
+			$(call dx_time,fmt.test-bindgen) dotnet build tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
 		fi; \
 		$(call dx_time,fmt.compiler) dotnet build src/Ravia.Compiler/Ravia.Compiler.csproj -nr:false; \
 		$(call dx_time,fmt.managed) dotnet format $(DOTNET_SLN) --verify-no-changes; \
@@ -296,7 +296,7 @@ test: ## Run all C# and Rust unit/integration tests
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
-MANAGED_ONLY_TEST_PROJECTS := tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.csproj tests/Ravia.Runtime.Tests tests/Ravia.Controls.Tests/Ravia.Controls.Tests.csproj tests/Ravia.Controls.Tests tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj tests/Ravia.Maps.Tests tests/Ravia.MapLibre.Tests/Ravia.MapLibre.Tests.csproj tests/Ravia.MapLibre.Tests tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj tests/Ravia.Portable.Tests tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj tests/Ravia.Web.Tests
+MANAGED_ONLY_TEST_PROJECTS := tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.csproj tests/Ravia.Runtime.Tests tests/Ravia.Controls.Tests/Ravia.Controls.Tests.csproj tests/Ravia.Controls.Tests tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj tests/Ravia.Maps.Tests tests/Ravia.MapLibre.Tests/Ravia.MapLibre.Tests.csproj tests/Ravia.MapLibre.Tests tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj tests/Ravia.Portable.Tests tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj tests/Ravia.Rust.Tests tests/Ravia.Sqlite.Tests/Ravia.Sqlite.Tests.csproj tests/Ravia.Sqlite.Tests tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj tests/Ravia.Web.Tests
 norm_project = $(patsubst ./%,%,$(patsubst %/,%,$(PROJECT)))
 test_lane_native_args = $(if $(filter $(MANAGED_ONLY_TEST_PROJECTS),$(norm_project)),-p:RaviaNativeMode=ManagedOnly,)
 
@@ -320,7 +320,7 @@ else
 		"") \
 			echo "usage: make test-native-layer CRATE=<crate> (approved: $(NATIVE_LAYER_CRATES))" >&2; \
 			exit 2 ;; \
-		ravia_geometry) ;; \
+		ravia_frame|ravia_geometry) ;; \
 		*) \
 			echo "error: CRATE='$(CRATE)' is not in approved NATIVE_LAYER_CRATES ($(NATIVE_LAYER_CRATES))" >&2; \
 			exit 2 ;; \
@@ -369,8 +369,8 @@ worktree-remove: ## Remove a completed parallel agent worktree (LANE=a..e)
 
 # Record that a line ran, not how often. Counting made one test take 211 s instead of 9 s, with the same covered lines.
 COVERAGE_ONCE := DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.SingleHit=true
-# The compiler, macOS and Ravia.Tests suites build repository projects in place, so Ravia.Tests waits for the other two.
-# Three starts no builds and takes longest, so it runs beside Ravia.Tests.
+# Integration builds repository projects in place. Ravia.Tests and LanguageServer.Tests read Ravia.Compiler.dll from src,
+# so both run in the second group, after Integration. Three starts no builds and takes longest, so it runs beside them.
 TEST_GROUPS := tools/validation/tests-first.slnf tools/validation/tests-second.slnf
 
 coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)

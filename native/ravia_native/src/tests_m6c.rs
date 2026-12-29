@@ -3,18 +3,15 @@
 //! `<NativeHost>` replace-blit, GPU-only Hero overlay hoisting, 16-pass cap, and `BlurScratchPool`
 //! lifecycle tests for `M6c.1a`.
 
-use std::mem::{align_of, size_of};
 use std::ptr;
 
 use crate::abi::{
     validate_frame_packet, ColorToken, Corners, Dimension, DimensionUnit, Edges, ElementNode,
-    FramePacket, LayoutBox, RaviaStatus, Style, ThemePalette, ELEMENT_KIND_CONTAINER,
-    ELEMENT_KIND_NATIVE_HOST, LITERAL_PALETTE_SENTINEL, NONE_INDEX, THEME_ALPHA_SCALE_FLAG,
-    UTF8_CAPACITY_BYTES,
+    FramePacket, LayoutBox, Style, ThemePalette, ELEMENT_KIND_CONTAINER, ELEMENT_KIND_NATIVE_HOST,
+    LITERAL_PALETTE_SENTINEL, NONE_INDEX, THEME_ALPHA_SCALE_FLAG,
 };
 use crate::abi_m6c::{
-    ExtraShadow, NodeEffectExt, FRAME_FLAG_REDUCED_TRANSPARENCY, MAX_EXTRA_SHADOWS,
-    MAX_EXTRA_SHADOWS_PER_NODE, MAX_NODE_EFFECTS, NODE_EFFECT_FLAG_BACKDROP_ACTIVE,
+    ExtraShadow, NodeEffectExt, FRAME_FLAG_REDUCED_TRANSPARENCY, NODE_EFFECT_FLAG_BACKDROP_ACTIVE,
     NODE_EFFECT_FLAG_BACKDROP_FALLBACK_SOLID, NODE_EFFECT_FLAG_FOREGROUND_BLUR_DECAL,
     NODE_EFFECT_FLAG_HAS_BACKDROP_SATURATION, NODE_EFFECT_FLAG_HERO_OVERLAY,
 };
@@ -245,101 +242,6 @@ fn build_packet(
 fn px_at(rgba: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
     let i = ((y * width + x) * 4) as usize;
     [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
-}
-
-#[test]
-fn m6c_abi_sizes_sanitizers_and_packet_validation() {
-    assert_eq!(size_of::<NodeEffectExt>(), 32);
-    assert_eq!(align_of::<NodeEffectExt>(), 4);
-    assert_eq!(size_of::<ExtraShadow>(), 24);
-    assert_eq!(align_of::<ExtraShadow>(), 4);
-    assert_eq!(size_of::<FramePacket>(), 280);
-    assert_eq!(UTF8_CAPACITY_BYTES, 318_464);
-
-    // Sanitizer clamping & sentinel defaults.
-    let mut fx = NodeEffectExt::default();
-    assert!((fx.safe_backdrop_saturation() - 1.0).abs() < 1e-6);
-    assert!((fx.safe_backdrop_blur_px() - 0.0).abs() < 1e-6);
-    assert!((fx.safe_foreground_blur_px() - 0.0).abs() < 1e-6);
-    fx.backdrop_blur_px = f32::NAN;
-    fx.foreground_blur_px = 500.0;
-    fx.flags = NODE_EFFECT_FLAG_HAS_BACKDROP_SATURATION;
-    fx.backdrop_saturation = 0.0;
-    assert!((fx.safe_backdrop_blur_px() - 0.0).abs() < 1e-6);
-    assert!((fx.safe_foreground_blur_px() - 128.0).abs() < 1e-6);
-    assert!((fx.safe_backdrop_saturation() - 0.0).abs() < 1e-6);
-    fx.backdrop_saturation = 99.0;
-    assert!((fx.safe_backdrop_saturation() - 4.0).abs() < 1e-6);
-
-    let nodes = [make_root(
-        64.0,
-        64.0,
-        literal_color(0x0000_00FF),
-        NONE_INDEX,
-        0,
-    )];
-    let mut layout = [LayoutBox::default(); 1];
-
-    // Valid empty M6c slices pass.
-    let pkt = build_packet(&nodes, &mut layout, 64.0, 64.0, 0, &[], &[], &[]);
-    assert!(unsafe { validate_frame_packet(&raw const pkt) }.is_ok());
-
-    // OOB node_effect_index (> node_effect_count) rejected.
-    let effects = [NodeEffectExt::default()];
-    let bad_idx = [2u16];
-    let pkt = build_packet(&nodes, &mut layout, 64.0, 64.0, 0, &effects, &bad_idx, &[]);
-    assert_eq!(
-        unsafe { validate_frame_packet(&raw const pkt) }.err(),
-        Some(RaviaStatus::InvalidPacket)
-    );
-
-    // Missing node_effect_indices when node_effect_count > 0 rejected.
-    let pkt = build_packet(&nodes, &mut layout, 64.0, 64.0, 0, &effects, &[], &[]);
-    assert_eq!(
-        unsafe { validate_frame_packet(&raw const pkt) }.err(),
-        Some(RaviaStatus::NullPointer)
-    );
-
-    // extra_shadow_count > MAX_EXTRA_SHADOWS_PER_NODE (3) rejected.
-    let bad_fx = [NodeEffectExt {
-        extra_shadow_start: 0,
-        extra_shadow_count: MAX_EXTRA_SHADOWS_PER_NODE + 1,
-        ..NodeEffectExt::default()
-    }];
-    let idx = [1u16];
-    let shadows = [ExtraShadow::default(); 4];
-    let pkt = build_packet(&nodes, &mut layout, 64.0, 64.0, 0, &bad_fx, &idx, &shadows);
-    assert_eq!(
-        unsafe { validate_frame_packet(&raw const pkt) }.err(),
-        Some(RaviaStatus::InvalidPacket)
-    );
-
-    // extra_shadow_start + extra_shadow_count > extra_shadow_count rejected.
-    let oob_fx = [NodeEffectExt {
-        extra_shadow_start: 2,
-        extra_shadow_count: 2,
-        ..NodeEffectExt::default()
-    }];
-    let shadows2 = [ExtraShadow::default(); 3];
-    let pkt = build_packet(&nodes, &mut layout, 64.0, 64.0, 0, &oob_fx, &idx, &shadows2);
-    assert_eq!(
-        unsafe { validate_frame_packet(&raw const pkt) }.err(),
-        Some(RaviaStatus::InvalidPacket)
-    );
-
-    // Count limits enforced.
-    let mut pkt = build_packet(&nodes, &mut layout, 64.0, 64.0, 0, &[], &[], &[]);
-    pkt.node_effect_count = (MAX_NODE_EFFECTS as u32) + 1;
-    assert_eq!(
-        unsafe { validate_frame_packet(&raw const pkt) }.err(),
-        Some(RaviaStatus::InvalidPacket)
-    );
-    pkt.node_effect_count = 0;
-    pkt.extra_shadow_count = (MAX_EXTRA_SHADOWS as u32) + 1;
-    assert_eq!(
-        unsafe { validate_frame_packet(&raw const pkt) }.err(),
-        Some(RaviaStatus::InvalidPacket)
-    );
 }
 
 #[test]

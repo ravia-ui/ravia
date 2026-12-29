@@ -161,7 +161,7 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)30, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.FxDescriptorCount)));
         Assert.Equal((nint)31, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.LightSceneIndex)));
 
-        // M13 GPU Visual FX & 2.5D SDF Lighting ABI structs (`native/ravia_native/src/abi_m13.rs`).
+        // M13 GPU Visual FX & 2.5D SDF Lighting ABI structs (`native/ravia_frame/src/abi_m13.rs`).
         Assert.Equal((nint)0, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Kind)));
         Assert.Equal((nint)1, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.LayerMode)));
         Assert.Equal((nint)2, Marshal.OffsetOf<GpuFxDescriptor>(nameof(GpuFxDescriptor.Flags)));
@@ -273,7 +273,7 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(212, Unsafe.SizeOf<Style>());
         Assert.Equal(256, Unsafe.SizeOf<ElementNode>());
 
-        // M3a offscreen <GpuViewport> ABI structs (`native/ravia_native/src/abi_viewport.rs`).
+        // M3a offscreen <GpuViewport> ABI structs (`native/ravia_frame/src/abi_viewport.rs`).
         Assert.Equal(8, sizeof(GpuViewportHandle));
         Assert.Equal((nint)4, Marshal.OffsetOf<GpuViewportHandle>(nameof(GpuViewportHandle.Generation)));
 
@@ -383,7 +383,7 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)48, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.DepthLoadOp)));
         Assert.Equal((nint)52, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.Reserved)));
 
-        // M3b zero-copy <Video> & <NativeHost> ABI structs (`native/ravia_native/src/abi_video.rs`).
+        // M3b zero-copy <Video> & <NativeHost> ABI structs (`native/ravia_frame/src/abi_video.rs`).
         Assert.Equal(8, sizeof(VideoHandle));
         Assert.Equal((nint)0, Marshal.OffsetOf<VideoHandle>(nameof(VideoHandle.Id)));
         Assert.Equal((nint)4, Marshal.OffsetOf<VideoHandle>(nameof(VideoHandle.Generation)));

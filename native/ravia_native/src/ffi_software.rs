@@ -12,9 +12,9 @@ use crate::abi::{
     RaviaStatus, RaviaSurfaceDesc, ThemePalette,
 };
 use crate::abi_m14::{
-    checked_cpu_buffer_bytes, validate_software_renderer_options, validate_surface_adapter_flags,
-    RaviaAdapterAttemptInfo, RaviaCpuPixelBufferView, RaviaGpuSelectionReport,
-    RaviaNativeRendererCapabilities, RaviaSoftwareRendererOptions,
+    checked_cpu_buffer_bytes, is_software_renderer_compiled, validate_software_renderer_options,
+    validate_surface_adapter_flags, RaviaAdapterAttemptInfo, RaviaCpuPixelBufferView,
+    RaviaGpuSelectionReport, RaviaNativeRendererCapabilities, RaviaSoftwareRendererOptions,
 };
 use crate::gpu::adapter_select::write_selection_report;
 use crate::gpu::{RaviaHeadless, RaviaSurface};
@@ -43,7 +43,7 @@ pub unsafe extern "C" fn ravia_renderer_query_capabilities(
         }
         // SAFETY: `out_caps` was verified non-null and aligned above.
         unsafe {
-            *out_caps = RaviaNativeRendererCapabilities::current();
+            *out_caps = RaviaNativeRendererCapabilities::new(is_software_renderer_compiled());
         }
         Ok(())
     }))

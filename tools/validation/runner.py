@@ -51,6 +51,7 @@ PASSED_ON = {
 PROGRAMS = {"bash": "bash", "cargo": "cargo", "cargo-llvm-cov": "cargo-llvm-cov", "clippy": "cargo-clippy",
             "git": "git", "nm": "nm", "node": "node", "npm": "npm", "pnpm": "pnpm", "python3": "python3",
             "rustfmt": "rustfmt"}
+WORKLOADS = ("maui-mobile", "wasm-tools")
 
 
 class Interrupted(BaseException):
@@ -112,9 +113,9 @@ def has_tool(name, root):
         return found is not None and found.returncode == 0 and Path(found.stdout.strip()).is_file()
     if name == "docfx":
         return "docfx" in (root / "dotnet-tools.json").read_text(encoding="utf-8")
-    if name == "wasm-tools":
+    if name in WORKLOADS:
         found = answers(["dotnet", "workload", "list"], root)
-        return found is not None and re.search(r"^wasm-tools\b", found.stdout, re.M) is not None
+        return found is not None and re.search(rf"^{name}\s", found.stdout, re.M) is not None
     if name == "Chromium":
         # The same places as tools/web-e2e/lib/browser-launcher.mjs.
         if chosen := os.environ.get("RAVIA_CHROMIUM_PATH", "").strip():

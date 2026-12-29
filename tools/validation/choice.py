@@ -104,13 +104,16 @@ class Choice:
         return [item for item in self.items if node in item["builds"]]
 
     def closest(self, node):
-        """The check that tests this project most directly. Ravia.Tests comes last, as it builds the most."""
+        """The check that tests this project most directly.
+
+        Ravia.Tests comes late, as it builds the most. A suite that builds and starts apps comes last.
+        """
         runs = [item for item in self.items if results.kind(item["command"]) != "exit code"
                 and node in [*item["builds"], *self.catalog[item["check"]]["projects"]]]
         preferred = self.manifest["quick_suites"].get(node)
         return min(runs, default=None, key=lambda item: (
             item["check"] != preferred, stem(node) + ".Tests" not in map(stem, self.catalog[item["check"]]["projects"]),
-            len(item["builds"]), item["check"]))
+            bool(self.catalog[item["check"]].get("fixture_cases")), len(item["builds"]), item["check"]))
 
     def take(self, item, reason):
         """A complete suite, or the check as the plan has it."""
@@ -166,7 +169,7 @@ class Choice:
                 self.take(closest, f"the closest tests to {node} (public surface or contract changed in {widened_paths[0]})")
                 return
         focus = [(name, case) for name, item in self.suites.items() for case in item["focus"]
-                 if case["group"] in self.groups
+                 if case["group"] in self.groups and self.groups[case["group"]].get("kind") != "consumer"
                  and any(matches(glob, path) for glob in self.groups[case["group"]]["inputs"] for path in paths)]
         for name, case in focus:
             self.terms.setdefault(name, set()).update(case["filter"].split("|"))

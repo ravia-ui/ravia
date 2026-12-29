@@ -168,44 +168,4 @@ public sealed partial class LaneCW3bZeroGcAndLintTests
         }, warmupIterations: Warmup, measuredIterations: Measured);
         Assert.Equal(12_000, scene.Grid.GetDisplayRowIndex(scene.Grid.GetDataRowIndex(11_999)) + 1);
     }
-
-    /// <summary>Pass-2 lint scenes: zoomed viewer, grid editor with an error, grid under RTL.</summary>
-    private static async Task LintPass2ScenesAsync(
-        (float W, float H, InputModality Mod)[] viewports,
-        RaviaThemeMode[] themes,
-        VisualLintOptions rules)
-    {
-        var viewer = new LaneCW3bViewerTests.ViewerScene { ViewerWidth = 360f };
-        using (RaviaTestHost<LaneCW3bViewerTests.ViewerScene> host = RaviaTestHost.Create(viewer, new RaviaTestHostOptions { LogicalWidth = 600f, LogicalHeight = 800f }))
-        {
-            _ = host.PumpAndSettle();
-            viewer.Controller.ZoomTo(2f, animated: false);
-            _ = host.PumpAndSettle();
-            Assert.Equal(2f, viewer.ViewerRef!.Transform.Scale, 2);
-            await LintAcrossAsync(host, "zoomed viewer", viewports, themes, rules);
-        }
-
-        var editor = new GridV2Scene(100, 5) { EditTriggers = DataGridEditTrigger.Standard, HeaderH = 44f };
-        using (RaviaTestHost<GridV2Scene> host = LaneCW3bDataGridV2Tests.CreateHost(editor, 640f, 600f))
-        {
-            DataGrid grid = editor.Grid!;
-            Assert.True(grid.BeginEdit(1, 3));
-            _ = host.PumpAndSettle();
-            _ = host.Controller.HandleTextInput("abc"u8.ToArray());
-            _ = host.Controller.HandleKeyDown(KeyCode.Enter, KeyModifiers.None);
-            _ = host.PumpAndSettle();
-            Assert.True(grid.IsEditing);
-            Assert.NotNull(grid.EditError);
-            await LintAcrossAsync(host, "grid editor with error", viewports, themes, rules);
-            Assert.True(grid.IsEditing);
-        }
-
-        var rtl = new GridV2Scene(100, 6) { Direction = TextDirection.Rtl, HeaderH = 44f, CanResize = true, CanReorder = true };
-        using (RaviaTestHost<GridV2Scene> host = LaneCW3bDataGridV2Tests.CreateHost(rtl, 640f, 600f))
-        {
-            LaneCW3bDataGridV2Tests.Click(host, 50f, 23f);
-            Assert.True(rtl.Grid!.HasSortPermutation);
-            await LintAcrossAsync(host, "grid under RTL", viewports, themes, rules);
-        }
-    }
 }

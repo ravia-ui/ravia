@@ -2,6 +2,7 @@
   "solution": {
     "path": "../../RaviaUi.slnx",
     "projects": [
+      "tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj",
       "tests/Ravia.Tests/Ravia.Tests.csproj",
       "tests/Ravia.Three.Tests/Ravia.Three.Tests.csproj"
     ]

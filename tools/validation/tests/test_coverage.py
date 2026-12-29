@@ -191,12 +191,14 @@ class RepositoryTests(unittest.TestCase):
         groups = [[Path(path).stem for path in json.loads((ROOT / name).read_text())["solution"]["projects"]]
                   for name in re.search(r"^TEST_GROUPS := (.*)", (ROOT / "Makefile").read_text(), re.M)[1].split()]
         self.assertEqual(coverage.test_projects(ROOT / "RaviaUi.slnx"), sorted(sum(groups, [])))
-        together = next(group for group in groups if "Ravia.Tests" in group)
+        together = next(group for group in groups if "Ravia.Integration.Tests" in group)
         starts_builds = {path.relative_to(ROOT).parts[1] for path in ROOT.glob("tests/*.Tests/**/*.cs")
                          if not {"bin", "obj"} & set(path.parts)
                          and re.search(r'ProcessStartInfo\("dotnet"', path.read_text(encoding="utf-8-sig"))}
-        self.assertIn("Ravia.Compiler.Tests", starts_builds)
-        self.assertEqual(["Ravia.Tests"], [name for name in together if name in starts_builds])
+        # The language server suite starts its own built program with dotnet, and builds nothing.
+        self.assertEqual({"Ravia.Integration.Tests", "Ravia.LanguageServer.Tests"}, starts_builds)
+        # These read src/Ravia.Compiler/bin, which Integration may build again.
+        self.assertFalse({"Ravia.Tests", "Ravia.LanguageServer.Tests"} & set(together))
 
     def test_make_builds_before_it_tests_and_records_lines_once(self):
         recipe = re.search(r"^coverage:.*?\n\n", (ROOT / "Makefile").read_text(), re.M | re.S)[0]

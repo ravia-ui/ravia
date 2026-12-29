@@ -11,6 +11,7 @@ using Ravia.Gpu;
 using Ravia.Testing;
 using Ravia.Web;
 using Ravia.WebGpu;
+using Ravia.Tests.Fixtures;
 using Xunit;
 
 namespace Ravia.Tests;
@@ -563,7 +564,7 @@ public sealed class Wave9DM16F4IntegrationTests
 
     private static (Assembly Assembly, AssemblyLoadContext LoadContext) CompileF4ConsumerAssembly()
     {
-        string compilerDllPath = FindCompilerAssemblyPath();
+        string compilerDllPath = BuiltFixtures.Get("Ravia.Compiler").AssemblyPath;
         var compilerAlc = new AssemblyLoadContext("F4CompilerAlc_" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
         {
@@ -635,36 +636,6 @@ public sealed class Wave9DM16F4IntegrationTests
         {
             compilerAlc.Unload();
         }
-    }
-
-    private static string FindCompilerAssemblyPath()
-    {
-#if DEBUG
-        const string primaryConfig = "Debug";
-        const string fallbackConfig = "Release";
-#else
-        const string primaryConfig = "Release";
-        const string fallbackConfig = "Debug";
-#endif
-        DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            string primaryCandidate = Path.Combine(dir.FullName, "src", "Ravia.Compiler", "bin", primaryConfig, "netstandard2.0", "Ravia.Compiler.dll");
-            if (File.Exists(primaryCandidate))
-            {
-                return primaryCandidate;
-            }
-
-            string fallbackCandidate = Path.Combine(dir.FullName, "src", "Ravia.Compiler", "bin", fallbackConfig, "netstandard2.0", "Ravia.Compiler.dll");
-            if (File.Exists(fallbackCandidate))
-            {
-                return fallbackCandidate;
-            }
-
-            dir = dir.Parent;
-        }
-
-        throw new FileNotFoundException("Could not locate Ravia.Compiler.dll under repository src/Ravia.Compiler/bin/.");
     }
 
     private sealed class InMemoryAdditionalText(string path, string text) : AdditionalText

@@ -385,21 +385,22 @@ class RealRepositoryInventoryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.snapshot = inventory.build_snapshot(ROOT)
 
-    def test_all_64_modules_are_classified_with_zero_unclassified(self):
+    def test_all_69_modules_are_classified_with_zero_unclassified(self):
         areas = self.snapshot["areas"]
-        self.assertEqual(64, areas["module_count"])
+        self.assertEqual(69, areas["module_count"])
         self.assertNotIn("Unclassified", areas["areas"])
         self.assertEqual(16, areas["area_count"])
 
     def test_no_new_forbidden_edges_and_known_edges_are_tracked(self):
         self.assertEqual([], self.snapshot["areas"]["new_forbidden_edges"])
         ids = {e["id"] for e in self.snapshot["forbidden_edges"]}
-        for expected_id in ("FE-01", "FE-02", "FE-03", "FE-04", "FE-05", "FE-06", "FE-07", "FE-08", "FE-09", "FE-10"):
+        for expected_id in ("FE-01", "FE-02", "FE-03", "FE-04", "FE-05", "FE-06", "FE-07"):
             self.assertIn(expected_id, ids)
+        self.assertEqual(set(), {"FE-08", "FE-09", "FE-10"} & ids, "These ended when Ravia.Tests was split")
 
     def test_expected_and_on_disk_test_suites_match(self):
         self.assertEqual(self.snapshot["expected_test_suites"], self.snapshot["on_disk_test_suites"])
-        self.assertEqual(11, len(self.snapshot["expected_test_suites"]))
+        self.assertEqual(14, len(self.snapshot["expected_test_suites"]))
 
     def test_standalone_fixtures_and_samples_are_inventoried(self):
         standalone_paths = {item["path"] for item in self.snapshot["hidden_builds_and_fixtures"]["standalone_fixtures"]}

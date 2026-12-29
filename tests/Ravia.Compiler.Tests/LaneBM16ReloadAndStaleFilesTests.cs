@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
-using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -137,22 +136,6 @@ public sealed class LaneBM16ReloadAndStaleFilesTests
         Microsoft.CodeAnalysis.Emit.EmitResult emit = comp.Emit(ms);
         Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics.Select(d => d.ToString())));
         return ms.ToArray();
-    }
-
-    private static string FindRepoRoot()
-    {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "RaviaUi.slnx")))
-            {
-                return dir.FullName;
-            }
-
-            dir = dir.Parent;
-        }
-
-        throw new InvalidOperationException("Could not locate RaviaUi repository root.");
     }
 
     [Fact]
@@ -578,105 +561,6 @@ public sealed class LaneBM16ReloadAndStaleFilesTests
                 Assert.Matches(
                     $@"\[data-ravia-target=\\""ravia/{target}\\""\][^{{}}]*\{{ border-top-left-radius: {present}px; border-top-right-radius: {present}px; border-bottom-left-radius: {present}px; border-bottom-right-radius: {present}px; \}}",
                     css);
-            }
-        }
-    }
-
-    [Fact]
-    public void B9e_MF7_StaleGeneratedFiles_RoslynIncrementalAndMsBuildDiskCleanup()
-    {
-        // Part 1: Roslyn incremental driver drop on delete, rename, and remove-all (restoring zero-style fast path).
-        CSharpParseOptions parseOpts = CreateParseOpts(isDebug: true);
-        CSharpCompilation comp = RazorParserTests.CreateBaseCompilation([]);
-        ISourceGenerator[] gens = [new RaviaStylesheetGenerator().AsSourceGenerator()];
-        var optsProvider = new ProjectOptionsProvider("Mf7App", "/app", emitWeb: true);
-
-        AdditionalText defText = new InMemoryAdditionalText("/app/Styles/Default.ravia.css", "Button { padding: 8px; }\n");
-        AdditionalText glassText = new InMemoryAdditionalText("/app/Styles/Glass.ravia.css", "Button { padding: 12px; }\n");
-
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(gens, [defText, glassText], parseOpts, optsProvider);
-        driver = driver.RunGenerators(comp);
-        string step1Src = driver.GetRunResult().GeneratedTrees.Single(t => t.FilePath.EndsWith("RaviaStyleProviders.g.cs", StringComparison.Ordinal)).ToString();
-        Assert.Contains("public static global::Ravia.DesignSystemId Glass", step1Src, StringComparison.Ordinal);
-        string step1WebCss = driver.GetRunResult().GeneratedTrees.Single(t => t.FilePath.EndsWith("RaviaWebDesignSystemCss.g.cs", StringComparison.Ordinal)).ToString();
-        Assert.Contains("data-ravia-system=\\\"glass\\\"", step1WebCss, StringComparison.Ordinal);
-
-        // Delete Glass.ravia.css -> DesignSystems.Glass AND stale Glass Web CSS rules disappear cleanly.
-        driver = driver.RemoveAdditionalTexts([glassText]).RunGenerators(comp);
-        string step2Src = driver.GetRunResult().GeneratedTrees.Single(t => t.FilePath.EndsWith("RaviaStyleProviders.g.cs", StringComparison.Ordinal)).ToString();
-        Assert.DoesNotContain("DesignSystemId Glass", step2Src, StringComparison.Ordinal);
-        string step2WebCss = driver.GetRunResult().GeneratedTrees.Single(t => t.FilePath.EndsWith("RaviaWebDesignSystemCss.g.cs", StringComparison.Ordinal)).ToString();
-        Assert.DoesNotContain("data-ravia-system=\\\"glass\\\"", step2WebCss, StringComparison.Ordinal);
-
-        // Rename Default.ravia.css -> Compact.ravia.css
-        AdditionalText compactText = new InMemoryAdditionalText("/app/Styles/Compact.ravia.css", "Button { padding: 4px; }\n");
-        driver = driver.RemoveAdditionalTexts([defText]).AddAdditionalTexts([compactText]).RunGenerators(comp);
-        string step3Src = driver.GetRunResult().GeneratedTrees.Single(t => t.FilePath.EndsWith("RaviaStyleProviders.g.cs", StringComparison.Ordinal)).ToString();
-        Assert.Contains("DesignSystemId Compact", step3Src, StringComparison.Ordinal);
-
-        // Remove all stylesheets -> zero-style fast path restored (0 emitted style files!).
-        driver = driver.RemoveAdditionalTexts([compactText]).RunGenerators(comp);
-        Assert.Empty(driver.GetRunResult().GeneratedTrees);
-
-        // Part 2: Real multi-step MSBuild dotnet build under /tmp/ravia-b9e-* with EmitCompilerGeneratedFiles=true
-        // using SDK default $(IntermediateOutputPath)generated (NOT setting CompilerGeneratedFilesOutputPath!).
-        string repoRoot = FindRepoRoot();
-        string baseTmp = Directory.Exists("/private/tmp") ? (Environment.GetEnvironmentVariable("RAVIA_RUN_TMP") ?? "/private/tmp") : "/tmp";
-        string tempDir = Path.Combine(baseTmp, "ravia-b9e-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            string stylesDir = Path.Combine(tempDir, "Styles");
-            Directory.CreateDirectory(stylesDir);
-
-            string raviaCsproj = Path.Combine(repoRoot, "src", "Ravia", "Ravia.csproj");
-            string compilerCsproj = Path.Combine(repoRoot, "src", "Ravia.Compiler", "Ravia.Compiler.csproj");
-            string compilerProps = Path.Combine(repoRoot, "src", "Ravia.Compiler", "buildTransitive", "Ravia.Compiler.props");
-            string compilerTargets = Path.Combine(repoRoot, "src", "Ravia.Compiler", "buildTransitive", "Ravia.Compiler.targets");
-
-            string projPath = Path.Combine(tempDir, "StaleTestApp.csproj");
-            File.WriteAllText(projPath, $"""
-                <Project Sdk="Microsoft.NET.Sdk">
-                  <Import Project="{compilerProps}" />
-                  <PropertyGroup>
-                    <TargetFramework>net11.0</TargetFramework>
-                    <Nullable>enable</Nullable>
-                    <ImplicitUsings>enable</ImplicitUsings>
-                    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
-                  </PropertyGroup>
-                  <ItemGroup>
-                    <ProjectReference Include="{raviaCsproj}" />
-                    <ProjectReference Include="{compilerCsproj}" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-                  </ItemGroup>
-                  <Import Project="{compilerTargets}" />
-                </Project>
-                """);
-            File.WriteAllText(Path.Combine(tempDir, "Anchor.cs"), "namespace StaleTestApp; public static class Anchor { }\n");
-            string glassFile = Path.Combine(stylesDir, "Glass.ravia.css");
-            File.WriteAllText(glassFile, "Button { padding: 10px; }\n");
-
-            string genProvidersPath = Path.Combine(
-                tempDir, "obj", "Debug", "net11.0", "generated",
-                "Ravia.Compiler", "Ravia.Compiler.Styling.RaviaStylesheetGenerator",
-                "RaviaStyleProviders.g.cs");
-
-            // Build 1: generates RaviaStyleProviders.g.cs in default $(IntermediateOutputPath)generated.
-            RunDotnetBuild(projPath);
-            Assert.True(File.Exists(genProvidersPath), $"Expected generated file at '{genProvidersPath}'.");
-
-            // Build 2: second NO-OP incremental build MUST preserve valid RaviaStyleProviders.g.cs on disk!
-            RunDotnetBuild(projPath, noRestore: true);
-            Assert.True(File.Exists(genProvidersPath), "No-op incremental rebuild must NOT delete valid RaviaStyleProviders.g.cs on disk.");
-
-            // Build 3: delete Glass.ravia.css -> stale RaviaStyleProviders.g.cs MUST be cleaned from disk!
-            File.Delete(glassFile);
-            RunDotnetBuild(projPath, noRestore: true);
-            Assert.False(File.Exists(genProvidersPath), "Deleting the last stylesheet must clean stale RaviaStyleProviders.g.cs from disk.");
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir))
-            {
-                Directory.Delete(tempDir, recursive: true);
             }
         }
     }
@@ -1295,60 +1179,6 @@ public sealed class LaneBM16ReloadAndStaleFilesTests
         {
             ResetStyleReloadRegistryForTests();
         }
-    }
-
-    private static void RunDotnetBuild(string csprojPath, bool noRestore = false)
-    {
-        var psi = new ProcessStartInfo("dotnet", $"build \"{csprojPath}\" -c Debug -nr:false --nologo {(noRestore ? "--no-restore" : string.Empty)}")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch dotnet build subprocess.");
-        Task<string> stdoutTask = proc.StandardOutput.ReadToEndAsync();
-        Task<string> stderrTask = proc.StandardError.ReadToEndAsync();
-
-        const int timeoutMs = 120_000;
-        const int killExitWaitMs = 10_000;
-        const int pipeDrainWaitMs = 5_000;
-        if (!proc.WaitForExit(timeoutMs))
-        {
-            string? killError = null;
-            try
-            {
-                proc.Kill(entireProcessTree: true);
-            }
-            catch (Exception ex)
-            {
-                killError = $"{ex.GetType().Name}: {ex.Message}";
-            }
-
-            bool exitedAfterKill = proc.WaitForExit(killExitWaitMs);
-            bool drained = Task.WhenAll(stdoutTask, stderrTask).Wait(pipeDrainWaitMs);
-            if (!drained)
-            {
-                try { proc.StandardOutput.Close(); } catch { }
-                try { proc.StandardError.Close(); } catch { }
-            }
-
-            string partialOut = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : "<stdout drain timed out>";
-            string partialErr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : "<stderr drain timed out>";
-            string killNote = killError is null ? string.Empty : $"\nKill error: {killError}";
-            string exitNote = exitedAfterKill ? string.Empty : $"\nProcess did not exit within {killExitWaitMs} ms after Kill.";
-            Assert.Fail($"dotnet build timed out after {timeoutMs} ms:{killNote}{exitNote}\n{partialOut}\n{partialErr}");
-        }
-
-        if (!Task.WhenAll(stdoutTask, stderrTask).Wait(pipeDrainWaitMs))
-        {
-            try { proc.StandardOutput.Close(); } catch { }
-            try { proc.StandardError.Close(); } catch { }
-            Assert.Fail($"dotnet build exited (code {proc.ExitCode}) but stdout/stderr pipes remained open after {pipeDrainWaitMs} ms.");
-        }
-
-        string stdout = stdoutTask.Result;
-        string stderr = stderrTask.Result;
-        Assert.True(proc.ExitCode == 0, $"dotnet build failed (exit {proc.ExitCode}):\n{stdout}\n{stderr}");
     }
 
     private static List<string> ExtractPatchMethodNames(string source)

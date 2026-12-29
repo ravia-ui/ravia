@@ -4,6 +4,8 @@
     <IsTestProject>true</IsTestProject>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <DefineConstants>$(DefineConstants);RAVIA_DIAGNOSTICS;RAVIA_PREVIEW</DefineConstants>
+    <!-- Tests that load the generators read the exact Ravia.Compiler.dll of this build. -->
+    <RaviaCompilerFixture>true</RaviaCompilerFixture>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,8 +23,11 @@
   </ItemGroup>
 
   <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
-  <Import Project="../../src/Ravia.Rust/buildTransitive/Ravia.Rust.props" />
   <Import Project="../../src/Ravia.Sqlite/buildTransitive/Ravia.Sqlite.targets" />
+
+  <ItemGroup>
+    <Compile Include="../Shared/**/*.cs" LinkBase="Shared" />
+  </ItemGroup>
 
   <ItemGroup>
     <RaviaAsset Include="assets/**" />
@@ -100,16 +105,6 @@
     <PackageReference Include="Microsoft.Build.Framework" />
   </ItemGroup>
 
-  <ItemGroup>
-    <RaviaRustCrate Include="../../samples/Ravia.Samples.M6b/rust/Cargo.toml"
-                    Package="ravia_m6b_fixture"
-                    LibName="ravia_m6b_fixture"
-                    FrameworkName="RaviaM6bFixture"
-                    Bindgen="dual"
-                    UniffiConfig="../../samples/Ravia.Samples.M6b/rust/uniffi.toml"
-                    CsbindgenRawFile="NativeMethods.cs" />
-  </ItemGroup>
-
   <Import Project="../../src/Ravia.MapLibre/buildTransitive/Ravia.MapLibre.targets" />
-  <Import Project="../../src/Ravia.Rust/buildTransitive/Ravia.Rust.targets" />
+  <Import Project="../Shared/BuiltFixtures.targets" />
 </Project>

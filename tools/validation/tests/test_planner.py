@@ -21,8 +21,8 @@ ROOT = Path(__file__).resolve().parents[3]
 LSP = "src/Ravia.LanguageServer/Program.cs"
 LSP_TEST = "tests/Ravia.LanguageServer.Tests/WorkspaceAndDiscoveryTests.cs"
 ANDROID = "src/Ravia.Host.Android/FrameDeliveryWatch.cs"
-SUITES = {"test.ravia", "test.portable", "test.macos", "test.compiler", "test.language-server",
-          "test.web", "test.three"}
+SUITES = {"test.ravia", "test.integration", "test.rust", "test.sqlite", "test.portable", "test.macos", "test.compiler",
+          "test.language-server", "test.web", "test.three"}
 IDE = {"ide.rider-bundle", "ide.vscode-bundle", "ide.tests"}
 
 
@@ -125,8 +125,8 @@ class RealRepository(unittest.TestCase):
                              self.ids(plan))
         self.assertFalse({"rust.lint.no-software", "test.web", "test.language-server"} & self.ids(plan))
         # This class evaluates the M10 project. Tests that only read project files stay out.
-        filters = [item["filter"] for item in plan["checks"] if item["check"] == "test.ravia"]
-        self.assertEqual(["FullyQualifiedName~LaneEM9IsolatedBuildsAndNativeModesTests"], filters)
+        filters = {item["check"]: item["filter"] for item in plan["checks"] if item["check"] in ("test.ravia", "test.integration")}
+        self.assertEqual({"test.integration": "FullyQualifiedName~LaneEM9IsolatedBuildsAndNativeModesTests"}, filters)
         self.assertLessEqual({"aot.M10", "aot.mobile-android", "aot.mobile-ios", "rust.mobile",
                               "build.android-three", "build.ios-three"},
                              self.ids(plan, "integration_extras"))
@@ -262,8 +262,8 @@ class RealRepository(unittest.TestCase):
             "src/Ravia.Host.Android/RaviaView.cs": ("test.ravia", "AndroidListenerLifetimeTests"),
             "src/Ravia.Camera.Android/AndroidCameraService.cs": ("test.ravia", "AndroidListenerLifetimeTests"),
             "samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj": ("test.macos", "M9CoverageHardeningTests"),
-            "samples/Ravia.Samples.M2c.iOS/Ravia.Samples.M2c.iOS.csproj": ("test.ravia", "MobileNativeAotDefaultsTests"),
-            "src/Ravia.Host.iOS/Ravia.Host.iOS.csproj": ("test.ravia", "MobileNativeAotDefaultsTests"),
+            "samples/Ravia.Samples.M2c.iOS/Ravia.Samples.M2c.iOS.csproj": ("test.integration", "MobileNativeAotDefaultsTests"),
+            "src/Ravia.Host.iOS/Ravia.Host.iOS.csproj": ("test.integration", "MobileNativeAotDefaultsTests"),
             "src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj":
                 ("test.ravia", "LaneEW4aCngConfigPluginsTests")}
         for path, (suite, name) in cases.items():
@@ -280,11 +280,14 @@ class RealRepository(unittest.TestCase):
             with self.subTest(path):
                 self.assertEqual(wanted, "test.portable" in self.ids(self.plan(path)))
 
-    def test_a_sample_assembly_that_tests_load_is_built_first(self):
+    def test_a_sample_assembly_that_tests_load_is_built_by_that_suite(self):
+        sample = "samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj"
         plan = self.plan("samples/Ravia.Samples.M4b/Program.cs")
-        suite, = [item for item in plan["checks"] if item["check"] == "test.ravia"]
+        suite, = [item for item in plan["checks"] if item["check"] == "test.integration"]
         self.assertIn("LaneCW4NavLinkAndUniversalLinksTests", suite["filter"])
-        self.assertIn("prep.sample-m4b", [item["check"] for item in plan["prerequisites"]])
+        self.assertIn(sample, suite["builds"])
+        self.assertEqual([sample], [item["subject"] for item in plan["checks"] if item["check"] == "build.strict"])
+        self.assertEqual([], plan["prerequisites"][1:], "Only the compiler for the format check")
 
     def test_a_deleted_file_keeps_the_tests_that_read_it(self):
         path = "src/Ravia.Audio.Android/AndroidAudioPlayer.cs"
@@ -422,7 +425,7 @@ class RealRepository(unittest.TestCase):
         registered_cargo_suites = {path for item in registered_suites.values()
                                    for path in item["projects"] if path.endswith("Cargo.toml")}
         self.assertEqual(suites, registered_csproj_suites)
-        self.assertEqual({"native/ravia_geometry/Cargo.toml"}, registered_cargo_suites)
+        self.assertEqual({"native/ravia_frame/Cargo.toml", "native/ravia_geometry/Cargo.toml"}, registered_cargo_suites)
         files = [path for path in self.tree.files if path.startswith("tests/") and path.endswith(".cs")]
         stems = {Path(path).name.split(".")[0] for path in files}
         for module in self.manifest["modules"]:

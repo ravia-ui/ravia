@@ -9,32 +9,34 @@ Checks:
      untracked non-ignored repo file, valid DX2 metadata schema.
   2. Forbidden Dependency Enforcement (B1): transitive `.csproj`, imported `.targets`/`.props`,
      and `Cargo.toml` closures against `allowed_dependencies`, bindgen isolation, and the tracked
-     `FE-01`..`FE-10` legacy debt list (rejecting any new forbidden edge with its exact path).
+     `FE-01`..`FE-07` legacy debt list (rejecting any new forbidden edge with its exact path), and the
+     crates from outside the repository that the low-level crates may name.
   3. Independence Acceptance Fixtures (B8): frozen required/forbidden check and filter bounds for
      migrated routes, including paired same-file private vs public edits.
 """
 
 import argparse
 from collections import deque
-from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import sys
+import tomllib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from acceptance import AcceptanceFixture, default_acceptance_fixtures, evaluate_fixture  # noqa: F401 - re-exported
 import changes
 import choice
 import graph
 import inventory_audit
 import planner
-import results
 
 ROOT = Path(__file__).resolve().parents[2]
 CARGO_META_EDGES = frozenset({"cargo workspace", "cargo patch"})
 BINDGEN_MODULES = frozenset({"rust-bindings", "samples-m6b-crate"})
-ALLOWED_BINDGEN_OWNERS = frozenset({"rust-bindings", "samples-m6b", "tests-ravia", "tests-rust"})
-ALLOWED_RUST_API_CONSUMERS = ALLOWED_BINDGEN_OWNERS | frozenset({"learn-snippets"})
+ALLOWED_BINDGEN_OWNERS = frozenset({"rust-bindings", "samples-m6b", "tests-rust"})
+# These call the Ravia.Rust library. They may not run its bindgen targets or build the M6b crate.
+ALLOWED_RUST_API_CONSUMERS = ALLOWED_BINDGEN_OWNERS | frozenset({"learn-snippets", "tests-ravia"})
 TOOLING_ONLY_MODULES = frozenset({"toolchain", "mobile-tools"})
 CORE_FORBIDDEN_TARGETS = frozenset({
     "gpu", "host", "host-desktop", "host-android", "host-ios", "native-engine", "native-three",
@@ -46,28 +48,13 @@ MANAGED_ONLY_FORBIDDEN = frozenset({
     "gpu", "host-desktop", "host-android", "host-ios", "native-engine", "native-three",
     "testing", "rust-bindings", "samples-m6b-crate",
 })
-LEGACY_DEBT_IDS = frozenset({f"FE-{i:02d}" for i in range(1, 11)})
-
-
-@dataclass(frozen=True)
-class AcceptanceFixture:
-    """Frozen required/forbidden bounds for a migrated independence route (DX2 §6 / B8)."""
-    id: str
-    description: str
-    paths: tuple
-    edits: dict = field(default_factory=dict)
-    expected_mode: str = "affected"
-    required_affected_checks: frozenset = frozenset()
-    forbidden_affected_checks: frozenset = frozenset()
-    required_affected_nodes: frozenset = frozenset()
-    forbidden_affected_nodes: frozenset = frozenset()
-    required_integration_extras: frozenset = frozenset()
-    required_quick_checks: frozenset = frozenset()
-    forbidden_quick_checks: frozenset = frozenset()
-    required_quick_filters: dict = field(default_factory=dict)
-    forbidden_quick_filters: dict = field(default_factory=dict)
-    require_unfiltered_quick: frozenset = frozenset()
-    require_public_surface_widening: bool = False
+# Crates from outside the repository, per kind of dependency. Everything that is not listed is refused, because
+# these crates must build in seconds and without the GPU, the layout engine or a build script.
+EXTERNAL_CRATES = {
+    "native-geometry": {},
+    "native-frame": {"dependencies": {"bytemuck"}},
+}
+LEGACY_DEBT_IDS = frozenset({f"FE-{i:02d}" for i in range(1, 8)})  # FE-08 to FE-10 ended in W3.
 
 
 # Check 1: Manifest & Graph Ownership
@@ -184,9 +171,44 @@ def _reachable_module_paths(starts, adj, node_to_mod):
     return visited, module_paths
 
 
-def check_forbidden_dependencies(root, manifest, tree, g):
-    """Enforce allowed_dependencies closures, bindgen isolation, core invariants, and FE-01..FE-10."""
+def _external_crates(data, workspace):
+    """(kind of dependency, crate) for every crate from outside the repository that this manifest names."""
+    tables = [("", data), *((f"target.{name}.", table) for name, table in data.get("target", {}).items())]
+    for where, table in tables:
+        for section, entries in table.items():
+            section = section.replace("_", "-")  # Cargo accepts both spellings.
+            if section not in ("dependencies", "dev-dependencies", "build-dependencies"):
+                continue
+            for name, spec in entries.items():
+                if isinstance(spec, dict) and spec.get("workspace"):
+                    spec = workspace.get("dependencies", {}).get(name, {})
+                spec = spec if isinstance(spec, dict) else {}
+                if "path" not in spec:  # The graph follows those.
+                    yield where + section, spec.get("package", name)
+
+
+def check_external_crates(manifest, tree):
+    """The low-level crates name only the outside crates that their contract allows, and run no build script."""
     problems = []
+    found = {path: tomllib.loads(raw.decode()) for path, raw in tree.read(sorted(
+        path for path in tree.files if path == "native/Cargo.toml" or any(
+            mod["id"] in EXTERNAL_CRATES and path in mod["projects"] for mod in manifest["modules"]))).items()}
+    workspace = found.get("native/Cargo.toml", {}).get("workspace", {})
+    for mod in manifest["modules"]:
+        for path in mod["projects"] if mod["id"] in EXTERNAL_CRATES else ():
+            data = found.get(path, {})
+            for kind, crate in _external_crates(data, workspace):
+                if crate not in EXTERNAL_CRATES[mod["id"]].get(kind, ()):
+                    problems.append(f"Forbidden external crate for {mod['id']}: {path} [{kind}] -> {crate}")
+            script = data.get("package", {}).get("build")
+            if script or (script is None and str(Path(path).with_name("build.rs")) in tree.files):
+                problems.append(f"Forbidden build script for {mod['id']}: {path}")
+    return problems
+
+
+def check_forbidden_dependencies(root, manifest, tree, g):
+    """Enforce allowed_dependencies closures, bindgen isolation, core invariants, and FE-01..FE-07."""
+    problems = check_external_crates(manifest, tree)
     adj, node_to_mod = _build_dependency_adjacency(manifest, g)
     by_id = {m["id"]: m for m in manifest["modules"]}
     managed_only_suites = {
@@ -250,13 +272,14 @@ def check_forbidden_dependencies(root, manifest, tree, g):
 
         # 5. ManagedOnly isolated test suites (other than host-aware tests-portable) cannot pull GPU/native.
         if any(p in managed_only_suites for p in mod["projects"]) and mid != "tests-portable":
-            for bad_mod in sorted(MANAGED_ONLY_FORBIDDEN & set(mod_paths)):
+            own = BINDGEN_MODULES if mid in ALLOWED_BINDGEN_OWNERS else frozenset()
+            for bad_mod in sorted((MANAGED_ONLY_FORBIDDEN - own) & set(mod_paths)):
                 problems.append(
                     f"ManagedOnly suite {mid} transitively pulls forbidden native/GPU module {bad_mod}: "
                     f"{_format_dep_path(mod_paths[bad_mod])}"
                 )
 
-    # 6. Legacy debt audit (FE-01..FE-10): existing tracked edges are reported; any NEW edge fails.
+    # 6. Legacy debt audit (FE-01..FE-07): existing tracked edges are reported; any NEW edge fails.
     legacy_debt = []
     if root is not None and Path(root).is_dir() and (Path(root) / "tools/validation/modules.json").is_file():
         hidden = inventory_audit.audit_hidden_builds_and_fixtures(root, g)
@@ -273,397 +296,6 @@ def check_forbidden_dependencies(root, manifest, tree, g):
 
 
 # Check 3: Independence Acceptance Fixtures (B8)
-
-
-def _apply_disposable_edit(tree, path, fn):
-    raw = tree.read([path]).get(path)
-    if raw is None:
-        return None, None
-    before = raw.decode("utf-8-sig")
-    after = fn(before)
-    if after == before:
-        raise ValueError(f"Disposable fixture edit produced no change for {path}")
-    return before, after
-
-
-def default_acceptance_fixtures(manifest, tree):
-    """Frozen independence acceptance fixtures for migrated DX2 routes."""
-    checks = manifest["checks"]
-    fixtures = []
-
-    if "samples/Ravia.Samples.M0/Program.cs" in tree.files:
-        fixtures.append(AcceptanceFixture(
-            id="m0-app-only",
-            description="M0 app-only edit selects M0 build/AOT and forbids framework unit suites",
-            paths=("samples/Ravia.Samples.M0/Program.cs",),
-            required_affected_checks=frozenset({"fmt.managed", "build.strict"}),
-            forbidden_affected_checks=frozenset({
-                "test.ravia", "test.portable", "test.maps", "test.maplibre",
-                "test.compiler", "test.language-server", "test.web", "test.three",
-                "test.macos", "rust.coverage.default", "rust.coverage.three",
-            }),
-            required_affected_nodes=frozenset({"samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj"}),
-            forbidden_affected_nodes=frozenset({
-                "src/Ravia/Ravia.csproj", "src/Ravia.Gpu/Ravia.Gpu.csproj", "src/Ravia.Host/Ravia.Host.csproj",
-            }),
-            required_integration_extras=frozenset({"aot.M0"}),
-            required_quick_checks=frozenset({"fmt.managed", "build.strict"}),
-            forbidden_quick_checks=frozenset({"test.ravia", "test.portable", "test.maps", "test.web"}),
-        ))
-
-    wmp = "src/Ravia.Maps/WebMercatorProjection.cs"
-    if wmp in tree.files and "test.maps" in checks:
-        wmp_priv = _apply_disposable_edit(
-            tree, wmp,
-            lambda s: s.replace(
-                "double wrapped = ((longitude + 180.0) % 360.0 + 360.0) % 360.0 - 180.0;\n"
-                "        return wrapped == 180.0 ? -180.0 : wrapped;",
-                "double wrappedLon = ((longitude + 180.0) % 360.0 + 360.0) % 360.0 - 180.0;\n"
-                "        return wrappedLon == 180.0 ? -180.0 : wrappedLon;",
-            ),
-        )
-        fixtures.append(AcceptanceFixture(
-            id="maps-projection-private",
-            description="Private rename of local `wrapped` in WebMercatorProjection stays scoped to Maps",
-            paths=(wmp,),
-            edits={wmp: wmp_priv},
-            required_affected_checks=frozenset({"fmt.managed", "test.maps", "test.maplibre"}),
-            forbidden_affected_checks=frozenset({
-                "test.ravia", "test.portable", "test.macos", "test.three",
-                "test.compiler", "test.language-server", "test.web", "rust.coverage.default",
-            }),
-            forbidden_affected_nodes=frozenset({"src/Ravia/Ravia.csproj", "src/Ravia.Gpu/Ravia.Gpu.csproj"}),
-            required_integration_extras=frozenset({"aot.M5c2", "web.parity"}),
-            required_quick_checks=frozenset({"fmt.managed", "test.maps"}),
-            forbidden_quick_checks=frozenset({
-                "test.ravia", "test.portable", "test.maplibre", "test.web", "test.three", "test.macos",
-            }),
-            required_quick_filters={"test.maps": frozenset({
-                "FullyQualifiedName~M5c1MapsProjectionGpxTests.WebMercator",
-            })},
-            forbidden_quick_filters={"test.maps": frozenset({
-                "FullyQualifiedName~M5c1MapsProjectionGpxTests.PolylineSimplifier",
-            })},
-        ))
-
-        wmp_pub = _apply_disposable_edit(
-            tree, wmp,
-            lambda s: s.replace("public const int DefaultTileSize = 256;", "public const int DefaultTileSize = 512;"),
-        )
-        fixtures.append(AcceptanceFixture(
-            id="maps-projection-public-const",
-            description="Changing public const DefaultTileSize=512 widens to all consumers",
-            paths=(wmp,),
-            edits={wmp: wmp_pub},
-            required_affected_checks=frozenset({"fmt.managed", "test.maps", "test.maplibre", "test.ravia", "test.web"}),
-            required_affected_nodes=frozenset({
-                "src/Ravia.Maps/Ravia.Maps.csproj",
-                "src/Ravia.MapLibre/Ravia.MapLibre.csproj",
-                "samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj",
-            }),
-            required_integration_extras=frozenset({"aot.M5c2", "web.parity", "package.verify"}),
-            required_quick_checks=frozenset({"fmt.managed", "test.maps"}),
-            require_unfiltered_quick=frozenset({"test.maps"}),
-            require_public_surface_widening=True,
-        ))
-
-    poly = "src/Ravia.Maps/Gpx/PolylineSimplifier.cs"
-    if poly in tree.files and "test.maps" in checks:
-        poly_priv = _apply_disposable_edit(
-            tree, poly,
-            lambda s: s.replace("if (points.Length", "// private comment\n        if (points.Length", 1)
-            if "if (points.Length" in s else s + "\n// private body note\n",
-        )
-        fixtures.append(AcceptanceFixture(
-            id="maps-polyline-stress-private",
-            description="Private PolylineSimplifier edit selects polyline stress in quick without projection",
-            paths=(poly,),
-            edits={poly: poly_priv},
-            required_affected_checks=frozenset({"fmt.managed", "test.maps", "test.maplibre"}),
-            forbidden_affected_checks=frozenset({"test.ravia", "test.portable", "test.three", "test.web"}),
-            required_quick_checks=frozenset({"fmt.managed", "test.maps"}),
-            forbidden_quick_checks=frozenset({"test.ravia", "test.portable", "test.three", "test.web"}),
-            required_quick_filters={"test.maps": frozenset({
-                "FullyQualifiedName~M5c1MapsProjectionGpxTests.PolylineSimplifier",
-            })},
-            forbidden_quick_filters={"test.maps": frozenset({
-                "FullyQualifiedName~M5c1MapsProjectionGpxTests.WebMercator",
-            })},
-        ))
-
-    tile = "src/Ravia.Maps/Tiles/MemoryMapTileCache.cs"
-    if tile in tree.files and "test.maps" in checks:
-        fixtures.append(AcceptanceFixture(
-            id="maps-tiles-focus",
-            description="Maps Tiles edit selects portable maps-tiles tests alongside retained native-decode test",
-            paths=(tile,),
-            required_affected_checks=frozenset({"fmt.managed", "test.maps", "test.ravia"}),
-            required_quick_checks=frozenset({"fmt.managed", "test.maps", "test.ravia"}),
-            required_quick_filters={"test.maps": frozenset({
-                "FullyQualifiedName~M5c1MapsProjectionGpxTests.MapController_AndTileSources",
-                "FullyQualifiedName~M5c1MapsProjectionGpxTests.TileCacheAndHttpSource",
-            })},
-        ))
-
-    ml_filter = "src/Ravia.MapLibre/MapLibreFilterEvaluator.cs"
-    if ml_filter in tree.files and "test.maplibre" in checks:
-        ml_priv = _apply_disposable_edit(
-            tree, ml_filter,
-            lambda s: s + "\n// private comment\n",
-        )
-        fixtures.append(AcceptanceFixture(
-            id="maplibre-fake-provider-private",
-            description="Private MapLibreFilterEvaluator edit selects fake provider tests without Maps/GPU/OS",
-            paths=(ml_filter,),
-            edits={ml_filter: ml_priv},
-            required_affected_checks=frozenset({"fmt.managed", "test.maplibre"}),
-            forbidden_affected_checks=frozenset({
-                "test.ravia", "test.maps", "test.portable", "test.three", "test.macos", "test.web",
-            }),
-            required_quick_checks=frozenset({"fmt.managed", "test.maplibre"}),
-            forbidden_quick_checks=frozenset({
-                "test.ravia", "test.maps", "test.portable", "test.three", "test.macos", "test.web",
-            }),
-            required_quick_filters={"test.maplibre": frozenset({
-                "FullyQualifiedName~M5c3aMapLibreTier1NativeTests",
-            })},
-        ))
-
-    pkt = "src/Ravia/Arena/FramePacket.cs"
-    if pkt in tree.files:
-        fixtures.append(AcceptanceFixture(
-            id="shared-contract-frame-packet",
-            description="Shared FramePacket contract widens to all producers and consumers (no private shortcut)",
-            paths=(pkt,),
-            required_affected_checks=frozenset({
-                "fmt.managed", "test.portable", "test.ravia", "test.maps",
-                "test.maplibre", "test.web", "test.three", "test.compiler",
-                "rust.coverage.default", "rust.coverage.three",
-            }),
-            required_integration_extras=frozenset({"aot.M0", "aot.M16", "native.modes"}),
-        ))
-
-    rb = "src/Ravia.Controls/Inputs/RadioButton.cs"
-    if rb in tree.files:
-        def _extract_rb_helper(src):
-            idx = src.rfind("}")
-            body = src[:idx].replace(
-                "_scope.Coordinator.Upsert(Id, RootKey, Value, Disabled || _scope.GroupDisabled, ElementNode.NoneIndex);",
-                "_scope.Coordinator.Upsert(Id, RootKey, Value, IsEffectivelyDisabled(), ElementNode.NoneIndex);",
-            )
-            return body + "\n    private bool IsEffectivelyDisabled() => Disabled || _scope.GroupDisabled;\n" + src[idx:]
-
-        rb_priv = _apply_disposable_edit(tree, rb, _extract_rb_helper)
-        ctrl_suite = "test.controls" if "test.controls" in checks else "test.portable"
-        ctrl_forbidden = frozenset({
-            "test.ravia", "test.maps", "test.maplibre", "test.three", "test.macos",
-            "test.compiler", "test.language-server", "test.web",
-            "rust.coverage.default", "rust.coverage.three",
-            *(("test.runtime",) if "test.runtime" in checks else ()),
-        })
-        fixtures.append(AcceptanceFixture(
-            id="radiobutton-private-helper",
-            description="Private helper extraction in RadioButton stays scoped and forbids sibling/GPU/OS suites",
-            paths=(rb,),
-            edits={rb: rb_priv},
-            required_affected_checks=frozenset({"fmt.managed", ctrl_suite}),
-            forbidden_affected_checks=ctrl_forbidden,
-            required_quick_checks=frozenset({"fmt.managed", ctrl_suite}),
-            forbidden_quick_checks=ctrl_forbidden,
-        ))
-
-        rb_pub = _apply_disposable_edit(
-            tree, rb,
-            lambda s: s.replace("public bool Disabled { get; set; }", "public bool IsDisabled { get; set; }"),
-        )
-        fixtures.append(AcceptanceFixture(
-            id="radiobutton-public-rename-disabled",
-            description="Renaming [Parameter] public bool Disabled widens to compiler/markup and all consumers",
-            paths=(rb,),
-            edits={rb: rb_pub},
-            required_affected_checks=frozenset({
-                "fmt.managed", "test.compiler", "test.portable", "test.ravia", "test.web", "test.three",
-            }),
-            required_affected_nodes=frozenset({
-                "src/Ravia.Controls/Ravia.Controls.csproj",
-                "src/Ravia.A2Ui/Ravia.A2Ui.csproj",
-                "tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj",
-            }),
-            required_integration_extras=frozenset({"aot.M4b", "aot.M16", "web.e2e", "package.verify"}),
-            required_quick_checks=frozenset({"fmt.managed", ctrl_suite}),
-            require_unfiltered_quick=frozenset({ctrl_suite}),
-            require_public_surface_widening=True,
-        ))
-
-    overlay_rs = "native/ravia_geometry/src/overlay.rs"
-    if overlay_rs in tree.files and "test.native.geometry" in checks:
-        overlay_priv = _apply_disposable_edit(
-            tree, overlay_rs,
-            lambda s: s + "\n// private overlay implementation note\n",
-        )
-        fixtures.append(AcceptanceFixture(
-            id="overlay-placement-private",
-            description="Private overlay placement edit in ravia_geometry runs geometry tests in quick without wgpu, and geometry+default engine parity in affected without unrelated suites",
-            paths=(overlay_rs,),
-            edits={overlay_rs: overlay_priv},
-            required_affected_checks=frozenset({"fmt.rust", "test.native.geometry", "rust.coverage.default"}),
-            forbidden_affected_checks=frozenset({
-                "test.maps", "test.maplibre", "test.compiler", "test.language-server",
-                "test.three", "test.web", "test.runtime", "test.controls", "rust.coverage.three",
-            }),
-            required_integration_extras=frozenset({"rust.coverage.three", "rust.software-optout", "native.modes"}),
-            required_quick_checks=frozenset({"fmt.rust", "test.native.geometry"}),
-            forbidden_quick_checks=frozenset({
-                "rust.coverage.default", "rust.coverage.three",
-                "test.ravia", "test.maps", "test.maplibre", "test.three", "test.web", "test.runtime", "test.controls",
-            }),
-        ))
-        overlay_pub = _apply_disposable_edit(
-            tree, overlay_rs,
-            lambda s: s.replace("pub const PLACEMENT_BOTTOM_START: u8 = 1;", "pub const PLACEMENT_BOTTOM_START: u8 = 99;"),
-        )
-        fixtures.append(AcceptanceFixture(
-            id="overlay-placement-public-const",
-            description="Changing public placement constant in ravia_geometry widens to native engine and consumer suites",
-            paths=(overlay_rs,),
-            edits={overlay_rs: overlay_pub},
-            required_affected_checks=frozenset({"fmt.rust", "test.native.geometry", "rust.coverage.default", "rust.coverage.three", "test.ravia"}),
-            required_quick_checks=frozenset({"fmt.rust", "test.native.geometry"}),
-            require_public_surface_widening=True,
-        ))
-
-    hidpi_cs = "src/Ravia/Layout/HiDpiSnap.cs"
-    if hidpi_cs in tree.files and "test.runtime" in checks:
-        hidpi_priv = _apply_disposable_edit(
-            tree, hidpi_cs,
-            lambda s: s + "\n// private layout comment\n",
-        )
-        fixtures.append(AcceptanceFixture(
-            id="runtime-hidpi-private",
-            description="Private HiDpiSnap edit selects Ravia.Runtime.Tests without native geometry or GPU suites",
-            paths=(hidpi_cs,),
-            edits={hidpi_cs: hidpi_priv},
-            required_affected_checks=frozenset({"fmt.managed", "test.runtime"}),
-            forbidden_affected_checks=frozenset({
-                "test.native.geometry", "test.maps", "test.maplibre", "test.three",
-                "test.compiler", "test.language-server", "test.web", "test.macos",
-                "rust.coverage.default", "rust.coverage.three",
-            }),
-            required_quick_checks=frozenset({"fmt.managed", "test.runtime"}),
-            forbidden_quick_checks=frozenset({
-                "test.native.geometry", "test.ravia", "test.maps", "test.maplibre", "test.three", "test.web",
-            }),
-            required_quick_filters={"test.runtime": frozenset({
-                "FullyQualifiedName~HiDpiSnapAndStyleTests",
-            })},
-        ))
-
-    return fixtures
-
-
-def evaluate_fixture(fixture, plan, quick_choice=None, executed_evidence=None):
-    """Evaluate one AcceptanceFixture against planner, quick choice, and optional execution evidence."""
-    problems = []
-    prefix = f"[{fixture.id}]"
-
-    if plan["mode"] == "full" and fixture.expected_mode != "full":
-        problems.append(
-            f"{prefix} Explicit full fallback cannot pass an independence fixture "
-            f"(escalations: {[e['reason'] for e in plan['escalations']]})"
-        )
-        return problems
-    if plan["mode"] != fixture.expected_mode:
-        problems.append(f"{prefix} Expected mode {fixture.expected_mode!r}, got {plan['mode']!r}")
-
-    affected_checks = {c["check"] for c in plan["checks"]}
-    affected_nodes = {a["node"] for a in plan["affected"]}
-    extras = {c["check"] for c in plan["integration_extras"]}
-
-    missing_checks = sorted(fixture.required_affected_checks - affected_checks)
-    if missing_checks:
-        problems.append(f"{prefix} Missing required affected check(s): {missing_checks}")
-    extra_checks = sorted(fixture.forbidden_affected_checks & affected_checks)
-    if extra_checks:
-        problems.append(f"{prefix} Unjustified extra affected suite(s): {extra_checks}")
-
-    missing_nodes = sorted(fixture.required_affected_nodes - affected_nodes)
-    if missing_nodes:
-        problems.append(f"{prefix} Missed affected consumer node(s): {missing_nodes}")
-    extra_nodes = sorted(fixture.forbidden_affected_nodes & affected_nodes)
-    if extra_nodes:
-        problems.append(f"{prefix} Unchanged prerequisite leaked into affected nodes: {extra_nodes}")
-
-    missing_extras = sorted(fixture.required_integration_extras - extras)
-    if missing_extras:
-        problems.append(f"{prefix} Missing deferred integration extra(s): {missing_extras}")
-
-    if fixture.require_public_surface_widening:
-        classifications = plan.get("edit_classifications", {})
-        if not any(classifications.get(p, {}).get("scope") == "public_surface" for p in fixture.paths):
-            problems.append(
-                f"{prefix} Expected public_surface classification for {list(fixture.paths)}, "
-                f"got { {p: classifications.get(p, {}).get('scope') for p in fixture.paths} }"
-            )
-
-    if quick_choice is not None:
-        quick_by_check = {item["check"]: item for item in quick_choice.chosen.values()}
-        quick_ids = set(quick_by_check)
-        missing_q = sorted(fixture.required_quick_checks - quick_ids)
-        if missing_q:
-            problems.append(f"{prefix} Missing required quick check(s): {missing_q}")
-        extra_q = sorted(fixture.forbidden_quick_checks & quick_ids)
-        if extra_q:
-            problems.append(f"{prefix} Unjustified extra quick suite(s): {extra_q}")
-
-        for ck, req_terms in sorted(fixture.required_quick_filters.items()):
-            item = quick_by_check.get(ck)
-            if item is None:
-                continue
-            flt = item.get("filter")
-            cmd = item.get("command", [])
-            has_cli_filter = any(tok == "--filter" or tok.startswith("FILTER=") for tok in cmd)
-            if not flt or not has_cli_filter:
-                problems.append(
-                    f"{prefix} Filter for {ck} silently widened to entire assembly "
-                    f"(filter={flt!r}, command={cmd})"
-                )
-                continue
-            terms = set(flt.split("|"))
-            missing_terms = sorted(req_terms - terms)
-            if missing_terms:
-                problems.append(f"{prefix} Quick filter for {ck} missing required term(s): {missing_terms}")
-
-        for ck, forb_terms in sorted(fixture.forbidden_quick_filters.items()):
-            item = quick_by_check.get(ck)
-            if item is None or not item.get("filter"):
-                continue
-            terms = set(item["filter"].split("|"))
-            hit_forb = sorted(forb_terms & terms)
-            if hit_forb:
-                problems.append(f"{prefix} Quick filter for {ck} included forbidden term(s): {hit_forb}")
-
-        for ck in sorted(fixture.require_unfiltered_quick):
-            item = quick_by_check.get(ck)
-            if item is not None and item.get("filter"):
-                problems.append(
-                    f"{prefix} Expected {ck} to widen unfiltered in quick, but remained filtered: {item['filter']}"
-                )
-
-    if executed_evidence:
-        for ck, evidence in sorted(executed_evidence.items()):
-            item = ({i["check"]: i for i in quick_choice.chosen.values()}.get(ck)
-                    if quick_choice is not None else None)
-            expected_filter = item.get("filter") if item else None
-            if expected_filter:
-                for p in results.check_executed_filter_bounds(
-                    evidence,
-                    expected_filter=expected_filter,
-                    required_cases=fixture.required_quick_filters.get(ck, ()),
-                    forbidden_cases=fixture.forbidden_quick_filters.get(ck, ()),
-                ):
-                    problems.append(f"{prefix} {ck}: {p}")
-
-    return problems
 
 
 def check_independence_fixtures(root, manifest, tree, g, fixtures=None):

@@ -14,6 +14,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import graph
+import hidden_work
 
 # Canonical 16-area grouping of all 59 module IDs from doc/build-improvement/dx2-architecture.md#areas
 AREA_BY_MODULE = {
@@ -26,6 +27,7 @@ AREA_BY_MODULE = {
     "sqlite": ("Storage and interop", "Plugins & Features", "C"),
     "rust-bindings": ("Storage and interop", "Plugins & Features", "C"),
     "native-geometry": ("Native", "L0-geometry", "A"),
+    "native-frame": ("Native", "Rendering Contracts", "A"),
     "native-engine": ("Native", "Layout, Typography, Images, GPU & Software", "A"),
     "gpu": ("Native", "Rendering Contracts", "A"),
     "three": ("Three", "Plugins & Features", "C"),
@@ -61,6 +63,10 @@ AREA_BY_MODULE = {
     "samples-m6b-crate": ("Samples", "Applications", "A"),
     "samples-web": ("Samples", "Applications", "C"),
     "tests-ravia": ("Test ownership", "Tests & Verification", "C"),
+    "tests-integration": ("Test ownership", "Tests & Verification", "C"),
+    "tests-rust": ("Test ownership", "Tests & Verification", "C"),
+    "tests-sqlite": ("Test ownership", "Tests & Verification", "C"),
+    "tests-shared": ("Fixtures", "Tests & Verification", "C"),
     "tests-runtime": ("Test ownership", "Tests & Verification", "C"),
     "tests-controls": ("Test ownership", "Tests & Verification", "C"),
     "tests-portable": ("Test ownership", "Tests & Verification", "C"),
@@ -91,6 +97,9 @@ CONTRACT_MARKERS = (
     "src/Ravia.Host/",
     "src/Ravia.Gpu/NativeMethods",
     "native/ravia_geometry/src/lib.rs",
+    "native/ravia_frame/Cargo.toml",
+    "native/ravia_frame/src/lib.rs",
+    "native/ravia_frame/src/abi",
     "native/ravia_native/src/abi",
     "native/ravia_native/src/platform/mod.rs",
 )
@@ -143,6 +152,8 @@ def classify_file_role(path, module_id):
         return "test_suite"
     if path.startswith("samples/") or path.startswith("src/Ravia.App/"):
         return "composition"
+    if path == "native/ravia_frame/src/abi_validate.rs":
+        return "private_implementation"
     if any(path.startswith(marker) for marker in CONTRACT_MARKERS):
         return "shared_contract"
     if any(token in path for token in (".Apple/", ".Android/", ".MacOS/", ".Windows/", ".Linux/",
@@ -356,7 +367,8 @@ def audit_hidden_builds_and_fixtures(root, g):
         has_proc = bool(proc_matches)
         has_load = bool(CS_ASSEMBLY_LOAD.search(text))
         samples = sorted(set(CS_SAMPLE_REF.findall(text)))
-        if has_proc or has_load or samples:
+        builds, outputs = hidden_work.findings(rel, text)
+        if has_proc or has_load or samples or builds or outputs:
             subprocesses.append({
                 "file": rel,
                 "suite": suite,
@@ -364,6 +376,8 @@ def audit_hidden_builds_and_fixtures(root, g):
                 "commands": cmds,
                 "loads_assembly": has_load,
                 "sample_references": samples,
+                "nested_builds": builds,
+                "undeclared_outputs": outputs,
             })
         muts = sorted(kind for kind, rx in CS_GLOBAL_MUTATIONS.items() if rx.search(text))
         if muts:
@@ -456,18 +470,11 @@ def detect_forbidden_edges(root, g, hidden):
         elif item["target"].startswith(("samples/", "tests/")):
             add("FE-NEW-ASSET", item["reader"], item["target"], "new_native_cross_boundary_asset",
                 "Unassigned", "Immediate", status="new")
-    m2a_test = root / "tests/Ravia.Tests/LaneAW2BidiRtlBordersTests.cs"
-    if m2a_test.is_file() and "dotnet" in m2a_test.read_text(encoding="utf-8-sig", errors="replace"):
-        add("FE-08", "tests/Ravia.Tests/LaneAW2BidiRtlBordersTests.cs", "samples/Ravia.Samples.M2a",
-            "hidden_nested_sample_build", "C", "1.3a")
-    m4b_probe = root / "tests/Ravia.Tests/LaneCW3aTreeDrawerMenuTests.cs"
-    if m4b_probe.is_file() and "Ravia.Samples.M4b" in m4b_probe.read_text(encoding="utf-8-sig", errors="replace"):
-        add("FE-09", "tests/Ravia.Tests/LaneCW3aTreeDrawerMenuTests.cs", "samples/Ravia.Samples.M4b",
-            "implicit_bin_configuration_probe", "C", "1.3a")
-    ravia_tests_xml = (root / ravia_tests).read_text(encoding="utf-8", errors="replace") if (root / ravia_tests).is_file() else ""
-    if "RaviaRustCrate" in ravia_tests_xml or "ravia_m6b_fixture" in ravia_tests_xml:
-        add("FE-10", ravia_tests, "samples/Ravia.Samples.M6b/rust/Cargo.toml",
-            "monolithic_bindgen_prerequisite", "C", "1.3b")
+    for item in hidden["subprocesses_and_sample_loads"]:
+        for edge_id, kind, found in (("FE-NEW-BUILD", "hidden_nested_build", item["nested_builds"]),
+                                     ("FE-NEW-LOAD", "implicit_bin_configuration_probe", item["undeclared_outputs"])):
+            for statement in found:
+                add(edge_id, item["file"], statement[:200], kind, "Unassigned", "Immediate", status="new")
 
     ravia_core = "src/Ravia/Ravia.csproj"
     forbidden_from_core = ("src/Ravia.Gpu/", "src/Ravia.Host", "src/Ravia.Controls/", "src/Ravia.Maps/",

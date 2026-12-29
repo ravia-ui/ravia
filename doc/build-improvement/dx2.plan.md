@@ -106,7 +106,7 @@ Before the first move, enumerate expected suites from both the solution and the 
 
 ### 1.2 · Runtime and component logic
 
-Create `Ravia.Runtime.Tests` referencing Ravia and Bridge only, with normal analyzers. Start with [arena/UTF-8](../../tests/Ravia.Tests/FrameArenaAndUtf8Tests.cs) and [HiDPI](../../tests/Ravia.Tests/HiDpiSnapAndStyleTests.cs). Separate any actual GPU calls. Keep the existing Portable suite for host-aware tests. For Controls and Navigation use a managed state suite for pure transitions. Extract recording fakes or assertions into test-only shared source only after a second consumer needs them. Never reference `Ravia.Testing` from the pure suites. Retain end-to-end render tests and exact steady-state zero-byte assertions.
+Create `Ravia.Runtime.Tests` referencing Ravia and Bridge only, with normal analyzers. Start with [arena/UTF-8](../../tests/Ravia.Runtime.Tests/FrameArenaAndUtf8Tests.cs) and [HiDPI](../../tests/Ravia.Runtime.Tests/HiDpiSnapAndStyleTests.cs). Separate any actual GPU calls. Keep the existing Portable suite for host-aware tests. For Controls and Navigation use a managed state suite for pure transitions. Extract recording fakes or assertions into test-only shared source only after a second consumer needs them. Never reference `Ravia.Testing` from the pure suites. Retain end-to-end render tests and exact steady-state zero-byte assertions.
 
 ### 1.3a · Isolate expensive prerequisites
 
@@ -186,7 +186,7 @@ Verify every affected consumer invalidates on an edit confined to a new crate. T
 
 ### 2.1 · Geometry
 
-In [the workspace](../../native/Cargo.toml) add unpublished `ravia_geometry` with no normal dependencies. Move [LayoutBox](../../native/ravia_native/src/abi.rs#L550) and [overlay.rs](../../native/ravia_native/src/overlay.rs) once. Re-export through `ravia_native::abi` and `ravia_native::overlay`. Repair Rustdoc links and private module visibility. Keep placement constants and the function below. Copy no definitions. Retain the full RTL/portal scene in the façade's tests.
+In [the workspace](../../native/Cargo.toml) add unpublished `ravia_geometry` with no normal dependencies. Move [LayoutBox](../../native/ravia_geometry/src/lib.rs#L16) and [overlay.rs](../../native/ravia_geometry/src/overlay.rs) once. Re-export through `ravia_native::abi` and `ravia_native::overlay`. Repair Rustdoc links and private module visibility. Keep placement constants and the function below. Copy no definitions. Retain the full RTL/portal scene in the façade's tests.
 
 ```rust
 pub fn place_overlay_box(anchor: LayoutBox, overlay_w: f32, overlay_h: f32,
@@ -286,7 +286,7 @@ Move `paint_common.rs` and the shared `gpu/transform.rs` operations into `ravia_
 
 **Three attachment.** [The producer](../../native/ravia_native/src/gpu/three_producer.rs#L106) currently resolves the raw handle through [the façade](../../native/ravia_native/src/ffi_three.rs#L34). Keep validation and handle resolution in the façade. Pass an owned `Arc<ThreeRendererShared>` into GPU producer creation. Keep the shared renderer type and exclusive claim in GPU. Preserve invalid-handle errors, disabled-feature behavior, failed-attachment cleanup, duplicate rejection, detach and rendering after C handle destruction. Test the GPU package with Three enabled and no façade compilation. Retain the façade's direct optional Three dependency for existing exports.
 
-**Software exclusion.** Update [the opt-out gate](../../Makefile#L395) and [the staging test](../../tests/Ravia.Tests/LaneEM9IsolatedBuildsAndNativeModesTests.cs#L1162) in the extraction diff. Their legacy symbol patterns only recognize the old module. Check the new package's presence in enabled builds and absence in disabled builds using the actual target graph and compiled artifacts. Keep the exported unsupported-mode stubs. Check enabled → disabled → enabled restaging in one output directory and reject a deliberately leaked implementation. Include the desktop default and opt-out, mobile default and explicit mobile software variant.
+**Software exclusion.** Update [the opt-out gate](../../Makefile#L395) and [the staging test](../../tests/Ravia.Integration.Tests/LaneEM9IsolatedBuildsAndNativeModesTests.cs#L1157) in the extraction diff. Their legacy symbol patterns only recognize the old module. Check the new package's presence in enabled builds and absence in disabled builds using the actual target graph and compiled artifacts. Keep the exported unsupported-mode stubs. Check enabled → disabled → enabled restaging in one output directory and reject a deliberately leaked implementation. Include the desktop default and opt-out, mobile default and explicit mobile software variant.
 
 Keep [native_heap.rs](../../native/ravia_native/src/native_heap.rs) and its single post-compile signal with the GPU code. Ensure default and Three compilation still trigger one release after compilation and preserve the Android pressure path. The façade forwards existing features. Apply the package and feature coverage inventory from 2.1 to the moved modules.
 

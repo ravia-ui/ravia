@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 using Ravia.Gpu;
 using Ravia.Host;
+using Ravia.Tests.Fixtures;
 using Xunit;
 
 namespace Ravia.Tests;
@@ -507,7 +508,7 @@ public sealed class Wave9BM16F2IntegrationTests
 
     private static CompiledF2Bundle CompileB9bBundle()
     {
-        string compilerDllPath = FindCompilerAssemblyPath();
+        string compilerDllPath = BuiltFixtures.Get("Ravia.Compiler").AssemblyPath;
         var compilerAlc = new AssemblyLoadContext("F2CompilerLoader", isCollectible: true);
         try
         {
@@ -582,36 +583,6 @@ public sealed class Wave9BM16F2IntegrationTests
         {
             compilerAlc.Unload();
         }
-    }
-
-    private static string FindCompilerAssemblyPath()
-    {
-#if DEBUG
-        const string primaryConfig = "Debug";
-        const string fallbackConfig = "Release";
-#else
-        const string primaryConfig = "Release";
-        const string fallbackConfig = "Debug";
-#endif
-        DirectoryInfo? dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            string primaryCandidate = Path.Combine(dir.FullName, "src", "Ravia.Compiler", "bin", primaryConfig, "netstandard2.0", "Ravia.Compiler.dll");
-            if (File.Exists(primaryCandidate))
-            {
-                return primaryCandidate;
-            }
-
-            string fallbackCandidate = Path.Combine(dir.FullName, "src", "Ravia.Compiler", "bin", fallbackConfig, "netstandard2.0", "Ravia.Compiler.dll");
-            if (File.Exists(fallbackCandidate))
-            {
-                return fallbackCandidate;
-            }
-
-            dir = dir.Parent;
-        }
-
-        throw new FileNotFoundException("Could not locate Ravia.Compiler.dll under repository src/Ravia.Compiler/bin/.");
     }
 
     private static List<MetadataReference> CollectMetadataReferences()

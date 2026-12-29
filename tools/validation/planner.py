@@ -30,7 +30,10 @@ CHECK_DEFAULTS = {
     "features": [], "framework": None, "rid": None, "outputs": [], "depends": [], "note": None,
     "projects": [], "inputs": [], "on": "affected", "suite": False, "filtered_command": None,
     "covered_by": None, "within": None, "depends_for": {}, "projects_from": None,
-    "projects_except": None, "cleanup": None, "layer": None, "owner": None, "fixtures": []}
+    "projects_except": None, "cleanup": None, "layer": None, "owner": None, "fixtures": [],
+    # The cases that load each app this suite builds. A change that reaches the suite only through those apps needs
+    # no other case of it.
+    "fixture_cases": {}}
 # Make starts this for its own goals. Other commands that may build Rust need it in front.
 RUNNER = ["python3", "-B", "tools/validation/cleanup.py"]
 # The catalog fields a plan repeats for each check, so a reader needs no second file.
@@ -44,6 +47,9 @@ EDGE_DEFAULTS = {"from": None, "inputs": None}
 SIBLING_EDGE_DEFAULTS = {"inputs": None, "checks": []}
 FIXTURE_DEFAULTS = {"build_check": None, "outputs": [], "note": None}
 PACKAGE_VARIANT_DEFAULTS = {"lint_check": None, "coverage_check": None}
+# focus: the closest cases, chosen when the whole suite is not needed anyway. consumer: cases of a real consumer
+# that check the contract behind this code, so a private edit needs them too.
+GROUP_KINDS = {"focus", "consumer"}
 STAGES = {"task", "integration", "full", "prerequisite"}
 LAYERS = frozenset({
     "Applications",
@@ -164,8 +170,10 @@ def normalize(data, root):
             with_defaults(edge, SIBLING_EDGE_DEFAULTS, ("target", "reason"), f"{module['id']}.sibling_edges")
             for edge in module["sibling_edges"]]
         module["test_groups"] = [
-            with_defaults(group, {"note": None}, ("id", "check", "filter", "inputs"), module["id"])
+            with_defaults(group, {"note": None, "kind": "focus"}, ("id", "check", "filter", "inputs"), module["id"])
             for group in module["test_groups"]]
+        if unknown := {group["kind"] for group in module["test_groups"]} - GROUP_KINDS:
+            raise ManifestError(f"{module['id']}: unknown kind of test group {sorted(unknown)}")
         modules.append(module)
     raw_inventory = data.get("package_feature_inventory", {})
     if not isinstance(raw_inventory, dict):
@@ -304,6 +312,7 @@ class Composer:
         self.selected = {}                 # (check, subject) -> {"required", "reasons", "files"}
         self.cases = defaultdict(dict)     # suite -> reader or group -> {"filter", "reasons"}
         self.whole = defaultdict(set)      # suite -> reasons to run it unfiltered
+        self.loaded_only = {}              # (module, suite project) -> the apps through which alone it is reached
 
     def escalate(self, reason):
         if reason not in [item["reason"] for item in self.escalations]:
@@ -434,13 +443,19 @@ class Composer:
             else:
                 scoped = full_impact
             self.by_module[name] = scoped
+            for item in self.catalog.values():
+                loaded = {app: chain for app, chain in scoped.items() if app in item["fixture_cases"]}
+                for node in item["projects"] if loaded else ():
+                    direct = self.graph.impact(starts, declared, skip={(app, node) for app in item["fixture_cases"]})
+                    if node in scoped and node not in direct:
+                        self.loaded_only[name, node] = loaded
             for node, chain in scoped.items():
                 if node not in self.chains or len(chain) < len(self.chains[node]):
                     self.chains[node] = chain
 
-    def why(self, node, full=False):
+    def why(self, node, full=False, but=()):
         source = self.full_by_module if full else self.by_module
-        return [describe(chains[node]) for _, chains in sorted(source.items()) if node in chains]
+        return [describe(chains[node]) for name, chains in sorted(source.items()) if node in chains and name not in but]
 
     def select_checks(self):
         for item in self.catalog.values():
@@ -450,7 +465,11 @@ class Composer:
             target_chains = self.full_chains if is_integration else self.chains
             for node in item["projects"]:
                 hit = node in (self.edited if item["on"] == "direct" else target_chains)
-                for reason in self.why(node, full=is_integration) if hit else ():
+                loaded = {name: apps for (name, suite), apps in self.loaded_only.items() if suite == node}
+                for apps in loaded.values() if item["suite"] else ():
+                    for app, chain in apps.items():
+                        self.add_cases(item["id"], f"loads {Path(app).stem}", item["fixture_cases"][app], describe(chain))
+                for reason in self.why(node, full=is_integration, but=loaded) if hit else ():
                     if item["suite"]:
                         self.whole[item["id"]].add(reason)
                     else:
@@ -468,11 +487,13 @@ class Composer:
                 self.select(check, f"{paths[0]} belongs to {name}", required=True)
                 self.reached.update(paths)
             for check in module["integration"] if paths or hits else ():
-                req = False if (is_private and check not in priv_checks) else None
+                # A module that only a private edit of another one could reach is not affected yet.
+                untouched = not paths and not any(node in self.chains for node in module["projects"])
+                req = False if untouched or (is_private and check not in priv_checks) else None
                 self.select(check, f"{paths[0]} belongs to {name}" if paths else hits[0], required=req)
                 self.reached.update(paths)
             for group in module["test_groups"]:
-                if is_private and group["check"] not in priv_checks:
+                if is_private and group["check"] not in priv_checks and group["kind"] != "consumer":
                     continue
                 found = [path for path in paths if any(matches(glob, path) for glob in group["inputs"])]
                 if found:
@@ -573,6 +594,7 @@ class Composer:
         affected = {node for node in self.chains
                     if node in self.current.solution and node in self.current.nodes}
         suites = self.built_by([key for key in self.selected if self.catalog[key[0]]["suite"]])
+        suites |= {node for _, node in self.loaded_only}  # Their cases build them.
         phones = {node for node in affected if self.only_phones(node)}
         for group, done in ((affected - phones, suites), (phones, self.built_by(self.selected))):
             left = group - done
@@ -617,7 +639,8 @@ class Composer:
                 words.append(word)
         targets = [subject] if subject else catalog["projects"]
         builds = set(targets).union(*(self.graph.prerequisites(node) for node in targets)) \
-            if catalog["suite"] or check == self.manifest["templates"].get("build") else set()
+            if catalog["suite"] or catalog["stage"] == "task" and catalog["on"] == "direct" \
+            or check == self.manifest["templates"].get("build") else set()
         prereq_nodes = self.graph.build_prerequisites(targets) if targets else []
         dep_checks = sorted({*catalog["depends"], *catalog["depends_for"].get(subject, ())})
         fixtures = set(catalog["fixtures"])

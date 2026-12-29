@@ -1,0 +1,85 @@
+<Project>
+  <!--
+    A fixture is a ProjectReference with OutputItemType="RaviaBuiltFixture", ReferenceOutputAssembly="false", FixtureName
+    and FixtureConfiguration. FixtureConfiguration decides what is built, not only what is written down.
+  -->
+
+  <!--
+    A solution build replaces the configuration of every project reference with its own. This puts the declared one back
+    before anything is built. A reference that already has the right configuration stays as it is: another set of global
+    properties would make MSBuild build the same output a second time, at the same moment. For the other configuration
+    everything that says "solution build" is dropped too. With the configuration map, the solution's configuration would
+    replace the one of the fixture's own references. With BuildingSolutionFile and no map, MSBuild would build those
+    references without any configuration, so in Debug: a second build that cleans and writes the solution's own output.
+  -->
+  <Target Name="RaviaPinFixtureConfiguration" AfterTargets="AssignProjectConfiguration">
+    <ItemGroup>
+      <ProjectReferenceWithConfiguration Condition="'%(ProjectReferenceWithConfiguration.FixtureConfiguration)' != ''">
+        <_RaviaAssigned>%(ProjectReferenceWithConfiguration.SetConfiguration)</_RaviaAssigned>
+      </ProjectReferenceWithConfiguration>
+      <!-- Nothing assigned: the fixture gets this project's configuration, unless MSBuild removes it (a project outside the solution). -->
+      <ProjectReferenceWithConfiguration Condition="'%(ProjectReferenceWithConfiguration.FixtureConfiguration)' != ''
+                                                    and '%(ProjectReferenceWithConfiguration._RaviaAssigned)' == ''
+                                                    and !$([System.String]::Copy(';%(ProjectReferenceWithConfiguration.GlobalPropertiesToRemove);').Contains(';Configuration;'))">
+        <_RaviaAssigned>Configuration=$(Configuration)</_RaviaAssigned>
+      </ProjectReferenceWithConfiguration>
+      <ProjectReferenceWithConfiguration Condition="'%(ProjectReferenceWithConfiguration.FixtureConfiguration)' != ''
+                                                    and '%(ProjectReferenceWithConfiguration._RaviaAssigned)' != 'Configuration=%(ProjectReferenceWithConfiguration.FixtureConfiguration)'">
+        <SetConfiguration>Configuration=%(ProjectReferenceWithConfiguration.FixtureConfiguration)</SetConfiguration>
+        <GlobalPropertiesToRemove Condition="'%(ProjectReferenceWithConfiguration.FixtureConfiguration)' != '$(Configuration)'">%(ProjectReferenceWithConfiguration.GlobalPropertiesToRemove);CurrentSolutionConfigurationContents;BuildingSolutionFile;</GlobalPropertiesToRemove>
+      </ProjectReferenceWithConfiguration>
+    </ItemGroup>
+  </Target>
+
+  <!--
+    Records every declared fixture in the test output, one line per file:
+      name|configuration|path relative to the test output|SHA-256        the assembly
+      name/file|configuration|path relative to the test output|SHA-256   a file beside it that the app can load
+    BuiltFixtures.cs reads it and accepts nothing else.
+    It runs on every build, so a fixture that is no longer declared also leaves the list.
+  -->
+  <Target Name="RaviaWriteBuiltFixtures"
+          AfterTargets="CopyFilesToOutputDirectory"
+          DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <!-- A fixture that is already an analyzer of this project needs no second reference. -->
+      <RaviaBuiltFixture Include="@(Analyzer)"
+                         Condition="'$(RaviaCompilerFixture)' == 'true' and '%(Filename)' == 'Ravia.Compiler'"
+                         FixtureName="Ravia.Compiler"
+                         FixtureConfiguration="$(Configuration)" />
+      <_RaviaFixtureFolder Include="@(RaviaBuiltFixture->'%(RootDir)%(Directory)')"
+                           FixtureName="%(RaviaBuiltFixture.FixtureName)"
+                           FixtureConfiguration="%(RaviaBuiltFixture.FixtureConfiguration)" />
+    </ItemGroup>
+    <!-- Only what the app loads: the folder itself and runtimes/. Folders of other builds (a runtime identifier, publish) stay out. -->
+    <ItemGroup>
+      <_RaviaFixtureFile Include="%(_RaviaFixtureFolder.Identity)*.dll;%(_RaviaFixtureFolder.Identity)*.exe;%(_RaviaFixtureFolder.Identity)*.dylib;%(_RaviaFixtureFolder.Identity)*.so;%(_RaviaFixtureFolder.Identity)*.deps.json;%(_RaviaFixtureFolder.Identity)*.runtimeconfig.json;%(_RaviaFixtureFolder.Identity)runtimes/**/*"
+                         FixtureName="%(_RaviaFixtureFolder.FixtureName)/file"
+                         FixtureConfiguration="%(_RaviaFixtureFolder.FixtureConfiguration)" />
+      <_RaviaFixtureHost Include="@(RaviaBuiltFixture->'%(RootDir)%(Directory)%(Filename)')"
+                         FixtureName="%(RaviaBuiltFixture.FixtureName)/file"
+                         FixtureConfiguration="%(RaviaBuiltFixture.FixtureConfiguration)" />
+      <_RaviaFixtureFile Include="@(_RaviaFixtureHost)" Condition="Exists('%(FullPath)')" />
+      <_RaviaFixtureFile Remove="@(RaviaBuiltFixture)" MatchOnMetadata="FullPath" />
+      <_RaviaRecorded Include="@(RaviaBuiltFixture);@(_RaviaFixtureFile)" />
+    </ItemGroup>
+    <GetFileHash Files="@(_RaviaRecorded)" Algorithm="SHA256" HashEncoding="hex" Condition="'@(_RaviaRecorded)' != ''">
+      <Output TaskParameter="Items" ItemName="_RaviaHashedFixture" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_RaviaFixtureBase>$([MSBuild]::EnsureTrailingSlash('$([System.IO.Path]::GetFullPath('$(OutDir)', '$(MSBuildProjectDirectory)'))'))</_RaviaFixtureBase>
+    </PropertyGroup>
+    <ItemGroup>
+      <_RaviaHashedFixture>
+        <RelativeTarget>$([MSBuild]::MakeRelative('$(_RaviaFixtureBase)', '%(FullPath)'))</RelativeTarget>
+      </_RaviaHashedFixture>
+    </ItemGroup>
+    <WriteLinesToFile File="$(OutDir)ravia-built-fixtures.txt"
+                      Lines="@(_RaviaHashedFixture->'%(FixtureName)|%(FixtureConfiguration)|%(RelativeTarget)|%(FileHash)')"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(OutDir)ravia-built-fixtures.txt" />
+    </ItemGroup>
+  </Target>
+</Project>

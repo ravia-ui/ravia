@@ -185,7 +185,7 @@ class Graph:
                     self._consumers[target][node] = edge
         return self._consumers
 
-    def impact(self, starts, declared=None):
+    def impact(self, starts, declared=None, skip=()):
         """Everything that may break, each with one shortest chain back to a changed file."""
         chains = {node: [{"node": path, "edge": None, "via": None},
                          {"node": node, "edge": edge.kind, "via": edge.via}]
@@ -195,7 +195,7 @@ class Graph:
             node = queue.popleft()
             following = {**self.consumers().get(node, {}), **(declared or {}).get(node, {})}
             for consumer, edge in sorted(following.items()):
-                if consumer not in chains:
+                if consumer not in chains and (node, consumer) not in skip:
                     chains[consumer] = chains[node] + [
                         {"node": consumer, "edge": edge.kind, "via": edge.via}]
                     queue.append(consumer)
@@ -276,8 +276,8 @@ def parse_msbuild(path, raw):
             if tag == "ProjectReference":
                 output = attribute(element, "OutputItemType") == "Analyzer"
                 linked = attribute(element, "ReferenceOutputAssembly") != "false"
-                result.projects.append(
-                    (include, "analyzer" if output else "reference" if linked else "build order"))
+                kind = "analyzer" if output else "reference" if linked else "build order"
+                result.projects += [(one, kind) for one in map(str.strip, include.split(";")) if one]
             else:
                 packed = attribute(element, "Pack") == "true"
                 result.items.append((tag, include, packed))

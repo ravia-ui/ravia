@@ -6,7 +6,7 @@ using Xunit;
 namespace Ravia.Tests;
 
 /// <summary>C3b pass 2 — <c>&lt;DataGrid&gt;</c> v2: sorting, column resize / reorder, D10 index contract, row heights (MF5, MF6).</summary>
-public sealed class LaneCW3bDataGridV2Tests
+public sealed partial class LaneCW3bDataGridV2Tests
 {
     // Grid at (0,0): 1 pt border, 36 pt header, 100 pt default columns, 36 pt fixed rows.
     private const float HeaderY = 1f + 18f;
@@ -15,22 +15,6 @@ public sealed class LaneCW3bDataGridV2Tests
     internal static float ColCenterX(int displayCol) => 1f + (100f * displayCol) + 50f;
 
     internal static float RowCenterY(int displayRow) => BodyTop + (36f * displayRow) + 18f;
-
-    internal static RaviaTestHost<GridV2Scene> CreateHost(GridV2Scene scene, float width = 640f, float height = 400f)
-    {
-        RaviaTestHost<GridV2Scene> host = RaviaTestHost.Create(scene, new RaviaTestHostOptions { LogicalWidth = width, LogicalHeight = height });
-        _ = host.PumpAndSettle();
-        _ = host.PumpAndSettle();
-        return host;
-    }
-
-    internal static void Click(RaviaTestHost<GridV2Scene> host, float x, float y, KeyModifiers mods = KeyModifiers.None)
-    {
-        _ = host.Controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Move, x, y, PointerButton.None, mods));
-        _ = host.Controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, x, y, PointerButton.Primary, mods));
-        _ = host.Controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, x, y, PointerButton.Primary, mods));
-        _ = host.PumpAndSettle();
-    }
 
     private static int[] ExpectedOrder(GridV2Scene scene, int col, bool descending)
     {

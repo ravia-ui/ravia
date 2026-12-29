@@ -382,13 +382,6 @@ public sealed partial class LaneCW3bReorderSwipeTests
         Assert.True(scene.DismissibleRef.IsDismissing);
     }
 
-    internal static void Pointer<TScene>(RaviaTestHost<TScene> host, PointerEventKind kind, float x, float y)
-        where TScene : RaviaComponent
-    {
-        _ = host.Controller.HandlePointerEvent(new PointerInputEvent(kind, x, y, PointerButton.Primary));
-        _ = host.Pump();
-    }
-
     /// <summary>Horizontal swipe; real-time sleeps feed the Stopwatch-based pan velocity (hold ≥ 80 ms ⇒ zero velocity).</summary>
     internal static void Swipe<TScene>(RaviaTestHost<TScene> host, float x, float y, float dx, int steps = 6, int stepMs = 0, int holdMs = 120)
         where TScene : RaviaComponent

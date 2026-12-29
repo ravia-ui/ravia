@@ -20,7 +20,9 @@ RUST_MULTI_OPS = (
     "..=", "::", "->", "=>", "..", "<=", ">=", "==", "!=", "&&", "||",
     "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "#[", "#!",
 )
-RUST_FAIL_CLOSED_KEYWORDS = frozenset({"unsafe", "impl", "trait", "macro_rules"})
+RUST_VISIBLE_THROUGH_OTHERS = ("const", "static", "struct", "enum", "union", "type")
+RUST_ITEM_WORDS = frozenset({"pub", "mod", "use", "fn", "async", "unsafe", *RUST_VISIBLE_THROUGH_OTHERS})
+RUST_FAIL_CLOSED_KEYWORDS = frozenset({"impl", "trait", "macro_rules"})
 RUST_FAIL_CLOSED_ATTRS = frozenset({"cfg", "cfg_attr", "repr", "no_mangle", "export_name", "link"})
 
 
@@ -679,8 +681,11 @@ def _tokenize_rust(text):
 def extract_rust_surface(text):
     """Conservatively extract public Rust items, inner attributes, constants, and FFI markers.
 
-    Fails closed (returns None) on unsafe, FFI/ABI attributes, cfg attributes, impl/trait/macro_rules
-    blocks, raw strings, or unparseable syntax so no breaking Rust change can ever classify as private.
+    Fails closed (returns None) on FFI/ABI attributes, cfg attributes, impl/trait/macro_rules blocks, items
+    that a macro call makes, `extern crate`, every other item it does not know, raw strings, or unparseable
+    syntax so no breaking Rust change can ever classify as private. `unsafe` may
+    only open a block or mark a function, whose signature then shows it. Constants, `const fn` bodies and
+    types count even when they are private, because a public constant or type can be made of them.
     """
     tokens = _tokenize_rust(text)
     if tokens is None:
@@ -689,6 +694,8 @@ def extract_rust_surface(text):
     pairs = {"}": "{", ")": "(", "]": "["}
     for idx, tok in enumerate(tokens):
         if tok in RUST_FAIL_CLOSED_KEYWORDS:
+            return None
+        if tok == "unsafe" and tokens[idx + 1:idx + 2] not in (["{"], ["fn"]):
             return None
         if tok == "extern" and idx + 1 < len(tokens) and tokens[idx + 1].startswith('"'):
             return None
@@ -762,7 +769,9 @@ def extract_rust_surface(text):
             return None
         header = tokens[stmt_start:pos]
         delim = tokens[pos]
-        is_pub = bool(header) and header[0] in ("pub", "mod", "use")
+        if header and header[0] not in RUST_ITEM_WORDS or not header and delim == "{":
+            return None
+        is_pub = bool(header) and header[0] in ("pub", "mod", "use", *RUST_VISIBLE_THROUGH_OTHERS)
         if delim == ";":
             if is_pub:
                 surface.append(" ".join([*attrs, *header]) + ";")
@@ -778,7 +787,7 @@ def extract_rust_surface(text):
                     depth -= 1
                 pos += 1
             if is_pub:
-                if "fn" in header:
+                if "fn" in header and "const" not in header[:header.index("fn")]:
                     surface.append(" ".join([*attrs, *header]))
                 else:
                     surface.append(" ".join([*attrs, *header, *tokens[b_start:pos]]))

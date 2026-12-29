@@ -2,19 +2,7 @@
 //! (`cosmic-text` + `etagere`) core exposed to C# 15 `NativeAOT` over a panic-safe C ABI.
 
 pub mod abi;
-pub mod abi_m13;
 pub mod abi_m14;
-pub mod abi_m4b;
-pub mod abi_m5a;
-pub mod abi_m5a2;
-pub mod abi_m5b1;
-pub mod abi_m6c;
-pub mod abi_m7a;
-pub mod abi_surface;
-mod abi_validate;
-pub mod abi_video;
-pub mod abi_viewport;
-pub mod abi_visual;
 pub mod atlas;
 pub mod atlas_bidi;
 mod atlas_bidi_query;
@@ -51,6 +39,10 @@ pub mod layout;
 mod layout_cache;
 pub mod layout_direction;
 mod native_heap;
+pub use ravia_frame::{
+    abi_m13, abi_m4b, abi_m5a, abi_m5a2, abi_m5b1, abi_m6c, abi_m7a, abi_surface, abi_video,
+    abi_viewport, abi_visual,
+};
 pub use ravia_geometry::overlay;
 pub mod paint_common;
 pub mod platform;

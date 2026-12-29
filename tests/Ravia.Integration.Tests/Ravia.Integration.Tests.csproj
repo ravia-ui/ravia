@@ -1,0 +1,77 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <DefineConstants>$(DefineConstants);RAVIA_DIAGNOSTICS;RAVIA_PREVIEW</DefineConstants>
+    <!-- Apps and tools built with this project. "none" builds none of them; tests that need one then fail and name it. -->
+    <RaviaIntegrationFixtures Condition="'$(RaviaIntegrationFixtures)' == ''">M2a;M3a;M4b;AppTasks</RaviaIntegrationFixtures>
+    <_RaviaFixtureList>;$(RaviaIntegrationFixtures);</_RaviaFixtureList>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Build.Framework" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/**/*.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ravia.App/Ravia.App.csproj" />
+    <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.Fx/Ravia.Fx.csproj" />
+    <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
+    <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
+    <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../../src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" />
+    <ProjectReference Include="../../src/Ravia.Testing/Ravia.Testing.csproj" />
+    <ProjectReference Include="../../src/Ravia.Diagnostics/Ravia.Diagnostics.csproj" />
+    <ProjectReference Include="../../src/Ravia.Cli/Ravia.Cli.csproj" />
+    <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" />
+  </ItemGroup>
+
+  <!--
+    Declared built fixtures. MSBuild builds each one and passes on its exact target path. M2a and M4b are loaded into the
+    test process and use this build's configuration. The M3a checks need the Debug app (hot reload, diagnostics), and
+    in-repo CNG apps load the Release build tasks. BuiltFixtures.targets makes MSBuild build FixtureConfiguration,
+    in a solution build too.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../../samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj"
+                      Condition="$(_RaviaFixtureList.Contains(';M2a;'))"
+                      FixtureName="M2a" FixtureConfiguration="$(Configuration)"
+                      OutputItemType="RaviaBuiltFixture" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj"
+                      Condition="$(_RaviaFixtureList.Contains(';M4b;'))"
+                      FixtureName="M4b" FixtureConfiguration="$(Configuration)"
+                      OutputItemType="RaviaBuiltFixture" ReferenceOutputAssembly="false" />
+    <!-- M4b loads these too. Referencing them loads them from the test output, where coverage counts them. -->
+    <ProjectReference Include="../../src/Ravia.A2Ui/Ravia.A2Ui.csproj" Condition="$(_RaviaFixtureList.Contains(';M4b;'))" />
+    <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" Condition="$(_RaviaFixtureList.Contains(';M4b;'))" />
+    <ProjectReference Include="../../src/Ravia.Maps/Ravia.Maps.csproj" Condition="$(_RaviaFixtureList.Contains(';M4b;'))" />
+    <ProjectReference Include="../../src/Ravia.RichText/Ravia.RichText.csproj" Condition="$(_RaviaFixtureList.Contains(';M4b;'))" />
+    <ProjectReference Include="../../samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj"
+                      Condition="$(_RaviaFixtureList.Contains(';M3a;'))"
+                      FixtureName="M3a" FixtureConfiguration="Debug"
+                      OutputItemType="RaviaBuiltFixture" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/Ravia.App/Ravia.App.csproj"
+                      Condition="$(_RaviaFixtureList.Contains(';AppTasks;'))"
+                      FixtureName="AppTasks" FixtureConfiguration="Release"
+                      OutputItemType="RaviaBuiltFixture" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <Import Project="../Shared/BuiltFixtures.targets" />
+</Project>

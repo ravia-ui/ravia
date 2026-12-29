@@ -257,98 +257,6 @@ public sealed class LaneEW3aWatchAndHotReloadTests
     }
 
     // -----------------------------------------------------------------------
-    // Must-Fail #8: Interactive keys (r/R/t/o/s/q) + tunnelMode=="none" + M3a --check-hot-reload
-    // -----------------------------------------------------------------------
-
-    [Fact]
-    public async Task LaneEW3a_InteractiveKeys_And_M3aHotReloadSelfCheck()
-    {
-        // 1. Interactive keys r/R/t/o/s/q dispatch cleanly via non-polling IInteractiveKeySource
-        var fakeClient = new FakeRunDiagnosticsClient();
-        int rebuildCount = 0;
-        using var stdout = new StringWriter();
-        using var stderr = new StringWriter();
-        using var sessionCts = new CancellationTokenSource();
-
-        await using (var coord = new RunWatchCoordinator(
-            watchRoots: Array.Empty<string>(),
-            new FakeWatcherFactory(),
-            TimeSpan.FromMilliseconds(50),
-            _ => Task.FromResult<IRunDiagnosticsClient?>(fakeClient),
-            _ =>
-            {
-                rebuildCount++;
-                return Task.CompletedTask;
-            },
-            stdout,
-            stderr,
-            tunnelMode: "loopback",
-            hotReloadEnabled: true))
-        {
-            var keySource = new ScriptedKeySource(['r', 'R', 't', 'o', 's', 'q']);
-            await coord.RunInteractiveKeysAsync(keySource, sessionCts).WaitAsync(TimeSpan.FromSeconds(5));
-        }
-
-        Assert.True(sessionCts.IsCancellationRequested);
-        Assert.Equal(1, fakeClient.TriggerCount);
-        Assert.Equal(1, rebuildCount);
-        Assert.Equal(1, fakeClient.ThemeCalls);
-        Assert.Equal(1, fakeClient.OverlayCalls);
-        Assert.Equal(1, fakeClient.StatsCalls);
-        Assert.Contains("Hot reload applied", stdout.ToString(), StringComparison.Ordinal);
-        Assert.Contains("Stats:", stdout.ToString(), StringComparison.Ordinal);
-
-        // 2. tunnelMode == "none" (e.g., Web or Release) degrades gracefully without throwing or hanging on Ctrl+C
-        using var noTunnelOut = new StringWriter();
-        using var noTunnelErr = new StringWriter();
-        using var noTunnelCts = new CancellationTokenSource();
-        await using (var webCoord = new RunWatchCoordinator(
-            watchRoots: Array.Empty<string>(),
-            new FakeWatcherFactory(),
-            TimeSpan.FromMilliseconds(50),
-            _ => Task.FromResult<IRunDiagnosticsClient?>(null),
-            _ => Task.CompletedTask,
-            noTunnelOut,
-            noTunnelErr,
-            tunnelMode: "none",
-            hotReloadEnabled: false))
-        {
-            var webKeys = new ScriptedKeySource(['r', 't', 'o', 's', 'q']);
-            await webCoord.RunInteractiveKeysAsync(webKeys, noTunnelCts).WaitAsync(TimeSpan.FromSeconds(5));
-        }
-
-        Assert.True(noTunnelCts.IsCancellationRequested);
-        Assert.Contains("tunnelMode=none", noTunnelOut.ToString(), StringComparison.Ordinal);
-        Assert.Equal(string.Empty, noTunnelErr.ToString());
-
-        // 3. Build (if needed) and invoke the real samples/Ravia.Samples.M3a --check-hot-reload Debug self-check
-        string repoRoot = FindRepoRoot();
-        string m3aCsproj = Path.Combine(repoRoot, "samples", "Ravia.Samples.M3a", "Ravia.Samples.M3a.csproj");
-        string m3aExe = Path.Combine(repoRoot, "samples", "Ravia.Samples.M3a", "bin", "Debug", "net11.0", "Ravia.Samples.M3a");
-        if (!File.Exists(m3aExe))
-        {
-            ProcessCommandResult buildRes = await MobileDiagnosticsHelper.DefaultRunner.RunAsync(
-                "dotnet",
-                ["build", m3aCsproj, "-c", "Debug", "--no-restore", "-nr:false"]);
-            if (buildRes.ExitCode != 0)
-            {
-                buildRes = await MobileDiagnosticsHelper.DefaultRunner.RunAsync(
-                    "dotnet",
-                    ["build", m3aCsproj, "-c", "Debug", "-nr:false"]);
-            }
-
-            Assert.Equal(0, buildRes.ExitCode);
-        }
-
-        Assert.True(File.Exists(m3aExe), $"Expected Debug AppHost binary at '{m3aExe}'.");
-        ProcessCommandResult checkRes = await MobileDiagnosticsHelper.DefaultRunner.RunAsync(
-            m3aExe,
-            ["--check-hot-reload"]);
-        Assert.Equal(0, checkRes.ExitCode);
-        Assert.Contains("hot-reload-check=ok", checkRes.StandardOutput, StringComparison.Ordinal);
-    }
-
-    // -----------------------------------------------------------------------
     // Round 1 Review & Spec Regression Tests
     // -----------------------------------------------------------------------
 
@@ -532,22 +440,6 @@ public sealed class LaneEW3aWatchAndHotReloadTests
         {
             try { Directory.Delete(tempRoot, recursive: true); } catch { }
         }
-    }
-
-    private static string FindRepoRoot()
-    {
-        string? dir = AppContext.BaseDirectory;
-        while (!string.IsNullOrEmpty(dir))
-        {
-            if (File.Exists(Path.Combine(dir, "RaviaUi.slnx")))
-            {
-                return dir;
-            }
-
-            dir = Directory.GetParent(dir)?.FullName;
-        }
-
-        throw new InvalidOperationException("Could not locate RaviaUi.slnx from test base directory.");
     }
 
     private sealed class FakeMacDoctorEnv : IDoctorEnvironment
