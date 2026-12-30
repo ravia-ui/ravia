@@ -9,6 +9,7 @@ use crate::abi_m5a::{
     sanitize_os_text_scale, validate_rich_text_spans_for_text, NodeExt, RichTextSpan,
     MAX_RICH_TEXT_SPANS,
 };
+use crate::atlas_fonts::CustomFont;
 use crate::atlas_rich::ExtTextRequest;
 use crate::layout::RaviaContext;
 use crate::system_font_fallback::RaviaFontFallbackStats;
@@ -16,6 +17,21 @@ use crate::system_font_fallback::RaviaFontFallbackStats;
 #[inline]
 fn is_non_null_aligned<T>(ptr: *const T) -> bool {
     !ptr.is_null() && ptr.is_aligned()
+}
+
+/// Only the façade coordinates context-local shaping, layout and the process-wide SVG mirror.
+fn register_custom_font(
+    ctx: &mut RaviaContext,
+    family_id: u16,
+    font: CustomFont<'_>,
+) -> Result<(), RaviaStatus> {
+    let registered = ctx
+        .atlas_mut()
+        .register_font(family_id, font)
+        .ok_or(RaviaStatus::InvalidArgument)?;
+    ctx.invalidate_layout_cache();
+    crate::svg_raster::register_svg_custom_font(registered.family_id, registered.data);
+    Ok(())
 }
 
 /// Registers in-memory TTF/OTF/TTC font bytes under `family_id` (`1..=65534`), recording the
@@ -42,14 +58,7 @@ pub unsafe extern "C" fn ravia_font_register_memory(
         let bytes = unsafe { std::slice::from_raw_parts(font_bytes_ptr, font_bytes_len as usize) };
         // SAFETY: `ctx` verified non-null and aligned above.
         let ctx_ref = unsafe { &mut *ctx };
-        if !ctx_ref
-            .atlas_mut()
-            .register_font_memory(family_id, bytes.to_vec())
-        {
-            return Err(RaviaStatus::InvalidArgument);
-        }
-        ctx_ref.invalidate_layout_cache();
-        Ok(())
+        register_custom_font(ctx_ref, family_id, CustomFont::Memory(bytes.to_vec()))
     }))
 }
 
@@ -57,6 +66,7 @@ pub unsafe extern "C" fn ravia_font_register_memory(
 ///
 /// # Safety
 /// `ctx` must be a valid handle, and `path_utf8_ptr` must point to `path_utf8_len` valid UTF-8 bytes.
+/// The file must remain immutable until all contexts and the SVG mirror release the mapping.
 #[no_mangle]
 pub unsafe extern "C" fn ravia_font_register_file(
     ctx: *mut RaviaContext,
@@ -77,14 +87,11 @@ pub unsafe extern "C" fn ravia_font_register_file(
         let path_str = std::str::from_utf8(path_bytes).map_err(|_| RaviaStatus::InvalidUtf8)?;
         // SAFETY: `ctx` verified non-null and aligned above.
         let ctx_ref = unsafe { &mut *ctx };
-        if !ctx_ref
-            .atlas_mut()
-            .register_font_file(family_id, std::path::Path::new(path_str))
-        {
-            return Err(RaviaStatus::InvalidArgument);
-        }
-        ctx_ref.invalidate_layout_cache();
-        Ok(())
+        register_custom_font(
+            ctx_ref,
+            family_id,
+            CustomFont::File(std::path::Path::new(path_str)),
+        )
     }))
 }
 

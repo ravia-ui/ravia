@@ -85,6 +85,16 @@ impl ImageMetrics for ImageStoreMetrics<'_> {
     }
 }
 
+/// Short-lived renderer inputs. The packet (including solved boxes) is read-only after layout.
+/// Cache identity comes from the context ID, live atlas epochs and generation-checked handles.
+/// Keep service borrows independent of the packet borrow so staging can end before emission.
+pub(crate) struct RenderInputs<'services, 'frame, 'arena> {
+    pub packet: &'frame ValidatedFramePacket<'arena>,
+    pub context_id: u64,
+    pub atlas: &'services mut GlyphAtlas,
+    pub images: &'services mut ImageStagingStore,
+}
+
 /// Persistent native layout, typography, and image staging context reused across frames.
 pub struct RaviaContext {
     context_id: u64,
@@ -151,6 +161,20 @@ impl RaviaContext {
         let mut text = AtlasTextMetrics(&mut self.atlas);
         let images = ImageStoreMetrics(&self.image_store);
         self.layout.solve(packet, &mut text, &images)
+    }
+
+    /// Borrow the live services only after a successful solve or cache hit.
+    pub(crate) fn prepare_render<'services, 'frame, 'arena>(
+        &'services mut self,
+        packet: &'frame mut ValidatedFramePacket<'arena>,
+    ) -> Result<RenderInputs<'services, 'frame, 'arena>, RaviaStatus> {
+        self.compute_layout(packet)?;
+        Ok(RenderInputs {
+            packet,
+            context_id: self.context_id,
+            atlas: &mut self.atlas,
+            images: &mut self.image_store,
+        })
     }
 
     /// Invalidates cached layout solutions (called after registering or clearing custom fonts).

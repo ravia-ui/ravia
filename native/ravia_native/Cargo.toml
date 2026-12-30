@@ -46,6 +46,8 @@ wgpu-hal = "24"
 zune-jpeg = "0.4"
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
+# One CoreFoundation link shared by the Apple decoder, font fallback and Metal importers.
+core-foundation-sys = "0.8"
 foreign-types = "0.5"
 metal = "0.31"
 

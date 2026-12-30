@@ -965,6 +965,7 @@ version = "0.1.0"
 dependencies = [
  "ash",
  "bytemuck",
+ "core-foundation-sys",
  "cosmic-text",
  "etagere",
  "foreign-types",

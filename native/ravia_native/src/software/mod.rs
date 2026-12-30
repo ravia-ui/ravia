@@ -306,9 +306,9 @@ impl RaviaSoftware {
         }
         self.current_frame_id = self.current_frame_id.wrapping_add(1).max(1);
 
-        ctx.compute_layout(packet)?;
-
-        let context_id = ctx.id();
+        let inputs = ctx.prepare_render(packet)?;
+        let packet = inputs.packet;
+        let context_id = inputs.context_id;
         self.image_cache.pin_frame_handles(
             context_id,
             packet.nodes,
@@ -318,15 +318,15 @@ impl RaviaSoftware {
             self.current_frame_id,
         );
         self.image_cache
-            .sync_from_store(context_id, ctx.image_store_mut(), self.current_frame_id);
+            .sync_from_store(context_id, inputs.images, self.current_frame_id);
 
         let damage_outcome = self.damage.compute_damage(
             context_id,
             self.width,
             self.height,
             &self.current_theme,
-            ctx.atlas().epoch(),
-            ctx.atlas().color_epoch(),
+            inputs.atlas.epoch(),
+            inputs.atlas.color_epoch(),
             self.image_cache.mutation_epoch(),
             packet,
         );

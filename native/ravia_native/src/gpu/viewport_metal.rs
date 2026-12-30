@@ -5,11 +5,11 @@
 
 use std::ffi::c_void;
 
+use core_foundation_sys::base::{CFRelease, CFRetain};
 use foreign_types::ForeignType;
 
 use crate::abi::RaviaStatus;
 
-type CFTypeRef = *const c_void;
 type IOSurfaceRef = *const c_void;
 
 /// `FourCC` `'BGRA'`: 32-bit BGRA (`kCVPixelFormatType_32BGRA`, `MTLPixelFormatBGRA8Unorm`).
@@ -21,14 +21,15 @@ pub const IOSURFACE_PIXEL_FORMAT_RGBA: u32 = 0x5247_4241;
 /// C-ABI release callback invoked once Metal finishes sampling an imported `IOSurface`.
 pub type ExternalReleaseCallback = unsafe extern "C" fn(*mut c_void);
 
+#[link(name = "IOSurface", kind = "framework")]
 extern "C" {
-    fn CFRetain(cf: CFTypeRef) -> CFTypeRef;
-    fn CFRelease(cf: CFTypeRef);
-
     fn IOSurfaceGetWidth(buffer: IOSurfaceRef) -> usize;
     fn IOSurfaceGetHeight(buffer: IOSurfaceRef) -> usize;
     fn IOSurfaceGetPixelFormat(buffer: IOSurfaceRef) -> u32;
+}
 
+#[link(name = "objc", kind = "dylib")]
+extern "C" {
     fn sel_registerName(name: *const std::ffi::c_char) -> *mut c_void;
     fn objc_msgSend(receiver: *mut c_void, sel: *mut c_void) -> *mut c_void;
 }

@@ -307,6 +307,7 @@ fn m5a1_custom_font_ffi_typography_prewrap_and_layout_cache() {
         RaviaStatus::NullPointer
     );
 
+    let guard = crate::tests_m5a2::SVG_FONT_WRITERS.lock().unwrap();
     // Valid memory registration under alias ID 1
     assert_eq!(
         unsafe {
@@ -330,6 +331,8 @@ fn m5a1_custom_font_ffi_typography_prewrap_and_layout_cache() {
         },
         RaviaStatus::Ok
     );
+
+    drop(guard);
 
     // Pre-wrap letter_spacing & tabular-nums must respect max_width without overflow
     let wide_ext = NodeExt {
@@ -1447,6 +1450,7 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
             RaviaStatus::NullPointer
         );
     }
+    let guard = crate::tests_m5a2::SVG_FONT_WRITERS.lock().unwrap();
     let mut font_ctx = RaviaContext::new();
     let bad_bytes = [0xDEu8, 0xAD, 0xBE, 0xEF, 0x00, 0x01];
     unsafe {
@@ -1469,6 +1473,7 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
             RaviaStatus::Ok
         );
     }
+    drop(guard);
     assert_eq!(font_ctx.atlas().font_registry.len(), 1);
     assert!(font_ctx.atlas().font_registry.resolve_name(42).is_some());
 

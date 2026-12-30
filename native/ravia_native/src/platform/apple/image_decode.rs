@@ -9,9 +9,10 @@ use crate::abi::RaviaStatus;
 use crate::image_decode::{
     compute_subsampled_size_fit, downsample_rgba8_box, validate_image_dimensions, RaviaDecodedImage,
 };
+use core_foundation_sys::base::{
+    kCFAllocatorDefault, kCFAllocatorNull, CFAllocatorRef, CFRelease, CFTypeRef,
+};
 
-type CFTypeRef = *const c_void;
-type CFAllocatorRef = *const c_void;
 type CFDataRef = *const c_void;
 type CFDictionaryRef = *const c_void;
 type CFStringRef = *const c_void;
@@ -51,23 +52,10 @@ struct CGRect {
 }
 
 extern "C" {
-    static kCFAllocatorDefault: CFAllocatorRef;
-    static kCFAllocatorNull: CFAllocatorRef;
     static kCFBooleanTrue: CFBooleanRef;
     static kCFTypeDictionaryKeyCallBacks: c_void;
     static kCFTypeDictionaryValueCallBacks: c_void;
 
-    static kCGImagePropertyPixelWidth: CFStringRef;
-    static kCGImagePropertyPixelHeight: CFStringRef;
-    static kCGImagePropertyOrientation: CFStringRef;
-    static kCGImageSourceCreateThumbnailFromImageAlways: CFStringRef;
-    static kCGImageSourceCreateThumbnailWithTransform: CFStringRef;
-    static kCGImageSourceThumbnailMaxPixelSize: CFStringRef;
-    static kCGImageSourceShouldCacheImmediately: CFStringRef;
-
-    static kCGColorSpaceSRGB: CFStringRef;
-
-    fn CFRelease(cf: CFTypeRef);
     fn CFDataCreateWithBytesNoCopy(
         allocator: CFAllocatorRef,
         bytes: *const u8,
@@ -89,6 +77,17 @@ extern "C" {
         value_callbacks: *const c_void,
     ) -> CFDictionaryRef;
     fn CFDictionaryGetValue(dict: CFDictionaryRef, key: *const c_void) -> *const c_void;
+}
+
+#[link(name = "ImageIO", kind = "framework")]
+extern "C" {
+    static kCGImagePropertyPixelWidth: CFStringRef;
+    static kCGImagePropertyPixelHeight: CFStringRef;
+    static kCGImagePropertyOrientation: CFStringRef;
+    static kCGImageSourceCreateThumbnailFromImageAlways: CFStringRef;
+    static kCGImageSourceCreateThumbnailWithTransform: CFStringRef;
+    static kCGImageSourceThumbnailMaxPixelSize: CFStringRef;
+    static kCGImageSourceShouldCacheImmediately: CFStringRef;
 
     fn CGImageSourceCreateWithData(data: CFDataRef, options: CFDictionaryRef) -> CGImageSourceRef;
     fn CGImageSourceCopyPropertiesAtIndex(
@@ -101,6 +100,11 @@ extern "C" {
         index: usize,
         options: CFDictionaryRef,
     ) -> CGImageRef;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    static kCGColorSpaceSRGB: CFStringRef;
 
     fn CGImageGetWidth(image: CGImageRef) -> usize;
     fn CGImageGetHeight(image: CGImageRef) -> usize;

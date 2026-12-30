@@ -7,6 +7,9 @@
 use std::ffi::c_void;
 use std::ptr;
 
+use core_foundation_sys::base::{
+    kCFAllocatorDefault, CFAllocatorRef, CFEqual, CFRelease, CFTypeRef,
+};
 use foreign_types::ForeignTypeRef;
 
 use crate::abi::RaviaStatus;
@@ -17,10 +20,8 @@ use crate::abi_video::{
     VIDEO_TRANSFER_HLG, VIDEO_TRANSFER_PQ_HDR10, VIDEO_TRANSFER_SDR,
 };
 
-type CFAllocatorRef = *const c_void;
 type CFDictionaryRef = *const c_void;
 type CFStringRef = *const c_void;
-type CFTypeRef = *const c_void;
 type CVReturn = i32;
 type CVBufferRef = *const c_void;
 type CVImageBufferRef = *const c_void;
@@ -46,8 +47,8 @@ const MTL_PIXEL_FORMAT_RG16_UNORM: usize = 60;
 
 const K_CV_ATTACHMENT_MODE_SHOULD_PROPAGATE: u32 = 1;
 
+#[link(name = "CoreVideo", kind = "framework")]
 extern "C" {
-    static kCFAllocatorDefault: CFAllocatorRef;
     static kCVImageBufferYCbCrMatrixKey: CFStringRef;
     static kCVImageBufferYCbCrMatrix_ITU_R_709_2: CFStringRef;
     static kCVImageBufferYCbCrMatrix_ITU_R_601_4: CFStringRef;
@@ -55,9 +56,6 @@ extern "C" {
     static kCVImageBufferTransferFunctionKey: CFStringRef;
     static kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ: CFStringRef;
     static kCVImageBufferTransferFunction_ITU_R_2100_HLG: CFStringRef;
-
-    fn CFRelease(cf: CFTypeRef);
-    fn CFEqual(cf1: CFTypeRef, cf2: CFTypeRef) -> u8;
 
     fn CVBufferRetain(buffer: CVBufferRef) -> CVBufferRef;
     fn CVBufferRelease(buffer: CVBufferRef);

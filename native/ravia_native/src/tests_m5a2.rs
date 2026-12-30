@@ -17,6 +17,7 @@ use crate::abi_m5a::{
 };
 use crate::abi_m5a2::{GradientSpec, ImageCrop, GRADIENT_KIND_LINEAR, GRADIENT_KIND_RADIAL};
 use crate::abi_visual::VisualEffect;
+use crate::ffi_m5a::{ravia_font_clear_custom, ravia_font_register_file, ravia_font_register_memory};
 use crate::ffi_m5a2::{
     ravia_encode_jpeg, ravia_encode_png, ravia_encoded_bytes_free,
     ravia_headless_create_from_surface, ravia_headless_resize, ravia_image_stage_rgba8,
@@ -29,7 +30,7 @@ use crate::image_encode::{encode_jpeg_rgba8, encode_png_rgba8, RaviaEncodedBytes
 use crate::layout::RaviaContext;
 use crate::svg_raster::{
     is_svg_payload, rasterize_svg, rasterize_svg_fit, svg_custom_font_count_for_family,
-    MAX_SVG_INPUT_BYTES,
+    svg_custom_font_epoch, MAX_SVG_INPUT_BYTES,
 };
 
 fn default_style() -> Style {
@@ -853,7 +854,6 @@ fn m5a2_headless_resize_png_jpeg_encode_and_ffi_guards() {
         unsafe { ravia_svg_rasterize(ptr::null(), 0, 64, &raw mut decoded_ptr, ptr::null_mut()) },
         RaviaStatus::NullPointer
     );
-    assert_eq!(ravia_svg_clear_custom_fonts(), RaviaStatus::Ok);
 
     let mut enc = RaviaEncodedBytes {
         ptr: ptr::null_mut(),
@@ -926,6 +926,9 @@ fn m5a2_svg_blocks_external_local_file_href() {
     );
 }
 
+// Keep global clear and epoch assertions isolated from other successful FFI registrations.
+pub static SVG_FONT_WRITERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn m5a2_svg_custom_font_dedup_disposal_and_asymmetric_fit() {
     const TEST_FAMILY_ID: u16 = 777;
@@ -933,23 +936,42 @@ fn m5a2_svg_custom_font_dedup_disposal_and_asymmetric_fit() {
         .join("../../samples/Ravia.Samples.M4b/assets/fonts/RaviaDisplay.ttf");
     let font_bytes = std::fs::read(&font_path).expect("read RaviaDisplay.ttf");
 
+    let _guard = SVG_FONT_WRITERS.lock().unwrap();
     let mut ctx1 = RaviaContext::new();
     let mut ctx2 = RaviaContext::new();
-    assert!(ctx1
-        .atlas_mut()
-        .register_font_memory(TEST_FAMILY_ID, font_bytes.clone()));
-    assert_eq!(svg_custom_font_count_for_family(TEST_FAMILY_ID), 1);
+    let path = font_path.to_str().unwrap();
+    let memory = |ctx: &mut RaviaContext, bytes: &[u8]| {
+        // SAFETY: Both borrows remain live for the call and the fixture fits in u32.
+        unsafe { ravia_font_register_memory(ctx, TEST_FAMILY_ID, bytes.as_ptr(), bytes.len() as u32) }
+    };
+    let file = |ctx: &mut RaviaContext, name: &str| {
+        // SAFETY: The UTF-8 path is live for the call and the fixture is immutable.
+        unsafe { ravia_font_register_file(ctx, TEST_FAMILY_ID, name.as_ptr(), name.len() as u32) }
+    };
+    let count = || svg_custom_font_count_for_family(TEST_FAMILY_ID);
+    let initial = svg_custom_font_epoch();
+    assert_eq!(memory(&mut ctx1, b"not a font"), RaviaStatus::InvalidArgument);
+    assert_eq!(file(&mut ctx1, ""), RaviaStatus::InvalidArgument);
+    assert_eq!(file(&mut ctx1, &format!("{path}.missing")), RaviaStatus::InvalidArgument);
+    assert_eq!(count(), 0);
+    assert_eq!(svg_custom_font_epoch(), initial);
+    assert_eq!(ctx1.atlas().font_registry.epoch(), 0);
 
-    // Registering identical font bytes on a second context deduplicates cleanly (zero leak).
-    assert!(ctx2
-        .atlas_mut()
-        .register_font_memory(TEST_FAMILY_ID, font_bytes));
-    assert_eq!(svg_custom_font_count_for_family(TEST_FAMILY_ID), 1);
+    assert_eq!(memory(&mut ctx1, &font_bytes), RaviaStatus::Ok);
+    assert_eq!(count(), 1);
+    assert_eq!(svg_custom_font_epoch(), initial + 1);
+    assert_eq!(memory(&mut ctx2, &font_bytes), RaviaStatus::Ok);
+    assert_eq!(file(&mut ctx2, path), RaviaStatus::Ok);
+    assert_eq!(count(), 1);
+    assert_eq!(svg_custom_font_epoch(), initial + 1);
+    assert_eq!(ctx2.atlas().font_registry.epoch(), 2);
 
-    // Dropping/clearing one context leaves shared SVG font mirror intact for remaining contexts.
-    assert!(ctx1.atlas_mut().clear_custom_fonts());
+    // SAFETY: ctx1 is live and exclusively borrowed.
+    assert_eq!(unsafe { ravia_font_clear_custom(&raw mut ctx1) }, RaviaStatus::Ok);
     drop(ctx1);
-    assert_eq!(svg_custom_font_count_for_family(TEST_FAMILY_ID), 1);
+    assert_eq!(count(), 1);
+    assert_eq!(svg_custom_font_epoch(), initial + 1);
+    assert!(ctx2.atlas().font_registry.resolve_name(TEST_FAMILY_ID).is_some());
 
     // Asymmetric fit inside (200, 50) for a 100x50 SVG -> 100x50 (exact aspect preservation).
     let wide_svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
@@ -961,6 +983,17 @@ fn m5a2_svg_custom_font_dedup_disposal_and_asymmetric_fit() {
     assert_eq!(fitted.decoded_height, 50);
     assert_eq!(fitted.natural_width, 100);
     assert_eq!(fitted.natural_height, 50);
+
+    assert_eq!(ravia_svg_clear_custom_fonts(), RaviaStatus::Ok);
+    assert_eq!(count(), 0);
+    assert_eq!(svg_custom_font_epoch(), initial + 2);
+    // A file must also populate an empty mirror, independent of the memory path.
+    assert_eq!(file(&mut ctx2, path), RaviaStatus::Ok);
+    drop(ctx2);
+    assert_eq!(count(), 1);
+    assert_eq!(svg_custom_font_epoch(), initial + 3);
+    assert_eq!(ravia_svg_clear_custom_fonts(), RaviaStatus::Ok);
+    assert_eq!(count(), 0);
 }
 
 #[test]

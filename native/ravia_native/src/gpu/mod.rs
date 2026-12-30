@@ -519,9 +519,9 @@ impl SharedRenderer {
         self.cached_frame_invalidated = false;
         self.vector_cache.begin_frame(self.current_frame_id);
 
-        ctx.compute_layout(packet)?;
-
-        let context_id = ctx.id();
+        let inputs = ctx.prepare_render(packet)?;
+        let packet = inputs.packet;
+        let context_id = inputs.context_id;
         // Pre-pin handles referenced by this frame before uploading newly staged images so
         // frame-pinned LRU never evicts a texture actively rendered in the same frame.
         self.image_cache.pin_frame_handles(
@@ -539,7 +539,7 @@ impl SharedRenderer {
             &self.queue,
             &self.standalone_image_layout,
             context_id,
-            ctx.image_store_mut(),
+            inputs.images,
             self.current_frame_id,
         ) {
             self.rebuild_primary_bind_group();
@@ -557,8 +557,8 @@ impl SharedRenderer {
                 viewport_height_px as f32,
             ];
             self.root_clip_px = root_clip;
-            let start_epoch = ctx.atlas().epoch();
-            let start_color_epoch = ctx.atlas().color_epoch();
+            let start_epoch = inputs.atlas.epoch();
+            let start_color_epoch = inputs.atlas.color_epoch();
             self.emit_frame_passes(ctx, packet, root_clip, &mut glyph_count);
             // If `grow_or_reset` fired mid-frame on either monochrome or color atlas, re-emit once.
             if ctx.atlas().epoch() != start_epoch || ctx.atlas().color_epoch() != start_color_epoch

@@ -12,6 +12,19 @@ use cosmic_text::{
 use crate::abi::ColorToken;
 use crate::abi_m5a::FONT_FAMILY_FORCE_SYSTEM;
 use crate::atlas::GlyphAtlasKey;
+use crate::system_fonts::SharedFontBytes;
+
+/// Source consumed once when installing a custom face in the context's font database.
+pub(crate) enum CustomFont<'a> {
+    Memory(Vec<u8>),
+    File(&'a std::path::Path),
+}
+
+/// A successful registration shares the exact backing held by `fontdb`.
+pub(crate) struct RegisteredFont {
+    pub family_id: u16,
+    pub data: SharedFontBytes,
+}
 
 /// Cached OpenType face metadata recorded at custom-font registration time so shaping can select
 /// the exact `(family_name, style, weight, stretch)` without borrowing `fontdb::Database`.
@@ -135,26 +148,8 @@ impl FontFamilyRegistry {
         family_id: u16,
         bytes: Vec<u8>,
     ) -> bool {
-        if family_id == 0 || family_id == FONT_FAMILY_FORCE_SYSTEM || bytes.is_empty() {
-            return false;
-        }
-        let shared: Arc<dyn AsRef<[u8]> + Sync + Send> = Arc::new(bytes);
-        let ids = font_system
-            .db_mut()
-            .load_font_source(fontdb::Source::Binary(Arc::clone(&shared)));
-        let loaded = Self::record_loaded_ids(
-            &mut self.families,
-            &mut self.face_ids,
-            &mut self.face_infos,
-            &mut self.font_epoch,
-            font_system,
-            family_id,
-            &ids,
-        );
-        if loaded {
-            crate::svg_raster::register_svg_custom_font(family_id, shared);
-        }
-        loaded
+        self.register(font_system, family_id, CustomFont::Memory(bytes))
+            .is_some()
     }
 
     /// Memory-maps a font file on disk (`0 B` dirty RAM) and registers it under `family_id`.
@@ -164,24 +159,37 @@ impl FontFamilyRegistry {
         family_id: u16,
         path: &std::path::Path,
     ) -> bool {
+        self.register(font_system, family_id, CustomFont::File(path))
+            .is_some()
+    }
+
+    pub(crate) fn register(
+        &mut self,
+        font_system: &mut FontSystem,
+        family_id: u16,
+        font: CustomFont<'_>,
+    ) -> Option<RegisteredFont> {
         if family_id == 0 || family_id == FONT_FAMILY_FORCE_SYSTEM {
-            return false;
+            return None;
         }
-        let Ok(file) = std::fs::File::open(path) else {
-            return false;
+        let data: SharedFontBytes;
+        let source = match font {
+            CustomFont::Memory(bytes) => {
+                if bytes.is_empty() {
+                    return None;
+                }
+                data = Arc::new(bytes);
+                fontdb::Source::Binary(Arc::clone(&data))
+            }
+            CustomFont::File(path) => {
+                let file = std::fs::File::open(path).ok()?;
+                // SAFETY: The caller keeps the font file immutable while its mapping is in use.
+                data = Arc::new(unsafe { memmap2::Mmap::map(&file) }.ok()?);
+                fontdb::Source::SharedFile(path.to_path_buf(), Arc::clone(&data))
+            }
         };
-        // SAFETY: Caller provides a read-only font file path on disk.
-        let Ok(mmap) = (unsafe { memmap2::Mmap::map(&file) }) else {
-            return false;
-        };
-        let shared: Arc<dyn AsRef<[u8]> + Sync + Send> = Arc::new(mmap);
-        let ids = font_system
-            .db_mut()
-            .load_font_source(fontdb::Source::SharedFile(
-                path.to_path_buf(),
-                Arc::clone(&shared),
-            ));
-        let loaded = Self::record_loaded_ids(
+        let ids = font_system.db_mut().load_font_source(source);
+        Self::record_loaded_ids(
             &mut self.families,
             &mut self.face_ids,
             &mut self.face_infos,
@@ -189,11 +197,8 @@ impl FontFamilyRegistry {
             font_system,
             family_id,
             &ids,
-        );
-        if loaded {
-            crate::svg_raster::register_svg_custom_font(family_id, shared);
-        }
-        loaded
+        )
+        .then_some(RegisteredFont { family_id, data })
     }
 
     /// Removes all registered custom faces from `font_system` and rebuilds `FontSystem` over the

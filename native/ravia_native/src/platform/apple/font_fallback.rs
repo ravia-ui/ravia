@@ -5,6 +5,7 @@ use std::ffi::{c_char, c_void, CStr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use core_foundation_sys::base::{kCFAllocatorDefault, CFAllocatorRef, CFRelease, CFTypeRef};
 use cosmic_text::fontdb;
 
 use crate::system_font_fallback::{
@@ -13,8 +14,6 @@ use crate::system_font_fallback::{
 use crate::system_fonts::{load_font_source_safe, SharedFontBytes};
 
 type Boolean = u8;
-type CFTypeRef = *const c_void;
-type CFAllocatorRef = *const c_void;
 type CFArrayRef = *const c_void;
 type CFStringRef = *const c_void;
 type CFURLRef = *const c_void;
@@ -40,10 +39,6 @@ struct CFRange {
 }
 
 extern "C" {
-    static kCFAllocatorDefault: CFAllocatorRef;
-    static kCTFontURLAttribute: CFStringRef;
-
-    fn CFRelease(cf: CFTypeRef);
     fn CFArrayGetCount(the_array: CFArrayRef) -> isize;
     fn CFArrayGetValueAtIndex(the_array: CFArrayRef, idx: isize) -> *const c_void;
     fn CFStringCreateWithCharacters(
@@ -63,6 +58,11 @@ extern "C" {
         buffer: *mut u8,
         max_buf_len: isize,
     ) -> Boolean;
+}
+
+#[link(name = "CoreText", kind = "framework")]
+extern "C" {
+    static kCTFontURLAttribute: CFStringRef;
 
     fn CTFontCreateUIFontForLanguage(ui_type: u32, size: f64, language: CFStringRef) -> CTFontRef;
     fn CTFontCreateWithFontDescriptor(

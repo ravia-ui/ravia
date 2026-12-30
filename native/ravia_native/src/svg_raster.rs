@@ -67,6 +67,11 @@ pub fn clear_svg_custom_fonts() {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn svg_custom_font_epoch() -> u64 {
+    SVG_CUSTOM_FONT_EPOCH.load(Ordering::Acquire)
+}
+
 /// Returns the number of deduplicated custom font entries mirrored for `family_id`
 /// (diagnostic / test visibility; immune to parallel tests registering other family IDs).
 #[cfg(test)]

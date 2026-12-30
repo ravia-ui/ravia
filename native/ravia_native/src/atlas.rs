@@ -15,6 +15,7 @@ use swash::zeno::{Angle, Format, Transform, Vector};
 pub(crate) use crate::atlas_fonts::{
     build_atlas_key, clamp_char_boundary, family_cache_hash, fnv1a_64, select_shaping,
 };
+use crate::atlas_fonts::{CustomFont, RegisteredFont};
 
 pub(crate) const INITIAL_ATLAS_DIM: u32 = 512;
 const MAX_ATLAS_DIM: u32 = 2048;
@@ -308,24 +309,27 @@ impl GlyphAtlas {
 
     /// Registers an in-memory TTF/OTF/TTC font under `family_id`, invalidating shaping caches.
     pub fn register_font_memory(&mut self, family_id: u16, bytes: Vec<u8>) -> bool {
-        let ok = self
-            .font_registry
-            .register_memory(&mut self.font_system, family_id, bytes);
-        if ok {
-            self.invalidate_shaping_caches();
-        }
-        ok
+        self.register_font(family_id, CustomFont::Memory(bytes))
+            .is_some()
     }
 
     /// Memory-maps a font file on disk under `family_id`, invalidating shaping caches.
     pub fn register_font_file(&mut self, family_id: u16, path: &std::path::Path) -> bool {
-        let ok = self
+        self.register_font(family_id, CustomFont::File(path))
+            .is_some()
+    }
+
+    /// Installs a face locally and returns its immutable backing for the façade.
+    pub(crate) fn register_font(
+        &mut self,
+        family_id: u16,
+        font: CustomFont<'_>,
+    ) -> Option<RegisteredFont> {
+        let registered = self
             .font_registry
-            .register_file(&mut self.font_system, family_id, path);
-        if ok {
-            self.invalidate_shaping_caches();
-        }
-        ok
+            .register(&mut self.font_system, family_id, font)?;
+        self.invalidate_shaping_caches();
+        Some(registered)
     }
 
     /// Removes all custom font families registered on this context (preserving system/fallback fonts)
