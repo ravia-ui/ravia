@@ -1,6 +1,6 @@
 # DX2 roadmap · Build and test one layer at a time
 
-**29 December 2026 · Planned.** [Next action](progress.md) · [Target diagrams](dx2-architecture.md) · [Detailed steps](dx2.plan.md) · [Status](milestones/dx2.md) · [Evidence](dx2-evidence.md)
+**30 December 2026 · W0–W5 integrated. W6 released.** [Next action](progress.md) · [Target diagrams](dx2-architecture.md) · [Detailed steps](dx2.plan.md) · [Status](milestones/dx2.md) · [Evidence](dx2-evidence.md)
 
 ## 1. Outcome
 
@@ -25,8 +25,8 @@ Follow the [wave schedule and release conditions](lanes/README.md#wave-schedule)
 | W2 | Geometry, selection enforcement, runtime and control-state tests. |
 | W3 | Frame ABI, expensive fixture isolation, final routing proof and scheduler prototype. |
 | W4 | Independent layout and engine probe, live scheduling and isolated sample phases. |
-| W5 | Shared font and platform preparation, then images, typography and Android video. |
-| W6 | Renderer separation, native routing and Web map boundaries. |
+| W5 | ✅ [Integrated](dx2-evidence.md#w5-integration-on-main) at `97ba6bad` after `9c72b478`. Images, typography, Android video and F14. |
+| W6 | [Released](dx2-evidence.md#w6-reservations) for renderer separation, native routing and Web map boundaries. |
 | W7 | Combined verification, recovery and policy activation. |
 
 ### Effort by workstream

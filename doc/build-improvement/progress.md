@@ -1,33 +1,37 @@
 # Build improvement progress
 
-**30 December 2026 · ✅ W0 (`debbbcf9`/`012fdbbf`), W1 (`16ca58a7`/`3a77a3e4`), W2 (`2efcd5c9`/`7417d0b8`), W3 (`93de27df`/`bc882c0c`), and W4 (`903884c9`) are complete on `main` (Stages 1 & 2 closed). W5 passed verification on tree `c803ed45` above shared preparation `9c72b478`. W5 is now on local `main`, uncommitted for manual review.** [Canonical architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture) · [Target diagrams](dx2-architecture.md) · [Roadmap](roadmap.md) · [Implementation plan](dx2.plan.md) · [Checklist](milestones/dx2.md) · [Ownership](lanes/README.md)
+**30 December 2026 · W0–W5 complete on local `main`. W6 is released for the next session.** [Canonical architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture) · [Target diagrams](dx2-architecture.md) · [Roadmap](roadmap.md) · [Implementation plan](dx2.plan.md) · [Checklist](milestones/dx2.md) · [Ownership](lanes/README.md)
 
 ## Current handoff
 
-W4 code `903884c9` and documentation `b4dd3674` precede the approved W5 preparation commit `9c72b478`. The user approved applying the [combined candidate](dx2-evidence.md#w5-combined-candidate) to local `main` for manual review. [Review fixes](dx2-evidence.md#w5-main-review) live on `main`. The A, B, C and combined worktrees preserve earlier snapshots. Keep W6 reserved and current validation policy active until W7.
-
-| Work | Evidence or next action |
+| Item | State |
 |---|---|
-| DX1.0 baseline | Verified `0c089e3e` in [the original register](evidence.md#dx10-main-review) |
-| DX1.1 cleanup and DX1.2 preview | Verified `52cdf27b` and `16f15bb4` in [the review](evidence.md#dx-w1-main-review) |
-| DX1.3 | ✅ Complete, `5d02e1f6`. Accepted by the user, see [the DX2 entry record](dx2-evidence.md#1-entry-record). Read its unchecked items during DX2.0. |
-| Later DX1 work | Superseded, including the grouped migration draft in the runner worktree |
-| DX2 | ✅ W0–W4 on local `main` (Stages 1 & 2 closed). W5 [on main for manual review](dx2-evidence.md#w5-main-review). |
+| Verified base | W4 `903884c9` + `b4dd3674` → W5 preparation `9c72b478` → W5 integration `97ba6bad` (tree `25aab8d2`). Use the docs closeout immediately above that commit as the W6 branch point. No push. |
+| W5 | Images, Text and Android Core/Video are integrated. Neon high cleared all findings. Lane D returned **ready-to-integrate** on the exact committed tree. [Final verification](dx2-evidence.md#w5-integration-on-main) |
+| Baseline | `artifacts/dx2/w5/` holds `ci-fix2/`, `logs/*-fix2.log`, `static-fix2/`, `fix2-feed/` and device evidence. Baseline 481/481, managed CI 5,681/5,681 at 90.10%, Rust 505/553/6, model 57. Software opt-out, desktop AOT without retries, mobile AOT and Android consumers passed. |
+| Open findings | [F22 and F23](milestones/dx1.md#4-work-found-during-planning-and-building) passed in W5 and remain intermittent. F14 closed in W5. F24/F25 closed in W4. Keep the Debug host diagnostic separate from Release AOT. |
+| Worktrees | Main has no pending implementation changes. The W5 lane and combined checkouts retain uncommitted earlier snapshots. Preserve them and the unrelated Ravia-UI, claude-port and lane-f worktrees. No W6 checkout has been created. |
+| Policy | Keep the current mandatory gates and advisory runner until W7. Preserve the [DX1.3 record](dx2-evidence.md#1-entry-record). DX1.4–DX1.7 and the alternate grouped migration remain superseded. |
 
-When reconciling overlapping documentation, keep the DX2 index, roadmap, checklist and lane order. Preserve DX1.3 measurements and decisions as dated history. Keep pending code under its original owner. Do not replace these files with older copies from a runner branch. Preserve F16 timing history and the [other findings](milestones/dx1.md#4-work-found-during-planning-and-building). Recheck current results before calling any outstanding failure fixed.
+## Next steps
+
+1. Confirm the clean docs closeout and record its SHA in the [W6 reservations](dx2-evidence.md#w6-reservations). Have D freeze expected cases and exclusions before examining lane results.
+2. Launch 3.2 and 3.4 in the reserved worktrees. Start with the reverse-dependency inventory and Web map ownership audit. Follow the [release conditions](lanes/README.md#release-conditions-and-integration-order).
 
 ## Next-session prompt
 
-Continue DX2 W5 on local `main`. Confirm the working tree and preparation SHA before editing. Read AGENTS.md, the canonical architecture, the DX2 plan, checklist, lanes, progress and [evidence](dx2-evidence.md#w5-main-review). Preserve unrelated worktrees. Leave the changes unstaged for manual review. Obtain approval before any further commit, merge or push.
+```text
+Continue DX2 in RaviaUi at W6. Check git status, git log -6 --oneline, git worktree list and make help. Confirm clean main at the W5 docs closeout above 97ba6bad. Read AGENTS.md, doc/02-architecture-and-rendering.md and doc/build-improvement/{progress.md,lanes/README.md,dx2.plan.md,dx2-architecture.md,milestones/dx2.md,dx2-evidence.md}.
 
-Reconcile the current diff against the review ledger and the gate results under `artifacts/dx2/w5/`. The auditor cleared tree `c803ed45` and Lane D returned ready-to-integrate before the changes on main. The earlier `combined-FINAL.patch` predates the review fixes. Recheck any further changes and record an integrated SHA only after approval. Keep F14, F22 and F23 open, report every run, and never retry one case. F24 and F25 closed in W4. Keep DX1.4–DX1.7 superseded. Do not start W6 before verified W5 integration.
+Follow the W6 reservations in dx2-evidence.md. Freeze Lane D expectations before inspecting results. Branch A, B and C from the same verified main HEAD. A owns 3.2 Paint, GPU and software. B owns feature routing, package checks and coverage. C audits 3.4 Maps and Web. Integrate A → B → C with registration alongside each change. Compare against artifacts/dx2/w5/ and serialize gates. Keep F22/F23 open, record every run and never retry one case.
+
+Preserve existing worktrees. Keep current validation policy until W7. Do not resume DX1.4–DX1.7 or commit, merge or push without approval.
+```
 
 ## Session log
 
-- 2026-12-30 · W5 shared preparation verified and committed on local main. A → B → C verified in a separate worktree. CI passed 5,679 managed executions and all Rust and model suites. Desktop and mobile AOT, hardware playback, consumers, package and Learn checks passed. [Evidence, retries and limitations](dx2-evidence.md#w5-combined-candidate).
-
+- 2026-12-30 · Integrated W5 at `97ba6bad` after shared preparation `9c72b478`, six rounds of Neon high review, the [F14 and desktop timing fixes](dx2-evidence.md#w5-allocation-and-desktop-timing-fixes) and final verification. Released W6. No policy change.
 - 2026-12-30 · Verified and integrated W4 (`2.3` `ravia_layout`, `2.4` `Ravia.Engine.Tests` + `engine_probe.py`, `1.5` live bounded scheduler + warm-matched trials, `1.6` 6-phase sample pilot + serial publish fallback, F24/F25 fixes, W4 conditions 1–7) on local `main` as `903884c9` (closing Stages 1 & 2). Hardened across 6 rounds of `claude-opus-5-6` (`high`) cross-model review (`clear`, all 34 findings resolved, `0` open). Final gates on exact committed tree `4f7d6c4f`: `make baseline-test` 474/474, `make ci` 5,677/5,677 at `90.10%` (`residual=0`), `make check-software-optout`, `make aot-check` (quiet-host Run 2 pass, 1 timing retry `M2c`), `make aot-check-mobile` (4/4). Retired W4 worktrees and released W5 (Shared preparation first).
 - 2026-12-29 · Verified W3 (`2.2` `ravia_frame`, `1.3a`/`1.3b` Integration, Rust and SQLite suites, `1.4` routes, `1.5` prototype) on tree `b2ffb13b` and integrated it as `93de27df` (`bc882c0c` docs). The audit found a private route that skipped its real consumers, and the same mistake in routes from W1 and W2. The first `make ci` failed on a double analyzer build caused by W3. The second full run passed (5,666/5,666, `90.10%`, 0 AOT retries). Prepared W4.
 - 2026-12-29 · Integrated W2 (`2.1` `ravia_geometry` + `test-native-layer`, `1.4` `boundaries.py` CI gate + `surface.py` + `cargo-package` result parser, `1.2` `Ravia.Runtime.Tests` + `Ravia.Controls.Tests`) on local `main` at `2efcd5c9` with user approval (Auditor `clear`, Lane D `ready-to-integrate`, `make check-boundaries` 12/12, `make baseline-test` 291/291, `make ci` 5,666/5,666 at `90.10%`, `make check-software-optout`, `make aot-check` `6m 12s` with 0 retries, `make aot-check-mobile` `11m 15s`, `residual=0`), preserved W2 artifacts in `artifacts/dx2/w2/`, retired W2 worktrees, and prepared W3 handoff.
 - 2026-12-29 · Integrated W1 (`1.4 foundations`, `2.0`, `1.1`) on `main` at `16ca58a7` with user approval (W1 Code & Spec Auditor `clear`, Lane D `ready-to-integrate`, `make baseline-test` 257/257, `make ci` 5,664/5,664 at 90.09% with 0 lost Maps/MapLibre lines, `make aot-check` 6m 31s with 2 timing-only retries `M0`/`M3b`, `make aot-check-mobile` 10m 14s, residual=0) and released W2.
-- 2026-12-29 · Integrated W0 (`DX2.0` + `1.0`) on `main` at `debbbcf9` with user approval (`make baseline-test` 228/228, `make ci` Run 2 pass in 31m 04s at 90.10% after Run 1 hit intermittent F14, live B2 proofs, Code & Spec Auditor `clear`, Lane D `ready-to-integrate`) and released W1.

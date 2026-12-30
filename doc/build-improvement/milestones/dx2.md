@@ -2,7 +2,7 @@
 
 [Canonical architecture](../../02-architecture-and-rendering.md#canonical-ravia-architecture) · [Plan](../dx2.plan.md) · [Diagrams](../dx2-architecture.md) · [Evidence](../dx2-evidence.md) · [Owners](../lanes/README.md) · [Handoff](../progress.md)
 
-**✅ W0 (`debbbcf9`/`012fdbbf`), W1 (`16ca58a7`/`3a77a3e4`), W2 (`2efcd5c9`/`7417d0b8`), W3 (`93de27df`/`bc882c0c`), and W4 (`903884c9`) complete on `main` (Stages 1 and 2 closed). W5 passed verification on tree `c803ed45` above shared preparation `9c72b478`. W5 is now on local `main`, uncommitted for manual review.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
+**W0–W5 complete on local `main`. W5 `97ba6bad` verified. W6 released. W7 pending.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
 
 ## Wave release tracker
 
@@ -13,8 +13,8 @@ Update the wave and its technical steps together. Follow the [lane schedule](../
 - [x] **W2** 2.1, 1.4 enforcement and 1.2. Verify package evidence and migrated routes. *(Integrated `2efcd5c9`; [evidence](../dx2-evidence.md#wave-record). Step `1.4` stays open for W3 per schedule.)*
 - [x] **W3** 2.2, 1.3a, 1.3b, completion of 1.4 and 1.5 prototype. Verify ABI and fixture isolation. *(Integrated `93de27df`/`bc882c0c`; [evidence](../dx2-evidence.md#w3-details).)*
 - [x] **W4** 2.3 → 2.4 and live 1.5 → 1.6. Verify both workstreams on one combined revision. *(Integrated `903884c9`; [evidence](../dx2-evidence.md#w4-details). Closes Stages 1 and 2.)*
-- [ ] **W5** Verify shared preparation, then 3.1a, 3.1b and 3.3. Recheck font lifetime and Android compatibility together. [Candidate verified](../dx2-evidence.md#w5-combined-candidate), applied to local `main` for review.
-- [ ] **W6** 3.2 with native routing and 3.4. Recheck renderer, Web and platform consumers.
+- [x] **W5** Shared preparation `9c72b478` → 3.1a → 3.1b → 3.3. [Integrated `97ba6bad`](../dx2-evidence.md#w5-integration-on-main).
+- [ ] **W6** [Released](../dx2-evidence.md#w6-reservations) for 3.2 with native routing and 3.4. Recheck renderer, Web and platform consumers.
 - [ ] **W7** V1 → V2 → V3. Complete the activation record.
 
 ## Entry
@@ -42,10 +42,10 @@ Update the wave and its technical steps together. Follow the [lane schedule](../
 
 ## Stage 3 · Implementation separation
 
-- [ ] **3.1a** Image decoding, staging, cancellation or error handling and purge run independently of graphics. Route custom font mirroring through the façade.
-- [ ] **3.1b** Text shaping, atlas and fallback have deterministic standalone coverage plus real platform compatibility. Test two-context SVG deduplication and separate Text and Images builds.
+- [x] **3.1a** Independent image decoding, staging, cancellation, purge and façade SVG font mirroring. [Verified `97ba6bad`](../dx2-evidence.md#w5-integration-on-main).
+- [x] **3.1b** Independent shaping, atlas and fallback with two-context SVG font lifetime checks. [Verified `97ba6bad`](../dx2-evidence.md#w5-integration-on-main).
 - [ ] **3.2** Verify Platform Abstractions with fakes and OS adapters on real targets. Prove private and shared OS edits have different scopes. Verify a shared snapping fault selects paint and both renderers. GPU and software composition build independently. Test Three attachment without a reverse façade dependency and verify enabled → disabled → enabled renderer staging. Verify optional feature combinations, device loss, idle behavior, memory, pixel parity and unchanged shipped artifacts.
-- [ ] **3.3** Lean Android consumer omits playback. Old public entry points and opt-in playback pass clean-feed, AOT and device tests.
+- [x] **3.3** Lean Android Core, opt-in video, compatibility façade, clean-feed consumers, AOT and device checks. [Verified `97ba6bad`](../dx2-evidence.md#w5-integration-on-main).
 - [ ] **3.4** Web map policy lives in the adapter. Verify existing serialized patches, browser parity, absence of the plugin and texture lifetime.
 
 ## Activation
