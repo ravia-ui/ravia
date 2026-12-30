@@ -2,7 +2,7 @@
 
 [Handoff](../progress.md) · [Plan](../dx2.plan.md) · [Checklist](../milestones/dx2.md) · [Evidence](../dx2-evidence.md) · [Architecture](../dx2-architecture.md)
 
-**Schedule of record.** W0 to W3 are on `main`. W4 is released. W5 and later waves are not released, see [progress](../progress.md). Stage numbers group technical work. The wave table sets the order for agents. The [test execution graph](../dx2-architecture.md#execution) controls jobs inside a validation run independently of this schedule.
+**Schedule of record.** W0 to W4 are on `main` (Stages 1 and 2 closed). W5 is released (Shared preparation first). W6 and later waves are not released, see [progress](../progress.md). Stage numbers group technical work. The wave table sets the order for agents. The [test execution graph](../dx2-architecture.md#execution) controls jobs inside a validation run independently of this schedule.
 
 ## Wave schedule
 

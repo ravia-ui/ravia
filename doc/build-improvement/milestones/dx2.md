@@ -2,7 +2,7 @@
 
 [Canonical architecture](../../02-architecture-and-rendering.md#canonical-ravia-architecture) · [Plan](../dx2.plan.md) · [Diagrams](../dx2-architecture.md) · [Evidence](../dx2-evidence.md) · [Owners](../lanes/README.md) · [Handoff](../progress.md)
 
-**✅ W0 (`debbbcf9`/`012fdbbf`), W1 (`16ca58a7`/`3a77a3e4`), W2 (`2efcd5c9`/`7417d0b8`), and W3 (`93de27df`) complete on `main`. W4 is released.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
+**✅ W0 (`debbbcf9`/`012fdbbf`), W1 (`16ca58a7`/`3a77a3e4`), W2 (`2efcd5c9`/`7417d0b8`), W3 (`93de27df`/`bc882c0c`), and W4 (`903884c9`) complete on `main` (Stages 1 and 2 closed). W5 is released (Shared preparation first).** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
 
 ## Wave release tracker
 
@@ -11,8 +11,8 @@ Update the wave and its technical steps together. Follow the [lane schedule](../
 - [x] **W0** DX2.0 → 1.0. Record the verified starting revision and W1 reservations. *(Integrated `debbbcf9`; [evidence](../dx2-evidence.md#wave-record).)*
 - [x] **W1** 2.0, 1.4 foundations and 1.1. Prove native invalidation and independent Maps discovery. *(Integrated `16ca58a7`; [evidence](../dx2-evidence.md#wave-record).)*
 - [x] **W2** 2.1, 1.4 enforcement and 1.2. Verify package evidence and migrated routes. *(Integrated `2efcd5c9`; [evidence](../dx2-evidence.md#wave-record). Step `1.4` stays open for W3 per schedule.)*
-- [x] **W3** 2.2, 1.3a, 1.3b, completion of 1.4 and 1.5 prototype. Verify ABI and fixture isolation. *(Integrated `93de27df`; [evidence](../dx2-evidence.md#w3-details).)*
-- [ ] **W4** 2.3 → 2.4 and live 1.5 → 1.6. Verify both workstreams on one combined revision.
+- [x] **W3** 2.2, 1.3a, 1.3b, completion of 1.4 and 1.5 prototype. Verify ABI and fixture isolation. *(Integrated `93de27df`/`bc882c0c`; [evidence](../dx2-evidence.md#w3-details).)*
+- [x] **W4** 2.3 → 2.4 and live 1.5 → 1.6. Verify both workstreams on one combined revision. *(Integrated `903884c9`; [evidence](../dx2-evidence.md#w4-details). Closes Stages 1 and 2.)*
 - [ ] **W5** Verify shared preparation, then 3.1a, 3.1b and 3.3. Recheck font lifetime and Android compatibility together.
 - [ ] **W6** 3.2 with native routing and 3.4. Recheck renderer, Web and platform consumers.
 - [ ] **W7** V1 → V2 → V3. Complete the activation record.
@@ -29,16 +29,16 @@ Update the wave and its technical steps together. Follow the [lane schedule](../
 - [x] **1.3a** Isolate subprocess tests and current-configuration sample fixtures, including M2a and M4b. Demonstrate that stale Debug or Release output cannot satisfy the test. *(Integrated `93de27df`; [evidence](../dx2-evidence.md#w3-details).)*
 - [x] **1.3b** Isolate Rust bindgen and SQLite prerequisites. Verify clean formatting and fixture-specific preparation. Verify analyzer loading, generated rows, database native assets and combined query/render behavior. Record remaining feature split decisions. *(Integrated `93de27df`; [evidence](../dx2-evidence.md#w3-details).)*
 - [x] **1.4** Prove quick and affected routes against [required and forbidden cases](../dx2.plan.md#independence-acceptance-cases). Compare actual cold and warm runs. Distinguish private edits from public changes in the same file. Inject a forbidden dependency, an extra lower-layer suite, an unrelated sibling, a missed consumer and an edit during a run. Prove the standard CI gate detects new boundary violations even when product tests pass. Re-estimate. *(Integrated `93de27df`; [evidence](../dx2-evidence.md#w3-details).)*
-- [ ] **1.5** Compare serial and bounded execution across areas. Prove overlapping ready jobs, four simultaneous jobs in the harness, a queued fifth, cross-checkout device exclusion, blocked dependencies, exclusive writes, cancellation, cleanup, exact cases and matching coverage. *(Prototype on synthetic jobs integrated in W3, `93de27df`. Live scheduling is W4.)*
-- [ ] **1.6** Expand sample phases by app and target. Verify isolated desktop publishing or record a serial fallback. Keep timed smoke exclusive, retain retries and prove complete sample selection.
+- [x] **1.5** Compare serial and bounded execution across areas. Prove overlapping ready jobs, four simultaneous jobs in the harness, a queued fifth, cross-checkout device exclusion, blocked dependencies, exclusive writes, cancellation, cleanup, exact cases and matching coverage. *(Integrated `903884c9`; [evidence](../dx2-evidence.md#w4-details). Opt-in until W7.)*
+- [x] **1.6** Expand sample phases by app and target. Verify isolated desktop publishing or record a serial fallback. Keep timed smoke exclusive, retain retries and prove complete sample selection. *(Integrated `903884c9`; [evidence](../dx2-evidence.md#w4-details). Serial publishing retained as documented default fallback.)*
 
 ## Stage 2 · Build boundaries
 
 - [x] **2.0** Validate all native dependency inputs, additions, deletions and feature identities in desktop, Three, iOS and Android builds. *(Integrated `16ca58a7`; [per-step record](../dx2-evidence.md#3-per-step-record).)*
 - [x] **2.1** Geometry compiles without application or renderer dependencies. The runner must reject zero, incomplete or wrong-package results. The parent still exports compatible behavior and real RTL scenes pass. *(Integrated `2efcd5c9`; [per-step record](../dx2-evidence.md#3-per-step-record).)*
 - [x] **2.2** Identify Rendering Contracts independently of implementation files. Verify contract impact reaches producers and consumers. Frame types have one definition. ABI layout and invalid-packet checks pass in both languages. Publish symbol comparisons for relevant configurations. *(Integrated `93de27df`; [evidence](../dx2-evidence.md#w3-details).)*
-- [ ] **2.3** Layout with fake metrics works without text, images or GPU. Compare real metrics, box results, cache decisions and steady-state allocations.
-- [ ] **2.4** Dedicated consumer loads the exact new desktop engine and rejects stale artifacts. Rebuild on contract changes. Static consumers relink.
+- [x] **2.3** Layout with fake metrics works without text, images or GPU. Compare real metrics, box results, cache decisions and steady-state allocations. *(Integrated `903884c9`; [evidence](../dx2-evidence.md#w4-details).)*
+- [x] **2.4** Dedicated consumer loads the exact new desktop engine and rejects stale artifacts. Rebuild on contract changes. Static consumers relink. *(Integrated `903884c9`; [evidence](../dx2-evidence.md#w4-details).)*
 
 ## Stage 3 · Implementation separation
 
