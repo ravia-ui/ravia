@@ -424,8 +424,8 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
             snapshot.add(path, "committed: modified")
         return planner.compose(snapshot, self.graph, self.graph, self.manifest)
 
-    def test_all_69_modules_have_canonical_layer_and_owner_matching_inventory(self):
-        self.assertEqual(69, len(self.manifest["modules"]))
+    def test_all_manifest_modules_have_canonical_layer_and_owner_matching_inventory(self):
+        self.assertEqual(71, len(self.manifest["modules"]))
         for module in self.manifest["modules"]:
             mid = module["id"]
             self.assertIn(mid, inventory_audit.AREA_BY_MODULE, mid)

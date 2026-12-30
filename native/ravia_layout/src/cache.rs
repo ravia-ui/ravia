@@ -1,25 +1,26 @@
-//! Exact, canonical zero-`taffy`-relayout cache for [`crate::layout::RaviaContext`].
+//! Exact, canonical zero-`taffy`-relayout cache for [`crate::LayoutState`].
 //!
 //! Skips `TaffyTree` construction and solving completely when only post-layout visual fields
 //! (`VisualEffect` side-table, colors, shadows, border-radius, `ActiveMotionNoSnap`,
 //! `SelectionHighlight`, or color/decoration-only `RichTextSpan` changes) changed.
 
-use crate::abi::{
+use ravia_frame::abi::{
     Dimension, Edges, ElementNode, LayoutBox, ValidatedFramePacket, ELEMENT_KIND_IMAGE,
     ELEMENT_KIND_TEXT, STYLE_FLAG_ASPECT_RATIO_MASK, STYLE_FLAG_DISPLAY_NONE,
     STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
 };
-use crate::abi_m4b::{
+use ravia_frame::abi_m4b::{
     STYLE_FLAG_DISPLAY_GRID, STYLE_FLAG_GRID_AUTO_FIT, STYLE_FLAG_GRID_ITEM_SPAN,
 };
-use crate::abi_m5a::{
+use ravia_frame::abi_m5a::{
     NodeExt, RichTextSpan, ELEMENT_KIND_RICH_TEXT, NODE_EXT_LAYOUT_FLAGS_MASK,
     RICH_SPAN_LAYOUT_FLAGS_MASK,
 };
-use crate::abi_m7a::NodeLayoutExt;
-use crate::image_cache::ImageStagingStore;
+use ravia_frame::abi_m7a::NodeLayoutExt;
 
-/// Bitmask of [`crate::abi::Style::flags`] bits that affect `taffy` layout output.
+use crate::metrics::ImageMetrics;
+
+/// Bitmask of [`ravia_frame::abi::Style::flags`] bits that affect `taffy` layout output.
 const LAYOUT_STYLE_FLAGS_MASK: u32 = STYLE_FLAG_DISPLAY_NONE
     | STYLE_FLAG_DISPLAY_GRID
     | STYLE_FLAG_GRID_AUTO_FIT
@@ -158,15 +159,15 @@ struct LayoutNodeKey {
 
 impl LayoutNodeKey {
     #[inline]
-    fn from_node(
+    fn from_node<I: ImageMetrics>(
         node: &ElementNode,
         ext: Option<&NodeExt>,
         layout_ext: Option<&NodeLayoutExt>,
-        image_store: &ImageStagingStore,
+        images: &I,
     ) -> Self {
         let s = &node.style;
         let (image_nat_width, image_nat_height) = if node.kind == ELEMENT_KIND_IMAGE {
-            image_store
+            images
                 .natural_dimensions(node.image_handle())
                 .unwrap_or((0, 0))
         } else {
@@ -292,7 +293,20 @@ impl FrameHeaderKey {
     }
 }
 
-/// Reusable steady-state zero-allocation layout cache owned by [`crate::layout::RaviaContext`].
+/// Snapshot of [`LayoutCache`] scratch-buffer capacities for steady-state zero-growth tests.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct CacheScratchCapacities {
+    /// Capacity of cached node keys.
+    pub keys: usize,
+    /// Capacity of cached rich-text span keys.
+    pub span_keys: usize,
+    /// Capacity of cached concatenated UTF-8 text bytes.
+    pub text_bytes: usize,
+    /// Capacity of cached solved [`LayoutBox`] entries.
+    pub boxes: usize,
+}
+
+/// Reusable steady-state zero-allocation layout cache owned by [`crate::LayoutState`].
 pub struct LayoutCache {
     valid: bool,
     header: FrameHeaderKey,
@@ -303,6 +317,7 @@ pub struct LayoutCache {
 }
 
 impl LayoutCache {
+    /// Creates an empty, invalidated layout cache.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -323,16 +338,34 @@ impl LayoutCache {
         }
     }
 
+    /// Marks any stored layout solution invalid without shrinking scratch buffers.
     pub const fn invalidate(&mut self) {
         self.valid = false;
     }
 
+    /// Returns `true` when the cache currently holds a valid solved layout snapshot.
+    #[must_use]
+    pub const fn is_valid(&self) -> bool {
+        self.valid
+    }
+
+    /// Returns the current capacities of the cache's reusable scratch vectors.
+    #[must_use]
+    pub const fn scratch_capacities(&self) -> CacheScratchCapacities {
+        CacheScratchCapacities {
+            keys: self.keys.capacity(),
+            span_keys: self.span_keys.capacity(),
+            text_bytes: self.text_bytes.capacity(),
+            boxes: self.boxes.capacity(),
+        }
+    }
+
     /// Checks whether `packet`'s layout-affecting inputs match the cached frame exactly;
     /// on hit, copies cached [`LayoutBox`]es into `packet.layout_boxes_out` and returns `true`.
-    pub fn try_reuse(
+    pub fn try_reuse<I: ImageMetrics>(
         &self,
         packet: &mut ValidatedFramePacket<'_>,
-        image_store: &ImageStagingStore,
+        images: &I,
     ) -> bool {
         if !self.valid {
             return false;
@@ -350,7 +383,7 @@ impl LayoutCache {
         for (idx, node) in packet.nodes.iter().enumerate() {
             let ext = packet.node_ext(idx);
             let layout_ext = packet.node_layout_ext(idx);
-            let key = LayoutNodeKey::from_node(node, ext, layout_ext, image_store);
+            let key = LayoutNodeKey::from_node(node, ext, layout_ext, images);
             if key != self.keys[idx] {
                 return false;
             }
@@ -395,7 +428,7 @@ impl LayoutCache {
     }
 
     /// Stores the solved layout keys, concatenated text bytes, rich span keys, and [`LayoutBox`] output.
-    pub fn store(&mut self, packet: &ValidatedFramePacket<'_>, image_store: &ImageStagingStore) {
+    pub fn store<I: ImageMetrics>(&mut self, packet: &ValidatedFramePacket<'_>, images: &I) {
         self.valid = false;
         self.header = FrameHeaderKey::from_packet(packet);
         self.keys.clear();
@@ -408,7 +441,7 @@ impl LayoutCache {
             let ext = packet.node_ext(idx);
             let layout_ext = packet.node_layout_ext(idx);
             self.keys
-                .push(LayoutNodeKey::from_node(node, ext, layout_ext, image_store));
+                .push(LayoutNodeKey::from_node(node, ext, layout_ext, images));
             if (node.kind == ELEMENT_KIND_TEXT || node.kind == ELEMENT_KIND_RICH_TEXT)
                 && node.text_utf8_length > 0
             {
@@ -428,5 +461,11 @@ impl LayoutCache {
         }
         self.boxes.extend_from_slice(packet.layout_boxes_out);
         self.valid = true;
+    }
+}
+
+impl Default for LayoutCache {
+    fn default() -> Self {
+        Self::new()
     }
 }

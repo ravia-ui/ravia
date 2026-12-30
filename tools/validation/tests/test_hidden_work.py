@@ -84,6 +84,11 @@ class HiddenWorkTests(unittest.TestCase):
                      'static Task Run(string[] args, string folder) => RunProcessAsync("dotnet", args, folder);',
                      'const string Tool = "dotnet";', 'string with = Run("msbuild", query);', 'Run("cargo", "build");',
                      'string script = Path.Combine(root, "tools", "ravia-cargo-build.sh");',
+                     'string script = Path.Combine(root, "tools/ravia-cargo-build.sh");',
+                     'string script = $"{root}/tools/ravia-cargo-build.sh";',
+                     'Process.Start("bash", "-c \\"dotnet build\\"");',
+                     'Process.Start("/usr/bin/env", "dotnet build");',
+                     'Process.Start("/usr/local/bin/dotnet", ["build", app]);',
                      "await ReleaseEngine.BuildAsync(root);"):
             with self.subTest(line):
                 self.assertEqual(1, len(self.builds(line)))
@@ -95,8 +100,24 @@ class HiddenWorkTests(unittest.TestCase):
             'Assert.Contains(runner.Calls, static c => c.FileName == "dotnet");', 'case ("dotnet", "restore"):',
             'runner.When("dotnet", "build", ok);', 'if (file is "cargo" or "dotnet") { }', '// Run("dotnet", "build");',
             'string text = File.ReadAllText(Path.Combine(root, "tools", "ravia-cargo-build.sh"));',
-            'Assert.Contains("dotnet publish failed", error);'))
+            'Assert.Contains("dotnet publish failed", error);',
+            'throw new InvalidOperationException("Run dotnet build first.");'))
         self.assertEqual(1, len(self.builds('if (file == "dotnet") { Run("dotnet", "build"); }')))
+
+    def test_h2_nested_builds_and_engine_probes_wrapped_in_assertions_are_still_caught(self):
+        for line in (
+            'Assert.Equal(0, await RunProcessAsync("dotnet", ["build", app]));',
+            'Assert.Equal(0, RunProcess("cargo", "build --release"));',
+            'throw new InvalidOperationException(Run("dotnet", "build"));',
+        ):
+            with self.subTest(build=line):
+                self.assertEqual(1, len(self.builds(line)))
+        for line in (
+            'Assert.True(File.Exists(Path.Combine(root, "native/target/debug/libravia_native.dylib")));',
+            'Assert.NotNull(NativeLibrary.Load(root + "/native/target/release/libravia_native.dylib"));',
+        ):
+            with self.subTest(probe=line):
+                self.assertEqual(1, len(self.outputs(line)))
 
     def test_removed_probes_are_reported_in_every_form(self):
         for line in ('string dll = Path.Combine(root, "samples", "Ravia.Samples.M4b", "bin", config, "M4b.dll");',
@@ -104,7 +125,10 @@ class HiddenWorkTests(unittest.TestCase):
                      'string app = root + "/samples/Ravia.Samples.M3a/bin/Debug/net11.0/Ravia.Samples.M3a";',
                      'string app = Path.Combine(root, "samples/Ravia.Samples.M3a", "bin/Debug/net11.0/M3a");',
                      'string engine = Path.Combine(root, "native", "target", "debug", "libravia_native.dylib");',
+                     'string engineDir = Path.Combine(root, "native/target/debug");',
                      'File.Copy(root + "/native/target/release/libravia_native.a", copy);',
+                     'string winBin = root + @"\\samples\\Ravia.Samples.M4b\\bin\\Debug\\M4b.dll";',
+                     'string winBinEsc = root + "\\\\samples\\\\Ravia.Samples.M4b\\\\bin\\\\Debug\\\\M4b.dll";',
                      'Assembly app = Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "One.dll"));',
                      'string folder = Path.Combine(root, "samples", "Ravia.Samples.M4b");\n'
                      'string output = Path.Combine(folder, "net11.0");\nstring dll = Path.Combine(folder, "bin", "M4b.dll");',

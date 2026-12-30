@@ -8,6 +8,7 @@ import posixpath
 import re
 import unicodedata
 
+import coverage
 import graph
 import results
 
@@ -40,10 +41,18 @@ class Evidence:
     suite: str | None = None
     cases: tuple = ()
     allowed_skips: tuple = ()
+    discover: bool = False
+    coverage: bool = False
 
     @staticmethod
-    def of_cases(suite, cases, allowed_skips=()):
-        return Evidence("trx", suite, tuple(sorted(Counter(cases).items())), tuple(allowed_skips))
+    def of_cases(suite, cases, allowed_skips=(), *, coverage=False):
+        return Evidence("trx", suite, tuple(sorted(Counter(cases).items())), tuple(allowed_skips),
+                        discover=False, coverage=coverage)
+
+    @staticmethod
+    def discovered(suite, allowed_skips=(), *, coverage=False):
+        """Live suite evidence when cases are captured from the fresh TRX report and reconciled across runs."""
+        return Evidence("trx", suite, (), tuple(allowed_skips), discover=True, coverage=coverage)
 
     def counter(self):
         return Counter(dict(self.cases))
@@ -165,13 +174,19 @@ def files_of(root, path, skip=()):
 def links_of(root, path, skip=()):
     """(link, whether it leads to a folder) for every link that this path or glob holds."""
     found = []
-    for folder, folders, names in os.walk(Path(root) / fixed_part(path)):
+    root_path = Path(root)
+    for folder, folders, names in os.walk(root_path / fixed_part(path)):
         for name in (*folders, *names):
             link = Path(folder, name)
             if link.is_symlink():
-                text = link.relative_to(root).as_posix()
+                text = link.relative_to(root_path).as_posix()
                 if not any(covers(each, text) for each in skip):
                     found.append((text, link.is_dir()))
+        if skip:
+            folders[:] = [
+                name for name in folders
+                if not any(covers(each, Path(folder, name).relative_to(root_path).as_posix()) for each in skip)
+            ]
     return sorted(found)
 
 
@@ -211,6 +226,13 @@ def shared(job, path, places):
     return any(places.overlap(path, each) for each in (job.resources.shared_writers if job.resources else ()))
 
 
+def overwrites_input(out, inp, places):
+    """Whether a job writing `out` overwrites its own declared input `inp` in place."""
+    if not re.search(r"[*?\[]", out):
+        return any(below(o, i) for o, i in zip(places.of(out), places.of(inp)))
+    return folded(out) == folded(inp) or covers(out, inp)
+
+
 def check_job(job, limits, owners, places):
     problems = []
     if not job.id or job.kind not in KINDS:
@@ -223,7 +245,8 @@ def check_job(job, limits, owners, places):
         problems.append("needs a configuration with a known flavor")
     if not isinstance(job.evidence, Evidence) or job.evidence.source not in ("exit code", "trx"):
         problems.append("names no evidence that can be checked")
-    elif job.evidence.source == "trx" and not (job.evidence.suite and job.evidence.cases):
+    elif job.evidence.source == "trx" and (
+            not job.evidence.suite or (not job.evidence.cases and not job.evidence.discover)):
         problems.append("expects a test report without naming its suite and cases")
     elif job.kind == "test" and job.evidence.source != "trx":
         problems.append("is a test, so an exit code is not enough evidence")
@@ -290,6 +313,10 @@ def validate(jobs, limits, owners, inventories=None, root=None):
                 problems += [f"{job.id}: reads {path}, which holds the link {name} to a folder. Name that folder instead"
                              for name, folder in found if folder]
     for index, job in enumerate(ordered):
+        for inp in job.inputs:
+            for out in job.written:
+                if overwrites_input(out, inp, places):
+                    problems.append(f"{job.id}: writes {out}, which overwrites its own input {inp}")
         for other in ordered[index + 1:]:
             for path in job.written:
                 for theirs in other.written:
@@ -354,4 +381,23 @@ def read_cases(folder, evidence, began):
         method = f"{item['class_full']}.{item['method_name']}"
         if item["outcome"] != "NotExecuted" or {method, item["case_identity"]} & allowed.keys():
             cases[item["assembly"], method, item["case_identity"]] += 1
-    return cases, problems + compare_cases(evidence.counter(), cases)
+    if evidence.cases or not evidence.discover:
+        problems = problems + compare_cases(evidence.counter(), cases)
+    return cases, problems
+
+
+def read_coverage(folder, began, repo_root=None):
+    """(covered_line_sets, problems) from the one canonical Cobertura report in a job's results folder."""
+    folder = Path(folder)
+    reports = [path for path in sorted(folder.rglob("coverage.cobertura.xml"))
+               if not results.is_attachment_mirror(path.relative_to(folder))]
+    if len(reports) != 1:
+        names = ", ".join(path.relative_to(folder).as_posix() for path in reports)
+        return {}, [f"Expected one canonical coverage report, found {len(reports)}{': ' + names if names else ''}"]
+    report = reports[0]
+    if began and report.stat().st_mtime < began:
+        return {}, [f"Stale coverage report {report.relative_to(folder).as_posix()} is older than this run"]
+    lines, parse_problems = coverage.validate_reports_nonempty([report], repo_root=repo_root)
+    if parse_problems:
+        return {}, parse_problems
+    return coverage.covered_line_sets(lines), []

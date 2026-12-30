@@ -128,6 +128,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Ravia.Tests/Ravia.Tests.csproj" />
+    <Project Path="tests/Ravia.Engine.Tests/Ravia.Engine.Tests.csproj" />
     <Project Path="tests/Ravia.Integration.Tests/Ravia.Integration.Tests.csproj" />
     <Project Path="tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj" />
     <Project Path="tests/Ravia.Sqlite.Tests/Ravia.Sqlite.Tests.csproj" />

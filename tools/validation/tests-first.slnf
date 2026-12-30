@@ -4,6 +4,7 @@
     "projects": [
       "tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj",
       "tests/Ravia.Controls.Tests/Ravia.Controls.Tests.csproj",
+      "tests/Ravia.Engine.Tests/Ravia.Engine.Tests.csproj",
       "tests/Ravia.Host.MacOS.Tests/Ravia.Host.MacOS.Tests.csproj",
       "tests/Ravia.Integration.Tests/Ravia.Integration.Tests.csproj",
       "tests/Ravia.MapLibre.Tests/Ravia.MapLibre.Tests.csproj",

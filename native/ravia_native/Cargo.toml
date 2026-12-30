@@ -34,11 +34,11 @@ png = "0.18"
 pollster = "0.4"
 ravia_frame = { path = "../ravia_frame" }
 ravia_geometry = { path = "../ravia_geometry" }
+ravia_layout = { path = "../ravia_layout" }
 ravia_three = { path = "../ravia_three", optional = true }
 raw-window-handle = "0.6"
 resvg = { version = "0.47", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 swash = "0.2"
-taffy = "0.7"
 tiny-skia = "0.12"
 unicode-bidi = "0.3"
 wgpu = "24"

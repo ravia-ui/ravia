@@ -19,7 +19,12 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None
 import fnmatch
 import hashlib
 import json
@@ -674,6 +679,29 @@ def _write_stamp_atomic(stamp_path: Path, real_target: Path, text: str, clamp_mt
     os.replace(tmp_path, final_path)
 
 
+@contextmanager
+def _cargo_profile_lock(real_target: Path, profile: str):
+    """Acquire Cargo's own `<target_dir>/<profile>/.cargo-lock` exclusively (F25 fix).
+
+    Cargo acquires this flock on both desktop and cross-target builds (such as `Ravia.Host.iOS`
+    building `--target aarch64-apple-ios-sim`), so holding it around stamp comparison, build-unit
+    invalidation, and stamp writeback prevents concurrent MSBuild nodes from deleting
+    `.fingerprint/` directories out from under an active `cargo build` process.
+    """
+    if fcntl is None:
+        yield
+        return
+    lock_dir = real_target / profile
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = lock_dir / ".cargo-lock"
+    with lock_path.open("a+b") as lock_fh:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+
+
 def sync_stamp(
     manifest_path: Path, target_dir: Path, package: str, lib_name: str, target_os: str, rid: str,
     profile: str, flavor: str, stamp_file: Path | None = None, triples: list[str] | None = None,
@@ -687,32 +715,33 @@ def sync_stamp(
         manifest_path, package, lib_name, target_os, rid, profile, flavor,
         triples, explicit_features, no_default_features,
     )
-    previous_text: str | None = None
-    if stamp_path.is_file():
-        try:
-            previous_text = stamp_path.read_text(encoding="utf-8")
-        except OSError:
-            previous_text = None
+    with _cargo_profile_lock(real_target, profile):
+        previous_text: str | None = None
+        if stamp_path.is_file():
+            try:
+                previous_text = stamp_path.read_text(encoding="utf-8")
+            except OSError:
+                previous_text = None
 
-    if previous_text == result["stamp_text"]:
-        result.update(changed=False, invalidated=[], stamp_file=str(stamp_path))
-        return result
-
-    if post_build:
-        if previous_text is not None and _parse_stamp_field(previous_text, "sources_digest") == result["sources_digest"]:
-            mtimes = [p.stat().st_mtime_ns for p in (extra_outputs or ()) if p.is_file()]
-            clamp_ns = (min(mtimes) - 1_000_000) if mtimes else None
-            _write_stamp_atomic(stamp_path, real_target, result["stamp_text"], clamp_mtime_ns=clamp_ns)
-            result.update(changed=True, invalidated=[], stamp_file=str(stamp_path))
-        else:
+        if previous_text == result["stamp_text"]:
             result.update(changed=False, invalidated=[], stamp_file=str(stamp_path))
-        return result
+            return result
 
-    crate_names = _crates_to_invalidate(previous_text, result)
-    invalidated = invalidate_cargo_units(real_target, profile, lib_name, crate_names, triples, extra_outputs)
-    _write_stamp_atomic(stamp_path, real_target, result["stamp_text"])
-    result.update(changed=True, invalidated=invalidated, stamp_file=str(stamp_path))
-    return result
+        if post_build:
+            if previous_text is not None and _parse_stamp_field(previous_text, "sources_digest") == result["sources_digest"]:
+                mtimes = [p.stat().st_mtime_ns for p in (extra_outputs or ()) if p.is_file()]
+                clamp_ns = (min(mtimes) - 1_000_000) if mtimes else None
+                _write_stamp_atomic(stamp_path, real_target, result["stamp_text"], clamp_mtime_ns=clamp_ns)
+                result.update(changed=True, invalidated=[], stamp_file=str(stamp_path))
+            else:
+                result.update(changed=False, invalidated=[], stamp_file=str(stamp_path))
+            return result
+
+        crate_names = _crates_to_invalidate(previous_text, result)
+        invalidated = invalidate_cargo_units(real_target, profile, lib_name, crate_names, triples, extra_outputs)
+        _write_stamp_atomic(stamp_path, real_target, result["stamp_text"])
+        result.update(changed=True, invalidated=invalidated, stamp_file=str(stamp_path))
+        return result
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:

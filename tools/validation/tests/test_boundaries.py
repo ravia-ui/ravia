@@ -49,7 +49,9 @@ class LiveBoundaryCheckTests(unittest.TestCase):
         self.assertEqual([], report["ownership_problems"])
         self.assertEqual([], report["dependency_problems"])
         self.assertEqual([], report["fixture_problems"])
+        self.assertEqual([], report["consumer_problems"])
         self.assertGreaterEqual(report["fixtures_checked"], 9)
+        self.assertGreater(report["private_routes_checked"], 40)
 
     # Check 1 negative controls (ownership & schema)
 
@@ -302,6 +304,14 @@ class LiveBoundaryCheckTests(unittest.TestCase):
         )
         self.assertTrue(any("silently widened during execution" in p for p in problems_exec), problems_exec)
 
+    def test_l10_non_tilde_filter_terms_never_wildcard_every_class(self):
+        self.assertTrue(boundaries._filter_term_matches_class("FullyQualifiedName~RadioButtonStateTests", "RadioButtonStateTests"))
+        self.assertTrue(boundaries._filter_term_matches_class("FullyQualifiedName=Ravia.Controls.Tests.RadioButtonStateTests", "RadioButtonStateTests"))
+        self.assertFalse(boundaries._filter_term_matches_class("FullyQualifiedName=OtherTests", "RadioButtonStateTests"))
+        self.assertFalse(boundaries._filter_term_matches_class("FullyQualifiedName=", "RadioButtonStateTests"))
+        self.assertFalse(boundaries._filter_term_matches_class("FullyQualifiedName~", "RadioButtonStateTests"))
+        self.assertFalse(boundaries._filter_term_matches_class("NotAValidFilter", "RadioButtonStateTests"))
+
     def test_b8_explicit_full_fallback_cannot_pass_independence_fixture(self):
         fixture, plan, _ = self._run_fixture("maps-projection-private")
         full_plan = copy.deepcopy(plan)
@@ -309,6 +319,80 @@ class LiveBoundaryCheckTests(unittest.TestCase):
         full_plan["escalations"] = [{"reason": "Forced fallback"}]
         problems = boundaries.evaluate_fixture(fixture, full_plan)
         self.assertTrue(any("Explicit full fallback cannot pass" in p for p in problems), problems)
+
+    # Check 4 negative controls (Condition 7 / Auditor Minor 3 & Minor 6 & Condition 2)
+
+    def test_condition7_dropping_controls_input_users_fails_boundaries_directly(self):
+        manifest = copy.deepcopy(self.manifest)
+        controls = next(m for m in manifest["modules"] if m["id"] == "controls")
+        controls["test_groups"] = [g for g in controls["test_groups"] if g["id"] != "controls-input-users"]
+        problems, checked = boundaries.check_private_consumers(manifest, self.tree, self.graph)
+        self.assertGreater(checked, 40)
+        self.assertTrue(
+            any("RangeSlider.cs" in p and "test.ravia" in p for p in problems),
+            problems,
+        )
+
+    def test_condition7_unregistered_controls_or_maps_consumer_class_fails_boundaries(self):
+        for rel, body, expected_src in (
+            (
+                "tests/Ravia.Tests/UnregisteredRangeSliderConsumerTests.cs",
+                b"using Xunit;\npublic class UnregisteredRangeSliderConsumerTests {\n"
+                b"  [Fact] public void UsesSlider() { var _ = typeof(RangeSlider); }\n}\n",
+                "src/Ravia.Controls/Inputs/RangeSlider.cs",
+            ),
+            (
+                "tests/Ravia.Tests/UnregisteredMapControllerConsumerTests.cs",
+                b"using Xunit;\npublic class UnregisteredMapControllerConsumerTests {\n"
+                b"  [Fact] public void UsesMap() { var _ = typeof(MapController); }\n}\n",
+                "src/Ravia.Maps/MapController.cs",
+            ),
+        ):
+            with self.subTest(rel=rel):
+                tree = self.overlay(added={rel: body})
+                g = graph.build(tree, self.manifest)
+                problems, _ = boundaries.check_private_consumers(self.manifest, tree, g)
+                self.assertTrue(
+                    any(expected_src in p and Path(rel).stem in p for p in problems),
+                    problems,
+                )
+
+    def test_minor6_removed_or_null_consumer_group_filter_raises_clean_manifest_error(self):
+        raw = json.loads((ROOT / "tools/validation/modules.json").read_text(encoding="utf-8"))
+        for mode in ("missing", "null", "blank"):
+            with self.subTest(mode=mode):
+                mutated = copy.deepcopy(raw)
+                controls = next(m for m in mutated["modules"] if m["id"] == "controls")
+                group = next(g for g in controls["test_groups"] if g["id"] == "controls-radio-users")
+                if mode == "missing":
+                    del group["filter"]
+                elif mode == "null":
+                    group["filter"] = None
+                else:
+                    group["filter"] = "   "
+                with self.assertRaises(planner.ManifestError):
+                    planner.normalize(mutated, ROOT)
+
+        # Also guard in-memory mutated manifest inside Composer.compose().
+        manifest = copy.deepcopy(self.manifest)
+        controls = next(m for m in manifest["modules"] if m["id"] == "controls")
+        group = next(g for g in controls["test_groups"] if g["id"] == "controls-radio-users")
+        group["filter"] = None
+        rb = "src/Ravia.Controls/Inputs/RadioButton.cs"
+        text = self.tree.read([rb])[rb].decode("utf-8-sig")
+        snap = changes.Snapshot(changes.Baseline("a" * 40, "b" * 40, "topic", "fixture"), fingerprint="f" * 64)
+        snap.add(rb, "unstaged: modified")
+        with self.assertRaisesRegex(planner.ManifestError, "controls-radio-users.*filter"):
+            planner.compose(snap, self.graph, self.graph, manifest, file_diffs={rb: (text, text + "\n// edit\n")})
+
+    def test_condition2_private_runtime_plan_surfaces_non_replacing_note(self):
+        _, plan, _ = self._run_fixture("runtime-hidpi-private")
+        self.assertTrue(
+            any("Non-replacing affected route (Condition 2)" in note and "Ravia.Three.Tests" in note
+                and "Ravia.Web.Tests" in note and "Ravia.Integration.Tests" in note
+                for note in plan["notes"]),
+            plan["notes"],
+        )
 
 
 class CSharpSurfaceClassificationTests(unittest.TestCase):

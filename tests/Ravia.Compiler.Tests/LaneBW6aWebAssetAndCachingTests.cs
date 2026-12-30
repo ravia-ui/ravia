@@ -217,6 +217,88 @@ public sealed class LaneBW6aWebAssetAndCachingTests
         Assert.DoesNotContain("javascript:alert(1)", webSection, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void AssetBootstrap_PackageWithBothAssetsAndFonts_MergesAnchorAndEntries()
+    {
+        // External package declaring BOTH [assembly: RaviaAssetPackage] and [assembly: RaviaFontPackage].
+        const string dualExtPkgCs = """
+            [assembly: global::Ravia.RaviaAssetPackage("DualExtPkg", typeof(global::DualExtAnchor), new string[] { "assets/banner.png" })]
+            [assembly: global::Ravia.RaviaFontPackage("DualExtPkg", typeof(global::DualExtAnchor), new string[] { "BrandSans|fonts/BrandSans.ttf" })]
+            public sealed class DualExtAnchor { }
+            """;
+
+        CSharpCompilation dualExtComp = RazorParserTests.CreateBaseCompilation(
+            [CSharpSyntaxTree.ParseText(dualExtPkgCs)]);
+        MetadataReference dualExtRef = dualExtComp.ToMetadataReference();
+
+        const string markup = """
+            <Col Class="p-4">
+                <Image Src="asset://assets/local.png" Alt="Local" Class="w-8 h-8" />
+                <Image Src="asset://DualExtPkg/assets/banner.png" Alt="Banner" Class="w-full" />
+            </Col>
+            """;
+
+        // Current project carries BOTH _RaviaAssetManifest (empty AnchorTypeName) and _RaviaFontManifest (non-empty AnchorTypeName),
+        // exercising the merge path in WebAssetBootstrapEmitter.Emit where a FontPackageEntry populates an existing slot's AnchorTypeName.
+        var opts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["build_property._RaviaAssetManifest"] = "assets/local.png",
+            ["build_property._RaviaFontManifest"] = "Inter=fonts/Inter-Regular.ttf",
+        };
+
+        (GeneratorDriverRunResult res, Compilation comp) = LaneBW6aWebCssEmitterTests.RunWebGenerator(
+            [("DualAssetFontPage.ravia", markup)],
+            referenceRaviaWeb: true,
+            extraOptions: opts,
+            extraReferences: [dualExtRef]);
+
+        Assert.Empty(res.Diagnostics);
+        Assert.Empty(comp.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+
+        string bootstrapCs = res.GeneratedTrees
+            .Single(static t => t.FilePath.Contains("RaviaWebAssetsBootstrap", StringComparison.Ordinal))
+            .ToString();
+
+        // Current project merges its local asset and local font into one registration.
+        Assert.Contains(
+            "RegisterPackage(\"TestWebApp\", typeof(__RaviaWebAssetsBootstrap).Assembly, \"assets/local.png\", \"fonts/Inter-Regular.ttf\");",
+            bootstrapCs,
+            StringComparison.Ordinal);
+
+        // External package merges both its asset and its font under its explicit anchor type.
+        Assert.Contains(
+            "RegisterPackage(\"DualExtPkg\", typeof(global::DualExtAnchor).Assembly, \"assets/banner.png\", \"fonts/BrandSans.ttf\");",
+            bootstrapCs,
+            StringComparison.Ordinal);
+
+        // Direct unit check for an external AssetPackageEntry with empty AnchorTypeName merged with a FontPackageEntry supplying an anchor type.
+        var assetEntry = new Ravia.Compiler.Assets.AssetPackageEntry(
+            "MergedExt",
+            string.Empty,
+            isCurrentProject: false,
+            Ravia.Compiler.Parsing.EquatableArray<string>.FromList(["assets/icon.svg"]));
+        var fontEntry = new Ravia.Compiler.Assets.FontPackageEntry(
+            "MergedExt",
+            "global::MergedFontAnchor",
+            isCurrentProject: false,
+            Ravia.Compiler.Parsing.EquatableArray<Ravia.Compiler.Assets.FontManifestEntry>.FromList(
+                [new Ravia.Compiler.Assets.FontManifestEntry("Mono", "fonts/Mono.ttf")]));
+
+        string? directBootstrap = Ravia.Compiler.WebCss.WebAssetBootstrapEmitter.Emit(
+            "MyApp",
+            new Ravia.Compiler.Assets.AssetPackageTable(
+                Ravia.Compiler.Parsing.EquatableArray<string>.Empty,
+                Ravia.Compiler.Parsing.EquatableArray<Ravia.Compiler.Assets.AssetPackageEntry>.FromList([assetEntry])),
+            new Ravia.Compiler.Assets.FontPackageTable(
+                Ravia.Compiler.Parsing.EquatableArray<Ravia.Compiler.Assets.FontPackageEntry>.FromList([fontEntry])));
+
+        Assert.NotNull(directBootstrap);
+        Assert.Contains(
+            "RegisterPackage(\"MergedExt\", typeof(global::MergedFontAnchor).Assembly, \"assets/icon.svg\", \"fonts/Mono.ttf\");",
+            directBootstrap!,
+            StringComparison.Ordinal);
+    }
+
     private static void AssertStepNotModified(GeneratorRunResult runResult, string stepName)
     {
         Assert.True(runResult.TrackedSteps.TryGetValue(stepName, out ImmutableArray<IncrementalGeneratorRunStep> steps), $"Tracked step '{stepName}' missing.");

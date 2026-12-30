@@ -345,7 +345,7 @@ def write(root, report):
     return path.relative_to(root)
 
 
-def start(root, mode, base=None, execute=stream):
+def start(root, mode, base=None, execute=stream, *, schedule=False, workers=2):
     clock = time.monotonic()
     now = datetime.now(timezone.utc)
     report = {"schema_version": 1, "id": f"{now:%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}", "mode": mode,
@@ -398,6 +398,65 @@ def start(root, mode, base=None, execute=stream):
                      *(f"Chose {reason}" for reason in run.why),
                      f"Runs: {', '.join(label(item) for item in run.items) or 'nothing'}"]:
             say(f"[{mode}] {line}")
+        if schedule:
+            import live_schedule
+            try:
+                dag = live_schedule.plan_to_jobs(root, plan, manifest, mode=mode)
+                if not dag and not run.unchecked:
+                    return finish("nothing verified", 0, ["No schedulable checks applied. Nothing was verified."])
+                limits = live_schedule._default_limits(workers=workers)
+                proven = () if workers == 1 else live_schedule.DEFAULT_PROVEN
+                sched_report = live_schedule.submit_jobs(root, dag, limits=limits, proven=proven) if dag else {
+                    "outcome": "passed", "problems": [], "jobs": {}, "wall_seconds": 0.0,
+                }
+                live_schedule.verify_scheduled_results(sched_report, run.items, manifest=manifest)
+                report["schedule"] = live_schedule.serialize_report(sched_report)
+                # Populate run.done (including tests counts) and judge through unchanged() + verdict() (M3/L11).
+                jobs_by_id = sched_report.get("jobs", {})
+                for item in run.items:
+                    name = label(item)
+                    subject = item.get("subject") or ""
+                    alt_jid = f"{item['check']}:{Path(subject).stem}" if subject else item["check"]
+                    rec = jobs_by_id.get(item["check"]) or jobs_by_id.get(alt_jid)
+                    if rec is None:
+                        run.done[name] = {
+                            "check": name, "command": direct_command(item["command"]), "filter": item.get("filter"),
+                            "status": "failed", "seconds": 0.0,
+                            "problems": sched_report.get("problems") or ["Scheduled job did not run"],
+                        }
+                        continue
+                    began = rec.get("began")
+                    ended = rec.get("ended")
+                    secs = round(ended - began, 2) if (began is not None and ended is not None) else 0.0
+                    status = rec.get("status", "failed")
+                    if status in ("invalid", "not run"):
+                        status = "failed"
+                    tests_info = rec.get("tests")
+                    if tests_info is None and rec.get("cases"):
+                        count = sum(rec["cases"].values())
+                        tests_info = {"source": "trx", "executed": count, "failed": 0, "skipped": {}}
+                    run.done[name] = {
+                        "check": name, "command": direct_command(item["command"]), "filter": item.get("filter"),
+                        "status": status, "seconds": secs, "exit": rec.get("exit"),
+                        "tests": tests_info,
+                        "problems": list(rec.get("problems") or ()),
+                    }
+                if sched_report.get("outcome") == "stale":
+                    run.stale = True
+                elif sched_report.get("outcome") not in ("passed", None) and not any(
+                    d["status"] != "passed" for d in run.done.values()
+                ):
+                    run.error = "; ".join(sched_report.get("problems") or [f"Scheduler ended as {sched_report.get('outcome')}"])
+                run.unchanged()
+            except Interrupted as exc:
+                for item in run.done.values():
+                    if "exit" not in item and item["status"] == "failed":
+                        item["problems"] = ["Interrupted"]
+                return finish("interrupted", 128 + exc.number, summary(run, "interrupted"))
+            except (changes.GitError, OSError) as exc:
+                run.error = str(exc) or repr(exc)
+            result, code = verdict(run)
+            return finish(result, code, summary(run, result))
         try:
             run.all()
         except Interrupted as exc:
@@ -415,6 +474,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("mode", choices=MODES)
     parser.add_argument("--base", help="commit to compare with, instead of the default baseline")
+    parser.add_argument("--schedule", action="store_true",
+                        help="opt-in: execute checks via the Step 1.5 bounded scheduler (default remains sequential)")
+    parser.add_argument("--workers", type=int, default=2,
+                        help="max concurrent workers when --schedule is set (default: 2)")
     args = parser.parse_args(argv)
 
     def interrupt(number, _):
@@ -424,7 +487,7 @@ def main(argv=None):
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, interrupt)
     try:
-        return start(ROOT, args.mode, args.base)
+        return start(ROOT, args.mode, args.base, schedule=args.schedule, workers=args.workers)
     except Interrupted as exc:
         return 128 + exc.number
 

@@ -36,14 +36,13 @@ pub mod image_compressed;
 pub mod image_decode;
 pub mod image_encode;
 pub mod layout;
-mod layout_cache;
-pub mod layout_direction;
 mod native_heap;
 pub use ravia_frame::{
     abi_m13, abi_m4b, abi_m5a, abi_m5a2, abi_m5b1, abi_m6c, abi_m7a, abi_surface, abi_video,
     abi_viewport, abi_visual,
 };
 pub use ravia_geometry::overlay;
+pub use ravia_layout::direction as layout_direction;
 pub mod paint_common;
 pub mod platform;
 #[cfg(any(

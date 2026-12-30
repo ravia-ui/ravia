@@ -50,7 +50,43 @@ def check(command, notes=NOTES, pause=PAUSE_SECONDS):
     return status if status >= 0 else 128 - status
 
 
+def parse_cli(argv):
+    """Parse optional leading --notes and --pause flags before the app command.
+
+    Default invocation (`smoke.py <app> [args...]`) stays 100% backward-compatible with Makefile.
+    """
+    notes = NOTES
+    pause = PAUSE_SECONDS
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--":
+            index += 1
+            break
+        if arg == "--notes":
+            if index + 1 >= len(argv):
+                raise SystemExit("smoke.py: --notes requires a path")
+            notes = Path(argv[index + 1])
+            index += 2
+        elif arg.startswith("--notes="):
+            notes = Path(arg.split("=", 1)[1])
+            index += 1
+        elif arg == "--pause":
+            if index + 1 >= len(argv):
+                raise SystemExit("smoke.py: --pause requires a number of seconds")
+            pause = float(argv[index + 1])
+            index += 2
+        elif arg.startswith("--pause="):
+            pause = float(arg.split("=", 1)[1])
+            index += 1
+        else:
+            break
+    command = argv[index:]
+    if not command:
+        raise SystemExit("usage: smoke.py [--notes <path>] [--pause <sec>] [--] <app> [args...]")
+    return command, notes, pause
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit("usage: smoke.py <app> [args...]")
-    sys.exit(check(sys.argv[1:]))
+    cmd, notes_path, pause_sec = parse_cli(sys.argv[1:])
+    sys.exit(check(cmd, notes=notes_path, pause=pause_sec))

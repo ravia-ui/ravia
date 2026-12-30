@@ -39,7 +39,7 @@
                       ReferenceOutputAssembly="false"
                       PrivateAssets="all"
                       SetTargetFramework="TargetFramework=netstandard2.0"
-                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained;RaviaNativeFlavor" />
   </ItemGroup>
 
   <!--

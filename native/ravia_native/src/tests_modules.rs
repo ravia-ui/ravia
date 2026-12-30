@@ -5,6 +5,8 @@ mod tests;
 #[cfg(test)]
 mod tests_font_fallback;
 #[cfg(test)]
+mod tests_layout_parity;
+#[cfg(test)]
 mod tests_motion;
 #[cfg(all(
     test,

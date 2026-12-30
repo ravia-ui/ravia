@@ -1,4 +1,4 @@
-"""Run independent validation jobs side by side. A prototype: no gate or Make target uses it yet.
+"""Run independent validation jobs side by side under bounded resources and reservations.
 
 One thread decides everything, so its rules need no locks of their own. A job starts once its own
 dependencies passed and nothing that runs conflicts with it. There is no barrier between building and
@@ -6,12 +6,13 @@ testing. A job without known resources, or of a class whose overlap is not prove
 makes one worker and an empty `proven` set the sequential reference. Unix only, like cleanup.py.
 """
 
-from collections import Counter
+from collections import Counter, defaultdict
 import hashlib
 import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -25,27 +26,67 @@ import reservations
 # scheduler dies first, the child reads the end of the pipe and leaves.
 GATE = 'IFS= read -r go && [ "$go" = go ] && exec "$@" </dev/null'
 OBSERVE_SECONDS = 0.5
+FIRST_SAMPLE_SECONDS = 0.05
 FAILED = ("failed", "blocked", "invalid")
+
+
+def _stat_tuple(path):
+    try:
+        info = os.stat(path)
+        return (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    except FileNotFoundError:
+        return None
 
 
 def signature(root, names):
     """Changes with every write, also one that keeps the modification time or restores the old text."""
-    found = {}
-    for name in names:
-        try:
-            info = os.stat(Path(root) / name)
-            found[name] = (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-        except FileNotFoundError:
-            found[name] = None
-    return found
+    root = Path(root)
+    return {name: _stat_tuple(root / name) for name in names}
+
+
+def dir_signatures(root, path, skip=()):
+    """Stat signatures of watched directories under `path`, so unchanged trees avoid re-walking."""
+    root = Path(root)
+    fixed = model.fixed_part(path)
+    top = root / fixed if fixed else root
+    if top.is_file():
+        return {}
+    if not top.is_dir():
+        return {fixed: None}
+    dirs = {}
+    for folder, subdirs, _ in os.walk(top):
+        rel = Path(folder).relative_to(root).as_posix()
+        rel_key = "" if rel == "." else rel
+        if rel_key and any(model.covers(each, rel_key) for each in skip):
+            subdirs[:] = []
+            continue
+        dirs[rel_key] = _stat_tuple(folder)
+        subdirs[:] = [
+            name for name in subdirs
+            if not any(model.covers(each, f"{rel_key}/{name}" if rel_key else name) for each in skip)
+        ]
+    return dirs
+
+
+def file_digest(root, name):
+    return hashlib.sha256((Path(root) / name).read_bytes()).hexdigest()
+
+
+def digest_from_map(digests):
+    total = hashlib.sha256()
+    for name in sorted(digests):
+        total.update(f"{name}\0{digests[name]}\n".encode())
+    return total.hexdigest()
 
 
 def digest(root, names):
-    total = hashlib.sha256()
-    for name in sorted(names):
-        content = hashlib.sha256((Path(root) / name).read_bytes()).hexdigest()
-        total.update(f"{name}\0{content}\n".encode())
-    return total.hexdigest()
+    return digest_from_map({name: file_digest(root, name) for name in sorted(names)})
+
+
+def _expand_command(command, folder):
+    results_dir = str(folder / "results")
+    tmp_dir = str(folder / "tmp")
+    return [arg.replace("{job_results}", results_dir).replace("{job_tmp}", tmp_dir) for arg in command]
 
 
 class Active:
@@ -56,6 +97,16 @@ class Active:
         self.folder, self.log, self.began, self.clock = folder, log, began, clock
         self.nested = processes.NestedBuilds()
         self.observed = clock
+        self.sampled = False
+        self.peak_rss_bytes = 0
+        self.current_rss_bytes = 0
+
+    def record_rss(self, rss_bytes):
+        if rss_bytes is None or rss_bytes < 0:
+            return
+        self.current_rss_bytes = rss_bytes
+        if rss_bytes > self.peak_rss_bytes:
+            self.peak_rss_bytes = rss_bytes
 
 
 class Scheduler:
@@ -79,8 +130,16 @@ class Scheduler:
         self.observer, self.clock, self.poll, self.wait_limit = observer, clock, poll, wait_limit
         self.pending, self.running, self.records = {}, {}, {}
         self.requests, self.reasons, self.overtaken, self.waits = {}, {}, Counter(), {}
-        self.sources = set()  # inputs that exist before the run
-        self.expected = {}   # path or glob -> signature that must not change while it is in use
+        self.wait_started = {}       # job_id -> (reason, started_clock)
+        self.blocked_seconds = defaultdict(float)
+        self.sources = set()         # inputs that exist before the run
+        self.expected = {}           # path or glob -> {rel_file: stat_tuple}
+        self.watched_dirs = {}       # path or glob -> {rel_dir: stat_tuple}
+        self.expected_digests = {}   # rel_file -> sha256 hex digest (computed once per capture)
+        self.poll_metrics = {"walks": 0, "stat_checks": 0, "content_reads": 0}
+        self.run_peak_rss_bytes = 0
+        self.run_started = None
+        self.run_ended = None
         self.events, self.started, self.problems = [], [], []
         self.outcome = None
 
@@ -90,9 +149,28 @@ class Scheduler:
         if self.observer:
             self.observer(entry)
 
+    def _finish_wait(self, job_id):
+        entry = self.wait_started.pop(job_id, None)
+        if entry is not None:
+            reason, started = entry
+            elapsed = max(0.0, self.clock() - started)
+            self.blocked_seconds[reason] += elapsed
+
+    def _capture_expected(self, path, *, read_content=True):
+        skip = self.written if path in self.sources else ()
+        found = self.files(path)
+        self.poll_metrics["walks"] += 1
+        self.watched_dirs[path] = dir_signatures(self.root, path, skip)
+        self.expected[path] = signature(self.root, found)
+        if read_content:
+            for name in found:
+                self.expected_digests[name] = file_digest(self.root, name)
+                self.poll_metrics["content_reads"] += 1
+
     # -- the run --------------------------------------------------------------------------
 
     def run(self):
+        self.run_started = self.clock()
         self.problems = [f"watch {problem}" for path in self.watch if (problem := model.misnamed(path))] \
             + model.validate(self.jobs, self.limits, self.cleanups, self.inventories, self.root)
         self.places = model.Places(self.root)
@@ -106,18 +184,22 @@ class Scheduler:
                 self.problems.append(f"Input {path} does not exist, and no job makes it")
         if self.problems:
             self.outcome = "refused"
+            self.run_ended = self.clock()
             return self.report()
         self.priority = self.priorities()
-        self.expected = {path: signature(self.root, self.files(path)) for path in self.sources}
-        self.source = digest(self.root, {name for found in self.expected.values() for name in found})
+        for path in sorted(self.sources):
+            self._capture_expected(path, read_content=True)
+        source_names = {name for found in self.expected.values() for name in found}
+        self.source = digest_from_map({name: self.expected_digests[name] for name in source_names})
         before = self.watched()
         self.pending = {job.id: job for job in self.jobs}
         with tempfile.TemporaryDirectory(prefix="ravia-jobs-") as scratch:
             self.scratch = Path(scratch)
             try:
                 self.loop()
-                if self.outcome is None and self.changed():
-                    self.abort("stale", self.changed())
+                if self.outcome is None:
+                    if change := self.changed(full=True):
+                        self.abort("stale", change)
             except BaseException as exc:  # Also a signal. Nothing may outlive the run.
                 self.observer = None  # It may be what failed, and must not stop the reaping.
                 self.abort("interrupted", type(exc).__name__)
@@ -126,15 +208,21 @@ class Scheduler:
                 self.drain()
                 self.clean()
         self.check_writes(before)
+        self.run_ended = self.clock()
         return self.report()
 
     def loop(self):
+        stat_interval = 0.25 if (self.clock is time.monotonic and self.poll >= 0.02) else 0.0
+        last_stat = self.clock() - stat_interval
         while self.pending or self.running:
             self.collect()
             if self.cancel.is_set():
                 return self.abort("cancelled", "Cancelled")
-            if change := self.changed():
-                return self.abort("stale", change)
+            now = self.clock()
+            if now - last_stat >= stat_interval:
+                last_stat = now
+                if change := self.changed(full=False):
+                    return self.abort("stale", change)
             for active in self.running.values():
                 if self.clock() - active.clock >= active.job.timeout:
                     return self.abort("timeout", f"{active.job.id} ran longer than {active.job.timeout} s")
@@ -150,6 +238,8 @@ class Scheduler:
         self.outcome = outcome
         self.problems.append(reason)
         self.note(outcome, detail=reason)
+        for job_id in list(self.wait_started):
+            self._finish_wait(job_id)
         interrupted = list(self.running)
         self.drain()
         for name in interrupted:
@@ -160,7 +250,7 @@ class Scheduler:
         if outcome == "stale":
             for record in self.records.values():
                 if record["status"] in ("passed", "failed"):
-                    record.update(status="invalid", cases=None, outputs=None,
+                    record.update(status="invalid", cases=None, outputs=None, coverage_lines=None,
                                   problems=[*record["problems"], reason])
 
     def drain(self):
@@ -214,6 +304,7 @@ class Scheduler:
 
     def dispatch(self):
         for name in [name for name in self.pending if self.block(name)]:
+            self._finish_wait(name)
             del self.pending[name]
         ready = [job for job in self.pending.values()
                  if all(self.records.get(need, {}).get("status") == "passed" for need in job.depends)]
@@ -225,11 +316,14 @@ class Scheduler:
                 request = self.requests.setdefault(job.id, self.reserve.request(job.id, self.wants(job)))
                 reason = None if request.attempt() else request.reason
             if reason is None:
+                self._finish_wait(job.id)
                 self.start(job)
                 self.overtaken.update(passed)
                 continue
             if self.reasons.get(job.id) != reason:
+                self._finish_wait(job.id)
                 self.reasons[job.id] = reason
+                self.wait_started[job.id] = (reason, self.clock())
                 self.note("waiting", job.id, reason)
             if here:
                 # Another checkout may hold a device for long, so only a wait for our own jobs counts.
@@ -238,6 +332,7 @@ class Scheduler:
                     return
             elif self.wait_limit is not None \
                     and self.clock() - self.waits.setdefault(job.id, self.clock()) >= self.wait_limit:
+                self._finish_wait(job.id)
                 self.requests.pop(job.id).release()
                 del self.pending[job.id]
                 self.finish(job.id, "failed", [f"Waited longer than {self.wait_limit} s: {reason}"])
@@ -297,14 +392,17 @@ class Scheduler:
         # Its outputs may change from now on, also those that an earlier shared writer left.
         for path in [path for path in self.expected if path not in self.sources
                      and any(self.places.overlap(path, mine) for mine in job.written)]:
-            del self.expected[path]
+            for fname in self.expected.pop(path):
+                self.expected_digests.pop(fname, None)
+            self.watched_dirs.pop(path, None)
         env = {**self.env, "TMPDIR": f"{folder}/tmp/", "TMP": f"{folder}/tmp", "TEMP": f"{folder}/tmp",
                "JOB_RESULTS": f"{folder}/results"}
+        command = _expand_command(job.command, folder)
         began, clock = time.time() - 1, self.clock()
         request = self.requests.pop(job.id)
         with (folder / "output.log").open("wb") as log:
             try:
-                process = subprocess.Popen(["/bin/sh", "-c", GATE, job.id, *job.command], cwd=self.root / job.cwd,
+                process = subprocess.Popen(["/bin/sh", "-c", GATE, job.id, *command], cwd=self.root / job.cwd,
                                            env=env, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
                                            start_new_session=True)
             except OSError as exc:
@@ -323,50 +421,98 @@ class Scheduler:
         except BrokenPipeError:
             pass  # It is gone already. Its exit code says so.
 
+    def _poll_child(self, active):
+        """Non-blocking poll that also captures kernel ru_maxrss via os.wait4 when the child exits."""
+        if active.process.returncode is not None:
+            return active.process.returncode
+        if hasattr(os, "wait4"):
+            try:
+                pid, status, rusage = os.wait4(active.process.pid, os.WNOHANG)
+            except ChildProcessError:
+                return active.process.poll()
+            if pid == 0:
+                return None
+            code = os.waitstatus_to_exitcode(status)
+            active.process.returncode = code
+            rss = rusage.ru_maxrss if sys.platform == "darwin" else rusage.ru_maxrss * 1024
+            active.record_rss(rss)
+            return code
+        return active.process.poll()
+
     def collect(self):
+        sampled_any = False
         for name, active in list(self.running.items()):
-            if active.process.poll() is None:
-                self.observe(active)
-                if active.nested.seen and not (active.job.resources and active.job.resources.nested_workers):
+            if self._poll_child(active) is None:
+                if self.observe(active):
+                    sampled_any = True
+                if (active.job.kind == "test" and active.nested.seen
+                        and not (active.job.resources and active.job.resources.nested_workers)):
                     found = ", ".join(sorted(set(active.nested.seen.values())))
                     self.end(name, [f"Started a build of its own: {found}"])
                 continue
             self.end(name)
+        if sampled_any and self.running:
+            concurrent_rss = sum(active.current_rss_bytes for active in self.running.values())
+            if concurrent_rss > self.run_peak_rss_bytes:
+                self.run_peak_rss_bytes = concurrent_rss
 
     def observe(self, active):
-        if active.job.kind == "test" and self.clock() - active.observed >= OBSERVE_SECONDS:
-            active.observed = self.clock()
-            active.nested.observe(active.process.pid)
+        elapsed = self.clock() - active.observed
+        due = (not active.sampled and elapsed >= FIRST_SAMPLE_SECONDS) or elapsed >= OBSERVE_SECONDS
+        if not due:
+            return False
+        active.observed = self.clock()
+        active.sampled = True
+        rss = active.nested.observe(active.process.pid)
+        active.record_rss(rss)
+        return True
 
     def end(self, name, problems=()):
         """Reap the whole group before looking at what it left, so that nothing still writes."""
         active, job = self.running[name], self.known[name]
+        if active.process.returncode is None and active.nested.supported:
+            rss = active.nested.observe(active.process.pid)
+            active.record_rss(rss)
         cleanup.stop_group(active.process)
         active.request.release()
         del self.running[name]
+        if active.peak_rss_bytes > self.run_peak_rss_bytes:
+            self.run_peak_rss_bytes = active.peak_rss_bytes
         code = active.process.returncode
         problems = [*problems, *([f"Exit code {code}"] if code else [])]
         cases = None
+        coverage_lines = None
         if job.evidence.source == "trx":
             cases, found = model.read_cases(active.folder / "results", job.evidence, active.began)
             problems += found
+            if job.evidence.coverage:
+                coverage_lines, cov_problems = model.read_coverage(
+                    active.folder / "results", active.began, repo_root=self.root)
+                problems += cov_problems
         outputs = {}
         for path in job.outputs:
-            if files := self.files(path):
+            # Declared outputs are read directly (never skipped by self.written).
+            if files := model.files_of(self.root, path):
                 outputs[path] = digest(self.root, files)
             else:
                 problems.append(f"Declared output {path} is missing")
         for path in [path for each in self.started for path in self.known[each].written if each not in self.running]:
             if path not in self.sources and any(self.places.overlap(path, mine) for mine in job.written):
-                self.expected[path] = signature(self.root, self.files(path))
+                self._capture_expected(path, read_content=True)
+        rss_val = active.peak_rss_bytes if (active.peak_rss_bytes > 0 or active.nested.supported) else None
+        full_text = active.log.read_text(encoding="utf-8", errors="replace")
         self.finish(name, "failed" if problems else "passed", problems, exit=code, cases=cases, outputs=outputs,
-                    began=active.clock, ended=self.clock(),
-                    log=active.log.read_text(encoding="utf-8", errors="replace")[-2000:])
+                    coverage_lines=coverage_lines, began=active.clock, ended=self.clock(),
+                    peak_rss_bytes=rss_val, nested_builds=active.nested.summary(),
+                    log=full_text[-2000:], full_log=full_text)
 
     def finish(self, name, status, problems, **details):
         job = self.known[name]
-        self.records[name] = {"job": name, "kind": job.kind, "status": status, "problems": list(problems),
-                              "cases": None, "outputs": None, "cleanup_owner": job.cleanup_owner, **details}
+        self.records[name] = {
+            "job": name, "kind": job.kind, "job_class": job.job_class, "status": status,
+            "problems": list(problems), "cases": None, "outputs": None, "coverage_lines": None,
+            "peak_rss_bytes": None, "cleanup_owner": job.cleanup_owner, **details,
+        }
         self.note("finished", name, status)
 
     # -- files ----------------------------------------------------------------------------
@@ -375,13 +521,50 @@ class Scheduler:
         """What a job writes inside a source folder is no input, but everything else there is."""
         return model.files_of(self.root, path, self.written if path in self.sources else ())
 
-    def changed(self):
-        """The first input, or finished output, that is no longer what the jobs used."""
-        for path, before in self.expected.items():
-            now = signature(self.root, self.files(path))
-            if now != before:
-                names = sorted(name for name in now.keys() | before.keys() if now.get(name) != before.get(name))
-                return f"{names[0]} changed during the run"
+    def changed(self, *, full=False):
+        """The first input, or finished output, that is no longer what the jobs used.
+
+        On fast polls (`full=False`), avoids directory re-walks when directory stats are unchanged
+        and performs zero file content reads when file stats are unchanged. On `full=True` (end of
+        run), re-walks and verifies SHA-256 content digests against the start-of-run snapshot.
+        """
+        for path, before in list(self.expected.items()):
+            skip = self.written if path in self.sources else ()
+            need_walk = full
+            if not need_walk:
+                tracked_dirs = self.watched_dirs.get(path, {})
+                for rel_dir, before_dir in tracked_dirs.items():
+                    target = self.root / rel_dir if rel_dir else self.root
+                    if _stat_tuple(target) != before_dir:
+                        need_walk = True
+                        break
+            if need_walk:
+                found_files = self.files(path)
+                self.poll_metrics["walks"] += 1
+                now = signature(self.root, found_files)
+                self.poll_metrics["stat_checks"] += len(now)
+                if now != before:
+                    names = sorted(name for name in now.keys() | before.keys() if now.get(name) != before.get(name))
+                    return f"{names[0]} changed during the run"
+                # Refresh dir stats if only a skipped output dir inside a watched folder changed.
+                self.watched_dirs[path] = dir_signatures(self.root, path, skip)
+            else:
+                for name, before_stat in before.items():
+                    self.poll_metrics["stat_checks"] += 1
+                    if _stat_tuple(self.root / name) != before_stat:
+                        return f"{name} changed during the run"
+            if full:
+                for name in sorted(before):
+                    expected_hash = self.expected_digests.get(name)
+                    if expected_hash is None:
+                        continue
+                    self.poll_metrics["content_reads"] += 1
+                    try:
+                        actual_hash = file_digest(self.root, name)
+                    except OSError:
+                        return f"{name} changed during the run"
+                    if actual_hash != expected_hash:
+                        return f"{name} changed during the run"
         return None
 
     def watched(self):
@@ -396,15 +579,69 @@ class Scheduler:
                     and self.outcome != "stale":
                 self.problems.append(f"{name} was written, but no job declares it")
 
+    def _longest_chain_seconds(self):
+        """Actual critical path (longest dependency chain duration) across executed jobs."""
+        if self.outcome == "refused":
+            return 0.0
+        memo = {}
+        visiting = set()
+
+        def depth(name):
+            if name in memo:
+                return memo[name]
+            if name in visiting:
+                return 0.0
+            visiting.add(name)
+            rec = self.records.get(name, {})
+            dur = (rec["ended"] - rec["began"]) if ("began" in rec and "ended" in rec) else 0.0
+            dep_max = max((depth(dep) for dep in self.known[name].depends if dep in self.known), default=0.0)
+            visiting.discard(name)
+            memo[name] = dur + dep_max
+            return memo[name]
+        return round(max((depth(name) for name in self.known), default=0.0), 4)
+
+    def _merged_coverage(self):
+        merged = {}
+        has_any = False
+        for record in self.records.values():
+            cov = record.get("coverage_lines")
+            if cov is not None:
+                has_any = True
+                for asm, lines in cov.items():
+                    merged.setdefault(asm, set()).update(lines)
+        if not has_any:
+            return None
+        return {asm: sorted(lines) for asm, lines in sorted(merged.items())}
+
     def report(self):
         """The run passed only when every job did and nothing else went wrong."""
         if self.outcome is None:
             done = len(self.records) == len(self.jobs) and all(
                 record["status"] == "passed" for record in self.records.values())
             self.outcome = "passed" if done and self.jobs and not self.problems else "failed"
-        return {"outcome": self.outcome, "problems": self.problems, "source": getattr(self, "source", None),
-                "workers": self.limits.workers, "jobs": self.records, "events": self.events,
-                "alone": {job.id: reason for job in self.jobs if (reason := self.alone(job))}}
+        job_peaks = [r["peak_rss_bytes"] for r in self.records.values() if r.get("peak_rss_bytes") is not None]
+        max_job_peak = max(job_peaks) if job_peaks else None
+        run_peak = self.run_peak_rss_bytes if (self.run_peak_rss_bytes > 0 or job_peaks) else None
+        wall = round(self.run_ended - self.run_started, 4) if (
+            self.run_started is not None and self.run_ended is not None) else 0.0
+        return {
+            "outcome": self.outcome,
+            "problems": self.problems,
+            "source": getattr(self, "source", None),
+            "workers": self.limits.workers,
+            "wall_seconds": wall,
+            "longest_chain_seconds": self._longest_chain_seconds(),
+            "blocked_seconds": {k: round(v, 4) for k, v in sorted(self.blocked_seconds.items())},
+            "peak_rss_bytes": run_peak,
+            "peak_memory_mb": round(run_peak / (1024 * 1024), 2) if run_peak is not None else None,
+            "max_job_peak_rss_bytes": max_job_peak,
+            "process_monitoring": processes.capabilities(),
+            "poll_metrics": dict(self.poll_metrics),
+            "coverage_lines": self._merged_coverage(),
+            "jobs": self.records,
+            "events": self.events,
+            "alone": {job.id: reason for job in self.jobs if (reason := self.alone(job))},
+        }
 
 
 def overlaps(report):
@@ -430,4 +667,17 @@ def compare(reference, candidate):
                 problems.append(f"{name}: {field} differs")
         problems += [f"{name}: {problem}" for problem in
                      model.compare_cases(first["cases"] or Counter(), second["cases"] or Counter())]
+        c1, c2 = first.get("coverage_lines"), second.get("coverage_lines")
+        if (c1 is None) != (c2 is None):
+            problems.append(f"{name}: coverage_lines present in only one run")
+        elif c1 is not None:
+            for asm in sorted(set(c1) | set(c2)):
+                s1, s2 = set(c1.get(asm, ())), set(c2.get(asm, ()))
+                if s1 != s2:
+                    missing = sorted(s1 - s2)
+                    extra = sorted(s2 - s1)
+                    problems.append(
+                        f"{name}: coverage lines for {asm} differ "
+                        f"(missing={len(missing)}, extra={len(extra)})"
+                    )
     return problems

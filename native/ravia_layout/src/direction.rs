@@ -1,6 +1,13 @@
 //! Top-down `TextDirection` propagation, RTL Flexbox/CSS Grid style translation, per-side border
 //! decoding into `taffy`, and inline RTL `Display::Grid` child reflection.
 
+use ravia_frame::abi::{
+    Dimension, DimensionUnit, Edges, Style, ValidatedFramePacket, NONE_INDEX,
+    STYLE_FLAG_DISPLAY_NONE, STYLE_FLAG_OVERLAY_PORTAL,
+};
+use ravia_frame::abi_m4b::GRID_COL_SPAN_FULL;
+use ravia_frame::abi_m5a::NodeExt;
+use ravia_frame::abi_m7a::{NodeLayoutExt, TEXT_DIRECTION_LTR, TEXT_DIRECTION_RTL};
 use taffy::prelude::{
     auto, fr, length, line, minmax, repeat, span, AlignItems, Dimension as TaffyDimension, Display,
     FlexDirection, FlexWrap, GridAutoFlow, GridPlacement, GridTrackRepetition, JustifyContent,
@@ -8,14 +15,6 @@ use taffy::prelude::{
     TrackSizingFunction,
 };
 use taffy::{Overflow, Point};
-
-use crate::abi::{
-    Dimension, DimensionUnit, Edges, Style, ValidatedFramePacket, NONE_INDEX,
-    STYLE_FLAG_DISPLAY_NONE, STYLE_FLAG_OVERLAY_PORTAL,
-};
-use crate::abi_m4b::GRID_COL_SPAN_FULL;
-use crate::abi_m5a::NodeExt;
-use crate::abi_m7a::{NodeLayoutExt, TEXT_DIRECTION_LTR, TEXT_DIRECTION_RTL};
 
 /// Resolves a node's effective container RTL boolean from its optional [`NodeLayoutExt`].
 ///

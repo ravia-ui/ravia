@@ -951,6 +951,15 @@ name = "ravia_geometry"
 version = "0.1.0"
 
 [[package]]
+name = "ravia_layout"
+version = "0.1.0"
+dependencies = [
+ "ravia_frame",
+ "ravia_geometry",
+ "taffy",
+]
+
+[[package]]
 name = "ravia_native"
 version = "0.1.0"
 dependencies = [
@@ -970,11 +979,11 @@ dependencies = [
  "pollster",
  "ravia_frame",
  "ravia_geometry",
+ "ravia_layout",
  "ravia_three",
  "raw-window-handle",
  "resvg",
  "swash",
- "taffy",
  "tiny-skia",
  "unicode-bidi",
  "wgpu",

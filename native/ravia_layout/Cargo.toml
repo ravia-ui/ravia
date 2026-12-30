@@ -1,0 +1,19 @@
+[package]
+name = "ravia_layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Independent Taffy Flexbox/Grid layout solver, RTL/grid rules, and layout cache for Ravia UI."
+
+[lib]
+name = "ravia_layout"
+crate-type = ["rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+ravia_frame = { path = "../ravia_frame" }
+ravia_geometry = { path = "../ravia_geometry" }
+taffy = "0.7"

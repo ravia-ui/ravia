@@ -40,7 +40,7 @@ RUNNER = ["python3", "-B", "tools/validation/cleanup.py"]
 RESOLVED = ("stage", "cwd", "tools", "configuration", "native_mode", "features", "framework",
             "rid", "outputs", "depends", "fixtures", "note")
 MODULE_DEFAULTS = {"projects": [], "except": [], "consumers": [], "checks": [], "integration": [],
-                   "test_groups": [], "escalate": None, "layer": None, "owner": None,
+                   "test_groups": [], "escalate": None, "layer": None, "owner": None, "note": None,
                    "allowed_dependencies": [], "contract_inputs": [], "private_inputs": [],
                    "private_checks": [], "sibling_edges": [], "fixtures": []}
 EDGE_DEFAULTS = {"from": None, "inputs": None}
@@ -135,6 +135,12 @@ def normalize(data, root):
                 raise ManifestError(f"{item['id']}: duplicate ID or unknown stage")
             check_layer_owner(item, item["id"])
             check_string_list(item["fixtures"], f"{item['id']}.fixtures")
+            if not isinstance(item["fixture_cases"], dict):
+                raise ManifestError(f"{item['id']}.fixture_cases must be an object")
+            for fproj, fexpr in item["fixture_cases"].items():
+                if not isinstance(fproj, str) or not fproj.strip() or not isinstance(fexpr, str) or not fexpr.strip():
+                    raise ManifestError(
+                        f"{item['id']}.fixture_cases[{fproj!r}] must map a project path to a non-empty filter")
             if item["cleanup"]:
                 for name in ("command", "filtered_command"):
                     if item[name]:
@@ -174,6 +180,14 @@ def normalize(data, root):
             for group in module["test_groups"]]
         if unknown := {group["kind"] for group in module["test_groups"]} - GROUP_KINDS:
             raise ManifestError(f"{module['id']}: unknown kind of test group {sorted(unknown)}")
+        for group in module["test_groups"]:
+            if not isinstance(group["id"], str) or not group["id"].strip():
+                raise ManifestError(f"{module['id']}: test_group id must be a non-empty string")
+            if not isinstance(group["check"], str) or not group["check"].strip():
+                raise ManifestError(f"{module['id']}.{group['id']}: check must be a non-empty string")
+            if not isinstance(group["filter"], str) or not group["filter"].strip():
+                raise ManifestError(f"{module['id']}.{group['id']}: filter must be a non-empty string")
+            check_string_list(group["inputs"], f"{module['id']}.{group['id']}.inputs", allow_empty=False)
         modules.append(module)
     raw_inventory = data.get("package_feature_inventory", {})
     if not isinstance(raw_inventory, dict):
@@ -497,7 +511,11 @@ class Composer:
                     continue
                 found = [path for path in paths if any(matches(glob, path) for glob in group["inputs"])]
                 if found:
-                    self.add_cases(group["check"], group["id"], group["filter"], found[0], group["note"])
+                    flt = group.get("filter")
+                    if not isinstance(flt, str) or not flt.strip():
+                        raise ManifestError(
+                            f"{name}.{group.get('id', '?')}: test_group filter must be a non-empty string")
+                    self.add_cases(group["check"], group["id"], flt, found[0], group["note"])
             for edge in module["sibling_edges"] if paths else ():
                 matched = paths if edge["inputs"] is None else [
                     path for path in paths if any(matches(glob, path) for glob in edge["inputs"])]
@@ -721,6 +739,9 @@ class Composer:
                     for name, item in sorted(self.catalog.items())
                     if name not in chosen | templates and item["stage"] != "prerequisite"]
         notes = ["This plan is advisory. The current close-out gates still apply."]
+        for mid in sorted(self.changed):
+            if self.changed[mid] and self.modules[mid].get("note"):
+                notes.append(f"{mid}: {self.modules[mid]['note']}")
         baseline = self.snapshot.baseline.report()
         if baseline["usable"] and not baseline["recorded_as_verified"]:
             notes.append(f"The baseline ({baseline['source']}) is not recorded as verified. Failures that "

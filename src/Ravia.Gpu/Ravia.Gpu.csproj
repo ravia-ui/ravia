@@ -14,5 +14,6 @@
     <InternalsVisibleTo Include="Ravia.Host.Linux" />
     <InternalsVisibleTo Include="Ravia.Host.Android" />
     <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Engine.Tests" />
   </ItemGroup>
 </Project>

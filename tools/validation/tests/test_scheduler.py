@@ -19,6 +19,8 @@ sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(TOOLS / "tests"))
 import cleanup
 import jobs as model
+import live_schedule
+import processes
 import scheduler
 from jobfixture import PATIENCE, Bench, Clock, make_job, order
 from jobs import Configuration, Evidence, Limits, Resources
@@ -185,6 +187,23 @@ class JobModelTests(unittest.TestCase):
         self.assert_refused("Duplicate case", part("a", row(1), row(2)), part("b", row(2), row(3)), inventories=whole)
         self.assert_refused("Missing case", part("a", row(1)), part("b", row(3)), inventories=whole)
         self.assert_refused("Unexpected case", part("a", row(1), row(2), row(3), row(4)), inventories=whole)
+
+    def test_input_that_is_also_output_is_refused_cleanly_in_validate(self):
+        """Auditor Minor 5 / Condition 3: never fail later with a misleading 'Declared output is missing'."""
+        self.assert_refused(
+            "a: writes src/a.txt, which overwrites its own input src/a.txt",
+            make_job("a", inputs=("src/a.txt",), outputs=("src/a.txt",)),
+        )
+        self.assert_refused(
+            "a: writes src, which overwrites its own input src/a.txt",
+            make_job("a", inputs=("src/a.txt",), outputs=("src",)),
+        )
+        self.assert_refused(
+            "a: writes src/a.txt, which overwrites its own input src/a.txt",
+            make_job("a", inputs=("src/a.txt",), resources=Resources(writes=("src/a.txt",))),
+        )
+        # Writing to a subfolder INSIDE an input folder is distinct and allowed (e.g. project dir -> bin/Debug).
+        self.assertEqual([], self.problems(make_job("a", inputs=("src",), outputs=("src/bin",))))
 
     def test_paths_overlap_by_folder_and_globs_by_their_fixed_part(self):
         for first, second, expected in (("a", "a", True), ("a", "a/b", True), ("a/b", "a", True), ("a", "ab", False),
@@ -793,14 +812,997 @@ class MachineTests(Bench):
         self.assertFalse(ran.exists())
 
 
-class PrototypeTests(unittest.TestCase):
-    def test_no_gate_uses_the_scheduler_yet(self):
-        """Step 1.5 stays a prototype in W3. W4 removes this test when it connects the scheduler."""
-        for name in ("runner.py", "planner.py", "choice.py", "boundaries.py", "coverage.py", "cleanup.py",
-                     "../../Makefile"):
+class PreW7PolicyGuardTests(unittest.TestCase):
+    """Condition 3: live scheduling is opt-in until W7; default CI/Make gates remain unchanged."""
+
+    def test_default_gates_and_makefile_do_not_invoke_scheduler_before_w7(self):
+        for name in ("planner.py", "choice.py", "boundaries.py", "coverage.py", "cleanup.py"):
             text = (TOOLS / name).read_text(encoding="utf-8")
-            self.assertIsNone(re.search(r"^\s*(?:import|from) (?:scheduler|jobs|reservations)\b|scheduler\.py", text, re.M),
-                              name)
+            self.assertIsNone(
+                re.search(r"^\s*(?:import|from) (?:scheduler|jobs|reservations|live_schedule)\b", text, re.M),
+                name,
+            )
+        makefile = (TOOLS / "../../Makefile").read_text(encoding="utf-8")
+        self.assertNotIn("scheduler.py", makefile)
+        # Default gates must stay sequential before W7 (opt-in schedule-trial / sample-pilot targets are separate).
+        for target in ("ci", "fmt-check", "lint", "test", "coverage", "quick", "affected", "aot-check", "aot-check-mobile"):
+            m = re.search(rf"^{re.escape(target)}:[^\n]*(?:\n\t[^\n]*)*", makefile, re.M)
+            self.assertIsNotNone(m, f"Missing Makefile target {target}")
+            self.assertNotIn("live_schedule.py", m.group(0), target)
+            self.assertNotIn("sample_pilot.py", m.group(0), target)
+            self.assertNotIn("--schedule", m.group(0), target)
+        # M5: opt-in locked Make targets for engine_probe, live_schedule, and sample_pilot sit in RUST_GATES.
+        gates_line = re.search(r"^RUST_GATES\s*:=\s*(.+)$", makefile, re.M)
+        self.assertIsNotNone(gates_line)
+        for opt_in in ("engine-probe", "schedule-trial", "sample-pilot"):
+            self.assertIn(opt_in, gates_line.group(1).split())
+        self.assertRegex(
+            makefile,
+            re.compile(r"^ci:\s+check-boundaries\s+fmt-check\s+lint\s+model-tool-test\s+coverage\b", re.M),
+        )
+
+    def test_live_scheduler_is_opt_in_and_callable(self):
+        runner_text = (TOOLS / "runner.py").read_text(encoding="utf-8")
+        self.assertIn("--schedule", runner_text)
+        self.assertIn("schedule=False", runner_text)
+        self.assertTrue(callable(live_schedule.build_suite_dag))
+        self.assertTrue(callable(live_schedule.plan_to_jobs))
+        self.assertTrue(callable(live_schedule.submit_jobs))
+        self.assertTrue(callable(live_schedule.run_trial))
+
+
+class Condition3HardeningTests(Bench):
+    """Tests for Condition 3: input==output, poll-efficient changed(), peak RSS, Linux /proc & unsupported OS."""
+
+    def test_input_equals_output_is_refused_before_launch_never_missing_output(self):
+        report = self.run_all([self.job("a", inputs=("src/a.txt",), outputs=("src/a.txt",))])
+        self.assertEqual("refused", report["outcome"])
+        self.assertTrue(any("overwrites its own input src/a.txt" in p for p in report["problems"]), report["problems"])
+        self.assertFalse(any("is missing" in p for p in report["problems"]), report["problems"])
+
+    def test_output_subfolder_inside_own_input_folder_succeeds(self):
+        report = self.run_all([self.job("a", inputs=("src",), outputs=("src/bin",), write=("src/bin/out.dll=ok",))])
+        self.assertEqual("passed", report["outcome"], report["problems"])
+        self.assertIn("src/bin", report["jobs"]["a"]["outputs"])
+
+    def test_changed_does_not_reread_or_rewalk_unchanged_inputs_during_polling(self):
+        finish = self.start([self.job("a", held=True, inputs=("src",))], poll=0.01)
+        self.arrive("a")
+        # Let at least ~15 poll ticks elapse while `a` is held.
+        import time
+        time.sleep(0.20)
+        self.let_go("a")
+        report = finish()
+        self.assertEqual("passed", report["outcome"], report["problems"])
+        metrics = report["poll_metrics"]
+        # Expect only 2 walks (start snapshot + final full=True check) and 2 content reads (1 file x start+end).
+        self.assertLessEqual(metrics["walks"], 2, f"Expected no per-poll re-walks, got {metrics}")
+        self.assertLessEqual(metrics["content_reads"], 2, f"Expected no per-poll content reads, got {metrics}")
+        self.assertGreaterEqual(metrics["stat_checks"], 5, f"Expected fast stat checks during polling, got {metrics}")
+
+    def test_preserved_mtime_edit_caught_even_if_stat_metadata_is_unchanged(self):
+        """Even on a hypothetical filesystem where stat() stays identical, end-of-run content verification catches it."""
+        path = self.root / "src/a.txt"
+        frozen_stat = scheduler._stat_tuple(path)
+        real_stat = scheduler._stat_tuple
+
+        def spoofed_stat(target):
+            if Path(target).resolve() == path.resolve():
+                return frozen_stat
+            return real_stat(target)
+
+        with patch.object(scheduler, "_stat_tuple", side_effect=spoofed_stat):
+            finish = self.start([self.job("a", held=True, inputs=("src/a.txt",))], poll=0.01)
+            self.arrive("a")
+            before = path.stat()
+            path.write_text("z\n")
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+            self.let_go("a")
+            report = finish()
+        self.assertEqual("stale", report["outcome"])
+        self.assertEqual("invalid", report["jobs"]["a"]["status"])
+        self.assertIn("src/a.txt changed during the run", report["problems"])
+
+    def test_peak_rss_is_measured_per_job_and_for_run(self):
+        finish = self.start([self.job("a", held=True), self.job("b", held=True)], poll=0.01)
+        self.arrive("a", "b")
+        import time
+        time.sleep(0.12)
+        self.let_go("a", "b")
+        report = finish()
+        self.assertEqual("passed", report["outcome"], report["problems"])
+        self.assertIsNotNone(report["peak_rss_bytes"])
+        self.assertGreater(report["peak_rss_bytes"], 0)
+        self.assertGreater(report["max_job_peak_rss_bytes"], 0)
+        for name in ("a", "b"):
+            self.assertGreater(report["jobs"][name]["peak_rss_bytes"], 0)
+        self.assertIn("process_monitoring", report)
+        self.assertEqual(sys.platform, report["process_monitoring"]["platform"])
+
+    def test_linux_proc_group_parses_nested_builds_and_rss(self):
+        with tempfile.TemporaryDirectory(prefix="ravia-dx2-w4-b-proc-") as tmp:
+            proc_root = Path(tmp)
+            # Process 100 (testhost, pgrp=100, rss=500 pages) -> child 101 (dotnet build, pgrp=100, rss=1500 pages)
+            # Process 200 (unrelated pgrp=200, rss=9999 pages -> ignored)
+            def make_entry(pid, comm, ppid, pgrp, rss_pages, cmdline):
+                d = proc_root / str(pid)
+                d.mkdir()
+                # Fields after '(comm)': 0=state, 1=ppid, 2=pgrp, 3=session, 4..20 (17 fields), 21=rss (field 24).
+                rest = ["0"] * 17 + [str(rss_pages)] + ["0"] * 5
+                (d / "stat").write_text(f"{pid} ({comm}) S {ppid} {pgrp} {pgrp} " + " ".join(rest))
+                (d / "cmdline").write_bytes(b"\x00".join(part.encode() for part in cmdline) + b"\x00")
+
+            make_entry(100, "dotnet (host)", 1, 100, 500, ["/usr/bin/dotnet", "/app/testhost.dll"])
+            make_entry(101, "dotnet", 100, 100, 1500, ["/usr/bin/dotnet", "build", "App.csproj"])
+            make_entry(200, "cargo", 1, 200, 9999, ["/usr/bin/cargo", "build"])
+
+            rows, rss_bytes = processes.read_proc_group(100, proc_root=proc_root, page_size=4096)
+            self.assertEqual((500 + 1500) * 4096, rss_bytes)
+            self.assertEqual({"101": "testhost / dotnet build"}, processes.classify(rows))
+
+    def test_unsupported_platform_reports_explicit_capability_instead_of_silent_zero(self):
+        caps = processes.capabilities("win32")
+        self.assertFalse(caps["nested_build_detection"])
+        self.assertFalse(caps["rss_measurement"])
+        self.assertEqual("unsupported", caps["method"])
+        self.assertTrue(caps["limitations"])
+        tracker = processes.NestedBuilds(platform_name="win32")
+        self.assertIsNone(tracker.observe(os.getpid()))
+        summary = tracker.summary()
+        self.assertFalse(summary["supported"])
+        self.assertIsNone(summary["peak_rss_bytes"])
+        self.assertEqual("unsupported", summary["capabilities"]["method"])
+
+
+class CoverageAndLiveScheduleTests(Bench):
+    """Coverage extraction, attachment-mirror exclusion, reconciliation, and live DAG construction."""
+
+    COBERTURA_TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
+<coverage>
+  <sources><source>{root}</source></sources>
+  <packages>
+    <package name="Ravia.Maps">
+      <classes>
+        <class name="Proj" filename="src/Ravia.Maps/WebMercatorProjection.cs">
+          <lines>
+            <line number="10" hits="{h1}" />
+            <line number="11" hits="{h2}" />
+          </lines>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>
+"""
+
+    def _write_cov(self, folder, rel, h1=1, h2=0):
+        target = folder / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(self.COBERTURA_TEMPLATE.format(root=self.root, h1=h1, h2=h2), encoding="utf-8")
+        return target
+
+    def test_read_coverage_excludes_attachment_mirrors_and_rejects_duplicates_or_empty(self):
+        res = self.base / "cov-ok"
+        self._write_cov(res, "guid-1/coverage.cobertura.xml", h1=1, h2=1)
+        # Attachment mirror alongside canonical report is ignored cleanly.
+        self._write_cov(res, "run/In/HOST/coverage.cobertura.xml", h1=1, h2=1)
+        lines, problems = model.read_coverage(res, began=0, repo_root=self.root)
+        self.assertEqual([], problems)
+        self.assertEqual({"Ravia.Maps": [
+            "src/Ravia.Maps/WebMercatorProjection.cs:10",
+            "src/Ravia.Maps/WebMercatorProjection.cs:11",
+        ]}, lines)
+
+        # Mirror-only folder has 0 canonical reports -> rejected.
+        mirror_only = self.base / "cov-mirror"
+        self._write_cov(mirror_only, "run/In/HOST/coverage.cobertura.xml", h1=1, h2=1)
+        _, probs = model.read_coverage(mirror_only, began=0, repo_root=self.root)
+        self.assertTrue(any("found 0" in p for p in probs), probs)
+
+        # Two canonical reports -> rejected.
+        dup = self.base / "cov-dup"
+        self._write_cov(dup, "g1/coverage.cobertura.xml", h1=1, h2=1)
+        self._write_cov(dup, "g2/coverage.cobertura.xml", h1=1, h2=1)
+        _, probs = model.read_coverage(dup, began=0, repo_root=self.root)
+        self.assertTrue(any("found 2" in p for p in probs), probs)
+
+        # Zero-hit report -> rejected.
+        zero = self.base / "cov-zero"
+        self._write_cov(zero, "g1/coverage.cobertura.xml", h1=0, h2=0)
+        _, probs = model.read_coverage(zero, began=0, repo_root=self.root)
+        self.assertTrue(any("Zero covered lines" in p for p in probs), probs)
+
+    def test_reconcile_runs_rejects_theory_row_swap_and_coverage_line_drift(self):
+        (self.base / "t.xml").write_text(trx(row(1), row(2)))
+        (self.base / "cov.xml").write_text(self.COBERTURA_TEMPLATE.format(root=self.root, h1=1, h2=1))
+        jobs = [self.job(
+            "t", kind="test",
+            report=(f"{self.base}/t.xml=a.trx", f"{self.base}/cov.xml=g1/coverage.cobertura.xml"),
+            evidence=Evidence.of_cases(SUITE, [row(1), row(2)], coverage=True),
+        )]
+        ref = self.run_all(jobs, workers=1, proven=())
+        cand = self.run_all(jobs, workers=2)
+        self.assertEqual("passed", ref["outcome"], ref["problems"])
+        self.assertEqual("passed", cand["outcome"], cand["problems"])
+        rec = live_schedule.reconcile_runs(ref, cand)
+        self.assertTrue(rec["ok"], rec)
+        self.assertEqual(2, rec["total_cases"])
+        self.assertEqual(1, rec["coverage_assemblies"])
+
+        # Equal-total-count theory-row swap must fail reconciliation.
+        swapped = {**cand, "jobs": {**cand["jobs"], "t": {**cand["jobs"]["t"], "cases": Counter({row(1): 2})}}}
+        rec_swap = live_schedule.reconcile_runs(ref, swapped)
+        self.assertFalse(rec_swap["ok"])
+        self.assertTrue(any("Duplicate case" in p for p in rec_swap["problems"]), rec_swap["problems"])
+        self.assertTrue(any("Missing case" in p for p in rec_swap["problems"]), rec_swap["problems"])
+
+        # Lost covered line must fail reconciliation.
+        lost_cov = {
+            **cand,
+            "coverage_lines": {"Ravia.Maps": ["src/Ravia.Maps/WebMercatorProjection.cs:10"]},
+            "jobs": {**cand["jobs"], "t": {
+                **cand["jobs"]["t"],
+                "coverage_lines": {"Ravia.Maps": ["src/Ravia.Maps/WebMercatorProjection.cs:10"]},
+            }},
+        }
+        rec_cov = live_schedule.reconcile_runs(ref, lost_cov)
+        self.assertFalse(rec_cov["ok"])
+        self.assertTrue(any("coverage lines" in p or "lost" in p for p in rec_cov["problems"]), rec_cov["problems"])
+
+    def test_build_suite_dag_validates_deduplicates_builds_and_differentiates_flavors(self):
+        repo_root = TOOLS.parents[1]
+        dag_plain = live_schedule.build_suite_dag(
+            repo_root, ["maps", "maplibre", "runtime", "controls"], instrumented=False, msbuild_nodes=1,
+        )
+        dag_inst = live_schedule.build_suite_dag(
+            repo_root, ["maps", "maplibre", "runtime", "controls"], instrumented=True, msbuild_nodes=1,
+        )
+        limits = live_schedule._default_limits(workers=3, msbuild_nodes=1)
+        cleanups = {live_schedule.CLEANUP_OWNER: lambda: None}
+        self.assertEqual([], model.validate(dag_plain, limits, cleanups, root=repo_root))
+        self.assertEqual([], model.validate(dag_inst, limits, cleanups, root=repo_root))
+
+        by_id = {j.id: j for j in dag_plain}
+        # Shared libraries are built ONCE across all 4 suites.
+        self.assertIn("build.Ravia", by_id)
+        self.assertIn("build.Ravia.Bridge", by_id)
+        self.assertIn("build.Ravia.Maps", by_id)
+        self.assertEqual(1, sum(1 for j in dag_plain if j.configuration.project == "src/Ravia/Ravia.csproj"))
+        # Test jobs depend ONLY on their own build job (no global barrier) and use --no-build --no-restore.
+        for ck, bname in (
+            ("test.maps", "build.Ravia.Maps.Tests"),
+            ("test.maplibre", "build.Ravia.MapLibre.Tests"),
+            ("test.runtime", "build.Ravia.Runtime.Tests"),
+            ("test.controls", "build.Ravia.Controls.Tests"),
+        ):
+            job = by_id[ck]
+            self.assertEqual((bname,), job.depends)
+            self.assertIn("--no-build", job.command)
+            self.assertIn("--no-restore", job.command)
+            self.assertIn("{job_results}", job.command)
+            self.assertEqual(0, job.resources.nested_workers)
+
+        # Ordinary vs instrumented flavors have distinct Configuration keys.
+        inst_by_id = {j.id: j for j in dag_inst}
+        self.assertNotEqual(by_id["test.maps"].configuration, inst_by_id["test.maps"].configuration)
+        self.assertEqual("ordinary", by_id["test.maps"].configuration.flavor)
+        self.assertEqual("instrumented", inst_by_id["test.maps"].configuration.flavor)
+        self.assertTrue(inst_by_id["test.maps"].evidence.coverage)
+        self.assertIn("_test_instrumented", inst_by_id["test.maps"].command)
+        self.assertIn("{job_tmp}", inst_by_id["test.maps"].command)
+        self.assertIn("{job_results}", inst_by_id["test.maps"].command)
+
+    def test_submit_jobs_integration_point_for_external_callers(self):
+        """Verifies the shared submit_jobs() contract used by Lane C's sample_pilot.py."""
+        jobs = [
+            self.job("sample.build", outputs=("out",), write=("out/app=1",), job_class="sample-build"),
+            self.job("sample.smoke", depends=("sample.build",), inputs=("out",),
+                     resources=Resources(host="exclusive"), job_class="sample-smoke"),
+        ]
+        report = live_schedule.submit_jobs(
+            self.root, jobs,
+            limits=Limits(workers=2, cores=4, memory_mb=4096, nested_workers=1),
+            proven=("sample-build",),
+            cleanups={"fixture": lambda: None},
+            reserve_dir=self.reserve,
+        )
+        self.assertEqual("passed", report["outcome"], report["problems"])
+        self.assertEqual(set(), scheduler.overlaps(report))
+        serialized = live_schedule.serialize_report(report)
+        self.assertIsInstance(json.dumps(serialized), str)
+
+    def test_plan_to_jobs_keeps_native_layer_sequential_watches_crate_dir_and_wires_prep_deps(self):
+        import changes
+        import graph
+        import planner
+        repo_root = TOOLS.parents[1]
+        manifest = planner.load_manifest(repo_root)
+        g = graph.build(graph.work_tree(repo_root), manifest)
+
+        def make_plan(path):
+            base = changes.Baseline(sha="a" * 40, head="b" * 40, branch="test", source="fixture")
+            snap = changes.Snapshot(base, fingerprint="f" * 64)
+            snap.add(path, "unstaged: modified")
+            return planner.compose(snap, g, g, manifest)
+
+        # 1. Native contract edit hitting multiple test.native.* suites: MUST NOT enable native-layer-test overlap,
+        # must keep test.native.* on sequential unclassified fallback, and must watch full crate source dirs.
+        self.assertNotIn("native-layer-test", live_schedule.DEFAULT_PROVEN)
+        native_plan = make_plan("native/ravia_frame/src/text_request.rs")
+        native_jobs = live_schedule.plan_to_jobs(repo_root, native_plan, manifest, mode="affected")
+        native_by_id = {j.id: j for j in native_jobs}
+        for ck, crate_dir in (("test.native.frame", "native/ravia_frame"), ("test.native.layout", "native/ravia_layout")):
+            self.assertIn(ck, native_by_id)
+            job = native_by_id[ck]
+            self.assertEqual("unclassified", job.job_class)
+            self.assertIsNotNone(job.resources)
+            self.assertIn("native/target", job.resources.writes)
+            self.assertIn(crate_dir, job.inputs)
+
+        # 2. Managed edit producing fmt.managed: plan_to_jobs must wire prep.compiler dependency unconditionally.
+        cs_plan = make_plan("src/Ravia.Maps/WebMercatorProjection.cs")
+        cs_jobs = live_schedule.plan_to_jobs(repo_root, cs_plan, manifest, mode="quick")
+        cs_by_id = {j.id: j for j in cs_jobs}
+        self.assertIn("fmt.managed:Ravia.Maps", cs_by_id)
+        self.assertIn("prep.compiler", cs_by_id)
+        self.assertIn("prep.compiler", cs_by_id["fmt.managed:Ravia.Maps"].depends)
+
+    def test_verify_scheduled_results_handles_3tuple_cases_and_large_cargo_package_logs(self):
+        # M1-R2a: filtered managed suite with 3-tuple (assembly, method, case_identity) Counter keys.
+        run_items = [{
+            "check": "test.maps",
+            "command": ["dotnet", "test", "tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj",
+                        "--filter", "FullyQualifiedName~ProjectionTests"],
+            "filter": "FullyQualifiedName~ProjectionTests",
+        }]
+        ok_report = {
+            "outcome": "passed",
+            "problems": [],
+            "jobs": {
+                "test.maps": {
+                    "status": "passed",
+                    "problems": [],
+                    "cases": Counter({
+                        ("Ravia.Maps.Tests", "Ravia.Maps.Tests.ProjectionTests.WrapsLongitude",
+                         "Ravia.Maps.Tests.ProjectionTests.WrapsLongitude(180)"): 1,
+                    }),
+                },
+            },
+        }
+        self.assertEqual([], live_schedule.verify_scheduled_results(ok_report, run_items))
+        self.assertEqual("passed", ok_report["outcome"])
+
+        widened_report = {
+            "outcome": "passed",
+            "problems": [],
+            "jobs": {
+                "test.maps": {
+                    "status": "passed",
+                    "problems": [],
+                    "cases": Counter({
+                        ("Ravia.Maps.Tests", "Ravia.Maps.Tests.ProjectionTests.WrapsLongitude", "id1"): 1,
+                        ("Ravia.Maps.Tests", "Ravia.Maps.Tests.UnrelatedTileTests.LoadsTile", "id2"): 1,
+                    }),
+                },
+            },
+        }
+        problems = live_schedule.verify_scheduled_results(widened_report, run_items)
+        self.assertTrue(problems)
+        self.assertEqual("failed", widened_report["outcome"])
+        self.assertEqual("failed", widened_report["jobs"]["test.maps"]["status"])
+
+        # M1-R2b: >4 KB cargo-package log passes via full_log even though truncated log[-2000:] drops headers.
+        test_names = [f"tests::case_{i:02d}_layout_contract_parity_check" for i in range(55)]
+        full_log = "\n".join([
+            "[native-layer] crate=ravia_frame features=default target=lib",
+            *(f"[native-layer-discovered] {n}" for n in test_names),
+            "     Running unittests src/lib.rs (target/debug/deps/ravia_frame-deadbeef)",
+            f"running {len(test_names)} tests",
+            *(f"test {n} ... ok" for n in test_names),
+            f"test result: ok. {len(test_names)} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+        ]) + "\n"
+        self.assertGreater(len(full_log), 4000)
+        cargo_items = [{
+            "check": "test.native.frame",
+            "command": ["make", "test-native-layer", "CRATE=ravia_frame"],
+            "filter": None,
+        }]
+        cargo_ok = {
+            "outcome": "passed",
+            "problems": [],
+            "jobs": {
+                "test.native.frame": {
+                    "status": "passed",
+                    "problems": [],
+                    "exit": 0,
+                    "log": full_log[-2000:],
+                    "full_log": full_log,
+                },
+            },
+        }
+        self.assertEqual([], live_schedule.verify_scheduled_results(cargo_ok, cargo_items))
+        self.assertEqual("passed", cargo_ok["outcome"])
+        serialized = live_schedule.serialize_report(cargo_ok)
+        self.assertNotIn("full_log", serialized["jobs"]["test.native.frame"])
+
+        # Negative control: missing metadata / 0-case cargo-package log fails.
+        cargo_bad = {
+            "outcome": "passed",
+            "problems": [],
+            "jobs": {
+                "test.native.frame": {
+                    "status": "passed",
+                    "problems": [],
+                    "exit": 0,
+                    "log": "test result: ok. 0 passed; 0 failed; 0 ignored",
+                    "full_log": "test result: ok. 0 passed; 0 failed; 0 ignored",
+                },
+            },
+        }
+        bad_problems = live_schedule.verify_scheduled_results(cargo_bad, cargo_items)
+        self.assertTrue(bad_problems)
+        self.assertEqual("failed", cargo_bad["outcome"])
+
+    def test_m1_cycle_refused_by_scheduler_run_without_recursion_error(self):
+        report = self.run_all([
+            self.job("a", depends=("b",)),
+            self.job("b", depends=("a",)),
+        ])
+        self.assertEqual("refused", report["outcome"])
+        self.assertEqual(0.0, report["longest_chain_seconds"])
+        self.assertTrue(any("cycle" in p.lower() for p in report["problems"]), report["problems"])
+
+    def test_m2_plan_run_rejects_zero_test_native_job(self):
+        import planner
+        repo_root = TOOLS.parents[1]
+        manifest = planner.load_manifest(repo_root)
+        fake_plan = {
+            "mode": "affected",
+            "changed": ["native/ravia_layout/src/direction.rs"],
+            "checks": [{
+                "check": "test.native.layout",
+                "command": ["make", "test-native-layer", "CRATE=ravia_layout"],
+                "filter": None,
+                "configuration": "Debug",
+            }],
+        }
+        fake_report = {
+            "outcome": "passed", "problems": [], "wall_seconds": 0.1,
+            "jobs": {
+                "test.native.layout": {
+                    "status": "passed", "problems": [], "exit": 0,
+                    "log": "test result: ok. 0 passed; 0 failed",
+                    "full_log": "test result: ok. 0 passed; 0 failed",
+                },
+            },
+        }
+        with patch.object(planner, "plan", return_value=fake_plan), \
+                patch.object(planner, "load_manifest", return_value=manifest), \
+                patch.object(live_schedule, "require_worktree_lock", return_value=None), \
+                patch.object(live_schedule, "submit_jobs", return_value=fake_report):
+            rc = live_schedule.main(["plan-run", "--root", str(repo_root), "--workers", "1"])
+        self.assertEqual(1, rc)
+
+    def test_m3_runner_schedule_enforces_unchecked_incomplete_and_post_plan_stale(self):
+        import runner
+        repo_root = TOOLS.parents[1]
+        base_plan = {
+            "mode": "affected",
+            "stale": False,
+            "source": "f" * 64,
+            "baseline": {"sha": "a" * 40, "source": "explicit"},
+            "changed": ["src/Ravia.Maps/WebMercatorProjection.cs"],
+            "checks": [{
+                "check": "test.maps",
+                "command": ["dotnet", "test", "tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj"],
+                "filter": None,
+                "configuration": "Debug",
+                "depends": [],
+                "builds": [],
+            }],
+            "prerequisites": [],
+            "excluded": [],
+            "integration": [],
+            "integration_extras": [],
+            "problems": [],
+        }
+        manifest = live_schedule.planner.load_manifest(repo_root)
+        fake_sched = {
+            "outcome": "passed", "problems": [], "wall_seconds": 0.5,
+            "jobs": {
+                "test.maps": {
+                    "status": "passed", "problems": [], "exit": 0, "began": 1.0, "ended": 1.5,
+                    "cases": Counter({("Ravia.Maps.Tests", "Ravia.Maps.Tests.T.M", "id"): 1}),
+                },
+            },
+        }
+        same_snap = runner.changes.Snapshot(runner.changes.Baseline(sha="a" * 40, head="b" * 40, branch="main", source="t"), fingerprint="f" * 64)
+        drift_snap = runner.changes.Snapshot(runner.changes.Baseline(sha="a" * 40, head="b" * 40, branch="main", source="t"), fingerprint="9" * 64)
+        saved_reports = []
+        with patch.object(runner.planner, "plan", return_value=base_plan), \
+                patch.object(runner.planner, "load_manifest", return_value=manifest), \
+                patch.object(runner, "owned", return_value=True), \
+                patch.object(runner, "missing_tools", return_value=[]), \
+                patch.object(runner, "write", side_effect=lambda _r, rep: (saved_reports.append(rep), str(self.root / "r.json"))[1]), \
+                patch.object(runner.choice, "uncompiled", return_value=["samples/Ravia.Samples.M6b.PtEngineSmoke/Program.cs"]), \
+                patch.object(runner.changes, "collect", return_value=same_snap), \
+                patch.object(live_schedule, "submit_jobs", return_value=fake_sched):
+            code = runner.start(repo_root, "affected", schedule=True, workers=2)
+        self.assertEqual(1, code, "Unchecked item must make scheduled run incomplete (exit 1)")
+        self.assertEqual("incomplete", saved_reports[-1]["result"])
+        self.assertEqual(1, len(saved_reports[-1]["checks"]))
+
+        # Post-plan fingerprint drift must produce exit 3 (stale).
+        with patch.object(runner.planner, "plan", return_value=base_plan), \
+                patch.object(runner.planner, "load_manifest", return_value=manifest), \
+                patch.object(runner, "owned", return_value=True), \
+                patch.object(runner, "missing_tools", return_value=[]), \
+                patch.object(runner, "write", side_effect=lambda _r, rep: (saved_reports.append(rep), str(self.root / "r.json"))[1]), \
+                patch.object(runner.choice, "uncompiled", return_value=[]), \
+                patch.object(runner.changes, "collect", return_value=drift_snap), \
+                patch.object(live_schedule, "submit_jobs", return_value=fake_sched):
+            stale_code = runner.start(repo_root, "affected", schedule=True, workers=2)
+        self.assertEqual(3, stale_code, "Post-plan workspace edit must make scheduled run stale (exit 3)")
+        self.assertEqual("stale", saved_reports[-1]["result"])
+
+    def test_m4_m5_m9_m10_l1_watch_lock_proven_subset_warmup_and_worker_order(self):
+        repo_root = TOOLS.parents[1]
+        # M4: default watch catches undeclared writes inside watched project bin/obj.
+        (self.root / "src/A/bin").mkdir(parents=True)
+        job = self.job(
+            "build.A",
+            inputs=("src/a.txt",),
+            outputs=("out",),
+            write=("out/ok=1", "src/A/bin/undeclared.dll=bad"),
+            configuration=Configuration("src/A/A.csproj", "Debug"),
+        )
+        rep = live_schedule.submit_jobs(
+            self.root, [job],
+            limits=Limits(workers=1, cores=2, memory_mb=512, nested_workers=0),
+            cleanups={"fixture": lambda: None},
+            reserve_dir=self.reserve,
+        )
+        self.assertEqual("failed", rep["outcome"])
+        self.assertTrue(any("undeclared.dll" in p and "no job declares it" in p for p in rep["problems"]), rep["problems"])
+
+        # M5: live_schedule CLI refuses to build without worktree lock.
+        env_backup = os.environ.pop("RAVIA_RUN_ID", None)
+        try:
+            self.assertEqual(1, live_schedule.main(["run", "--root", str(repo_root), "--suites", "maps"]))
+            self.assertEqual(1, live_schedule.main(["trial", "--root", str(repo_root), "--suites", "maps"]))
+        finally:
+            if env_backup is not None:
+                os.environ["RAVIA_RUN_ID"] = env_backup
+
+        # M9: untrialed isolated suites are NOT in PROVEN_ISOLATED_SUITES and get untrialed classes.
+        self.assertEqual(
+            frozenset({"test.maps", "test.maplibre", "test.runtime", "test.controls"}),
+            live_schedule.PROVEN_ISOLATED_SUITES,
+        )
+        dag_untrialed = live_schedule.build_suite_dag(repo_root, ["compiler", "web"], instrumented=False)
+        by_id = {j.id: j for j in dag_untrialed}
+        self.assertEqual("managed-untrialed-test", by_id["test.compiler"].job_class)
+        self.assertEqual("managed-untrialed-test", by_id["test.web"].job_class)
+        self.assertNotIn(by_id["test.compiler"].job_class, live_schedule.DEFAULT_PROVEN)
+
+        # M10 + L1: run_trial runs warm-up first AND reconciles workers=[2, 1] against 1.
+        seen_calls = []
+
+        def fake_submit(r, dag, *, limits=None, proven=(), **kwargs):
+            w = limits.workers
+            seen_calls.append((w, proven))
+            cases_map = Counter({("M", "M.T.A", "M.T.A"): 1})
+            if w == 2:
+                # Divergent case set to prove reconciliation actually runs even when workers=[2, 1]!
+                cases_map = Counter({("M", "M.T.DIFFERENT", "M.T.DIFFERENT"): 1})
+            return {
+                "outcome": "passed", "problems": [], "source": "abc123", "workers": w, "wall_seconds": 1.0,
+                "longest_chain_seconds": 1.0, "peak_rss_bytes": 100, "coverage_lines": None,
+                "jobs": {"test.maps": {"kind": "test", "status": "passed", "cases": cases_map, "problems": []}},
+                "events": [],
+            }
+
+        with patch.object(live_schedule, "submit_jobs", side_effect=fake_submit):
+            trial = live_schedule.run_trial(repo_root, ["maps"], [2, 1], modes=("plain",), warmup=True)
+        # First call is warmup (w=1, proven=()), second is ref (w=1, proven=()), third is w=2.
+        self.assertEqual(3, len(seen_calls))
+        self.assertEqual(1, seen_calls[0][0])
+        self.assertEqual(1, seen_calls[1][0])
+        self.assertEqual(2, seen_calls[2][0])
+        self.assertIsNotNone(trial["modes"]["plain"]["warmup_seconds"])
+        self.assertIn("2", trial["modes"]["plain"]["reconciliations"])
+        self.assertFalse(trial["modes"]["plain"]["reconciliations"]["2"]["ok"])
+        self.assertFalse(trial["ok"], "Reconciliation must fail on divergent cases even when workers=[2, 1]")
+
+    def test_m11_plan_to_jobs_native_and_strict_build_pass_default_watch_checks(self):
+        import changes
+        import graph
+        import planner
+        repo_root = TOOLS.parents[1]
+        manifest = planner.load_manifest(repo_root)
+        g = graph.build(graph.work_tree(repo_root), manifest)
+        limits = live_schedule._default_limits(workers=2, msbuild_nodes=1)
+        cleanups = {live_schedule.CLEANUP_OWNER: lambda: None}
+
+        def make_plan(path):
+            base = changes.Baseline(sha="a" * 40, head="b" * 40, branch="test", source="fixture")
+            snap = changes.Snapshot(base, fingerprint="f" * 64)
+            snap.add(path, "unstaged: modified")
+            return planner.compose(snap, g, g, manifest)
+
+        # 1. Sweep one representative source file per module in BOTH quick and affected modes
+        #    (preferring source files over .csproj so affected plans are exercised, deduplicating identical
+        #    check sets so every distinct plan shape across all modules validates quickly).
+        tree = graph.work_tree(repo_root)
+        preferred_ext = {".cs": 0, ".rs": 1, ".razor": 2, ".ts": 3, ".mjs": 4, ".js": 5, ".py": 6, ".sh": 7, ".md": 8}
+        rep_by_mod = {}
+        for path in sorted(tree.files):
+            rank = preferred_ext.get(Path(path).suffix, 99)
+            for mdata in manifest["modules"]:
+                if any(graph.matches(pat, path) for pat in mdata.get("inputs", ())) and not any(
+                    graph.matches(pat, path) for pat in mdata.get("except", ())
+                ):
+                    prev = rep_by_mod.get(mdata["id"])
+                    if prev is None or rank < prev[0]:
+                        rep_by_mod[mdata["id"]] = (rank, path)
+                    break
+        extra_paths = (
+            "native/ravia_layout/src/direction.rs",
+            "src/Ravia.Maps/WebMercatorProjection.cs",
+            "samples/Ravia.Samples.M0/Program.cs",
+            "src/Ravia.Compiler/RaviaSourceGenerator.cs",
+            "samples/Ravia.Samples.M6b/Program.cs",
+            "samples/Ravia.Samples.M6b/rust/src/lib.rs",
+        )
+        all_probe_paths = sorted({p for _, p in rep_by_mod.values()} | {p for p in extra_paths if p in tree.files})
+        checked_plans = 0
+        seen_shapes = set()
+        with patch.object(live_schedule, "toolchain_fingerprint", return_value="tc-test"):
+            for path in all_probe_paths:
+                plan = make_plan(path)
+                if plan["mode"] != "affected":
+                    continue
+                for mode in ("quick", "affected"):
+                    items = live_schedule.selected_plan_items(repo_root, plan, manifest, mode=mode)
+                    shape = (mode, tuple((it["check"], it.get("subject")) for it in items))
+                    if not items or shape in seen_shapes:
+                        continue
+                    seen_shapes.add(shape)
+                    dag = live_schedule.plan_to_jobs(repo_root, plan, manifest, mode=mode, tree=tree, g=g)
+                    if not dag:
+                        continue
+                    checked_plans += 1
+                    self.assertEqual(
+                        [],
+                        model.validate(dag, limits, cleanups, root=repo_root),
+                        f"Validation failed for {path} ({mode})",
+                    )
+                    # M15: every watched obj/ folder of a planned .NET job must be declared by at least one job.
+                    watched = live_schedule.default_watch_dirs(repo_root, dag)
+                    all_written = [w for job in dag for w in job.written]
+                    for wdir in watched:
+                        if wdir.endswith("/obj"):
+                            self.assertTrue(
+                                any(model.covers(decl, wdir) for decl in all_written),
+                                f"Watched {wdir} not declared in {path} ({mode}); written={all_written}",
+                            )
+        self.assertGreaterEqual(checked_plans, 50)
+
+        # 1b. Explicit compile.* and prep.* write declarations (M11/L15) plus M6b strict rust/target write.
+        for ck_id, ck_meta in manifest["checks"].items():
+            if ck_id.startswith("compile."):
+                writes = live_schedule._other_job_writes(repo_root, ck_id, "", ck_meta, g)
+                self.assertTrue(any(w.endswith("/obj") for w in writes), f"{ck_id} missing obj write: {writes}")
+            elif ck_id.startswith("prep."):
+                writes = live_schedule._other_job_writes(repo_root, ck_id, "", ck_meta, g)
+                self.assertTrue(writes, f"{ck_id} must declare at least one write")
+                if "bindings" in ck_id:
+                    self.assertIn("samples/Ravia.Samples.M6b/rust/target", writes)
+                    self.assertTrue(any(w.endswith("/obj") for w in writes), writes)
+        m6b_dag = live_schedule.plan_to_jobs(
+            repo_root, make_plan("samples/Ravia.Samples.M6b/Program.cs"), manifest, mode="affected", tree=tree, g=g,
+        )
+        m6b_strict = next(j for j in m6b_dag if j.id == "build.strict:Ravia.Samples.M6b")
+        self.assertIn("samples/Ravia.Samples.M6b/rust/target", m6b_strict.written)
+        # L17: build.Ravia.Rust.Tests also builds the M6b crate and must declare rust/target.
+        rust_test_dag = live_schedule.build_suite_dag(repo_root, ["rust"], manifest=manifest, tree=tree, g=g)
+        rust_test_build = next(j for j in rust_test_dag if j.id == "build.Ravia.Rust.Tests")
+        self.assertIn("samples/Ravia.Samples.M6b/rust/target", rust_test_build.written)
+        # L16: build_suite_dag keeps project folder inputs so adding a new top-level .cs file marks stale.
+        with tempfile.TemporaryDirectory(prefix="ravia-l16-") as td:
+            fake_root = Path(td) / "repo"
+            (fake_root / "src/A").mkdir(parents=True)
+            (fake_root / "src/A/A.csproj").write_text("<Project />")
+            (fake_root / "src/A/Existing.cs").write_text("class A {}")
+            inputs = live_schedule._csproj_inputs(fake_root, "src/A/A.csproj", set())
+            self.assertEqual(("src/A",), inputs)
+            add_job = model.Job(
+                id="build.A",
+                kind="build",
+                command=(sys.executable, "-c",
+                         "import pathlib; pathlib.Path('src/A/AddedDuringRun.cs').write_text('class B {}')"),
+                inputs=inputs,
+                configuration=Configuration("src/A/A.csproj", "Debug"),
+                evidence=Evidence(),
+                timeout=30.0,
+                cleanup_owner=live_schedule.CLEANUP_OWNER,
+                outputs=("src/A/bin/Debug",),
+                resources=Resources(cores=1, memory_mb=512, nested_workers=1,
+                                    writes=("src/A/obj",), shared_writers=("src/A/obj",)),
+            )
+            rep_l16 = live_schedule.submit_jobs(
+                fake_root, [add_job],
+                limits=Limits(workers=1, cores=2, memory_mb=1024, nested_workers=1),
+                reserve_dir=self.reserve,
+            )
+            self.assertEqual("stale", rep_l16["outcome"], rep_l16["problems"])
+        # L16b: plan-run detects checkout drift (e.g. a new top-level file added while fmt.managed runs) as stale (exit 3).
+        fake_plan = {
+            "mode": "affected",
+            "source": "1" * 64,
+            "changed": ["src/Ravia.Maps/WebMercatorProjection.cs"],
+            "checks": [{
+                "check": "test.maps",
+                "command": ["dotnet", "test", "tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj"],
+                "filter": None,
+                "configuration": "Debug",
+            }],
+        }
+        drift_snap = changes.Snapshot(changes.Baseline(sha="a" * 40, head="b" * 40, branch="main", source="t"), fingerprint="2" * 64)
+        ok_rep = {
+            "outcome": "passed", "problems": [], "wall_seconds": 0.1,
+            "jobs": {"test.maps": {"status": "passed", "problems": [], "exit": 0,
+                                   "cases": Counter({("Ravia.Maps.Tests", "Ravia.Maps.Tests.T.M", "id"): 1})}},
+        }
+        with patch.object(planner, "plan", return_value=fake_plan), \
+                patch.object(planner, "load_manifest", return_value=manifest), \
+                patch.object(live_schedule, "require_worktree_lock", return_value=None), \
+                patch.object(live_schedule, "submit_jobs", return_value=ok_rep), \
+                patch.object(changes, "collect", return_value=drift_snap):
+            self.assertEqual(3, live_schedule.main(["plan-run", "--root", str(repo_root), "--workers", "1"]))
+        # fmt.rust and fmt.m6b still declare no writes.
+        self.assertEqual((), live_schedule._other_job_writes(repo_root, "fmt.rust", "", manifest["checks"]["fmt.rust"], g))
+        self.assertEqual((), live_schedule._other_job_writes(repo_root, "fmt.m6b", "", manifest["checks"]["fmt.m6b"], g))
+        with tempfile.TemporaryDirectory(prefix="ravia-m11-m6b-link-") as td:
+            fake_root = Path(td) / "repo"
+            (fake_root / "samples/M6b/rust/src").mkdir(parents=True)
+            (fake_root / "samples/M6b/M6b.csproj").write_text("<Project />")
+            (fake_root / "samples/M6b/Program.cs").write_text("class P {}")
+            (fake_root / "samples/M6b/rust/Cargo.toml").write_text("[package]\nname='m6b'\n")
+            (fake_root / "samples/M6b/rust/src/lib.rs").write_text("pub fn f() {}\n")
+            ext = Path(td) / "ext-m6b-target"
+            ext.mkdir()
+            (fake_root / "samples/M6b/rust/target").symlink_to(ext)
+            cs_inputs = live_schedule._csproj_inputs(fake_root, "samples/M6b/M6b.csproj", set())
+            self.assertFalse(any("target" in p for p in cs_inputs), cs_inputs)
+            rust_inputs = live_schedule._dir_source_inputs(fake_root, "samples/M6b/rust")
+            self.assertFalse(any("target" in p for p in rust_inputs), rust_inputs)
+            link_job = model.Job(
+                id="build.strict:M6b",
+                kind="build",
+                command=("true",),
+                inputs=cs_inputs,
+                configuration=Configuration("samples/M6b/M6b.csproj", "Debug"),
+                evidence=Evidence(),
+                timeout=30.0,
+                cleanup_owner=live_schedule.CLEANUP_OWNER,
+                outputs=("samples/M6b/bin/Debug",),
+                resources=Resources(cores=1, memory_mb=512, nested_workers=1,
+                                    writes=("samples/M6b/obj",), shared_writers=("samples/M6b/obj",)),
+                job_class="unclassified",
+            )
+            self.assertEqual([], model.validate([link_job], limits, cleanups, root=fake_root))
+
+        # 2. Execute synthetic native-shaped job with real dir AND symlinked native/target under default watch=None.
+        for use_symlink in (False, True):
+            with self.subTest(native_symlink=use_symlink), tempfile.TemporaryDirectory(prefix="ravia-m11-") as td:
+                fake_root = Path(td) / "repo"
+                (fake_root / "native/ravia_layout/src").mkdir(parents=True)
+                (fake_root / "native/ravia_layout/Cargo.toml").write_text("[package]\nname='ravia_layout'\n")
+                (fake_root / "native/ravia_layout/src/lib.rs").write_text("pub fn x() {}\n")
+                if use_symlink:
+                    real_target = Path(td) / "ext-target"
+                    real_target.mkdir()
+                    (fake_root / "native/target").symlink_to(real_target)
+                else:
+                    (fake_root / "native/target").mkdir(parents=True)
+                native_job = model.Job(
+                    id="test.native.layout",
+                    kind="report",
+                    command=(sys.executable, "-c",
+                             "import pathlib; p=pathlib.Path('native/target/debug/out.txt'); "
+                             "p.parent.mkdir(parents=True, exist_ok=True); p.write_text('ok')"),
+                    inputs=("native/ravia_layout",),
+                    configuration=Configuration("native/ravia_layout/Cargo.toml", "Debug"),
+                    evidence=Evidence(),
+                    timeout=30.0,
+                    cleanup_owner=live_schedule.CLEANUP_OWNER,
+                    resources=Resources(cores=1, memory_mb=512, nested_workers=1,
+                                        writes=("native/target",), shared_writers=("native/target",)),
+                    job_class="unclassified",
+                )
+                rep = live_schedule.submit_jobs(
+                    fake_root, [native_job],
+                    limits=Limits(workers=1, cores=2, memory_mb=1024, nested_workers=1),
+                    reserve_dir=self.reserve,
+                )
+                self.assertEqual("passed", rep["outcome"], rep["problems"])
+
+        # 3. Execute synthetic build.strict-shaped job writing bin/Debug and obj under default watch=None.
+        with tempfile.TemporaryDirectory(prefix="ravia-m11-strict-") as td:
+            fake_root = Path(td) / "repo"
+            (fake_root / "samples/M0/obj").mkdir(parents=True)
+            (fake_root / "samples/M0/M0.csproj").write_text("<Project />")
+            (fake_root / "samples/M0/Program.cs").write_text("class P {}")
+            strict_job = model.Job(
+                id="build.strict:M0",
+                kind="build",
+                command=(sys.executable, "-c",
+                         "import pathlib; "
+                         "b=pathlib.Path('samples/M0/bin/Debug/M0.dll'); b.parent.mkdir(parents=True, exist_ok=True); b.write_text('dll'); "
+                         "o=pathlib.Path('samples/M0/obj/M0.cache'); o.write_text('obj')"),
+                inputs=("samples/M0",),
+                configuration=Configuration("samples/M0/M0.csproj", "Debug"),
+                evidence=Evidence(),
+                timeout=30.0,
+                cleanup_owner=live_schedule.CLEANUP_OWNER,
+                outputs=("samples/M0/bin/Debug",),
+                resources=Resources(cores=1, memory_mb=512, nested_workers=1,
+                                    writes=("samples/M0/obj",), shared_writers=("samples/M0/obj",)),
+                job_class="unclassified",
+            )
+            rep = live_schedule.submit_jobs(
+                fake_root, [strict_job],
+                limits=Limits(workers=1, cores=2, memory_mb=1024, nested_workers=1),
+                reserve_dir=self.reserve,
+            )
+            self.assertEqual("passed", rep["outcome"], rep["problems"])
+
+    def test_m13_verify_scheduled_results_rejects_zero_test_cargo_and_node_logs(self):
+        repo_root = TOOLS.parents[1]
+        manifest = live_schedule.planner.load_manifest(repo_root)
+        items = [
+            {
+                "check": "rust.coverage.default",
+                "command": ["cargo", "llvm-cov", "--manifest-path", "native/Cargo.toml", "--workspace"],
+                "filter": None,
+            },
+            {
+                "check": "model.test",
+                "command": ["npm", "--prefix", "tools/ravia-model", "test"],
+                "filter": None,
+            },
+        ]
+        # Zero-test cargo coverage & node logs MUST fail verification.
+        zero_report = {
+            "outcome": "passed",
+            "problems": [],
+            "jobs": {
+                "rust.coverage.default": {
+                    "status": "passed", "problems": [], "exit": 0,
+                    "full_log": "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n",
+                },
+                "model.test": {
+                    "status": "passed", "problems": [], "exit": 0,
+                    "full_log": "# tests 0\n# pass 0\n# fail 0\n",
+                },
+            },
+        }
+        probs = live_schedule.verify_scheduled_results(zero_report, items, manifest=manifest)
+        self.assertEqual("failed", zero_report["outcome"])
+        self.assertEqual("failed", zero_report["jobs"]["rust.coverage.default"]["status"])
+        self.assertEqual("failed", zero_report["jobs"]["model.test"]["status"])
+        self.assertTrue(any("No test was executed" in p for p in probs), probs)
+
+        # Non-zero passing logs pass and populate tests summary counts.
+        ok_report = {
+            "outcome": "passed",
+            "problems": [],
+            "jobs": {
+                "rust.coverage.default": {
+                    "status": "passed", "problems": [], "exit": 0,
+                    "full_log": "test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n",
+                },
+                "model.test": {
+                    "status": "passed", "problems": [], "exit": 0,
+                    "full_log": "# tests 5\n# pass 5\n# fail 0\n",
+                },
+            },
+        }
+        self.assertEqual([], live_schedule.verify_scheduled_results(ok_report, items, manifest=manifest))
+        self.assertEqual("passed", ok_report["outcome"])
+        self.assertEqual(12, ok_report["jobs"]["rust.coverage.default"]["tests"]["executed"])
+        self.assertEqual(5, ok_report["jobs"]["model.test"]["tests"]["executed"])
+
+    def test_l11_and_l12_scheduled_runner_reports_test_counts_and_writes_report_on_interrupt(self):
+        import runner
+        repo_root = TOOLS.parents[1]
+        manifest = live_schedule.planner.load_manifest(repo_root)
+        base_plan = {
+            "mode": "affected",
+            "stale": False,
+            "source": "f" * 64,
+            "baseline": {"sha": "a" * 40, "source": "explicit"},
+            "changed": ["src/Ravia.Maps/WebMercatorProjection.cs"],
+            "checks": [{
+                "check": "test.maps",
+                "command": ["dotnet", "test", "tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj"],
+                "filter": None,
+                "configuration": "Debug",
+                "depends": [],
+                "builds": [],
+            }],
+            "prerequisites": [],
+            "excluded": [],
+            "integration": [],
+            "integration_extras": [],
+            "problems": [],
+        }
+        same_snap = runner.changes.Snapshot(
+            runner.changes.Baseline(sha="a" * 40, head="b" * 40, branch="main", source="t"),
+            fingerprint="f" * 64,
+        )
+        fake_sched = {
+            "outcome": "passed", "problems": [], "wall_seconds": 0.5,
+            "jobs": {
+                "test.maps": {
+                    "status": "passed", "problems": [], "exit": 0, "began": 1.0, "ended": 1.5,
+                    "cases": Counter({
+                        ("Ravia.Maps.Tests", "Ravia.Maps.Tests.T.A", "id1"): 1,
+                        ("Ravia.Maps.Tests", "Ravia.Maps.Tests.T.B", "id2"): 1,
+                    }),
+                },
+            },
+        }
+        # L11: quick scheduled summary prints test count and must NOT say "No tests ran."
+        spoken = []
+        saved = []
+        from types import SimpleNamespace
+        picked = SimpleNamespace(chosen={"test.maps": base_plan["checks"][0]}, why=[], unchecked=[])
+        with patch.object(runner.planner, "plan", return_value=base_plan), \
+                patch.object(runner.planner, "load_manifest", return_value=manifest), \
+                patch.object(runner, "owned", return_value=True), \
+                patch.object(runner, "missing_tools", return_value=[]), \
+                patch.object(runner, "say", side_effect=spoken.append), \
+                patch.object(runner, "write", side_effect=lambda _r, rep: (saved.append(rep), str(self.root / "r.json"))[1]), \
+                patch.object(runner.choice, "quick", return_value=picked), \
+                patch.object(runner.changes, "collect", return_value=same_snap), \
+                patch.object(live_schedule, "submit_jobs", return_value=fake_sched):
+            rc = runner.start(repo_root, "quick", schedule=True, workers=2)
+        self.assertEqual(0, rc)
+        joined = "\n".join(spoken)
+        self.assertIn("2 tests", joined)
+        self.assertNotIn("No tests ran.", joined)
+        self.assertEqual(2, saved[-1]["checks"][0]["tests"]["executed"])
+
+        # L12: Interrupted and OSError during scheduled run still write a report cleanly.
+        saved.clear()
+        with patch.object(runner.planner, "plan", return_value=base_plan), \
+                patch.object(runner.planner, "load_manifest", return_value=manifest), \
+                patch.object(runner, "owned", return_value=True), \
+                patch.object(runner, "missing_tools", return_value=[]), \
+                patch.object(runner, "say", side_effect=lambda _m: None), \
+                patch.object(runner, "write", side_effect=lambda _r, rep: (saved.append(rep), str(self.root / "r.json"))[1]), \
+                patch.object(runner.choice, "uncompiled", return_value=[]), \
+                patch.object(live_schedule, "submit_jobs", side_effect=runner.Interrupted(signal.SIGINT)):
+            int_rc = runner.start(repo_root, "affected", schedule=True, workers=2)
+        self.assertEqual(128 + signal.SIGINT, int_rc)
+        self.assertEqual(1, len(saved))
+        self.assertEqual("interrupted", saved[-1]["result"])
+
+        saved.clear()
+        with patch.object(runner.planner, "plan", return_value=base_plan), \
+                patch.object(runner.planner, "load_manifest", return_value=manifest), \
+                patch.object(runner, "owned", return_value=True), \
+                patch.object(runner, "missing_tools", return_value=[]), \
+                patch.object(runner, "say", side_effect=lambda _m: None), \
+                patch.object(runner, "write", side_effect=lambda _r, rep: (saved.append(rep), str(self.root / "r.json"))[1]), \
+                patch.object(runner.choice, "uncompiled", return_value=[]), \
+                patch.object(live_schedule, "submit_jobs", side_effect=OSError("disk full")):
+            os_rc = runner.start(repo_root, "affected", schedule=True, workers=2)
+        self.assertEqual(1, os_rc)
+        self.assertEqual(1, len(saved))
+        self.assertEqual("failed", saved[-1]["result"])
 
 
 if __name__ == "__main__":

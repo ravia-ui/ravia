@@ -198,7 +198,7 @@ class SuiteRouteTests(LiveRoutes):
         for path in self.tree.files:
             if path.startswith("tests/Ravia.Integration.Tests/") and path.endswith(".cs"):
                 text = self.text(path)
-                for name in re.findall(r'BuiltFixtures\.Get\("(M\w+)"', text):
+                for name in re.findall(r'BuiltFixtures\.Get\("(M\w+)"\)', text):
                     found.setdefault(f"samples/Ravia.Samples.{name}/Ravia.Samples.{name}.csproj", set()).update(
                         f"FullyQualifiedName~{one}" for one in choice.test_classes(text))
         self.assertEqual(found, {app: set(terms.split("|")) for app, terms in cases.items()})
@@ -271,75 +271,26 @@ class SuiteRouteTests(LiveRoutes):
 
 class PrivateConsumerTests(LiveRoutes):
     """A narrow route must keep the tests outside the owner's suites that use the edited code."""
-    # The runtime route runs all of Ravia.Tests and Ravia.Controls.Tests. Its other users are left to integration.
-    LEFT_TO_INTEGRATION = {"src/Ravia/**": "Every suite uses the runtime, so there is no short list of users"}
-    # They only compile against names or read them as text, and a private edit changes neither.
-    NAMES_ONLY = {"test.compiler", "test.language-server"}
-    OTHER_MEANING = {"test.three MixerTests"}   # An animation clip that is called "Switch".
-    TYPE = re.compile(r"\b(?:class|struct|interface|enum|record(?:\s+(?:class|struct))?)\s+(\w+)")
-    WORD = re.compile(r"(?<![\w./])[A-Za-z_]\w*")   # Not a member such as AccessibilityRole.Slider.
+    LEFT_TO_INTEGRATION = boundaries.PRIVATE_CONSUMER_LEFT_TO_INTEGRATION
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.words, cls.named, cls.types, cls.helpers = {}, {}, {}, {}
-        files = [path for path in cls.tree.files if path.startswith(("src/", "tests/")) and path.endswith(".cs")]
-        for path, raw in cls.tree.read(files).items():
-            text = re.sub(r"//.*", "", raw.decode("utf-8-sig"))
-            cls.types[path] = set(cls.TYPE.findall(text))
-            if path.startswith("tests/"):
-                cls.words[path] = set(cls.WORD.findall(text))
-                cls.named[path] = choice.test_classes(text) or []
-                types = [*cls.TYPE.finditer(text)]
-                for one, end in zip(types, [*(other.start() for other in types[1:]), len(text)]):
-                    if one[1] not in cls.named[path] and "private" not in text[text.rfind("\n", 0, one.start()):one.start()]:
-                        cls.helpers.setdefault(one[1], []).append((path, set(cls.WORD.findall(text[one.end():end]))))
-
-    def users(self, path, suite):
-        """Test classes of this suite that name a type of this file, directly, through one helper file, or through
-        one helper type that another test file or tests/Shared declares."""
-        home = self.manifest["checks"][suite]["projects"][0].rpartition("/")[0] + "/"
-        files = [file for file in self.words if file.startswith((home, "tests/Shared/"))]
-        tests = {name for file in files for name in self.named[file]}
-        helpers = {name for name, places in self.helpers.items() if len(places) == 1   # Else it is no clear name.
-                   and places[0][0] in files and places[0][1] & self.types[path]}
-        found = set()
-        for file in files:
-            if self.words[file] & self.types[path]:
-                helper = self.types[file] - tests  # A part of a test class is no helper of its other parts.
-                found.update(self.named[file] or [
-                    name for other in files if self.words[other] & helper for name in self.named[other]])
-            elif self.words[file] & helpers:
-                found.update(self.named[file])
-        return found
+        cls.index = boundaries.PrivateConsumerIndex(cls.tree)
 
     def missed(self, path, manifest=None):
-        text = self.text(path)
-        plan = self.plan(path, manifest=manifest, edits={path: (text, text + "\n// Disposable edit.\n")})
-        self.assertEqual("private", plan["edit_classifications"][path]["scope"], path)
-        ran = {item["check"]: item["filter"] for item in plan["checks"]}
-        reached = self.graph.impact({self.graph.owner(path): (path, planner.Edge("owns", ""))}, {})
-        return {f"{suite} {name}" for suite, item in self.manifest["checks"].items()
-                if item["suite"] and suite not in self.NAMES_ONLY and set(item["projects"]) & reached.keys()
-                for name in self.users(path, suite)
-                if suite not in ran or ran[suite] and not any(
-                    term.partition("~")[2].split(".")[0] in name for term in ran[suite].split("|"))} - self.OTHER_MEANING
+        manifest = manifest or self.manifest
+        built = self.graph if manifest is self.manifest else graph.build(self.tree, manifest)
+        return self.index.missed(path, manifest, built)
 
     def routes(self):
-        """C# files with a narrow route."""
-        for module in self.manifest["modules"]:
-            for path in sorted(self.tree.files) if module["private_checks"] else ():
-                if path.endswith(".cs") and any(graph.matches(glob, path) for glob in module["private_inputs"]) \
-                        and not any(graph.matches(glob, path) for glob in module["contract_inputs"]):
-                    yield path
+        return self.index.private_cs_routes(self.manifest)
 
     def test_every_private_route_keeps_the_tests_that_use_its_code(self):
-        checked = 0
-        for path in self.routes():
-            if not any(graph.matches(glob, path) for glob in self.LEFT_TO_INTEGRATION):
-                checked += 1
-                with self.subTest(path):
-                    self.assertEqual(set(), self.missed(path))
+        problems, checked = boundaries.check_private_consumers(
+            self.manifest, self.tree, self.graph, index=self.index,
+        )
+        self.assertEqual([], problems)
         self.assertGreater(checked, 40)
 
     def test_the_rule_finds_the_consumers_that_round_one_missed(self):

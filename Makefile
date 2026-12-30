@@ -2,7 +2,7 @@
 
 # Goals that build Rust run once more under tools/validation/cleanup.py, which owns native/target.
 # Gates get a disposable root, builds a kept one. A baseline snapshot disposes of its own copy.
-RUST_GATES := ci lint fmt fmt-check test test-lane test-native-layer test-macos coverage check check-rust-mobile check-three-flavour check-software-optout check-native-modes aot-check aot-check-mobile pack verify-nuget verify-web verify-web-parity bench quick affected
+RUST_GATES := ci lint fmt fmt-check test test-lane test-native-layer test-macos coverage check check-rust-mobile check-three-flavour check-software-optout check-native-modes aot-check aot-check-mobile pack verify-nuget verify-web verify-web-parity bench quick affected engine-probe schedule-trial sample-pilot
 RUST_KEEPS := build build-release build-three build-ios build-android build-ios-three build-android-three build-mobile clean clean-temp
 ifneq ($(OS),Windows_NT)
 ifneq ($(RAVIA_RUN_EXTERNAL),$(CURDIR))
@@ -62,18 +62,18 @@ DOTNET_SLN := RaviaUi.slnx
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
 M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
 # Explicit package × feature sets (keep synchronized with tools/validation/modules.json):
-#   default     : --workspace (ravia_frame, ravia_geometry, ravia_native[software-renderer], ravia_three[basisu])
-#   no-software : ravia_frame + ravia_geometry + ravia_native (--no-default-features)
-#   three       : ravia_frame + ravia_geometry + ravia_native[default,three] + ravia_three[default]
-RUST_NOSW_ARGS := -p ravia_frame -p ravia_geometry -p ravia_native --no-default-features
-RUST_THREE_ARGS := -p ravia_frame -p ravia_geometry -p ravia_native -p ravia_three --features ravia_native/three
-# Single-library cdylib/staticlib cross-check (ravia_native links ravia_frame, ravia_geometry & ravia_three transitively).
+#   default     : --workspace (ravia_frame, ravia_geometry, ravia_layout, ravia_native[software-renderer], ravia_three[basisu])
+#   no-software : ravia_frame + ravia_geometry + ravia_layout + ravia_native (--no-default-features)
+#   three       : ravia_frame + ravia_geometry + ravia_layout + ravia_native[default,three] + ravia_three[default]
+RUST_NOSW_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_native --no-default-features
+RUST_THREE_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_native -p ravia_three --features ravia_native/three
+# Single-library cdylib/staticlib cross-check (ravia_native links ravia_frame, ravia_geometry, ravia_layout & ravia_three transitively).
 RUST_THREE_LIB_ARGS := -p ravia_native --features three
 RUST_THREE_TARGET := native/target/three
 # Source opt-out software-renderer build (`--no-default-features`), isolated in its own target dir.
 RUST_NOSW_TARGET := native/target/no-software
 # Approved standalone workspace library crates runnable via `make test-native-layer CRATE=<crate>`.
-NATIVE_LAYER_CRATES := ravia_frame ravia_geometry
+NATIVE_LAYER_CRATES := ravia_frame ravia_geometry ravia_layout
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj
 
 .PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-native-layer test-portable test-macos test-web-sln check-native-modes worktree-add worktree-list worktree-remove coverage aot-check aot-check-mobile docs docs-serve model-tool-test pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage rust-adopt
@@ -320,7 +320,7 @@ else
 		"") \
 			echo "usage: make test-native-layer CRATE=<crate> (approved: $(NATIVE_LAYER_CRATES))" >&2; \
 			exit 2 ;; \
-		ravia_frame|ravia_geometry) ;; \
+		ravia_frame|ravia_geometry|ravia_layout) ;; \
 		*) \
 			echo "error: CRATE='$(CRATE)' is not in approved NATIVE_LAYER_CRATES ($(NATIVE_LAYER_CRATES))" >&2; \
 			exit 2 ;; \
@@ -547,12 +547,21 @@ baseline-test: ## Test the DX1 measurement tools without starting a product buil
 affected-plan: ## Explain which checks the current changes need, without building (BASE=<commit>)
 	@python3 -B tools/validation/planner.py $(if $(BASE),--base "$(BASE)")
 
-.PHONY: quick affected
+.PHONY: quick affected engine-probe schedule-trial sample-pilot
 quick: ## Check formatting and the most relevant tests of the current changes (BASE=<commit>), advisory
 	@python3 -B tools/validation/runner.py quick $(if $(BASE),--base "$(BASE)")
 
 affected: ## Run every task check the current changes need, with complete suites (BASE=<commit>), advisory
 	@python3 -B tools/validation/runner.py affected $(if $(BASE),--base "$(BASE)")
+
+engine-probe: ## Run the Step 2.4 dedicated native engine probe under the worktree lock (PROBE_ARGS=...)
+	@python3 -B tools/validation/engine_probe.py $(PROBE_ARGS)
+
+schedule-trial: ## Run an opt-in Step 1.5 live-scheduler command under the worktree lock (TRIAL_ARGS=...)
+	@python3 -B tools/validation/live_schedule.py $(TRIAL_ARGS)
+
+sample-pilot: ## Run an opt-in Step 1.6 sample-pilot command under the worktree lock (PILOT_ARGS=...)
+	@python3 -B tools/validation/sample_pilot.py $(PILOT_ARGS)
 
 .PHONY: check-boundaries
 check-boundaries: ## Enforce DX2 manifest ownership, forbidden dependency closures (B1), and independence fixtures (B8)

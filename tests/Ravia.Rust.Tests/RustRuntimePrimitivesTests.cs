@@ -186,6 +186,231 @@ public sealed class RustRuntimePrimitivesTests
         await ExerciseConcurrentPinAndDisposeAsync();
     }
 
+    [Fact]
+    public unsafe void RustOwnedBuffer_CompareExchangeRetryBranches_AreDeterministic()
+    {
+        Volatile.Write(ref s_managedReleaseCount, 0);
+
+#if DEBUG
+        // 1. Pin() CAS retry (Pin vs Pin) + Unpin() CAS retry (Unpin vs Pin, then Unpin vs Dispose).
+        byte* mem1 = (byte*)NativeMemory.Alloc(64);
+        mem1[0] = 0x5A;
+        mem1[4] = 0xA5;
+        var buf1 = new RustOwnedBuffer(mem1, 64, &ManagedFree);
+        try
+        {
+            int pinAttempts = 0;
+            bool injectedPin = false;
+            MemoryHandle contenderPin = default;
+            buf1.OnBeforeCompareExchange = () =>
+            {
+                pinAttempts++;
+                if (!injectedPin)
+                {
+                    injectedPin = true;
+                    Action? saved = buf1.OnBeforeCompareExchange;
+                    buf1.OnBeforeCompareExchange = null;
+                    try
+                    {
+                        contenderPin = buf1.Pin(0);
+                    }
+                    finally
+                    {
+                        buf1.OnBeforeCompareExchange = saved;
+                    }
+                }
+            };
+
+            MemoryHandle outerPin = buf1.Pin(4);
+            buf1.OnBeforeCompareExchange = null;
+            Assert.Equal(2, pinAttempts);
+            Assert.Equal(0xA5, ((byte*)outerPin.Pointer)[0]);
+            Assert.Equal(0x5A, ((byte*)contenderPin.Pointer)[0]);
+            Assert.Equal(0, Volatile.Read(ref s_managedReleaseCount));
+
+            // 2a. Unpin() CAS retry (Unpin loses CAS to a concurrent Pin).
+            int unpinVsPinAttempts = 0;
+            bool injectedExtraPin = false;
+            MemoryHandle extraPin = default;
+            buf1.OnBeforeCompareExchange = () =>
+            {
+                unpinVsPinAttempts++;
+                if (!injectedExtraPin)
+                {
+                    injectedExtraPin = true;
+                    Action? saved = buf1.OnBeforeCompareExchange;
+                    buf1.OnBeforeCompareExchange = null;
+                    try
+                    {
+                        extraPin = buf1.Pin(0);
+                    }
+                    finally
+                    {
+                        buf1.OnBeforeCompareExchange = saved;
+                    }
+                }
+            };
+
+            outerPin.Dispose();
+            buf1.OnBeforeCompareExchange = null;
+            Assert.Equal(2, unpinVsPinAttempts);
+            Assert.Equal(0, Volatile.Read(ref s_managedReleaseCount));
+            extraPin.Dispose();
+            Assert.Equal(0, Volatile.Read(ref s_managedReleaseCount));
+
+            // 2b. Unpin() CAS retry (last Unpin loses CAS to Dispose and performs deferred release on retry).
+            int unpinVsDisposeAttempts = 0;
+            bool injectedDispose = false;
+            buf1.OnBeforeCompareExchange = () =>
+            {
+                unpinVsDisposeAttempts++;
+                if (!injectedDispose)
+                {
+                    injectedDispose = true;
+                    Action? saved = buf1.OnBeforeCompareExchange;
+                    buf1.OnBeforeCompareExchange = null;
+                    try
+                    {
+                        ((IDisposable)buf1).Dispose();
+                    }
+                    finally
+                    {
+                        buf1.OnBeforeCompareExchange = saved;
+                    }
+                }
+            };
+
+            contenderPin.Dispose();
+            buf1.OnBeforeCompareExchange = null;
+            Assert.Equal(2, unpinVsDisposeAttempts);
+            Assert.True(buf1.IsDisposed);
+            Assert.Equal(1, Volatile.Read(ref s_managedReleaseCount));
+        }
+        finally
+        {
+            buf1.OnBeforeCompareExchange = null;
+            ((IDisposable)buf1).Dispose();
+        }
+
+        // 1b. Pin() CAS retry losing to Dispose must throw ObjectDisposedException on retry.
+        byte* mem2 = (byte*)NativeMemory.Alloc(16);
+        var buf2 = new RustOwnedBuffer(mem2, 16, &ManagedFree);
+        try
+        {
+            int pinVsDisposeAttempts = 0;
+            buf2.OnBeforeCompareExchange = () =>
+            {
+                pinVsDisposeAttempts++;
+                buf2.OnBeforeCompareExchange = null;
+                ((IDisposable)buf2).Dispose();
+            };
+
+            Assert.Throws<ObjectDisposedException>(() => buf2.Pin(0));
+            Assert.Equal(1, pinVsDisposeAttempts);
+            Assert.True(buf2.IsDisposed);
+            Assert.Equal(2, Volatile.Read(ref s_managedReleaseCount));
+        }
+        finally
+        {
+            buf2.OnBeforeCompareExchange = null;
+            ((IDisposable)buf2).Dispose();
+        }
+
+        // 3a. Dispose() CAS retry (Dispose loses CAS to last Unpin and frees native memory on retry).
+        byte* mem3 = (byte*)NativeMemory.Alloc(32);
+        var buf3 = new RustOwnedBuffer(mem3, 32, &ManagedFree);
+        try
+        {
+            MemoryHandle activePin = buf3.Pin(0);
+            int disposeVsUnpinAttempts = 0;
+            bool injectedUnpin = false;
+            buf3.OnBeforeCompareExchange = () =>
+            {
+                disposeVsUnpinAttempts++;
+                if (!injectedUnpin)
+                {
+                    injectedUnpin = true;
+                    Action? saved = buf3.OnBeforeCompareExchange;
+                    buf3.OnBeforeCompareExchange = null;
+                    try
+                    {
+                        activePin.Dispose();
+                    }
+                    finally
+                    {
+                        buf3.OnBeforeCompareExchange = saved;
+                    }
+                }
+            };
+
+            ((IDisposable)buf3).Dispose();
+            buf3.OnBeforeCompareExchange = null;
+            Assert.Equal(2, disposeVsUnpinAttempts);
+            Assert.True(buf3.IsDisposed);
+            Assert.Equal(3, Volatile.Read(ref s_managedReleaseCount));
+        }
+        finally
+        {
+            buf3.OnBeforeCompareExchange = null;
+            ((IDisposable)buf3).Dispose();
+        }
+
+        // 3b. Dispose() CAS retry losing to another Dispose must exit cleanly without double-free.
+        byte* mem4 = (byte*)NativeMemory.Alloc(16);
+        var buf4 = new RustOwnedBuffer(mem4, 16, &ManagedFree);
+        try
+        {
+            int disposeVsDisposeAttempts = 0;
+            buf4.OnBeforeCompareExchange = () =>
+            {
+                disposeVsDisposeAttempts++;
+                buf4.OnBeforeCompareExchange = null;
+                ((IDisposable)buf4).Dispose();
+            };
+
+            ((IDisposable)buf4).Dispose();
+            Assert.Equal(1, disposeVsDisposeAttempts);
+            Assert.True(buf4.IsDisposed);
+            Assert.Equal(4, Volatile.Read(ref s_managedReleaseCount));
+        }
+        finally
+        {
+            buf4.OnBeforeCompareExchange = null;
+            ((IDisposable)buf4).Dispose();
+        }
+#endif
+
+        // Steady-state zero-GC verification for Pin/Unpin when no test hook is installed.
+        byte* memZero = (byte*)NativeMemory.Alloc(32);
+        memZero[0] = 0x7E;
+        using (var bufZero = new RustOwnedBuffer(memZero, 32, &ManagedFree))
+        {
+            using (MemoryHandle warm = bufZero.Pin(0))
+            {
+                Assert.Equal(0x7E, ((byte*)warm.Pointer)[0]);
+            }
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1_000; i++)
+            {
+                using MemoryHandle h = bufZero.Pin(0);
+                if (((byte*)h.Pointer)[0] != 0x7E)
+                {
+                    throw new InvalidOperationException("Unexpected byte in pinned buffer.");
+                }
+            }
+
+            long after = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Equal(0, after - before);
+        }
+
+#if DEBUG
+        Assert.Equal(5, Volatile.Read(ref s_managedReleaseCount));
+#else
+        Assert.Equal(1, Volatile.Read(ref s_managedReleaseCount));
+#endif
+    }
+
     private static unsafe void ExerciseOwnedBufferLifecycle()
     {
         byte* mem = (byte*)NativeMemory.Alloc(64);

@@ -331,4 +331,206 @@ public sealed class RadioButtonStateTests
         host.Clear();
         Assert.Equal(0, root.GroupRef.RegisteredCount);
     }
+
+    private sealed class UnstyledRadioHost : RaviaComponent
+    {
+        private static readonly RenderFragmentDelegate s_children =
+            static (owner, ref b, ownerId, _) => ((UnstyledRadioHost)owner).RenderButtons(ref b, ownerId);
+
+        private static readonly RaviaCallbackDelegate<BillingTier> s_onValue = static (o, v) =>
+        {
+            var h = (UnstyledRadioHost)o;
+            h.Selected = v;
+            h.StateHasChanged();
+        };
+
+        public ViewportInfo Viewport { get; set; } = ViewportInfo.Create(600f, 400f, 1f, SafeAreaInsets.Zero, InputModality.Pointer);
+        public BillingTier Selected { get; set; } = BillingTier.Starter;
+        public StyleOverride UnstyledLocalStyle { get; set; }
+        public StyleVariantId UnstyledVariant { get; set; }
+        public StyleClassId UnstyledPublicClass { get; set; }
+        public RadioButton<BillingTier>? StyledRef { get; private set; }
+        public RadioButton<BillingTier>? UnstyledRef { get; private set; }
+
+        public void NotifyChanged() => StateHasChanged();
+
+        public override void Render(scoped ref FrameBuilder b)
+        {
+            ComponentId selfId = b.OwnerId;
+            ViewportInfo viewport = Viewport;
+            using (b.PushCascadingValue(selfId, 2u, 0u, in viewport))
+            {
+                if (!b.TryGetChild(selfId, 1u, 0u, out RadioGroup<BillingTier>? grp, out ComponentId grpId))
+                {
+                    grp = new RadioGroup<BillingTier>();
+                    grpId = b.MountChild(selfId, 1u, 0u, grp);
+                }
+
+                grp.Value = Selected;
+                grp.ValueChanged = new RaviaCallback<BillingTier>(this, s_onValue);
+                grp.ChildContent = new RenderFragment(this, selfId, s_children);
+                b.RenderChild(grp, grpId, paramsChanged: true, forceRender: true);
+            }
+        }
+
+        private void RenderButtons(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            if (!b.TryGetChild(selfId, 20u, 0u, out RadioButton<BillingTier>? styled, out ComponentId styledId))
+            {
+                styled = new RadioButton<BillingTier>();
+                styledId = b.MountChild(selfId, 20u, 0u, styled);
+            }
+
+            styled.Value = BillingTier.Starter;
+            styled.Label = "Styled";
+            styled.Unstyled = false;
+            styled.TestId = "rb-styled";
+            b.RenderChild(styled, styledId, paramsChanged: true, forceRender: true);
+            StyledRef = styled;
+
+            if (!b.TryGetChild(selfId, 21u, 0u, out RadioButton<BillingTier>? unstyled, out ComponentId unstyledId))
+            {
+                unstyled = new RadioButton<BillingTier>();
+                unstyledId = b.MountChild(selfId, 21u, 0u, unstyled);
+            }
+
+            unstyled.Value = BillingTier.Pro;
+            unstyled.Label = "Unstyled";
+            unstyled.Unstyled = true;
+            unstyled.StyleVariant = UnstyledVariant;
+            unstyled.PublicClass = UnstyledPublicClass;
+            unstyled.Style = UnstyledLocalStyle;
+            unstyled.TestId = "rb-unstyled";
+            b.RenderChild(unstyled, unstyledId, paramsChanged: true, forceRender: true);
+            UnstyledRef = unstyled;
+        }
+    }
+
+    [Fact]
+    public void RadioButton_Unstyled_StripsVisualDefaultsAndStylesheetRules_PreservesStructureFocusTouchAndLocalStyleZeroGc()
+    {
+        StyleVariantId cardVariant = StyleVariantId.FromName("card");
+        StyleClassId pillBorderClass = StyleClassId.FromName("pill-border");
+        ColorToken globalBg = ColorToken.FromHexRgba(0x112233FFu);
+        ColorToken hoverBg = ColorToken.FromHexRgba(0x445566FFu);
+        ColorToken variantBg = ColorToken.FromHexRgba(0x778899FFu);
+        ColorToken classBorder = ColorToken.FromHexRgba(0xAA00BBFFu);
+        ColorToken localBg = ColorToken.FromHexRgba(0x00AA55FFu);
+
+        StyleOverride globalRule = StyleOverride.Empty
+            .WithPadding(new Edges(18f, 22f, 18f, 22f))
+            .WithBorderRadius(Corners.All(14f))
+            .WithBackground(globalBg);
+        StyleOverride hoverRule = StyleOverride.Empty.WithBackground(hoverBg);
+        StyleOverride variantRule = StyleOverride.Empty.WithBackground(variantBg);
+        StyleOverride publicClassRule = StyleOverride.Empty
+            .WithBorderWidth(2f)
+            .WithBorderColor(classBorder);
+
+        ImmutableStyleProvider provider = ImmutableStyleProvider.Create(
+            DesignSystemId.FromName("RadioUnstyledTest"),
+            "RadioUnstyledTest",
+            version: 1u,
+            rules:
+            [
+                new(new StyleRuleLookupKey(RaviaControlStyleTargets.RadioButton), in globalRule),
+                new(new StyleRuleLookupKey(RaviaControlStyleTargets.RadioButton, State: StyleConditionBucket.Hover), in hoverRule),
+                new(new StyleRuleLookupKey(RaviaControlStyleTargets.RadioButton, Variant: cardVariant), in variantRule),
+            ],
+            publicClasses:
+            [
+                new(pillBorderClass, StyleConditionBucket.Base, StyleBreakpointBucket.None, in publicClassRule, StyleImpact.Paint),
+            ]);
+
+        using var arena = new FrameArena();
+        var host = new ComponentHost();
+        host.AttachStyleProvider(provider);
+
+        var root = new UnstyledRadioHost { UnstyledVariant = cardVariant };
+        ComponentId rootId = host.MountRoot(root);
+
+        // 1. Pointer modality, base state: styled receives stylesheet rules; unstyled strips both visual defaults and stylesheet/variant rules.
+        RenderFrame(arena, host, rootId);
+        uint styledIdx = FindNodeIndexForComponent(arena, root.StyledRef!.Id);
+        uint unstyledIdx = FindNodeIndexForComponent(arena, root.UnstyledRef!.Id);
+        Assert.NotEqual(ElementNode.NoneIndex, styledIdx);
+        Assert.NotEqual(ElementNode.NoneIndex, unstyledIdx);
+
+        Style styledStyle = arena.ActiveNodes[(int)styledIdx].Style;
+        Assert.Equal(new Edges(18f, 22f, 18f, 22f), styledStyle.Padding);
+        Assert.Equal(Corners.All(14f), styledStyle.BorderRadius);
+        Assert.Equal(globalBg, styledStyle.Background);
+
+        Style unstyledStyle = arena.ActiveNodes[(int)unstyledIdx].Style;
+        Assert.Equal(Edges.Zero, unstyledStyle.Padding);
+        Assert.Equal(Corners.Zero, unstyledStyle.BorderRadius);
+        Assert.Equal(ColorToken.Transparent, unstyledStyle.Background);
+        Assert.Equal(FlexDirection.Row, unstyledStyle.Direction);
+        Assert.Equal(AlignItems.Center, unstyledStyle.AlignItems);
+        Assert.Equal(10f, unstyledStyle.GapColumn);
+        Assert.Equal(Dimension.Px(44f), unstyledStyle.MinWidth);
+        Assert.Equal(Dimension.Px(34f), unstyledStyle.MinHeight);
+
+        // Accessibility & interaction semantics stay intact on Unstyled RadioButton.
+        Assert.True(host.AccessibilityMetadata.TryGetNodeMetadata(unstyledIdx, out NodeMetadataSnapshot metaBefore));
+        Assert.Equal(AccessibilityRole.CheckBox, metaBefore.RoleOverride);
+        Assert.Equal("Unselected", metaBefore.Value);
+
+        var click = new UiEvent(UiEventKind.Click);
+        root.UnstyledRef.DispatchEvent(1, in click);
+        Assert.Equal(BillingTier.Pro, root.Selected);
+        RenderFrame(arena, host, rootId);
+        unstyledIdx = FindNodeIndexForComponent(arena, root.UnstyledRef.Id);
+        Assert.True(host.AccessibilityMetadata.TryGetNodeMetadata(unstyledIdx, out NodeMetadataSnapshot metaAfter));
+        Assert.Equal("Selected", metaAfter.Value);
+
+        // 2. Hover state: styled receives hover stylesheet rule; unstyled strips both s_hoverVisualDefaults and hover stylesheet rule.
+        var hoverStyled = new InteractionSnapshot(hoveredComponentId: root.StyledRef.Id.Value, hoveredStableKey: 0x5244_4254u);
+        RenderFrame(arena, host, rootId, hoverStyled);
+        styledIdx = FindNodeIndexForComponent(arena, root.StyledRef.Id);
+        Assert.Equal(hoverBg, arena.ActiveNodes[(int)styledIdx].Style.Background);
+
+        var hoverUnstyled = new InteractionSnapshot(hoveredComponentId: root.UnstyledRef.Id.Value, hoveredStableKey: 0x5244_4254u);
+        RenderFrame(arena, host, rootId, hoverUnstyled);
+        unstyledIdx = FindNodeIndexForComponent(arena, root.UnstyledRef.Id);
+        Assert.Equal(ColorToken.Transparent, arena.ActiveNodes[(int)unstyledIdx].Style.Background);
+        Assert.Equal(Edges.Zero, arena.ActiveNodes[(int)unstyledIdx].Style.Padding);
+
+        // 3. Keyboard focus ring stays enforced even when Unstyled = true.
+        var focusUnstyled = new InteractionSnapshot(
+            focusedComponentId: root.UnstyledRef.Id.Value,
+            focusedStableKey: 0x5244_4254u,
+            isKeyboardFocus: true);
+        RenderFrame(arena, host, rootId, focusUnstyled);
+        unstyledIdx = FindNodeIndexForComponent(arena, root.UnstyledRef.Id);
+        Style focusedStyle = arena.ActiveNodes[(int)unstyledIdx].Style;
+        Assert.True(focusedStyle.BorderWidth >= 1.5f);
+        Assert.Equal(ColorToken.FromTheme(ThemeColorId.FocusRing), focusedStyle.BorderColor);
+
+        // 4. Local Style overrides + PublicClass apply on Unstyled, while Touch modality still enforces 44x44 pt floor.
+        root.Viewport = ViewportInfo.Create(600f, 400f, 1f, SafeAreaInsets.Zero, InputModality.Touch);
+        root.UnstyledPublicClass = pillBorderClass;
+        root.UnstyledLocalStyle = StyleOverride.Empty
+            .WithPadding(new Edges(3f, 5f, 3f, 5f))
+            .WithBackground(localBg)
+            .WithMinWidth(Dimension.Px(16f))
+            .WithMinHeight(Dimension.Px(16f));
+        root.NotifyChanged();
+        RenderFrame(arena, host, rootId);
+        unstyledIdx = FindNodeIndexForComponent(arena, root.UnstyledRef.Id);
+        Style touchLocalStyle = arena.ActiveNodes[(int)unstyledIdx].Style;
+        Assert.Equal(new Edges(3f, 5f, 3f, 5f), touchLocalStyle.Padding);
+        Assert.Equal(localBg, touchLocalStyle.Background);
+        Assert.Equal(2f, touchLocalStyle.BorderWidth);
+        Assert.Equal(classBorder, touchLocalStyle.BorderColor);
+        Assert.Equal(Dimension.Px(ControlMetrics.MinTouchTargetPt), touchLocalStyle.MinWidth);
+        Assert.Equal(Dimension.Px(ControlMetrics.MinTouchTargetPt), touchLocalStyle.MinHeight);
+
+        // 5. Steady-state 0 B GC proof for Unstyled RadioButton render under active style provider.
+        ZeroGcTestHelper.AssertZeroAllocations(
+            () => RenderFrame(arena, host, rootId, focusUnstyled),
+            warmupIterations: 4,
+            measuredIterations: 12,
+            label: "RadioButtonUnstyledZeroGc");
+    }
 }

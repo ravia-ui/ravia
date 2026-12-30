@@ -425,7 +425,7 @@ class RealRepository(unittest.TestCase):
         registered_cargo_suites = {path for item in registered_suites.values()
                                    for path in item["projects"] if path.endswith("Cargo.toml")}
         self.assertEqual(suites, registered_csproj_suites)
-        self.assertEqual({"native/ravia_frame/Cargo.toml", "native/ravia_geometry/Cargo.toml"}, registered_cargo_suites)
+        self.assertEqual({"native/ravia_frame/Cargo.toml", "native/ravia_geometry/Cargo.toml", "native/ravia_layout/Cargo.toml"}, registered_cargo_suites)
         files = [path for path in self.tree.files if path.startswith("tests/") and path.endswith(".cs")]
         stems = {Path(path).name.split(".")[0] for path in files}
         for module in self.manifest["modules"]:

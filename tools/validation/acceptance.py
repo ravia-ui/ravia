@@ -202,6 +202,8 @@ def default_acceptance_fixtures(manifest, tree):
                 "test.maplibre", "test.web", "test.three", "test.compiler",
                 "rust.coverage.default", "rust.coverage.three",
                 *(("test.native.frame",) if "test.native.frame" in checks else ()),
+                *(("test.native.layout",) if "test.native.layout" in checks else ()),
+                *(("test.engine",) if "test.engine" in checks else ()),
             }),
             forbidden_affected_checks=frozenset({"test.native.geometry"}),
             required_integration_extras=frozenset({"aot.M0", "aot.M16", "native.modes"}),
@@ -310,7 +312,7 @@ def default_acceptance_fixtures(manifest, tree):
             require_public_surface_widening=True,
         ))
 
-    fixtures += frame_fixtures(checks, tree) + suite_fixtures(checks, tree)
+    fixtures += frame_fixtures(checks, tree) + layout_fixtures(checks, tree) + suite_fixtures(checks, tree) + sample_selector_fixtures(checks, tree)
 
     hidpi_cs = "src/Ravia/Layout/HiDpiSnap.cs"
     if hidpi_cs in tree.files and "test.runtime" in checks:
@@ -349,6 +351,7 @@ SUITES = frozenset({
     "test.ravia", "test.runtime", "test.controls", "test.portable", "test.maps", "test.maplibre", "test.macos",
     "test.compiler", "test.language-server", "test.web", "test.three", "test.native.geometry", "test.native.frame",
     "test.integration", "test.rust", "test.sqlite",
+    "test.native.layout", "test.engine",
 })
 
 
@@ -450,6 +453,74 @@ def frame_fixtures(checks, tree):
     ]
 
 
+def layout_fixtures(checks, tree):
+    """Independent layout solver crate and ExtTextRequest/metrics contracts (Steps 2.3 and 2.4)."""
+    if "test.native.layout" not in checks:
+        return []
+    source = "native/ravia_layout/src/"
+    private = {"fmt.rust", "test.native.layout", "rust.lint.default", "rust.coverage.default"}
+    quick = {"required_quick_checks": frozenset({"fmt.rust", "test.native.layout"}),
+             "forbidden_quick_checks": (SUITES - {"test.native.layout"}) | {"rust.coverage.default"}}
+    note = lambda text: text + "\n// Disposable layout fixture edit.\n"
+    ravia_layout_filters = frozenset({
+        "FullyQualifiedName~HeadlessLayoutAndGpuTests",
+        "FullyQualifiedName~LaneAW2BidiRtlBordersTests",
+        "FullyQualifiedName~OverlayPortalTests",
+        "FullyQualifiedName~M4b2aOverlaysAndSheetTests",
+        "FullyQualifiedName~FlipLayoutMotionTests",
+        "FullyQualifiedName~ScrollViewTests",
+        "FullyQualifiedName~M4b1GridAndIconTests",
+        "FullyQualifiedName~M5a1TypographyRichTextSelectionTests",
+        "FullyQualifiedName~M6a2RichTextTests",
+        "FullyQualifiedName~LaneDW3aOverlayTests",
+        "FullyQualifiedName~HitTestingAndFocusTests",
+    })
+    out = [
+        edited("layout-solver-private",
+               "Private layout direction edit runs ravia_layout in quick without wgpu, and ravia_layout, default coverage and filtered layout consumers in affected",
+               tree, source + "direction.rs", note,
+               required=private | {"test.ravia", "test.integration"} | ({"test.engine"} if "test.engine" in checks else set()),
+               siblings=SUITES - {"test.ravia", "test.integration"},
+               required_affected_filters={
+                   "test.ravia": ravia_layout_filters,
+                   "test.integration": frozenset({"FullyQualifiedName~LaneAW2BidiRtlBordersTests"}),
+                   **({"test.engine": frozenset({"FullyQualifiedName~EnginePacketAndLayoutTests"})} if "test.engine" in checks else {}),
+               },
+               also_forbidden=frozenset({"rust.coverage.three", "rust.coverage.m6b"}),
+               required_scope="private",
+               required_integration_extras=frozenset({"rust.coverage.three", "rust.software-optout", "native.modes"}),
+               **quick),
+        edited("layout-direction-public",
+               "Renaming a public solver helper signature widens to engine coverage and consumers",
+               tree, source + "direction.rs",
+               swap("pub fn compute_node_effective_rtl(", "pub fn compute_effective_rtl("),
+               required=private | {"rust.coverage.three", "test.ravia",
+                                   *(("test.engine",) if "test.engine" in checks else ())},
+               siblings=frozenset({"test.native.geometry", "test.native.frame"}),
+               required_scope="public_surface"),
+        edited("layout-metrics-contract",
+               "Layout metrics trait contract edit widens to layout, engine coverage, and managed engine consumers",
+               tree, source + "metrics.rs", note,
+               required=private | {"rust.lint.no-software", "rust.lint.three", "rust.coverage.three", "test.ravia",
+                                   *(("test.engine",) if "test.engine" in checks else ())},
+               siblings=frozenset({"test.native.geometry", "test.native.frame", "rust.lint.m6b", "rust.coverage.m6b", "model.test"}),
+               required_scope="contract"),
+    ]
+    text_req = "native/ravia_frame/src/text_request.rs"
+    if text_req in tree.files:
+        out.append(edited(
+            "frame-text-request-contract",
+            "ExtTextRequest contract edit in ravia_frame widens to frame, layout, engine coverage, and managed engine consumers",
+            tree, text_req, note,
+            required={"fmt.rust", "test.native.frame", "test.native.layout", "rust.lint.default",
+                      "rust.lint.no-software", "rust.lint.three", "rust.coverage.default", "rust.coverage.three",
+                      "test.ravia", *(("test.engine",) if "test.engine" in checks else ())},
+            siblings=frozenset({"test.native.geometry", "rust.lint.m6b", "rust.coverage.m6b", "model.test"}),
+            required_scope="contract",
+        ))
+    return out
+
+
 def suite_fixtures(checks, tree):
     """The suites that left Ravia.Tests in Step 1.3: integration, Rust bindings and SQLite."""
     if not {"test.integration", "test.rust", "test.sqlite"} <= checks.keys():
@@ -506,6 +577,36 @@ def suite_fixtures(checks, tree):
                required_quick_filters={"test.integration": frozenset({"FullyQualifiedName~M4d2CliAndTemplatesTests"})},
                **quick("fmt.managed", "test.integration")),
     ]
+
+
+def sample_selector_fixtures(checks, tree):
+    """Step 1.6 sample selector isolation: M2a vs M2a2 remain strictly distinct."""
+    out = []
+    m2a, m2a2 = "samples/Ravia.Samples.M2a/Program.cs", "samples/Ravia.Samples.M2a2/Program.cs"
+    if m2a in tree.files and "aot.M2a" in checks:
+        out.append(AcceptanceFixture(
+            id="m2a-distinct-from-m2a2",
+            description="Editing M2a selects its integration fixture test and aot.M2a without pulling in M2a2",
+            paths=(m2a,),
+            required_affected_checks=frozenset({"fmt.managed", "test.integration"}),
+            required_affected_filters={"test.integration": frozenset({"FullyQualifiedName~LaneAW2BidiRtlBordersTests"})},
+            forbidden_affected_checks=SUITES - {"test.integration"},
+            required_affected_nodes=frozenset({"samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj"}),
+            forbidden_affected_nodes=frozenset({"samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj"}),
+            required_integration_extras=frozenset({"aot.M2a"}),
+        ))
+    if m2a2 in tree.files and "aot.M2a2" in checks:
+        out.append(AcceptanceFixture(
+            id="m2a2-distinct-from-m2a",
+            description="Editing M2a2 selects M2a2 consumers and aot.M2a2 without pulling in M2a or test.integration",
+            paths=(m2a2,),
+            required_affected_checks=frozenset({"fmt.managed", "test.ravia"}),
+            forbidden_affected_checks=SUITES - {"test.ravia"},
+            required_affected_nodes=frozenset({"samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj"}),
+            forbidden_affected_nodes=frozenset({"samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj"}),
+            required_integration_extras=frozenset({"aot.M2a2"}),
+        ))
+    return out
 
 
 def evaluate_fixture(fixture, plan, quick_choice=None, executed_evidence=None):

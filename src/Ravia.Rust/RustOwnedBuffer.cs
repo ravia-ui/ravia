@@ -16,6 +16,9 @@ public sealed unsafe class RustOwnedBuffer : MemoryManager<byte>
     private readonly int _length;
     // Bit 31: owner disposed flag; bits 0..30: active Pin() count.
     private int _state;
+#if DEBUG
+    internal Action? OnBeforeCompareExchange { get; set; }
+#endif
 
     /// <summary>
     /// Initializes an owned native buffer released via a managed function pointer (such as <c>&amp;NativeMethods.free_bytes</c>).
@@ -108,6 +111,9 @@ public sealed unsafe class RustOwnedBuffer : MemoryManager<byte>
                 throw new InvalidOperationException("RustOwnedBuffer active pin count overflow.");
             }
 
+#if DEBUG
+            OnBeforeCompareExchange?.Invoke();
+#endif
             if (Interlocked.CompareExchange(ref _state, current + 1, current) == current)
             {
                 byte* ptr = _handle.Pointer;
@@ -130,6 +136,9 @@ public sealed unsafe class RustOwnedBuffer : MemoryManager<byte>
             }
 
             int next = (current & DisposedBit) | (pins - 1);
+#if DEBUG
+            OnBeforeCompareExchange?.Invoke();
+#endif
             if (Interlocked.CompareExchange(ref _state, next, current) == current)
             {
                 if (next == DisposedBit)
@@ -154,6 +163,9 @@ public sealed unsafe class RustOwnedBuffer : MemoryManager<byte>
             }
 
             int next = current | DisposedBit;
+#if DEBUG
+            OnBeforeCompareExchange?.Invoke();
+#endif
             if (Interlocked.CompareExchange(ref _state, next, current) == current)
             {
                 if ((current & PinCountMask) == 0)

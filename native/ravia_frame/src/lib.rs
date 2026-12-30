@@ -21,6 +21,9 @@ mod abi_validate;
 pub mod abi_video;
 pub mod abi_viewport;
 pub mod abi_visual;
+pub mod text_request;
+
+pub use text_request::ExtTextRequest;
 
 #[cfg(test)]
 mod tests;

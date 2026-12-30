@@ -444,4 +444,90 @@ public sealed class DependencyInjectionTests
         ImmutableArray<Diagnostic> errors = updated.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         Assert.Empty(errors);
     }
+
+    [Fact]
+    public void ReferencedAssemblyBase_InjectOptionalNamedArgument_ResolvesOptionalAndRequiredFromMetadata()
+    {
+        const string extLibCode = """
+            using Ravia;
+            namespace ExternalDiKit
+            {
+                public interface IExtOptionalService { string Tag { get; } }
+                public interface IExtExplicitRequiredService { string Name { get; } }
+                public interface IExtDefaultRequiredService { string Key { get; } }
+
+                public abstract class ExternalInjectBase : RaviaComponent
+                {
+                    [Inject(Optional = true)]
+                    protected IExtOptionalService? OptionalFromMetadata { get; set; }
+
+                    [Inject(Optional = true)]
+                    protected IExtOptionalService NonNullableOptionalFromMetadata { get; set; } = default!;
+
+                    [Inject(Optional = false)]
+                    protected IExtExplicitRequiredService ExplicitRequiredFromMetadata { get; set; } = default!;
+
+                    [Inject]
+                    protected IExtDefaultRequiredService DefaultRequiredFromMetadata { get; set; } = default!;
+                }
+            }
+            """;
+
+        CSharpParseOptions parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        CSharpCompilation extComp = RazorParserTests.CreateBaseCompilation(
+            [CSharpSyntaxTree.ParseText(extLibCode, parseOptions)]);
+        using var extMs = new MemoryStream();
+        Assert.True(extComp.Emit(extMs).Success);
+        MetadataReference extRef = MetadataReference.CreateFromImage(extMs.ToArray());
+
+        const string consumerCode = """
+            using ExternalDiKit;
+            namespace MyApp
+            {
+                public partial class MetadataInjectConsumerPage : ExternalInjectBase { }
+            }
+            """;
+
+        const string consumerRavia = """
+            <Text>@(OptionalFromMetadata?.Tag ?? "none") @(NonNullableOptionalFromMetadata?.Tag ?? "none") @ExplicitRequiredFromMetadata.Name @DefaultRequiredFromMetadata.Key</Text>
+            """;
+
+        CSharpCompilation comp = RazorParserTests.CreateBaseCompilation(
+            [CSharpSyntaxTree.ParseText(consumerCode, parseOptions)])
+            .AddReferences(extRef);
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new RaviaRazorGenerator().AsSourceGenerator()],
+            [new InMemoryAdditionalText("/app/MetadataInjectConsumerPage.ravia", consumerRavia)],
+            parseOptions,
+            new RazorParserTests.TestAnalyzerConfigOptionsProvider("MyApp", "/app"));
+        driver = driver.RunGeneratorsAndUpdateCompilation(comp, out Compilation updated, out ImmutableArray<Diagnostic> diags);
+
+        Assert.Empty(diags);
+        SyntaxTree tree = Assert.Single(driver.GetRunResult().GeneratedTrees, t => t.FilePath.Contains("MetadataInjectConsumerPage", StringComparison.Ordinal));
+        string src = tree.GetText().ToString();
+
+        // Both nullable and non-nullable [Inject(Optional = true)] properties in referenced metadata resolve via GetOptional.
+        Assert.Contains(
+            "this.OptionalFromMetadata = global::Ravia.RaviaServiceLookup.GetOptional<global::ExternalDiKit.IExtOptionalService>(services);",
+            src,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "this.NonNullableOptionalFromMetadata = global::Ravia.RaviaServiceLookup.GetOptional<global::ExternalDiKit.IExtOptionalService>(services);",
+            src,
+            StringComparison.Ordinal);
+
+        // [Inject(Optional = false)] and bare [Inject] resolve via GetRequired.
+        Assert.Contains(
+            "this.ExplicitRequiredFromMetadata = global::Ravia.RaviaServiceLookup.GetRequired<global::ExternalDiKit.IExtExplicitRequiredService>(services, typeof(MetadataInjectConsumerPage));",
+            src,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "this.DefaultRequiredFromMetadata = global::Ravia.RaviaServiceLookup.GetRequired<global::ExternalDiKit.IExtDefaultRequiredService>(services, typeof(MetadataInjectConsumerPage));",
+            src,
+            StringComparison.Ordinal);
+
+        ImmutableArray<Diagnostic> errors = updated.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+        Assert.Empty(errors);
+    }
 }
