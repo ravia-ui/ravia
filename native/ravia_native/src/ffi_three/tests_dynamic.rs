@@ -93,7 +93,7 @@ fn attach() -> (crate::gpu::RaviaHeadless, *mut std::ffi::c_void, usize, u32) {
         flags: 0,
         reserved: 0,
     };
-    r.attach_viewport_producer(vp, PRODUCER_KIND_THREE, &args)
+    crate::ffi_viewport_producer::attach_viewport_producer_raw(r, vp, PRODUCER_KIND_THREE, &args)
         .expect("attach");
     r.render_viewport_producer(vp, 1.0).expect("cache device");
 

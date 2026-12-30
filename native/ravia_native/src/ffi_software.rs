@@ -328,13 +328,17 @@ pub unsafe extern "C" fn ravia_software_render_frame(
             let mut validated = unsafe { validate_frame_packet(packet)? };
             // SAFETY: All pointers validated non-null/aligned (or null-checked) above.
             let sw = unsafe { &mut *sw_ptr };
+            if sw.is_leased() {
+                return Err(RaviaStatus::RenderFailed);
+            }
             let ctx = unsafe { &mut *context };
             let pal = if palette.is_null() {
                 None
             } else {
                 Some(unsafe { &*palette })
             };
-            let stats = sw.render_frame(ctx, &mut validated, pal)?;
+            let inputs = ctx.prepare_render(&mut validated)?;
+            let stats = sw.render_frame(inputs.into_software(), pal)?;
             if !out_stats.is_null() {
                 // SAFETY: `out_stats` verified non-null and aligned above.
                 unsafe {
@@ -604,7 +608,7 @@ pub unsafe extern "C" fn ravia_software_trim_image_cache(
             // SAFETY: Both `sw_ptr` and `context` verified non-null and aligned above.
             let sw = unsafe { &mut *sw_ptr };
             let ctx = unsafe { &mut *context };
-            sw.trim_image_cache(ctx, aggressive != 0);
+            sw.trim_image_cache(ctx.id(), ctx.image_store_mut(), aggressive != 0);
             Ok(())
         }
         #[cfg(not(any(
@@ -702,7 +706,7 @@ pub unsafe extern "C" fn ravia_software_detach_context(
             // SAFETY: Both `sw_ptr` and `context` verified non-null and aligned above.
             let sw = unsafe { &mut *sw_ptr };
             let ctx = unsafe { &mut *context };
-            sw.detach_context(ctx);
+            sw.detach_context(ctx.id(), ctx.image_store_mut());
             Ok(())
         }
         #[cfg(not(any(

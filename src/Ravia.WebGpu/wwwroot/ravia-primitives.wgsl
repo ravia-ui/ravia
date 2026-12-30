@@ -1,5 +1,5 @@
 // Ravia UI Phase-2 WebGPU Single-Pass Instanced WGSL Shader
-// Exact 80-byte InstanceInput ABI and 10-binding layout parity with native/ravia_native/src/shaders/primitives.wgsl.
+// Exact 80-byte InstanceInput ABI and 10-binding layout parity with native/ravia_gpu/src/shaders/primitives.wgsl.
 // Pipeline target: non-srgb preferred canvas format + straight-alpha blend (src-alpha / one-minus-src-alpha).
 
 struct ViewportUniform {

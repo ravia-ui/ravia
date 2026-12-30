@@ -173,7 +173,7 @@ fn render_nodes_rgba(
         unsafe { crate::abi::validate_frame_packet(&raw const raw_packet).expect("valid") };
     let mut rgba = vec![0_u8; (width * height * 4) as usize];
     headless
-        .render_rgba8(ctx, &mut packet, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut packet).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
     rgba
 }

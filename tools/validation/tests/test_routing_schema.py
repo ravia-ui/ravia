@@ -442,7 +442,7 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
                               "artifacts/nuget-previous"}, set(consumer["tools"]))
 
     def test_all_manifest_modules_have_canonical_layer_and_owner_matching_inventory(self):
-        self.assertEqual(76, len(self.manifest["modules"]))
+        self.assertEqual(80, len(self.manifest["modules"]))
         for module in self.manifest["modules"]:
             mid = module["id"]
             self.assertIn(mid, inventory_audit.AREA_BY_MODULE, mid)
@@ -454,8 +454,8 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
     def test_key_w1_w2_owners_declare_accurate_dependencies_contracts_and_fixtures(self):
         by_id = {m["id"]: m for m in self.manifest["modules"]}
         node_to_mod = {p: m["id"] for m in self.manifest["modules"] for p in m["projects"]}
-        key_owners = ("maps", "engine", "gpu", "native-frame", "native-engine", "controls", "host-android",
-                      "native-images", "native-text", "host-android-core", "video-android",
+        key_owners = ("maps", "maps-web", "web", "engine", "gpu", "native-frame", "native-engine", "controls", "host-android",
+                      "native-paint", "native-images", "native-text", "native-gpu", "native-software", "host-android-core", "video-android",
                       "rust-bindings", "sqlite", "tests-ravia", "tests-integration", "tests-rust", "tests-sqlite", "tests-runtime", "tests-controls", "tests-portable", "tests-maps", "tests-maplibre")
         for mid in key_owners:
             mod = by_id[mid]

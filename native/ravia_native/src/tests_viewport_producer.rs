@@ -381,16 +381,31 @@ mod three {
         let vp_a = viewport(&mut first, 4, VIEWPORT_DEPTH_24_PLUS);
         let vp_b = viewport(&mut first, 1, VIEWPORT_DEPTH_NONE);
         let r1 = first.renderer_mut();
-        r1.attach_viewport_producer(vp_a, PRODUCER_KIND_THREE, &args)
-            .expect("attach A");
+        crate::ffi_viewport_producer::attach_viewport_producer_raw(
+            r1,
+            vp_a,
+            PRODUCER_KIND_THREE,
+            &args,
+        )
+        .expect("attach A");
         assert_eq!(
-            r1.attach_viewport_producer(vp_b, PRODUCER_KIND_THREE, &args),
+            crate::ffi_viewport_producer::attach_viewport_producer_raw(
+                r1,
+                vp_b,
+                PRODUCER_KIND_THREE,
+                &args,
+            ),
             Err(RaviaStatus::InvalidArgument),
             "a renderer drives one viewport at a time"
         );
         r1.render_viewport_producer(vp_a, 1.0).expect("render A");
-        r1.attach_viewport_producer(vp_a, PRODUCER_KIND_THREE, &args)
-            .expect("re-attaching to the same viewport is idempotent");
+        crate::ffi_viewport_producer::attach_viewport_producer_raw(
+            r1,
+            vp_a,
+            PRODUCER_KIND_THREE,
+            &args,
+        )
+        .expect("re-attaching to the same viewport is idempotent");
         assert_eq!(first_pixel(&mut first, vp_a), [0, 0, 255, 255]);
         let key_first = first.renderer().device_key();
         let shared = shared_from_handle(rd as u64).expect("shared");
@@ -398,10 +413,20 @@ mod three {
 
         // Detaching releases the claim; attach to B now succeeds.
         let r1 = first.renderer_mut();
-        r1.attach_viewport_producer(vp_a, PRODUCER_KIND_NONE, &args)
-            .expect("detach A");
-        r1.attach_viewport_producer(vp_b, PRODUCER_KIND_THREE, &args)
-            .expect("attach B");
+        crate::ffi_viewport_producer::attach_viewport_producer_raw(
+            r1,
+            vp_a,
+            PRODUCER_KIND_NONE,
+            &args,
+        )
+        .expect("detach A");
+        crate::ffi_viewport_producer::attach_viewport_producer_raw(
+            r1,
+            vp_b,
+            PRODUCER_KIND_THREE,
+            &args,
+        )
+        .expect("attach B");
         r1.render_viewport_producer(vp_b, 1.0).expect("render B");
 
         // Destroying the viewport releases the claim; a new device gets a new key.
@@ -410,10 +435,13 @@ mod three {
         let key_second = second.renderer().device_key();
         assert_ne!(key_first, key_second);
         let vp_c = viewport(&mut second, 1, VIEWPORT_DEPTH_NONE);
-        second
-            .renderer_mut()
-            .attach_viewport_producer(vp_c, PRODUCER_KIND_THREE, &args)
-            .expect("attach C");
+        crate::ffi_viewport_producer::attach_viewport_producer_raw(
+            second.renderer_mut(),
+            vp_c,
+            PRODUCER_KIND_THREE,
+            &args,
+        )
+        .expect("attach C");
 
         // Destroying the C# handle keeps the renderer alive for its attached viewport.
         // SAFETY: Live handle, not used afterwards except through the producer's `Arc`.

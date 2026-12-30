@@ -737,16 +737,24 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
                 string realStaged = Path.Combine(realOutDir, libName);
                 (int rc1, string o1) = RunDotNet(["msbuild", realHarness, "-nologo", "-nr:false", "-t:StageReal", "-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=true"], tempDir);
                 Assert.True(rc1 == 0, o1);
-                Assert.True(HasSoftwareRendererSymbols(realStaged), "Expected sw=true staged dylib to contain ravia_native::software:: symbols.");
+                Assert.True(HasSoftwareRendererSymbols(realStaged), "Expected sw=true staged dylib to contain ravia_software:: symbols.");
 
                 (int rc2, string o2) = RunDotNet(["msbuild", realHarness, "-nologo", "-nr:false", "-t:StageReal", "-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=false"], tempDir);
                 Assert.True(rc2 == 0, o2);
-                Assert.False(HasSoftwareRendererSymbols(realStaged), "Expected sw=false staged dylib to omit ravia_native::software:: symbols.");
+                Assert.False(HasSoftwareRendererSymbols(realStaged), "Expected sw=false staged dylib to omit ravia_software:: symbols.");
 
                 (int rc3, string o3) = RunDotNet(["msbuild", realHarness, "-nologo", "-nr:false", "-t:StageReal", "-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=true"], tempDir);
                 Assert.True(rc3 == 0, o3);
-                Assert.True(HasSoftwareRendererSymbols(realStaged), "Expected sw=true re-staged dylib to restore ravia_native::software:: symbols.");
+                Assert.True(HasSoftwareRendererSymbols(realStaged), "Expected sw=true re-staged dylib to restore ravia_software:: symbols.");
                 Assert.Single(Directory.GetFiles(realOutDir, libName, SearchOption.AllDirectories));
+
+                // Deliberately leaked software crate symbol check: exported C-ABI stub alone must pass,
+                // while mangled/demangled ravia_software (or legacy ravia_native::software) symbols must fail.
+                Assert.False(ContainsSoftwareRendererSymbols("0000000000001000 T _ravia_software_create\n"));
+                Assert.True(ContainsSoftwareRendererSymbols("0000000000002000 t __ZN14ravia_software13RaviaSoftware6create17h0000000000000000E\n"));
+                Assert.True(ContainsSoftwareRendererSymbols("0000000000002000 t ravia_software::RaviaSoftware::create\n"));
+                Assert.True(ContainsSoftwareRendererSymbols("0000000000002000 t __ZN12ravia_native8software13RaviaSoftware6createE\n"));
+                Assert.True(ContainsSoftwareRendererSymbols("0000000000002000 t ravia_native::software::RaviaSoftware::create\n"));
             }
 
             // 8. Ravia.Three & Ravia.Samples.M10 Prebuilt evaluation guard: sets RaviaExcludeDesktopNativeLib=true (zero Cargo) & zero Source NativeLibrary duplicates.
@@ -1142,6 +1150,12 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
         return (proc.ExitCode, string.IsNullOrEmpty(stderr) ? stdout : stdout + "\n" + stderr);
     }
 
+    private static bool ContainsSoftwareRendererSymbols(string nmOutput)
+        => nmOutput.Contains("14ravia_software", StringComparison.Ordinal) ||
+            nmOutput.Contains("ravia_software::", StringComparison.Ordinal) ||
+            nmOutput.Contains("12ravia_native8software", StringComparison.Ordinal) ||
+            nmOutput.Contains("ravia_native::software::", StringComparison.Ordinal);
+
     private static bool HasSoftwareRendererSymbols(string nativeLibPath)
     {
         var psi = new ProcessStartInfo("nm")
@@ -1154,8 +1168,7 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
         using Process proc = Process.Start(psi)!;
         string output = proc.StandardOutput.ReadToEnd();
         proc.WaitForExit(30_000);
-        return output.Contains("12ravia_native8software", StringComparison.Ordinal) ||
-            output.Contains("ravia_native::software::", StringComparison.Ordinal);
+        return ContainsSoftwareRendererSymbols(output);
     }
 
     private static string CreateTempDir(string suffix)

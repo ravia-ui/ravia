@@ -58,7 +58,7 @@ class AndroidEnvironmentTests(unittest.TestCase):
         recipe = subprocess.run(["make", "-n", "check-rust-mobile"], cwd=ROOT, capture_output=True, text=True,
                                 check=True).stdout
         android = [line for line in recipe.splitlines() if "--target aarch64-linux-android" in line]
-        self.assertEqual(3, len(android))
+        self.assertEqual(4, len(android))
         for line in android:
             self.assertIn("tools/ravia-cargo-build.sh --android-env cargo check", line)
         self.assertIn("set -e;", recipe)

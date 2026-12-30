@@ -563,7 +563,7 @@ fn headless_instance_growth_oom_and_surface_validation() {
     let mut validated = unsafe { validate_frame_packet(&raw const packet) }.expect("valid");
     let (device, _) = headless.clone_device_and_queue();
     let fast_stats = headless
-        .render_rgba8(&mut ctx, &mut validated, None)
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), None)
         .expect("fast headless render");
     assert!(
         device.poll(wgpu::Maintain::Poll).is_queue_empty(),
@@ -849,12 +849,12 @@ fn multi_renderer_sync_and_midframe_atlas_growth_preserve_glyph_pixels() {
     // SAFETY: Valid disjoint stack slices.
     let mut v_a = unsafe { validate_frame_packet(&raw const packet) }.expect("valid A");
     let _ = renderer_a
-        .render_rgba8(&mut ctx, &mut v_a, Some(&mut rgba_a))
+        .render_rgba8(ctx.prepare_render(&mut v_a).expect("prepare_render").into_gpu(), Some(&mut rgba_a))
         .expect("render A");
     // SAFETY: Valid disjoint stack slices.
     let mut v_b = unsafe { validate_frame_packet(&raw const packet) }.expect("valid B");
     let _ = renderer_b
-        .render_rgba8(&mut ctx, &mut v_b, Some(&mut rgba_b))
+        .render_rgba8(ctx.prepare_render(&mut v_b).expect("prepare_render").into_gpu(), Some(&mut rgba_b))
         .expect("render B");
 
     let count_lit = |buf: &[u8], y0: usize, y1: usize| -> usize {
@@ -888,7 +888,7 @@ fn multi_renderer_sync_and_midframe_atlas_growth_preserve_glyph_pixels() {
     // SAFETY: Valid disjoint stack slices.
     let mut v_g = unsafe { validate_frame_packet(&raw const packet) }.expect("valid grow");
     let _ = renderer_grow
-        .render_rgba8(&mut tight_ctx, &mut v_g, Some(&mut rgba_grow))
+        .render_rgba8(tight_ctx.prepare_render(&mut v_g).expect("prepare_render").into_gpu(), Some(&mut rgba_grow))
         .expect("render grow");
     assert!(tight_ctx.atlas().epoch() >= 1);
     assert!(count_lit(&rgba_grow, 0, 40) > 20);
@@ -1287,7 +1287,7 @@ fn m2a_overlay_portal_escapes_clip_nested_and_draws_in_one_call() {
     // SAFETY: Stack packet valid.
     let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid packet");
     let stats = headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
     assert_eq!(stats.draw_calls, 1);
     assert!((boxes[2].y - 50.0).abs() < 0.01);

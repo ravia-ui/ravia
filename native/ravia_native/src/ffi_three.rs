@@ -644,8 +644,13 @@ mod tests {
             flags: 0,
             reserved: 0,
         };
-        r.attach_viewport_producer(vp, PRODUCER_KIND_THREE, &args)
-            .expect("attach");
+        crate::ffi_viewport_producer::attach_viewport_producer_raw(
+            r,
+            vp,
+            PRODUCER_KIND_THREE,
+            &args,
+        )
+        .expect("attach");
         r.render_viewport_producer(vp, 1.0)
             .expect("render (caches the device)");
 
@@ -681,6 +686,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn budget_cap_query_and_reset_exports() {
         // Re-setting the current process budget is harmless for parallel tests; 0 is rejected.
         let budget = ravia_three::BudgetPool::process().budget();
@@ -740,8 +746,13 @@ mod tests {
             flags: 0,
             reserved: 0,
         };
-        r.attach_viewport_producer(vp, PRODUCER_KIND_THREE, &args)
-            .expect("attach");
+        crate::ffi_viewport_producer::attach_viewport_producer_raw(
+            r,
+            vp,
+            PRODUCER_KIND_THREE,
+            &args,
+        )
+        .expect("attach");
         r.render_viewport_producer(vp, 1.0).expect("cache device");
         let desc = RaviaThreeFrameDesc {
             flags: frame.desc().flags | FRAME_MULTISAMPLE,

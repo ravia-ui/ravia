@@ -170,7 +170,7 @@ fn bidi_uax9_mixed_runs_wrapping_ellipsis_and_fade() {
     let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid fade pkt");
     let mut rgba = vec![0_u8; 200 * 60 * 4];
     headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render rtl fade");
     let mut left_edge_max = 0_u8;
     let mut right_side_max = 0_u8;
@@ -547,7 +547,7 @@ fn per_side_border_sdf_pixels_zero_bleed_corners_and_canvas_parity() {
         let mut v = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid border pkt");
         let mut rgba = vec![0_u8; 200 * 120 * 4];
         headless
-            .render_rgba8(ctx, &mut v, Some(&mut rgba))
+            .render_rgba8(ctx.prepare_render(&mut v).expect("prepare_render").into_gpu(), Some(&mut rgba))
             .expect("render border");
         rgba
     };
@@ -745,7 +745,7 @@ fn per_side_border_sdf_pixels_zero_bleed_corners_and_canvas_parity() {
     let mut c_v = unsafe { validate_frame_packet(&raw const c_pkt) }.expect("valid canvas pkt");
     let mut c_rgba = vec![0_u8; 200 * 120 * 4];
     headless
-        .render_rgba8(&mut ctx, &mut c_v, Some(&mut c_rgba))
+        .render_rgba8(ctx.prepare_render(&mut c_v).expect("prepare_render").into_gpu(), Some(&mut c_rgba))
         .expect("render canvas stroke");
     assert!(pixel_at(&c_rgba, 200, 70, 21)[1] > 200, "canvas top stroke");
     assert!(
@@ -1212,7 +1212,7 @@ fn m7a2_review_regressions_clip_selection_bidi_controls_wrap_and_decorations() {
     let mut v = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid overflow card");
     let mut rgba = vec![0_u8; 260 * 140 * 4];
     renderer
-        .render_rgba8(&mut ctx, &mut v, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut v).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render overflow card");
     let badge_px = pixel_at(&rgba, 260, 190, 60);
     assert!(

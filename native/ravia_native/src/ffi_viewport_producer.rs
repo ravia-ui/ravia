@@ -4,12 +4,40 @@
 use std::panic::AssertUnwindSafe;
 
 use crate::abi::{ffi_catch, RaviaStatus};
-use crate::abi_viewport::{RaviaNativeProducerArgs, RaviaViewportHandle, PRODUCER_KIND_NONE};
+use crate::abi_viewport::{
+    RaviaNativeProducerArgs, RaviaViewportHandle, PRODUCER_KIND_NONE, PRODUCER_KIND_THREE,
+};
 use crate::gpu::{RaviaHeadless, RaviaSurface, SharedRenderer};
 
 #[inline]
 fn is_non_null_aligned<T>(ptr: *const T) -> bool {
     !ptr.is_null() && ptr.is_aligned()
+}
+
+/// Attaches a native producer described by raw FFI `(kind, args)`, resolving `PRODUCER_KIND_THREE`
+/// raw C handles inside the façade before passing an owned `Arc<ThreeRendererShared>` to `ravia_gpu`.
+///
+/// # Errors
+/// Preserves exact handle validation, disabled-feature (`Unsupported`), failed-attachment detach
+/// cleanup, and exclusive-claim (`InvalidArgument`) semantics.
+pub fn attach_viewport_producer_raw(
+    renderer: &mut SharedRenderer,
+    handle: RaviaViewportHandle,
+    kind: u32,
+    args: &RaviaNativeProducerArgs,
+) -> Result<(), RaviaStatus> {
+    if kind == PRODUCER_KIND_THREE {
+        #[cfg(feature = "three")]
+        {
+            // Detach first so re-attaching the same exclusive renderer to this viewport succeeds
+            // and a failed handle resolution leaves the viewport cleanly detached.
+            renderer.set_viewport_producer(handle, None)?;
+            crate::gpu::viewport_producers::validate_producer_args(kind, args)?;
+            let shared = crate::ffi_three::shared_from_handle(args.handle)?;
+            return renderer.attach_three_viewport_producer(handle, args, shared);
+        }
+    }
+    renderer.attach_viewport_producer(handle, kind, args)
 }
 
 /// # Safety
@@ -32,7 +60,7 @@ unsafe fn attach_impl(
         // SAFETY: Non-null aligned pointer checked above; caller guarantees it is readable.
         unsafe { *args }
     };
-    renderer.attach_viewport_producer(handle, kind, &args)
+    attach_viewport_producer_raw(renderer, handle, kind, &args)
 }
 
 /// Attaches (`kind` = `PRODUCER_KIND_CLEAR` / `PRODUCER_KIND_THREE`) or detaches

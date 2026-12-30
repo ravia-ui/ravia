@@ -159,9 +159,13 @@ def extract_cargo_expectation(command, item=None):
         crate = kv.get("CRATE") or kv.get("PACKAGE") or None
         if "test-native-consumers" in cmd[1:]:
             crate = "ravia_native"
-        if "FEATURES" in kv:
-            raw_f = kv["FEATURES"].strip()
-            features = tuple(f for f in re.split(r"[,\s]+", raw_f) if f) if raw_f else ()
+        no_default = kv.get("NO_DEFAULT_FEATURES", "").strip().lower() in ("1", "true", "yes")
+        if "FEATURES" in kv or no_default:
+            raw_f = kv.get("FEATURES", "").strip()
+            parsed_f = [f for f in re.split(r"[,\s]+", raw_f) if f] if raw_f else []
+            if no_default and "no-default-features" not in parsed_f:
+                parsed_f = ["no-default-features", *parsed_f]
+            features = tuple(parsed_f)
         target = kv.get("TARGET") or ("lib" if NATIVE_TEST_TARGETS.intersection(cmd[1:]) else None)
         if features is None and NATIVE_TEST_TARGETS.intersection(cmd[1:]) and not item.get("features"):
             features = ("default",)
@@ -370,6 +374,11 @@ def read_cargo_package(text, expected_crate=None, expected_features=None, expect
     for line in clean_text.splitlines():
         parsed_meta = _parse_native_meta(line)
         if parsed_meta:
+            for k, v in parsed_meta.items():
+                if k in meta and meta[k] != v:
+                    evidence.problems.append(
+                        f"Conflicting [native-layer] metadata for {k!r}: {meta[k]!r} vs {v!r}"
+                    )
             meta.update(parsed_meta)
             continue
 
@@ -491,6 +500,8 @@ def read_cargo_package(text, expected_crate=None, expected_features=None, expect
 
     if "crate" in meta:
         observed_crates.add(_norm_crate(meta["crate"]))
+    elif require_metadata:
+        evidence.problems.append("Missing [native-layer] crate metadata")
     if expected_crate:
         want = _norm_crate(expected_crate)
         wrong = sorted(c for c in observed_crates if _norm_crate(c) != want)
@@ -501,16 +512,20 @@ def read_cargo_package(text, expected_crate=None, expected_features=None, expect
     elif len(observed_crates) == 1:
         evidence.package = next(iter(observed_crates))
 
+    obs_feats = sorted(f for f in re.split(r"[,\s]+", meta["features"]) if f) if "features" in meta else None
+    if obs_feats and not evidence.features:
+        evidence.features = tuple(obs_feats)
     if expected_features is not None:
         want_feats = sorted(f for f in expected_features if f)
-        if "features" in meta:
-            obs_feats = sorted(f for f in re.split(r"[,\s]+", meta["features"]) if f)
+        if obs_feats is not None:
             if want_feats != obs_feats:
                 evidence.problems.append(f"Feature set mismatch: expected {want_feats}, observed {obs_feats}")
         elif require_metadata and want_feats:
             evidence.problems.append(
                 f"Missing [native-layer] feature metadata: cannot verify expected features {want_feats}"
             )
+    elif require_metadata and not obs_feats:
+        evidence.problems.append("Missing [native-layer] feature metadata")
 
     if expected_target:
         if expected_target == "lib":

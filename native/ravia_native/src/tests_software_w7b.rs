@@ -184,7 +184,7 @@ fn render_straight(
             .expect("packet valid");
     let palette = ThemePalette::default();
     let _stats = sw
-        .render_frame(ctx, &mut validated, Some(&palette))
+        .render_frame(ctx.prepare_render(&mut validated).expect("prepare_render").into_software(), Some(&palette))
         .expect("render ok");
     let mut out = vec![0_u8; (sw.width() * sw.height() * 4) as usize];
     sw.copy_rgba8(Some(&mut out)).expect("copy ok");
@@ -1197,7 +1197,8 @@ fn w7b_empty_clip_mask_blocks_box_border_and_text_draws() {
         &mut g_scratch,
         &mut g_ext_scratch,
         &mut dec_scratch,
-        &mut ctx,
+        ctx.id(),
+        ctx.atlas_mut(),
         &validated,
         0,
         &palette,

@@ -215,7 +215,7 @@ fn headless_canvas_renders_primitives_polylines_dashes_and_nested_clips() {
     let mut out = vec![0_u8; 160 * 120 * 4];
     headless.set_theme(&ThemePalette::default());
     let stats = headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut out))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut out))
         .expect("render canvas");
     assert!(stats.instance_count >= 6);
 
@@ -320,7 +320,7 @@ fn headless_canvas_image_rect_and_rotated_clip() {
     let mut out = vec![0_u8; 80 * 80 * 4];
     headless.set_theme(&ThemePalette::default());
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut out))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut out))
         .expect("render");
 
     // Center `(40, 40)` must be blue (from right sub-rect of image).
@@ -417,7 +417,7 @@ fn headless_sharp_dashed_rect_translucent_canvas_polyline_and_canvas_image_lru_p
     let mut out = vec![0_u8; 120 * 120 * 4];
     headless.set_theme(&ThemePalette::default());
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut out))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut out))
         .expect("render");
     let mut lit_dash = 0_u32;
     let mut dark_gap = 0_u32;
@@ -472,7 +472,7 @@ fn headless_sharp_dashed_rect_translucent_canvas_polyline_and_canvas_image_lru_p
 
     let mut validated2 = unsafe { validate_frame_packet(&raw const pkt2) }.expect("valid");
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated2, Some(&mut out))
+        .render_rgba8(ctx.prepare_render(&mut validated2).expect("prepare_render").into_gpu(), Some(&mut out))
         .expect("render");
     let joint = pixel(&out, 120, 60, 60);
     assert!(
@@ -534,7 +534,7 @@ fn headless_sharp_dashed_rect_translucent_canvas_polyline_and_canvas_image_lru_p
 
     let mut validated3 = unsafe { validate_frame_packet(&raw const pkt3) }.expect("valid");
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated3, Some(&mut out))
+        .render_rgba8(ctx.prepare_render(&mut validated3).expect("prepare_render").into_gpu(), Some(&mut out))
         .expect("render");
     let left_px = pixel(&out, 120, 25, 25);
     let right_px = pixel(&out, 120, 85, 25);
@@ -591,7 +591,7 @@ fn headless_dom_rounded_overflow_clip_clips_child_sharp_corners() {
     let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid");
     let mut out = vec![0_u8; 120 * 120 * 4];
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut out))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut out))
         .expect("render");
 
     // Top-left corner of the card's bounding box (21, 21) lies outside the 20px rounded corner:

@@ -62,18 +62,18 @@ DOTNET_SLN := RaviaUi.slnx
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
 M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
 # Explicit package × feature sets (keep synchronized with tools/validation/modules.json):
-#   default     : --workspace (ravia_frame, ravia_geometry, ravia_layout, ravia_text, ravia_images, ravia_native[software-renderer], ravia_three[basisu])
-#   no-software : ravia_frame + ravia_geometry + ravia_layout + ravia_text + ravia_images + ravia_native (--no-default-features)
-#   three       : ravia_frame + ravia_geometry + ravia_layout + ravia_text + ravia_images + ravia_native[default,three] + ravia_three[default]
-RUST_NOSW_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_text -p ravia_images -p ravia_native --no-default-features
-RUST_THREE_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_text -p ravia_images -p ravia_native -p ravia_three --features ravia_native/three
-# Single-library cdylib/staticlib cross-check (ravia_native links ravia_frame, ravia_geometry, ravia_layout, ravia_text, ravia_images & ravia_three transitively).
+#   default     : --workspace (ravia_frame, ravia_geometry, ravia_layout, ravia_paint, ravia_text, ravia_images, ravia_gpu, ravia_software, ravia_native[software-renderer], ravia_three[basisu])
+#   no-software : ravia_frame + ravia_geometry + ravia_layout + ravia_paint + ravia_text + ravia_images + ravia_gpu + ravia_native (--no-default-features)
+#   three       : ravia_frame + ravia_geometry + ravia_layout + ravia_paint + ravia_text + ravia_images + ravia_gpu[three] + ravia_software + ravia_native[default,three] + ravia_three[default]
+RUST_NOSW_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_paint -p ravia_text -p ravia_images -p ravia_gpu -p ravia_native --no-default-features
+RUST_THREE_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_paint -p ravia_text -p ravia_images -p ravia_gpu -p ravia_software -p ravia_native -p ravia_three --features ravia_native/three,ravia_gpu/three
+# Single-library cdylib/staticlib cross-check (ravia_native links ravia_frame, ravia_geometry, ravia_layout, ravia_paint, ravia_text, ravia_images, ravia_gpu, ravia_software & ravia_three transitively).
 RUST_THREE_LIB_ARGS := -p ravia_native --features three
 RUST_THREE_TARGET := native/target/three
 # Source opt-out software-renderer build (`--no-default-features`), isolated in its own target dir.
 RUST_NOSW_TARGET := native/target/no-software
 # Approved standalone workspace library crates runnable via `make test-native-layer CRATE=<crate>`.
-NATIVE_LAYER_CRATES := ravia_frame ravia_geometry ravia_layout ravia_images ravia_text
+NATIVE_LAYER_CRATES := ravia_frame ravia_geometry ravia_layout ravia_paint ravia_images ravia_text ravia_software ravia_gpu
 native_test_filters = $(foreach t,$(subst |, ,$(FILTER)),"$(t)")
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj
 
@@ -159,6 +159,8 @@ check-rust-mobile: ## Cross-check ravia_native & M6b Rust crates for iOS, iOS Si
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios-sim
 	env -u CARGO_TARGET_DIR tools/ravia-cargo-build.sh --android-env cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-linux-android
+	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --no-default-features --features mobile-software-renderer --target aarch64-apple-ios
+	env -u CARGO_TARGET_DIR tools/ravia-cargo-build.sh --android-env cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --no-default-features --features mobile-software-renderer --target aarch64-linux-android
 	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_LIB_ARGS) --lib --target aarch64-apple-ios
 	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_LIB_ARGS) --lib --target aarch64-apple-ios-sim
 	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) tools/ravia-cargo-build.sh --android-env cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_LIB_ARGS) --lib --target aarch64-linux-android
@@ -325,13 +327,31 @@ else
 			[ -n "$(strip $(FILTER))" ] || { echo "error: test-native-consumers requires FILTER" >&2; exit 2; } ;; \
 		test-native-layer/) \
 			echo "usage: make test-native-layer CRATE=<crate> (approved: $(NATIVE_LAYER_CRATES))" >&2; exit 2 ;; \
-		test-native-layer/ravia_frame|test-native-layer/ravia_geometry|test-native-layer/ravia_layout|test-native-layer/ravia_images|test-native-layer/ravia_text) ;; \
+		test-native-layer/ravia_frame|test-native-layer/ravia_geometry|test-native-layer/ravia_layout|test-native-layer/ravia_paint|test-native-layer/ravia_images|test-native-layer/ravia_text|test-native-layer/ravia_software|test-native-layer/ravia_gpu) ;; \
 		*) echo "error: CRATE='$(CRATE)' is not in approved NATIVE_LAYER_CRATES ($(NATIVE_LAYER_CRATES))" >&2; exit 2 ;; \
 	esac
-	@echo "[native-layer] crate=$(CRATE) features=default target=lib"
-	@discovered=$$(cargo test --quiet --locked --manifest-path $(RUST_MANIFEST) -p "$(CRATE)" --lib -- --list $(native_test_filters)) || exit $$?; \
-		printf '%s\n' "$$discovered" | awk '/: test$$/ {sub(/: test$$/, ""); print "[native-layer-discovered] " $$0; count++} END {exit !count}'
-	$(call dx_time,test.native-layer.$(CRATE)) cargo test --locked --manifest-path $(RUST_MANIFEST) -p "$(CRATE)" --lib -- $(native_test_filters)
+	@set -eu; \
+	set --; feat_label="default"; \
+	no_def=$$(printf '%s' "$(NO_DEFAULT_FEATURES)" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]'); \
+	raw_f=$$(printf '%s' "$(FEATURES)" | tr -s '[:space:],' ',' | sed 's/^,//; s/,$$//'); \
+	if [ -n "$$raw_f" ]; then \
+		case "$$raw_f" in \
+			-*|*[!A-Za-z0-9_/,+-]*) \
+				echo "error: invalid FEATURES='$(FEATURES)'" >&2; exit 2 ;; \
+		esac; \
+	fi; \
+	if [ "$$no_def" = "1" ] || [ "$$no_def" = "true" ] || [ "$$no_def" = "yes" ]; then \
+		set -- "$$@" --no-default-features; \
+		feat_label="no-default-features"; \
+	fi; \
+	if [ -n "$$raw_f" ]; then \
+		set -- "$$@" --features "$$raw_f"; \
+		if [ "$$feat_label" = "default" ]; then feat_label="$$raw_f"; else feat_label="$$feat_label,$$raw_f"; fi; \
+	fi; \
+	echo "[native-layer] crate=$(CRATE) features=$$feat_label target=lib"; \
+	discovered=$$(cargo test --quiet --locked --manifest-path $(RUST_MANIFEST) -p "$(CRATE)" "$$@" --lib -- --list $(native_test_filters)) || exit $$?; \
+	printf '%s\n' "$$discovered" | awk '/: test$$/ {sub(/: test$$/, ""); print "[native-layer-discovered] " $$0; count++} END {exit !count}'; \
+	$(call dx_time,test.native-layer.$(CRATE)) cargo test --locked --manifest-path $(RUST_MANIFEST) -p "$(CRATE)" "$$@" --lib -- $(native_test_filters)
 endif
 
 test-portable: ## Run isolated portable ManagedOnly test solution (zero Cargo, zero desktop/mobile hosts)
@@ -464,8 +484,8 @@ check-software-optout: ## Verify SW4 source opt-out (-p:RaviaEnableSoftwareRende
 	nosw_a="$(RUST_NOSW_TARGET)/release/libravia_native.a"; \
 	test -f "$$nosw_a"; \
 	nm -g "$$nosw_a" 2>/dev/null | grep -q "ravia_software_create" || { echo "error: opt-out $$nosw_a missing exported ravia_software_create stub"; exit 1; }; \
-	if nm "$$nosw_a" 2>/dev/null | grep -qE "12ravia_native8software|ravia_native::software::"; then \
-		echo "error: opt-out $$nosw_a unexpectedly contains software:: symbols"; exit 1; \
+	if nm "$$nosw_a" 2>/dev/null | grep -qE "14ravia_software|ravia_software::|12ravia_native8software|ravia_native::software::"; then \
+		echo "error: opt-out $$nosw_a unexpectedly contains ravia_software symbols"; exit 1; \
 	fi; \
 	pub_nosw="samples/Ravia.Samples.M14/bin/Release/aot-publish-nosw"; \
 	rm -rf "$$pub_nosw"; \

@@ -24,6 +24,7 @@ AREA_BY_MODULE = {
     "controls": ("UI", "Plugins & Features", "C"),
     "a2ui": ("UI", "Plugins & Features", "C"),
     "maps": ("Maps", "Plugins & Features", "C"),
+    "maps-web": ("Maps", "Plugins & Features", "C"),
     "sqlite": ("Storage and interop", "Plugins & Features", "C"),
     "rust-bindings": ("Storage and interop", "Plugins & Features", "C"),
     "native-geometry": ("Native", "L0-geometry", "A"),
@@ -31,6 +32,9 @@ AREA_BY_MODULE = {
     "native-images": ("Native", "Layout, Typography, Images, GPU & Software", "A"),
     "native-text": ("Native", "Layout, Typography, Images, GPU & Software", "B"),
     "native-layout": ("Native", "Layout, Typography, Images, GPU & Software", "A"),
+    "native-paint": ("Native", "Layout, Typography, Images, GPU & Software", "A"),
+    "native-gpu": ("Native", "Layout, Typography, Images, GPU & Software", "A"),
+    "native-software": ("Native", "Layout, Typography, Images, GPU & Software", "A"),
     "native-engine": ("Native", "Layout, Typography, Images, GPU & Software", "A"),
     "gpu": ("Native", "Rendering Contracts", "A"),
     "three": ("Three", "Plugins & Features", "C"),
@@ -115,7 +119,13 @@ CONTRACT_MARKERS = (
     "native/ravia_layout/Cargo.toml",
     "native/ravia_layout/src/metrics.rs",
     "native/ravia_native/src/abi",
-    "native/ravia_native/src/platform/mod.rs",
+    "native/ravia_paint/Cargo.toml",
+    "native/ravia_paint/src/lib.rs",
+    "native/ravia_software/Cargo.toml",
+    "native/ravia_software/src/lib.rs",
+    "native/ravia_gpu/Cargo.toml",
+    "native/ravia_gpu/src/lib.rs",
+    "native/ravia_gpu/src/platform/mod.rs",
 )
 
 OPAQUE_TESTS = (
@@ -172,7 +182,8 @@ def classify_file_role(path, module_id):
         return "shared_contract"
     if any(token in path for token in (".Apple/", ".Android/", ".MacOS/", ".Windows/", ".Linux/",
                                        "MauiEssentials/", ".Android.Core/", "native/ravia_native/src/platform/",
-                                       "native/ravia_images/src/platform/", "native/ravia_text/src/platform/")):
+                                       "native/ravia_images/src/platform/", "native/ravia_text/src/platform/",
+                                       "native/ravia_gpu/src/platform/")):
         return "platform_implementation"
     if path in ("native/ravia_native/src/lib.rs",) or path.startswith("native/ravia_native/src/ffi"):
         return "composition"
@@ -470,15 +481,18 @@ def detect_forbidden_edges(root, g, hidden):
         source, target = (f"native/{name}/Cargo.toml" for name in (service, sibling))
         if target in g.references.get(source, {}):
             add("FE-03", source, target, "native_service_sibling", "A+B", "3.1a/3.1b")
-    three_prod = root / "native/ravia_native/src/gpu/three_producer.rs"
-    if three_prod.is_file() and "shared_from_handle" in three_prod.read_text(encoding="utf-8", errors="replace"):
-        add("FE-04", "native/ravia_native/src/gpu/three_producer.rs", "native/ravia_native/src/ffi_three",
-            "gpu_to_facade_reverse", "A", "3.2")
-    sw_dir = root / "native/ravia_native/src/software"
-    if sw_dir.is_dir() and any("gpu::transform" in p.read_text(encoding="utf-8", errors="replace")
-                               for p in sw_dir.glob("*.rs")):
-        add("FE-05", "native/ravia_native/src/software/", "native/ravia_native/src/gpu/transform.rs",
-            "software_to_gpu_dependency", "A", "3.2")
+    for rel_three in ("native/ravia_native/src/gpu/three_producer.rs", "native/ravia_gpu/src/three_producer.rs"):
+        three_prod = root / rel_three
+        if three_prod.is_file() and "shared_from_handle" in three_prod.read_text(encoding="utf-8", errors="replace"):
+            add("FE-04", rel_three, "native/ravia_native/src/ffi_three",
+                "gpu_to_facade_reverse", "A", "3.2")
+    for rel_sw in ("native/ravia_native/src/software", "native/ravia_software/src"):
+        sw_dir = root / rel_sw
+        if sw_dir.is_dir() and any("gpu::transform" in p.read_text(encoding="utf-8", errors="replace")
+                                   for p in sw_dir.glob("*.rs")):
+            target = "native/ravia_gpu/" if rel_sw == "native/ravia_software/src" else "native/ravia_native/src/gpu/transform.rs"
+            add("FE-05", rel_sw + "/", target,
+                "software_to_gpu_dependency", "A", "3.2")
     for item in hidden["cross_crate_assets"]:
         if "samples/Ravia.Samples.M4b/" in item["target"]:
             add("FE-06", item["reader"], item["target"], "native_test_to_sample_asset", "A/C", "3.1a")

@@ -85,6 +85,7 @@ class Choice:
         self.paths = [item["path"] for item in plan["changed"]]
         self.modules = {item["path"]: item["module"] for item in plan["changed"] if item.get("module")}
         self.groups = {group["id"]: group for module in manifest["modules"] for group in module["test_groups"]}
+        self.file_routes = [route for module in manifest["modules"] for route in module.get("file_routes", ())]
         self.chosen = {label(item): item for item in self.items if formats(item)}
         self.terms, self.whole, self.why, self.unchecked = {}, {}, [], []
         self.edited = set()  # Suites with changed cases of their own.
@@ -162,24 +163,45 @@ class Choice:
 
     def product(self, node, paths):
         classifications = self.plan.get("edit_classifications", {})
+        by_check = {item["check"]: item for item in self.items}
+        matched_routes = [
+            route for route in self.file_routes
+            if route.get("quick_checks")
+            and any(matches(glob, p) for glob in route["inputs"] for p in paths)
+        ]
+        route_covered = set()
+        for route in matched_routes:
+            selected_route = False
+            for ck in route["quick_checks"]:
+                target = self.suites.get(ck) or by_check.get(ck)
+                if target is not None:
+                    self.take(target, f"file route {route['id']} quick check for {node}")
+                    selected_route = True
+            if selected_route:
+                for p in paths:
+                    if any(matches(glob, p) for glob in route["inputs"]):
+                        route_covered.add(p)
         widened_paths = [p for p in paths if classifications.get(p, {}).get("scope") in ("public_surface", "contract")]
         if widened_paths:
             closest = self.closest(node)
             if closest is not None:
                 self.take(closest, f"the closest tests to {node} (public surface or contract changed in {widened_paths[0]})")
                 return
+        remaining_paths = [p for p in paths if p not in route_covered]
+        if not remaining_paths:
+            return
         focus = [(name, case) for name, item in self.suites.items() for case in item["focus"]
                  if case["group"] in self.groups and self.groups[case["group"]].get("kind") != "consumer"
-                 and any(matches(glob, path) for glob in self.groups[case["group"]]["inputs"] for path in paths)]
+                 and any(matches(glob, path) for glob in self.groups[case["group"]]["inputs"] for path in remaining_paths)]
         for name, case in focus:
             self.terms.setdefault(name, set()).update(case["filter"].split("|"))
             self.why.append(f"{name}: the {case['group']} cases, the closest to {node}")
         inputs = [glob for _, case in focus for glob in self.groups[case["group"]]["inputs"]]
-        if all(any(matches(glob, path) for glob in inputs) for path in paths):
+        if all(any(matches(glob, path) for glob in inputs) for path in remaining_paths):
             return
         closest = self.closest(node)
         if closest is None:
-            for path in paths:
+            for path in remaining_paths:
                 self.other(path, node)
         elif closest["check"] in self.edited:
             # Only the closest suite counts. Ravia.Tests builds nearly everything, so its cases prove little.

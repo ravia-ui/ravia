@@ -6,9 +6,14 @@
 use std::mem::{align_of, offset_of, size_of};
 
 pub mod overlay;
+pub mod snap;
+
+pub use snap::{snap_edge, snap_hairline, snap_rect, PhysicalRect};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_snap;
 
 /// Computed global logical bounding box written back into `FrameArena` (`24` bytes, align `4`).
 #[repr(C)]

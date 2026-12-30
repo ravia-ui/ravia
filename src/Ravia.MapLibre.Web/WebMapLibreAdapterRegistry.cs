@@ -235,6 +235,14 @@ public sealed class WebMapLibreAdapterRegistry : IDisposable
             MountedMapSession s = _sessions[i];
             if (s.Engine.MapId == mapId)
             {
+                if (!_host.Components.IsMounted(s.ComponentId))
+                {
+                    _sessions.RemoveAt(i);
+                    TeardownSession(s);
+                    session = null;
+                    return false;
+                }
+
                 session = s;
                 return true;
             }

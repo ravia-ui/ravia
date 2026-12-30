@@ -5,7 +5,7 @@ namespace Ravia.WebGpu;
 
 /// <summary>
 /// Exact 112-byte instanced GPU visual-FX payload (<c>7 × vec4</c>, align <c>4</c>) matching
-/// <c>native/ravia_native/src/gpu/fx_pass.rs::FxInstance</c> byte-for-byte.
+/// <c>native/ravia_gpu/src/fx_pass.rs::FxInstance</c> byte-for-byte.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct WebGpuFxInstance
@@ -107,7 +107,7 @@ public struct WebGpuFxInstance
 
 /// <summary>
 /// GPU-packed 2.5D light source (<c>64</c> bytes, align <c>4</c>) matching
-/// <c>native/ravia_native/src/gpu/light_pass.rs::GpuLightSource</c> byte-for-byte.
+/// <c>native/ravia_gpu/src/light_pass.rs::GpuLightSource</c> byte-for-byte.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct WebGpuLightSource
@@ -166,7 +166,7 @@ public struct WebGpuLightSource
 
 /// <summary>
 /// GPU-packed 2.5D rounded-box SDF occluder (<c>32</c> bytes, align <c>4</c>) matching
-/// <c>native/ravia_native/src/gpu/light_pass.rs::GpuLightOccluder</c> byte-for-byte.
+/// <c>native/ravia_gpu/src/light_pass.rs::GpuLightOccluder</c> byte-for-byte.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct WebGpuLightOccluder
@@ -201,7 +201,7 @@ public struct WebGpuLightOccluder
 
 /// <summary>
 /// Complete <c>@group(1) @binding(0)</c> uniform payload for one scoped <c>&lt;LightScene&gt;</c>
-/// (<c>4,736</c> bytes, align <c>4</c>) matching <c>native/ravia_native/src/gpu/light_pass.rs::LightSceneUniform</c>
+/// (<c>4,736</c> bytes, align <c>4</c>) matching <c>native/ravia_gpu/src/light_pass.rs::LightSceneUniform</c>
 /// byte-for-byte.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -397,7 +397,7 @@ public unsafe struct WebGpuLightSceneUniform
 }
 
 /// <summary>
-/// Exact 176-byte uniform payload matching <c>native/ravia_native/src/gpu/fx_glass.rs::BlurPassParams</c>
+/// Exact 176-byte uniform payload matching <c>native/ravia_gpu/src/fx_glass.rs::BlurPassParams</c>
 /// and <c>ravia-blur-kawase.wgsl::BlurPassParams</c> byte-for-byte.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]

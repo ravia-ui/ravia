@@ -1,0 +1,47 @@
+[package]
+name = "ravia_gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Single-pass wgpu renderer, offscreen viewports, video textures, platform surface adapters, and optional Three producer for Ravia UI."
+
+[lib]
+crate-type = ["rlib"]
+
+[lints]
+workspace = true
+
+[features]
+# Enables the opt-in `ravia_three` viewport producer (`PRODUCER_KIND_THREE`) and dynamic conversion helpers.
+three = ["dep:ravia_three"]
+# Inspection and fault-injection hooks used only by the façade's integration tests.
+test-support = []
+
+[dependencies]
+bytemuck = { version = "1.21", features = ["derive"] }
+etagere = "0.2"
+pollster = "0.4"
+ravia_frame = { path = "../ravia_frame" }
+ravia_geometry = { path = "../ravia_geometry" }
+ravia_images = { path = "../ravia_images" }
+ravia_paint = { path = "../ravia_paint" }
+ravia_text = { path = "../ravia_text" }
+ravia_three = { path = "../ravia_three", optional = true }
+raw-window-handle = "0.6"
+tiny-skia = "0.12"
+wgpu = "24"
+wgpu-hal = "24"
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+# One CoreFoundation link shared by the Apple decoder, font fallback, and Metal importers.
+core-foundation-sys = "0.8"
+foreign-types = "0.5"
+metal = "0.31"
+
+[target.'cfg(target_os = "android")'.dependencies]
+ash = "0.38"
+
+[dev-dependencies]
+ravia_images = { path = "../ravia_images", features = ["test-support"] }
+ravia_text = { path = "../ravia_text", features = ["test-support"] }

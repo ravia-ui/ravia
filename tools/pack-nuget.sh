@@ -785,7 +785,7 @@ if include_push:
 
 # SW4 M14 software-renderer symbol audit (always runs on base desktop & mobile native packages):
 # 1. Exported C-ABI stub ravia_software_create must exist on all targets (NativeAOT <DirectPInvoke> parity).
-# 2. Full-table demangled/mangled ravia_native::software:: symbols must exist (> 0) on desktop osx-arm64
+# 2. Full-table demangled/mangled ravia_software:: symbols must exist (> 0) on desktop osx-arm64
 #    and be completely omitted (0) on mobile iOS (both slices) and Android arm64-v8a.
 import shutil as _sw4_shutil
 import subprocess as _sw4_subprocess
@@ -801,7 +801,16 @@ def _audit_sw4_symbols(pkg_id: str, member: str, expect_software_impl: bool) -> 
         assert "ravia_software_create" in exported, f"{pkg_id}:{member} missing exported ravia_software_create C-ABI symbol"
         full_syms = _sw4_subprocess.run([nm, str(path)], capture_output=True, text=True, check=False).stdout
         assert len(full_syms.splitlines()) > 100, f"{pkg_id}:{member} symbol table unexpectedly empty/stripped; cannot audit SW4"
-        sw_matches = [ln for ln in full_syms.splitlines() if ("12ravia_native8software" in ln or "ravia_native::software::" in ln)]
+        sw_matches = [
+            ln
+            for ln in full_syms.splitlines()
+            if (
+                "14ravia_software" in ln
+                or "ravia_software::" in ln
+                or "12ravia_native8software" in ln
+                or "ravia_native::software::" in ln
+            )
+        ]
         if expect_software_impl:
             assert len(sw_matches) > 0, f"{pkg_id}:{member} missing desktop software:: implementation symbols (SW4)"
         else:

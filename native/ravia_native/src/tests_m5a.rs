@@ -667,7 +667,7 @@ fn m5a1_headless_gpu_richtext_selection_behind_text_decorations_fade_and_theme_s
     headless.set_theme(&dark);
     let mut validated_dark = unsafe { validate_frame_packet(&raw const pkt) }.unwrap();
     let stats_dark = headless
-        .render_rgba8(&mut ctx, &mut validated_dark, Some(&mut rgba_dark))
+        .render_rgba8(ctx.prepare_render(&mut validated_dark).expect("prepare_render").into_gpu(), Some(&mut rgba_dark))
         .expect("render dark");
     assert_eq!(
         stats_dark.draw_calls, 1,
@@ -788,7 +788,7 @@ fn m5a1_headless_gpu_synthetic_color_glyph_single_pass_and_opacity() {
     headless.set_theme(&dark);
     let mut validated_warm = unsafe { validate_frame_packet(&raw const pkt) }.unwrap();
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated_warm, Some(&mut scratch_rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated_warm).expect("prepare_render").into_gpu(), Some(&mut scratch_rgba))
         .expect("warmup");
 
     // Inject synthetic premultiplied vivid orange-red (240, 80, 20, 255) sprite under every
@@ -817,7 +817,7 @@ fn m5a1_headless_gpu_synthetic_color_glyph_single_pass_and_opacity() {
     let mut rgba_full = vec![0u8; 160 * 80 * 4];
     let mut validated_full = unsafe { validate_frame_packet(&raw const pkt) }.unwrap();
     let stats = headless
-        .render_rgba8(&mut ctx, &mut validated_full, Some(&mut rgba_full))
+        .render_rgba8(ctx.prepare_render(&mut validated_full).expect("prepare_render").into_gpu(), Some(&mut rgba_full))
         .expect("color glyph render");
     assert_eq!(
         stats.draw_calls, 1,
@@ -848,7 +848,7 @@ fn m5a1_headless_gpu_synthetic_color_glyph_single_pass_and_opacity() {
     let mut rgba_dim = vec![0u8; 160 * 80 * 4];
     let mut validated_dim = unsafe { validate_frame_packet(&raw const pkt) }.unwrap();
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated_dim, Some(&mut rgba_dim))
+        .render_rgba8(ctx.prepare_render(&mut validated_dim).expect("prepare_render").into_gpu(), Some(&mut rgba_dim))
         .expect("dimmed color glyph render");
     let max_red_dim = rgba_dim.chunks_exact(4).map(|p| p[0]).max().unwrap_or(0);
     assert!(
@@ -1181,7 +1181,7 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
     let mut rgba_fade = vec![0u8; 300 * 80 * 4];
     let mut vfade = unsafe { validate_frame_packet(&raw const fpkt) }.unwrap();
     let _ = headless
-        .render_rgba8(&mut ctx, &mut vfade, Some(&mut rgba_fade))
+        .render_rgba8(ctx.prepare_render(&mut vfade).expect("prepare_render").into_gpu(), Some(&mut rgba_fade))
         .expect("transformed fade render");
     let mut visible_translated_px = 0usize;
     for y in 10..42 {
@@ -1231,7 +1231,7 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
     let mut rgba_c = vec![0u8; 160 * 80 * 4];
     let mut vc1 = unsafe { validate_frame_packet(&raw const cpkt) }.unwrap();
     let _ = c_headless
-        .render_rgba8(&mut c_ctx, &mut vc1, Some(&mut rgba_c))
+        .render_rgba8(c_ctx.prepare_render(&mut vc1).expect("prepare_render").into_gpu(), Some(&mut rgba_c))
         .expect("warm");
     let keys = c_ctx.atlas().cached_mono_keys();
     let solid_cyan: Vec<u8> = [0u8, 220, 240, 255].repeat(20 * 20);
@@ -1253,7 +1253,7 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
     assert!(c_ctx.atlas().color_atlas().width() >= 512);
     let mut vc2 = unsafe { validate_frame_packet(&raw const cpkt) }.unwrap();
     let _ = c_headless
-        .render_rgba8(&mut c_ctx, &mut vc2, Some(&mut rgba_c))
+        .render_rgba8(c_ctx.prepare_render(&mut vc2).expect("prepare_render").into_gpu(), Some(&mut rgba_c))
         .expect("grown color render");
     let max_blue = rgba_c.chunks_exact(4).map(|p| p[2]).max().unwrap_or(0);
     assert!(
@@ -1300,7 +1300,7 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
     let mut rgba_no_fade = vec![0u8; 160 * 80 * 4];
     let mut vnf = unsafe { validate_frame_packet(&raw const spkt) }.unwrap();
     let _ = c_headless
-        .render_rgba8(&mut ctx, &mut vnf, Some(&mut rgba_no_fade))
+        .render_rgba8(ctx.prepare_render(&mut vnf).expect("prepare_render").into_gpu(), Some(&mut rgba_no_fade))
         .expect("non-overflow fade render");
     let peak_luma = rgba_no_fade
         .chunks_exact(4)
@@ -1330,20 +1330,20 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
     for c in &mut color_ctxs {
         let mut vw = unsafe { validate_frame_packet(&raw const cpkt) }.unwrap();
         let _ = shared_gpu
-            .render_rgba8(c, &mut vw, Some(&mut rgba_lru))
+            .render_rgba8(c.prepare_render(&mut vw).expect("prepare_render").into_gpu(), Some(&mut rgba_lru))
             .expect("color ctx warm");
         c.atlas_mut().color_atlas_mut().grow_or_reset(1024, 1024);
         assert_eq!(c.atlas().color_atlas().width(), 1024);
         let mut vr = unsafe { validate_frame_packet(&raw const cpkt) }.unwrap();
         let _ = shared_gpu
-            .render_rgba8(c, &mut vr, Some(&mut rgba_lru))
+            .render_rgba8(c.prepare_render(&mut vr).expect("prepare_render").into_gpu(), Some(&mut rgba_lru))
             .expect("color ctx 1024 render");
     }
 
     // Render color-free ctx_plain reusing an evicted slot -> resets stale color_texture to 1x1 cleanly
     let mut vp = unsafe { validate_frame_packet(&raw const cpkt) }.unwrap();
     let stats_plain = shared_gpu
-        .render_rgba8(&mut ctx_plain, &mut vp, Some(&mut rgba_lru))
+        .render_rgba8(ctx_plain.prepare_render(&mut vp).expect("prepare_render").into_gpu(), Some(&mut rgba_lru))
         .expect("ctx_plain render");
     assert_eq!(stats_plain.draw_calls, 1);
     assert!(!ctx_plain.atlas().color_atlas().is_allocated());
@@ -1706,7 +1706,7 @@ fn font_replacement_survives_background_trim() {
     let mut render = |renderer: &mut RaviaHeadless, ctx: &mut RaviaContext| {
         let mut pixels = vec![0; 128 * 64 * 4];
         let stats = renderer
-            .render_rgba8(ctx, &mut frame, Some(&mut pixels))
+            .render_rgba8(ctx.prepare_render(&mut frame).expect("prepare_render").into_gpu(), Some(&mut pixels))
             .unwrap();
         assert_eq!(stats.glyph_count, 4);
         pixels

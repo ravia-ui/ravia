@@ -343,7 +343,7 @@ fn vector_canvas_headless_renders_theme_invalidates_and_trims() {
     let mut validated =
         unsafe { validate_frame_packet(&raw const raw_packet) }.expect("valid M8b packet");
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated, None)
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), None)
         .expect("headless render vector path");
     assert!(
         headless.image_cache_stats().resident_bytes > 0,
@@ -358,7 +358,7 @@ fn vector_canvas_headless_renders_theme_invalidates_and_trims() {
     );
     assert!(headless.renderer().is_cached_frame_invalidated());
 
-    headless.trim_image_cache(&mut ctx, true);
+    headless.trim_image_cache(ctx.id(), ctx.image_store_mut(), true);
     assert_eq!(headless.image_cache_stats().resident_bytes, 0);
 }
 
@@ -571,7 +571,7 @@ fn vector_canvas_literal_gradient_does_not_spuriously_theme_invalidate() {
     let mut validated =
         unsafe { validate_frame_packet(&raw const raw_packet) }.expect("valid literal packet");
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated, None)
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), None)
         .expect("render literal gradient path");
 
     let mut alt_theme = ThemePalette::default();
@@ -627,7 +627,7 @@ fn animated_standalone_upload_recycles_staging_vec_capacity() {
     let raw_packet = build_test_vector_packet(&nodes, &mut layout_boxes, &[], &[], &[], &[], &[]);
     let mut validated = unsafe { validate_frame_packet(&raw const raw_packet) }.unwrap();
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated, None)
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), None)
         .unwrap();
 
     // After upload, animated standalone entry retains its Vec capacity and update_rgba8 reuses it!

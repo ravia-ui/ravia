@@ -549,7 +549,7 @@ fn software_gradients_asymmetric_borders_and_fractional_dpi_zero_phantom_hairlin
     let mut validated =
         unsafe { crate::abi::validate_frame_packet(&raw const pkt) }.expect("valid");
     let stats = sw
-        .render_frame(&mut ctx, &mut validated, Some(&pal))
+        .render_frame(ctx.prepare_render(&mut validated).expect("prepare_render").into_software(), Some(&pal))
         .expect("render");
     assert!(stats.draw_calls >= 1 && stats.instance_count >= 1);
     let mut out = vec![0_u8; 150 * 150 * 4];
@@ -578,7 +578,7 @@ fn software_gradients_asymmetric_borders_and_fractional_dpi_zero_phantom_hairlin
     pkt.gradients = grads_r.as_ptr();
     let mut validated_r =
         unsafe { crate::abi::validate_frame_packet(&raw const pkt) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut validated_r, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut validated_r).expect("prepare_render").into_software(), Some(&pal))
         .expect("render radial");
     sw.copy_rgba8(Some(&mut out)).expect("copy");
     let center_px = &out[(75 * 150 + 75) * 4..][..4];
@@ -611,7 +611,7 @@ fn software_gradients_asymmetric_borders_and_fractional_dpi_zero_phantom_hairlin
     asym_pkt.node_layout_exts = l_exts.as_ptr();
     let mut val_asym =
         unsafe { crate::abi::validate_frame_packet(&raw const asym_pkt) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val_asym, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val_asym).expect("prepare_render").into_software(), Some(&pal))
         .expect("render asym");
     sw.copy_rgba8(Some(&mut out)).expect("copy");
     // Left border (x=2, y=37) should be red.
@@ -642,7 +642,7 @@ fn software_gradients_asymmetric_borders_and_fractional_dpi_zero_phantom_hairlin
     let mut c_boxes = [LayoutBox::default()];
     let c_pkt = build_packet(&c_nodes, &mut c_boxes, &[], 120.0, 120.0, 1.0);
     let mut val_c = unsafe { crate::abi::validate_frame_packet(&raw const c_pkt) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val_c, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val_c).expect("prepare_render").into_software(), Some(&pal))
         .expect("render collapsed");
     sw.copy_rgba8(Some(&mut out)).expect("copy");
     let mid_c = &out[(6 * 150 + 6) * 4..][..4];
@@ -695,7 +695,7 @@ fn software_nested_rounded_clips_straddling_scroll_rows_and_depth_gt_4() {
     let mut boxes = vec![LayoutBox::default(); nodes.len()];
     let pkt = build_packet(&nodes, &mut boxes, &[], 120.0, 120.0, 1.0);
     let mut val = unsafe { crate::abi::validate_frame_packet(&raw const pkt) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val).expect("prepare_render").into_software(), Some(&pal))
         .expect("render");
     let mut out = vec![0_u8; 120 * 120 * 4];
     sw.copy_rgba8(Some(&mut out)).expect("copy");
@@ -772,7 +772,7 @@ fn software_text_selection_transformed_glyphs_and_icon_rendering() {
 
     let mut val = unsafe { crate::abi::validate_frame_packet(&raw const pkt) }.expect("valid");
     let stats = sw
-        .render_frame(&mut ctx, &mut val, Some(&pal))
+        .render_frame(ctx.prepare_render(&mut val).expect("prepare_render").into_software(), Some(&pal))
         .expect("render");
     assert!(stats.glyph_count >= 5, "expected glyphs + icon: {stats:?}");
     assert!(stats.atlas_used_bytes > 0);
@@ -813,7 +813,7 @@ fn software_image_cache_animated_reuse_lru_trim_detach_and_bc7_substitute() {
     let mut boxes = [LayoutBox::default()];
     let pkt = build_packet(&nodes, &mut boxes, &[], 128.0, 128.0, 1.0);
     let mut val = unsafe { crate::abi::validate_frame_packet(&raw const pkt) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val).expect("prepare_render").into_software(), Some(&pal))
         .expect("render anim");
     assert_eq!(sw.image_cache_stats().resident_bytes, 512 * 512 * 4);
     // Animated standalone entry retains its staging Vec capacity for 0-alloc ticks.
@@ -841,7 +841,7 @@ fn software_image_cache_animated_reuse_lru_trim_detach_and_bc7_substitute() {
     let bc7_pkt = build_packet(&bc7_nodes, &mut bc7_boxes, &[], 128.0, 128.0, 1.0);
     let mut val_bc7 =
         unsafe { crate::abi::validate_frame_packet(&raw const bc7_pkt) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val_bc7, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val_bc7).expect("prepare_render").into_software(), Some(&pal))
         .expect("render bc7");
     let mut failed = [RaviaImageHandle::NONE; 4];
     assert_eq!(ctx.image_store_mut().drain_failed(&mut failed), 0);
@@ -870,7 +870,7 @@ fn software_image_cache_animated_reuse_lru_trim_detach_and_bc7_substitute() {
     let st_pkt = build_packet(&st_nodes, &mut st_boxes, &[], 128.0, 128.0, 1.0);
     let mut val_st =
         unsafe { crate::abi::validate_frame_packet(&raw const st_pkt) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val_st, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val_st).expect("prepare_render").into_software(), Some(&pal))
         .expect("render static");
     let mut evicted = [RaviaImageHandle::NONE; 4];
     let ev_count = ctx.image_store_mut().drain_evicted(&mut evicted);
@@ -878,9 +878,9 @@ fn software_image_cache_animated_reuse_lru_trim_detach_and_bc7_substitute() {
     assert_eq!(sw.image_cache_stats().resident_bytes, 1024 * 1024);
 
     // 4. Aggressive trim + detach_context free all bytes cleanly.
-    sw.trim_image_cache(&mut ctx, true);
+    sw.trim_image_cache(ctx.id(), ctx.image_store_mut(), true);
     assert_eq!(sw.image_cache_stats().resident_bytes, 0);
-    sw.detach_context(&mut ctx);
+    sw.detach_context(ctx.id(), ctx.image_store_mut());
 }
 
 #[test]
@@ -957,7 +957,7 @@ fn software_unconditional_m13_fx_degradation_even_when_packet_claims_all_gpu() {
 
     let mut val = unsafe { crate::abi::validate_frame_packet(&raw const pkt) }.expect("valid");
     let stats = sw
-        .render_frame(&mut ctx, &mut val, Some(&pal))
+        .render_frame(ctx.prepare_render(&mut val).expect("prepare_render").into_software(), Some(&pal))
         .expect("render m13 degraded");
     assert!(stats.draw_calls >= 1 && stats.instance_count >= 1);
     let mut out = vec![0_u8; 160 * 80 * 4];
@@ -1005,7 +1005,7 @@ fn software_fractional_translation_antialiases_instead_of_hard_snapping() {
     pkt.visual_effect_count = 1;
 
     let mut val = unsafe { crate::abi::validate_frame_packet(&raw const pkt) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val).expect("prepare_render").into_software(), Some(&pal))
         .expect("render fractional translate");
 
     let mut out = vec![0_u8; 48 * 48 * 4];
@@ -1080,7 +1080,7 @@ fn software_opaque_gradient_with_opacity_does_not_double_accumulate_background()
     pkt.node_ext_count = 1;
 
     let mut val = unsafe { crate::abi::validate_frame_packet(&raw const pkt) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val).expect("prepare_render").into_software(), Some(&pal))
         .expect("render opaque gradient");
 
     let mut out = vec![0_u8; 48 * 48 * 4];
@@ -1134,7 +1134,7 @@ fn software_overlay_portal_inside_empty_clip_container_renders_in_pass2() {
     let mut boxes = vec![LayoutBox::default(); 4];
     let pkt = build_packet(&nodes, &mut boxes, &[], 80.0, 80.0, 1.0);
     let mut val = unsafe { crate::abi::validate_frame_packet(&raw const pkt) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val).expect("prepare_render").into_software(), Some(&pal))
         .expect("render overlay portal");
 
     let mut out = vec![0_u8; 80 * 80 * 4];
@@ -1190,7 +1190,7 @@ fn software_mid_frame_glyph_atlas_epoch_bump_retries_cleanly() {
     let pkt = build_packet(&nodes, &mut boxes, text_bytes, 240.0, 160.0, 1.0);
     let mut val = unsafe { crate::abi::validate_frame_packet(&raw const pkt) }.expect("valid");
     let stats = sw
-        .render_frame(&mut ctx, &mut val, Some(&pal))
+        .render_frame(ctx.prepare_render(&mut val).expect("prepare_render").into_software(), Some(&pal))
         .expect("render with mid-frame atlas growth");
     assert!(
         ctx.atlas().epoch() >= 1,
@@ -1240,7 +1240,7 @@ fn software_image_cache_growing_unpinned_entry_never_self_evicts_or_overshoots_b
     let mut boxes_a = [LayoutBox::default()];
     let pkt_a = build_packet(&first_nodes, &mut boxes_a, &[], 64.0, 64.0, 1.0);
     let mut val_a = unsafe { crate::abi::validate_frame_packet(&raw const pkt_a) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val_a, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val_a).expect("prepare_render").into_software(), Some(&pal))
         .expect("frame 1");
 
     // Frame 2: stage & pin handle_b (768 KiB) so total = 1 MiB and handle_a is strictly older.
@@ -1258,7 +1258,7 @@ fn software_image_cache_growing_unpinned_entry_never_self_evicts_or_overshoots_b
     let mut boxes_b = [LayoutBox::default()];
     let pkt_b = build_packet(&second_nodes, &mut boxes_b, &[], 64.0, 64.0, 1.0);
     let mut val_b = unsafe { crate::abi::validate_frame_packet(&raw const pkt_b) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val_b, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val_b).expect("prepare_render").into_software(), Some(&pal))
         .expect("frame 2");
     assert_eq!(sw.image_cache_stats().resident_bytes, 1024 * 1024);
 
@@ -1270,7 +1270,7 @@ fn software_image_cache_growing_unpinned_entry_never_self_evicts_or_overshoots_b
         .update_rgba8(handle_a, &vec![220_u8; 512 * 256 * 4], 512, 256)
         .expect("update_rgba8");
     let mut val_b2 = unsafe { crate::abi::validate_frame_packet(&raw const pkt_b) }.expect("valid");
-    sw.render_frame(&mut ctx, &mut val_b2, Some(&pal))
+    sw.render_frame(ctx.prepare_render(&mut val_b2).expect("prepare_render").into_software(), Some(&pal))
         .expect("frame 3");
 
     let stats = sw.image_cache_stats();
@@ -1289,4 +1289,91 @@ fn software_image_cache_growing_unpinned_entry_never_self_evicts_or_overshoots_b
         "expected only unpinned handle_a evicted, got {:?}",
         &evicted[..ev_count]
     );
+}
+
+#[test]
+fn software_leased_ffi_render_fails_before_solving_layout() {
+    use crate::ffi_software::{
+        ravia_software_acquire_pixels, ravia_software_create, ravia_software_destroy,
+        ravia_software_release_pixels, ravia_software_render_frame,
+    };
+
+    let mut ctx = RaviaContext::new();
+    let opts = RaviaSoftwareRendererOptions {
+        width: 32,
+        height: 32,
+        preferred_format: CPU_PIXEL_FORMAT_RGBA8_PREMUL,
+        flags: 0,
+        max_image_cache_bytes: 0,
+    };
+    let mut sw_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
+    assert_eq!(
+        unsafe { ravia_software_create(&raw const opts, &raw mut sw_ptr) },
+        RaviaStatus::Ok
+    );
+
+    // Render frame 1 so the framebuffer has a valid generation to lease.
+    let root = make_node(ELEMENT_KIND_CONTAINER, 32.0, 32.0);
+    let nodes = [root];
+    let mut boxes = [LayoutBox::default()];
+    let pkt = build_packet(&nodes, &mut boxes, &[], 32.0, 32.0, 1.0);
+    let pal = ThemePalette::default();
+    let mut render_stats = crate::abi::RaviaRenderStats::default();
+    assert_eq!(
+        unsafe {
+            ravia_software_render_frame(
+                sw_ptr,
+                &raw mut ctx,
+                &raw const pkt,
+                &raw const pal,
+                &raw mut render_stats,
+            )
+        },
+        RaviaStatus::Ok
+    );
+
+    let mut view = ravia_frame::abi_m14::RaviaCpuPixelBufferView {
+        data_ptr: std::ptr::null(),
+        byte_length: 0,
+        width: 0,
+        height: 0,
+        stride_bytes: 0,
+        pixel_format: 0,
+        color_space: 0,
+        generation: 0,
+    };
+    assert_eq!(
+        unsafe { ravia_software_acquire_pixels(sw_ptr, &raw mut view) },
+        RaviaStatus::Ok
+    );
+
+    // Mutate geometry on frame 2 so layout would re-solve if prepare_render ran while leased.
+    let root2 = make_node(ELEMENT_KIND_CONTAINER, 24.0, 24.0);
+    let nodes2 = [root2];
+    let mut boxes2 = [LayoutBox::default()];
+    let pkt2 = build_packet(&nodes2, &mut boxes2, &[], 32.0, 32.0, 1.0);
+
+    let solves_before = ctx.layout_solve_count();
+    let rc = unsafe {
+        ravia_software_render_frame(
+            sw_ptr,
+            &raw mut ctx,
+            &raw const pkt2,
+            &raw const pal,
+            &raw mut render_stats,
+        )
+    };
+    assert_eq!(rc, RaviaStatus::RenderFailed);
+    assert_eq!(
+        ctx.layout_solve_count(),
+        solves_before,
+        "leased software render must fail before solving layout"
+    );
+    assert_eq!(boxes2[0], LayoutBox::default());
+
+    assert_eq!(
+        unsafe { ravia_software_release_pixels(sw_ptr) },
+        RaviaStatus::Ok
+    );
+    assert_eq!(unsafe { ravia_software_destroy(sw_ptr) }, RaviaStatus::Ok);
 }

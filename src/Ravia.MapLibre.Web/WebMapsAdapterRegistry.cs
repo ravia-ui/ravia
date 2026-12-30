@@ -237,6 +237,14 @@ public sealed class WebMapsAdapterRegistry : IDisposable
             MountedSimpleMap s = _sessions[i];
             if (s.MapId == mapId)
             {
+                if (!_host.Components.IsMounted(s.ComponentId))
+                {
+                    _sessions.RemoveAt(i);
+                    _interop.DestroyMap(s.MapId);
+                    session = null;
+                    return false;
+                }
+
                 session = s;
                 return true;
             }

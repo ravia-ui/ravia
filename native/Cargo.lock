@@ -951,6 +951,29 @@ name = "ravia_geometry"
 version = "0.1.0"
 
 [[package]]
+name = "ravia_gpu"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "bytemuck",
+ "core-foundation-sys",
+ "etagere",
+ "foreign-types",
+ "metal",
+ "pollster",
+ "ravia_frame",
+ "ravia_geometry",
+ "ravia_images",
+ "ravia_paint",
+ "ravia_text",
+ "ravia_three",
+ "raw-window-handle",
+ "tiny-skia",
+ "wgpu",
+ "wgpu-hal",
+]
+
+[[package]]
 name = "ravia_images"
 version = "0.1.0"
 dependencies = [
@@ -977,29 +1000,47 @@ dependencies = [
 name = "ravia_native"
 version = "0.1.0"
 dependencies = [
- "ash",
  "bytemuck",
- "core-foundation-sys",
  "cosmic-text",
- "etagere",
- "foreign-types",
  "gif",
  "gpu-alloc",
  "image-webp",
- "metal",
  "miniz_oxide 0.8.9",
  "png",
- "pollster",
  "ravia_frame",
  "ravia_geometry",
+ "ravia_gpu",
  "ravia_images",
  "ravia_layout",
+ "ravia_paint",
+ "ravia_software",
  "ravia_text",
  "ravia_three",
  "raw-window-handle",
  "tiny-skia",
  "wgpu",
- "wgpu-hal",
+]
+
+[[package]]
+name = "ravia_paint"
+version = "0.1.0"
+dependencies = [
+ "ravia_frame",
+ "ravia_geometry",
+ "tiny-skia",
+]
+
+[[package]]
+name = "ravia_software"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "ravia_frame",
+ "ravia_geometry",
+ "ravia_images",
+ "ravia_paint",
+ "ravia_text",
+ "tiny-skia",
 ]
 
 [[package]]

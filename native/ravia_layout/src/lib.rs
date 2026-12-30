@@ -26,6 +26,7 @@ use taffy::prelude::{AvailableSpace, NodeId, Size, TaffyTree};
 
 pub use cache::{CacheScratchCapacities, LayoutCache};
 pub use metrics::{ImageMetrics, TextMetrics};
+pub use ravia_geometry::snap::{snap_edge, snap_hairline, snap_rect, PhysicalRect};
 
 use direction::{
     compute_node_effective_rtl, reflect_rtl_grid_child_x, to_taffy_overlay_style, to_taffy_style,

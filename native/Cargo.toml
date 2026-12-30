@@ -1,5 +1,16 @@
 [workspace]
-members = ["ravia_frame", "ravia_geometry", "ravia_images", "ravia_layout", "ravia_native", "ravia_text", "ravia_three"]
+members = [
+    "ravia_frame",
+    "ravia_geometry",
+    "ravia_gpu",
+    "ravia_images",
+    "ravia_layout",
+    "ravia_native",
+    "ravia_paint",
+    "ravia_software",
+    "ravia_text",
+    "ravia_three",
+]
 exclude = ["third_party"]
 resolver = "2"
 

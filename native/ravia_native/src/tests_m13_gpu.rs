@@ -248,7 +248,7 @@ impl M13PacketBuffers {
         let mut validated =
             unsafe { validate_frame_packet(&raw const packet) }.expect("valid packet");
         let stats = headless
-            .render_rgba8(ctx, &mut validated, Some(&mut out))
+            .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut out))
             .expect("headless render");
         (out, stats)
     }
@@ -1298,7 +1298,7 @@ fn m13_edr_format_selection_and_unclamped_rgba16f_hdr_headroom() {
     let mut validated_edr =
         unsafe { validate_frame_packet(&raw const packet_edr) }.expect("valid hdr");
     let (hdr_pixels, _) = edr
-        .render_rgba16f(&mut ctx, &mut validated_edr)
+        .render_rgba16f(ctx.prepare_render(&mut validated_edr).expect("prepare_render").into_gpu())
         .expect("hdr render");
     let edr_red = hdr_pixels[(32 * 64 + 32) * 4];
     assert!(
@@ -1323,7 +1323,7 @@ fn m13_edr_format_selection_and_unclamped_rgba16f_hdr_headroom() {
     let mut validated_clamped =
         unsafe { validate_frame_packet(&raw const packet_clamped) }.expect("valid sdr");
     let (sdr_pixels, _) = edr
-        .render_rgba16f(&mut ctx, &mut validated_clamped)
+        .render_rgba16f(ctx.prepare_render(&mut validated_clamped).expect("prepare_render").into_gpu())
         .expect("sdr render");
     let clamped_red = sdr_pixels[(32 * 64 + 32) * 4];
     assert!(
@@ -2167,7 +2167,7 @@ fn m13_native_host_transparent_zero_extra_instances_and_aggressive_trim_invalida
     assert!(headless.renderer().has_m13_light_pipelines());
     assert!(!headless.renderer().is_cached_frame_invalidated());
 
-    headless.trim_image_cache(&mut ctx, true);
+    headless.trim_image_cache(ctx.id(), ctx.image_store_mut(), true);
     assert!(!headless.renderer().has_m13_fx_pipelines());
     assert!(!headless.renderer().has_m13_light_pipelines());
     assert!(

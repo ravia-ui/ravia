@@ -21,9 +21,10 @@ RUST_MULTI_OPS = (
     "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "#[", "#!",
 )
 RUST_VISIBLE_THROUGH_OTHERS = ("const", "static", "struct", "enum", "union", "type")
-RUST_ITEM_WORDS = frozenset({"pub", "mod", "use", "fn", "async", "unsafe", *RUST_VISIBLE_THROUGH_OTHERS})
-RUST_FAIL_CLOSED_KEYWORDS = frozenset({"impl", "trait", "macro_rules"})
-RUST_FAIL_CLOSED_ATTRS = frozenset({"cfg", "cfg_attr", "repr", "no_mangle", "export_name", "link"})
+RUST_ITEM_WORDS = frozenset({"pub", "mod", "use", "fn", "async", "unsafe", "impl", *RUST_VISIBLE_THROUGH_OTHERS})
+RUST_IMPL_MEMBER_WORDS = frozenset({"pub", "fn", "async", "unsafe", "const", "type"})
+RUST_FAIL_CLOSED_KEYWORDS = frozenset({"trait", "macro_rules"})
+RUST_FAIL_CLOSED_ATTRS = frozenset({"cfg_attr", "repr", "no_mangle", "export_name", "link"})
 
 
 def _tokenize_csharp(text):
@@ -732,6 +733,99 @@ def extract_rust_surface(text):
             return None, None
         return tokens[start:p], p
 
+    def parse_impl_block(impl_attrs, impl_header, block_start, block_end):
+        """Parse a safe `impl` block conservatively, failing closed on macros or unknown items."""
+        surface.append("IMPL " + " ".join([*impl_attrs, *impl_header]))
+        is_trait_impl = "for" in impl_header
+        p = block_start
+        while p < block_end:
+            m_attrs = []
+            while p < block_end and tokens[p] in ("#[", "#!"):
+                is_inner = tokens[p] == "#!"
+                block, nxt = read_attr(p)
+                if block is None or nxt > block_end:
+                    return False
+                if any(tok in RUST_FAIL_CLOSED_ATTRS for tok in block):
+                    return False
+                if is_inner:
+                    surface.append("IMPL_INNER_ATTR " + " ".join(block))
+                else:
+                    m_attrs.append(" ".join(block))
+                p = nxt
+            if p >= block_end:
+                for a in m_attrs:
+                    surface.append("IMPL_ATTR " + a)
+                break
+            m_start = p
+            mp_depth = mb_depth = 0
+            saw_eq = False
+            while p < block_end:
+                t = tokens[p]
+                if t == "(":
+                    mp_depth += 1
+                elif t == ")":
+                    mp_depth -= 1
+                elif t in ("[", "#["):
+                    mb_depth += 1
+                elif t == "]":
+                    mb_depth -= 1
+                elif mp_depth == 0 and mb_depth == 0:
+                    if t == "=":
+                        head = tokens[m_start:p]
+                        if "fn" not in head and ("const" in head or "type" in head):
+                            saw_eq = True
+                    elif t == "{" and saw_eq:
+                        m_depth = 1
+                        p += 1
+                        while p < block_end and m_depth > 0:
+                            if tokens[p] == "{":
+                                m_depth += 1
+                            elif tokens[p] == "}":
+                                m_depth -= 1
+                            p += 1
+                        continue
+                    elif t in (";", "{"):
+                        break
+                p += 1
+            if p >= block_end:
+                return False
+            m_header = tokens[m_start:p]
+            m_delim = tokens[p]
+            if not m_header or m_header[0] not in RUST_IMPL_MEMBER_WORDS:
+                return False
+            # Reject macro invocations inside impl blocks (e.g., `foo!(...);`).
+            if "!" in m_header and "fn" not in m_header:
+                return False
+            is_member_surface = is_trait_impl or m_header[0] in ("pub", "const", "type")
+            if m_delim == ";":
+                if is_member_surface:
+                    surface.append("IMPL_ITEM " + " ".join([*m_attrs, *m_header]) + ";")
+                else:
+                    for a in m_attrs:
+                        if "cfg" in a:
+                            surface.append("IMPL_CFG " + a)
+                p += 1
+            else:
+                mb_start = p
+                m_depth = 1
+                p += 1
+                while p < block_end and m_depth > 0:
+                    if tokens[p] == "{":
+                        m_depth += 1
+                    elif tokens[p] == "}":
+                        m_depth -= 1
+                    p += 1
+                if is_member_surface:
+                    if "fn" in m_header and "const" not in m_header[:m_header.index("fn")]:
+                        surface.append("IMPL_METHOD " + " ".join([*m_attrs, *m_header]))
+                    else:
+                        surface.append("IMPL_ITEM " + " ".join([*m_attrs, *m_header, *tokens[mb_start:p]]))
+                else:
+                    for a in m_attrs:
+                        if "cfg" in a:
+                            surface.append("IMPL_CFG " + a)
+        return True
+
     while pos < end:
         attrs = []
         while pos < end and tokens[pos] in ("#[", "#!"):
@@ -772,9 +866,17 @@ def extract_rust_surface(text):
         if header and header[0] not in RUST_ITEM_WORDS or not header and delim == "{":
             return None
         is_pub = bool(header) and header[0] in ("pub", "mod", "use", *RUST_VISIBLE_THROUGH_OTHERS)
+        is_cfg_test_mod = (
+            len(header) >= 2 and header[0] == "mod"
+            and any(a.replace(" ", "") == "#[cfg(test)]" for a in attrs)
+        )
         if delim == ";":
-            if is_pub:
+            if is_pub and not is_cfg_test_mod:
                 surface.append(" ".join([*attrs, *header]) + ";")
+            elif not is_cfg_test_mod:
+                for a in attrs:
+                    if "cfg" in a:
+                        surface.append("CFG " + a)
             pos += 1
         else:
             b_start = pos
@@ -786,11 +888,20 @@ def extract_rust_surface(text):
                 elif tokens[pos] == "}":
                     depth -= 1
                 pos += 1
-            if is_pub:
+            if header and header[0] == "impl":
+                if not parse_impl_block(attrs, header, b_start + 1, pos - 1):
+                    return None
+            elif is_cfg_test_mod:
+                continue
+            elif is_pub:
                 if "fn" in header and "const" not in header[:header.index("fn")]:
                     surface.append(" ".join([*attrs, *header]))
                 else:
                     surface.append(" ".join([*attrs, *header, *tokens[b_start:pos]]))
+            else:
+                for a in attrs:
+                    if "cfg" in a:
+                        surface.append("CFG " + a)
     return surface
 
 

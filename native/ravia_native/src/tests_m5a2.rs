@@ -317,7 +317,7 @@ fn m5a2_headless_gpu_linear_radial_gradients_premul_source_over_and_theme_swap()
     headless.set_theme(&light_palette());
     let mut validated = unsafe { validate_frame_packet(&raw const packet) }.expect("valid packet");
     let stats = headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut pixels))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut pixels))
         .expect("render ok");
     assert_eq!(stats.draw_calls, 1);
 
@@ -407,7 +407,7 @@ fn m5a2_headless_gpu_radial_gradient() {
     let mut validated_rad =
         unsafe { validate_frame_packet(&raw const packet) }.expect("valid radial");
     headless
-        .render_rgba8(&mut ctx, &mut validated_rad, Some(&mut pixels))
+        .render_rgba8(ctx.prepare_render(&mut validated_rad).expect("prepare_render").into_gpu(), Some(&mut pixels))
         .expect("radial render ok");
     let center = sample_rgba(&pixels, 128, 64, 32);
     let corner = sample_rgba(&pixels, 128, 1, 1);
@@ -488,7 +488,7 @@ fn m5a2_headless_gpu_image_focal_zoom_source_rect_zero_relayout() {
     let mut validated =
         unsafe { validate_frame_packet(&raw const packet) }.expect("valid crop packet");
     headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut pixels))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut pixels))
         .expect("render ok");
     let solves_after_first = ctx.layout_solve_count();
     let tl = sample_rgba(&pixels, 64, 32, 32);
@@ -501,7 +501,7 @@ fn m5a2_headless_gpu_image_focal_zoom_source_rect_zero_relayout() {
     let mut validated2 =
         unsafe { validate_frame_packet(&raw const packet) }.expect("valid pan packet");
     headless
-        .render_rgba8(&mut ctx, &mut validated2, Some(&mut pixels))
+        .render_rgba8(ctx.prepare_render(&mut validated2).expect("prepare_render").into_gpu(), Some(&mut pixels))
         .expect("render 2 ok");
     assert_eq!(ctx.layout_solve_count(), solves_after_first);
     let br = sample_rgba(&pixels, 64, 32, 32);
@@ -524,7 +524,7 @@ fn m5a2_headless_gpu_image_focal_zoom_source_rect_zero_relayout() {
         packet.image_crops = crops.as_ptr();
         let mut v = unsafe { validate_frame_packet(&raw const packet) }.expect("valid fit packet");
         headless
-            .render_rgba8(&mut ctx, &mut v, Some(&mut pixels))
+            .render_rgba8(ctx.prepare_render(&mut v).expect("prepare_render").into_gpu(), Some(&mut pixels))
             .expect("render fit ok");
         let center = sample_rgba(&pixels, 64, 32, 32);
         assert!(
@@ -601,7 +601,7 @@ fn m5a2_headless_gpu_shear_and_negative_scale_reflection_flip() {
     let mut validated =
         unsafe { validate_frame_packet(&raw const packet) }.expect("valid flip packet");
     headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut pixels))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut pixels))
         .expect("render flip ok");
     let left = sample_rgba(&pixels, 64, 10, 32);
     let right = sample_rgba(&pixels, 64, 54, 32);
@@ -692,7 +692,7 @@ fn m5a2_headless_gpu_nested_non_uniform_scale_and_rotation_shear() {
     let mut v_shear =
         unsafe { validate_frame_packet(&raw const packet) }.expect("valid shear packet");
     headless
-        .render_rgba8(&mut ctx, &mut v_shear, Some(&mut pixels))
+        .render_rgba8(ctx.prepare_render(&mut v_shear).expect("prepare_render").into_gpu(), Some(&mut pixels))
         .expect("render shear ok");
     let center = sample_rgba(&pixels, 64, 32, 32);
     let inside_ne = sample_rgba(&pixels, 64, 58, 30);
@@ -1047,7 +1047,7 @@ fn m5a2_headless_create_shared_survives_source_drop() {
     shared.set_theme(&light_palette());
     let mut validated = unsafe { validate_frame_packet(&raw const packet) }.expect("valid packet");
     shared
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut pixels))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut pixels))
         .expect("shared render after source drop ok");
     let px = sample_rgba(&pixels, 32, 16, 16);
     assert!(px[1] > 230 && px[0] < 20 && px[2] < 20, "px={px:?}");

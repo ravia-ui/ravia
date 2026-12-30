@@ -14,44 +14,36 @@ workspace = true
 [features]
 # Built-in `tiny-skia` desktop CPU renderer (`M14`); enabled by default on desktop.
 default = ["software-renderer"]
-# Compiles Ravia's `software/` renderer module on desktop targets (omitted on mobile unless `mobile-software-renderer` is enabled).
-software-renderer = []
+# Links Ravia's `ravia_software` renderer on desktop targets (omitted on mobile unless `mobile-software-renderer` is enabled).
+software-renderer = ["dep:ravia_software"]
 # Opt-in mobile software renderer (kept off by default pending size/battery trials).
-mobile-software-renderer = []
+mobile-software-renderer = ["dep:ravia_software"]
 # Links the opt-in `ravia_three` 3D renderer (`Ravia.Three`); never enabled by default.
-three = ["dep:cosmic-text", "dep:ravia_three", "dep:miniz_oxide"]
+three = ["ravia_gpu/three", "dep:cosmic-text", "dep:ravia_three", "dep:miniz_oxide"]
 
 [dependencies]
 bytemuck = { version = "1.21", features = ["derive"] }
 cosmic-text = { version = "0.13", optional = true }
-etagere = "0.2"
 miniz_oxide = { version = "=0.8.9", optional = true, default-features = false }
-pollster = "0.4"
 ravia_frame = { path = "../ravia_frame" }
 ravia_geometry = { path = "../ravia_geometry" }
+ravia_gpu = { path = "../ravia_gpu" }
 ravia_images = { path = "../ravia_images" }
 ravia_layout = { path = "../ravia_layout" }
+ravia_paint = { path = "../ravia_paint" }
+ravia_software = { path = "../ravia_software", optional = true }
 ravia_text = { path = "../ravia_text" }
 ravia_three = { path = "../ravia_three", optional = true }
-raw-window-handle = "0.6"
-tiny-skia = "0.12"
 wgpu = "24"
-wgpu-hal = "24"
-
-[target.'cfg(target_vendor = "apple")'.dependencies]
-# One CoreFoundation link shared by the Apple decoder, font fallback and Metal importers.
-core-foundation-sys = "0.8"
-foreign-types = "0.5"
-metal = "0.31"
-
-[target.'cfg(target_os = "android")'.dependencies]
-ash = "0.38"
 
 [dev-dependencies]
-ravia_text = { path = "../ravia_text", features = ["test-support"] }
 gif = "0.14"
-image-webp = "0.2"
-png = "0.18"
-ravia_images = { path = "../ravia_images", features = ["test-support"] }
 # Tests the rules of the patched copy in ../third_party/gpu-alloc.
 gpu-alloc = "0.6.2"
+image-webp = "0.2"
+png = "0.18"
+ravia_gpu = { path = "../ravia_gpu", features = ["test-support"] }
+ravia_images = { path = "../ravia_images", features = ["test-support"] }
+ravia_text = { path = "../ravia_text", features = ["test-support"] }
+raw-window-handle = "0.6"
+tiny-skia = "0.12"

@@ -18,20 +18,19 @@ mod ffi_viewport;
 mod ffi_viewport_compute;
 mod ffi_viewport_external;
 mod ffi_viewport_producer;
-pub mod gpu;
+pub use ravia_gpu as gpu;
 pub use ravia_images::{
     image_animated, image_cache, image_compressed, image_decode, image_encode, svg_raster,
 };
 pub mod layout;
-mod native_heap;
 pub use ravia_frame::{
     abi_m13, abi_m4b, abi_m5a, abi_m5a2, abi_m5b1, abi_m6c, abi_m7a, abi_surface, abi_video,
     abi_viewport, abi_visual,
 };
 pub use ravia_geometry::overlay;
+pub use ravia_gpu::platform;
 pub use ravia_layout::direction as layout_direction;
-pub mod paint_common;
-pub mod platform;
+pub use ravia_paint::paint_common;
 #[cfg(any(
     all(
         feature = "software-renderer",
@@ -39,7 +38,7 @@ pub mod platform;
     ),
     feature = "mobile-software-renderer"
 ))]
-pub mod software;
+pub use ravia_software as software;
 
 include!("tests_modules.rs");
 
@@ -265,7 +264,8 @@ pub unsafe extern "C" fn ravia_surface_render_frame(
         let ctx_ref = unsafe { &mut *ctx };
         // SAFETY: Packet validation enforces pointer, alignment, tree, and UTF-8 invariants.
         let mut validated = unsafe { validate_frame_packet(packet)? };
-        let stats = surf.render_frame(ctx_ref, &mut validated)?;
+        let inputs = ctx_ref.prepare_render(&mut validated)?;
+        let stats = surf.render_frame(inputs.into_gpu())?;
         if !out_stats.is_null() {
             // SAFETY: `out_stats` verified non-null and aligned.
             unsafe {
@@ -386,7 +386,8 @@ pub unsafe extern "C" fn ravia_headless_render_rgba8(
             // SAFETY: `palette` verified non-null and aligned.
             renderer.set_theme(unsafe { &*palette });
         }
-        let stats = renderer.render_rgba8(ctx_ref, &mut validated, dst)?;
+        let inputs = ctx_ref.prepare_render(&mut validated)?;
+        let stats = renderer.render_rgba8(inputs.into_gpu(), dst)?;
         if !out_stats.is_null() {
             // SAFETY: `out_stats` verified non-null and aligned.
             unsafe {
@@ -758,7 +759,7 @@ pub unsafe extern "C" fn ravia_surface_trim_image_cache(
         let surf = unsafe { &mut *surface };
         // SAFETY: `ctx` verified non-null and aligned.
         let ctx_ref = unsafe { &mut *ctx };
-        surf.trim_image_cache(ctx_ref, aggressive != 0);
+        surf.trim_image_cache(ctx_ref.id(), ctx_ref.image_store_mut(), aggressive != 0);
         Ok(())
     }))
 }
@@ -827,7 +828,7 @@ pub unsafe extern "C" fn ravia_headless_trim_image_cache(
         let renderer = unsafe { &mut *headless };
         // SAFETY: `ctx` verified non-null and aligned.
         let ctx_ref = unsafe { &mut *ctx };
-        renderer.trim_image_cache(ctx_ref, aggressive != 0);
+        renderer.trim_image_cache(ctx_ref.id(), ctx_ref.image_store_mut(), aggressive != 0);
         Ok(())
     }))
 }
@@ -877,7 +878,7 @@ pub unsafe extern "C" fn ravia_surface_detach_context(
         let surf = unsafe { &mut *surface };
         // SAFETY: `ctx` verified non-null and aligned.
         let ctx_ref = unsafe { &mut *ctx };
-        surf.detach_context(ctx_ref);
+        surf.detach_context(ctx_ref.id(), ctx_ref.image_store_mut());
         Ok(())
     }))
 }
@@ -901,7 +902,7 @@ pub unsafe extern "C" fn ravia_headless_detach_context(
         let renderer = unsafe { &mut *headless };
         // SAFETY: `ctx` verified non-null and aligned.
         let ctx_ref = unsafe { &mut *ctx };
-        renderer.detach_context(ctx_ref);
+        renderer.detach_context(ctx_ref.id(), ctx_ref.image_store_mut());
         Ok(())
     }))
 }

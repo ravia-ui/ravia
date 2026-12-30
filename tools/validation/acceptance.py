@@ -22,6 +22,7 @@ class AcceptanceFixture:
     required_affected_nodes: frozenset = frozenset()
     forbidden_affected_nodes: frozenset = frozenset()
     required_integration_extras: frozenset = frozenset()
+    forbidden_integration_extras: frozenset = frozenset()
     required_quick_checks: frozenset = frozenset()
     forbidden_quick_checks: frozenset = frozenset()
     required_affected_filters: dict = field(default_factory=dict)  # suite -> exactly these terms, never all cases
@@ -312,7 +313,8 @@ def default_acceptance_fixtures(manifest, tree):
             require_public_surface_widening=True,
         ))
 
-    fixtures += frame_fixtures(checks, tree) + layout_fixtures(checks, tree) + service_fixtures(checks, tree) + suite_fixtures(checks, tree) + sample_selector_fixtures(checks, tree)
+    import w6_acceptance
+    fixtures += frame_fixtures(checks, tree) + layout_fixtures(checks, tree) + service_fixtures(checks, tree) + w6_acceptance.renderer_fixtures(checks, tree, SUITES) + suite_fixtures(checks, tree) + sample_selector_fixtures(checks, tree)
 
     hidpi_cs = "src/Ravia/Layout/HiDpiSnap.cs"
     if hidpi_cs in tree.files and "test.runtime" in checks:
@@ -344,6 +346,7 @@ def default_acceptance_fixtures(manifest, tree):
             })},
         ))
 
+    fixtures += web_map_fixtures(checks, tree)
     return [closed(fixture) for fixture in fixtures]
 
 
@@ -351,7 +354,8 @@ SUITES = frozenset({
     "test.ravia", "test.runtime", "test.controls", "test.portable", "test.maps", "test.maplibre", "test.macos",
     "test.compiler", "test.language-server", "test.web", "test.three", "test.native.geometry", "test.native.frame",
     "test.integration", "test.rust", "test.sqlite",
-    "test.native.layout", "test.native.images", "test.native.text", "test.native.consumers", "test.engine",
+    "test.native.layout", "test.native.paint", "test.native.images", "test.native.text",
+    "test.native.gpu", "test.native.gpu.three", "test.native.software", "test.native.consumers", "test.engine",
 })
 
 
@@ -689,6 +693,34 @@ def sample_selector_fixtures(checks, tree):
     return out
 
 
+def web_map_fixtures(checks, tree):
+    """Step 3.4 Web map adapter private route (forbids Maps/MapLibre/Ravia/native suites)."""
+    reg = "src/Ravia.MapLibre.Web/WebMapsAdapterRegistry.cs"
+    if reg not in tree.files or "test.web" not in checks:
+        return []
+    quick_terms = _managed_terms(
+        "LaneDW5bMapLibreAndMapsTests LaneEW5bWebRegressionTests "
+        "MapLibreWebGpuLayoutTests Step34MapsWebBoundaryTests"
+    )
+    consumer_terms = _managed_terms("LaneDW5bTrimZeroGcAndJsHygieneTests Wave5CWebMediaCoverageTests")
+    return [
+        edited(
+            "web-map-adapter-private",
+            "Private Ravia.MapLibre.Web edit selects only filtered test.web and forbids desktop/native/Maps suites",
+            tree, reg, lambda s: s + "\n// Disposable Step 3.4 private adapter note.\n",
+            required={"fmt.managed", "build.strict", "test.web"},
+            siblings=SUITES,
+            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"}),
+            required_scope="private",
+            required_affected_filters={"test.web": quick_terms | consumer_terms},
+            required_quick_checks=frozenset({"fmt.managed", "test.web"}),
+            forbidden_quick_checks=(SUITES - {"test.web"}) | {"rust.coverage.default", "rust.coverage.three"},
+            required_quick_filters={"test.web": quick_terms},
+            required_integration_extras=frozenset({"web.e2e", "web.parity", "package.verify"}),
+        ),
+    ]
+
+
 def evaluate_fixture(fixture, plan, quick_choice=None, executed_evidence=None):
     """Evaluate one AcceptanceFixture against planner, quick choice, and optional execution evidence."""
     problems = []
@@ -724,6 +756,9 @@ def evaluate_fixture(fixture, plan, quick_choice=None, executed_evidence=None):
     missing_extras = sorted(fixture.required_integration_extras - extras)
     if missing_extras:
         problems.append(f"{prefix} Missing deferred integration extra(s): {missing_extras}")
+    extra_forb = sorted(fixture.forbidden_integration_extras & extras)
+    if extra_forb:
+        problems.append(f"{prefix} Unjustified deferred integration extra(s): {extra_forb}")
 
     if fixture.require_public_surface_widening:
         classifications = plan.get("edit_classifications", {})

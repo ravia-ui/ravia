@@ -20,274 +20,38 @@ import changes
 import choice
 import graph
 from graph import Edge, matches
+from manifest_schema import (  # noqa: F401 - re-exported for callers
+    CHECK_DEFAULTS,
+    EDGE_DEFAULTS,
+    FILE_ROUTE_DEFAULTS,
+    FIXTURE_DEFAULTS,
+    GROUP_KINDS,
+    LAYERS,
+    MANIFEST,
+    MODULE_DEFAULTS,
+    PACKAGE_VARIANT_DEFAULTS,
+    PLATFORMS,
+    RESOLVED,
+    RUNNER,
+    SCHEMA_VERSION,
+    SIBLING_EDGE_DEFAULTS,
+    STAGES,
+    ManifestError,
+    allowed_skips,
+    check_layer_owner,
+    check_platform_list,
+    check_platforms,
+    check_string_list,
+    covers,
+    fill,
+    load_manifest,
+    normalize,
+    owners,
+    with_defaults,
+)
 
-SCHEMA_VERSION = 1
-MANIFEST = "tools/validation/modules.json"
 ATTEMPTS = 3
 FALLBACK = "Run `make ci` and the applicable integration checks instead."
-CHECK_DEFAULTS = {
-    "stage": "task", "cwd": ".", "tools": [], "configuration": None, "native_mode": None,
-    "features": [], "framework": None, "rid": None, "outputs": [], "depends": [], "note": None,
-    "projects": [], "inputs": [], "on": "affected", "suite": False, "filtered_command": None,
-    "covered_by": None, "within": None, "depends_for": {}, "projects_from": None,
-    "projects_except": None, "cleanup": None, "layer": None, "owner": None, "fixtures": [],
-    # The cases that load each app this suite builds. A change that reaches the suite only through those apps needs
-    # no other case of it.
-    "fixture_cases": {}}
-# Make starts this for its own goals. Other commands that may build Rust need it in front.
-RUNNER = ["python3", "-B", "tools/validation/cleanup.py"]
-# The catalog fields a plan repeats for each check, so a reader needs no second file.
-RESOLVED = ("stage", "cwd", "tools", "configuration", "native_mode", "features", "framework",
-            "rid", "outputs", "depends", "fixtures", "note")
-MODULE_DEFAULTS = {"projects": [], "except": [], "consumers": [], "checks": [], "integration": [],
-                   "test_groups": [], "escalate": None, "layer": None, "owner": None, "note": None,
-                   "allowed_dependencies": [], "contract_inputs": [], "private_inputs": [],
-                   "private_checks": [], "sibling_edges": [], "fixtures": []}
-EDGE_DEFAULTS = {"from": None, "inputs": None}
-SIBLING_EDGE_DEFAULTS = {"inputs": None, "checks": []}
-FIXTURE_DEFAULTS = {"build_check": None, "outputs": [], "note": None}
-PACKAGE_VARIANT_DEFAULTS = {"lint_check": None, "coverage_check": None}
-# focus: the closest cases, chosen when the whole suite is not needed anyway. consumer: cases of a real consumer
-# that check the contract behind this code, so a private edit needs them too.
-GROUP_KINDS = {"focus", "consumer", "linked"}
-STAGES = {"task", "integration", "full", "prerequisite"}
-LAYERS = frozenset({
-    "Applications",
-    "Plugins & Features",
-    "Ravia UI Runtime",
-    "Rendering Contracts",
-    "L0-geometry",
-    "Layout, Typography, Images, GPU & Software",
-    "Platform Abstractions",
-    "OS & Graphics Implementations",
-    "Tooling & Verification",
-    "Distribution & Packaging",
-    "Tests & Verification",
-    "Documentation",
-})
-
-
-class ManifestError(ValueError):
-    pass
-
-
-# Manifest
-
-
-def fill(value, name, text):
-    """Replace {name} in strings and lists of strings."""
-    if isinstance(value, str):
-        return value.replace("{" + name + "}", text)
-    return [fill(item, name, text) for item in value] if isinstance(value, list) else value
-
-
-def with_defaults(entry, defaults, required, where):
-    unknown = set(entry) - set(defaults) - set(required)
-    missing = set(required) - set(entry)
-    if unknown or missing:
-        raise ManifestError(f"{where}: unknown fields {sorted(unknown)}, missing {sorted(missing)}")
-    return {**{key: list(value) if isinstance(value, list) else value
-               for key, value in defaults.items()}, **entry}
-
-
-def load_manifest(root):
-    root = Path(root)
-    try:
-        data = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
-        return normalize(data, root)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise ManifestError(f"{MANIFEST} cannot be used: {exc}") from exc
-
-
-def check_string_list(values, where, allow_empty=True):
-    if not isinstance(values, list):
-        raise ManifestError(f"{where} must be a list of strings")
-    if not allow_empty and not values:
-        raise ManifestError(f"{where} must not be empty")
-    seen = set()
-    for value in values:
-        if not isinstance(value, str) or not value.strip():
-            raise ManifestError(f"{where} contains a blank or non-string entry: {value!r}")
-        if value in seen:
-            raise ManifestError(f"{where} contains duplicate entry {value!r}")
-        seen.add(value)
-
-
-def check_layer_owner(entry, where):
-    layer = entry["layer"]
-    if layer is not None and (not isinstance(layer, str) or layer not in LAYERS):
-        raise ManifestError(f"{where}: unknown layer {layer!r}")
-    owner = entry["owner"]
-    if owner is not None and (not isinstance(owner, str) or not owner.strip()):
-        raise ManifestError(f"{where}: owner must be a non-empty string")
-
-
-def normalize(data, root):
-    if data.get("schema_version") != SCHEMA_VERSION:
-        raise ManifestError(f"schema_version must be {SCHEMA_VERSION}")
-    checks = {}
-    for entry in data["checks"]:
-        for each in entry.get("each", [None]):
-            item = {key: value if each is None else fill(value, "each", each)
-                    for key, value in entry.items() if key != "each"}
-            item = with_defaults(item, CHECK_DEFAULTS, ("id", "command"), item.get("id", "check"))
-            if item["id"] in checks or item["stage"] not in STAGES:
-                raise ManifestError(f"{item['id']}: duplicate ID or unknown stage")
-            check_layer_owner(item, item["id"])
-            check_string_list(item["fixtures"], f"{item['id']}.fixtures")
-            if not isinstance(item["fixture_cases"], dict):
-                raise ManifestError(f"{item['id']}.fixture_cases must be an object")
-            for fproj, fexpr in item["fixture_cases"].items():
-                if not isinstance(fproj, str) or not fproj.strip() or not isinstance(fexpr, str) or not fexpr.strip():
-                    raise ManifestError(
-                        f"{item['id']}.fixture_cases[{fproj!r}] must map a project path to a non-empty filter")
-            if item["cleanup"]:
-                for name in ("command", "filtered_command"):
-                    if item[name]:
-                        item[name] = [*RUNNER, item["cleanup"], "--", *item[name]]
-            if item["projects_from"]:
-                text = (root / item["projects_from"]).read_text(encoding="utf-8")
-                found = set(re.findall(graph.TOP + r"/[\w./-]+\.csproj", text))
-                item["projects"] = sorted({*item["projects"], *found})
-            checks[item["id"]] = item
-    for item in checks.values():
-        if item["projects_except"]:
-            item["projects"] = sorted(set(item["projects"]) - set(checks[item["projects_except"]]["projects"]))
-    modules, seen = [], set()
-    for entry in data["modules"]:
-        allowed_declared = "allowed_dependencies" in entry
-        module = with_defaults(entry, MODULE_DEFAULTS, ("id", "inputs"), entry.get("id", "module"))
-        module["allowed_dependencies_declared"] = allowed_declared
-        if module["id"] in seen:
-            raise ManifestError(f"{module['id']}: duplicate ID")
-        seen.add(module["id"])
-        check_layer_owner(module, module["id"])
-        check_string_list(module["allowed_dependencies"], f"{module['id']}.allowed_dependencies")
-        check_string_list(module["contract_inputs"], f"{module['id']}.contract_inputs")
-        check_string_list(module["private_inputs"], f"{module['id']}.private_inputs")
-        check_string_list(module["private_checks"], f"{module['id']}.private_checks")
-        overlap = sorted(set(module["contract_inputs"]) & set(module["private_inputs"]))
-        if overlap:
-            raise ManifestError(f"{module['id']}: inputs cannot be both contract and private: {overlap}")
-        check_string_list(module["fixtures"], f"{module['id']}.fixtures")
-        module["consumers"] = [with_defaults(edge, EDGE_DEFAULTS, ("node", "reason"), module["id"])
-                               for edge in module["consumers"]]
-        module["sibling_edges"] = [
-            with_defaults(edge, SIBLING_EDGE_DEFAULTS, ("target", "reason"), f"{module['id']}.sibling_edges")
-            for edge in module["sibling_edges"]]
-        module["test_groups"] = [
-            with_defaults(group, {"note": None, "kind": "focus"}, ("id", "check", "filter", "inputs"), module["id"])
-            for group in module["test_groups"]]
-        if unknown := {group["kind"] for group in module["test_groups"]} - GROUP_KINDS:
-            raise ManifestError(f"{module['id']}: unknown kind of test group {sorted(unknown)}")
-        for group in module["test_groups"]:
-            if not isinstance(group["id"], str) or not group["id"].strip():
-                raise ManifestError(f"{module['id']}: test_group id must be a non-empty string")
-            if not isinstance(group["check"], str) or not group["check"].strip():
-                raise ManifestError(f"{module['id']}.{group['id']}: check must be a non-empty string")
-            if not isinstance(group["filter"], str) or not group["filter"].strip():
-                raise ManifestError(f"{module['id']}.{group['id']}: filter must be a non-empty string")
-            check_string_list(group["inputs"], f"{module['id']}.{group['id']}.inputs", allow_empty=False)
-        modules.append(module)
-    raw_inventory = data.get("package_feature_inventory", {})
-    if not isinstance(raw_inventory, dict):
-        raise ManifestError("package_feature_inventory must be an object")
-    package_feature_inventory = {}
-    for variant, spec in raw_inventory.items():
-        if not isinstance(variant, str) or not variant.strip() or not isinstance(spec, dict):
-            raise ManifestError(f"package_feature_inventory.{variant!r} must be an object")
-        item = with_defaults(spec, PACKAGE_VARIANT_DEFAULTS, ("manifest", "features", "enabled_packages"),
-                             f"package_feature_inventory.{variant}")
-        check_string_list(item["features"], f"package_feature_inventory.{variant}.features", allow_empty=False)
-        check_string_list(item["enabled_packages"],
-                          f"package_feature_inventory.{variant}.enabled_packages", allow_empty=False)
-        for ck_field in ("lint_check", "coverage_check"):
-            if item[ck_field] is not None and item[ck_field] not in checks:
-                raise ManifestError(
-                    f"package_feature_inventory.{variant}.{ck_field}: unknown check {item[ck_field]!r}")
-        package_feature_inventory[variant] = item
-    fixtures = {}
-    for entry in data.get("fixtures", []):
-        if not isinstance(entry, dict):
-            raise ManifestError(f"fixture entry must be an object: {entry!r}")
-        fixture = with_defaults(entry, FIXTURE_DEFAULTS, ("id", "owner", "inputs"),
-                                entry.get("id", "fixture"))
-        fid = fixture["id"]
-        if not isinstance(fid, str) or not fid.strip() or fid in fixtures:
-            raise ManifestError(f"{fid!r}: duplicate or blank fixture ID")
-        if fixture["owner"] not in seen:
-            raise ManifestError(f"fixture {fid}: unknown owner module {fixture['owner']!r}")
-        check_string_list(fixture["inputs"], f"fixture {fid}.inputs", allow_empty=False)
-        check_string_list(fixture["outputs"], f"fixture {fid}.outputs")
-        if fixture["build_check"] is not None and fixture["build_check"] not in checks:
-            raise ManifestError(f"fixture {fid}: unknown build_check {fixture['build_check']!r}")
-        fixtures[fid] = fixture
-    manifest = {"schema_version": SCHEMA_VERSION, "solution": data["solution"], "full": data["full"],
-                "full_integration": data.get("full_integration", []),
-                "templates": data.get("templates", {}), "graph": data.get("graph", {}),
-                "quick_suites": data.get("quick_suites", {}),
-                "allowed_skips": allowed_skips(data.get("allowed_skips", [])),
-                "package_feature_inventory": package_feature_inventory,
-                "fixtures": fixtures, "checks": checks, "modules": modules}
-    named = [*manifest["full"], *manifest["full_integration"], *manifest["templates"].values()]
-    for item in checks.values():
-        named += [*item["depends"], *(name for names in item["depends_for"].values() for name in names),
-                  *filter(None, (item["covered_by"], item["within"]))]
-        unknown_fixtures = set(item["fixtures"]) - set(fixtures)
-        if unknown_fixtures:
-            raise ManifestError(f"{item['id']}: unknown fixtures {sorted(unknown_fixtures)}")
-    for module in modules:
-        mid = module["id"]
-        named += [*module["checks"], *module["integration"], *module["private_checks"],
-                  *(g["check"] for g in module["test_groups"])]
-        if mid in module["allowed_dependencies"]:
-            raise ManifestError(f"{mid}: allowed_dependencies cannot reference self")
-        unknown_deps = set(module["allowed_dependencies"]) - seen
-        if unknown_deps:
-            raise ManifestError(f"{mid}: unknown allowed_dependencies {sorted(unknown_deps)}")
-        unknown_fixtures = set(module["fixtures"]) - set(fixtures)
-        if unknown_fixtures:
-            raise ManifestError(f"{mid}: unknown fixtures {sorted(unknown_fixtures)}")
-        seen_siblings = set()
-        for edge in module["sibling_edges"]:
-            target = edge["target"]
-            if target not in seen or target == mid:
-                raise ManifestError(f"{mid}.sibling_edges: invalid target module {target!r}")
-            if not isinstance(edge["reason"], str) or not edge["reason"].strip():
-                raise ManifestError(f"{mid}.sibling_edges: reason must be a non-empty string")
-            if edge["inputs"] is not None:
-                check_string_list(edge["inputs"], f"{mid}.sibling_edges[{target}].inputs", allow_empty=False)
-            check_string_list(edge["checks"], f"{mid}.sibling_edges[{target}].checks")
-            named += edge["checks"]
-            key = (target, tuple(edge["inputs"] or ()))
-            if key in seen_siblings:
-                raise ManifestError(f"{mid}.sibling_edges: duplicate sibling edge to {target!r}")
-            seen_siblings.add(key)
-    if set(named) - set(checks):
-        raise ManifestError(f"unknown checks {sorted(set(named) - set(checks))}")
-    for node, name in manifest["quick_suites"].items():
-        if name not in checks or not checks[name]["suite"] or not any(node in m["projects"] for m in modules):
-            raise ManifestError(f"quick_suites: {node} or {name} is unknown")
-    if not manifest["full"]:
-        raise ManifestError("full names no check, so an escalation would select nothing")
-    return manifest
-
-
-def allowed_skips(entries):
-    """Tests that may be skipped, by full name. Each needs a reason that a reader can check."""
-    for entry in entries:
-        if set(entry) != {"test", "reason"} or not all(str(entry[key]).strip() for key in entry):
-            raise ManifestError(f"allowed_skips needs a test and a reason: {entry}")
-    return {entry["test"]: entry["reason"] for entry in entries}
-
-
-def covers(module, path):
-    return (any(matches(glob, path) for glob in module["inputs"])
-            and not any(matches(glob, path) for glob in module["except"]))
-
-
-def owners(manifest, path):
-    return [module["id"] for module in manifest["modules"] if covers(module, path)]
 
 
 # Selection
@@ -323,6 +87,8 @@ class Composer:
         self.full_by_module = {}
         self.edit_classifications = {}     # path -> {path, scope, reasons, surface_changes}
         self.private_modules = set()       # modules whose edits are all proven private
+        self.module_platforms = {}         # private module -> allowed platform set (or None = all)
+        self.module_deferred = {}          # private module -> checks deferred by all matched file_routes
         self.selected = {}                 # (check, subject) -> {"required", "reasons", "files"}
         self.cases = defaultdict(dict)     # suite -> reader or group -> {"filter", "reasons"}
         self.whole = defaultdict(set)      # suite -> reasons to run it unfiltered
@@ -406,6 +172,38 @@ class Composer:
                 continue
             if all(self.edit_classifications.get(p, {}).get("scope") == "private" for p in paths):
                 self.private_modules.add(mid)
+                routes = mod.get("file_routes", ())
+                per_path_plats = []
+                per_path_defer = []
+                for p in paths:
+                    matched = [r for r in routes if any(matches(glob, p) for glob in r["inputs"])]
+                    plats = set().union(*(r["platforms"] for r in matched if r["platforms"])) if matched else set()
+                    per_path_plats.append(plats if plats else None)
+                    defers = set().union(*(r["defer_checks"] for r in matched if r["defer_checks"])) if matched else set()
+                    per_path_defer.append(defers)
+                self.module_platforms[mid] = (
+                    set().union(*per_path_plats) if per_path_plats and all(p is not None for p in per_path_plats) else None
+                )
+                self.module_deferred[mid] = set.intersection(*per_path_defer) if per_path_defer else set()
+
+    def platform_allows(self, check, modules):
+        """False when `check` is restricted to platforms disjoint from all private platform-scoped `modules`."""
+        c_plats = check_platforms(self.catalog[check])
+        if not c_plats or not modules:
+            return True
+        active = set()
+        for mid in modules:
+            if mid not in self.private_modules or self.module_platforms.get(mid) is None:
+                return True
+            active |= self.module_platforms[mid]
+        return bool(c_plats & active)
+
+    def is_deferred_by_routes(self, check, modules):
+        """True when every reaching module is proven-private and its matched file_routes defer `check`."""
+        return bool(modules) and all(
+            mid in self.private_modules and check in self.module_deferred.get(mid, ())
+            for mid in modules
+        )
 
     def read_changes(self):
         self.ownership = {path: owners(self.manifest, path) for path in self.snapshot.paths}
@@ -450,7 +248,7 @@ class Composer:
                 if node not in self.full_chains or len(chain) < len(self.full_chains[node]):
                     self.full_chains[node] = chain
             if name in self.private_modules:
-                allowed_nodes = set(self.modules[name]["projects"])
+                allowed_nodes = {node for node in self.modules[name]["projects"] if "#" not in node}
                 for ck in self.modules[name]["private_checks"]:
                     allowed_nodes.update(self.catalog[ck]["projects"])
                 scoped = {node: chain for node, chain in full_impact.items() if node in allowed_nodes}
@@ -477,35 +275,70 @@ class Composer:
                 continue
             is_integration = item["stage"] == "integration"
             target_chains = self.full_chains if is_integration else self.chains
+            source = self.full_by_module if is_integration else self.by_module
             for node in item["projects"]:
                 hit = node in (self.edited if item["on"] == "direct" else target_chains)
                 loaded = {name: apps for (name, suite), apps in self.loaded_only.items() if suite == node}
                 for apps in loaded.values() if item["suite"] else ():
                     for app, chain in apps.items():
                         self.add_cases(item["id"], f"loads {Path(app).stem}", item["fixture_cases"][app], describe(chain))
-                for reason in self.why(node, full=is_integration, but=loaded) if hit else ():
-                    if item["suite"]:
+                if not hit:
+                    continue
+                reaching = [m for m, chains in sorted(source.items()) if node in chains and m not in loaded]
+                allowed_mods = [m for m in reaching if self.platform_allows(item["id"], {m})]
+                if not allowed_mods:
+                    continue
+                deferred_only = not is_integration and self.is_deferred_by_routes(item["id"], allowed_mods)
+                for m in allowed_mods:
+                    reason = describe(source[m][node])
+                    if deferred_only:
+                        if not item["suite"]:
+                            self.select(item["id"], reason, required=False)
+                    elif item["suite"]:
                         self.whole[item["id"]].add(reason)
                     else:
                         self.select(item["id"], reason)
             for path in self.snapshot.paths:
                 if any(matches(glob, path) for glob in item["inputs"]):
-                    self.select(item["id"], path)
+                    if self.platform_allows(item["id"], set(self.ownership.get(path, ()))):
+                        self.select(item["id"], path)
                     self.reached.add(path)
         for name, module in self.modules.items():
             paths = self.changed.get(name, [])
             hits = [describe(self.full_chains[node]) for node in module["projects"] if node in self.full_chains]
             is_private = name in self.private_modules
             priv_checks = set(module["private_checks"])
+            reaching_mods = ({name} if paths else {
+                m for m, chains in self.full_by_module.items()
+                if any(node in chains for node in module["projects"])
+            })
             for check in module["checks"] if paths else ():
-                self.select(check, f"{paths[0]} belongs to {name}", required=True)
+                if self.platform_allows(check, {name}):
+                    self.select(check, f"{paths[0]} belongs to {name}", required=True)
                 self.reached.update(paths)
             for check in module["integration"] if paths or hits else ():
+                if not self.platform_allows(check, reaching_mods):
+                    continue
                 # A module that only a private edit of another one could reach is not affected yet.
                 untouched = not paths and not any(node in self.chains for node in module["projects"])
                 req = False if untouched or (is_private and check not in priv_checks) else None
                 self.select(check, f"{paths[0]} belongs to {name}" if paths else hits[0], required=req)
                 self.reached.update(paths)
+            if is_private and paths:
+                for route in module.get("file_routes", ()):
+                    matched = [path for path in paths if any(matches(glob, path) for glob in route["inputs"])]
+                    if not matched:
+                        continue
+                    reason = f"{matched[0]}: file route {route['id']}" + (f" ({route['note']})" if route["note"] else "")
+                    for check in route["checks"]:
+                        if self.catalog[check]["suite"]:
+                            self.whole[check].add(reason)
+                        else:
+                            self.select(check, reason, required=True)
+                    for check in route["integration"]:
+                        if self.platform_allows(check, {name}):
+                            self.select(check, reason, required=False)
+                    self.reached.update(matched)
             for group in module["test_groups"]:
                 if is_private and group["check"] not in priv_checks and group["kind"] not in ("consumer", "linked"):
                     continue
@@ -523,6 +356,8 @@ class Composer:
                     reason = f"{matched[0]}: sibling edge to {edge['target']} ({edge['reason']})"
                     for check in edge["checks"]:
                         if is_private and self.catalog[check]["stage"] != "integration" and check not in priv_checks:
+                            continue
+                        if not self.platform_allows(check, {name}):
                             continue
                         if self.catalog[check]["suite"]:
                             self.whole[check].add(reason)

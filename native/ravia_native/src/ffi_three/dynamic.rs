@@ -7,6 +7,7 @@ use crate::gpu::three_producer::{
     video::{Frame, Video},
     Surface,
 };
+use crate::layout::RaviaContext;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -55,7 +56,7 @@ struct Bridge {
     epoch: u32,
     device: wgpu::Device,
     queue: wgpu::Queue,
-    canvas: Option<Box<Canvas>>,
+    canvas: Option<(Box<Canvas>, RaviaContext)>,
     video: Option<Video>,
     stages: BTreeMap<u32, Surface>,
 }
@@ -298,10 +299,14 @@ pub unsafe extern "C" fn ravia_three_dynamic_canvas(
                     .stages
                     .get(&req.slot)
                     .ok_or(RaviaStatus::InvalidArgument)?;
-                let workspace = b.canvas.get_or_insert_with(|| {
-                    Box::new(Canvas::new(&b.device, &b.queue, req.width, req.height))
+                let (workspace, ctx) = b.canvas.get_or_insert_with(|| {
+                    (
+                        Box::new(Canvas::new(&b.device, &b.queue, req.width, req.height)),
+                        RaviaContext::new(),
+                    )
                 });
-                workspace.draw(&mut validated, &*palette, req.flags, dst)
+                let inputs = ctx.prepare_render(&mut validated)?;
+                workspace.draw(inputs.into_gpu(), &*palette, req.flags, dst)
             })
         }
     }))

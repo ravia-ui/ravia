@@ -21,8 +21,10 @@ mod abi_validate;
 pub mod abi_video;
 pub mod abi_viewport;
 pub mod abi_visual;
+pub mod direction;
 pub mod text_request;
 
+pub use direction::resolve_node_rtl;
 pub use text_request::ExtTextRequest;
 
 #[cfg(test)]

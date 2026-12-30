@@ -4,26 +4,14 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ravia_frame::ExtTextRequest;
+pub use ravia_geometry::snap::{snap_edge, snap_hairline, snap_rect, PhysicalRect};
 #[cfg(test)]
 use ravia_layout::LayoutScratchCapacities;
 use ravia_layout::{ImageMetrics, LayoutState, TextMetrics};
 
-use crate::abi::{LayoutBox, RaviaImageHandle, RaviaStatus, ValidatedFramePacket};
+use crate::abi::{RaviaImageHandle, RaviaStatus, ValidatedFramePacket};
 use crate::atlas::GlyphAtlas;
 use crate::image_cache::ImageStagingStore;
-
-/// Physical pixel rectangle produced by global-edge `HiDPI` snapping.
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub struct PhysicalRect {
-    /// Physical left edge.
-    pub x: f32,
-    /// Physical top edge.
-    pub y: f32,
-    /// Physical width (`right - left`).
-    pub width: f32,
-    /// Physical height (`bottom - top`).
-    pub height: f32,
-}
 
 static NEXT_CONTEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -93,6 +81,37 @@ pub(crate) struct RenderInputs<'services, 'frame, 'arena> {
     pub context_id: u64,
     pub atlas: &'services mut GlyphAtlas,
     pub images: &'services mut ImageStagingStore,
+}
+
+impl<'services, 'frame, 'arena> RenderInputs<'services, 'frame, 'arena> {
+    pub(crate) const fn into_gpu(
+        self,
+    ) -> ravia_gpu::PreparedRenderFrame<'services, 'frame, 'arena> {
+        ravia_gpu::PreparedRenderFrame {
+            packet: self.packet,
+            context_id: self.context_id,
+            atlas: self.atlas,
+            images: self.images,
+        }
+    }
+
+    #[cfg(any(
+        all(
+            feature = "software-renderer",
+            not(any(target_os = "ios", target_os = "android"))
+        ),
+        feature = "mobile-software-renderer"
+    ))]
+    pub(crate) const fn into_software(
+        self,
+    ) -> crate::software::PreparedRenderFrame<'services, 'frame, 'arena> {
+        crate::software::PreparedRenderFrame {
+            packet: self.packet,
+            context_id: self.context_id,
+            atlas: self.atlas,
+            images: self.images,
+        }
+    }
 }
 
 /// Persistent native layout, typography, and image staging context reused across frames.
@@ -194,51 +213,4 @@ impl Default for RaviaContext {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Snaps a single logical coordinate to the nearest physical pixel edge (`away-from-zero`).
-#[must_use]
-pub fn snap_edge(logical_coord: f32, dpi_scale: f32) -> f32 {
-    (logical_coord * dpi_scale).round()
-}
-
-/// Converts a logical [`LayoutBox`] into physical pixels using global-edge snapping so adjacent
-/// Flexbox siblings share exact physical borders with zero 1px seams across fractional DPI scales.
-#[must_use]
-pub fn snap_rect(
-    box_logical: &LayoutBox,
-    dpi_scale: f32,
-    active_motion_no_snap: bool,
-) -> PhysicalRect {
-    if active_motion_no_snap {
-        return PhysicalRect {
-            x: box_logical.x * dpi_scale,
-            y: box_logical.y * dpi_scale,
-            width: (box_logical.width * dpi_scale).max(0.0),
-            height: (box_logical.height * dpi_scale).max(0.0),
-        };
-    }
-
-    let left = snap_edge(box_logical.x, dpi_scale);
-    let top = snap_edge(box_logical.y, dpi_scale);
-    let right = snap_edge(box_logical.x + box_logical.width, dpi_scale);
-    let bottom = snap_edge(box_logical.y + box_logical.height, dpi_scale);
-    PhysicalRect {
-        x: left,
-        y: top,
-        width: (right - left).max(0.0),
-        height: (bottom - top).max(0.0),
-    }
-}
-
-/// Clamps non-zero border thickness to at least 1 physical pixel unless motion snapping is relaxed.
-#[must_use]
-pub fn snap_hairline(logical_border: f32, dpi_scale: f32, active_motion_no_snap: bool) -> f32 {
-    if !logical_border.is_finite() || logical_border <= 0.0 {
-        return 0.0;
-    }
-    if active_motion_no_snap {
-        return logical_border * dpi_scale;
-    }
-    snap_edge(logical_border, dpi_scale).max(1.0)
 }

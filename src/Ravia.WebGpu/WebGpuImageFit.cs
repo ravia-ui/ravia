@@ -5,14 +5,14 @@ namespace Ravia.WebGpu;
 /// <summary>
 /// Zero-GC image aspect-fit, <see cref="ImageCrop"/> focal-point/zoom/<c>SourceRect</c> UV crop,
 /// explicit <c>[x, y, w, h]</c> per-axis bordered content-clip math, and <see cref="Transform2D"/>
-/// GPU affine helpers matching <c>native/ravia_native/src/gpu/{image_fit.rs, transform.rs}</c>.
+/// GPU affine helpers matching <c>native/ravia_gpu/src/image_fit.rs</c> and <c>native/ravia_paint/src/transform.rs</c>.
 /// </summary>
 internal static class WebGpuImageFit
 {
     /// <summary>
     /// Computes the fitted physical destination rectangle and cropped UV coordinates for
     /// <c>&lt;Image&gt;</c> / <c>&lt;SvgImage&gt;</c> / <c>&lt;Video&gt;</c> matching
-    /// <c>native/ravia_native/src/gpu/image_fit.rs</c>.
+    /// <c>native/ravia_gpu/src/image_fit.rs</c>.
     /// </summary>
     public static void ComputeFittedRectAndUv(
         float boxX,
@@ -239,7 +239,7 @@ internal static class WebGpuImageFit
 
     /// <summary>
     /// Returns <c>true</c> when <paramref name="t"/> has non-orthogonal shear (<c>a*b + c*d != 0</c>)
-    /// or negative-scale reflection (<c>det &lt; 0</c>), matching <c>native/ravia_native/src/gpu/transform.rs</c>.
+    /// or negative-scale reflection (<c>det &lt; 0</c>), matching <c>native/ravia_paint/src/transform.rs</c>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsShearedOrFlipped(in Transform2D t)

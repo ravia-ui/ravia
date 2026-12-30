@@ -334,7 +334,7 @@ fn headless_gpu_renders_translate_hierarchical_opacity_and_culls_overlay() {
     };
     let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
 
     // Original untranslated (5, 5) is transparent; translated (25, 15) blends premultiplied alpha 0.25 (~64).
@@ -371,7 +371,7 @@ fn headless_gpu_renders_translate_hierarchical_opacity_and_culls_overlay() {
     };
     let mut validated_ov = unsafe { validate_frame_packet(&raw const ov_pkt) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut validated_ov, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated_ov).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
     assert!(rgba.iter().all(|&b| b == 0));
 }
@@ -428,7 +428,7 @@ fn headless_gpu_renders_bit_exact_90_and_45_degree_rotation() {
     };
     let mut validated_rot = unsafe { validate_frame_packet(&raw const rot_pkt) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut validated_rot, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated_rot).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
     assert!(pixel_at(&rgba, 100, 50, 34)[1] > 240);
     assert!(pixel_at(&rgba, 100, 50, 66)[1] > 240);
@@ -445,7 +445,7 @@ fn headless_gpu_renders_bit_exact_90_and_45_degree_rotation() {
     };
     let mut validated_diag = unsafe { validate_frame_packet(&raw const diag_pkt) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut validated_diag, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated_diag).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
     assert!(pixel_at(&rgba, 100, 60, 60)[1] > 240);
     assert_eq!(pixel_at(&rgba, 100, 65, 50)[3], 0);
@@ -503,7 +503,7 @@ fn headless_gpu_renders_180_degree_rotation_without_displacement() {
     };
     let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
     assert!(pixel_at(&rgba, 100, 30, 20)[0] > 240);
     assert_eq!(pixel_at(&rgba, 100, 70, 40)[3], 0);
@@ -542,7 +542,7 @@ fn headless_gpu_renders_180_degree_rotation_without_displacement() {
     };
     let mut validated_comp = unsafe { validate_frame_packet(&raw const comp_pkt) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut validated_comp, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated_comp).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
     assert!(pixel_at(&rgba, 100, 34, 50)[1] > 240);
     assert!(pixel_at(&rgba, 100, 66, 50)[1] > 240);
@@ -611,7 +611,7 @@ fn headless_gpu_native_host_hole_punch_respects_partial_opacity() {
     };
     let mut validated_half = unsafe { validate_frame_packet(&raw const pkt_half) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut validated_half, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated_half).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
 
     // Outside NativeHost: untouched opaque backdrop (200, 100, 50, 255).
@@ -636,7 +636,7 @@ fn headless_gpu_native_host_hole_punch_respects_partial_opacity() {
     };
     let mut validated_full = unsafe { validate_frame_packet(&raw const pkt_full) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut validated_full, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated_full).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
     assert_eq!(pixel_at(&rgba, 120, 40, 40), [0, 0, 0, 0]);
 }
@@ -703,7 +703,7 @@ fn headless_gpu_native_host_hole_punch_respects_rotated_ancestor() {
     };
     let mut validated_rot = unsafe { validate_frame_packet(&raw const pkt_rot) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut validated_rot, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated_rot).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
 
     // Rotated center (60, 30) and horizontal extents (44, 30) / (76, 30) are punched; old (30, 60) is untouched backdrop.
@@ -778,7 +778,7 @@ fn headless_gpu_native_host_hole_punch_not_culled_near_clip_edge_under_rotation(
     };
     let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut validated, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render ok");
 
     // Visible clipped portion [0..20, 40..60] MUST be punched (not culled by rotated AABB);

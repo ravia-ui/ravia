@@ -603,7 +603,7 @@ fn headless_gpu_ripple_rounded_clip_and_icon_zero_relayout() {
     };
     let mut validated1 = unsafe { validate_frame_packet(&raw const pkt1) }.expect("valid pkt1");
     let stats1 = headless
-        .render_rgba8(&mut ctx, &mut validated1, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated1).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render frame 1");
     assert!(stats1.instance_count >= 4);
     let recomputes_after_frame1 = ctx.layout_solve_count();
@@ -647,7 +647,7 @@ fn headless_gpu_ripple_rounded_clip_and_icon_zero_relayout() {
     };
     let mut validated2 = unsafe { validate_frame_packet(&raw const pkt2) }.expect("valid pkt2");
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated2, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated2).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render frame 2");
     assert_eq!(
         recomputes_after_frame1,
@@ -669,7 +669,7 @@ fn headless_gpu_ripple_rounded_clip_and_icon_zero_relayout() {
     };
     let mut validated3 = unsafe { validate_frame_packet(&raw const pkt3) }.expect("valid pkt3");
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated3, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut validated3).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render frame 3");
     assert_eq!(
         recomputes_after_frame1,
@@ -713,14 +713,14 @@ fn headless_gpu_custom_svg_viewbox_and_theme_swap() {
     let mut validated_svg =
         unsafe { validate_frame_packet(&raw const pkt_svg) }.expect("valid svg pkt");
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated_svg, Some(&mut rgba_theme_a))
+        .render_rgba8(ctx.prepare_render(&mut validated_svg).expect("prepare_render").into_gpu(), Some(&mut rgba_theme_a))
         .expect("render svg theme a");
 
     let mut alt_palette = test_palette();
     alt_palette.colors[10] = [0.0, 1.0, 0.25, 1.0];
     headless.set_theme(&alt_palette);
     let _ = headless
-        .render_rgba8(&mut ctx, &mut validated_svg, Some(&mut rgba_theme_b))
+        .render_rgba8(ctx.prepare_render(&mut validated_svg).expect("prepare_render").into_gpu(), Some(&mut rgba_theme_b))
         .expect("render svg theme b");
 
     let read_px = |buf: &[u8], x: usize, y: usize| -> [u8; 4] {

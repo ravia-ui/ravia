@@ -103,7 +103,7 @@ public sealed class LaneBW3WebGpuTests
     [Fact]
     public async Task WebGpu_InstanceAbi80B_10Bindings_OverlayCanvas_ThemeSwap_ZeroGc()
     {
-        // 1. Exact binary ABI struct sizes matching native/ravia_native/src/shaders/primitives.wgsl.
+        // 1. Exact binary ABI struct sizes matching native/ravia_gpu/src/shaders/primitives.wgsl.
         Assert.Equal(80, Unsafe.SizeOf<WebGpuPrimitiveInstance>());
         Assert.Equal(80, Marshal.SizeOf<WebGpuPrimitiveInstance>());
         Assert.Equal(16, Unsafe.SizeOf<ViewportUniform>());

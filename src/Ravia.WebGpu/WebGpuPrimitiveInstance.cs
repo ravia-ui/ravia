@@ -5,7 +5,7 @@ namespace Ravia.WebGpu;
 
 /// <summary>
 /// Exact 80-byte GPU primitive instance matching <c>InstanceInput</c> in
-/// <c>native/ravia_native/src/shaders/primitives.wgsl</c> and <c>ravia-primitives.wgsl</c>
+/// <c>native/ravia_gpu/src/shaders/primitives.wgsl</c> and <c>ravia-primitives.wgsl</c>
 /// (<c>5 × vec4 = 80 bytes</c>, align <c>4</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]

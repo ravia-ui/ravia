@@ -15,7 +15,7 @@ namespace Ravia.Tests;
 [Collection("GlobalRegistryAndZeroGc")]
 public sealed class LaneEM16E9cSwitchCostTests(ITestOutputHelper output)
 {
-    /// <summary><c>MAX_BLUR_PASSES_PER_FRAME</c> in <c>native/ravia_native/src/gpu/blur_pool.rs</c>. Later glass draws without a blur.</summary>
+    /// <summary><c>MAX_BLUR_PASSES_PER_FRAME</c> in <c>native/ravia_gpu/src/blur_pool.rs</c>. Later glass draws without a blur.</summary>
     private const int MaxNativeBlurPasses = 16;
 
     /// <summary>

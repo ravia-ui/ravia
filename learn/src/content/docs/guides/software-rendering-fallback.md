@@ -98,7 +98,7 @@ RAVIA_CARGO_TARGET_DIR=native/target/no-software tools/ravia-cargo-build.sh \
 dotnet publish MyApp/MyApp.csproj -c Release -p:RaviaEnableSoftwareRenderer=false
 ```
 
-- **Mobile (`iOS` & `Android`):** Always built with `--no-default-features` (`0` `ravia_native::software::` symbols in `Ravia.Native.ios` and `Ravia.Native.android-arm64`), enforced automatically by `tools/pack-nuget.sh`.
+- **Mobile (`iOS` & `Android`):** Mobile packages omit `ravia_software::` symbols at link time unless `mobile-software-renderer` is explicitly enabled (`0` `ravia_software::` symbols in `Ravia.Native.ios` and `Ravia.Native.android-arm64`), enforced automatically by `tools/pack-nuget.sh`.
 
 ---
 

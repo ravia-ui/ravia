@@ -416,7 +416,7 @@ class RealRepository(unittest.TestCase):
     def test_engine_edits_reach_every_layer_that_shares_them(self):
         """The managed and native sides of the engine interface, and a shader."""
         shader = next(path for path in sorted(self.tree.files)
-                      if path.startswith("native/ravia_native/") and path.endswith(".wgsl"))
+                      if path.startswith("native/ravia_gpu/") and path.endswith(".wgsl"))
         for path in ("native/ravia_native/src/lib.rs", shader, "src/Ravia.Gpu/Ravia.Gpu.csproj"):
             with self.subTest(path):
                 plan = self.plan(path)
@@ -450,7 +450,8 @@ class RealRepository(unittest.TestCase):
         self.assertEqual(suites, registered_csproj_suites)
         self.assertEqual({"native/ravia_frame/Cargo.toml", "native/ravia_geometry/Cargo.toml", "native/ravia_images/Cargo.toml",
                           "native/ravia_native/Cargo.toml", "native/ravia_text/Cargo.toml",
-                          "native/ravia_layout/Cargo.toml"}, registered_cargo_suites)
+                          "native/ravia_layout/Cargo.toml", "native/ravia_paint/Cargo.toml",
+                          "native/ravia_gpu/Cargo.toml", "native/ravia_software/Cargo.toml"}, registered_cargo_suites)
         files = [path for path in self.tree.files if path.startswith("tests/") and path.endswith(".cs")]
         stems = {Path(path).name.split(".")[0] for path in files}
         for module in self.manifest["modules"]:

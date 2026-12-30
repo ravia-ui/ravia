@@ -312,7 +312,7 @@ fn m6c_shadow_analytic_interior_cutout_and_four_stacked_shadows() {
     let mut packet = unsafe { validate_frame_packet(&raw const raw) }.expect("valid");
     let mut rgba = vec![0u8; 128 * 128 * 4];
     headless
-        .render_rgba8(&mut ctx, &mut packet, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut packet).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render");
 
     // Zero blur passes used -> 0 B blur pool VRAM.
@@ -398,7 +398,7 @@ fn m6c_backdrop_filter_blur_saturation_and_reduced_transparency_o1_theme() {
     let mut packet = unsafe { validate_frame_packet(&raw const raw) }.expect("valid");
     let mut rgba_blur = vec![0u8; 128 * 128 * 4];
     headless
-        .render_rgba8(&mut ctx, &mut packet, Some(&mut rgba_blur))
+        .render_rgba8(ctx.prepare_render(&mut packet).expect("prepare_render").into_gpu(), Some(&mut rgba_blur))
         .expect("render blur");
     assert_eq!(headless.renderer().blur_pass_count(), 1);
     assert!(headless.renderer().blur_pool_resident_bytes() > 0);
@@ -436,7 +436,7 @@ fn m6c_backdrop_filter_blur_saturation_and_reduced_transparency_o1_theme() {
     let mut pkt_gray = unsafe { validate_frame_packet(&raw const raw_gray) }.expect("valid");
     let mut rgba_gray = vec![0u8; 128 * 128 * 4];
     headless
-        .render_rgba8(&mut ctx, &mut pkt_gray, Some(&mut rgba_gray))
+        .render_rgba8(ctx.prepare_render(&mut pkt_gray).expect("prepare_render").into_gpu(), Some(&mut rgba_gray))
         .expect("render gray");
     let p_gray = px_at(&rgba_gray, 128, 44, 64);
     assert!(
@@ -445,7 +445,7 @@ fn m6c_backdrop_filter_blur_saturation_and_reduced_transparency_o1_theme() {
     );
 
     // 3. Reduced transparency degrades to solid theme-palette fallback -> 0 blur passes, O(1) theme swap!
-    headless.trim_image_cache(&mut ctx, true);
+    headless.trim_image_cache(ctx.id(), ctx.image_store_mut(), true);
     assert_eq!(headless.renderer().blur_pool_resident_bytes(), 0);
     let raw_rt = build_packet(
         &nodes,
@@ -460,7 +460,7 @@ fn m6c_backdrop_filter_blur_saturation_and_reduced_transparency_o1_theme() {
     let mut pkt_rt = unsafe { validate_frame_packet(&raw const raw_rt) }.expect("valid");
     let mut rgba_rt_light = vec![0u8; 128 * 128 * 4];
     headless
-        .render_rgba8(&mut ctx, &mut pkt_rt, Some(&mut rgba_rt_light))
+        .render_rgba8(ctx.prepare_render(&mut pkt_rt).expect("prepare_render").into_gpu(), Some(&mut rgba_rt_light))
         .expect("render reduced transparency light");
     assert_eq!(headless.renderer().blur_pass_count(), 0);
     assert_eq!(headless.renderer().blur_pool_resident_bytes(), 0);
@@ -501,7 +501,7 @@ fn m6c_backdrop_filter_blur_saturation_and_reduced_transparency_o1_theme() {
     let mut pkt_exp = unsafe { validate_frame_packet(&raw const raw_exp) }.expect("valid");
     let mut rgba_exp = vec![0u8; 128 * 128 * 4];
     headless
-        .render_rgba8(&mut ctx, &mut pkt_exp, Some(&mut rgba_exp))
+        .render_rgba8(ctx.prepare_render(&mut pkt_exp).expect("prepare_render").into_gpu(), Some(&mut rgba_exp))
         .expect("render explicit fallback");
     assert_eq!(headless.renderer().blur_pass_count(), 0);
     let exp_px = px_at(&rgba_exp, 128, 60, 64);
@@ -537,7 +537,7 @@ fn m6c_foreground_blur_clip_native_host_hero_overlay_cap_and_pool_lifecycle() {
     let mut packet = unsafe { validate_frame_packet(&raw const raw) }.expect("valid");
     let mut rgba = vec![0u8; 128 * 128 * 4];
     headless
-        .render_rgba8(&mut ctx, &mut packet, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut packet).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render fg blur");
     assert_eq!(headless.renderer().blur_pass_count(), 1);
     // Halo spreads outside orb (orb ends at 16+24+48 = 88, clip ends at 112): pixel (94, 64) glows magenta.
@@ -573,7 +573,7 @@ fn m6c_foreground_blur_clip_native_host_hero_overlay_cap_and_pool_lifecycle() {
     let raw2 = build_packet(&nodes2, &mut layout2, 128.0, 128.0, 0, &fx2, &idx2, &[]);
     let mut pkt2 = unsafe { validate_frame_packet(&raw const raw2) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut pkt2, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut pkt2).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render native host + blur");
     let hole_px = px_at(&rgba, 128, 90, 90);
     assert_eq!(
@@ -596,7 +596,7 @@ fn m6c_foreground_blur_clip_native_host_hero_overlay_cap_and_pool_lifecycle() {
     let raw3 = build_packet(&nodes3, &mut layout3, 128.0, 128.0, 0, &fx3, &idx3, &[]);
     let mut pkt3 = unsafe { validate_frame_packet(&raw const raw3) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut pkt3, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut pkt3).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("render hero overlay");
     let hoisted_px = px_at(&rgba, 128, 50, 50);
     assert_eq!(
@@ -633,7 +633,7 @@ fn m6c_foreground_blur_clip_native_host_hero_overlay_cap_and_pool_lifecycle() {
     let raw20 = build_packet(&nodes20, &mut layout20, 128.0, 128.0, 0, &fx20, &idx20, &[]);
     let mut pkt20 = unsafe { validate_frame_packet(&raw const raw20) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut pkt20, None)
+        .render_rgba8(ctx.prepare_render(&mut pkt20).expect("prepare_render").into_gpu(), None)
         .expect("render 20 blur cards clamped to 16");
     assert_eq!(headless.renderer().blur_pass_count(), 16);
     assert!(headless.renderer().blur_pool_resident_bytes() > 0);
@@ -645,7 +645,7 @@ fn m6c_foreground_blur_clip_native_host_hero_overlay_cap_and_pool_lifecycle() {
     let raw_re = build_packet(&nodes2, &mut layout2, 96.0, 96.0, 0, &fx2, &idx2, &[]);
     let mut pkt_re = unsafe { validate_frame_packet(&raw const raw_re) }.expect("valid");
     headless
-        .render_rgba8(&mut ctx, &mut pkt_re, None)
+        .render_rgba8(ctx.prepare_render(&mut pkt_re).expect("prepare_render").into_gpu(), None)
         .expect("realloc");
     assert!(headless.renderer().blur_pool_resident_bytes() > 0);
 
@@ -671,12 +671,12 @@ fn m6c_foreground_blur_clip_native_host_hero_overlay_cap_and_pool_lifecycle() {
     let mut plain_pkt = unsafe { validate_frame_packet(&raw const plain_raw) }.expect("valid");
     for _ in 0..59 {
         headless
-            .render_rgba8(&mut ctx, &mut plain_pkt, None)
+            .render_rgba8(ctx.prepare_render(&mut plain_pkt).expect("prepare_render").into_gpu(), None)
             .expect("blur-free");
     }
     assert!(headless.renderer().blur_pool_resident_bytes() > 0);
     headless
-        .render_rgba8(&mut ctx, &mut plain_pkt, None)
+        .render_rgba8(ctx.prepare_render(&mut plain_pkt).expect("prepare_render").into_gpu(), None)
         .expect("60th blur-free");
     assert_eq!(headless.renderer().blur_pool_resident_bytes(), 0);
 }
@@ -709,7 +709,7 @@ fn m6c_backdrop_saturation_only_and_overflow_hidden_fg_blur_orb() {
     let mut pkt = unsafe { validate_frame_packet(&raw const raw) }.expect("valid");
     let mut rgba = vec![0u8; 128 * 128 * 4];
     headless
-        .render_rgba8(&mut ctx, &mut pkt, Some(&mut rgba))
+        .render_rgba8(ctx.prepare_render(&mut pkt).expect("prepare_render").into_gpu(), Some(&mut rgba))
         .expect("saturation-only backdrop render");
 
     let ext = px_at(&rgba, 128, 10, 64);
@@ -748,7 +748,7 @@ fn m6c_backdrop_saturation_only_and_overflow_hidden_fg_blur_orb() {
     let mut pkt2 = unsafe { validate_frame_packet(&raw const raw2) }.expect("valid");
     let mut rgba2 = vec![0u8; 128 * 128 * 4];
     headless
-        .render_rgba8(&mut ctx, &mut pkt2, Some(&mut rgba2))
+        .render_rgba8(ctx.prepare_render(&mut pkt2).expect("prepare_render").into_gpu(), Some(&mut rgba2))
         .expect("clipped foreground blur orb render");
 
     // Inside container right near the left edge (x=52, y=64): glow halo from off-bounds orb MUST appear!
