@@ -2,7 +2,7 @@
 
 [Canonical architecture](../../02-architecture-and-rendering.md#canonical-ravia-architecture) · [Plan](../dx2.plan.md) · [Diagrams](../dx2-architecture.md) · [Evidence](../dx2-evidence.md) · [Owners](../lanes/README.md) · [Handoff](../progress.md)
 
-**W0–W5 complete on local `main`. W5 `97ba6bad` verified. W6 released. W7 pending.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
+**W0–W6 complete on local `main`. W6 `294712b7` verified. W7 released.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
 
 ## Wave release tracker
 
@@ -14,8 +14,8 @@ Update the wave and its technical steps together. Follow the [lane schedule](../
 - [x] **W3** 2.2, 1.3a, 1.3b, completion of 1.4 and 1.5 prototype. Verify ABI and fixture isolation. *(Integrated `93de27df`/`bc882c0c`; [evidence](../dx2-evidence.md#w3-details).)*
 - [x] **W4** 2.3 → 2.4 and live 1.5 → 1.6. Verify both workstreams on one combined revision. *(Integrated `903884c9`; [evidence](../dx2-evidence.md#w4-details). Closes Stages 1 and 2.)*
 - [x] **W5** Shared preparation `9c72b478` → 3.1a → 3.1b → 3.3. [Integrated `97ba6bad`](../dx2-evidence.md#w5-integration-on-main).
-- [ ] **W6** [Released](../dx2-evidence.md#w6-reservations) for 3.2 with native routing and 3.4. Recheck renderer, Web and platform consumers.
-- [ ] **W7** V1 → V2 → V3. Complete the activation record.
+- [x] **W6** 3.2 with native routing and 3.4. [Integrated `294712b7`](../dx2-evidence.md#w6-integration-on-main).
+- [ ] **W7** [Released](../dx2-evidence.md#w7-reservations) for V1 → V2 → V3. Complete the activation record.
 
 ## Entry
 
@@ -44,9 +44,9 @@ Update the wave and its technical steps together. Follow the [lane schedule](../
 
 - [x] **3.1a** Independent image decoding, staging, cancellation, purge and façade SVG font mirroring. [Verified `97ba6bad`](../dx2-evidence.md#w5-integration-on-main).
 - [x] **3.1b** Independent shaping, atlas and fallback with two-context SVG font lifetime checks. [Verified `97ba6bad`](../dx2-evidence.md#w5-integration-on-main).
-- [ ] **3.2** Verify Platform Abstractions with fakes and OS adapters on real targets. Prove private and shared OS edits have different scopes. Verify a shared snapping fault selects paint and both renderers. GPU and software composition build independently. Test Three attachment without a reverse façade dependency and verify enabled → disabled → enabled renderer staging. Verify optional feature combinations, device loss, idle behavior, memory, pixel parity and unchanged shipped artifacts.
+- [x] **3.2** Paint, GPU, software and platform abstractions extracted with independent composition, snapping/RTL contracts, Three attachment without reverse façade dependency, opt-out/mobile software variants, restaging and unchanged shipped artifacts. [Verified `294712b7`](../dx2-evidence.md#w6-integration-on-main).
 - [x] **3.3** Lean Android Core, opt-in video, compatibility façade, clean-feed consumers, AOT and device checks. [Verified `97ba6bad`](../dx2-evidence.md#w5-integration-on-main).
-- [ ] **3.4** Web map policy lives in the adapter. Verify existing serialized patches, browser parity, absence of the plugin and texture lifetime.
+- [x] **3.4** Web map policy audited in `Ravia.MapLibre.Web` with preserved wire constants, stale-event lifecycle guards, no-registration/parity boundary tests and live browser/parity checks. [Verified `294712b7`](../dx2-evidence.md#w6-integration-on-main).
 
 ## Activation
 
