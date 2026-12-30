@@ -28,6 +28,8 @@ AREA_BY_MODULE = {
     "rust-bindings": ("Storage and interop", "Plugins & Features", "C"),
     "native-geometry": ("Native", "L0-geometry", "A"),
     "native-frame": ("Native", "Rendering Contracts", "A"),
+    "native-images": ("Native", "Layout, Typography, Images, GPU & Software", "A"),
+    "native-text": ("Native", "Layout, Typography, Images, GPU & Software", "B"),
     "native-layout": ("Native", "Layout, Typography, Images, GPU & Software", "A"),
     "native-engine": ("Native", "Layout, Typography, Images, GPU & Software", "A"),
     "gpu": ("Native", "Rendering Contracts", "A"),
@@ -37,6 +39,9 @@ AREA_BY_MODULE = {
     "model-optimizer": ("Three", "Tooling & Verification", "A"),
     "host": ("Host", "Platform Abstractions", "A"),
     "host-desktop": ("Host", "OS & Graphics Implementations", "A"),
+    "host-android-core": ("Host", "OS & Graphics Implementations", "C"),
+    "video-android": ("Plugins", "OS & Graphics Implementations", "C"),
+    "tests-android-consumers": ("Fixtures", "Tests & Verification", "C"),
     "host-android": ("Host", "OS & Graphics Implementations", "C"),
     "host-ios": ("Host", "OS & Graphics Implementations", "A"),
     "mobile-tools": ("Host", "OS & Graphics Implementations", "A"),
@@ -103,6 +108,10 @@ CONTRACT_MARKERS = (
     "native/ravia_frame/src/lib.rs",
     "native/ravia_frame/src/abi",
     "native/ravia_frame/src/text_request.rs",
+    "native/ravia_images/Cargo.toml",
+    "native/ravia_images/src/lib.rs",
+    "native/ravia_text/Cargo.toml",
+    "native/ravia_text/src/lib.rs",
     "native/ravia_layout/Cargo.toml",
     "native/ravia_layout/src/metrics.rs",
     "native/ravia_native/src/abi",
@@ -162,7 +171,8 @@ def classify_file_role(path, module_id):
     if any(path.startswith(marker) for marker in CONTRACT_MARKERS):
         return "shared_contract"
     if any(token in path for token in (".Apple/", ".Android/", ".MacOS/", ".Windows/", ".Linux/",
-                                       "MauiEssentials/", "native/ravia_native/src/platform/")):
+                                       "MauiEssentials/", ".Android.Core/", "native/ravia_native/src/platform/",
+                                       "native/ravia_images/src/platform/", "native/ravia_text/src/platform/")):
         return "platform_implementation"
     if path in ("native/ravia_native/src/lib.rs",) or path.startswith("native/ravia_native/src/ffi"):
         return "composition"
@@ -415,6 +425,8 @@ def audit_hidden_builds_and_fixtures(root, g):
     standalone = [
         {"path": "tests/Ravia.M9c.ExternalFixtures", "kind": "external_plugin_fixtures", "owner": "C",
          "projects": sorted(p.relative_to(root).as_posix() for p in (root / "tests/Ravia.M9c.ExternalFixtures").glob("*/*.csproj"))},
+        {"path": "tests/AndroidHostConsumers", "kind": "android_host_consumers", "owner": "C",
+         "projects": sorted(p.relative_to(root).as_posix() for p in (root / "tests/AndroidHostConsumers").glob("*/*.csproj"))},
         {"path": "tests/Ravia.M16.CleanFeed", "kind": "clean_feed_style_fixtures", "owner": "C",
          "projects": sorted(p.relative_to(root).as_posix() for p in (root / "tests/Ravia.M16.CleanFeed").glob("*/*.csproj"))},
         {"path": "tests/SurfaceTimeoutVerification", "kind": "manual_device_verification", "owner": "D",
@@ -451,13 +463,13 @@ def detect_forbidden_edges(root, g, hidden):
     if len(g.references.get(ravia_tests, {})) > 20:
         add("FE-01", ravia_tests, f"{len(g.references[ravia_tests])} direct project/crate refs",
             "monolithic_test_assembly", "C", "1.1–1.3b")
-    android_host = "src/Ravia.Host.Android/Ravia.Host.Android.csproj"
+    android_host = "src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj"
     if "src/Ravia.Video/Ravia.Video.csproj" in g.references.get(android_host, {}):
         add("FE-02", android_host, "src/Ravia.Video/Ravia.Video.csproj", "host_to_plugin_feature", "C", "3.3")
-    atlas_fonts = root / "native/ravia_native/src/atlas_fonts.rs"
-    if atlas_fonts.is_file() and "svg_raster" in atlas_fonts.read_text(encoding="utf-8", errors="replace"):
-        add("FE-03", "native/ravia_native/src/atlas_fonts.rs", "native/ravia_native/src/svg_raster.rs",
-            "text_to_images_sibling", "A+B", "3.1a")
+    for service, sibling in (("ravia_text", "ravia_images"), ("ravia_images", "ravia_text")):
+        source, target = (f"native/{name}/Cargo.toml" for name in (service, sibling))
+        if target in g.references.get(source, {}):
+            add("FE-03", source, target, "native_service_sibling", "A+B", "3.1a/3.1b")
     three_prod = root / "native/ravia_native/src/gpu/three_producer.rs"
     if three_prod.is_file() and "shared_from_handle" in three_prod.read_text(encoding="utf-8", errors="replace"):
         add("FE-04", "native/ravia_native/src/gpu/three_producer.rs", "native/ravia_native/src/ffi_three",

@@ -25,6 +25,9 @@ internal static class CascadingTypeSlotRegistry
 internal static class CascadingTypeSlot<T>
 {
     internal static readonly int Id = CascadingTypeSlotRegistry.Allocate();
+    // This property of T is fixed. Rechecking assignability on every read can
+    // allocate when CoreCLR has discarded its cast cache after assembly unload.
+    internal static readonly bool IsLocalization = typeof(ILocalization).IsAssignableFrom(typeof(T));
 }
 
 internal interface ICascadingSlotStack

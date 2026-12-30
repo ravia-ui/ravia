@@ -8,7 +8,7 @@ using Xunit;
 namespace Ravia.Tests;
 
 /// <summary>
-/// The Android frame driver itself, linked from <c>Ravia.Host.Android</c> and run on the stand-ins in <c>AndroidTypes</c>:
+/// The Android frame driver itself, linked from <c>Ravia.Host.Android.Core</c> and run on the stand-ins in <c>AndroidTypes</c>:
 /// a frame callback that Choreographer drops is posted again, and nothing stays queued when the app is idle, paused or gone.
 /// The driver reads the real clock, so a test that needs a lost callback waits for the 100 ms of the watch.
 /// </summary>

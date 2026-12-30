@@ -100,7 +100,9 @@ Ravia renders on demand. The table compares our performance targets with measure
 RaviaUi/
 ├── doc/                        # Architecture specs (01–05), locked plans (doc/plans/) & roadmap (doc/roadmap/)
 ├── learn/                      # Ravia UI Learn docs site (Astro Starlight + DocFX API reference)
-├── native/ravia_native/        # Thin Rust GPU/layout staticlib & cdylib (wgpu, taffy, cosmic-text, swash, resvg)
+├── native/ravia_native/        # C ABI, context orchestration and GPU/software rendering
+├── native/ravia_images/        # Codecs, SVG, CPU staging and Apple image decoding
+├── native/ravia_text/          # Shaping, glyph and icon atlases, and platform font fallback
 ├── src/
 │   ├── Ravia/                  # Core zero-GC primitives, Style, ThemePalette, FrameArena, DI, Localization, Canvas, FLIP
 │   ├── Ravia.Compiler/         # Incremental Roslyn Source Generator for .ravia / .razor, Tailwind, @theme, DI & <RaviaFont>
@@ -115,7 +117,9 @@ RaviaUi/
 │   ├── Ravia.A2Ui.Video/       # Optional Ravia.Video adapter for A2UI Basic Catalog Video components
 │   ├── Ravia.Host/             # Demand-driven frame loop, diagnostics hooks, and native desktop window host
 │   ├── Ravia.Host.iOS/         # Bare net11.0-ios CAMetalLayer host (zero Maui.Controls)
-│   ├── Ravia.Host.Android/     # Bare net11.0-android SurfaceView/Vulkan host (zero Maui.Controls)
+│   ├── Ravia.Host.Android/     # Compatibility façade and existing Android package
+│   ├── Ravia.Host.Android.Core/ # SurfaceView/Vulkan host without playback
+│   ├── Ravia.Video.Android/    # Optional Android player, frame conversion and registration
 │   ├── Ravia.Bridge/           # NativeAOT-safe OS capability contracts (clipboard, dialogs, haptics, ...)
 │   ├── Ravia.Bridge.MauiEssentials/ # Standalone UseMauiEssentials=true mobile bridge adapter
 │   ├── Ravia.Testing/          # Shared IRaviaDriver, headless RaviaTestHost, 0-GC assertions, VisualLinter & PNG diffing

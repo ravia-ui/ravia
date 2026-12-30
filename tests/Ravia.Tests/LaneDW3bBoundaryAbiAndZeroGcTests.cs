@@ -427,7 +427,8 @@ public sealed partial class LaneDW3bBoundaryAbiAndZeroGcTests
         // Core & host projects MUST NOT reference Ravia.Billing* or Ravia.PushNotifications* (0 B trim when unreferenced)
         string[] coreAndHosts =
         [
-            "Ravia", "Ravia.Bridge", "Ravia.Gpu", "Ravia.Host", "Ravia.Host.iOS", "Ravia.Host.Android", "Ravia.Controls",
+            "Ravia", "Ravia.Bridge", "Ravia.Gpu", "Ravia.Host", "Ravia.Host.iOS", "Ravia.Host.Android",
+            "Ravia.Host.Android.Core", "Ravia.Video.Android", "Ravia.Controls",
         ];
         foreach (string proj in coreAndHosts)
         {

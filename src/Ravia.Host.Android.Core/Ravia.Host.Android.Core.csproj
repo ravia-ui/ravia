@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Ravia.Host.Android</RootNamespace>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <RaviaAndroidProfile Condition="'$(Configuration)' == 'Release'">release</RaviaAndroidProfile>
+    <RaviaAndroidProfile Condition="'$(RaviaAndroidProfile)' == ''">debug</RaviaAndroidProfile>
+    <!-- RaviaNativeFlavor=three (passed by the M10 Android head): build/package the engine with the three cargo feature into native/target/three/. -->
+    <RaviaAndroidTargetRoot Condition="'$(RaviaNativeFlavor)' == 'three'">$(MSBuildThisFileDirectory)../../native/target/three</RaviaAndroidTargetRoot>
+    <RaviaAndroidTargetRoot Condition="'$(RaviaAndroidTargetRoot)' == ''">$(MSBuildThisFileDirectory)../../native/target</RaviaAndroidTargetRoot>
+    <RaviaAndroidCargoExtraArgs Condition="'$(RaviaNativeFlavor)' == 'three'"> --extra-args &quot;--features three&quot;</RaviaAndroidCargoExtraArgs>
+    <RaviaAndroidCargoEnv Condition="'$(RaviaNativeFlavor)' == 'three'">RAVIA_CARGO_TARGET_DIR=$(RaviaAndroidTargetRoot)</RaviaAndroidCargoEnv>
+    <!-- A source build can leave an AAR containing JNI libraries. Isolate both pack and flavour. -->
+    <_RaviaAndroidOutputPrefix Condition="'$(RaviaPackNuGet)' == 'true'">pack/</_RaviaAndroidOutputPrefix>
+    <_RaviaAndroidOutputPrefix Condition="'$(RaviaNativeFlavor)' == 'three'">$(_RaviaAndroidOutputPrefix)three/</_RaviaAndroidOutputPrefix>
+    <IntermediateOutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">obj/$(_RaviaAndroidOutputPrefix)$(Configuration)/</IntermediateOutputPath>
+    <OutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">bin/$(_RaviaAndroidOutputPrefix)$(Configuration)/</OutputPath>
+    <RaviaAndroidSharedLib>$(RaviaAndroidTargetRoot)/aarch64-linux-android/$(RaviaAndroidProfile)/libravia_native.so</RaviaAndroidSharedLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <InternalsVisibleTo Include="Ravia.Host.Android" />
+    <InternalsVisibleTo Include="Ravia.Video.Android" />
+    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" Private="false" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <_RaviaNativeInputsIncludeThree Condition="'$(RaviaNativeFlavor)' == 'three'">true</_RaviaNativeInputsIncludeThree>
+    <_RaviaAndroidStampFlavor Condition="'$(RaviaNativeFlavor)' == 'three'">three</_RaviaAndroidStampFlavor>
+    <_RaviaAndroidStampFlavor Condition="'$(_RaviaAndroidStampFlavor)' == ''">default</_RaviaAndroidStampFlavor>
+    <_RaviaAndroidStampFile>$(RaviaAndroidTargetRoot)/.ravia-stamps/android-android-arm64-$(RaviaAndroidProfile)-$(_RaviaAndroidStampFlavor).stamp</_RaviaAndroidStampFile>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)../../tools/Ravia.NativeInputs.targets"
+          Condition="Exists('$(MSBuildThisFileDirectory)../../tools/Ravia.NativeInputs.targets')" />
+
+  <Target Name="_RaviaStampNativeAndroid"
+          Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaBuildAndroidNativeRust)' == 'true' and Exists('$(_RaviaNativeInputsManifest)') and Exists('$(_RaviaNativeStampScript)')">
+    <Exec Command="$(RaviaPythonCommand) -B &quot;$(_RaviaNativeStampScript)&quot; --manifest &quot;$(_RaviaNativeInputsManifest)&quot; --package ravia_native --lib-name ravia_native --target-os android --rid android-arm64 --profile &quot;$(RaviaAndroidProfile)&quot; --flavor &quot;$(_RaviaAndroidStampFlavor)&quot; --triple aarch64-linux-android --target-dir &quot;$(RaviaAndroidTargetRoot)&quot; --stamp-file &quot;$(_RaviaAndroidStampFile)&quot;" />
+  </Target>
+
+  <Target Name="BuildRaviaNativeAndroid"
+          DependsOnTargets="_RaviaStampNativeAndroid"
+          BeforeTargets="BeforeBuild;AssignTargetPaths;_CategorizeAndroidLibraries"
+          Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaBuildAndroidNativeRust)' == 'true' and Exists('$(_RaviaNativeInputsManifest)')"
+          Inputs="@(RaviaNativeRustInputs);$(_RaviaAndroidStampFile)"
+          Outputs="$(RaviaAndroidSharedLib)">
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os android --profile &quot;$(RaviaAndroidProfile)&quot; --crate-type cdylib --android-api 28$(RaviaAndroidCargoExtraArgs)" EnvironmentVariables="$(RaviaAndroidCargoEnv)" />
+    <Exec Condition="Exists('$(_RaviaNativeStampScript)')"
+          Command="$(RaviaPythonCommand) -B &quot;$(_RaviaNativeStampScript)&quot; --post-build --manifest &quot;$(_RaviaNativeInputsManifest)&quot; --package ravia_native --lib-name ravia_native --target-os android --rid android-arm64 --profile &quot;$(RaviaAndroidProfile)&quot; --flavor &quot;$(_RaviaAndroidStampFlavor)&quot; --triple aarch64-linux-android --target-dir &quot;$(RaviaAndroidTargetRoot)&quot; --stamp-file &quot;$(_RaviaAndroidStampFile)&quot; --extra-output &quot;$(RaviaAndroidSharedLib)&quot;" />
+  </Target>
+
+  <!-- Must run before _CategorizeAndroidLibraries, which turns a library's AndroidNativeLibrary items into the
+       EmbeddedNativeLibrary items that _CreateAar packs into Ravia.Host.Android.Core.aar for the app head. -->
+  <Target Name="AttachRaviaNativeAndroid"
+          AfterTargets="BuildRaviaNativeAndroid"
+          BeforeTargets="AssignTargetPaths;_CategorizeAndroidLibraries"
+          Condition="'$(RaviaPackNuGet)' != 'true'">
+    <ItemGroup Condition="Exists('$(RaviaAndroidSharedLib)')">
+      <AndroidNativeLibrary Include="$(RaviaAndroidSharedLib)" Abi="arm64-v8a" />
+    </ItemGroup>
+  </Target>
+</Project>

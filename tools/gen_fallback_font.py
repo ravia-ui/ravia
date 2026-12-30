@@ -441,7 +441,7 @@ def build_ttf() -> bytes:
 
 def main() -> None:
     repo_root = Path(__file__).resolve().parent.parent
-    out_path = repo_root / "native" / "ravia_native" / "assets" / "RaviaFallback-Regular.ttf"
+    out_path = repo_root / "native" / "ravia_text" / "assets" / "RaviaFallback-Regular.ttf"
     os.makedirs(out_path.parent, exist_ok=True)
     ttf = build_ttf()
     out_path.write_bytes(ttf)

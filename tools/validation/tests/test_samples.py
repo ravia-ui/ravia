@@ -156,6 +156,8 @@ class SampleSelectionAndPhaseSeparationTests(unittest.TestCase):
         self.assertEqual(("native/target/three/release",), native_three.outputs)
         self.assertIn("RAVIA_CARGO_TARGET_DIR=native/target/three", native_three.command)
         self.assertIn("native/ravia_layout", native_three.inputs)
+        self.assertIn("native/ravia_text", native_three.inputs)
+        self.assertIn("native/ravia_images", native_three.inputs)
         self.assertIn("native/ravia_three", native_three.inputs)
         self.assertIn("native/third_party", native_three.inputs)
 

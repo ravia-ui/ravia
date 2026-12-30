@@ -3,16 +3,7 @@
 
 pub mod abi;
 pub mod abi_m14;
-pub mod atlas;
-pub mod atlas_bidi;
-mod atlas_bidi_query;
-mod atlas_caret;
-pub mod atlas_color;
-mod atlas_ellipsis;
-pub mod atlas_fonts;
-mod atlas_multiline;
-pub mod atlas_rich;
-mod atlas_rich_query;
+pub use ravia_text::{atlas, atlas_color, atlas_fonts, atlas_rich, system_font_fallback};
 pub mod ffi_capture;
 mod ffi_m5a;
 pub mod ffi_m5a2;
@@ -28,13 +19,9 @@ mod ffi_viewport_compute;
 mod ffi_viewport_external;
 mod ffi_viewport_producer;
 pub mod gpu;
-pub mod icon_atlas;
-pub mod icon_paths;
-pub mod image_animated;
-pub mod image_cache;
-pub mod image_compressed;
-pub mod image_decode;
-pub mod image_encode;
+pub use ravia_images::{
+    image_animated, image_cache, image_compressed, image_decode, image_encode, svg_raster,
+};
 pub mod layout;
 mod native_heap;
 pub use ravia_frame::{
@@ -53,9 +40,6 @@ pub mod platform;
     feature = "mobile-software-renderer"
 ))]
 pub mod software;
-pub mod svg_raster;
-pub mod system_font_fallback;
-mod system_fonts;
 
 include!("tests_modules.rs");
 

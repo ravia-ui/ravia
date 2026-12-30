@@ -71,6 +71,26 @@ class LiveBoundaryCheckTests(unittest.TestCase):
 
     # Check 2 negative controls (B1: forbidden transitive dependency via helper / imported target / bindgen / Cargo)
 
+    def test_android_core_rejects_video_or_compatibility_back_edges(self):
+        path = "src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj"
+        original = self.tree.read([path])[path].decode()
+        for project, module in (("Ravia.Video", "video"), ("Ravia.Video.Android", "video-android"),
+                                ("Ravia.Host.Android", "host-android")):
+            extra = f'<ItemGroup><ProjectReference Include="../{project}/{project}.csproj" /></ItemGroup>'
+            tree = self.overlay(added={path: original.replace("</Project>", extra + "</Project>").encode()})
+            problems, _ = boundaries.check_forbidden_dependencies(None, self.manifest, tree, graph.build(tree, self.manifest))
+            self.assertTrue(any(f"for host-android-core on {module} " in p for p in problems), problems)
+
+    def test_native_services_reject_each_other_and_renderer_dependencies(self):
+        for name, sibling in (("images", "text"), ("text", "images")):
+            path = f"native/ravia_{name}/Cargo.toml"
+            original = self.tree.read([path])[path].decode()
+            deps = f'ravia_{sibling} = {{ path = "../ravia_{sibling}" }}\nwgpu = "24"'
+            tree = self.overlay(added={path: original.replace("[dependencies]", "[dependencies]\n" + deps).encode()})
+            problems, _ = boundaries.check_forbidden_dependencies(None, self.manifest, tree, graph.build(tree, self.manifest))
+            self.assertTrue(any(f"for native-{name} on native-{sibling}" in p for p in problems), problems)
+            self.assertTrue(any(f"external crate for native-{name}" in p and "wgpu" in p for p in problems), problems)
+
     def test_b1_gpu_added_through_helper_project_fails_naming_exact_path(self):
         helper = "src/Ravia.Maps/Ravia.Maps.Helper.csproj"
         maps_proj = "src/Ravia.Maps/Ravia.Maps.csproj"

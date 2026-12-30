@@ -249,6 +249,9 @@ internal unsafe partial struct FrameBuilderState
         return _componentHost.Animations.UseSpring(ownerId, key, target, in config, out isAnimating);
     }
 
+    // CoreCLR can rebuild the generic virtual dispatch cache on the first frame after
+    // a collectible assembly unloads. Call generic methods directly on the sealed host
+    // and retain interface dispatch for custom hosts.
     internal readonly bool TryGetChild<TChild>(
         ComponentId parentId,
         uint callSiteId,
@@ -259,7 +262,9 @@ internal unsafe partial struct FrameBuilderState
     {
         EnsureActive();
         IComponentHost host = RequireComponentHost();
-        return host.TryGetChild(parentId, callSiteId, stableKey, out child, out childId);
+        return host is ComponentHost concrete
+            ? concrete.TryGetChild(parentId, callSiteId, stableKey, out child, out childId)
+            : host.TryGetChild(parentId, callSiteId, stableKey, out child, out childId);
     }
 
     internal readonly ComponentId MountChild(
@@ -301,6 +306,11 @@ internal unsafe partial struct FrameBuilderState
         bool isFixed)
     {
         EnsureActive();
+        if (_componentHost is ComponentHost concrete)
+        {
+            return concrete.PushCascadingValue(ownerId, callSiteId, stableKey, in value, name, isFixed);
+        }
+
         return _componentHost is not null
             ? _componentHost.PushCascadingValue(ownerId, callSiteId, stableKey, in value, name, isFixed)
             : default;
@@ -309,6 +319,11 @@ internal unsafe partial struct FrameBuilderState
     internal readonly bool TryReadCascadingValue<T>(string? name, out T value)
     {
         EnsureActive();
+        if (_componentHost is ComponentHost concrete)
+        {
+            return concrete.TryReadCascadingValue(name, out value);
+        }
+
         if (_componentHost is not null)
         {
             return _componentHost.TryReadCascadingValue(name, out value);
@@ -343,7 +358,14 @@ internal unsafe partial struct FrameBuilderState
         KeyedEventThunk<TArg> thunk)
     {
         EnsureActive();
-        _componentHost?.BindKeyedEvent(ownerId, stableKey, slotId, kind, arg, thunk);
+        if (_componentHost is ComponentHost concrete)
+        {
+            concrete.BindKeyedEvent(ownerId, stableKey, slotId, kind, arg, thunk);
+        }
+        else
+        {
+            _componentHost?.BindKeyedEvent(ownerId, stableKey, slotId, kind, arg, thunk);
+        }
     }
 
     internal readonly void BindContextCommand(

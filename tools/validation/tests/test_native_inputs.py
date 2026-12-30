@@ -729,7 +729,7 @@ class RepositoryIntegrationTests(unittest.TestCase):
             ROOT / "src/Ravia.App/msbuild/Ravia.Native.SourceBuild.proj",
             ROOT / "src/Ravia.Three/Ravia.Three.csproj",
             ROOT / "src/Ravia.Host.iOS/Ravia.Host.iOS.csproj",
-            ROOT / "src/Ravia.Host.Android/Ravia.Host.Android.csproj",
+            ROOT / "src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj",
         )
         for path in consumers:
             text = path.read_text(encoding="utf-8")
@@ -743,7 +743,7 @@ class RepositoryIntegrationTests(unittest.TestCase):
         for proj in (
             "src/Ravia.Three/Ravia.Three.csproj",
             "src/Ravia.Host.iOS/Ravia.Host.iOS.csproj",
-            "src/Ravia.Host.Android/Ravia.Host.Android.csproj",
+            "src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj",
         ):
             self.assertIn(proj, built.exact["tools/Ravia.NativeInputs.targets"])
             self.assertIn(proj, built.exact["tools/ravia-native-stamp.py"])

@@ -412,6 +412,22 @@ impl RaviaHeadless {
         self.redraw_and_readback(out_rgba)
     }
 
+    fn wait_for_frame(&self) {
+        let device = &self.renderer.device;
+        // wgpu-hal 24's Metal wait sleeps for 1 ms between fence checks. macOS
+        // can coalesce those sleeps for several ms, even on a sub-ms draw.
+        // Check at shorter intervals for quick submissions, then fall back to
+        // the blocking wait. Never return with this frame still in flight.
+        #[cfg(target_os = "macos")]
+        for _ in 0..32 {
+            std::thread::sleep(std::time::Duration::from_micros(150));
+            if device.poll(wgpu::Maintain::Poll).is_queue_empty() {
+                return;
+            }
+        }
+        device.poll(wgpu::Maintain::Wait);
+    }
+
     fn redraw_and_readback(
         &mut self,
         out_rgba: Option<&mut [u8]>,
@@ -421,7 +437,7 @@ impl RaviaHeadless {
             .render_to_view(&self.render_view, self.width, self.height);
 
         let Some(dst) = out_rgba else {
-            self.renderer.device.poll(wgpu::Maintain::Wait);
+            self.wait_for_frame();
             return Ok(stats);
         };
 

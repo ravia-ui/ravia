@@ -5,7 +5,7 @@ namespace Ravia.Tests;
 
 /// <summary>
 /// Rules that post a frame callback again after Choreographer dropped it, as Samsung's build does for the first frame after
-/// the app returns from the background. Linked from <c>Ravia.Host.Android</c>.
+/// the app returns from the background. Linked from <c>Ravia.Host.Android.Core</c>.
 /// </summary>
 public sealed class AndroidFrameDeliveryWatchTests
 {

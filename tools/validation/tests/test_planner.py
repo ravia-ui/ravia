@@ -20,7 +20,7 @@ from gitfixture import Repo
 ROOT = Path(__file__).resolve().parents[3]
 LSP = "src/Ravia.LanguageServer/Program.cs"
 LSP_TEST = "tests/Ravia.LanguageServer.Tests/WorkspaceAndDiscoveryTests.cs"
-ANDROID = "src/Ravia.Host.Android/FrameDeliveryWatch.cs"
+ANDROID = "src/Ravia.Host.Android.Core/FrameDeliveryWatch.cs"
 SUITES = {"test.ravia", "test.integration", "test.rust", "test.sqlite", "test.portable", "test.macos", "test.compiler",
           "test.language-server", "test.web", "test.three"}
 IDE = {"ide.rider-bundle", "ide.vscode-bundle", "ide.tests"}
@@ -56,6 +56,29 @@ class RealRepository(unittest.TestCase):
 
     # Selections named in the assignment
 
+    def test_required_filtered_suite_does_not_replace_an_independent_scan(self):
+        for suite, scan in (("test.ravia", "scan.project-files"), ("test.compiler", "scan.render-signature")):
+            with self.subTest(suite=suite):
+                composer = planner.Composer(None, self.graph, self.graph, self.manifest)
+                composer.select(scan, "A second edit reaches this scan")
+                composer.add_cases(suite, "Other", "FullyQualifiedName~Other", "First edit")
+                composer.settle_suites()
+                self.assertTrue(composer.selected[suite, ""]["required"])
+                self.assertIn((scan, ""), composer.selected)
+                composer.whole[suite].add("Unfiltered run")
+                composer.settle_suites()
+                self.assertNotIn((scan, ""), composer.selected)
+
+    def test_native_consumers_only_fold_into_required_full_coverage(self):
+        composer = planner.Composer(None, self.graph, self.graph, self.manifest)
+        composer.select("test.native.consumers", "Selected consumers")
+        composer.select("rust.coverage.default", "Deferred integration", required=False)
+        composer.settle_suites()
+        self.assertIn(("test.native.consumers", ""), composer.selected)
+        composer.select("rust.coverage.default", "Required coverage", required=True)
+        composer.settle_suites()
+        self.assertNotIn(("test.native.consumers", ""), composer.selected)
+
     def test_language_server_test_edit_selects_only_its_project(self):
         plan = self.plan(LSP_TEST)
         self.assertEqual("affected", plan["mode"])
@@ -79,8 +102,8 @@ class RealRepository(unittest.TestCase):
         plan = self.plan(ANDROID)
         suite, = [item for item in plan["checks"] if item["check"] == "test.ravia"]
         self.assertIsNone(suite["filter"])
-        self.assertIn("android-frame-rules", [item["group"] for item in suite["focus"]])
-        self.assertIn("src/Ravia.Host.Android/Ravia.Host.Android.csproj",
+        self.assertIn("android-core-frame", [item["group"] for item in suite["focus"]])
+        self.assertIn("src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj",
                       [item["subject"] for item in plan["checks"]])
         extras = self.ids(plan, "integration_extras")
         self.assertLessEqual({"build.android", "aot.mobile-android"}, extras)
@@ -158,7 +181,7 @@ class RealRepository(unittest.TestCase):
         tests = "tests/Ravia.Tests/Ravia.Tests.csproj"
         text = self.tree.read([tests])[tests]
         unlinked = b"\n".join(line for line in text.splitlines() if b"FrameDeliveryWatch" not in line)
-        renamed = "src/Ravia.Host.Android/DeliveryWatch.cs"
+        renamed = "src/Ravia.Host.Android.Core/DeliveryWatch.cs"
         cases = {"deleted": (self.overlay([ANDROID], {tests: unlinked}), [ANDROID]),
                  "link kept": (self.overlay([ANDROID]), [ANDROID]),
                  "renamed": (self.overlay([ANDROID], {tests: unlinked, renamed: b""}),
@@ -259,7 +282,7 @@ class RealRepository(unittest.TestCase):
             "src/Ravia.Audio.Android/AndroidAudioCapture.cs": ("test.ravia", "LaneDW3aReviewRound2Tests"),
             "src/Ravia.WebView.Android/AndroidWebViewInstance.cs": ("test.ravia", "LaneDW3aReviewRound2Tests"),
             "src/Ravia.Billing.Android/native/build.gradle.kts": ("test.ravia", "LaneDW3bBoundaryAbiAndZeroGcTests"),
-            "src/Ravia.Host.Android/RaviaView.cs": ("test.ravia", "AndroidListenerLifetimeTests"),
+            "src/Ravia.Host.Android.Core/RaviaView.cs": ("test.ravia", "AndroidListenerLifetimeTests"),
             "src/Ravia.Camera.Android/AndroidCameraService.cs": ("test.ravia", "AndroidListenerLifetimeTests"),
             "samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj": ("test.macos", "M9CoverageHardeningTests"),
             "samples/Ravia.Samples.M2c.iOS/Ravia.Samples.M2c.iOS.csproj": ("test.integration", "MobileNativeAotDefaultsTests"),
@@ -425,7 +448,9 @@ class RealRepository(unittest.TestCase):
         registered_cargo_suites = {path for item in registered_suites.values()
                                    for path in item["projects"] if path.endswith("Cargo.toml")}
         self.assertEqual(suites, registered_csproj_suites)
-        self.assertEqual({"native/ravia_frame/Cargo.toml", "native/ravia_geometry/Cargo.toml", "native/ravia_layout/Cargo.toml"}, registered_cargo_suites)
+        self.assertEqual({"native/ravia_frame/Cargo.toml", "native/ravia_geometry/Cargo.toml", "native/ravia_images/Cargo.toml",
+                          "native/ravia_native/Cargo.toml", "native/ravia_text/Cargo.toml",
+                          "native/ravia_layout/Cargo.toml"}, registered_cargo_suites)
         files = [path for path in self.tree.files if path.startswith("tests/") and path.endswith(".cs")]
         stems = {Path(path).name.split(".")[0] for path in files}
         for module in self.manifest["modules"]:

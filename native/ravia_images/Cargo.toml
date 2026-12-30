@@ -1,0 +1,30 @@
+[package]
+name = "ravia_images"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Bounded raster, animated, compressed and SVG image decoding, encoding and CPU staging for Ravia UI."
+
+[lib]
+name = "ravia_images"
+crate-type = ["rlib"]
+
+[lints]
+workspace = true
+
+[features]
+# Inspection used only by the façade's integration tests.
+test-support = []
+
+[dependencies]
+gif = "0.14"
+image-webp = "0.2"
+jpeg-encoder = "0.7"
+png = "0.18"
+ravia_frame = { path = "../ravia_frame" }
+resvg = { version = "0.47", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+zune-jpeg = "0.4"
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+core-foundation-sys = "0.8"

@@ -19,31 +19,24 @@ software-renderer = []
 # Opt-in mobile software renderer (kept off by default pending size/battery trials).
 mobile-software-renderer = []
 # Links the opt-in `ravia_three` 3D renderer (`Ravia.Three`); never enabled by default.
-three = ["dep:ravia_three", "dep:miniz_oxide"]
+three = ["dep:cosmic-text", "dep:ravia_three", "dep:miniz_oxide"]
 
 [dependencies]
 bytemuck = { version = "1.21", features = ["derive"] }
-cosmic-text = "0.13"
+cosmic-text = { version = "0.13", optional = true }
 etagere = "0.2"
-gif = "0.14"
-image-webp = "0.2"
-jpeg-encoder = "0.7"
-memmap2 = "0.9"
 miniz_oxide = { version = "=0.8.9", optional = true, default-features = false }
-png = "0.18"
 pollster = "0.4"
 ravia_frame = { path = "../ravia_frame" }
 ravia_geometry = { path = "../ravia_geometry" }
+ravia_images = { path = "../ravia_images" }
 ravia_layout = { path = "../ravia_layout" }
+ravia_text = { path = "../ravia_text" }
 ravia_three = { path = "../ravia_three", optional = true }
 raw-window-handle = "0.6"
-resvg = { version = "0.47", default-features = false, features = ["text", "system-fonts", "raster-images"] }
-swash = "0.2"
 tiny-skia = "0.12"
-unicode-bidi = "0.3"
 wgpu = "24"
 wgpu-hal = "24"
-zune-jpeg = "0.4"
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 # One CoreFoundation link shared by the Apple decoder, font fallback and Metal importers.
@@ -55,5 +48,10 @@ metal = "0.31"
 ash = "0.38"
 
 [dev-dependencies]
+ravia_text = { path = "../ravia_text", features = ["test-support"] }
+gif = "0.14"
+image-webp = "0.2"
+png = "0.18"
+ravia_images = { path = "../ravia_images", features = ["test-support"] }
 # Tests the rules of the patched copy in ../third_party/gpu-alloc.
 gpu-alloc = "0.6.2"

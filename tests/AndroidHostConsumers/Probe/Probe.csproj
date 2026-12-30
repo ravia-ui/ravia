@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The CLR executes only the managed registration path. Resolve DLLs in the isolated app folder. -->
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Previous)/*.dll" />
+  </ItemGroup>
+  <Target Name="CompareHost" DependsOnTargets="CollectApiCompatInputs">
+    <Microsoft.DotNet.ApiCompat.Task.ValidateAssembliesTask
+      LeftAssemblies="$(Previous)/Ravia.Host.Android.dll"
+      RightAssemblies="$(Current)/Ravia.Host.Android.dll"
+      LeftAssembliesReferences="$(Previous)"
+      RightAssembliesReferences="$(Current)"
+      EnableRuleCannotChangeParameterName="true"
+      EnableStrictMode="true"
+      RoslynAssembliesPath="$(RoslynAssembliesPath)" />
+  </Target>
+</Project>

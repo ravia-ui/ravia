@@ -21,6 +21,6 @@
     <InternalsVisibleTo Include="Ravia.Three.Tests" />
     <InternalsVisibleTo Include="Ravia.Host" />
     <InternalsVisibleTo Include="Ravia.Host.MacOS" />
-    <InternalsVisibleTo Include="Ravia.Host.Android" />
+    <InternalsVisibleTo Include="Ravia.Host.Android.Core" />
   </ItemGroup>
 </Project>

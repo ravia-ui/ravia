@@ -5,7 +5,7 @@ namespace Ravia.Tests;
 
 /// <summary>
 /// Rules that keep decoder frames without CPU-readable planes away from <c>Image.GetPlanes()</c>, which aborts the process
-/// for them, and the plane layout of the frames converted on the GPU instead. Linked from <c>Ravia.Host.Android</c>.
+/// for them, and the plane layout of the frames converted on the GPU instead. Linked from <c>Ravia.Video.Android</c>.
 /// </summary>
 public sealed class AndroidVideoFrameRulesTests
 {
@@ -118,6 +118,6 @@ public sealed class AndroidVideoFrameRulesTests
     }
 
     private static string ReadPlayer() =>
-        File.ReadAllText(Path.Combine(LaneDW3aTestSupport.LocateRepoRoot(), "src", "Ravia.Host.Android", "AndroidMediaVideoPlayer.cs"))
+        File.ReadAllText(Path.Combine(LaneDW3aTestSupport.LocateRepoRoot(), "src", "Ravia.Video.Android", "AndroidMediaVideoPlayer.cs"))
             .ReplaceLineEndings("\n");
 }

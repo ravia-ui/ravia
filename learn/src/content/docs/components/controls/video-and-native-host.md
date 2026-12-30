@@ -23,7 +23,11 @@ When `DrmProtected="true"` is set—or whenever you mount `<NativeHost Host="@_s
 - **Desktop (macOS arm64):** reference `Ravia.Video` and `Ravia.Video.Apple`, call `builder.UseAppleVideo()` (or `AppleRaviaVideo.RegisterAsDefaultPlatformFactory()` before `RaviaVideo.CreateDefaultFactory`), and pass `VideoPlayerFactory: RaviaVideo.CreateDefaultFactory` with optional `MaxVideoBytes` (default `64 MiB`) on `WindowOptions`.
 - **iOS (`IosRaviaAppDelegate`):** reference `Ravia.Video` and `Ravia.Video.Apple`, call `builder.UseAppleVideo()` (or `AppleRaviaVideo.RegisterAsDefaultPlatformFactory()`), and override `VideoPlayerFactory => RaviaVideo.CreateDefaultFactory` (`DefaultMobileVideoBytes = 32 MiB`).
 - **Desktop (Windows / Linux) & Headless Tests:** reference `Ravia.Video` and call `builder.UseVideo()` (`RaviaVideo.CreateDefaultFactory` provides deterministic synthetic NV12/P010 fallback when no platform decoder is registered).
-- **Android (`AndroidRaviaActivity`):** override `VideoPlayerFactory => () => AndroidRaviaVideo.CreateDefaultFactory(this)` (`DefaultMobileVideoBytes = 32 MiB`). If you use `<NativeHost>` or `<Video DrmProtected="true">` on Android, also override `EnableNativeHostUnderlay => true`.
+- **Android** — In the Android head, import `Ravia.Host.Android` and call `builder.UseAndroidVideo()` in `ConfigureApp`. An activity can also override `VideoPlayerFactory => () => AndroidRaviaVideo.CreateDefaultFactory(this)`. The mobile video budget defaults to 32 MiB. For a native or DRM-protected underlay, call `builder.UseNativeHostUnderlay()` or override `EnableNativeHostUnderlay => true`.
+
+On Android, the `Ravia.App` package brings in `Ravia.Host.Android`, which includes the Core and playback assemblies and depends on `Ravia.Video`. Existing package references and namespaces stay the same. The two support assemblies ship together in the host package.
+
+When building the framework from source, a custom activity without playback can reference the `Ravia.Host.Android.Core` project alone. This path supplies the activity, embedded view and platform hooks. The M10 sample references the `Ravia.Video.Android` project alongside Core to inject a player factory. Use the original host project for the fluent Android builder extensions.
 
 ## Built-In `<Video>` Control Parameters
 

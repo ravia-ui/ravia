@@ -387,15 +387,16 @@ class RealRepositoryInventoryTests(unittest.TestCase):
 
     def test_all_manifest_modules_are_classified_with_zero_unclassified(self):
         areas = self.snapshot["areas"]
-        self.assertEqual(71, areas["module_count"])
+        self.assertEqual(76, areas["module_count"])
         self.assertNotIn("Unclassified", areas["areas"])
         self.assertEqual(16, areas["area_count"])
 
     def test_no_new_forbidden_edges_and_known_edges_are_tracked(self):
         self.assertEqual([], self.snapshot["areas"]["new_forbidden_edges"])
         ids = {e["id"] for e in self.snapshot["forbidden_edges"]}
-        for expected_id in ("FE-01", "FE-02", "FE-03", "FE-04", "FE-05", "FE-06", "FE-07"):
+        for expected_id in ("FE-01", "FE-04", "FE-05", "FE-06", "FE-07"):
             self.assertIn(expected_id, ids)
+        self.assertFalse({"FE-02", "FE-03"} & ids, "Android Core and the native services must remain isolated")
         self.assertEqual(set(), {"FE-08", "FE-09", "FE-10"} & ids, "These ended when Ravia.Tests was split")
 
     def test_expected_and_on_disk_test_suites_match(self):
@@ -406,6 +407,7 @@ class RealRepositoryInventoryTests(unittest.TestCase):
         standalone_paths = {item["path"] for item in self.snapshot["hidden_builds_and_fixtures"]["standalone_fixtures"]}
         self.assertEqual({
             "tests/Ravia.M9c.ExternalFixtures",
+            "tests/AndroidHostConsumers",
             "tests/Ravia.M16.CleanFeed",
             "tests/SurfaceTimeoutVerification",
             "samples/Ravia.Samples.M6b.PtEngineSmoke",

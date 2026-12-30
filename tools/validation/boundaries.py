@@ -40,13 +40,13 @@ ALLOWED_BINDGEN_OWNERS = frozenset({"rust-bindings", "samples-m6b", "tests-rust"
 ALLOWED_RUST_API_CONSUMERS = ALLOWED_BINDGEN_OWNERS | frozenset({"learn-snippets", "tests-ravia"})
 TOOLING_ONLY_MODULES = frozenset({"toolchain", "mobile-tools"})
 CORE_FORBIDDEN_TARGETS = frozenset({
-    "gpu", "host", "host-desktop", "host-android", "host-ios", "native-engine", "native-three",
+    "gpu", "host", "host-desktop", "host-android", "host-android-core", "video-android", "host-ios", "native-images", "native-text", "native-engine", "native-three",
     "controls", "maps", "video", "three", "device-features", "testing", "rust-bindings",
     "samples-desktop", "samples-m2c", "samples-m10", "samples-m6b", "samples-m6b-crate",
     "samples-web", "tests-ravia", "tests-engine", "tests-portable", "tests-maps", "tests-maplibre", "native-layout",
 })
 MANAGED_ONLY_FORBIDDEN = frozenset({
-    "gpu", "host-desktop", "host-android", "host-ios", "native-engine", "native-three",
+    "gpu", "host-desktop", "host-android", "host-android-core", "video-android", "host-ios", "native-images", "native-text", "native-engine", "native-three",
     "testing", "rust-bindings", "samples-m6b-crate",
 })
 # Crates from outside the repository, per kind of dependency. Everything that is not listed is refused, because
@@ -54,9 +54,17 @@ MANAGED_ONLY_FORBIDDEN = frozenset({
 EXTERNAL_CRATES = {
     "native-geometry": {},
     "native-frame": {"dependencies": {"bytemuck"}},
+    "native-images": {
+        "dependencies": {"gif", "image-webp", "jpeg-encoder", "png", "resvg", "zune-jpeg"},
+        'target.cfg(target_vendor = "apple").dependencies': {"core-foundation-sys"},
+    },
+    "native-text": {
+        "dependencies": {"cosmic-text", "etagere", "memmap2", "swash", "unicode-bidi"},
+        'target.cfg(target_vendor = "apple").dependencies': {"core-foundation-sys"},
+    },
     "native-layout": {"dependencies": {"taffy"}},
 }
-LEGACY_DEBT_IDS = frozenset({f"FE-{i:02d}" for i in range(1, 8)})  # FE-08 to FE-10 ended in W3.
+LEGACY_DEBT_IDS = frozenset({"FE-01", "FE-04", "FE-05", "FE-06", "FE-07"})
 
 
 # Check 1: Manifest & Graph Ownership

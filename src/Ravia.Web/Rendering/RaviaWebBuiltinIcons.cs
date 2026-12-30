@@ -2,7 +2,7 @@ namespace Ravia.Web;
 
 /// <summary>
 /// Built-in curated Apache-2.0 monochrome UI icon paths (<c>1..56</c>, <c>24 × 24</c> viewBox)
-/// matching <c>native/ravia_native/src/icon_paths.rs</c> verbatim with 0 B runtime allocation.
+/// matching <c>native/ravia_text/src/icon_paths.rs</c> verbatim with 0 B runtime allocation.
 /// Icons <c>1..54</c> default to round-cap strokes (<c>2.0</c>/<c>2.2</c>); <see cref="RaviaIcon.Play"/>
 /// (<c>55</c>) and <see cref="RaviaIcon.Pause"/> (<c>56</c>) use filled non-zero winding (<c>0.0</c>).
 /// Shared by both <c>Ravia.Web</c> (HTML CSS mask-image) and <c>Ravia.WebGpu</c> (icon shelf atlas).

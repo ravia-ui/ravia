@@ -254,7 +254,7 @@ class Run:
                 expected_features=features or None,
                 expected_target=target,
                 allow_filtered=bool(item.get("filter")),
-                require_metadata=unwrapped[:1] == ["make"] and "test-native-layer" in unwrapped[1:],
+                require_metadata=unwrapped[:1] == ["make"] and bool(results.NATIVE_TEST_TARGETS.intersection(unwrapped[1:])),
             )
         else:
             evidence = results.read_log(source, text)

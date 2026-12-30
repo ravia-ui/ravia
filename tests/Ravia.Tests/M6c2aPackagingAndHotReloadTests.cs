@@ -428,6 +428,72 @@ public sealed class M6c2aPackagingAndHotReloadTests
             Assert.Contains("PACK_NUGET_AUDIT_PASS", passOutput, StringComparison.Ordinal);
             Assert.True(File.Exists(Path.Combine(outDir, "build-manifest.json")));
 
+            // The unversioned Android target follows the installed workload.
+            WriteSyntheticAuditPackage(outDir, "Ravia.Host.Android", ver, null, androidTfm: "net11.0-android36.0");
+            (int alternateExit, string alternateOutput) = RunPythonAudit(pyPath, outDir, ver, binDir, repoRoot);
+            Assert.True(alternateExit == 0, alternateOutput);
+
+            string hostPackage = Path.Combine(outDir, $"Ravia.Host.Android.{ver}.nupkg");
+            foreach (string fault in new[] { "duplicate group", "wrong dependency" })
+            {
+                WriteSyntheticAuditPackage(outDir, "Ravia.Host.Android", ver, null);
+                using (ZipArchive archive = ZipFile.Open(hostPackage, ZipArchiveMode.Update))
+                {
+                    ZipArchiveEntry entry = archive.GetEntry("Ravia.Host.Android.nuspec")!;
+                    XDocument spec;
+                    using (Stream stream = entry.Open())
+                    {
+                        spec = XDocument.Load(stream);
+                    }
+
+                    XElement group = spec.Descendants().Single(element => element.Name.LocalName == "group");
+                    if (fault == "duplicate group")
+                    {
+                        group.AddAfterSelf(new XElement(group));
+                    }
+                    else
+                    {
+                        group.Elements().Single(dep => (string?)dep.Attribute("id") == "Ravia.Video")
+                            .SetAttributeValue("id", "Ravia.Video.Android");
+                    }
+
+                    entry.Delete();
+                    WriteEntry(archive, "Ravia.Host.Android.nuspec", spec.ToString());
+                }
+
+                (int badExit, string badOutput) = RunPythonAudit(pyPath, outDir, ver, binDir, repoRoot);
+                Assert.NotEqual(0, badExit);
+                Assert.Contains(fault == "duplicate group" ? "Duplicate dependency group" : "Ravia.Video.Android",
+                    badOutput, StringComparison.Ordinal);
+            }
+
+            // Stale output of a previous source build must not reintroduce a second JNI owner.
+            foreach (string leaked in new[] { "Ravia.Host.Android.aar", "stale.so" })
+            {
+                WriteSyntheticAuditPackage(outDir, "Ravia.Host.Android", ver, null);
+                using (ZipArchive archive = ZipFile.Open(hostPackage, ZipArchiveMode.Update))
+                {
+                    WriteEntry(archive, $"lib/net11.0-android37.0/{leaked}", "stale");
+                }
+
+                (int staleExit, string staleOutput) = RunPythonAudit(pyPath, outDir, ver, binDir, repoRoot);
+                Assert.NotEqual(0, staleExit);
+                Assert.Contains("Duplicate native lib in Ravia.Host.Android", staleOutput, StringComparison.Ordinal);
+            }
+
+            WriteSyntheticAuditPackage(outDir, "Ravia.Host.Android", ver, pluginManifestVersionOverride: null);
+
+            // A forwarder without the assembly that defines its target must fail the package audit.
+            using (ZipArchive archive = ZipFile.Open(Path.Combine(outDir, $"Ravia.Host.Android.{ver}.nupkg"), ZipArchiveMode.Update))
+            {
+                archive.GetEntry("lib/net11.0-android37.0/Ravia.Video.Android.dll")!.Delete();
+            }
+
+            (int missingExit, string missingOutput) = RunPythonAudit(pyPath, outDir, ver, binDir, repoRoot);
+            Assert.NotEqual(0, missingExit);
+            Assert.Contains("Ravia.Video.Android", missingOutput, StringComparison.Ordinal);
+            WriteSyntheticAuditPackage(outDir, "Ravia.Host.Android", ver, pluginManifestVersionOverride: null);
+
             // Negative proof: mismatched plugin manifest version must fail section #8 of the audit.
             WriteSyntheticAuditPackage(outDir, "Ravia.Video", ver, pluginManifestVersionOverride: "9.9.9");
             (int failExit, string failOutput) = RunPythonAudit(pyPath, outDir, ver, binDir, repoRoot);
@@ -485,14 +551,15 @@ public sealed class M6c2aPackagingAndHotReloadTests
         return (proc.ExitCode, stdout + "\n" + stderr);
     }
 
-    private static void WriteSyntheticAuditPackage(string outDir, string pkgId, string version, string? pluginManifestVersionOverride)
+    private static void WriteSyntheticAuditPackage(string outDir, string pkgId, string version, string? pluginManifestVersionOverride,
+        string androidTfm = "net11.0-android37.0")
     {
         string depsXml = pkgId switch
         {
             "Ravia.Host.iOS" => $"<dependencies><group targetFramework=\"net11.0-ios16.0\"><dependency id=\"Ravia.Native.ios\" version=\"{version}\" /></group></dependencies>",
-            "Ravia.Host.Android" => $"<dependencies><group targetFramework=\"net11.0-android28.0\"><dependency id=\"Ravia.Native.android-arm64\" version=\"{version}\" /></group></dependencies>",
+            "Ravia.Host.Android" => $"<dependencies><group targetFramework=\"{androidTfm}\"><dependency id=\"Ravia.Native.android-arm64\" version=\"{version}\" /><dependency id=\"Ravia\" version=\"{version}\" /><dependency id=\"Ravia.Bridge\" version=\"{version}\" /><dependency id=\"Ravia.Gpu\" version=\"{version}\" /><dependency id=\"Ravia.Host\" version=\"{version}\" /><dependency id=\"Ravia.Video\" version=\"{version}\" /></group></dependencies>",
             "Ravia.Testing" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia.Native.osx-arm64\" version=\"{version}\" /></group><group targetFramework=\"net11.0-ios16.0\" /><group targetFramework=\"net11.0-android28.0\" /></dependencies>",
-            "Ravia.App" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia.Compiler\" version=\"{version}\" include=\"Analyzers,Build,BuildTransitive\" /></group><group targetFramework=\"net11.0-ios16.0\"><dependency id=\"Ravia.Compiler\" version=\"{version}\" include=\"Analyzers,Build,BuildTransitive\" /></group><group targetFramework=\"net11.0-android28.0\"><dependency id=\"Ravia.Compiler\" version=\"{version}\" include=\"Analyzers,Build,BuildTransitive\" /></group></dependencies>",
+            "Ravia.App" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia.Compiler\" version=\"{version}\" include=\"Analyzers,Build,BuildTransitive\" /></group><group targetFramework=\"net11.0-ios16.0\"><dependency id=\"Ravia.Compiler\" version=\"{version}\" include=\"Analyzers,Build,BuildTransitive\" /></group><group targetFramework=\"net11.0-android28.0\"><dependency id=\"Ravia.Compiler\" version=\"{version}\" include=\"Analyzers,Build,BuildTransitive\" /><dependency id=\"Ravia.Host.Android\" version=\"{version}\" /></group></dependencies>",
             "Ravia.Host.MacOS" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia.Host\" version=\"{version}\" /></group></dependencies>",
             "Ravia.WebGpu" or "Ravia.Video.Web" or "Ravia.MapLibre.Web" or "Ravia.Audio.Web" or "Ravia.Camera.Web" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia.Web\" version=\"{version}\" /></group></dependencies>",
             "Ravia.Fx" => $"<dependencies><group targetFramework=\"net11.0\"><dependency id=\"Ravia\" version=\"{version}\" /></group></dependencies>",
@@ -532,6 +599,14 @@ public sealed class M6c2aPackagingAndHotReloadTests
                 WriteEntry(zip, "native/ios/ios-arm64.exports", "_ravia_context_create\n");
                 WriteEntry(zip, "native/ios/ios-arm64-simulator.exports", "_ravia_context_create\n");
                 WriteEntry(zip, "buildTransitive/Ravia.Native.ios.targets", "<Project />");
+                break;
+            case "Ravia.Host.Android":
+                foreach (string assembly in new[] { "Ravia.Host.Android", "Ravia.Host.Android.Core", "Ravia.Video.Android" })
+                {
+                    WriteEntry(zip, $"lib/{androidTfm}/{assembly}.dll", "stub");
+                    WriteEntry(zip, $"lib/{androidTfm}/{assembly}.xml", "<doc />");
+                }
+
                 break;
             case "Ravia.Native.android-arm64":
                 WriteEntry(zip, "native/android/arm64-v8a/libravia_native.so", "stub");

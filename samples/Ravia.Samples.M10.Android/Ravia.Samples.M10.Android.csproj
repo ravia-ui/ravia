@@ -21,8 +21,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The host builds and packages the native engine, so it alone receives the flavour (plan E5/E6). -->
-    <ProjectReference Include="../../src/Ravia.Host.Android/Ravia.Host.Android.csproj" AdditionalProperties="RaviaNativeFlavor=three" />
+    <!-- The adapter uses the same Core host as the activity. Only Core stages the Three engine. -->
+    <ProjectReference Include="../../src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj" AdditionalProperties="RaviaNativeFlavor=three" />
+    <ProjectReference Include="../../src/Ravia.Video.Android/Ravia.Video.Android.csproj" AdditionalProperties="RaviaNativeFlavor=three" />
     <ProjectReference Include="../Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj" />
   </ItemGroup>
 </Project>

@@ -549,6 +549,8 @@ class RunTests(Folder):
     def test_native_layer_package_command_passes_and_rejects_negative_controls(self):
         good_log = (
             "[native-layer] crate=ravia_geometry features=default target=lib\n"
+            "[native-layer-discovered] overlay::tests::place_below\n"
+            "[native-layer-discovered] overlay::tests::place_rtl\n"
             "     Running unittests src/lib.rs (target/debug/deps/ravia_geometry-0123456789abcdef)\n\n"
             "running 2 tests\n"
             "test overlay::tests::place_below ... ok\n"

@@ -316,7 +316,15 @@ assert and_targets, f"No Android targets in project.assets.json: {list(targets)}
 for t in ios_targets:
     assert any(pkg.startswith("Ravia.Native.ios/") for pkg in targets[t]), f"iOS target {t} missing Ravia.Native.ios"
 for t in and_targets:
-    assert any(pkg.startswith("Ravia.Native.android-arm64/") for pkg in targets[t]), f"Android target {t} missing Ravia.Native.android-arm64"
+    libraries = targets[t]
+    required = {"Ravia.Host.Android", "Ravia.Native.android-arm64", "Ravia.Video"}
+    support = {"Ravia.Host.Android.Core", "Ravia.Video.Android"}
+    package_ids = {pkg.split("/")[0] for pkg in libraries}
+    assert required <= package_ids and not support & package_ids, f"Unexpected Android packages in {t}: {package_ids}"
+    host, = (value for pkg, value in libraries.items() if pkg.startswith("Ravia.Host.Android/"))
+    for kind in ("compile", "runtime"):
+        assemblies = {Path(p).stem for p in host[kind] if p.endswith(".dll")}
+        assert assemblies == support | {"Ravia.Host.Android"}, f"Wrong Android {kind} assets in {t}: {assemblies}"
 
 for t in ios_targets + and_targets:
     leaks = [pkg for pkg in targets[t] if pkg.startswith("Ravia.Native.osx-arm64/")]

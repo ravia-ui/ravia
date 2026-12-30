@@ -1,5 +1,6 @@
 """Read what a check really executed. An exit code alone proves nothing about tests."""
 
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
@@ -43,6 +44,8 @@ class Evidence:
     def report(self):
         data = {"source": self.source, "executed": self.executed, "failed": self.failed,
                 "skipped": self.skipped}
+        if self.source in ("trx", "cargo-package"):
+            data["cases"] = dict(sorted(self.cases.items()))
         if self.configuration:
             data["configuration"] = self.configuration
         if self.run_id:
@@ -119,11 +122,14 @@ def _unwrap_command(command):
     return cmd
 
 
+NATIVE_TEST_TARGETS = frozenset({"test-native-layer", "test-native-consumers"})
+
+
 def kind(command):
     """Which evidence a command leaves behind."""
     cmd = _unwrap_command(command)
     words = [word for word in cmd if "=" not in word]
-    if words[:1] == ["make"] and "test-native-layer" in words[1:]:
+    if words[:1] == ["make"] and NATIVE_TEST_TARGETS.intersection(words[1:]):
         return "cargo-package"
     if words[:2] == ["cargo", "test"]:
         return "cargo-package"
@@ -151,11 +157,13 @@ def extract_cargo_expectation(command, item=None):
     if cmd[:1] == ["make"]:
         kv = dict(word.split("=", 1) for word in cmd[1:] if "=" in word)
         crate = kv.get("CRATE") or kv.get("PACKAGE") or None
+        if "test-native-consumers" in cmd[1:]:
+            crate = "ravia_native"
         if "FEATURES" in kv:
             raw_f = kv["FEATURES"].strip()
             features = tuple(f for f in re.split(r"[,\s]+", raw_f) if f) if raw_f else ()
-        target = kv.get("TARGET") or ("lib" if "test-native-layer" in cmd[1:] else None)
-        if features is None and "test-native-layer" in cmd[1:] and not item.get("features"):
+        target = kv.get("TARGET") or ("lib" if NATIVE_TEST_TARGETS.intersection(cmd[1:]) else None)
+        if features is None and NATIVE_TEST_TARGETS.intersection(cmd[1:]) and not item.get("features"):
             features = ("default",)
     elif cmd[:2] == ["cargo", "test"]:
         no_default = "--no-default-features" in cmd
@@ -526,7 +534,9 @@ def read_cargo_package(text, expected_crate=None, expected_features=None, expect
                 )
 
     effective_discovered = discovered_tests
-    if effective_discovered is None and not allow_filtered and logged_discovered:
+    if require_metadata and not logged_discovered and discovered_tests is None:
+        evidence.problems.append("Missing native test discovery")
+    if effective_discovered is None and logged_discovered:
         effective_discovered = logged_discovered
 
     if effective_discovered is not None:
@@ -534,8 +544,10 @@ def read_cargo_package(text, expected_crate=None, expected_features=None, expect
         if not expected_list:
             evidence.problems.append("Discovered test list is empty; cannot verify coverage of package tests")
         else:
-            expected_set = set(expected_list)
-            executed_set = set(evidence.names)
+            expected_set = Counter(expected_list)
+            executed_set = Counter(evidence.cases)
+            if any(n > 1 for n in executed_set.values()):
+                evidence.problems.append("Duplicate Rust test execution")
             missing = sorted(expected_set - executed_set)
             unexpected = sorted(executed_set - expected_set)
             if missing:

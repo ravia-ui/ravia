@@ -43,6 +43,7 @@
         <dependency id="Ravia.Compiler" version="$version$" include="Analyzers,Build,BuildTransitive" exclude="Compile,Runtime" />
         <dependency id="Ravia.Gpu" version="$version$" exclude="Build,Analyzers" />
         <dependency id="Ravia.Host" version="$version$" exclude="Build,Analyzers" />
+        <!-- The host package owns both Android support assemblies and retains the Video dependency. -->
         <dependency id="Ravia.Host.Android" version="$version$" exclude="Build,Analyzers" />
         <dependency id="Ravia.Bridge.MauiEssentials" version="$version$" exclude="Analyzers" />
         <dependency id="Ravia.Diagnostics" version="$version$" exclude="Build,Analyzers" />

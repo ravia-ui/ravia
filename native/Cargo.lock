@@ -951,6 +951,20 @@ name = "ravia_geometry"
 version = "0.1.0"
 
 [[package]]
+name = "ravia_images"
+version = "0.1.0"
+dependencies = [
+ "core-foundation-sys",
+ "gif",
+ "image-webp",
+ "jpeg-encoder",
+ "png",
+ "ravia_frame",
+ "resvg",
+ "zune-jpeg 0.4.21",
+]
+
+[[package]]
 name = "ravia_layout"
 version = "0.1.0"
 dependencies = [
@@ -972,24 +986,33 @@ dependencies = [
  "gif",
  "gpu-alloc",
  "image-webp",
- "jpeg-encoder",
- "memmap2",
  "metal",
  "miniz_oxide 0.8.9",
  "png",
  "pollster",
  "ravia_frame",
  "ravia_geometry",
+ "ravia_images",
  "ravia_layout",
+ "ravia_text",
  "ravia_three",
  "raw-window-handle",
- "resvg",
- "swash",
  "tiny-skia",
- "unicode-bidi",
  "wgpu",
  "wgpu-hal",
- "zune-jpeg 0.4.21",
+]
+
+[[package]]
+name = "ravia_text"
+version = "0.1.0"
+dependencies = [
+ "core-foundation-sys",
+ "cosmic-text",
+ "etagere",
+ "memmap2",
+ "ravia_frame",
+ "swash",
+ "unicode-bidi",
 ]
 
 [[package]]

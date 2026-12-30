@@ -81,6 +81,8 @@ public sealed class LaneDW2CoreBridgesTests
             Path.Combine(repoRoot, "src", "Ravia.Bridge.MauiEssentials", "Ravia.Bridge.MauiEssentials.csproj"),
             Path.Combine(repoRoot, "src", "Ravia.Host.iOS", "Ravia.Host.iOS.csproj"),
             Path.Combine(repoRoot, "src", "Ravia.Host.Android", "Ravia.Host.Android.csproj"),
+            Path.Combine(repoRoot, "src", "Ravia.Host.Android.Core", "Ravia.Host.Android.Core.csproj"),
+            Path.Combine(repoRoot, "src", "Ravia.Video.Android", "Ravia.Video.Android.csproj"),
         ];
 
         foreach (string csproj in projectPaths)

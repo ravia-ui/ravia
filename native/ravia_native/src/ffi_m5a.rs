@@ -23,14 +23,15 @@ fn is_non_null_aligned<T>(ptr: *const T) -> bool {
 fn register_custom_font(
     ctx: &mut RaviaContext,
     family_id: u16,
-    font: CustomFont<'_>,
+    font: CustomFont,
 ) -> Result<(), RaviaStatus> {
     let registered = ctx
         .atlas_mut()
         .register_font(family_id, font)
         .ok_or(RaviaStatus::InvalidArgument)?;
     ctx.invalidate_layout_cache();
-    crate::svg_raster::register_svg_custom_font(registered.family_id, registered.data);
+    let (alias, data) = registered.into_parts();
+    crate::svg_raster::register_svg_custom_font(alias, data);
     Ok(())
 }
 
@@ -87,11 +88,10 @@ pub unsafe extern "C" fn ravia_font_register_file(
         let path_str = std::str::from_utf8(path_bytes).map_err(|_| RaviaStatus::InvalidUtf8)?;
         // SAFETY: `ctx` verified non-null and aligned above.
         let ctx_ref = unsafe { &mut *ctx };
-        register_custom_font(
-            ctx_ref,
-            family_id,
-            CustomFont::File(std::path::Path::new(path_str)),
-        )
+        // SAFETY: The FFI caller guarantees immutability through the last SVG and atlas use.
+        let font = unsafe { CustomFont::map_file(std::path::Path::new(path_str)) }
+            .map_err(|_| RaviaStatus::InvalidArgument)?;
+        register_custom_font(ctx_ref, family_id, font)
     }))
 }
 

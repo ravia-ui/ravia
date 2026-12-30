@@ -949,36 +949,50 @@ fn m5a2_svg_custom_font_dedup_disposal_and_asymmetric_fit() {
         unsafe { ravia_font_register_file(ctx, TEST_FAMILY_ID, name.as_ptr(), name.len() as u32) }
     };
     let count = || svg_custom_font_count_for_family(TEST_FAMILY_ID);
+    // Asymmetric fit inside (200, 50) for a 100x50 SVG -> 100x50 (exact aspect preservation).
+    let wide_svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+        <rect width="100" height="50" fill="#10B981"/>
+        <text x="10" y="34" font-family="RaviaFallback" font-size="24" fill="#FFFFFF">RV</text>
+    </svg>"##;
+    let draw = || rasterize_svg_fit(wide_svg, 200, 50).expect("asymmetric svg fit ok");
+    let cached = || crate::svg_raster::cached_svg_face_matches("RaviaFallback", &font_bytes);
+    assert_eq!(ravia_svg_clear_custom_fonts(), RaviaStatus::Ok);
     let initial = svg_custom_font_epoch();
+    let _before_registration = draw();
+    assert!(!cached());
     assert_eq!(memory(&mut ctx1, b"not a font"), RaviaStatus::InvalidArgument);
     assert_eq!(file(&mut ctx1, ""), RaviaStatus::InvalidArgument);
     assert_eq!(file(&mut ctx1, &format!("{path}.missing")), RaviaStatus::InvalidArgument);
     assert_eq!(count(), 0);
     assert_eq!(svg_custom_font_epoch(), initial);
-    assert_eq!(ctx1.atlas().font_registry.epoch(), 0);
+    assert_eq!(ctx1.atlas().registered_families().epoch(), 0);
 
     assert_eq!(memory(&mut ctx1, &font_bytes), RaviaStatus::Ok);
     assert_eq!(count(), 1);
     assert_eq!(svg_custom_font_epoch(), initial + 1);
+    let registered = draw();
+    assert!(cached());
+    assert!(registered.rgba8.chunks_exact(4).any(|p| p == [255; 4]));
     assert_eq!(memory(&mut ctx2, &font_bytes), RaviaStatus::Ok);
     assert_eq!(file(&mut ctx2, path), RaviaStatus::Ok);
     assert_eq!(count(), 1);
     assert_eq!(svg_custom_font_epoch(), initial + 1);
-    assert_eq!(ctx2.atlas().font_registry.epoch(), 2);
+    assert_eq!(ctx2.atlas().registered_families().epoch(), 2);
 
     // SAFETY: ctx1 is live and exclusively borrowed.
     assert_eq!(unsafe { ravia_font_clear_custom(&raw mut ctx1) }, RaviaStatus::Ok);
     drop(ctx1);
     assert_eq!(count(), 1);
     assert_eq!(svg_custom_font_epoch(), initial + 1);
-    assert!(ctx2.atlas().font_registry.resolve_name(TEST_FAMILY_ID).is_some());
+    assert!(ctx2
+        .atlas()
+        .registered_families()
+        .resolve_name(TEST_FAMILY_ID)
+        .is_some());
 
-    // Asymmetric fit inside (200, 50) for a 100x50 SVG -> 100x50 (exact aspect preservation).
-    let wide_svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
-        <rect width="100" height="50" fill="#10B981"/>
-        <text x="10" y="34" font-size="24" fill="#FFFFFF">RV</text>
-    </svg>"##;
-    let fitted = rasterize_svg_fit(wide_svg, 200, 50).expect("asymmetric svg fit ok");
+    let fitted = draw();
+    assert!(cached());
+    assert_eq!(fitted.rgba8, registered.rgba8);
     assert_eq!(fitted.decoded_width, 100);
     assert_eq!(fitted.decoded_height, 50);
     assert_eq!(fitted.natural_width, 100);
@@ -987,13 +1001,17 @@ fn m5a2_svg_custom_font_dedup_disposal_and_asymmetric_fit() {
     assert_eq!(ravia_svg_clear_custom_fonts(), RaviaStatus::Ok);
     assert_eq!(count(), 0);
     assert_eq!(svg_custom_font_epoch(), initial + 2);
+    assert!(!cached());
     // A file must also populate an empty mirror, independent of the memory path.
     assert_eq!(file(&mut ctx2, path), RaviaStatus::Ok);
     drop(ctx2);
     assert_eq!(count(), 1);
     assert_eq!(svg_custom_font_epoch(), initial + 3);
+    assert_eq!(draw().rgba8, registered.rgba8);
+    assert!(cached());
     assert_eq!(ravia_svg_clear_custom_fonts(), RaviaStatus::Ok);
     assert_eq!(count(), 0);
+    assert!(!cached());
 }
 
 #[test]

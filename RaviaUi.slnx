@@ -26,6 +26,8 @@
     <Project Path="src/Ravia.Host.Linux/Ravia.Host.Linux.csproj" />
     <Project Path="src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />
     <Project Path="src/Ravia.Host.Android/Ravia.Host.Android.csproj" />
+    <Project Path="src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj" />
+    <Project Path="src/Ravia.Video.Android/Ravia.Video.Android.csproj" />
   </Folder>
   <Folder Name="/src/Native/">
     <Project Path="src/Ravia.Native.osx-arm64/Ravia.Native.osx-arm64.csproj" />

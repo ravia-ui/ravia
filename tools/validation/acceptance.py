@@ -203,7 +203,7 @@ def default_acceptance_fixtures(manifest, tree):
                 "rust.coverage.default", "rust.coverage.three",
                 *(("test.native.frame",) if "test.native.frame" in checks else ()),
                 *(("test.native.layout",) if "test.native.layout" in checks else ()),
-                *(("test.engine",) if "test.engine" in checks else ()),
+                *(ck for ck in ("test.native.images", "test.native.text", "test.engine") if ck in checks),
             }),
             forbidden_affected_checks=frozenset({"test.native.geometry"}),
             required_integration_extras=frozenset({"aot.M0", "aot.M16", "native.modes"}),
@@ -312,7 +312,7 @@ def default_acceptance_fixtures(manifest, tree):
             require_public_surface_widening=True,
         ))
 
-    fixtures += frame_fixtures(checks, tree) + layout_fixtures(checks, tree) + suite_fixtures(checks, tree) + sample_selector_fixtures(checks, tree)
+    fixtures += frame_fixtures(checks, tree) + layout_fixtures(checks, tree) + service_fixtures(checks, tree) + suite_fixtures(checks, tree) + sample_selector_fixtures(checks, tree)
 
     hidpi_cs = "src/Ravia/Layout/HiDpiSnap.cs"
     if hidpi_cs in tree.files and "test.runtime" in checks:
@@ -351,7 +351,7 @@ SUITES = frozenset({
     "test.ravia", "test.runtime", "test.controls", "test.portable", "test.maps", "test.maplibre", "test.macos",
     "test.compiler", "test.language-server", "test.web", "test.three", "test.native.geometry", "test.native.frame",
     "test.integration", "test.rust", "test.sqlite",
-    "test.native.layout", "test.engine",
+    "test.native.layout", "test.native.images", "test.native.text", "test.native.consumers", "test.engine",
 })
 
 
@@ -451,6 +451,86 @@ def frame_fixtures(checks, tree):
                required=private, siblings=SUITES, also_forbidden=frozenset({"rust.coverage.three"}),
                required_scope="private", **quick),
     ]
+
+
+def _managed_terms(names):
+    return frozenset("FullyQualifiedName~" + name for name in names.split())
+
+
+def _service_consumers(name):
+    """Pin the exact selectors independently of the manifest, including both font paths."""
+    common = "tests_layout_parity:: tests_m5a2::m5a2_svg_custom_font_ tests::shared_renderer_context_detach_ "
+    if name == "images":
+        engine = "EnginePacketAndLayoutTests.EngineConsumer_ImageNaturalDimensionsAndRelease"
+        managed = ("ImagePipelineTests LaneAW3AnimatedAndCompressedTests LaneAW4ImagePlaceholderTests "
+                   "M5a2CropRotateGradientsSvgOffscreenTests.ImageCrop_ "
+                   "M5a2CropRotateGradientsSvgOffscreenTests.FrameArena_ "
+                   "M5a2CropRotateGradientsSvgOffscreenTests.OffscreenRenderer_ "
+                   "M5a2CropRotateGradientsSvgOffscreenTests.SteadyState_ "
+                   "M5a2CropRotateGradientsSvgOffscreenTests.ArenaOverlayCheckpoint_ "
+                   "M5a2CropRotateGradientsSvgOffscreenTests.M5a2_Primitives_")
+        native = ("tests::image_ tests::headless_image_ tests::shared_renderer_image_ tests_m8b::animated_ "
+                  "tests_m8b::standalone_image_ tests_m8b::heic_avif_ tests_m8b::ffi_m8b_ "
+                  "tests_m5a2::m5a2_svg_blocks_ tests_m5a2::m5a2_svg_resvg_ tests_m5a2::m5a2_headless_gpu_image_ "
+                  "tests_m5a2::m5a2_headless_resize_png_ tests_m5a::image_crossfade_ tests_software::software_image_ "
+                  "tests_software_w7b::w7b_post_shrink_image_")
+    else:
+        engine = "EnginePacketAndLayoutTests.EngineConsumer_HeadlessLayoutSteadyState"
+        managed = ("LaneAW1FontFallbackTests M5a1TypographyRichTextSelectionTests LaneAW2BidiRtlBordersTests "
+                   "M6a2RichTextTests M4b1GridAndIconTests.IconPrimitive_")
+        native = ("tests::layout_compute_and_atlas_ tests::shared_renderer_glyph_ tests::multi_renderer_sync_ "
+                  "tests_font_fallback:: tests::m2a_caret_ "
+                  "tests_m5a::m5a1_custom_font_ "
+                  "tests_m5a::m5a1_headless_gpu_ "
+                  "tests_m5a::m5a1_review_ tests_m5a::narrow_flex_ tests_m5a::font_replacement_ "
+                  "tests_m4b::multiline_text_ tests_m7a2::bidi_ tests_m7a2::ffi_m7a_bidi_ tests_m7a2::m7a2_review_ "
+                  "tests_software::software_text_ tests_software::software_mid_frame_glyph_")
+    return {"test.native.consumers": frozenset((common + native).split()),
+            "test.engine": _managed_terms(engine), "test.ravia": _managed_terms(managed)}
+
+
+def service_fixtures(checks, tree):
+    """Private service calculations get the owning unit suite and filtered engine consumers."""
+    out = []
+    for name, file, old, new in (
+        ("images", "dimensions.rs", "if scale >= 1.0", "if scale > 1.0"),
+        ("text", "physical_metrics.rs", "font_weight.clamp(100, 900)", "font_weight.clamp(100, 800)"),
+    ):
+        suite = "test.native." + name
+        if suite not in checks:
+            continue
+        out.append(edited(
+            f"{name}-calculation-private", f"Private {name} arithmetic must not test sibling packages",
+            tree, f"native/ravia_{name}/src/{file}", swap(old, new),
+            required={"fmt.rust", suite, "test.native.consumers", "test.engine", "test.ravia"},
+            siblings=SUITES, required_scope="private",
+            also_forbidden={"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"},
+            required_affected_filters=_service_consumers(name),
+            require_unfiltered_quick=frozenset({suite}), require_whole_affected=frozenset({suite}),
+            required_quick_checks=frozenset({"fmt.rust", suite}),
+            forbidden_quick_checks=(SUITES - {suite}) | {"rust.coverage.default", "rust.coverage.three"},
+            required_integration_extras=frozenset({"rust.coverage.default", "rust.coverage.three", "native.modes"}),
+        ))
+    if "android.consumers" in checks:
+        focused = _managed_terms("AndroidVideoFrameRulesTests")
+        consumers = _managed_terms(
+            "AndroidListenerLifetimeTests.VideoImageListener_IsNeverDisposed AndroidVideoRegistrationTests "
+            "LaneDW3cRaviaViewAndZeroGcTests.PackageBoundaries_ LaneDW4bNativeViewAdapterTests.MF7_ "
+            "LaneDW4bNativeViewAdapterTests.MF8_ VideoAndNativeHostTests.AndroidInherit_ "
+            "VideoAndNativeHostTests.FrameLoopController_DedicatedCachedVideoRedraw_ "
+            "VideoAndNativeHostTests.VideoAndNativeHost_ValueTypes_ VideoAndNativeHostTests.Headless_VideoNv12AndP010_ "
+            "VideoZeroGcTests")
+        out.append(edited(
+            "android-video-private", "Frame handling selects Android without Apple playback or Core unit tests",
+            tree, "src/Ravia.Video.Android/AndroidVideoFrameRules.cs", swap("if (!inspected)", "if (inspected == false)"),
+            required={"fmt.managed", "test.ravia", "build.strict"}, siblings=SUITES, required_scope="private",
+            required_quick_checks=frozenset({"fmt.managed", "test.ravia"}),
+            forbidden_quick_checks=SUITES - {"test.ravia"},
+            required_affected_filters={"test.ravia": focused | consumers},
+            required_quick_filters={"test.ravia": focused},
+            required_integration_extras=frozenset({"android.consumers", "aot.mobile-android", "package.verify"}),
+        ))
+    return out
 
 
 def layout_fixtures(checks, tree):

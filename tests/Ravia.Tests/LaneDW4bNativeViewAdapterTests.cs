@@ -939,12 +939,15 @@ public sealed class LaneDW4bNativeViewAdapterTests
     {
         string root = LaneDW3aTestSupport.LocateRepoRoot();
 
-        string androidCsproj = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host.Android", "Ravia.Host.Android.csproj"));
-        Assert.DoesNotContain("Include=\"Xamarin.AndroidX", androidCsproj, StringComparison.Ordinal);
-        Assert.DoesNotContain("Include=\"Microsoft.Maui.Controls", androidCsproj, StringComparison.Ordinal);
-        Assert.DoesNotContain("<UseMaui>true</UseMaui>", androidCsproj, StringComparison.Ordinal);
+        foreach (string project in new[] { "Ravia.Host.Android", "Ravia.Host.Android.Core", "Ravia.Video.Android" })
+        {
+            string androidCsproj = File.ReadAllText(Path.Combine(root, "src", project, project + ".csproj"));
+            Assert.DoesNotContain("Include=\"Xamarin.AndroidX", androidCsproj, StringComparison.Ordinal);
+            Assert.DoesNotContain("Include=\"Microsoft.Maui.Controls", androidCsproj, StringComparison.Ordinal);
+            Assert.DoesNotContain("<UseMaui>true</UseMaui>", androidCsproj, StringComparison.Ordinal);
+        }
 
-        string hooksSrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host.Android", "IAndroidHostHooks.cs"));
+        string hooksSrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host.Android.Core", "IAndroidHostHooks.cs"));
         Assert.Contains("bool IsStarted => CurrentActivity is { IsDestroyed: false, IsFinishing: false };", hooksSrc, StringComparison.Ordinal);
         Assert.Contains("bool IsResumed => IsStarted;", hooksSrc, StringComparison.Ordinal);
         Assert.Contains("_isStarted = true;", hooksSrc, StringComparison.Ordinal);
@@ -952,15 +955,15 @@ public sealed class LaneDW4bNativeViewAdapterTests
         Assert.Contains("_isResumed = false;", hooksSrc, StringComparison.Ordinal);
         Assert.Contains("_isStarted = false;", hooksSrc, StringComparison.Ordinal);
 
-        string androidBackendSrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host.Android", "AndroidNativeHostBackend.cs"));
+        string androidBackendSrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host.Android.Core", "AndroidNativeHostBackend.cs"));
         Assert.Contains("public interface IAndroidContextNativeHostSurface : IAndroidNativeHostSurface", androidBackendSrc, StringComparison.Ordinal);
         Assert.Contains("View? ResolveNativeView(", androidBackendSrc, StringComparison.Ordinal);
 
-        string androidOverlaySrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host.Android", "AndroidNativeHostBackend.Overlay.cs"));
+        string androidOverlaySrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host.Android.Core", "AndroidNativeHostBackend.Overlay.cs"));
         Assert.Contains("surface is IAndroidContextNativeHostSurface contextSurface", androidOverlaySrc, StringComparison.Ordinal);
         Assert.Contains("contextSurface.ResolveNativeView(rootContext)", androidOverlaySrc, StringComparison.Ordinal);
 
-        string androidAdapterSrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host.Android", "AndroidNativeViewAdapter.cs"));
+        string androidAdapterSrc = File.ReadAllText(Path.Combine(root, "src", "Ravia.Host.Android.Core", "AndroidNativeViewAdapter.cs"));
         Assert.DoesNotContain("using AndroidX", androidAdapterSrc, StringComparison.Ordinal);
         Assert.DoesNotContain("using Xamarin.AndroidX", androidAdapterSrc, StringComparison.Ordinal);
         Assert.Contains("protected AndroidNativeViewAdapter(IAndroidHostHooks? hooks = null)", androidAdapterSrc, StringComparison.Ordinal);
@@ -1039,10 +1042,10 @@ public sealed class LaneDW4bNativeViewAdapterTests
             "src/Ravia.Host/RaviaApp.SmokeCheck.Provider.cs",
             "src/Ravia.Host.iOS/IosNativeHostBackend.Overlay.cs",
             "src/Ravia.Host.iOS/IosNativeViewAdapter.cs",
-            "src/Ravia.Host.Android/IAndroidHostHooks.cs",
-            "src/Ravia.Host.Android/AndroidNativeHostBackend.cs",
-            "src/Ravia.Host.Android/AndroidNativeHostBackend.Overlay.cs",
-            "src/Ravia.Host.Android/AndroidNativeViewAdapter.cs",
+            "src/Ravia.Host.Android.Core/IAndroidHostHooks.cs",
+            "src/Ravia.Host.Android.Core/AndroidNativeHostBackend.cs",
+            "src/Ravia.Host.Android.Core/AndroidNativeHostBackend.Overlay.cs",
+            "src/Ravia.Host.Android.Core/AndroidNativeViewAdapter.cs",
             "samples/Ravia.Samples.M8c2a/MacOsNativeControlAdapter.cs",
             "samples/Ravia.Samples.M8c2a/NativeViewLab.ravia",
             "samples/Ravia.Samples.M8c2a/NativeViewLab.ravia.cs",

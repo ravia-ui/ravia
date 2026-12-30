@@ -1,0 +1,20 @@
+using System.Runtime.CompilerServices;
+using Ravia.Host.Android;
+
+[assembly: TypeForwardedTo(typeof(AndroidActivityResult))]
+[assembly: TypeForwardedTo(typeof(AndroidBackgroundTasks))]
+[assembly: TypeForwardedTo(typeof(AndroidExternalTextureSurface))]
+[assembly: TypeForwardedTo(typeof(AndroidMediaVideoPlayer))]
+[assembly: TypeForwardedTo(typeof(AndroidNativeViewAdapter<>))]
+[assembly: TypeForwardedTo(typeof(AndroidNativeViewLifecycleEvent))]
+[assembly: TypeForwardedTo(typeof(AndroidPermissionResult))]
+[assembly: TypeForwardedTo(typeof(AndroidRaviaActivity))]
+[assembly: TypeForwardedTo(typeof(AndroidRaviaVideo))]
+[assembly: TypeForwardedTo(typeof(AndroidVideoPlugin))]
+[assembly: TypeForwardedTo(typeof(AndroidVulkanSurfaceView))]
+[assembly: TypeForwardedTo(typeof(IAndroidContextNativeHostSurface))]
+[assembly: TypeForwardedTo(typeof(IAndroidHostHooks))]
+[assembly: TypeForwardedTo(typeof(IAndroidLifecycleObserver))]
+[assembly: TypeForwardedTo(typeof(IAndroidNativeHostSurface))]
+[assembly: TypeForwardedTo(typeof(RaviaBackgroundJobService))]
+[assembly: TypeForwardedTo(typeof(RaviaView))]

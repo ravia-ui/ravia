@@ -1,6 +1,7 @@
 """Unit tests for DX2 Step 2.1 native package Cargo test result parsing and negative controls."""
 
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 
@@ -97,6 +98,16 @@ class NativePackageKindAndSpecTests(unittest.TestCase):
 
 
 class NativePackageParserTests(unittest.TestCase):
+    def test_windows_rejection_names_the_invoked_native_target_and_is_not_a_pass(self):
+        for target in ("test-native-layer", "test-native-consumers"):
+            with self.subTest(target=target):
+                result = subprocess.run(["make", "OS=Windows_NT", target], cwd=Path(__file__).resolve().parents[3],
+                                        text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"error: {target} is not yet supported on Windows", result.stderr)
+                evidence = results.read_cargo_package(result.stdout + result.stderr, expected_crate="ravia_native")
+                self.assertTrue(results.judge(evidence))
+
     def test_valid_native_package_run_passes_with_identity_and_discovery(self):
         discovered = inventory.parse_cargo_list_tests(
             "overlay::tests::place_below_clamps: test\n"
@@ -272,6 +283,26 @@ class NativePackageParserTests(unittest.TestCase):
         )
         self.assertTrue(any("silently widened during execution" in p for p in problems), problems)
         self.assertTrue(any("Forbidden case" in p for p in problems), problems)
+
+    def test_filtered_native_consumers_require_exact_discovery_with_multiplicity(self):
+        cmd = ["make", "test-native-consumers", "FILTER=tests::image_"]
+        self.assertEqual("cargo-package", results.kind(cmd))
+        self.assertEqual(("ravia_native", ("default",), "lib"), results.extract_cargo_expectation(cmd))
+        one, two = "tests::image_decode", "tests::image_release"
+        discovery = "".join(f"[native-layer-discovered] {name}\n" for name in (one, two))
+        meta = {"crate": "ravia_native", "features": "default", "target": "lib"}
+
+        def problems(names, prefix=discovery):
+            log = cargo_pkg_log(crate="ravia_native", cases=[(n, "ok") for n in names], filtered=3, meta=meta)
+            return results.read_cargo_package(prefix + log, expected_crate="ravia_native", expected_features=("default",),
+                                              expected_target="lib", allow_filtered=True, require_metadata=True).problems
+
+        self.assertEqual([], problems([one, two]))
+        self.assertTrue(problems([one, two], ""))
+        self.assertTrue(problems([one]))
+        self.assertTrue(problems([one, one]))
+        self.assertTrue(problems([one, two, one]))
+        self.assertTrue(problems([one, "tests::image_other"]))
 
     def test_require_metadata_and_logged_discovery_reconciliation(self):
         # Missing [native-layer] metadata fails when require_metadata=True.

@@ -21,7 +21,6 @@ use crate::abi_m5a::{
 };
 use crate::abi_visual::VisualEffect;
 use crate::atlas::GlyphAtlasKey;
-use crate::atlas_color::{is_potential_emoji, premultiply_rgba8_in_place, ColorGlyphAtlas};
 use crate::atlas_fonts::ExtTextRequest;
 use crate::ffi_m5a::{
     ravia_font_register_file, ravia_font_register_memory, ravia_text_hit_test_ext,
@@ -180,104 +179,10 @@ fn light_palette() -> ThemePalette {
 }
 
 #[test]
-fn m5a1_color_emoji_predicate_premultiply_and_lazy_atlas() {
-    // General Punctuation and ASCII must NEVER trigger OS emoji font mmap
-    for ch in [
-        'A', 'z', '0', ' ', '—', '–', '…', '•', '€', '£', '¥', 'é', 'ł',
-    ] {
-        assert!(
-            !is_potential_emoji(ch),
-            "non-emoji char U+{:04X} should not trigger emoji load",
-            ch as u32
-        );
-    }
-    for ch in ['📸', '✨', '🚀', '❤', '☀', '⭐', '\u{FE0F}'] {
-        assert!(
-            is_potential_emoji(ch),
-            "emoji char U+{:04X} should trigger emoji load",
-            ch as u32
-        );
-    }
-
-    // Premultiply straight RGBA8 math
-    let mut px = [200u8, 100, 50, 128, 255, 255, 255, 0, 10, 20, 30, 255];
-    premultiply_rgba8_in_place(&mut px);
-    assert_eq!(px[0], 100);
-    assert_eq!(px[1], 50);
-    assert_eq!(px[2], 25);
-    assert_eq!(px[3], 128);
-    assert_eq!(&px[4..8], &[0, 0, 0, 0]);
-    assert_eq!(&px[8..12], &[10, 20, 30, 255]);
-
-    // Lazy ColorGlyphAtlas starts unallocated (0 B) and grows 256 -> 512 -> 1024 with epoch bumps
-    let mut color = ColorGlyphAtlas::new();
-    assert!(!color.is_allocated());
-    assert_eq!(color.epoch(), 0);
-    assert_eq!(color.used_bytes(), 0);
-
-    let key0 = GlyphAtlasKey {
-        font_id: cosmic_text::fontdb::ID::dummy(),
-        glyph_id: 1,
-        font_weight: 400,
-        font_size_quarter_px: 96,
-        flags_bits: 0,
-        subpixel_bin_x: 0,
-        subpixel_bin_y: 0,
-    };
-    let sprite = color
-        .pack_premultiplied(key0, 32, 32, 0, 28, vec![255u8; 32 * 32 * 4])
-        .expect("pack first color glyph");
-    assert!(color.is_allocated());
-    assert_eq!(color.width(), 256);
-    assert_eq!(color.height(), 256);
-    assert_eq!(color.used_bytes(), 32 * 32 * 4);
-    assert_eq!(sprite.width, 32);
-
-    // Pack enough 100x100 color glyphs to force growth from 256 -> 512 and bump epoch
-    let start_epoch = color.epoch();
-    for i in 2..12u16 {
-        let mut k = key0;
-        k.glyph_id = i;
-        let _ = color.pack_premultiplied(k, 100, 100, 0, 90, vec![200u8; 100 * 100 * 4]);
-    }
-    assert!(color.width() >= 512);
-    assert!(color.epoch() > start_epoch);
-
-    // ASCII + punctuation shaping on GlyphAtlas never allocates color_atlas
-    let mut ctx = RaviaContext::new();
-    let mut out_g = Vec::new();
-    let mut out_d = Vec::new();
-    let _ = ctx.atlas_mut().shape_and_rasterize_ext(
-        "Hello — world… €100 • ok",
-        ExtTextRequest {
-            font_size: 16.0,
-            line_height: 0.0,
-            font_weight: 400,
-            text_color: literal_rgba(255, 255, 255, 255),
-            no_wrap: false,
-            ellipsis: false,
-            ext: None,
-            spans: &[],
-            max_width_logical: Some(300.0),
-            dpi_scale: 1.0,
-            os_text_scale: 1.0,
-            text_direction: 0,
-            ambient_rtl: false,
-            is_text_align_physical: false,
-        },
-        [0.0, 0.0],
-        100.0,
-        &mut out_g,
-        &mut out_d,
-    );
-    assert!(!ctx.atlas().color_atlas().is_allocated());
-}
-
-#[test]
 #[allow(clippy::too_many_lines)]
 fn m5a1_custom_font_ffi_typography_prewrap_and_layout_cache() {
     let mut ctx = RaviaContext::new();
-    let font_bytes = include_bytes!("../assets/RaviaFallback-Regular.ttf");
+    let font_bytes = include_bytes!("../../ravia_text/assets/RaviaFallback-Regular.ttf");
 
     // Null/invalid FFI guards
     assert_eq!(
@@ -323,7 +228,7 @@ fn m5a1_custom_font_ffi_typography_prewrap_and_layout_cache() {
 
     // Valid file registration via mmap under alias ID 2
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let font_path = manifest_dir.join("assets/RaviaFallback-Regular.ttf");
+    let font_path = manifest_dir.join("../ravia_text/assets/RaviaFallback-Regular.ttf");
     let path_str = font_path.to_str().unwrap();
     assert_eq!(
         unsafe {
@@ -1459,9 +1364,9 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
             RaviaStatus::InvalidArgument
         );
     }
-    assert!(font_ctx.atlas().font_registry.is_empty());
+    assert!(font_ctx.atlas().registered_families().is_empty());
 
-    let fallback_ttf: &[u8] = include_bytes!("../assets/RaviaFallback-Regular.ttf");
+    let fallback_ttf: &[u8] = include_bytes!("../../ravia_text/assets/RaviaFallback-Regular.ttf");
     unsafe {
         assert_eq!(
             ravia_font_register_memory(
@@ -1474,8 +1379,12 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
         );
     }
     drop(guard);
-    assert_eq!(font_ctx.atlas().font_registry.len(), 1);
-    assert!(font_ctx.atlas().font_registry.resolve_name(42).is_some());
+    assert_eq!(font_ctx.atlas().registered_families().len(), 1);
+    assert!(font_ctx
+        .atlas()
+        .registered_families()
+        .resolve_name(42)
+        .is_some());
 
     // Clearing custom fonts removes the custom family & rebuilds FontSystem while preserving OS/fallback text
     unsafe {
@@ -1484,8 +1393,12 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
             RaviaStatus::Ok
         );
     }
-    assert!(font_ctx.atlas().font_registry.is_empty());
-    assert!(font_ctx.atlas().font_registry.resolve_name(42).is_none());
+    assert!(font_ctx.atlas().registered_families().is_empty());
+    assert!(font_ctx
+        .atlas()
+        .registered_families()
+        .resolve_name(42)
+        .is_none());
     let (w_after, h_after) = font_ctx
         .atlas_mut()
         .measure_text("StillWorks", 16.0, 20.0, 400, None);
@@ -1661,213 +1574,6 @@ fn narrow_flex_wrap_row_with_bold_and_normal_text_does_not_explode_min_content_h
 }
 
 #[test]
-fn g11_custom_font_retains_family_across_weights_and_styles() {
-    const CUSTOM_ID: u16 = 77;
-    let mut ctx = RaviaContext::new();
-    let fallback_ttf = include_bytes!("../assets/RaviaFallback-Regular.ttf").to_vec();
-    assert!(ctx
-        .atlas_mut()
-        .register_font_memory(CUSTOM_ID, fallback_ttf));
-    let registered_ids: Vec<cosmic_text::fontdb::ID> =
-        ctx.atlas().font_registry.face_ids(CUSTOM_ID).to_vec();
-    assert!(
-        !registered_ids.is_empty(),
-        "expected registered fontdb::IDs for custom family"
-    );
-
-    let ext = NodeExt {
-        font_family_id: CUSTOM_ID,
-        ..NodeExt::default()
-    };
-
-    let expected_custom_name = ctx
-        .atlas()
-        .font_registry
-        .resolve_name(CUSTOM_ID)
-        .expect("custom family name")
-        .to_string();
-
-    for weight in [300_u16, 400, 500, 600, 700, 800] {
-        let req = ExtTextRequest {
-            font_size: 32.0,
-            line_height: 0.0,
-            font_weight: weight,
-            text_color: literal_rgba(24, 23, 27, 255),
-            no_wrap: true,
-            ellipsis: false,
-            ext: Some(&ext),
-            spans: &[],
-            max_width_logical: None,
-            dpi_scale: 2.0,
-            os_text_scale: 1.0,
-            text_direction: 0,
-            ambient_rtl: false,
-            is_text_align_physical: false,
-        };
-        let entry = ctx.atlas_mut().get_or_build_rich_layout("Preferences", req);
-        let line = ctx.atlas().rich_cache.lines[entry.line_start as usize];
-        let g_start = line.glyph_start as usize;
-        let g_end = g_start + line.glyph_len as usize;
-        assert!(g_end > g_start, "expected glyphs at weight {weight}");
-        for g in &ctx.atlas().rich_cache.glyphs[g_start..g_end] {
-            let face = ctx
-                .atlas()
-                .font_system
-                .db()
-                .face(g.font_id)
-                .expect("shaped glyph face exists");
-            assert!(
-                face.families
-                    .iter()
-                    .any(|(fam, _)| fam == &expected_custom_name),
-                "weight {weight} fell back to {:?} instead of custom family {expected_custom_name:?}",
-                face.families
-            );
-            assert_eq!(
-                g.font_weight, weight,
-                "ResolvedSpanAttrs must preserve requested weight {weight} for swash/faux_bold"
-            );
-        }
-    }
-}
-
-#[test]
-fn g11_custom_multi_face_family_matches_italic_style_distinctly() {
-    const SERIF_ID: u16 = 78;
-    let georgia_reg = std::path::Path::new("/System/Library/Fonts/Supplemental/Georgia.ttf");
-    let georgia_ita = std::path::Path::new("/System/Library/Fonts/Supplemental/Georgia Italic.ttf");
-    if !(georgia_reg.exists() && georgia_ita.exists()) {
-        return;
-    }
-
-    let mut ctx = RaviaContext::new();
-    assert!(ctx.atlas_mut().register_font_file(SERIF_ID, georgia_reg));
-    assert!(ctx.atlas_mut().register_font_file(SERIF_ID, georgia_ita));
-    let serif_ids: Vec<cosmic_text::fontdb::ID> =
-        ctx.atlas().font_registry.face_ids(SERIF_ID).to_vec();
-    assert_eq!(serif_ids.len(), 2);
-
-    let reg_face_id = serif_ids[0];
-    let ita_face_id = serif_ids[1];
-    for (italic, expected_id) in [(false, reg_face_id), (true, ita_face_id)] {
-        for weight in [400_u16, 600, 700] {
-            let serif_ext = NodeExt {
-                font_family_id: SERIF_ID,
-                flags: if italic {
-                    crate::abi_m5a::NODE_EXT_FLAG_ITALIC
-                } else {
-                    0
-                },
-                ..NodeExt::default()
-            };
-            let req = ExtTextRequest {
-                font_size: 40.0,
-                line_height: 0.0,
-                font_weight: weight,
-                text_color: literal_rgba(24, 23, 27, 255),
-                no_wrap: true,
-                ellipsis: false,
-                ext: Some(&serif_ext),
-                spans: &[],
-                max_width_logical: None,
-                dpi_scale: 2.0,
-                os_text_scale: 1.0,
-                text_direction: 0,
-                ambient_rtl: false,
-                is_text_align_physical: false,
-            };
-            let entry = ctx.atlas_mut().get_or_build_rich_layout("2025", req);
-            let line = ctx.atlas().rich_cache.lines[entry.line_start as usize];
-            let g_start = line.glyph_start as usize;
-            let g_end = g_start + line.glyph_len as usize;
-            assert!(g_end > g_start);
-            for g in &ctx.atlas().rich_cache.glyphs[g_start..g_end] {
-                assert_eq!(
-                    g.font_id, expected_id,
-                    "italic={italic} weight={weight} should select face {expected_id:?}, got {:?}",
-                    g.font_id
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn g11_variable_ttf_retains_family_and_widens_across_weights() {
-    const VAR_ID: u16 = 79;
-    let ny_path = std::path::Path::new("/System/Library/Fonts/NewYork.ttf");
-    if !ny_path.exists() {
-        return;
-    }
-
-    let mut ctx = RaviaContext::new();
-    assert!(ctx.atlas_mut().register_font_file(VAR_ID, ny_path));
-    let expected_name = ctx
-        .atlas()
-        .font_registry
-        .resolve_name(VAR_ID)
-        .expect("NewYork family name")
-        .to_string();
-
-    let ext = NodeExt {
-        font_family_id: VAR_ID,
-        ..NodeExt::default()
-    };
-
-    let mut width_400 = 0.0_f32;
-    let mut width_700 = 0.0_f32;
-    for weight in [300_u16, 400, 500, 600, 700, 800] {
-        let req = ExtTextRequest {
-            font_size: 36.0,
-            line_height: 0.0,
-            font_weight: weight,
-            text_color: literal_rgba(24, 23, 27, 255),
-            no_wrap: true,
-            ellipsis: false,
-            ext: Some(&ext),
-            spans: &[],
-            max_width_logical: None,
-            dpi_scale: 2.0,
-            os_text_scale: 1.0,
-            text_direction: 0,
-            ambient_rtl: false,
-            is_text_align_physical: false,
-        };
-        let entry = ctx
-            .atlas_mut()
-            .get_or_build_rich_layout("Preferences 2025", req);
-        let line = ctx.atlas().rich_cache.lines[entry.line_start as usize];
-        let g_start = line.glyph_start as usize;
-        let g_end = g_start + line.glyph_len as usize;
-        assert!(g_end > g_start);
-        for g in &ctx.atlas().rich_cache.glyphs[g_start..g_end] {
-            let face = ctx
-                .atlas()
-                .font_system
-                .db()
-                .face(g.font_id)
-                .expect("shaped glyph face exists");
-            assert!(
-                face.families.iter().any(|(fam, _)| fam == &expected_name),
-                "weight {weight} fell back to {:?} instead of {expected_name:?}",
-                face.families
-            );
-            assert_eq!(g.font_weight, weight);
-        }
-        if weight == 400 {
-            width_400 = entry.measured_w_px;
-        } else if weight == 700 {
-            width_700 = entry.measured_w_px;
-        }
-    }
-
-    assert!(
-        width_700 > width_400,
-        "Expected variable TTF wght=700 width ({width_700}) > wght=400 width ({width_400})"
-    );
-}
-
-#[test]
 fn m5a1_primitive_instance_is_80_bytes() {
     assert_eq!(size_of::<PrimitiveInstance>(), 80);
 }
@@ -1947,4 +1653,96 @@ fn image_crossfade_alpha_and_bg_fade_trigger_zero_taffy_relayouts() {
 
     // Only Frame 1 solved Taffy; all 0.1 -> 0.5 -> 0.9 -> 1.0 -> settled frames reused layout_cache!
     assert_eq!(ctx.layout_solve_count(), 1);
+}
+
+#[test]
+fn font_replacement_survives_background_trim() {
+    const FAMILY: u16 = 778;
+    let fallback = include_bytes!("../../ravia_text/assets/RaviaFallback-Regular.ttf");
+    let golden = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../src/Ravia.Testing/Assets/RaviaGoldenSans-Regular.ttf"),
+    )
+    .expect("Golden Sans fixture");
+    let register = |ctx: &mut RaviaContext, font: &[u8]| {
+        // SAFETY: The context is exclusively borrowed and both fixtures fit in u32.
+        unsafe { ravia_font_register_memory(ctx, FAMILY, font.as_ptr(), font.len() as u32) }
+    };
+
+    let mut ctx = RaviaContext::new();
+    let mut renderer = RaviaHeadless::create(128, 64).expect("headless renderer");
+    renderer.set_theme(&dark_palette());
+    let mut style = default_style();
+    style.font_size = 24.0;
+    style.text_color = literal_rgba(255, 255, 255, 255);
+    style.background = literal_rgba(0, 0, 0, 255);
+    let mut node = make_node(ELEMENT_KIND_TEXT, style);
+    let text = "WiWi";
+    node.text_utf8_length = text.len() as u32;
+    let ext = NodeExt {
+        font_family_id: FAMILY,
+        ..NodeExt::default()
+    };
+    let ext_index = 1_u16;
+    let mut layout = LayoutBox::default();
+    let packet = FramePacket {
+        nodes: &raw const node,
+        layout_boxes_out: &raw mut layout,
+        node_count: 1,
+        root_node_index: 0,
+        utf8_bytes: text.as_ptr(),
+        utf8_byte_count: text.len() as u32,
+        logical_width: 128.0,
+        logical_height: 64.0,
+        dpi_scale: 1.0,
+        os_text_scale: 1.0,
+        node_ext_indices: &raw const ext_index,
+        node_exts: &raw const ext,
+        node_ext_count: 1,
+        ..FramePacket::empty()
+    };
+    // SAFETY: Packet buffers live throughout the test, with exclusive access to layout.
+    let mut frame = unsafe { validate_frame_packet(&raw const packet) }.unwrap();
+    let mut render = |renderer: &mut RaviaHeadless, ctx: &mut RaviaContext| {
+        let mut pixels = vec![0; 128 * 64 * 4];
+        let stats = renderer
+            .render_rgba8(ctx, &mut frame, Some(&mut pixels))
+            .unwrap();
+        assert_eq!(stats.glyph_count, 4);
+        pixels
+    };
+
+    let guard = crate::tests_m5a2::SVG_FONT_WRITERS.lock().unwrap();
+    assert_eq!(register(&mut ctx, fallback), RaviaStatus::Ok);
+    let original = render(&mut renderer, &mut ctx);
+    let solves = ctx.layout_solve_count();
+    // SAFETY: The context is live and exclusively borrowed.
+    let cleared = unsafe { crate::ffi_m5a::ravia_font_clear_custom(&raw mut ctx) };
+    assert_eq!(cleared, RaviaStatus::Ok);
+    assert_eq!(
+        crate::ffi_m5a2::ravia_svg_clear_custom_fonts(),
+        RaviaStatus::Ok
+    );
+    assert_eq!(register(&mut ctx, &golden), RaviaStatus::Ok);
+    assert_eq!(
+        crate::ffi_m5a2::ravia_svg_clear_custom_fonts(),
+        RaviaStatus::Ok
+    );
+    drop(guard);
+
+    let replacement = render(&mut renderer, &mut ctx);
+    assert!(ctx.layout_solve_count() > solves);
+    assert!(
+        replacement != original,
+        "reused the previous family's glyphs"
+    );
+    // SAFETY: Both handles are live and exclusively borrowed during the trim.
+    let trimmed =
+        unsafe { crate::ravia_headless_trim_image_cache(&raw mut renderer, &raw mut ctx, 1) };
+    assert_eq!(trimmed, RaviaStatus::Ok);
+    assert_eq!(
+        ctx.atlas().registered_families().resolve_name(FAMILY),
+        Some("RaviaGoldenSans")
+    );
+    assert!(render(&mut renderer, &mut ctx) == replacement);
 }

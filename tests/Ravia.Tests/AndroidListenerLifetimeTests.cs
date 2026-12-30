@@ -10,14 +10,23 @@ namespace Ravia.Tests;
 /// </summary>
 public sealed class AndroidListenerLifetimeTests
 {
+    [Fact]
+    public void VideoImageListener_IsNeverDisposed() =>
+        AssertLateListener("Ravia.Video.Android/AndroidMediaVideoPlayer.cs", "_imageListener");
+
+    [Fact]
+    public void CameraListener_IsNeverDisposed() =>
+        AssertLateListener("Ravia.Camera.Android/AndroidCameraService.cs", "_nativeCallback");
+
     [Theory]
-    [InlineData("Ravia.Host.Android/AndroidMediaVideoPlayer.cs", "_imageListener")]
-    [InlineData("Ravia.Host.Android/AndroidExternalTextureSurface.cs", "_listener")]
-    [InlineData("Ravia.Host.Android/AndroidChoreographerDriver.cs", "_callback")]
-    [InlineData("Ravia.Host.Android/RaviaView.cs", "_activityCallbacks")]
-    [InlineData("Ravia.Host.Android/AndroidRaviaActivity.cs", "_backInvokedCallback")]
-    [InlineData("Ravia.Camera.Android/AndroidCameraService.cs", "_nativeCallback")]
-    public void ListenerThatMayBeCalledLate_IsNeverDisposed(string file, string field)
+    [InlineData("Ravia.Host.Android.Core/AndroidExternalTextureSurface.cs", "_listener")]
+    [InlineData("Ravia.Host.Android.Core/AndroidChoreographerDriver.cs", "_callback")]
+    [InlineData("Ravia.Host.Android.Core/RaviaView.cs", "_activityCallbacks")]
+    [InlineData("Ravia.Host.Android.Core/AndroidRaviaActivity.cs", "_backInvokedCallback")]
+    public void ListenerThatMayBeCalledLate_IsNeverDisposed(string file, string field) =>
+        AssertLateListener(file, field);
+
+    private static void AssertLateListener(string file, string field)
     {
         string source = Read(file);
 
@@ -32,7 +41,7 @@ public sealed class AndroidListenerLifetimeTests
     [Fact]
     public void DisposedRaviaView_LeavesItsParentAlone_AndSurvivesLateCalls()
     {
-        string source = Read("Ravia.Host.Android/RaviaView.cs");
+        string source = Read("Ravia.Host.Android.Core/RaviaView.cs");
         string dispose = source[source.IndexOf("void Dispose(bool disposing)", StringComparison.Ordinal)..];
 
         // RemoveAllViews would tell children that are already detached a second time.

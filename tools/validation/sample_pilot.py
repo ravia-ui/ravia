@@ -227,7 +227,8 @@ CATALOG: tuple[SampleSpec, ...] = (
     _desktop_sw("M14"),
     _desktop_sw("M16"),
     _mobile("M10.Android", "android", "net11.0-android", "android-arm64", "three",
-            ("src/Ravia.Host.Android/Ravia.Host.Android.csproj", "samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj"),
+            ("src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj", "src/Ravia.Video.Android/Ravia.Video.Android.csproj",
+             "samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj"),
             assets=("SciFiHelmet-astc.glb",)),
     _mobile("M2c.Android", "android", "net11.0-android", "android-arm64", "default",
             ("src/Ravia.Host.Android/Ravia.Host.Android.csproj", "src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj",
@@ -632,6 +633,8 @@ def build_desktop_pilot_jobs(
                 "native/ravia_frame",
                 "native/ravia_geometry",
                 "native/ravia_layout",
+                "native/ravia_text",
+                "native/ravia_images",
                 "native/third_party",
                 *(("native/ravia_three",) if flavor == "three" else ()),
             )

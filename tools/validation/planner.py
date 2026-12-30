@@ -49,7 +49,7 @@ FIXTURE_DEFAULTS = {"build_check": None, "outputs": [], "note": None}
 PACKAGE_VARIANT_DEFAULTS = {"lint_check": None, "coverage_check": None}
 # focus: the closest cases, chosen when the whole suite is not needed anyway. consumer: cases of a real consumer
 # that check the contract behind this code, so a private edit needs them too.
-GROUP_KINDS = {"focus", "consumer"}
+GROUP_KINDS = {"focus", "consumer", "linked"}
 STAGES = {"task", "integration", "full", "prerequisite"}
 LAYERS = frozenset({
     "Applications",
@@ -473,7 +473,7 @@ class Composer:
 
     def select_checks(self):
         for item in self.catalog.values():
-            if item["stage"] in ("full", "prerequisite"):
+            if item["stage"] in ("full", "prerequisite") or item["on"] == "groups":
                 continue
             is_integration = item["stage"] == "integration"
             target_chains = self.full_chains if is_integration else self.chains
@@ -507,7 +507,7 @@ class Composer:
                 self.select(check, f"{paths[0]} belongs to {name}" if paths else hits[0], required=req)
                 self.reached.update(paths)
             for group in module["test_groups"]:
-                if is_private and group["check"] not in priv_checks and group["kind"] != "consumer":
+                if is_private and group["check"] not in priv_checks and group["kind"] not in ("consumer", "linked"):
                     continue
                 found = [path for path in paths if any(matches(glob, path) for glob in group["inputs"])]
                 if found:
@@ -581,6 +581,12 @@ class Composer:
                 self.select(templates["shell"], "Shell scripts changed", files=[path])
                 self.reached.add(path)
 
+    def runs_container(self, check):
+        """A filtered suite need not include an independently selected nested check."""
+        if not check or self.catalog[check]["suite"]:
+            return check in self.whole
+        return self.selected.get((check, ""), {}).get("required", False)
+
     def settle_suites(self):
         """Choose each suite whole or filtered, and drop cases that already run in it."""
         for suite, reasons in self.whole.items():
@@ -592,7 +598,7 @@ class Composer:
                     for reason in case["reasons"]:
                         self.select(suite, reason)
         for check, item in self.catalog.items():
-            if item["within"] in self.whole:
+            if self.runs_container(item["within"]):
                 self.selected.pop((check, ""), None)
 
     def built_by(self, keys):
@@ -771,7 +777,7 @@ class Composer:
             return f"Covered by {item['covered_by']}"
         if item["stage"] == "full":
             return "Only for full validation"
-        if item["within"] in self.whole:
+        if self.runs_container(item["within"]):
             return f"Runs within {item['within']}"
         return "No changed input reaches it"
 

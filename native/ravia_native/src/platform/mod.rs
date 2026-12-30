@@ -1,5 +1,5 @@
 //! Target-specific native platform modules, pre-`unsafe` surface handle validation, `wgpu`
-//! backend/surface/device dispatch, and lazy OS font-fallback & image-decode routing (`M9.1A`).
+//! and backend/surface/device dispatch (`M9.1A`).
 //!
 //! Each OS owns a dedicated subdirectory (`apple/`, `android/`, `windows/`, `linux/`) while
 //! Taffy layout, shaders, single-pass rendering, adapter selection, and `tiny-skia` software
@@ -15,8 +15,6 @@ use crate::abi_surface::{
     SURFACE_KIND_ANDROID_NATIVE_WINDOW, SURFACE_KIND_CORE_ANIMATION_LAYER, SURFACE_KIND_NONE,
     SURFACE_KIND_WAYLAND, SURFACE_KIND_WIN32, SURFACE_KIND_X11,
 };
-use crate::image_decode::RaviaDecodedImage;
-use crate::system_font_fallback::{OsFallbackMatch, OsFallbackQuery};
 
 /// Structured pre-`unsafe` surface descriptor validation error (`M9.0` `D2`, `M9.1A`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -300,79 +298,3 @@ pub unsafe fn configure_surface_edr(desc: &RaviaSurfaceDesc, format: wgpu::Textu
 /// No-op on non-macOS targets; kept `unsafe` for cross-target signature parity with macOS.
 #[cfg(not(target_os = "macos"))]
 pub const unsafe fn configure_surface_edr(_desc: &RaviaSurfaceDesc, _format: wgpu::TextureFormat) {}
-
-/// Dispatches a lazy OS system-font fallback query to the active target OS backend.
-#[cfg(target_vendor = "apple")]
-#[must_use]
-pub(crate) fn query_os_font_fallback(query: OsFallbackQuery) -> Option<OsFallbackMatch> {
-    apple::font_fallback::query_os_font_fallback(query)
-}
-
-/// Dispatches a lazy OS system-font fallback query to the active target OS backend.
-#[cfg(target_os = "android")]
-#[must_use]
-pub(crate) fn query_os_font_fallback(query: OsFallbackQuery) -> Option<OsFallbackMatch> {
-    android::font_fallback::query_os_font_fallback(query)
-}
-
-/// Dispatches a lazy OS system-font fallback query to the active target OS backend.
-#[cfg(target_os = "windows")]
-#[must_use]
-pub(crate) const fn query_os_font_fallback(query: OsFallbackQuery) -> Option<OsFallbackMatch> {
-    windows::font_fallback::query_os_font_fallback(query)
-}
-
-/// Dispatches a lazy OS system-font fallback query to the active target OS backend.
-#[cfg(target_os = "linux")]
-#[must_use]
-pub(crate) const fn query_os_font_fallback(query: OsFallbackQuery) -> Option<OsFallbackMatch> {
-    linux::font_fallback::query_os_font_fallback(query)
-}
-
-/// Dispatches a lazy OS system-font fallback query to the active target OS backend.
-#[cfg(not(any(
-    target_vendor = "apple",
-    target_os = "android",
-    target_os = "windows",
-    target_os = "linux"
-)))]
-#[must_use]
-pub(crate) const fn query_os_font_fallback(_query: OsFallbackQuery) -> Option<OsFallbackMatch> {
-    None
-}
-
-/// Decodes `encoded` through the active OS native subsampled fast path when available
-/// (`CGImageSource` on Apple), propagating [`RaviaStatus::ImageTooLarge`] immediately and
-/// invoking `fallback` on unsupported formats or non-Apple targets.
-///
-/// # Errors
-/// Returns [`RaviaStatus::ImageTooLarge`] or any status returned by `fallback`.
-pub(crate) fn decode_with_os_fast_path<F>(
-    encoded: &[u8],
-    max_width_px: u32,
-    max_height_px: u32,
-    max_edge_px: u32,
-    fallback: F,
-) -> Result<RaviaDecodedImage, RaviaStatus>
-where
-    F: FnOnce() -> Result<RaviaDecodedImage, RaviaStatus>,
-{
-    #[cfg(target_vendor = "apple")]
-    {
-        match apple::image_decode::decode_apple_fit(
-            encoded,
-            max_width_px,
-            max_height_px,
-            max_edge_px,
-        ) {
-            Ok(img) => Ok(img),
-            Err(RaviaStatus::ImageTooLarge) => Err(RaviaStatus::ImageTooLarge),
-            Err(_) => fallback(),
-        }
-    }
-    #[cfg(not(target_vendor = "apple"))]
-    {
-        let _ = (encoded, max_width_px, max_height_px, max_edge_px);
-        fallback()
-    }
-}

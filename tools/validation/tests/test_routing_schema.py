@@ -424,8 +424,25 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
             snapshot.add(path, "committed: modified")
         return planner.compose(snapshot, self.graph, self.graph, self.manifest)
 
+    def test_full_escalation_keeps_all_standalone_integration_checks(self):
+        catalog = json.loads((ROOT / "tools/validation/modules.json").read_text(encoding="utf-8"))
+        # Per-app templates are covered by aot.desktop. Scans are nested in their full suites.
+        standalone = {item["id"] for item in catalog["checks"]
+                      if item.get("stage") == "integration" and not item.get("each") and not item.get("within")}
+        self.assertLessEqual(standalone, set(catalog["full_integration"]))
+        plan = self._plan("Directory.Build.props")
+        self.assertEqual("full", plan["mode"])
+        extras = {item["check"]: item for item in plan["integration_extras"]}
+        consumer = extras["android.consumers"]
+        self.assertIn("package.pack", extras)
+        self.assertIn("package.pack", consumer["depends"])
+        self.assertEqual(["make", "check-android-consumers", "PREVIOUS_FEED=artifacts/nuget-previous"],
+                         consumer["command"])
+        self.assertLessEqual({"dotnet", "maui-mobile", "Android SDK", "Android NDK", "cargo", "python3",
+                              "artifacts/nuget-previous"}, set(consumer["tools"]))
+
     def test_all_manifest_modules_have_canonical_layer_and_owner_matching_inventory(self):
-        self.assertEqual(71, len(self.manifest["modules"]))
+        self.assertEqual(76, len(self.manifest["modules"]))
         for module in self.manifest["modules"]:
             mid = module["id"]
             self.assertIn(mid, inventory_audit.AREA_BY_MODULE, mid)
@@ -438,6 +455,7 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
         by_id = {m["id"]: m for m in self.manifest["modules"]}
         node_to_mod = {p: m["id"] for m in self.manifest["modules"] for p in m["projects"]}
         key_owners = ("maps", "engine", "gpu", "native-frame", "native-engine", "controls", "host-android",
+                      "native-images", "native-text", "host-android-core", "video-android",
                       "rust-bindings", "sqlite", "tests-ravia", "tests-integration", "tests-rust", "tests-sqlite", "tests-runtime", "tests-controls", "tests-portable", "tests-maps", "tests-maplibre")
         for mid in key_owners:
             mod = by_id[mid]
@@ -471,11 +489,11 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
         self.assertEqual([], [c for c in m0_plan["integration_extras"] if c["check"] == "aot.M0"][0]["deferred_integration"])
 
         # Mixed edit attributes deferred integration per changed module.
-        mixed = self._plan("src/Ravia.LanguageServer/Program.cs", "src/Ravia.Host.Android/FrameDeliveryWatch.cs")
+        mixed = self._plan("src/Ravia.LanguageServer/Program.cs", "src/Ravia.Host.Android.Core/FrameDeliveryWatch.cs")
         lsp_check, = [c for c in mixed["checks"] if c["check"] == "test.language-server"]
         android_build, = [c for c in mixed["checks"]
                           if c["check"] == "build.strict"
-                          and c["subject"] == "src/Ravia.Host.Android/Ravia.Host.Android.csproj"]
+                          and c["subject"] == "src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj"]
         self.assertIn("scan.render-signature", lsp_check["deferred_integration"])
         self.assertNotIn("aot.mobile-android", lsp_check["deferred_integration"])
         self.assertNotIn("build.android", lsp_check["deferred_integration"])

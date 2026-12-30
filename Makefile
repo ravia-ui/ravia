@@ -2,7 +2,7 @@
 
 # Goals that build Rust run once more under tools/validation/cleanup.py, which owns native/target.
 # Gates get a disposable root, builds a kept one. A baseline snapshot disposes of its own copy.
-RUST_GATES := ci lint fmt fmt-check test test-lane test-native-layer test-macos coverage check check-rust-mobile check-three-flavour check-software-optout check-native-modes aot-check aot-check-mobile pack verify-nuget verify-web verify-web-parity bench quick affected engine-probe schedule-trial sample-pilot
+RUST_GATES := ci lint fmt fmt-check test test-lane test-native-layer test-native-consumers test-macos coverage check check-rust-mobile check-three-flavour check-software-optout check-native-modes check-android-consumers aot-check aot-check-mobile pack verify-nuget verify-web verify-web-parity bench quick affected engine-probe schedule-trial sample-pilot
 RUST_KEEPS := build build-release build-three build-ios build-android build-ios-three build-android-three build-mobile clean clean-temp
 ifneq ($(OS),Windows_NT)
 ifneq ($(RAVIA_RUN_EXTERNAL),$(CURDIR))
@@ -47,7 +47,7 @@ ifeq ($(shell uname -s),Darwin)
 export MACOSX_DEPLOYMENT_TARGET ?= 13.0
 # Cargo loads host proc macros during the build, before a post-build repair can run.
 # Respect Cargo configuration and explicit overrides, including an empty opt-out.
-ifneq ($(filter ci lint coverage test-native-layer,$(MAKECMDGOALS)),)
+ifneq ($(filter ci lint coverage test-native-layer test-native-consumers,$(MAKECMDGOALS)),)
 ifeq ($(origin CARGO_BUILD_RUSTC_WRAPPER),undefined)
 # On macOS Make 3.81, $(shell ...) cannot see command-line home overrides.
 ifeq ($(filter command,$(origin CARGO_HOME) $(origin HOME)),)
@@ -62,21 +62,22 @@ DOTNET_SLN := RaviaUi.slnx
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
 M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
 # Explicit package × feature sets (keep synchronized with tools/validation/modules.json):
-#   default     : --workspace (ravia_frame, ravia_geometry, ravia_layout, ravia_native[software-renderer], ravia_three[basisu])
-#   no-software : ravia_frame + ravia_geometry + ravia_layout + ravia_native (--no-default-features)
-#   three       : ravia_frame + ravia_geometry + ravia_layout + ravia_native[default,three] + ravia_three[default]
-RUST_NOSW_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_native --no-default-features
-RUST_THREE_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_native -p ravia_three --features ravia_native/three
-# Single-library cdylib/staticlib cross-check (ravia_native links ravia_frame, ravia_geometry, ravia_layout & ravia_three transitively).
+#   default     : --workspace (ravia_frame, ravia_geometry, ravia_layout, ravia_text, ravia_images, ravia_native[software-renderer], ravia_three[basisu])
+#   no-software : ravia_frame + ravia_geometry + ravia_layout + ravia_text + ravia_images + ravia_native (--no-default-features)
+#   three       : ravia_frame + ravia_geometry + ravia_layout + ravia_text + ravia_images + ravia_native[default,three] + ravia_three[default]
+RUST_NOSW_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_text -p ravia_images -p ravia_native --no-default-features
+RUST_THREE_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_text -p ravia_images -p ravia_native -p ravia_three --features ravia_native/three
+# Single-library cdylib/staticlib cross-check (ravia_native links ravia_frame, ravia_geometry, ravia_layout, ravia_text, ravia_images & ravia_three transitively).
 RUST_THREE_LIB_ARGS := -p ravia_native --features three
 RUST_THREE_TARGET := native/target/three
 # Source opt-out software-renderer build (`--no-default-features`), isolated in its own target dir.
 RUST_NOSW_TARGET := native/target/no-software
 # Approved standalone workspace library crates runnable via `make test-native-layer CRATE=<crate>`.
-NATIVE_LAYER_CRATES := ravia_frame ravia_geometry ravia_layout
+NATIVE_LAYER_CRATES := ravia_frame ravia_geometry ravia_layout ravia_images ravia_text
+native_test_filters = $(foreach t,$(subst |, ,$(FILTER)),"$(t)")
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj
 
-.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-native-layer test-portable test-macos test-web-sln check-native-modes worktree-add worktree-list worktree-remove coverage aot-check aot-check-mobile docs docs-serve model-tool-test pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage rust-adopt
+.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-native-layer test-native-consumers test-portable test-macos test-web-sln check-native-modes check-android-consumers worktree-add worktree-list worktree-remove coverage aot-check aot-check-mobile docs docs-serve model-tool-test pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage rust-adopt
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -311,25 +312,26 @@ test-lane: ## Run fast single-project tests for a parallel lane without lingerin
 		$(call dx_time,test.lane) dotnet test $(test_reports) -nr:false $(test_lane_native_args) "$(PROJECT)"; \
 	fi
 
+test-native-consumers: ## Run filtered façade consumers of a private native service edit (FILTER=...)
+test-native-consumers: override CRATE := ravia_native
 test-native-layer: ## Run isolated unit tests for one approved native workspace crate in a disposable Cargo root (CRATE=ravia_geometry [FILTER=...])
+test-native-layer test-native-consumers:
 ifeq ($(OS),Windows_NT)
-	@echo "error: test-native-layer is not yet supported on Windows (managed cleanup/isolation wrapper is Unix-only); run the full native validation path instead." >&2
+	@echo "error: $@ is not yet supported on Windows (managed cleanup/isolation wrapper is Unix-only); run the full native validation path instead." >&2
 	@exit 2
 else
-	@case "$(CRATE)" in \
-		"") \
-			echo "usage: make test-native-layer CRATE=<crate> (approved: $(NATIVE_LAYER_CRATES))" >&2; \
-			exit 2 ;; \
-		ravia_frame|ravia_geometry|ravia_layout) ;; \
-		*) \
-			echo "error: CRATE='$(CRATE)' is not in approved NATIVE_LAYER_CRATES ($(NATIVE_LAYER_CRATES))" >&2; \
-			exit 2 ;; \
+	@case "$@/$(CRATE)" in \
+		test-native-consumers/ravia_native) \
+			[ -n "$(strip $(FILTER))" ] || { echo "error: test-native-consumers requires FILTER" >&2; exit 2; } ;; \
+		test-native-layer/) \
+			echo "usage: make test-native-layer CRATE=<crate> (approved: $(NATIVE_LAYER_CRATES))" >&2; exit 2 ;; \
+		test-native-layer/ravia_frame|test-native-layer/ravia_geometry|test-native-layer/ravia_layout|test-native-layer/ravia_images|test-native-layer/ravia_text) ;; \
+		*) echo "error: CRATE='$(CRATE)' is not in approved NATIVE_LAYER_CRATES ($(NATIVE_LAYER_CRATES))" >&2; exit 2 ;; \
 	esac
 	@echo "[native-layer] crate=$(CRATE) features=default target=lib"
-	@if [ -z "$(FILTER)" ]; then \
-		cargo test --quiet --locked --manifest-path $(RUST_MANIFEST) -p "$(CRATE)" --lib -- --list | awk '/: test$$/ {sub(/: test$$/, ""); print "[native-layer-discovered] " $$0}'; \
-	fi
-	$(call dx_time,test.native-layer.$(CRATE)) cargo test --locked --manifest-path $(RUST_MANIFEST) -p "$(CRATE)" --lib $(if $(FILTER),-- $(foreach t,$(subst |, ,$(FILTER)),"$(t)"),)
+	@discovered=$$(cargo test --quiet --locked --manifest-path $(RUST_MANIFEST) -p "$(CRATE)" --lib -- --list $(native_test_filters)) || exit $$?; \
+		printf '%s\n' "$$discovered" | awk '/: test$$/ {sub(/: test$$/, ""); print "[native-layer-discovered] " $$0; count++} END {exit !count}'
+	$(call dx_time,test.native-layer.$(CRATE)) cargo test --locked --manifest-path $(RUST_MANIFEST) -p "$(CRATE)" --lib -- $(native_test_filters)
 endif
 
 test-portable: ## Run isolated portable ManagedOnly test solution (zero Cargo, zero desktop/mobile hosts)
@@ -340,6 +342,12 @@ test-macos: ## Run isolated macOS desktop host test solution (Ravia.MacOS.slnx)
 
 test-web-sln: ## Run isolated Web test solution (solutions/Ravia.Web.slnx) in ManagedOnly mode
 	dotnet test $(test_reports) solutions/Ravia.Web.slnx -nr:false -p:RaviaNativeMode=ManagedOnly
+
+check-android-consumers: ## Publish lean source and legacy package probes (after make pack, PREVIOUS_FEED=<original packages>)
+	@test -n "$(PREVIOUS_FEED)" || { echo "PREVIOUS_FEED must name the previous local NuGet feed" >&2; exit 2; }
+	python3 -B tests/AndroidHostConsumers/verify.py lean
+	python3 -B tests/AndroidHostConsumers/verify.py pack
+	python3 -B tests/AndroidHostConsumers/verify.py legacy --previous-feed "$(PREVIOUS_FEED)" --feed "$(CURDIR)/artifacts/nuget"
 
 check-native-modes: ## Verify isolated M9.1E native modes, RaviaTargets, Prebuilt, ManagedOnly, and per-OS split heads against local NuGet feed
 	tools/verify-nuget-m9-modes.sh

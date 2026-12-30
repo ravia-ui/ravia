@@ -78,19 +78,10 @@ impl Drop for Rig {
 fn ui_layout(text: &str, width: f32) -> Vec<(u16, f32, f32)> {
     let mut ctx = RaviaContext::new();
     let atlas = ctx.atlas_mut();
-    atlas.ensure_emoji_font_loaded_if_needed(text);
-    let entry = atlas.get_or_build_rich_layout(text, request(None, Some(width)));
-    let start = entry.line_start as usize;
+    let run = atlas.glyph_run(text, request(None, Some(width)));
     let mut out = Vec::new();
-    for line in &atlas.rich_cache.lines[start..start + entry.line_len as usize] {
-        let first = line.glyph_start as usize;
-        for g in &atlas.rich_cache.glyphs[first..first + line.glyph_len as usize] {
-            out.push((
-                g.glyph_id,
-                line.align_x_px + g.x_px,
-                line.baseline_y_px + g.y_px,
-            ));
-        }
+    for glyph in run.glyphs() {
+        out.push((glyph.glyph_id, glyph.align_x + glyph.x, glyph.y));
     }
     out
 }

@@ -283,6 +283,7 @@ for proj in "${PROJECTS[@]}"; do
     -nr:false \
     -p:Version="${VERSION}" \
     -p:RaviaPackNuGet=true \
+    -p:RaviaPackProject="${proj}" \
     -p:NuGetAudit=false \
     -o "${OUTPUT_ABS}"
 done
@@ -300,6 +301,7 @@ if [ "${INCLUDE_CAMERA}" -eq 1 ]; then
       -nr:false \
       -p:Version="${VERSION}" \
       -p:RaviaPackNuGet=true \
+      -p:RaviaPackProject="${proj}" \
       -p:RaviaPackCameraNative=true \
       -p:NuGetAudit=false \
       -o "${OUTPUT_ABS}"
@@ -316,6 +318,7 @@ pack_opt_in() {
       -nr:false \
       -p:Version="${VERSION}" \
       -p:RaviaPackNuGet=true \
+      -p:RaviaPackProject="${proj}" \
       -p:"${prop}"=true \
       -p:NuGetAudit=false \
       -o "${OUTPUT_ABS}"
@@ -362,6 +365,7 @@ if [ "${INCLUDE_THREE}" -eq 1 ]; then
       -nr:false \
       -p:Version="${VERSION}" \
       -p:RaviaPackNuGet=true \
+      -p:RaviaPackProject="${proj}" \
       -p:NuGetAudit=false \
       -o "${OUTPUT_ABS}"
   done
@@ -391,6 +395,7 @@ python3 - "${OUTPUT_ABS}" "${VERSION}" "${INCLUDE_CAMERA}" "${INCLUDE_AUDIO}" "$
 import hashlib
 import json
 import platform
+import re
 import subprocess
 import sys
 import zipfile
@@ -498,8 +503,10 @@ def get_dep_groups(root):
     groups = {}
     for grp in root.findall(f".//{prefix}dependencies/{prefix}group", ns):
         tfm = grp.attrib.get("targetFramework", "")
+        assert tfm not in groups, f"Duplicate dependency group: {tfm}"
         deps = {}
         for dep in grp.findall(f"{prefix}dependency", ns):
+            assert dep.attrib["id"] not in deps, f"Duplicate dependency: {dep.attrib['id']} in {tfm}"
             deps[dep.attrib["id"]] = dict(dep.attrib)
         groups[tfm] = deps
     return groups
@@ -546,9 +553,21 @@ ios_host_groups = get_dep_groups(ios_host_spec)
 assert any("Ravia.Native.ios" in deps for deps in ios_host_groups.values()), f"Missing Ravia.Native.ios dep: {ios_host_groups}"
 
 and_host_names, and_host_spec = load_pkg("Ravia.Host.Android")
-assert not any("libravia_native" in n for n in and_host_names), f"Duplicate native lib in Ravia.Host.Android: {and_host_names}"
+assert not any("libravia_native" in n or n.lower().endswith((".aar", ".so")) for n in and_host_names), f"Duplicate native lib in Ravia.Host.Android: {and_host_names}"
 and_host_groups = get_dep_groups(and_host_spec)
 assert any("Ravia.Native.android-arm64" in deps for deps in and_host_groups.values()), f"Missing Ravia.Native.android-arm64 dep: {and_host_groups}"
+
+# The installed .NET 11 Android workload supplies the platform version.
+assert len(and_host_groups) == 1, and_host_groups
+and_host_tfm, and_host_deps = next(iter(and_host_groups.items()))
+assert re.fullmatch(r"net11\.0-android(?:[0-9]+(?:\.[0-9]+)?)?", and_host_tfm), and_host_tfm
+assert set(and_host_deps) == {
+    "Ravia", "Ravia.Bridge", "Ravia.Gpu", "Ravia.Host", "Ravia.Native.android-arm64", "Ravia.Video"
+}, and_host_groups
+for assembly in ("Ravia.Host.Android", "Ravia.Host.Android.Core", "Ravia.Video.Android"):
+    for extension in ("dll", "xml"):
+        asset = f"lib/{and_host_tfm}/{assembly}.{extension}"
+        assert and_host_names.count(asset) == 1, f"Expected one Android host asset: {asset}"
 
 # 3. Ravia.Testing: TFM-scoped Ravia.Native.osx-arm64 on net11.0 ONLY
 test_names, test_spec = load_pkg("Ravia.Testing")

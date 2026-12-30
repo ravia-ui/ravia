@@ -207,6 +207,7 @@
   <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'android'">
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Host/Ravia.Host.csproj" />
+    <!-- Generated startup uses the compatibility host and its transitive Core and Video.Android projects. -->
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Host.Android/Ravia.Host.Android.csproj" />
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj" />
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Diagnostics/Ravia.Diagnostics.csproj"

@@ -458,6 +458,8 @@ public sealed class LaneDW3cRaviaViewAndZeroGcTests
             "src/Ravia.Host/Ravia.Host.csproj",
             "src/Ravia.Host.iOS/Ravia.Host.iOS.csproj",
             "src/Ravia.Host.Android/Ravia.Host.Android.csproj",
+            "src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj",
+            "src/Ravia.Video.Android/Ravia.Video.Android.csproj",
             "src/Ravia.Audio.Android/Ravia.Audio.Android.csproj",
         ];
 
@@ -524,14 +526,18 @@ public sealed class LaneDW3cRaviaViewAndZeroGcTests
             "src/Ravia.Host.iOS/IosRaviaSceneDelegate.cs",
             "src/Ravia.Host.iOS/IosBridgeAdapters.cs",
             "src/Ravia.Host.iOS/RaviaView.cs",
-            "src/Ravia.Host.Android/AndroidRestorationHostSource.cs",
-            "src/Ravia.Host.Android/AndroidBackgroundTasks.cs",
-            "src/Ravia.Host.Android/RaviaBackgroundJobService.cs",
-            "src/Ravia.Host.Android/AndroidRaviaActivity.Restoration.cs",
-            "src/Ravia.Host.Android/AndroidRaviaActivity.cs",
-            "src/Ravia.Host.Android/AndroidBridgeAdapters.cs",
-            "src/Ravia.Host.Android/AndroidVulkanSurfaceView.cs",
-            "src/Ravia.Host.Android/RaviaView.cs",
+            "src/Ravia.Host.Android.Core/AndroidRestorationHostSource.cs",
+            "src/Ravia.Host.Android.Core/AndroidBackgroundTasks.cs",
+            "src/Ravia.Host.Android.Core/RaviaBackgroundJobService.cs",
+            "src/Ravia.Host.Android.Core/AndroidRaviaActivity.Restoration.cs",
+            "src/Ravia.Host.Android.Core/AndroidRaviaActivity.cs",
+            "src/Ravia.Host.Android.Core/AndroidBridgeAdapters.cs",
+            "src/Ravia.Host.Android/AndroidAppBuilderExtensions.cs",
+            "src/Ravia.Host.Android/TypeForwarders.cs",
+            "src/Ravia.Video.Android/AndroidVideoPlugin.cs",
+            "src/Ravia.Video.Android/AndroidMediaVideoPlayer.cs",
+            "src/Ravia.Host.Android.Core/AndroidVulkanSurfaceView.cs",
+            "src/Ravia.Host.Android.Core/RaviaView.cs",
         ];
 
         for (int i = 0; i < d3cSourceFiles.Length; i++)

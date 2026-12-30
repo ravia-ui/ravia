@@ -29,8 +29,8 @@
   </PropertyGroup>
 
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
-    <Compile Include="../Ravia.Host.Android/AndroidNotificationDelivery.cs" Link="AndroidNotificationDelivery.cs" />
-    <Compile Include="../Ravia.Host.Android/AndroidBiometrics.cs" Link="AndroidBiometrics.cs" />
+    <Compile Include="../Ravia.Host.Android.Core/AndroidNotificationDelivery.cs" Link="AndroidNotificationDelivery.cs" />
+    <Compile Include="../Ravia.Host.Android.Core/AndroidBiometrics.cs" Link="AndroidBiometrics.cs" />
   </ItemGroup>
 
   <ItemGroup>

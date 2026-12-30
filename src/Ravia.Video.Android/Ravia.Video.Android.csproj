@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <RootNamespace>Ravia.Host.Android</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <!-- A source build can leave an AAR containing JNI libraries. Isolate both pack and flavour. -->
+    <_RaviaAndroidOutputPrefix Condition="'$(RaviaPackNuGet)' == 'true'">pack/</_RaviaAndroidOutputPrefix>
+    <_RaviaAndroidOutputPrefix Condition="'$(RaviaNativeFlavor)' == 'three'">$(_RaviaAndroidOutputPrefix)three/</_RaviaAndroidOutputPrefix>
+    <IntermediateOutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">obj/$(_RaviaAndroidOutputPrefix)$(Configuration)/</IntermediateOutputPath>
+    <OutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">bin/$(_RaviaAndroidOutputPrefix)$(Configuration)/</OutputPath>
+  </PropertyGroup>
+
+  <!-- Only Core stages the Three engine. Include SDK-added transitive references in this
+       default so a second build cannot clean the shared libraries' default outputs. -->
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <GlobalPropertiesToRemove>RaviaNativeFlavor</GlobalPropertiesToRemove>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj" GlobalPropertiesToRemove="" />
+    <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" />
+  </ItemGroup>
+</Project>

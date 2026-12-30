@@ -644,6 +644,8 @@ public sealed unsafe partial class LaneDM15HostOwnershipTests
             Path.Combine(repoRoot, "src", "Ravia.Host"),
             Path.Combine(repoRoot, "src", "Ravia.Host.iOS"),
             Path.Combine(repoRoot, "src", "Ravia.Host.Android"),
+            Path.Combine(repoRoot, "src", "Ravia.Host.Android.Core"),
+            Path.Combine(repoRoot, "src", "Ravia.Video.Android"),
             Path.Combine(repoRoot, "src", "Ravia.Gpu"),
         ];
 

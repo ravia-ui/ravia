@@ -494,7 +494,7 @@ public sealed class M5a1TypographyRichTextSelectionTests
         Assert.Equal(0, RaviaFontRegistry.RegisterPackage(typeof(RaviaFontRegistry).Assembly, ["", "bad-entry", "Fam|missing.ttf"]));
 
         string fallbackFontPath = Path.GetFullPath(
-            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "native", "ravia_native", "assets", "RaviaFallback-Regular.ttf"));
+            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "native", "ravia_text", "assets", "RaviaFallback-Regular.ttf"));
         Assert.True(File.Exists(fallbackFontPath), $"Expected fallback font at {fallbackFontPath}");
 
         string familyName = "FileMappedFallback_" + Guid.NewGuid().ToString("N");
@@ -1515,7 +1515,7 @@ public sealed class M5a1TypographyRichTextSelectionTests
         Assert.False(RaviaFontRegistry.RegisterFile(retryFam, missingPath));
 
         string fallbackSrc = Path.GetFullPath(
-            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "native", "ravia_native", "assets", "RaviaFallback-Regular.ttf"));
+            Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "native", "ravia_text", "assets", "RaviaFallback-Regular.ttf"));
         Assert.True(File.Exists(fallbackSrc), $"Expected fallback font at {fallbackSrc}");
         Assert.True(RaviaFontRegistry.RegisterFile(retryFam, fallbackSrc));
 

@@ -273,60 +273,55 @@ fn run(
     out: &mut [RaviaThreeTextGlyph],
 ) -> Result<RaviaThreeTextHeader, RaviaStatus> {
     let atlas = ctx.atlas_mut();
-    atlas.ensure_emoji_font_loaded_if_needed(text);
     let ext = NodeExt {
         font_family_id: family,
         ..NodeExt::default()
     };
-    let entry = atlas.get_or_build_rich_layout(text, request(Some(&ext), None));
-    let first = entry.line_start as usize;
-    let lines = &atlas.rich_cache.lines[first..first + entry.line_len as usize];
+    let run = atlas.glyph_run(text, request(Some(&ext), None));
+    let (width, height) = run.size();
     let mut header = RaviaThreeTextHeader {
-        lines: entry.line_len,
-        width: entry.measured_w_px,
-        height: entry.measured_h_px,
-        generation: atlas.combined_font_epoch(),
-        flags: if entry.incomplete { TEXT_INCOMPLETE } else { 0 },
-        first_baseline: lines.first().map_or(0.0, |l| l.baseline_y_px),
+        lines: run.line_count(),
+        width,
+        height,
+        generation: run.generation(),
+        flags: if run.incomplete() { TEXT_INCOMPLETE } else { 0 },
+        first_baseline: run.first_baseline(),
         ..RaviaThreeTextHeader::default()
     };
     let mut written = 0;
-    for (index, line) in lines.iter().enumerate() {
-        // Without a box width the layout aligns every line to itself, so right-to-left lines are moved here.
-        let shift = if line.para_is_rtl {
-            entry.measured_w_px - line.line_w_px
+    for glyph in run.glyphs() {
+        // With no box width, right-align RTL lines within the widest line.
+        let shift = if glyph.rtl {
+            width - glyph.line_width
         } else {
             0.0
         };
-        let start = line.glyph_start as usize;
-        for glyph in &atlas.rich_cache.glyphs[start..start + line.glyph_len as usize] {
-            let slot = out.get_mut(written).ok_or(RaviaStatus::BudgetExceeded)?;
-            let known = source.faces.iter().position(|id| *id == glyph.font_id);
-            let face = match known {
-                Some(face) => face,
-                None if source.faces.len() < MAX_FACES => {
-                    source.faces.push(glyph.font_id);
-                    source.faces.len() - 1
-                }
-                // Not `BudgetExceeded`: that asks the caller for a larger glyph buffer.
-                None => return Err(RaviaStatus::OutOfMemory),
-            };
-            if glyph.glyph_id == 0 {
-                header.flags |= TEXT_MISSING_GLYPHS;
+        let slot = out.get_mut(written).ok_or(RaviaStatus::BudgetExceeded)?;
+        let known = source.faces.iter().position(|id| *id == glyph.font_id);
+        let face = match known {
+            Some(face) => face,
+            None if source.faces.len() < MAX_FACES => {
+                source.faces.push(glyph.font_id);
+                source.faces.len() - 1
             }
-            *slot = RaviaThreeTextGlyph {
-                key: RaviaThreeGlyphKey {
-                    face: face as u32,
-                    glyph: glyph.glyph_id,
-                    weight: glyph.font_weight,
-                    flags: glyph.flags.bits(),
-                },
-                x: shift + glyph.x_px,
-                y: line.baseline_y_px + glyph.y_px,
-                line: index as u32,
-            };
-            written += 1;
+            // Not `BudgetExceeded`: that asks the caller for a larger glyph buffer.
+            None => return Err(RaviaStatus::OutOfMemory),
+        };
+        if glyph.glyph_id == 0 {
+            header.flags |= TEXT_MISSING_GLYPHS;
         }
+        *slot = RaviaThreeTextGlyph {
+            key: RaviaThreeGlyphKey {
+                face: face as u32,
+                glyph: glyph.glyph_id,
+                weight: glyph.font_weight,
+                flags: glyph.flags.bits(),
+            },
+            x: shift + glyph.x,
+            y: glyph.y,
+            line: glyph.line,
+        };
+        written += 1;
     }
     header.glyphs = written as u32;
     Ok(header)

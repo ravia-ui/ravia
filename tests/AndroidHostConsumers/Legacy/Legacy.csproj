@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <ApplicationId>dev.raviaui.verification.androidlegacy</ApplicationId>
+    <ApplicationTitle>Android compatibility</ApplicationTitle>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RaviaAppRole>App</RaviaAppRole>
+    <RaviaSingleProject>true</RaviaSingleProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- CNG must supply MainActivity and the metapackage must resolve the original host transitively. -->
+    <PackageReference Include="Ravia.App" Version="[$(RaviaVersion)]" />
+  </ItemGroup>
+</Project>
