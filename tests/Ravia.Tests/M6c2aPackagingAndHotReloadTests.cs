@@ -379,7 +379,7 @@ public sealed class M6c2aPackagingAndHotReloadTests
             // Create minimal nm, llvm-nm, and xcrun shims so the complete Python audit (including SW4 & iOS exports) runs cleanly.
             WriteExecutableShim(Path.Combine(binDir, "xcrun"), """
                 #!/usr/bin/env sh
-                echo "_ravia_context_create"
+                echo "0000000000000000 (__TEXT,__text) external _ravia_context_create"
                 """);
             WriteExecutableShim(Path.Combine(binDir, "nm"), """
                 #!/usr/bin/env sh
