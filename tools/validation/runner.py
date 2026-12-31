@@ -316,9 +316,13 @@ def summary(run, result):
     return lines
 
 
+def status_prefix(plan):
+    return planner.baseline_status_note(plan.get("baseline", {}))
+
+
 def closing(plan):
     owed = sorted({label(item) for item in plan["integration_extras"]})
-    return ("Advisory. The current close-out gates still apply. Integration checks still owed: "
+    return (status_prefix(plan) + " Integration checks still owed: "
             + (", ".join(owed) if owed else "none beyond those gates"))
 
 
@@ -359,7 +363,11 @@ def start(root, mode, base=None, execute=stream, *, schedule=False, workers=2):
     except (planner.ManifestError, changes.GitError, OSError) as exc:
         say(f"No plan: {exc}. {planner.FALLBACK}")
         return 2
-    report.update(planning_seconds=round(time.monotonic() - clock, 2), plan=plan)
+    report.update(
+        advisory=not bool(plan.get("baseline", {}).get("verified_sha")),
+        planning_seconds=round(time.monotonic() - clock, 2),
+        plan=plan,
+    )
     run = None
 
     def finish(result, code, lines):
@@ -371,7 +379,7 @@ def start(root, mode, base=None, execute=stream, *, schedule=False, workers=2):
         path = write(root, report)
         for line in [*lines, f"Report: {path}"]:
             say(line)
-        say(closing(plan) if plan["mode"] == "affected" else "Advisory. The current close-out gates still apply.")
+        say(closing(plan) if plan["mode"] == "affected" else status_prefix(plan))
         return code
 
     if plan["stale"]:

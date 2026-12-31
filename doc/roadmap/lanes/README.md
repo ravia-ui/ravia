@@ -217,9 +217,10 @@ Open a separate Antigravity session in each `.worktrees/lane-<x>` folder (or run
 4. **Mandatory Fresh-Context Planning & Dual-Lens Review (`plan-critique-loop` + `fresh-context-review-loop`):**
    - **Before writing product code:** Run `.agents/skills/plan-critique-loop/SKILL.md`, spawning the fresh-context read-only `plan-critic` on `gemini-4-neon-high` (unless overridden), lock `Closed decisions` with the user, and pass `.agents/skills/implementation-readiness-check/SKILL.md` (**GO**).
    - **After implementing:** Run `.agents/skills/fresh-context-review-loop/SKILL.md` spawning **parallel dual-lens fresh-context reviewers** (`gemini-4-neon-high` Lens A runtime/0 B GC/0% idle CPU/ABI + `gemini-4-neon-high` Lens B compiler/Hot Reload/NativeAOT/`<= 1,000` LOC modularity) plus `spec-auditor` (`gemini-4-neon-high`) conformance verification! *(Note: in Coordinator-led single-window sessions, the top-level Coordinator owns `swarm` reviewers pinned to `gemini-4-neon-high` against `.worktrees/lane-<x>`.)*
-5. **Run fast lane-scoped tests (`-nr:false`) while coding & reviewing—NOT full `make ci` or `make aot-check` concurrently:**
-   - Rust (`Lane A`): `cargo test --manifest-path native/Cargo.toml` and `cargo clippy --manifest-path native/Cargo.toml --all-targets -- -D warnings`
-   - C# (`Lanes B–E`): `make test-lane PROJECT=tests/<SpecificProject>.csproj FILTER=<Filter>` (passes `-nr:false` to avoid lingering `PPID=1` MSBuild worker nodes; uses headless `RaviaTestHost` for UI & `0 B` GC verification)
+5. **Run fast lane-scoped checks (`-nr:false`) while coding & reviewing—NOT full `make ci` or `make aot-check` concurrently:**
+   - **Delayed activation notice:** Current mandatory full gates (`make ci` + applicable extras) remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`. Once activated, lanes use focused per-edit feedback (`make quick BASE=<task-base>`, `make test-lane`, `make test-native-layer`) and affected task checks (`make affected BASE=<task-base>`, which record explicit outstanding integration obligations and never replace serial integration on `main`; private `src/Ravia/**` edits remain non-replacing under Condition 2 Option A and require full `make ci`).
+   - Rust (`Lane A`): `make test-native-layer CRATE=<crate> [FILTER=...]` (or `make quick BASE=<task-base>`) and `cargo clippy --manifest-path native/Cargo.toml --all-targets -- -D warnings`
+   - C# (`Lanes B–E`): `make test-lane PROJECT=tests/<SpecificProject>.csproj FILTER=<Filter>` (passes `-nr:false` and `ManagedOnly` for isolated suites; uses headless `RaviaTestHost` for UI & `0 B` GC verification)
    - Never drive the shared iOS Simulator or Android Emulator concurrently from two lanes at the exact same moment.
 
 ---
@@ -227,6 +228,8 @@ Open a separate Antigravity session in each `.worktrees/lane-<x>` folder (or run
 ## 4. Serial Merge Gate (Run One Completed Lane at a Time on `main`)
 
 > **Mandatory Operator Gate Before Touching `main`:** When parallel lane worktrees finish implementation and dual-model fresh-context review, **STOP and ask the user whether it is safe to land/merge onto `main`** before merging, cherry-picking, or copying any changes into the root `main` working tree (an independent worker such as Lane F / `M10` may be actively landing onto `main` at the same time).
+>
+> **Integration Baseline Ownership (`refs/ravia/verified-integration`):** Current mandatory full gates remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`. After activation, the Integration Coordinator computes the combined delta against `refs/ravia/verified-integration` (including merge conflict resolutions), runs full gates serially on `main` (never deriving a full pass from a sum of branch passes), and alone advances `refs/ravia/verified-integration` via atomic CAS (`python3 -B tools/validation/changes.py advance-verified ...`) only after clean-SHA verification of `make ci` plus all applicable extras. Reject any concurrent baseline drift and replan; on any missed-edge or routing failure, freeze baseline advancement and restore full checks until repaired.
 
 When a lane finishes its slice, commits on its `lane/<x>-w<N>` branch, **and the user confirms it is safe to land onto `main`**:
 
@@ -234,14 +237,16 @@ When a lane finishes its slice, commits on its `lane/<x>-w<N>` branch, **and the
 # 1. From root /Users/pawelr/work/RaviaUi (main branch, with no other heavy builds running):
 git merge --no-ff lane/c-w1
 
-# 2. Run the full uncontended Ravia quality gates serially and shut down build servers:
+# 2. Preview combined delta from refs/ravia/verified-integration (once seeded at W7 V3) and run full uncontended gates serially:
+make affected-plan
 make ci
 make aot-check
 make docs
 dotnet build-server shutdown
 
-# 3. Sync doc/roadmap/{progress.md,roadmap.md,lanes/README.md,milestones/m<N>.md} via session-handoff, push to GitHub, and remove/advance worktrees:
-git push origin main
+# 3. After explicit user approval, advance refs/ravia/verified-integration (Coordinator only, atomic CAS) and sync roadmap docs:
+# python3 -B tools/validation/changes.py advance-verified --candidate "$(git rev-parse HEAD)" --expected-previous "$(git rev-parse refs/ravia/verified-integration)"
+# Sync doc/roadmap/{progress.md,roadmap.md,lanes/README.md,milestones/m<N>.md} via session-handoff, push only if requested, and remove finished worktrees:
 git worktree remove .worktrees/lane-c
 git branch -d lane/c-w1
 ```

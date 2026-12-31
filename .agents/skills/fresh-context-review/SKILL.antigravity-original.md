@@ -9,6 +9,8 @@ description: >-
 
 # Fresh-context code review (`RaviaUi`)
 
+> **Historical backup notice:** [`SKILL.md`](./SKILL.md) and [`AGENTS.md`](../../../AGENTS.md) are authoritative for current gate and delayed-activation policy (mandatory full gates remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`).
+
 Use this skill when you want a **zero-bias, fresh-eyes review** from an agent that has seen none of the current conversation's reasoning or assumptions — defaulting to `gemini-4-neon-high` (or another requested model such as `gemini-4-argon-high` or `gemini-4-hydrogen-high`) — and then fix every valid finding cleanly through `make ci`.
 
 ## Rules

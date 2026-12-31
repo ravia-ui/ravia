@@ -144,7 +144,7 @@ def renderer_fixtures(checks, tree, all_suites):
             tree, three_rs, note,
             required={"fmt.rust", "test.native.gpu.three", "rust.lint.three", "rust.coverage.three", "test.three", "test.ravia"},
             siblings=all_suites,
-            also_forbidden=frozenset({"rust.coverage.m6b"}),
+            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.m6b"}),
             required_scope="private",
             required_quick_checks=frozenset({"fmt.rust", "test.native.gpu.three"}),
             forbidden_quick_checks=(all_suites - {"test.native.gpu.three"}) | {"rust.coverage.default"},

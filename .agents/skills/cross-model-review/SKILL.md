@@ -84,7 +84,7 @@ orca orchestration worker-start --environment local --worktree "path:$(git rev-p
 - **Valid critical, high or medium** (and low with `include: low`): make the smallest fix, with a regression test for every bug.
 - **Invalid:** reject with `path:line` evidence and change nothing.
 - **Contradicts a locked decision:** leave it for the user.
-- Run `make fmt`, `make lint` and the affected tests (`make test-lane PROJECT=... FILTER=...`, or `cargo test` with a filter). Do not run the full suite here.
+- Run focused checks while iterating (`make quick BASE=<task-base>`, `make test-lane PROJECT=... FILTER=...`, or `make test-native-layer CRATE=... [FILTER=...]`, plus `make fmt && make lint` when needed). Do not run the full suite between review rounds.
 
 ### 5. Re-check with the same reviewer
 
@@ -104,7 +104,7 @@ Return to step 3. The loop ends when no critical, high or medium finding is open
 
 ### 6. Final gates
 
-Run `make ci` once, plus `make aot-check` and `make docs` when `AGENTS.md` calls for them. If code changes after this, send that diff to the reviewer (step 5), then rerun the affected gates. Finish with `dotnet build-server shutdown`.
+Current mandatory full gates (`make ci` + applicable extras) remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`. Because `cross-model-review` normally reviews an integration candidate on `main`, run `make ci` once (plus `make baseline-test` if `tools/validation/` changed, and `make aot-check` / `make docs` / other extras when `AGENTS.md` calls for them) against the combined delta from `refs/ravia/verified-integration` once seeded. If code changes after this, send that diff to the reviewer (step 5), then rerun the affected gates. Finish with `dotnet build-server shutdown`. Never advance `refs/ravia/verified-integration` without explicit user approval.
 
 ### 7. Summary
 
@@ -137,6 +137,7 @@ For a large diff, go project by project until every file in scope is covered.
 Do not edit, format, stage, commit or stash anything. Do not start other agents.
 Tests: read first. Run only the affected tests, and only when reading cannot settle a finding:
   make test-lane PROJECT=<test project> FILTER=<filter>
+  make test-native-layer CRATE=<approved crate> [FILTER=<filter>]
 Never run make ci, test, coverage, lint, aot-check, docs or an unfiltered test project.
 The implementer runs those. The quality gates in AGENTS.md are not your job.
 

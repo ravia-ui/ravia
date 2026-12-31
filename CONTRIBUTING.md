@@ -10,6 +10,13 @@ Why? Ravia UI enforces strict cross-language invariants — `0` bytes of managed
 
 Because Ravia UI is licensed under [**Apache 2.0**](./LICENSE), you are always free to fork the repository for your own needs under the terms of the license.
 
+## Internal Validation Policy
+
+Maintainer changes follow the invariants and three-tier validation workflow defined in [`AGENTS.md`](./AGENTS.md):
+
+- **Current mandatory full gates (`make ci` + applicable NativeAOT, packaging, Web, and docs checks) remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`.**
+- Once activated at V3, local edits use focused feedback (`make quick`, `make test-lane`, `make test-native-layer`), tasks validate impacted routes (`make affected`, recording explicit outstanding integration work), and the Integration Coordinator runs full serial gates (`make ci` + applicable extras) on `main` against the combined delta from `refs/ravia/verified-integration` before advancing that ref atomically.
+
 ## Submitting Feature Requests
 
 We actively welcome **Feature Requests**!

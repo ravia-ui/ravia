@@ -15,7 +15,7 @@ Do not reopen `Accepted` decisions (flag contradictions as "regression vs Accept
 
 ## Tests and gates
 
-The implementer runs the quality gates; the gates in `AGENTS.md` are not the reviewer's to run. Settle findings by reading. When reading is not enough, run only the affected tests (`make test-lane PROJECT=... FILTER=...`), unless the brief forbids running tests. Never run `make ci`, `make test`, `make coverage`, `make lint`, `make aot-check` or an unfiltered test project. List every command you ran under **Verification**.
+The implementer runs the quality gates; the gates in `AGENTS.md` are not the reviewer's to run (current mandatory full gates remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`). Settle findings by reading. When reading is not enough, run only the affected tests (`make test-lane PROJECT=... FILTER=...` or `make test-native-layer CRATE=... [FILTER=...]`), unless the brief forbids running tests. Never run `make ci`, `make test`, `make coverage`, `make lint`, `make aot-check` or an unfiltered test project. List every command you ran under **Verification**.
 
 ## Checklists
 

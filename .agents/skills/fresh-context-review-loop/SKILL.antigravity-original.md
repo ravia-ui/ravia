@@ -10,6 +10,8 @@ description: >-
 
 # Fresh-context review convergence loop (`RaviaUi`)
 
+> **Historical backup notice:** [`SKILL.md`](./SKILL.md) and [`AGENTS.md`](../../../AGENTS.md) are authoritative for current gate and delayed-activation policy (mandatory full gates remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`).
+
 Use this skill to harden a milestone slice or large diff with two independent, zero-bias fresh-context reviewers while keeping token spend tight — avoiding repeated cold reads of clean files, redundant intermediate delta wake-ups, and repeated coverage/AOT-publish runs.
 
 Builds on [fresh-context-review](../fresh-context-review/SKILL.md) (same grounding, read-only rules, validation discipline, and brief contract).

@@ -57,6 +57,31 @@ FALLBACK = "Run `make ci` and the applicable integration checks instead."
 # Selection
 
 
+def baseline_status_note(baseline):
+    """Unified pre-/post-activation status message shared by planner.py and runner.py."""
+    verified_sha = baseline.get("verified_sha")
+    if not verified_sha:
+        return (
+            "Advisory (pre-activation): current mandatory close-out gates remain active until W7 V3 "
+            f"confirms activation and seeds {changes.VERIFIED_REF}."
+        )
+    if baseline.get("recorded_as_verified") and baseline.get("sha"):
+        return (
+            f"Tiered local/task validation active against verified baseline {baseline['sha'][:12]} "
+            f"({changes.VERIFIED_REF}). Full serial integration gates still apply on main."
+        )
+    if baseline.get("usable") and baseline.get("sha"):
+        return (
+            f"Tiered local/task validation active (verified integration baseline {verified_sha[:12]}; "
+            f"comparing against unverified {baseline.get('source', 'baseline')} {baseline['sha'][:12]}). "
+            "Full serial integration gates still apply on main."
+        )
+    return (
+        f"Tiered local/task validation active (verified integration baseline {verified_sha[:12]}), "
+        "but the current baseline is unusable; full validation is required."
+    )
+
+
 def describe(chain):
     """One readable dependency path: file -> project (why) -> project (why)."""
     return " -> ".join(step["node"] if step["edge"] is None else f"{step['node']} ({step['edge']})"
@@ -198,10 +223,32 @@ class Composer:
             active |= self.module_platforms[mid]
         return bool(c_plats & active)
 
+    def _has_narrow_within_group(self, mid, container):
+        """True when every changed file of private module `mid` matches an active test_group `within` `container`."""
+        paths = self.changed.get(mid, ())
+        if not paths:
+            return False
+        priv_checks = set(self.modules[mid]["private_checks"])
+        groups = [
+            group for group in self.modules[mid].get("test_groups", ())
+            if self.catalog[group["check"]].get("within") == container
+            and (group["check"] in priv_checks or group["kind"] in ("consumer", "linked"))
+            and self.platform_allows(group["check"], {mid})
+        ]
+        return bool(groups) and all(
+            any(matches(glob, p) for group in groups for glob in group["inputs"])
+            for p in paths
+        )
+
     def is_deferred_by_routes(self, check, modules):
-        """True when every reaching module is proven-private and its matched file_routes defer `check`."""
+        """True when every reaching module is proven-private and defers `check` via file_routes or a narrow `within` group."""
         return bool(modules) and all(
-            mid in self.private_modules and check in self.module_deferred.get(mid, ())
+            mid in self.private_modules and (
+                check in self.module_deferred.get(mid, ())
+                or (check in self.modules[mid]["integration"]
+                    and check not in self.modules[mid]["private_checks"]
+                    and self._has_narrow_within_group(mid, check))
+            )
             for mid in modules
         )
 
@@ -579,11 +626,11 @@ class Composer:
         excluded = [{"check": name, "reason": self.excuse(item, mode)}
                     for name, item in sorted(self.catalog.items())
                     if name not in chosen | templates and item["stage"] != "prerequisite"]
-        notes = ["This plan is advisory. The current close-out gates still apply."]
+        baseline = self.snapshot.baseline.report()
+        notes = [baseline_status_note(baseline)]
         for mid in sorted(self.changed):
             if self.changed[mid] and self.modules[mid].get("note"):
                 notes.append(f"{mid}: {self.modules[mid]['note']}")
-        baseline = self.snapshot.baseline.report()
         if baseline["usable"] and not baseline["recorded_as_verified"]:
             notes.append(f"The baseline ({baseline['source']}) is not recorded as verified. Failures that "
                          "already existed there are not covered by this plan.")

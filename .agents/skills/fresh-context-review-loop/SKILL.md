@@ -45,14 +45,15 @@ Use distinct round names such as `review_a_r1` and `review_b_r1` in Codex or `ne
 
 1. Collect both complete reports before editing. Deduplicate findings and validate each against the source, `AGENTS.md`, and any active plan's Closed decisions. Record valid critical and high findings per reviewer, even when both reviewers reported the same issue. Record the valid medium and low counts as well.
 2. On rounds before the configured limit, release both reviewers once their reports are collected. On the final allowed round, keep only the reviewers with a valid critical or high finding available for a follow-up.
-3. Apply the valid fixes in one batch, add targeted regression tests, and record the `src/` and `native/` files changed by fixes. Run `make fmt && make lint` and targeted `dotnet test` or `cargo test` as appropriate. Save full coverage and AOT checks for close-out.
+3. Apply the valid fixes in one batch, add targeted regression tests, and record the `src/` and `native/` files changed by fixes. Run fast local verification (`make quick BASE=<task-base>`, `make test-lane`, or `make test-native-layer`, plus `make fmt && make lint` as needed). Save full coverage and AOT checks for close-out.
 4. On the final allowed round, request one targeted delta check from each retained reviewer after the fixes. Give each reviewer the modified paths and regression tests, collect its verdict, and release it. If the check reports a regression, validate and fix it. Report any remaining issues or later fixes that did not receive another review.
 5. Stop after fixing the round's findings if neither reviewer had a valid critical or high finding, the round limit is reached, or no `src/` or `native/` files changed for a later round to inspect. Otherwise repeat Steps 2 and 3 with a fresh pair. Between rounds, the next pair reviews the fixes in place of a follow-up with the previous pair.
 
 ### Step 4 — Final close-out gates (once, if the review changed files)
 
-1. Run `make ci` (`fmt-check`, `lint` zero warnings, `coverage >= 90%`).
-2. Run `make aot-check` when AOT-sensitive runtime, compiler, host, or FFI files changed.
+**Delayed activation policy (`AGENTS.md`):** Current mandatory full gates (`make ci` + applicable extras) remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`.
+1. For integration on `main` (and all close-outs prior to W7 V3 activation): run `make ci` (`check-boundaries`, `fmt-check`, `lint` zero warnings, `model-tool-test`, `coverage >= 90%`), plus `make baseline-test` if `tools/validation/` changed, and `make aot-check` / applicable extras when AOT-sensitive runtime, compiler, host, or FFI files changed.
+2. After W7 V3 activation on a task branch with a proven reduced route: `make affected BASE=<task-base>` is permitted for task close-out only when all outstanding integration obligations are explicitly recorded (never replacing Coordinator serial integration on `main`; private `src/Ravia/**` edits remain non-replacing under Condition 2 Option A).
 3. Confirm every touched non-test source file under `src/` and `native/` is `<= 1,000` lines.
 4. Run `dotnet build-server shutdown` to leave no idle MSBuild/Roslyn worker processes running.
 

@@ -346,7 +346,8 @@ def default_acceptance_fixtures(manifest, tree):
             })},
         ))
 
-    fixtures += web_map_fixtures(checks, tree)
+    import w7_acceptance
+    fixtures += web_map_fixtures(checks, tree) + w7_acceptance.activation_fixtures(manifest, tree, SUITES)
     return [closed(fixture) for fixture in fixtures]
 
 

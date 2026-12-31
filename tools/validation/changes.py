@@ -1,19 +1,23 @@
-"""Collect changed inputs against a base commit. Reads Git and files, writes nothing."""
+"""Collect changed inputs against a base commit (read-only); explicit coordinator helper advances refs/ravia/verified-integration."""
 
+import argparse
 from dataclasses import dataclass, field
 from functools import lru_cache
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unicodedata
 
 INTEGRATION_BRANCH = "main"
-# The integration owner records a verified revision here. Nothing in this package creates it.
+# The integration coordinator alone seeds or advances this ref via `advance_verified_baseline`.
 VERIFIED_REF = "refs/ravia/verified-integration"
+ZERO_OID = "0" * 40
 CONFIG = ("-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
           "-c", "diff.autoRefreshIndex=true", "-c", "diff.ignoreSubmodules=none")
 DIFF = ("--raw", "-z", "--no-abbrev", "-M", "-C", "--find-copies-harder",
@@ -70,7 +74,8 @@ class Baseline:
     def report(self):
         return {"sha": self.sha, "head": self.head, "branch": self.branch,
                 "source": self.source, "requested": self.requested,
-                "integration_sha": self.integration, "usable": not self.problems,
+                "integration_sha": self.integration, "verified_sha": self.verified,
+                "usable": not self.problems,
                 "recorded_as_verified": self.sha is not None and self.sha == self.verified}
 
 
@@ -272,3 +277,100 @@ def collect_with(root, requested, copy):
         digest.update(os.fsencode(path) + b"\0" + digest_file(root / path).encode() + b"\0")
     snapshot.fingerprint = digest.hexdigest()
     return snapshot
+
+
+def advance_verified_baseline(root, candidate_sha, *, expected_previous=None, allow_seed=False):
+    """Coordinator-only atomic CAS advancement of `refs/ravia/verified-integration`.
+
+    Never called automatically by `planner.py` or `runner.py`. Requires a clean checkout on
+    `main` at `candidate_sha`, checks the exact expected prior OID (or `ZERO_OID` on initial seed),
+    and updates the ref atomically via `git update-ref` so concurrent baseline drift is rejected.
+    """
+    root = Path(root).resolve()
+    branch = one(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    if branch != INTEGRATION_BRANCH:
+        raise GitError(
+            f"Cannot advance {VERIFIED_REF} on branch {branch!r}; must be on {INTEGRATION_BRANCH!r}"
+        )
+    head = one(root, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+    resolved = one(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{candidate_sha}^{{commit}}")
+    if not resolved:
+        raise GitError(f"Candidate '{candidate_sha}' is not a commit in this repository")
+    if head != resolved:
+        raise GitError(f"HEAD ({head}) does not match verified candidate ({resolved})")
+    clean = collect(root, resolved)
+    clean_problems = [*clean.baseline.problems, *clean.problems]
+    if clean_problems or clean.paths:
+        detail = [*clean_problems, *(f"dirty path: {p}" for p in clean.paths[:5])]
+        raise GitError(f"Working tree or repository at {resolved[:12]} is not clean/verified: {'; '.join(detail)}")
+
+    if allow_seed and expected_previous is not None:
+        raise GitError("Cannot pass both allow_seed=True (--seed) and expected_previous (--expected-previous)")
+
+    current_ref = one(root, "rev-parse", "--verify", "--quiet", f"{VERIFIED_REF}^{{commit}}")
+    if expected_previous is None:
+        if not allow_seed:
+            raise GitError(f"Initial seeding of {VERIFIED_REF} requires allow_seed=True")
+        if current_ref is not None:
+            raise GitError(
+                f"Baseline conflict: {VERIFIED_REF} already points to {current_ref} (expected absent for seed)"
+            )
+        old_oid = ZERO_OID
+        prev_resolved = None
+    else:
+        prev_resolved = one(
+            root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{expected_previous}^{{commit}}"
+        )
+        if not prev_resolved:
+            raise GitError(f"Expected previous baseline '{expected_previous}' is not a commit")
+        try:
+            git(root, "merge-base", "--is-ancestor", prev_resolved, resolved)
+        except GitError as exc:
+            raise GitError(
+                f"Expected previous baseline {prev_resolved[:12]} is not an ancestor of {resolved[:12]}"
+            ) from exc
+        if current_ref != prev_resolved:
+            raise GitError(
+                f"Baseline conflict: {VERIFIED_REF} is {current_ref or 'absent'}, "
+                f"expected {prev_resolved}; replan against the current baseline"
+            )
+        old_oid = prev_resolved
+
+    try:
+        git(root, "update-ref", VERIFIED_REF, resolved, old_oid)
+    except GitError as exc:
+        raise GitError(
+            f"Atomic CAS update of {VERIFIED_REF} ({old_oid[:12]} -> {resolved[:12]}) rejected: {exc}"
+        ) from exc
+
+    return {
+        "ref": VERIFIED_REF,
+        "previous": prev_resolved,
+        "verified": resolved,
+        "seeded": prev_resolved is None,
+    }
+
+
+def _main(argv=None):
+    parser = argparse.ArgumentParser(description="Coordinator helper for refs/ravia/verified-integration")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    adv = sub.add_parser("advance-verified", help="Atomically seed or advance refs/ravia/verified-integration")
+    adv.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
+    adv.add_argument("--candidate", required=True, help="Exact verified commit SHA on main")
+    mode = adv.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--expected-previous", default=None, help="Exact prior verified SHA")
+    mode.add_argument("--seed", action="store_true", help="Allow initial zero-OID seed when ref is absent")
+    args = parser.parse_args(argv)
+    try:
+        result = advance_verified_baseline(
+            args.root, args.candidate, expected_previous=args.expected_previous, allow_seed=args.seed
+        )
+    except (GitError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_main())

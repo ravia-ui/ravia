@@ -8,7 +8,7 @@ description: >-
 
 # Implement, review, fix (`RaviaUi`)
 
-Close the gap between "it compiles" and "the plan, zero-GC/NativeAOT invariants, and quality gates are met." **Do not report complete** until `ravia-code-review`, `spec-auditor` (when implementing a written plan), and `make ci` all pass.
+Close the gap between "it compiles" and "the plan, zero-GC/NativeAOT invariants, and quality gates are met." **Current mandatory full gates (`make ci` + applicable extras) remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`.** Once activated at V3, task close-out may use `make affected BASE=<task-base>` on proven reduced routes (explicitly recording outstanding integration work; private `src/Ravia/**` edits remain non-replacing under Condition 2 Option A), while Coordinator integration on `main` still requires full `make ci` + applicable extras against the combined delta from `refs/ravia/verified-integration`.
 
 ## Modes
 
@@ -27,9 +27,9 @@ Review-fix:
 - [ ] 2. Load active plan's Closed decisions (if a plan exists under `doc/plans/`)
 - [ ] 3. Run fresh-context `ravia-code-review` (defaulting to `gemini-4-neon-high` in Antigravity unless overridden; fix critical, high, medium + trivial in-hunk lows; max 2 quality rounds)
 - [ ] 4. If implementing a written plan: run `spec-auditor` (defaulting to `gemini-4-neon-high` in Antigravity unless overridden) and close any blocking gaps
-- [ ] 5. Run `make ci` (`fmt-check`, `lint`, `coverage >= 90%`)
-- [ ] 6. Run `make aot-check` (when touching AOT-sensitive runtime, compiler, host, or FFI paths)
-- [ ] 7. Report summary (findings fixed, verdicts, exact gate metrics)
+- [ ] 5. Run required gates per `AGENTS.md`: full `make ci` (`check-boundaries`, `fmt-check`, `lint`, `model-tool-test`, `coverage >= 90%`) for integration or before W7 V3 activation (and `make baseline-test` if `tools/validation/` changed); after W7 V3 activation, `make affected BASE=<task-base>` on proven task routes with explicit outstanding integration obligations
+- [ ] 6. Run `make aot-check` (and other applicable extras) at integration or when touching AOT-sensitive runtime, compiler, host, or FFI paths
+- [ ] 7. Report summary (findings fixed, verdicts, exact gate metrics, and any outstanding integration obligations)
 ```
 
 ## Fix rules

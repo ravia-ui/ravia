@@ -28,7 +28,7 @@ Session handoff:
 ## Rules
 
 1. **Ground everything in live git state:** Never guess commit hashes, branch names, or clean/dirty working-tree status. Always run `git log -n 5 --oneline` and `git status --short` first.
-2. **Tick `[x]` strictly when verified:** Only check off a step, slice, or done-when item when it is complete **and** verified (applicable gates `make ci`, `make aot-check`, `make docs` green, or explicit hand verification recorded). If work is implemented but uncommitted or unverified, keep it `🟡` and state exact remaining actions.
+2. **Tick `[x]` strictly when verified:** Only check off a step, slice, or done-when item when it is complete **and** verified at integration (`make ci` + applicable `make aot-check`, `make docs`, and other extras green on `main`; current mandatory full gates remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`). After W7 V3 activation, a `make affected` task pass records explicit outstanding integration obligations and stays `🟡` until Coordinator serial integration on `main` passes full gates and (with user approval) advances `refs/ravia/verified-integration`. Never commit, push, remove worktrees, or advance `refs/ravia/verified-integration` unless explicitly approved.
 3. **Follow [`doc/roadmap/milestones/README.md`](../../../doc/roadmap/milestones/README.md) lean-file rules:**
    - Collapse a slice's `§2` steps to a **single summary line** (`title`, `plan link`, `commit hash`) once committed; keep open/uncommitted steps expanded as checkboxes.
    - Keep the header `Status` row to **one line** (no multi-line changelog in the header).

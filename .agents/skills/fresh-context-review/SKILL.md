@@ -30,7 +30,7 @@ Fresh-context review:
 - [ ] 3. Read full report, validate every finding against source & docs
 - [ ] 4. Fix valid findings + regression tests
 - [ ] 5. Delta re-verify on the same worker until `verdict: clear` (max 2 rounds), then release the reviewer
-- [ ] 6. Run `make ci` (and `make aot-check` if AOT/FFI/host paths changed)
+- [ ] 6. Run required gates per `AGENTS.md`: full `make ci` + applicable extras (`make aot-check`, etc.) before W7 V3 activation and for all `main` integrations (once W7 V3 seeds `refs/ravia/verified-integration`, task work on proven routes may use `make affected BASE=<task-base>` while recording outstanding integration obligations)
 - [ ] 7. Report findings table, verdicts, and gate results to the user
 ```
 
@@ -63,8 +63,7 @@ Start one reviewer with a self-contained brief. Include the absolute checkout pa
 1. Apply all valid fixes cleanly in minimal diffs:
    - Add targeted unit/integration regression tests proving each fix (including `0`-byte GC allocation assertions for hot-path fixes).
 2. Run fast local verification before re-review:
-   - `make fmt && make lint`
-   - Targeted `dotnet test` / `cargo test` for touched projects/crates.
+   - Focused feedback: `make quick BASE=<task-base>`, `make test-lane PROJECT=... FILTER=...`, or `make test-native-layer CRATE=... [FILTER=...]` (or `make fmt && make lint` as needed).
 
 ### Step 5 — Delta re-verification on the same worker (max 2 rounds)
 
@@ -74,9 +73,9 @@ Start one reviewer with a self-contained brief. Include the absolute checkout pa
 
 ### Step 6 — Final quality gates
 
-Run from the repository root:
-1. `make ci` (`make fmt-check`, `make lint` with zero warnings, and `make coverage` `>= 90%` line coverage).
-2. `make aot-check` (when touching AOT-sensitive runtime, compiler, host, or FFI paths).
+**Delayed activation policy (`AGENTS.md`):** Current mandatory full gates (`make ci` + applicable extras) remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`. Run from the repository root:
+1. For integration on `main` (and all close-outs prior to W7 V3 activation): `make ci` (`check-boundaries`, `fmt-check`, `lint` zero warnings, `model-tool-test`, `coverage >= 90%`) plus `make baseline-test` if `tools/validation/` changed, and applicable `make aot-check` / `make aot-check-mobile` / `make docs`.
+2. After W7 V3 activation on a task branch with a proven reduced route: `make affected BASE=<task-base>` (explicitly recording all outstanding integration obligations; never substituting for serial Coordinator integration on `main`, and private `src/Ravia/**` edits remain non-replacing under Condition 2 Option A).
 
 ### Step 7 — Final report to the user
 

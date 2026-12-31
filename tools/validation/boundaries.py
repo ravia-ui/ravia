@@ -247,6 +247,18 @@ def check_package_feature_inventory(manifest, tree, g):
             problems.append("native/ravia_gpu/Cargo.toml must declare ravia_three as optional = true")
 
     checks = manifest["checks"]
+    for variant, check_ids in (("default", ("rust.lint.default", "rust.coverage.default")),
+                               ("no-software", ("rust.lint.no-software",))):
+        if variant not in inv:
+            continue
+        expected_proj = sorted(f"native/{pkg}/Cargo.toml" for pkg in inv[variant]["enabled_packages"])
+        for cid in check_ids:
+            if cid in checks:
+                check_proj = sorted(checks[cid]["projects"])
+                if check_proj != expected_proj:
+                    problems.append(
+                        f"Check {cid} projects {check_proj} != package_feature_inventory.{variant} {expected_proj}"
+                    )
     for variant, check_ids in (("no-software", ("rust.lint.no-software",)),
                                ("three", ("rust.lint.three", "rust.coverage.three"))):
         if variant not in inv:

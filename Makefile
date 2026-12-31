@@ -303,7 +303,7 @@ MANAGED_ONLY_TEST_PROJECTS := tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.cspr
 norm_project = $(patsubst ./%,%,$(patsubst %/,%,$(PROJECT)))
 test_lane_native_args = $(if $(filter $(MANAGED_ONLY_TEST_PROJECTS),$(norm_project)),-p:RaviaNativeMode=ManagedOnly,)
 
-test-lane: ## Run fast single-project tests for a parallel lane without lingering MSBuild nodes (PROJECT=tests/... [FILTER=...])
+test-lane: ## Run focused single-project tests without lingering MSBuild nodes (PROJECT=tests/... [FILTER=...]; local feedback only)
 	@if [ -z "$(PROJECT)" ]; then \
 		echo "usage: make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj [FILTER=FullyQualifiedName~Lane]"; \
 		exit 2; \
@@ -316,7 +316,7 @@ test-lane: ## Run fast single-project tests for a parallel lane without lingerin
 
 test-native-consumers: ## Run filtered façade consumers of a private native service edit (FILTER=...)
 test-native-consumers: override CRATE := ravia_native
-test-native-layer: ## Run isolated unit tests for one approved native workspace crate in a disposable Cargo root (CRATE=ravia_geometry [FILTER=...])
+test-native-layer: ## Run isolated unit tests for one approved native crate in a disposable Cargo root (CRATE=ravia_geometry [FILTER=...]; local feedback only)
 test-native-layer test-native-consumers:
 ifeq ($(OS),Windows_NT)
 	@echo "error: $@ is not yet supported on Windows (managed cleanup/isolation wrapper is Unix-only); run the full native validation path instead." >&2
@@ -568,18 +568,18 @@ BASELINE_GATE ?= language
 baseline: ## Measure in disposable scratch (BASELINE_GATE=language|ci|aot-check|aot-check-mobile|docs)
 	python3 -B tools/validation/baseline.py "$(BASELINE_GATE)" --report "artifacts/dx1/$(BASELINE_GATE)-$$$$.json"
 
-baseline-test: ## Test the DX1 measurement tools without starting a product build
+baseline-test: ## Run validation tooling self-tests (required after editing tools/validation/; not included in make ci)
 	python3 -B -m unittest discover -s tools/validation/tests
 
 .PHONY: affected-plan
-affected-plan: ## Explain which checks the current changes need, without building (BASE=<commit>)
+affected-plan: ## Explain which checks current changes need and outstanding integration work (BASE=<commit>; defaults to refs/ravia/verified-integration on main)
 	@python3 -B tools/validation/planner.py $(if $(BASE),--base "$(BASE)")
 
 .PHONY: quick affected engine-probe schedule-trial sample-pilot
-quick: ## Check formatting and the most relevant tests of the current changes (BASE=<commit>), advisory
+quick: ## Focused per-edit feedback (BASE=<commit>); current full gates remain active until W7 V3 confirms activation
 	@python3 -B tools/validation/runner.py quick $(if $(BASE),--base "$(BASE)")
 
-affected: ## Run every task check the current changes need, with complete suites (BASE=<commit>), advisory
+affected: ## Affected task checks + outstanding integration obligations (BASE=<commit>); current full gates remain active until W7 V3 confirms activation
 	@python3 -B tools/validation/runner.py affected $(if $(BASE),--base "$(BASE)")
 
 engine-probe: ## Run the Step 2.4 dedicated native engine probe under the worktree lock (PROBE_ARGS=...)
@@ -592,10 +592,10 @@ sample-pilot: ## Run an opt-in Step 1.6 sample-pilot command under the worktree 
 	@python3 -B tools/validation/sample_pilot.py $(PILOT_ARGS)
 
 .PHONY: check-boundaries
-check-boundaries: ## Enforce DX2 manifest ownership, forbidden dependency closures (B1), and independence fixtures (B8)
+check-boundaries: ## Enforce DX2 manifest ownership, forbidden dependency closures (B1), private consumers, and independence fixtures (B8)
 	python3 -B tools/validation/boundaries.py --check
 
-ci: check-boundaries fmt-check lint model-tool-test coverage ## Run full local CI quality gates (boundaries, fmt, analyzers/clippy, coverage)
+ci: check-boundaries fmt-check lint model-tool-test coverage ## Run full integration CI quality gates (boundaries, fmt-check, lint, model tests, >= 90% coverage)
 
 clean: ## Remove .NET, Rust, and coverage build artifacts
 	@# Not `cargo clean`: it would remove only the link and leave the kept build behind.

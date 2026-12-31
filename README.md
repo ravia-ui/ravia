@@ -173,7 +173,14 @@ You need only the .NET 11 SDK to start; Rust and the Android NDK are not needed.
 # List all Makefile targets
 make help
 
-# Run the full local CI gate (format check, 0-warning C#/Clippy lint, and >= 90% C# & Rust coverage)
+# Preview affected checks for current changes, run focused per-edit feedback, or run affected task checks
+# (current mandatory full gates remain active until DX2 W7 V3 confirms activation and seeds refs/ravia/verified-integration)
+make affected-plan BASE=<commit>
+make quick BASE=<commit>
+make affected BASE=<commit>
+make test-native-layer CRATE=ravia_geometry
+
+# Run the full local CI gate (DX2 boundaries, format check, 0-warning C#/Clippy lint, model tests, and >= 90% C# & Rust coverage)
 make ci
 
 # Publish single-file Release NativeAOT binary and run the < 35 MB / 120 Hz / 0-GC smoke gate
