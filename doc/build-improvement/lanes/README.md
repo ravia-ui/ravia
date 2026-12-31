@@ -2,7 +2,7 @@
 
 [Handoff](../progress.md) · [Plan](../dx2.plan.md) · [Checklist](../milestones/dx2.md) · [Evidence](../dx2-evidence.md) · [Architecture](../dx2-architecture.md)
 
-**Schedule of record.** W0–W6 are on local `main`. W6 landed as `294712b7` above `aba8aab0`. [W7 is released](../dx2-evidence.md#w7-reservations) from the W6 docs closeout. Stage numbers group technical work. The wave table sets the order for agents. The [test execution graph](../dx2-architecture.md#execution) controls jobs inside a validation run independently of this schedule.
+**Schedule of record.** W0–W7 are complete and activated on local `main`. W7 landed and activated at `789a11a5` (`refs/ravia/verified-integration` seeded at `789a11a5`; [evidence](../dx2-evidence.md#w7-activation-on-main)). Stage numbers group technical work. The wave table sets the order for agents. The [test execution graph](../dx2-architecture.md#execution) controls jobs inside a validation run independently of this schedule.
 
 ## Wave schedule
 
@@ -17,7 +17,7 @@ Each row starts from the previous verified combined revision. A, B and C can wor
 | W4 · Execution | 2.3 layout, then 2.4 narrow engine consumer | 1.5 live scheduling and resource limits | 1.6 app fixtures, phase separation and two-app pilot | Verify solver, loaded binary, overlap, shared writers, cancellation and exclusive smoke |
 | ✅ W5 · Services `97ba6bad` | 3.1a images and SVG | 3.1b typography after tooling handoff | 3.3 Android Core, video adapter and compatibility fixtures | Check service isolation, font lifetime, platform linkage, source and feed consumers |
 | ✅ W6 · Rendering `294712b7` | 3.2 paint, GPU and software | 3.2 feature routing, package checks and coverage | 3.4 Maps and Web adapter boundaries | Check parity, optional features, OS paths, browser and device results |
-| W7 · Activation (released) | Native and platform evidence | Final graph and proposed policy diff | Consumer and fixture evidence | V1–V3 combined review, recovery drill and integration record |
+| ✅ W7 · Activation `789a11a5` | Native and platform evidence | Final graph and unified policy diff | Consumer and fixture evidence | V1–V3 combined review, recovery drill and activation record |
 
 ### Release conditions and integration order
 

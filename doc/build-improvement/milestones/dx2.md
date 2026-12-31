@@ -2,7 +2,7 @@
 
 [Canonical architecture](../../02-architecture-and-rendering.md#canonical-ravia-architecture) · [Plan](../dx2.plan.md) · [Diagrams](../dx2-architecture.md) · [Evidence](../dx2-evidence.md) · [Owners](../lanes/README.md) · [Handoff](../progress.md)
 
-**W0–W6 complete on local `main`. W6 `294712b7` verified. W7 released.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
+**W0–W7 complete & activated on local `main`. `refs/ravia/verified-integration` seeded at `789a11a5`.** Step numbers are local to DX2. Check a box only with an integrated revision, review verdict and linked evidence. A proof in a disposable copy is a starting point.
 
 ## Wave release tracker
 
@@ -15,7 +15,7 @@ Update the wave and its technical steps together. Follow the [lane schedule](../
 - [x] **W4** 2.3 → 2.4 and live 1.5 → 1.6. Verify both workstreams on one combined revision. *(Integrated `903884c9`; [evidence](../dx2-evidence.md#w4-details). Closes Stages 1 and 2.)*
 - [x] **W5** Shared preparation `9c72b478` → 3.1a → 3.1b → 3.3. [Integrated `97ba6bad`](../dx2-evidence.md#w5-integration-on-main).
 - [x] **W6** 3.2 with native routing and 3.4. [Integrated `294712b7`](../dx2-evidence.md#w6-integration-on-main).
-- [ ] **W7** [Released](../dx2-evidence.md#w7-reservations) for V1 → V2 → V3. Complete the activation record.
+- [x] **W7** V1 → V2 → V3 complete and activated at `789a11a5` (`refs/ravia/verified-integration` seeded at `789a11a5`; [evidence](../dx2-evidence.md#w7-activation-on-main)).
 
 ## Entry
 
@@ -50,8 +50,8 @@ Update the wave and its technical steps together. Follow the [lane schedule](../
 
 ## Activation
 
-- [ ] **V1** Reconcile all current owners, fixtures, platforms and variants. Complete paired comparisons for each route, all eight fault controls and a rollback drill. Resolve every selection miss and every unexplained extra test on reduced routes.
-- [ ] **V2** Include the policy diff with delayed activation. Verify two consecutive green full runs on the approved final merge SHA plus applicable extras. Keep live evidence outside the candidate. Review policy, instructions, skill changes and baseline ownership together.
-- [ ] **V3** Activate focused/edit, affected/task and full/integration only after verification. Prove combined-change validation and update the baseline only on successful integration. Record the first real integration and its recovery path.
+- [x] **V1** Reconcile all current owners, fixtures, platforms and variants. Complete paired comparisons for each route, all eight fault controls and a rollback drill. Resolve every selection miss and every unexplained extra test on reduced routes. *(Verified on tree `aea713fa` → `789a11a5`; `16` areas / `80` modules reconciled, Condition 2 Option A settled, `29/29` paired routes incl. runtime-reachable Web map fault, `B1`–`B8` + rollback + baseline-conflict drills `9/9`, `ravia-code-review` `clear`, Lane D `ready-for-v2-approval`; [evidence](../dx2-evidence.md#w7-activation-on-main).)*
+- [x] **V2** Include the policy diff with delayed activation. Verify two consecutive green full runs on the approved final merge SHA plus applicable extras. Keep live evidence outside the candidate. Review policy, instructions, skill changes and baseline ownership together. *(Verified on exact clean `789a11a5`: two consecutive 14-gate full runs `9b017c00` & `4954a7e3`, `5,692/5,692` C# at `90.11%`, Rust `520`/`569`/`6`, `508/508` baseline, `57/57` model, `2,172` docs, `residual=0`, Lane D `ready-to-activate`; [evidence](../dx2-evidence.md#w7-activation-on-main).)*
+- [x] **V3** Activate focused/edit, affected/task and full/integration only after verification. Prove combined-change validation and update the baseline only on successful integration. Record the first real integration and its recovery path. *(Seeded `refs/ravia/verified-integration` atomically at `789a11a5` without editing the verified tree; post-seed `make affected-plan` and disposable combined-change integration proof passed; activation recorded in follow-up docs commit; [evidence](../dx2-evidence.md#w7-activation-on-main).)*
 
 If a step fails, keep dependent steps open, record the exact reproduction and restore the previous safe route. Retain the old solution as a full verification path.

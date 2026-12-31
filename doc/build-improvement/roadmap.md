@@ -1,6 +1,6 @@
 # DX2 roadmap · Build and test one layer at a time
 
-**30 December 2026 · W0–W6 integrated. W7 released.** [Next action](progress.md) · [Target diagrams](dx2-architecture.md) · [Detailed steps](dx2.plan.md) · [Status](milestones/dx2.md) · [Evidence](dx2-evidence.md)
+**31 December 2026 · W0–W7 complete & activated at `789a11a5`.** [Next action](progress.md) · [Target diagrams](dx2-architecture.md) · [Detailed steps](dx2.plan.md) · [Status](milestones/dx2.md) · [Evidence](dx2-evidence.md)
 
 ## 1. Outcome
 
@@ -27,7 +27,7 @@ Follow the [wave schedule and release conditions](lanes/README.md#wave-schedule)
 | W4 | Independent layout and engine probe, live scheduling and isolated sample phases. |
 | W5 | ✅ [Integrated](dx2-evidence.md#w5-integration-on-main) at `97ba6bad` after `9c72b478`. Images, typography, Android video and F14. |
 | W6 | ✅ [Integrated](dx2-evidence.md#w6-integration-on-main) at `294712b7`. Paint, GPU and software crates, feature routing and Maps/Web boundaries. |
-| W7 | [Released](dx2-evidence.md#w7-reservations) for V1–V3 combined verification, recovery and policy activation. |
+| W7 | ✅ [Activated](dx2-evidence.md#w7-activation-on-main) at `789a11a5` (`refs/ravia/verified-integration` seeded at `789a11a5`). V1–V3 combined verification, recovery drill and policy activation complete. |
 
 ### Effort by workstream
 
