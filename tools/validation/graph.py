@@ -134,6 +134,8 @@ class Graph:
     solution: set = field(default_factory=set)
     shared: set = field(default_factory=set)
     readers: list = field(default_factory=list)
+    # Reads that routing does not use: in the reader's own folder, or by a file that belongs to no project.
+    other_readers: list = field(default_factory=list)
     unresolved: list = field(default_factory=list)
     opaque: tuple = ()
 
@@ -775,12 +777,12 @@ class Builder:
             project = self.graph.owner(path)
             home = posixpath.dirname(project or path) + "/"
             for target in sorted(targets):
-                if project and not (target + "/").startswith(home):
-                    # The restore output is a build result, not a source file.
-                    named = text.replace('"project.assets.json"', "")
-                    settings = target in homes and opens_sources.search(named) is None
-                    self.graph.readers.append(
-                        Reader(path, project, target, classes, "Process" in text, settings))
+                # The restore output is a build result, not a source file.
+                named = text.replace('"project.assets.json"', "")
+                settings = target in homes and opens_sources.search(named) is None
+                routed = project and not (target + "/").startswith(home)
+                (self.graph.readers if routed else self.graph.other_readers).append(
+                    Reader(path, project, target, classes, "Process" in text, settings))
 
 
 def build(tree, manifest):

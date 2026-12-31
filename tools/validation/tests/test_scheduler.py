@@ -880,6 +880,40 @@ class Condition3HardeningTests(Bench):
         self.assertLessEqual(metrics["content_reads"], 2, f"Expected no per-poll content reads, got {metrics}")
         self.assertGreaterEqual(metrics["stat_checks"], 5, f"Expected fast stat checks during polling, got {metrics}")
 
+    def watching(self):
+        """A scheduler that watches `src`, and a patch that puts a file into it right after the next walk listed it."""
+        (self.root / "src/B").mkdir()
+        (self.base / "filled").mkdir()
+        (self.base / "filled/new.cs").write_text("1")
+        watching = self.scheduler([])
+        watching.sources, watching.written = {"src"}, []
+        walk = watching.files
+
+        def walk_then_write(path):
+            found = walk(path)
+            if (self.base / "filled").exists():  # Another folder, so its stats differ however coarse the clock is.
+                (self.root / "src/B").rename(self.base / "empty")
+                (self.base / "filled").rename(self.root / "src/B")
+            return found
+        return watching, patch.object(watching, "files", side_effect=walk_then_write)
+
+    def test_file_that_appears_after_the_first_walk_is_seen_by_the_next_poll(self):
+        watching, late_write = self.watching()
+        with late_write:
+            watching._capture_expected("src")
+        self.assertEqual("src/B/new.cs changed during the run", watching.changed())
+
+    def test_file_that_appears_after_the_walk_of_a_poll_is_seen_by_the_next_poll(self):
+        watching, late_write = self.watching()
+        watching._capture_expected("src")
+        self.assertIsNone(watching.changed())
+        self.assertEqual(1, watching.poll_metrics["walks"])
+        watching.watched_dirs["src"]["src"] = None  # As after a write into a folder that no input covers.
+        with late_write:
+            self.assertIsNone(watching.changed())
+        self.assertEqual("src/B/new.cs changed during the run", watching.changed())
+        self.assertEqual(3, watching.poll_metrics["walks"])
+
     def test_preserved_mtime_edit_caught_even_if_stat_metadata_is_unchanged(self):
         """Even on a hypothetical filesystem where stat() stays identical, end-of-run content verification catches it."""
         path = self.root / "src/a.txt"

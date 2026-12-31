@@ -14,9 +14,11 @@ from pathlib import Path
 import platform
 import re
 import sys
+import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import boundaries
 import changes
 import coverage
 import graph
@@ -33,10 +35,13 @@ from inventory_audit import (
     inventory_samples,
     longest_dependency_chain,
 )
+import legacy_edges
 import planner
 import results
+import suite_budgets
 
 SCHEMA_VERSION = 1
+BUILT_ASSEMBLY = re.compile(r".*[/\\]bin[/\\]([^/\\]+)[/\\](?:[^/\\]+[/\\])*[^/\\]+\Z", re.I)
 CARGO_LIST_LINE = re.compile(r"^(\S+): test$")
 DOTNET_LIST_HEADER = re.compile(r"The following Tests are available:")
 
@@ -230,42 +235,135 @@ def reconcile_case_multisets(before_records, after_records, mapping=None, allowe
     return problems
 
 
-def reconcile_coverage_sets(before_lines, after_lines, path_map=None):
-    """Compare normalized covered line sets per product assembly ({assembly: [path:line, ...]})."""
+COVERED_LINES = re.compile(r"(?P<assembly>[^:]+)::(?P<path>[^:]+):(?P<first>[1-9]\d*)(?:-(?P<last>[1-9]\d*))?")
+
+
+def _parse_lines(text, problems):
+    """(assembly, 'path:line') for each line of 'Assembly::path:first-last'."""
+    match = COVERED_LINES.fullmatch(text) if isinstance(text, str) else None
+    first = int(match["first"]) if match else 1
+    last = int(match["last"] or first) if match else 0
+    if last < first:
+        problems.append(f"Malformed line mapping (expected 'Assembly::path:first-last'): {text!r}")
+        return []
+    return [(match["assembly"], f"{match['path']}:{line}") for line in range(first, last + 1)]
+
+
+def _parse_line_moves(line_moves, retired, problems):
+    """({old line: [new lines]}, {retired line}, the old lines of each entry). A split names several targets."""
+    moves, gone, entries = {}, set(), []
+
+    def claim(lines, label):
+        for line in lines:
+            if line in moves or line in gone:
+                problems.append(f"Ambiguous line mapping: {line[0]}::{line[1]} appears twice")
+        entries.append((label, lines))
+    for item in line_moves:
+        targets = item.get("to") if isinstance(item, dict) and set(item) == {"from", "to"} else None
+        if not isinstance(targets, list) or not targets:
+            problems.append(f"A line mapping needs 'from' and a list 'to', and removed code belongs in retired_lines: {item!r}")
+            continue
+        sources, parsed = _parse_lines(item["from"], problems), [_parse_lines(target, problems) for target in targets]
+        if not sources or not all(parsed):
+            continue
+        if any(len(target) != len(sources) for target in parsed):
+            problems.append(f"Line mapping drops or adds lines: {item!r}")
+            continue
+        claim(sources, item["from"])
+        moves.update({source: [target[i] for target in parsed] for i, source in enumerate(sources)})
+    for item in retired:
+        if not isinstance(item, dict) or set(item) != {"lines", "reason"} or not str(item["reason"]).strip():
+            problems.append(f"Retired lines need 'lines' and a 'reason': {item!r}")
+            continue
+        lines = _parse_lines(item["lines"], problems)
+        claim(lines, item["lines"])
+        gone.update(lines)
+    return moves, gone, entries
+
+
+def reconcile_coverage_sets(before_lines, after_lines, path_map=None, line_moves=(), retired=()):
+    """Compare normalized covered line sets per product assembly ({assembly: [path:line, ...]}).
+
+    path_map renames whole files inside their assembly. line_moves, a list of {"from": lines, "to": [lines, ...]},
+    follows code to other lines, files or assemblies, where lines is 'Assembly::path:first-last'. retired, a list of
+    {"lines": lines, "reason": text}, names code that was deleted. All other lines must stay exactly as they were.
+    """
     path_map = path_map or {}
-
-    def map_entry(entry):
-        path, _, line = entry.rpartition(":")
-        return f"{path_map.get(path, path)}:{line}"
-
-    lost = {}
-    added = {}
     problems = []
-    for assembly in sorted(set(before_lines) | set(after_lines)):
-        exp = {map_entry(item) for item in before_lines.get(assembly, ())}
-        act = set(after_lines.get(assembly, ()))
-        missing = sorted(exp - act)
-        extra = sorted(act - exp)
-        if missing:
-            lost[assembly] = missing
-            problems.append(f"{assembly}: lost {len(missing)} covered lines (first: {missing[0]})")
-        if extra:
-            added[assembly] = extra
-    return {"lost": lost, "added": added, "problems": problems}
+    moves, gone, entries = _parse_line_moves(line_moves, retired, problems)
+    before = {(assembly, entry) for assembly, lines in before_lines.items() for entry in lines}
+    after = {(assembly, entry) for assembly, lines in after_lines.items() for entry in lines}
+    for label, lines in entries:
+        if not before & set(lines):
+            problems.append(f"Unused line mapping matched no covered line: {label}")
+
+    expected, moved = Counter(), []
+    for assembly, entry in sorted(before - gone):
+        if (assembly, entry) in moves:
+            targets = moves[assembly, entry]
+            moved.extend(targets)
+        else:
+            path, _, line = entry.rpartition(":")
+            targets = [(assembly, f"{path_map.get(path, path)}:{line}")]
+        expected.update(targets)
+    for (assembly, entry), count in sorted(expected.items()):
+        if count > 1:
+            problems.append(f"Ambiguous line mapping: {count} covered lines end at {assembly}::{entry}")
+
+    def by_assembly(lines):
+        grouped = defaultdict(list)
+        for assembly, entry in sorted(lines):
+            grouped[assembly].append(entry)
+        return dict(grouped)
+    lost = by_assembly(expected.keys() - after)
+    problems += [f"{assembly}: lost {len(lines)} covered lines (first: {lines[0]})" for assembly, lines in lost.items()]
+    return {"lost": lost, "added": by_assembly(after - expected.keys()), "moved": by_assembly(set(moved)),
+            "retired": by_assembly(before & gone), "problems": problems}
 
 
 # End-to-end report completeness verification (B2)
 
 
-def check_reports(root, solution, began=0.0, configuration="Debug", run_id=None,
+def built_configurations(trx):
+    """Build configurations of the test assemblies in a report, from the last bin/<Configuration>/ in their path."""
+    stores = {item.get("storage") or "" for item in ET.parse(trx).getroot().iterfind("{*}TestDefinitions/{*}UnitTest")}
+    return {match[1].lower() if (match := BUILT_ASSEMBLY.match(store)) else "unknown" for store in stores}
+
+
+def check_run_id(root, run_id, configuration, began, coverage_summary):
+    """Problems of the run ID. A TRX has no field for it, so only the merged coverage report of the run shows it."""
+    path = root / "artifacts/coverage.json"
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+        written = path.stat().st_mtime
+        found = {name: report.get(name) for name in ("run_id", "configuration", "suites", "covered", "valid")}
+    except (OSError, ValueError, AttributeError) as exc:
+        return [f"Run ID {run_id} cannot be confirmed, because artifacts/coverage.json cannot be read: {exc!r}"]
+    wanted = {"run_id": run_id, "configuration": configuration,
+              **{name: coverage_summary[name] for name in ("suites", "covered", "valid") if coverage_summary}}
+    problems = [f"artifacts/coverage.json has {name} {found[name]!r}, expected {value!r}"
+                for name, value in wanted.items() if found[name] != value and name != "suites"]
+    if found["suites"] != wanted.get("suites", found["suites"]):
+        problems.append("artifacts/coverage.json lists other suites than this run")
+    if began and written < began:
+        problems.append("artifacts/coverage.json is older than this run")
+    return problems
+
+
+def check_reports(root, solution, began=None, configuration="Debug", run_id=None,
                   allowed_skips=(), require_trx=True, require_coverage=True,
                   extra_coverage_paths=()):
-    """Verify solution + disk test suites have one fresh TRX and canonical coverage report each."""
+    """Verify solution + disk test suites have one fresh TRX and canonical coverage report each.
+
+    `began` is when the run started. The engine flavor is not in these reports, so it is not checked.
+    """
     root = Path(root).resolve()
     solution_path = (root / solution) if not Path(solution).is_absolute() else Path(solution)
     expected = coverage.test_projects(solution_path)
     on_disk = coverage.on_disk_test_projects(root)
     problems = []
+    if not began:
+        problems.append("No start time of the run, so old reports cannot be told apart from new ones")
     if not expected:
         problems.append(f"No test projects found in {solution_path.name}")
     for unregistered in sorted(on_disk - set(expected)):
@@ -288,11 +386,14 @@ def check_reports(root, solution, began=0.0, configuration="Debug", run_id=None,
                 names = ", ".join(f.relative_to(root).as_posix() for f in files)
                 problems.append(f"Duplicate TRX reports for {suite} ({configuration}): {names}")
                 continue
-            ev = results.read_trx(files[0].parent, began=began, configuration=configuration, run_id=run_id)
+            ev = results.read_trx(files[0].parent, began=began or 0, configuration=configuration, run_id=run_id)
             suite_problems = results.judge(ev, projects=[f"tests/{suite}/{suite}.csproj"],
                                            allowed={name: "allowed" for name in allowed_skips})
             for problem in suite_problems:
                 problems.append(f"{suite}: {problem}")
+            if ev.reports:
+                problems.extend(f"{suite}: the report is from configuration {found}, expected {configuration}"
+                                for found in sorted(built_configurations(files[0]) - {configuration.lower()}))
             trx_summary[suite] = {
                 "file": files[0].relative_to(root).as_posix(),
                 "executed": ev.executed,
@@ -308,7 +409,7 @@ def check_reports(root, solution, began=0.0, configuration="Debug", run_id=None,
     if require_coverage:
         if extra_coverage_paths:
             problems.extend(coverage.validate_report_paths(extra_coverage_paths))
-        cov_paths, cov_problems = coverage.find_reports(root, expected, began=began)
+        cov_paths, cov_problems = coverage.find_reports(root, expected, began=began or 0)
         problems.extend(cov_problems)
         if not cov_problems:
             lines, parse_problems = coverage.validate_reports_nonempty(cov_paths, repo_root=root)
@@ -323,6 +424,8 @@ def check_reports(root, solution, began=0.0, configuration="Debug", run_id=None,
                     "assemblies": coverage.by_assembly(lines),
                 }
 
+    if run_id is not None:
+        problems.extend(check_run_id(root, run_id, configuration, began, cov_summary))
     return {
         "configuration": configuration, "run_id": run_id,
         "expected_suites": expected, "on_disk_suites": sorted(on_disk),
@@ -344,6 +447,9 @@ def build_snapshot(root, timings=None):
     traces = capture_build_traces(root, manifest, g)
     projects = [classify_project(node, manifest) for node in sorted(g.nodes)]
     revision = changes.one(root, "rev-parse", "HEAD")
+    problems = [f"Unresolved graph edge: {item['source']} {item['detail']}" for item in g.unresolved]
+    problems += [legacy_edges.describe(edge) for edge in areas["new_forbidden_edges"]]
+    problems += suite_budgets.check(root, manifest, g, boundaries.reached_modules(manifest, g), legacy_edges.load(root))
 
     return {
         "schema_version": SCHEMA_VERSION,
@@ -354,6 +460,7 @@ def build_snapshot(root, timings=None):
         "expected_test_suites": coverage.test_projects(root / manifest["solution"]),
         "on_disk_test_suites": sorted(coverage.on_disk_test_projects(root)),
         "graph_unresolved": g.unresolved,
+        "dependency_problems": problems,
         "areas": areas,
         "projects": projects,
         "samples": samples,
@@ -382,7 +489,7 @@ def main(argv=None):
     chk = sub.add_parser("check-reports", help="Verify TRX and coverage report completeness (B2)")
     chk.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     chk.add_argument("--solution", default="RaviaUi.slnx")
-    chk.add_argument("--since", type=float, default=0.0)
+    chk.add_argument("--since", type=float, required=True, help="start of the run, in seconds since 1970")
     chk.add_argument("--configuration", default="Debug")
     chk.add_argument("--run-id", default=None)
     chk.add_argument("--no-trx", action="store_true")
@@ -391,11 +498,16 @@ def main(argv=None):
     rec = sub.add_parser("reconcile", help="Reconcile before/after case multisets and/or coverage line sets")
     rec.add_argument("--before", type=Path, required=True)
     rec.add_argument("--after", type=Path, required=True)
-    rec.add_argument("--mapping", type=Path)
+    rec.add_argument("--mapping", type=Path,
+                     help="JSON with any of: cases, paths, lines ([{from, to}]), retired_lines ([{lines, reason}])")
 
     args = parser.parse_args(argv)
     if args.command == "snapshot":
-        data = build_snapshot(args.root)
+        try:
+            data = build_snapshot(args.root)
+        except (planner.ManifestError, changes.GitError, OSError, ValueError) as exc:
+            print(f"inventory: ERROR: {exc}", file=sys.stderr)
+            return 2
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote inventory snapshot to {args.out}: "
@@ -403,7 +515,9 @@ def main(argv=None):
               f"{data['source_tests_summary']['csharp_methods']} C# test methods, "
               f"{data['source_tests_summary']['rust_tests']} Rust tests, "
               f"{len(data['forbidden_edges'])} forbidden edges.")
-        return 1 if data["areas"]["new_forbidden_edges"] else 0
+        for problem in data["dependency_problems"]:
+            print(f"  - {problem}")
+        return 1 if data["dependency_problems"] else 0
 
     if args.command == "check-reports":
         report = check_reports(
@@ -428,9 +542,12 @@ def main(argv=None):
             problems.append("Asymmetric 'covered_lines' section: both before and after must include 'covered_lines'")
         elif "covered_lines" in before and "covered_lines" in after:
             checked += 1
-            cov_diff = reconcile_coverage_sets(before["covered_lines"], after["covered_lines"],
-                                               mapping.get("paths"))
+            cov_diff = reconcile_coverage_sets(before["covered_lines"], after["covered_lines"], mapping.get("paths"),
+                                               mapping.get("lines", ()), mapping.get("retired_lines", ()))
             problems.extend(cov_diff["problems"])
+            for name in ("added", "moved", "retired"):
+                for assembly, lines in cov_diff[name].items():
+                    print(f"{name}: {assembly} {len(lines)} covered lines (first: {lines[0]})")
         if checked == 0 and not problems:
             problems.append("Nothing to reconcile: neither 'cases' nor 'covered_lines' was present in both files")
         if problems:

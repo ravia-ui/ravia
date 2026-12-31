@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "tools/validation"))
 import coverage
 import graph
 import inventory
+import legacy_edges
 import planner
 import results
 
@@ -32,7 +33,7 @@ def make_trx(rows, assembly="One.Tests", outcome="Completed"):
     """Build a TRX document where rows are (class_name, method_name, test_name, outcome, duration)."""
     ran = [r for r in rows if r[3] != "NotExecuted"]
     defs = "".join(
-        f'<UnitTest id="id-{i}" name="{escape(tn)}" storage="/repo/bin/{assembly}.dll">'
+        f'<UnitTest id="id-{i}" name="{escape(tn)}" storage="/repo/bin/Debug/net11.0/{assembly}.dll">'
         f'<TestMethod className="{escape(cls)}" name="{escape(m)}"/></UnitTest>'
         for i, (cls, m, tn, _, _) in enumerate(rows)
     )
@@ -266,10 +267,52 @@ class ReportLossControlTests(unittest.TestCase):
             (mir_dir / "coverage.cobertura.xml").write_text(cov_path.read_text(encoding="utf-8"), encoding="utf-8")
         return trx_path, cov_path
 
+    def _write_merged_report(self, **fields):
+        path = self.root / "artifacts/coverage.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps({"configuration": "Debug", "suites": ["One.Tests", "Two.Tests"],
+                                    "covered": 2, "valid": 2, **fields}))
+        return path
+
+    def test_reports_without_start_time_or_from_another_run_or_configuration_fail(self):
+        for suite in ("One.Tests", "Two.Tests"):
+            self._write_suite_outputs(suite)
+        began = time.time() - 5
+
+        def problems(**options):
+            return "\n".join(inventory.check_reports(self.root, "App.slnx", **{"began": began, **options})["problems"])
+        self.assertEqual("", problems())
+        self.assertIn("No start time", problems(began=None))
+        self.assertIn("No start time", problems(began=0))
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            inventory.main(["check-reports", "--root", str(self.root), "--solution", "App.slnx"])
+
+        self.assertIn("Run ID r-1 cannot be confirmed", problems(run_id="r-1"))
+        self._write_merged_report()
+        self.assertIn("has run_id None, expected 'r-1'", problems(run_id="r-1"))
+        path = self._write_merged_report(run_id="r-1")
+        self.assertEqual("", problems(run_id="r-1"))
+        self.assertIn("has run_id 'r-1', expected 'r-2'", problems(run_id="r-2"))
+        os.utime(path, (began - 60, began - 60))
+        self.assertIn("artifacts/coverage.json is older", problems(run_id="r-1"))
+        self._write_merged_report(run_id="r-1", covered=1)
+        self.assertIn("has covered 1, expected 2", problems(run_id="r-1"))
+        self._write_merged_report(run_id="r-1", configuration="Release")
+        self.assertIn("has configuration 'Release', expected 'Debug'", problems(run_id="r-1"))
+
+        self.assertIn("One.Tests: the report is from configuration debug, expected Release", problems(configuration="Release"))
+        trx, _ = self._write_suite_outputs("One.Tests")
+        trx.write_text(trx.read_text().replace("/repo/bin/Debug/", "/home/bin/Debug/repo/bin/Release/"))
+        self.assertIn("One.Tests: the report is from configuration release, expected Debug", problems())
+        trx, _ = self._write_suite_outputs("One.Tests")
+        trx.write_text(trx.read_text().replace("/bin/Debug/net11.0/", "/bin/"))
+        self.assertIn("One.Tests: the report is from configuration unknown, expected Debug", problems())
+
     def test_complete_fresh_reports_pass_even_with_vstest_attachment_mirrors_present(self):
         began = time.time() - 5
         self._write_suite_outputs("One.Tests", mirror=True)
         self._write_suite_outputs("Two.Tests", mirror=True)
+        self._write_merged_report(run_id="r-1")
         report = inventory.check_reports(self.root, "App.slnx", began=began, configuration="Debug", run_id="r-1")
         self.assertTrue(report["ok"], report["problems"])
         self.assertEqual(2, report["trx"]["One.Tests"]["unique_cases"])
@@ -322,7 +365,7 @@ class ReportLossControlTests(unittest.TestCase):
         ext = self.root / "tests/Ravia.M16.CleanFeed/StyledConsumerApp.Tests"
         ext.mkdir(parents=True)
         (ext / "StyledConsumerApp.Tests.csproj").write_text("<Project><PropertyGroup><IsTestProject>true</IsTestProject></PropertyGroup></Project>")
-        report = inventory.check_reports(self.root, "App.slnx")
+        report = inventory.check_reports(self.root, "App.slnx", began=time.time() - 5)
         self.assertTrue(report["ok"], report["problems"])
 
     def test_empty_coverage_report_fails_even_if_other_suite_has_coverage(self):
@@ -393,9 +436,10 @@ class RealRepositoryInventoryTests(unittest.TestCase):
 
     def test_no_new_forbidden_edges_and_known_edges_are_tracked(self):
         self.assertEqual([], self.snapshot["areas"]["new_forbidden_edges"])
+        self.assertEqual([], self.snapshot["dependency_problems"])
         ids = {e["id"] for e in self.snapshot["forbidden_edges"]}
-        for expected_id in ("FE-01", "FE-06", "FE-07"):
-            self.assertIn(expected_id, ids)
+        self.assertEqual(sorted(map(legacy_edges.key, legacy_edges.load(ROOT))),
+                         sorted(map(legacy_edges.key, self.snapshot["forbidden_edges"])))
         self.assertFalse({"FE-02", "FE-03", "FE-04", "FE-05"} & ids,
                          "Android Core, native services, GPU/Three and software renderer must remain isolated")
         self.assertEqual(set(), {"FE-08", "FE-09", "FE-10"} & ids, "These ended when Ravia.Tests was split")

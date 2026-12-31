@@ -1,12 +1,13 @@
 # Ravia UI build improvement
 
-**DX3 · Independent feature development and faster validation** is planned. [DX2 completed and activated](dx2-evidence.md#w7-activation-on-main) at `789a11a5`. The [canonical architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture) and [active validation rules](../../AGENTS.md) still apply.
+**DX3 · Independent feature development and faster validation** is in progress. [W0 is a candidate](dx3-evidence.md#w0-results) that is not integrated yet. [DX2 completed and activated](dx2-evidence.md#w7-activation-on-main) at `789a11a5`. The [canonical architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture) and [active validation rules](../../AGENTS.md) still apply.
 
 | Need | Start here |
 |---|---|
 | Current state and next-session prompt | [Progress](progress.md) |
 | Understand DX3 scope, decisions and implementation | [Roadmap](roadmap.md) · [Detailed plan](dx3.plan.md) |
 | Assign owners and combine concurrent changes | [DX3 waves and lanes](lanes/dx3.md) |
+| Find frozen edges, case and asset destinations, open decisions | [W0 ledger](dx3-w0-ledger.md) |
 | Track delivery and verify each exit | [Checklist](milestones/dx3.md) · [Evidence and measurements](dx3-evidence.md) |
 | Review risks and decisions | [Independent critique](dx3.review.md) |
 | Manage native outputs | [Rust cleanup contract](rust-cleanup.md) |

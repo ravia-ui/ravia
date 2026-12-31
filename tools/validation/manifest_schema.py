@@ -26,10 +26,14 @@ RESOLVED = ("stage", "cwd", "tools", "configuration", "native_mode", "features",
 MODULE_DEFAULTS = {"projects": [], "except": [], "consumers": [], "checks": [], "integration": [],
                    "test_groups": [], "file_routes": [], "escalate": None, "layer": None, "owner": None, "note": None,
                    "allowed_dependencies": [], "contract_inputs": [], "private_inputs": [],
-                   "private_checks": [], "sibling_edges": [], "fixtures": []}
+                   "private_checks": [], "sibling_edges": [], "fixtures": [], "suite_budget": None}
 EDGE_DEFAULTS = {"from": None, "inputs": None}
 SIBLING_EDGE_DEFAULTS = {"inputs": None, "checks": []}
 FILE_ROUTE_DEFAULTS = {"checks": [], "quick_checks": [], "integration": [], "defer_checks": [], "platforms": [], "note": None}
+# What a test suite uses, without headroom. suite_budgets.py compares it with the graph. references: the projects it
+# names, by kind of edge, left out only while legacy_edges.json lists them. indirect: what those bring along.
+# temporary: sample or test projects to remove. reason: why it has more direct references than the limit.
+BUDGET_DEFAULTS = {"references": None, "indirect": [], "data": [], "build_triggers": [], "temporary": [], "reason": None}
 FIXTURE_DEFAULTS = {"build_check": None, "outputs": [], "note": None}
 PACKAGE_VARIANT_DEFAULTS = {"lint_check": None, "coverage_check": None}
 # focus: the closest cases, chosen when the whole suite is not needed anyway. consumer: cases of a real consumer
@@ -156,6 +160,28 @@ def allowed_skips(entries):
     return {entry["test"]: entry["reason"] for entry in entries}
 
 
+def suite_budget(entry, where):
+    if entry is None:
+        return None
+    if not isinstance(entry, dict):
+        raise ManifestError(f"{where} must be an object")
+    budget = with_defaults(entry, BUDGET_DEFAULTS, (), where)
+    for name in ("indirect", "data", "build_triggers"):
+        check_string_list(budget[name], f"{where}.{name}")
+    if budget["reason"] is not None and not str(budget["reason"]).strip():
+        raise ManifestError(f"{where}.reason must not be blank")
+    if budget["references"] is not None:
+        if not isinstance(budget["references"], dict):
+            raise ManifestError(f"{where}.references must list targets by kind of edge")
+        for kind, targets in budget["references"].items():
+            check_string_list(targets, f"{where}.references.{kind}", allow_empty=False)
+    for item in budget["temporary"]:
+        if set(item) != {"target", "owner", "removal_step"} or not all(str(text).strip() for text in item.values()):
+            raise ManifestError(f"{where}.temporary needs a target, an owner and a removal_step: {item}")
+    check_string_list([item["target"] for item in budget["temporary"]], f"{where}.temporary")
+    return budget
+
+
 def normalize(data, root):
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ManifestError(f"schema_version must be {SCHEMA_VERSION}")
@@ -205,6 +231,7 @@ def normalize(data, root):
         if overlap:
             raise ManifestError(f"{module['id']}: inputs cannot be both contract and private: {overlap}")
         check_string_list(module["fixtures"], f"{module['id']}.fixtures")
+        module["suite_budget"] = suite_budget(module["suite_budget"], f"{module['id']}.suite_budget")
         module["consumers"] = [with_defaults(edge, EDGE_DEFAULTS, ("node", "reason"), module["id"])
                                for edge in module["consumers"]]
         module["sibling_edges"] = [

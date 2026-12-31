@@ -25,7 +25,7 @@ This is the logical architecture for Ravia on desktop and mobile. Use it to plac
 └──────────┴───────────┴──────────┴──────────┴─────────────┘
 ```
 
-**Capabilities flow down the stack. Change impact follows consumers.** Applications compose features and choose hosts. Features use the portable runtime. The runtime describes work through rendering contracts. Layout, typography, images and renderers implement that work using narrow platform capabilities. The bottom row shows the [default graphics backend for each OS](../native/ravia_native/src/platform/mod.rs#L146).
+**Capabilities flow down the stack. Change impact follows consumers.** Applications compose features and choose hosts. Features use the portable runtime. The runtime describes work through rendering contracts. Layout, typography, images and renderers implement that work using narrow platform capabilities. The bottom row shows the [default graphics backend for each OS](../native/ravia_gpu/src/platform/mod.rs#L144).
 
 The rows describe responsibilities. They do not require a separate package per row or a direct import of the row below. Both sides can depend on the same contract. For example, managed GPU bindings consume the runtime's frame packet types. The runtime remains independent of the GPU binding. A host or native façade connects implementations without moving feature policy into the engine.
 

@@ -44,4 +44,69 @@ Coordinator adds a row **before** dispatch with the frozen expectations and name
 
 | Wave / lane | Task base / verified ref | Owners, paths, devices, expected results | Integrated SHA / reports / timings | Remaining debt, obligations and rollback | D verdict / release |
 |---|---|---|---|---|---|
-| W0 | Pending | Unassigned | Pending | Refresh entry audit | Pending |
+| W0 | `8a29ffac` / `789a11a5`. The two commits between them change only `doc/build-improvement/` | One tooling worktree `dx/3-w0-b` (B), read-only inventories (A, C), independent freeze (D). Expected: exactly 59 frozen edges, no route, case or product line changes. No device used | Not integrated. [Results](#w0-results) | [Decisions before each wave](dx3-w0-ledger.md#decisions-needed). Rollback: revert the tooling change as one commit, no data or product code depends on it | D accepts all ten criteria for the candidate `c785e7cc`. Not integrated, W1 not released |
+
+## W0 results
+
+**31 December 2026, uncommitted candidate on `8a29ffac`.** The frozen inventory is in the [W0 ledger](dx3-w0-ledger.md). Full records are in `artifacts/dx3/w0/`, which Git ignores.
+
+### Baseline
+
+Apple M1 Max, 10 cores, 64 GB, macOS 27.2.1, .NET SDK 11.0.100, rustc 1.95.0. Clean main at `8a29ffac`.
+
+| Run | Result |
+|---|---|
+| `make baseline-test` | Pass, 276.6 s |
+| `make ci` | Pass on the first attempt, 2,464 s, peak 9.3 GB RSS, `residual=0`, no swap growth |
+| Managed cases | 5,692 executed, 5,688 distinct, 15 suites, the same multiset as W7 |
+| Managed coverage | 333,926 of 370,559 lines, 90.11%. No line lost against W7 |
+| Rust coverage | 93.37% default, 93.46% Three, 97.60% M6b |
+| Longest suites under coverage | Integration 17m08s, Three 8m43s, Ravia.Tests 4m14s |
+
+F22 and F23 did not occur. They stay open.
+
+### Focused and affected runs on the base
+
+One cold and one warm run each, in disposable clones, serial. **Other lanes used the machine at the same time (load 8 to 30), so these numbers are indicative.** Repeat them on a quiet host before any comparison.
+
+| Edit | `make quick` cold / warm | `make affected` cold / warm | What runs in the affected route |
+|---|---|---|---|
+| Geometry overlay | 9 s / 6 s | 286 s / 197 s | Geometry tests, Rust lint and coverage, 2 cases of Ravia.Tests |
+| M16 startup local | 317 s / 236 s | 314 s / 240 s | All 1,925 cases of Ravia.Tests |
+| DataGrid radius | 45 s / 27 s | 1,920 s / 1,813 s | 7 suites with 5,407 of 5,692 cases, and 5 builds |
+
+A warm DataGrid run saves only 106 s, because tests and not builds dominate: Integration takes 1,054 s and Three 370 s. A filter for the DataGrid consumers in these two suites is therefore the largest saving that W1 to W3 can make for this edit.
+
+### Guards
+
+| Before | Now |
+|---|---|
+| Every edge with a known ID was accepted, so a fifteenth exception or an equal-count swap passed | One comparison for both commands. Every edge must match one entry by ID, source, target and kind |
+| Removed edges left no trace | Stale, duplicate and malformed entries fail |
+| The list could grow together with the edge | Each entry also needs its fingerprint in `legacy_edges.py`. A removal deletes both |
+| Only `Ravia.Tests` had a limit, and `Ravia.Web.Tests` exceeded it with 22 references | All 15 suites declare direct references, indirect projects, data, build triggers and temporary sample dependencies by identity |
+| Reports with a wrong run ID, wrong configuration or no start time were accepted | Rejected |
+| Code that moves between assemblies looked like lost coverage | A reviewed line mapping separates moved, retired and lost lines |
+
+D ran its 52 frozen cases in disposable copies of the real tree with the real commands. All 41 *must reject*, the one gate-only case and all 10 *must accept* cases gave the expected result in both commands. B1 and B2 are covered by these cases and by the tooling self-tests.
+
+**Known limits of the text scan:** paths from environment variables or `.cargo/config.toml`, files included with another extension, escaped letters, names made of pieces such as `concat!("Ravia.", "A")`, and most searches below a whole top folder. **One of these is an open medium item:** a search below `tests/` passes in `ravia_three`, because that crate has its own `tests/` folder and also contains FE-07 readers. Check for such searches by hand in W1 A. A budget can grow by an edit of `modules.json` alone, so review changes of `suite_budget` like a new dependency. Reports do not show the native flavor. That control is a W1 entry condition.
+
+### Review and candidate gates
+
+| Run | Tree | Result |
+|---|---|---|
+| `make ci` | `6e9a63ac` | Pass on the first attempt, 2,472 s (baseline 2,464 s), `residual=0`. 5,692 cases, 5,688 distinct, the same multiset. Managed 333,911 of 370,559 lines, 90.11% |
+| `make baseline-test`, first run | `6e9a63ac` | **Failed, 561 of 562.** `test_scheduler`: *input folder that also holds an output stays watched*, "The scheduler did not end" |
+| `make baseline-test`, after the fix | `c785e7cc` | Pass, 564 of 564, 326 s |
+| `make check-boundaries`, after the fix | `c785e7cc` | Pass, 14 groups, 59 exact edges |
+
+`make ci` was not repeated after the fix. It loads the scheduler only with the opt-in `--schedule`. Documentation changed after these runs.
+
+**Cause of the failure.** The scheduler listed files before it recorded folder stats, so its polls missed a file created in between. The code is from DX2 W4. The race is reproduced, and that it caused this particular failure is inferred from the same message, case and path. In two reproduced cases the old order let a run with changed input pass: the file is removed again before the job ends, or a second writer of a shared output makes the scheduler capture it again. The stats are now recorded first, with one test for each place. Scheduler defaults did not change.
+
+**Coverage differences.** Ten lines of the baseline were not covered in this run: `GltfDocument.cs` 110–113, `RaviaHotReloadHandler.cs` 197–199 and `ImageCacheManager.cs` 931–933. One line was gained. No product or product test file differs from the base. [DX2](dx2-evidence.md) names the `ImageCacheManager` lines and shows that they vary on unchanged code. For the hot reload lines it says only "three", so normal variation is very likely but not proven. They depend on garbage collection, and no test forces them. D accepts the run and keeps its comparison script unchanged, so the script still exits 1.
+
+**Independent code review.** The findings included an equal-count swap that passed the suite budgets and a crash on `exclude = ["tests"]` in a `Cargo.toml`. All were accepted, and each was fixed or recorded as an open item. The final verdict is `clear`.
+
+**Not run.** `make affected-plan` lists 24 integration extras for this change. The tooling self-tests and the whitespace check ran. The other 22 are open until W0 is on `main`.

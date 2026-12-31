@@ -2,7 +2,7 @@
 
 [Plan](../dx3.plan.md) · [Checklist](../milestones/dx3.md) · [Evidence](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**Schedule of record.** All waves are pending. A, B and C may work concurrently within one released wave. D verifies independently. The coordinator combines the work. On a smaller team serialize assignments, preserving independent review. Agent concurrency and test-process concurrency are separate decisions.
+**Schedule of record.** W0 is a candidate and waits for integration. All later waves are pending, and W1 is not released. A, B and C may work concurrently within one released wave. D verifies independently. The coordinator combines the work. On a smaller team serialize assignments, preserving independent review. Agent concurrency and test-process concurrency are separate decisions.
 
 ```text
 W0 inventory + guard proof

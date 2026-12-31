@@ -158,9 +158,10 @@ class Scheduler:
 
     def _capture_expected(self, path, *, read_content=True):
         skip = self.written if path in self.sources else ()
+        # Before the walk: a file that appears after it then changes a folder that the next poll compares.
+        self.watched_dirs[path] = dir_signatures(self.root, path, skip)
         found = self.files(path)
         self.poll_metrics["walks"] += 1
-        self.watched_dirs[path] = dir_signatures(self.root, path, skip)
         self.expected[path] = signature(self.root, found)
         if read_content:
             for name in found:
@@ -539,6 +540,7 @@ class Scheduler:
                         need_walk = True
                         break
             if need_walk:
+                folders = dir_signatures(self.root, path, skip)  # Before the walk, as in _capture_expected.
                 found_files = self.files(path)
                 self.poll_metrics["walks"] += 1
                 now = signature(self.root, found_files)
@@ -547,7 +549,7 @@ class Scheduler:
                     names = sorted(name for name in now.keys() | before.keys() if now.get(name) != before.get(name))
                     return f"{names[0]} changed during the run"
                 # Refresh dir stats if only a skipped output dir inside a watched folder changed.
-                self.watched_dirs[path] = dir_signatures(self.root, path, skip)
+                self.watched_dirs[path] = folders
             else:
                 for name, before_stat in before.items():
                     self.poll_metrics["stat_checks"] += 1

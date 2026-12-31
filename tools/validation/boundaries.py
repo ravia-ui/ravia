@@ -8,9 +8,9 @@ Checks:
   1. Manifest & Graph Ownership: 0 unresolved edges, exact single ownership of every tracked and
      untracked non-ignored repo file, valid DX2 metadata schema.
   2. Forbidden Dependency Enforcement (B1): transitive `.csproj`, imported `.targets`/`.props`,
-     and `Cargo.toml` closures against `allowed_dependencies`, bindgen isolation, and the tracked
-     `FE-01`..`FE-07` legacy debt list (rejecting any new forbidden edge with its exact path), and the
-     crates from outside the repository that the low-level crates may name.
+     and `Cargo.toml` closures against `allowed_dependencies`, bindgen isolation, the exact legacy
+     edges in `legacy_edges.json` (rejecting new, replaced and stale ones), the budget of every test
+     suite, and the crates from outside the repository that the low-level crates may name.
   3. Independence Acceptance Fixtures (B8): frozen required/forbidden check and filter bounds for
      migrated routes, including paired same-file private vs public edits.
 """
@@ -30,8 +30,10 @@ import changes
 import choice
 import graph
 import inventory_audit
+import legacy_edges
 import planner
 import results
+import suite_budgets
 
 ROOT = Path(__file__).resolve().parents[2]
 CARGO_META_EDGES = frozenset({"cargo workspace", "cargo patch"})
@@ -72,7 +74,6 @@ EXTERNAL_CRATES = {
         'target.cfg(target_os = "android").dependencies': {"ash"},
     },
 }
-LEGACY_DEBT_IDS = frozenset({"FE-01", "FE-06", "FE-07"})
 # Stage 3.2 crate-level isolation rules (enforced whenever each crate exists in the tree).
 FORBIDDEN_INTERNAL_CRATE_DEPS = {
     "ravia_paint": frozenset({"ravia_text", "ravia_images", "ravia_gpu", "ravia_software",
@@ -397,6 +398,13 @@ def _reachable_module_paths(starts, adj, node_to_mod):
     return visited, module_paths
 
 
+def reached_modules(manifest, g):
+    """{module: modules that its projects depend on, directly or through others}."""
+    adj, node_to_mod = _build_dependency_adjacency(manifest, g)
+    return {mod["id"]: set(_reachable_module_paths(mod["projects"], adj, node_to_mod)[1])
+            for mod in manifest["modules"] if mod["projects"]}
+
+
 def _external_crates(data, workspace):
     """(kind of dependency, crate) for every crate from outside the repository that this manifest names."""
     tables = [("", data), *((f"target.{name}.", table) for name, table in data.get("target", {}).items())]
@@ -681,7 +689,7 @@ def check_web_map_boundaries(adj):
 
 
 def check_forbidden_dependencies(root, manifest, tree, g):
-    """Enforce allowed_dependencies closures, bindgen isolation, core invariants, and FE-01..FE-07."""
+    """Enforce allowed_dependencies closures, bindgen isolation, core invariants, legacy edges and suite budgets."""
     problems = check_external_crates(manifest, tree)
     adj, node_to_mod = _build_dependency_adjacency(manifest, g)
     problems.extend(check_native_crate_boundaries(tree, g, adj))
@@ -695,11 +703,13 @@ def check_forbidden_dependencies(root, manifest, tree, g):
         for proj in item["projects"]
     }
 
+    reached = {}
     for mod in manifest["modules"]:
         mid = mod["id"]
         if not mod["projects"]:
             continue
         visited, mod_paths = _reachable_module_paths(mod["projects"], adj, node_to_mod)
+        reached[mid] = set(mod_paths)
 
         # 1. Transitive allowed_dependencies closure (including explicit empty `[]` for leaf crates).
         if mod.get("allowed_dependencies_declared"):
@@ -756,20 +766,14 @@ def check_forbidden_dependencies(root, manifest, tree, g):
                     f"{_format_dep_path(mod_paths[bad_mod])}"
                 )
 
-    # 6. Legacy debt audit (FE-01..FE-07): existing tracked edges are reported; any NEW edge fails.
-    legacy_debt = []
-    if root is not None and Path(root).is_dir() and (Path(root) / "tools/validation/modules.json").is_file():
-        hidden = inventory_audit.audit_hidden_builds_and_fixtures(root, g)
-        edges = inventory_audit.detect_forbidden_edges(root, g, hidden)
-        for edge in edges:
-            if edge["status"] == "new" or edge["id"] not in LEGACY_DEBT_IDS:
-                problems.append(
-                    f"New forbidden edge {edge['id']} ({edge['kind']}): {edge['from']} -> {edge['to']}"
-                )
-            else:
-                legacy_debt.append(edge)
+    # 6. Exact legacy edges and suite budgets. Both read files of the checkout, not only the graph.
+    edges = []
+    if root is not None:
+        edges = inventory_audit.detect_forbidden_edges(root, g, inventory_audit.audit_hidden_builds_and_fixtures(root, g))
+        problems.extend(legacy_edges.describe(edge) for edge in edges if edge["status"] != "existing")
+        problems.extend(suite_budgets.check(root, manifest, g, reached, legacy_edges.load(root)))
 
-    return problems, legacy_debt
+    return problems, [edge for edge in edges if edge["status"] == "existing"]
 
 
 # Check 3: Independence Acceptance Fixtures (B8)
@@ -935,6 +939,7 @@ def check_all(root=ROOT):
     dep_problems, legacy_debt = check_forbidden_dependencies(root, manifest, tree, g)
     fixture_problems, fixture_results = check_independence_fixtures(root, manifest, tree, g)
     consumer_problems, private_routes_checked = check_private_consumers(manifest, tree, g)
+    debt_groups, debt_edges = legacy_edges.debt(legacy_debt)
     all_problems = [*ownership_problems, *dep_problems, *fixture_problems, *consumer_problems]
     return {
         "ok": not all_problems,
@@ -943,7 +948,8 @@ def check_all(root=ROOT):
         "dependency_problems": dep_problems,
         "fixture_problems": fixture_problems,
         "consumer_problems": consumer_problems,
-        "legacy_debt_count": len(legacy_debt),
+        "legacy_debt_count": debt_groups,
+        "legacy_exact_edges": debt_edges,
         "fixtures_checked": len(fixture_results),
         "private_routes_checked": private_routes_checked,
         "fixtures": fixture_results,
@@ -971,7 +977,8 @@ def main(argv=None):
             f"dependencies={len(report['dependency_problems'])}, "
             f"fixtures={len(report['fixture_problems'])}/{report['fixtures_checked']}, "
             f"consumers={len(report['consumer_problems'])}/{report['private_routes_checked']}, "
-            f"tracked_legacy_debt={report['legacy_debt_count']})"
+            f"tracked_legacy_debt={report['legacy_debt_count']}, "
+            f"exact_legacy_edges={report['legacy_exact_edges']})"
         )
         for problem in (*report["ownership_problems"], *report["dependency_problems"],
                         *report["fixture_problems"], *report["consumer_problems"]):

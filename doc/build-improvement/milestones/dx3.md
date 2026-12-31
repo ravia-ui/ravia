@@ -2,7 +2,7 @@
 
 [Plan](../dx3.plan.md) · [Parallel assignments](../lanes/dx3.md) · [Proof and gates](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**Planned. No wave released or verified.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
+**W0 is a candidate that waits for integration. No wave is released or verified.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
 
 ## W0 · Establish the baseline
 
@@ -10,6 +10,8 @@
 - [ ] Reconcile all areas, graph edges, tests, theory rows, linked inputs, output writers, coverage and timings. Freeze the migration ledger and D's independent expectations.
 - [ ] Replace category exemptions with exact edges. Reject extra, swapped and stale entries. Record negative controls B1 and B2.
 - [ ] Verify combined W0, archive evidence and release W1.
+
+**31 December 2026.** The first three items are complete on the candidate, and D accepts them ([results](../dx3-evidence.md#w0-results)). They stay unchecked until the same checks pass on `main`. The fourth needs the user's approval to land and commit, full gates with all listed extras on that commit, and D's final comparison. Route timings were taken under load and need a repeat on a quiet host before any comparison.
 
 ## W1 · Remove sample dependencies and isolate Android source adapters
 

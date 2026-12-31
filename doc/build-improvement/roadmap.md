@@ -13,7 +13,7 @@ DX2 established the seven logical layers and activated tiered validation. DX3 ad
 | W4 | Bounded task defaults for groups with measured speedup, resource safety and exact parity | 3.5 |
 | W5 | Combined proof, recovery drill and independent closeout | 3.6 |
 
-Budget **24–40 engineering days** across seven workstreams. Reforecast from W0 and W2. Parallel work can reduce elapsed time, while integration, hardware access and quiet-host trials remain serialized. [Lane assignments](lanes/dx3.md) govern dispatch.
+Budget **24–40 engineering days** across seven workstreams. Reforecast from W0 and W2. W0 keeps this range, because it moved nothing and so measured no migration rate. It did find work that the plan does not name: a tools and diagnostics suite and an owner for the M7d.Web cases ([decisions](dx3-w0-ledger.md#decisions-needed)). Reforecast after W1 with real moves. Parallel work can reduce elapsed time, while integration, hardware access and quiet-host trials remain serialized. [Lane assignments](lanes/dx3.md) govern dispatch.
 
 ---
 

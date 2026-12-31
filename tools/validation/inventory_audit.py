@@ -7,7 +7,6 @@ detects existing and new forbidden edges, and captures MSBuild/Cargo build trace
 
 from collections import defaultdict
 from pathlib import Path
-import posixpath
 import re
 import sys
 
@@ -15,6 +14,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import graph
 import hidden_work
+import legacy_edges
+import rust_readers
 
 # Canonical 16-area grouping of all 59 module IDs from doc/build-improvement/dx2-architecture.md#areas
 AREA_BY_MODULE = {
@@ -159,7 +160,6 @@ RS_TEST_FN = re.compile(
     r"#\[(?:[\w:]*::)?test(?:\([^)]*\))?\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+(\w+)",
     re.M,
 )
-RS_PARENT_PATH = re.compile(r'"([^"\n]*\.\./[^"\n]*)"')
 AOT_PROJECTS_RE = re.compile(r"^AOT_PROJECTS\s*:=\s*(.+)$", re.M)
 
 
@@ -376,7 +376,6 @@ def audit_hidden_builds_and_fixtures(root, g):
     subprocesses = []
     collections = defaultdict(list)
     global_mutations = []
-    cross_crate_assets = []
 
     for path in sorted(root.glob("tests/**/*.cs")):
         if {"bin", "obj", "TestResults"} & set(path.parts):
@@ -409,30 +408,6 @@ def audit_hidden_builds_and_fixtures(root, g):
         if muts:
             global_mutations.append({"file": rel, "suite": suite, "mutations": muts})
 
-    for path in sorted(root.glob("native/**/*.rs")):
-        if "target" in path.parts:
-            continue
-        rel = path.relative_to(root).as_posix()
-        crate = g.owner(rel)
-        crate_dir = posixpath.dirname(crate) + "/" if crate else ""
-        text = path.read_text(encoding="utf-8", errors="replace")
-        for literal in sorted(set(RS_PARENT_PATH.findall(text))):
-            cleaned = literal.lstrip("/")
-            resolved = None
-            for base_dir in (posixpath.dirname(rel), posixpath.dirname(crate) if crate else ""):
-                if not base_dir:
-                    continue
-                cand = posixpath.normpath(posixpath.join(base_dir, cleaned))
-                if not cand.startswith("..") and (root / cand).exists():
-                    resolved = cand
-                    break
-            if resolved is None:
-                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(crate or rel), cleaned))
-            if crate_dir and not (resolved + "/").startswith(crate_dir):
-                cross_crate_assets.append({
-                    "reader": rel, "crate": crate, "literal": literal, "target": resolved,
-                })
-
     standalone = [
         {"path": "tests/Ravia.M9c.ExternalFixtures", "kind": "external_plugin_fixtures", "owner": "C",
          "projects": sorted(p.relative_to(root).as_posix() for p in (root / "tests/Ravia.M9c.ExternalFixtures").glob("*/*.csproj"))},
@@ -454,26 +429,25 @@ def audit_hidden_builds_and_fixtures(root, g):
         "subprocesses_and_sample_loads": subprocesses,
         "xunit_collections": {k: sorted(v) for k, v in sorted(collections.items())},
         "global_mutations": global_mutations,
-        "cross_crate_assets": cross_crate_assets,
+        "cross_crate_assets": rust_readers.scan(root, g),
         "standalone_fixtures": standalone,
     }
 
 
 def detect_forbidden_edges(root, g, hidden):
-    """Record known existing forbidden edges (with owner and removal step) and flag any new ones."""
+    """Every forbidden edge with a status. Only `existing`, an exact entry of the reviewed list, is acceptable."""
     root = Path(root).resolve()
-    edges = []
+    frozen = legacy_edges.load(root)
+    assets = hidden["cross_crate_assets"]
+    edges = legacy_edges.compare(legacy_edges.observe(g, assets, frozen), frozen)
+    edges += legacy_edges.unused_source_reads(assets)
 
-    def add(edge_id, src, dst, kind, owner, removal_step, status="existing"):
+    def add(edge_id, src, dst, kind, owner="Unassigned", removal_step="Immediate"):
         edges.append({
-            "id": edge_id, "from": src, "to": dst, "kind": kind,
-            "owner": owner, "removal_step": removal_step, "status": status,
+            "id": edge_id, "from": src, "to": dst, "kind": kind, "origin": [], "detail": None,
+            "owner": owner, "removal_step": removal_step, "status": "new",
         })
 
-    ravia_tests = "tests/Ravia.Tests/Ravia.Tests.csproj"
-    if len(g.references.get(ravia_tests, {})) > 20:
-        add("FE-01", ravia_tests, f"{len(g.references[ravia_tests])} direct project/crate refs",
-            "monolithic_test_assembly", "C", "1.1–1.3b")
     android_host = "src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj"
     if "src/Ravia.Video/Ravia.Video.csproj" in g.references.get(android_host, {}):
         add("FE-02", android_host, "src/Ravia.Video/Ravia.Video.csproj", "host_to_plugin_feature", "C", "3.3")
@@ -493,31 +467,23 @@ def detect_forbidden_edges(root, g, hidden):
             target = "native/ravia_gpu/" if rel_sw == "native/ravia_software/src" else "native/ravia_native/src/gpu/transform.rs"
             add("FE-05", rel_sw + "/", target,
                 "software_to_gpu_dependency", "A", "3.2")
-    for item in hidden["cross_crate_assets"]:
-        if "samples/Ravia.Samples.M4b/" in item["target"]:
-            add("FE-06", item["reader"], item["target"], "native_test_to_sample_asset", "A/C", "3.1a")
-        elif "tests/Ravia.Three.Tests/" in item["target"]:
-            add("FE-07", item["reader"], item["target"], "native_test_to_managed_test_fixture", "A/C", "1.3b/3.2")
-        elif item["target"].startswith(("samples/", "tests/")):
-            add("FE-NEW-ASSET", item["reader"], item["target"], "new_native_cross_boundary_asset",
-                "Unassigned", "Immediate", status="new")
     for item in hidden["subprocesses_and_sample_loads"]:
         for edge_id, kind, found in (("FE-NEW-BUILD", "hidden_nested_build", item["nested_builds"]),
                                      ("FE-NEW-LOAD", "implicit_bin_configuration_probe", item["undeclared_outputs"])):
             for statement in found:
-                add(edge_id, item["file"], statement[:200], kind, "Unassigned", "Immediate", status="new")
+                add(edge_id, item["file"], statement[:200], kind)
 
     ravia_core = "src/Ravia/Ravia.csproj"
     forbidden_from_core = ("src/Ravia.Gpu/", "src/Ravia.Host", "src/Ravia.Controls/", "src/Ravia.Maps/",
                            "src/Ravia.Video/", "src/Ravia.Three/", "src/Ravia.Testing/", "samples/", "tests/")
     for target in sorted(g.references.get(ravia_core, {})):
         if target.startswith(forbidden_from_core):
-            add("FE-NEW-CORE", ravia_core, target, "core_layer_inversion", "Unassigned", "Immediate", status="new")
+            add("FE-NEW-CORE", ravia_core, target, "core_layer_inversion")
     for node, targets in sorted(g.references.items()):
         if node.startswith("src/"):
             for target in sorted(targets):
                 if target.startswith(("tests/", "samples/")):
-                    add("FE-NEW-PROD", node, target, "production_to_test_or_sample", "Unassigned", "Immediate", status="new")
+                    add("FE-NEW-PROD", node, target, "production_to_test_or_sample")
     return edges
 
 
@@ -653,7 +619,8 @@ def inventory_areas(manifest, g, hidden, samples, forbidden):
         "areas": dict(sorted(grouped.items())),
         "longest_dependency_chain": longest_dependency_chain(g),
         "forbidden_edge_count": len(forbidden),
-        "new_forbidden_edges": [e for e in forbidden if e["status"] == "new"],
+        "new_forbidden_edges": [e for e in forbidden if e["status"] != "existing"],
+        "legacy_debt": dict(zip(("groups", "exact_edges"), legacy_edges.debt(forbidden))),
         "sample_count": len(samples),
         "collection_locks": {k: len(v) for k, v in hidden["xunit_collections"].items()},
     }
