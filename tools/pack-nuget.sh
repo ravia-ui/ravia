@@ -525,8 +525,12 @@ def verify_ios_exports(pkg_id):
     with zipfile.ZipFile(out_dir / f"{pkg_id}.{version}.nupkg") as package, tempfile.TemporaryDirectory() as tmp:
         for slice_name in ("ios-arm64", "ios-arm64-simulator"):
             archive = package.extract(f"native/ios/ravia_native.xcframework/{slice_name}/libravia_native.a", tmp)
-            symbols = subprocess.check_output(["xcrun", "nm", "--no-llvm-bc", "-gjU", archive], text=True)
-            expected = sorted({s for s in symbols.splitlines() if s.startswith("_ravia_")})
+            symbols = subprocess.check_output(["xcrun", "nm", "--no-llvm-bc", "-gmU", archive], text=True)
+            defined = [line for line in symbols.splitlines() if " external " in line and " private external " not in line]
+            expected = sorted({name for name in (line.split()[-1] for line in defined) if name.startswith("_ravia_")})
+            hidden = {name for name in (line.split()[-1] for line in symbols.splitlines() if " private external " in line) if name.startswith("_ravia_")}
+            allowed = {f"_ravia_basisu_{name}" for name in ("init", "state_bytes", "transcode")} if pkg_id == "Ravia.Native.Three.ios" else set()
+            assert hidden == allowed, f"{pkg_id} {slice_name}: unexpected hidden symbols {sorted(hidden ^ allowed)}"
             actual = package.read(f"native/ios/{slice_name}.exports").decode("utf-8-sig").splitlines()
             assert actual == expected, f"{pkg_id} export manifest mismatch for {slice_name}"
             assert "_ravia_context_create" in actual, f"{pkg_id} missing context constructor for {slice_name}"
@@ -739,8 +743,21 @@ for plugin_pkg in ("Ravia.Video", "Ravia.Camera", "Ravia.Audio", "Ravia.WebView"
         for os_key, plat in (manifest.get("platforms") or {}).items():
             assert plat.get("version") == version, f"{plugin_pkg} platforms.{os_key}.version {plat.get('version')} != --version {version}"
 
+def verify_xcframework(plugin):
+    """Every framework file is in the package once, unchanged and under its own path, also without a file extension."""
+    folder = f"native/build/Ravia{plugin}Apple.xcframework"
+    source = repo_root / f"src/Ravia.{plugin}.Apple" / folder
+    files = {path.relative_to(source).as_posix(): path for path in source.rglob("*") if path.is_file() and path.name != ".DS_Store"}
+    assert files, f"Ravia.{plugin}.Apple: {source} is empty"
+    with zipfile.ZipFile(out_dir / f"Ravia.{plugin}.Apple.{version}.nupkg") as package:
+        actual = sorted(name for name in package.namelist() if name.startswith(f"{folder}/"))
+        assert actual == sorted(f"{folder}/{name}" for name in files), f"Ravia.{plugin}.Apple: wrong framework files {actual}"
+        changed = [name for name, path in files.items() if package.read(f"{folder}/{name}") != path.read_bytes()]
+        assert not changed, f"Ravia.{plugin}.Apple: changed content {changed}"
+
 if include_camera:
     cam_apple_names, _ = load_pkg("Ravia.Camera.Apple")
+    verify_xcframework("Camera")
     assert "buildTransitive/Ravia.Camera.Apple.targets" in cam_apple_names, cam_apple_names
     assert "native/build/RaviaCameraApple.xcframework/Info.plist" in cam_apple_names, cam_apple_names
     cam_android_names, _ = load_pkg("Ravia.Camera.Android")
@@ -749,6 +766,7 @@ if include_camera:
 
 if include_audio:
     aud_apple_names, _ = load_pkg("Ravia.Audio.Apple")
+    verify_xcframework("Audio")
     assert "buildTransitive/Ravia.Audio.Apple.targets" in aud_apple_names, aud_apple_names
     assert "native/build/RaviaAudioApple.xcframework/Info.plist" in aud_apple_names, aud_apple_names
     aud_android_names, aud_android_spec = load_pkg("Ravia.Audio.Android")
@@ -757,6 +775,7 @@ if include_audio:
 
 if include_webview:
     wv_apple_names, _ = load_pkg("Ravia.WebView.Apple")
+    verify_xcframework("WebView")
     assert "buildTransitive/Ravia.WebView.Apple.targets" in wv_apple_names, wv_apple_names
     assert "native/build/RaviaWebViewApple.xcframework/Info.plist" in wv_apple_names, wv_apple_names
     _, wv_android_spec = load_pkg("Ravia.WebView.Android")
@@ -765,6 +784,7 @@ if include_webview:
 
 if include_billing:
     bill_apple_names, _ = load_pkg("Ravia.Billing.Apple")
+    verify_xcframework("Billing")
     assert "buildTransitive/Ravia.Billing.Apple.targets" in bill_apple_names, bill_apple_names
     assert "native/build/RaviaBillingApple.xcframework/Info.plist" in bill_apple_names, bill_apple_names
     bill_android_names, bill_android_spec = load_pkg("Ravia.Billing.Android")
@@ -775,6 +795,7 @@ if include_billing:
 
 if include_push:
     push_apple_names, _ = load_pkg("Ravia.PushNotifications.Apple")
+    verify_xcframework("PushNotifications")
     assert "buildTransitive/Ravia.PushNotifications.Apple.targets" in push_apple_names, push_apple_names
     assert "native/build/RaviaPushNotificationsApple.xcframework/Info.plist" in push_apple_names, push_apple_names
     push_android_names, push_android_spec = load_pkg("Ravia.PushNotifications.Android")

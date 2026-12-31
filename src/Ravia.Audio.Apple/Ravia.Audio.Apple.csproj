@@ -30,18 +30,23 @@
   <ItemGroup>
     <None Include="buildTransitive/Ravia.Audio.Apple.targets" Pack="true" PackagePath="buildTransitive/Ravia.Audio.Apple.targets" />
     <None Include="buildTransitive/Ravia.Audio.Apple.targets" Pack="true" PackagePath="build/Ravia.Audio.Apple.targets" />
-    <None Include="$(_RaviaAudioAppleXcframework)/**/*"
-          Condition="'$(RaviaPackAudioNative)' == 'true' and Exists('$(_RaviaAudioAppleXcframework)/Info.plist')"
-          Pack="true"
-          PackagePath="native/build/RaviaAudioApple.xcframework/%(RecursiveDir)%(Filename)%(Extension)"
-          Visible="false" />
   </ItemGroup>
 
-  <Target Name="_VerifyRaviaAudioAppleArtifacts"
-          BeforeTargets="GenerateNuspec"
+  <!-- PackagePath names only the folder. NuGet adds the rest. With a file name, it takes one without extension as a folder. -->
+  <Target Name="_VerifyAndIncludeRaviaAudioAppleArtifacts"
+          BeforeTargets="_GetPackageFiles;GenerateNuspec"
+          DependsOnTargets="_RaviaEnsureAppleNativeXcframework"
           Condition="'$(RaviaPackAudioNative)' == 'true'">
     <Error Condition="!Exists('$(_RaviaAudioAppleXcframework)/Info.plist')"
            Text="Missing RaviaAudioApple.xcframework at '$(_RaviaAudioAppleXcframework)'. Run src/Ravia.Audio.Apple/native/build-xcframework.sh first." />
+    <ItemGroup>
+      <_RaviaAudioApplePackFile Remove="@(_RaviaAudioApplePackFile)" />
+      <_RaviaAudioApplePackFile Include="$(_RaviaAudioAppleXcframework)/**/*" />
+      <None Include="@(_RaviaAudioApplePackFile)"
+            Pack="true"
+            PackagePath="native/build/RaviaAudioApple.xcframework/"
+            Visible="false" />
+    </ItemGroup>
   </Target>
   <Import Project="../../tools/Ravia.AppleNativeBuild.targets" />
 </Project>

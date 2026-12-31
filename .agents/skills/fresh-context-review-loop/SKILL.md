@@ -19,7 +19,7 @@ Use this skill when a large diff needs two complementary reviews and a bounded r
 - **Hot-file scoping on Round 2+:** Track `hot_files` (the `src/` and `native/` files touched by fixes in round `r`). Round `r + 1` briefs must explicitly restrict reviewers to `hot_files` + their direct callers/callees and instruct them **not** to re-read untouched clean modules or large `tests/` files.
 - **Max 1,000 non-test lines per file:** Non-test source files must stay at **≤ 1,000 lines** (excluding test projects/files and inline `#[cfg(test)]` modules). Reviewers must flag any new or touched non-test file over 1,000 lines as at least a `medium` design/modularity finding, and the coordinator must split oversized touched files into cohesive files/submodules rather than piling more patches onto a monolith.
 - **One build/test process at a time:** Never run overlapping `dotnet`, `cargo`, or `make` processes on one working tree.
-- **Zero-edit shortcut:** If Round 1 produces 0 valid findings from both Reviewer A and Reviewer B (zero files modified), skip re-running `make ci` if it already passed on the current tree and report directly.
+- **Zero-edit shortcut:** If Round 1 produces 0 valid findings from both Reviewer A and Reviewer B (zero files modified), skip re-running `make ci` if an earlier result meets the reuse conditions in `AGENTS.md`, and report directly.
 
 ## Procedure
 
@@ -54,8 +54,9 @@ Use distinct round names such as `review_a_r1` and `review_b_r1` in Codex or `ne
 **Delayed activation policy (`AGENTS.md`):** Current mandatory full gates (`make ci` + applicable extras) remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`.
 1. For integration on `main` (and all close-outs prior to W7 V3 activation): run `make ci` (`check-boundaries`, `fmt-check`, `lint` zero warnings, `model-tool-test`, `coverage >= 90%`), plus `make baseline-test` if `tools/validation/` changed, and `make aot-check` / applicable extras when AOT-sensitive runtime, compiler, host, or FFI files changed.
 2. After W7 V3 activation on a task branch with a proven reduced route: `make affected BASE=<task-base>` is permitted for task close-out only when all outstanding integration obligations are explicitly recorded (never replacing Coordinator serial integration on `main`; private `src/Ravia/**` edits remain non-replacing under Condition 2 Option A).
-3. Confirm every touched non-test source file under `src/` and `native/` is `<= 1,000` lines.
-4. Run `dotnet build-server shutdown` to leave no idle MSBuild/Roslyn worker processes running.
+3. Where the plan is full or Option A applies: the reduced lane checks under "One full run per integrated result" in `AGENTS.md`. The full gates run once, on the combined commit.
+4. Confirm every touched non-test source file under `src/` and `native/` is `<= 1,000` lines.
+5. Run `dotnet build-server shutdown` to leave no idle MSBuild/Roslyn worker processes running.
 
 ### Step 5 — Final report to the user
 

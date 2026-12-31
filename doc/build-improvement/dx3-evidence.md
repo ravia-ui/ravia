@@ -44,11 +44,11 @@ Coordinator adds a row **before** dispatch with the frozen expectations and name
 
 | Wave / lane | Task base / verified ref | Owners, paths, devices, expected results | Integrated SHA / reports / timings | Remaining debt, obligations and rollback | D verdict / release |
 |---|---|---|---|---|---|
-| W0 | `8a29ffac` / `789a11a5`. The two commits between them change only `doc/build-improvement/` | One tooling worktree `dx/3-w0-b` (B), read-only inventories (A, C), independent freeze (D). Expected: exactly 59 frozen edges, no route, case or product line changes. No device used | Not integrated. [Results](#w0-results) | [Decisions before each wave](dx3-w0-ledger.md#decisions-needed). Rollback: revert the tooling change as one commit, no data or product code depends on it | D accepts all ten criteria for the candidate `c785e7cc`. Not integrated, W1 not released |
+| W0 | `8a29ffac` / `789a11a5`. The two commits between them change only `doc/build-improvement/` | One tooling worktree `dx/3-w0-b` (B), read-only inventories (A, C), independent freeze (D). Expected: exactly 59 frozen edges, no route, case or product line changes. No device used | `2125506f`. [Results](#w0-results), [gates on main](#gates-on-main) | [Decisions before each wave](dx3-w0-ledger.md#decisions-needed). Rollback: revert the tooling change as one commit, no data or product code depends on it | D accepts the change on `2125506f`. Integration is incomplete, because 2 of 24 extras fail. W1 not released, verified ref unchanged |
 
 ## W0 results
 
-**31 December 2026, uncommitted candidate on `8a29ffac`.** The frozen inventory is in the [W0 ledger](dx3-w0-ledger.md). Full records are in `artifacts/dx3/w0/`, which Git ignores.
+**31 December 2026, base `8a29ffac`, committed as `2125506f`.** The frozen inventory is in the [W0 ledger](dx3-w0-ledger.md). Full records are in `artifacts/dx3/w0/`, which Git ignores.
 
 ### Baseline
 
@@ -109,4 +109,26 @@ D ran its 52 frozen cases in disposable copies of the real tree with the real co
 
 **Independent code review.** The findings included an equal-count swap that passed the suite budgets and a crash on `exclude = ["tests"]` in a `Cargo.toml`. All were accepted, and each was fixed or recorded as an open item. The final verdict is `clear`.
 
-**Not run.** `make affected-plan` lists 24 integration extras for this change. The tooling self-tests and the whitespace check ran. The other 22 are open until W0 is on `main`.
+### Gates on main
+
+Commit `2125506f`, tree `54d29ddc`. It differs from the reviewed candidate only in documentation. The checks ran one after another, each once, with three exceptions. Native modes and Android consumers ran twice, because their first run used an incomplete package feed. Both runs passed. `package.verify-three` first stopped after 2 s, because the failed optional pack had not built `Ravia.Three` yet. The table shows its second run.
+
+| Check | Result |
+|---|---|
+| `make ci` | Pass, 2,272 s, `residual=0`. 5,692 cases, managed 333,922 of 370,559 lines, 90.11% |
+| `make baseline-test` | Pass, 564 of 564, 291 s |
+| Docs, desktop AOT, software opt-out, Three build, Rust for phones | Pass. The desktop AOT log names no sample that needed a second attempt |
+| Phone AOT and phone builds, default and Three | Pass |
+| Pack of the default and Three packages, `make verify-nuget`, native modes, Android consumers | Pass |
+| Web, web parity, VS Code, Rider, IDE tests, whitespace | Pass |
+| **`package.pack-optional`** | **Fail**, NU5123 in `Ravia.Camera.Apple` |
+| **`package.verify-three`** | **Fail** in the iOS simulator step. Its later Android step never ran |
+
+**Both failures are older than DX3.** Nothing outside `doc/` and `tools/validation/` changed since `789a11a5`. The records of that commit show only the plain pack and `verify-nuget`.
+
+- **Optional pack.** `PackagePath` ends in a file name. For files without extension, NuGet takes it as a folder and adds the path again. Do not suppress the warning, because the framework binary would land in the wrong folder. `Ravia.Audio.Apple` and `Ravia.WebView.Apple` use the same pattern. `Ravia.Billing.Apple` and `Ravia.PushNotifications.Apple` show a form that avoids it.
+- **Three on iOS.** `tools/Ravia.IosExports.targets` lists `ravia_basisu_init`, `_state_bytes` and `_transcode`, which are compiled as hidden and cannot be exported.
+
+**Fixes, in the commit after `2125506f`.** Camera, Audio and WebView now pack like Billing. The export list leaves out hidden symbols, which removes exactly these three names from both Three libraries and nothing from the default ones. The pack audit compares the path, number and content of every framework file, and rejects any other hidden `_ravia_` symbol. `LaneDW3bBoundaryAbiAndZeroGcTests` covers all five Apple adapters. `mobile-tools` now owes `package.verify-three`. The full gates on that commit are recorded after they have run.
+
+**Hot reload lines.** `RaviaHotReloadHandler.cs` 197–199 were missed again. A temporary test forced a garbage collection between two registrations and hit exactly these lines. Without the collection it missed exactly these lines. D accepts them as varying.

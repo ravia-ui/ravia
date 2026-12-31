@@ -97,6 +97,9 @@ Both feeds and every DX3 candidate use version `0.1.0-alpha.6`, so each needs it
 
 | Before | Question | Recommendation |
 |---|---|---|
+| W1 | The optional Apple packages cannot be packed ([cause](dx3-evidence.md#gates-on-main)). The command for feed B uses the same pack | Fix in the commit after `2125506f` |
+| W1 | The iOS export list names hidden Three functions, so `package.verify-three` fails | Fix in the same commit. `package.verify-three` must still pass on it |
+| W1 | Module `mobile-tools` owns `Ravia.IosExports.targets` but does not list `package.verify-three` | Added in the same commit |
 | W1 A | `assets/**` belongs to `package-metadata`, so an edit under `assets/fixtures/` would select no test | Give `assets/fixtures/**` its own module with explicit consumers before the first move |
 | W1 A | The guard misses a search below `tests/` in `ravia_three` | Check by hand in review. The other nine native crates are covered |
 | W1 B | 30 of the 44 M14 and M2a2 methods use those apps only for shared data | Move `M14SharedFormScene` and `ProceduralMediaFixtures` to a neutral test source first |

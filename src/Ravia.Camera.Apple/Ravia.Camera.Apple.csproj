@@ -26,18 +26,23 @@
   <ItemGroup>
     <None Include="buildTransitive/Ravia.Camera.Apple.targets" Pack="true" PackagePath="buildTransitive/Ravia.Camera.Apple.targets" />
     <None Include="buildTransitive/Ravia.Camera.Apple.targets" Pack="true" PackagePath="build/Ravia.Camera.Apple.targets" />
-    <None Include="$(_RaviaCameraAppleXcframework)/**/*"
-          Condition="'$(RaviaPackCameraNative)' == 'true' and Exists('$(_RaviaCameraAppleXcframework)/Info.plist')"
-          Pack="true"
-          PackagePath="native/build/RaviaCameraApple.xcframework/%(RecursiveDir)%(Filename)%(Extension)"
-          Visible="false" />
   </ItemGroup>
 
-  <Target Name="_VerifyRaviaCameraAppleArtifacts"
-          BeforeTargets="GenerateNuspec"
+  <!-- PackagePath names only the folder. NuGet adds the rest. With a file name, it takes one without extension as a folder. -->
+  <Target Name="_VerifyAndIncludeRaviaCameraAppleArtifacts"
+          BeforeTargets="_GetPackageFiles;GenerateNuspec"
+          DependsOnTargets="_RaviaEnsureAppleNativeXcframework"
           Condition="'$(RaviaPackCameraNative)' == 'true'">
     <Error Condition="!Exists('$(_RaviaCameraAppleXcframework)/Info.plist')"
            Text="Missing RaviaCameraApple.xcframework at '$(_RaviaCameraAppleXcframework)'. Run src/Ravia.Camera.Apple/native/build-xcframework.sh first." />
+    <ItemGroup>
+      <_RaviaCameraApplePackFile Remove="@(_RaviaCameraApplePackFile)" />
+      <_RaviaCameraApplePackFile Include="$(_RaviaCameraAppleXcframework)/**/*" />
+      <None Include="@(_RaviaCameraApplePackFile)"
+            Pack="true"
+            PackagePath="native/build/RaviaCameraApple.xcframework/"
+            Visible="false" />
+    </ItemGroup>
   </Target>
   <Import Project="../../tools/Ravia.AppleNativeBuild.targets" />
 </Project>

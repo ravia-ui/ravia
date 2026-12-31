@@ -2,16 +2,16 @@
 
 [Plan](../dx3.plan.md) · [Parallel assignments](../lanes/dx3.md) · [Proof and gates](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**W0 is a candidate that waits for integration. No wave is released or verified.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
+**W0 is on `main`, but not released. No later wave has started.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
 
 ## W0 · Establish the baseline
 
-- [ ] Record clean main, task base, verified ref, intervening changes, machine, artifact paths, devices and per-file owners. Trace four Video seek sites and identify both previous feeds.
-- [ ] Reconcile all areas, graph edges, tests, theory rows, linked inputs, output writers, coverage and timings. Freeze the migration ledger and D's independent expectations.
-- [ ] Replace category exemptions with exact edges. Reject extra, swapped and stale entries. Record negative controls B1 and B2.
+- [x] Record clean main, task base, verified ref, intervening changes, machine, artifact paths, devices and per-file owners. Trace four Video seek sites and identify both previous feeds.
+- [x] Reconcile all areas, graph edges, tests, theory rows, linked inputs, output writers, coverage and timings. Freeze the migration ledger and D's independent expectations.
+- [x] Replace category exemptions with exact edges. Reject extra, swapped and stale entries. Record negative controls B1 and B2.
 - [ ] Verify combined W0, archive evidence and release W1.
 
-**31 December 2026.** The first three items are complete on the candidate, and D accepts them ([results](../dx3-evidence.md#w0-results)). They stay unchecked until the same checks pass on `main`. The fourth needs the user's approval to land and commit, full gates with all listed extras on that commit, and D's final comparison. Route timings were taken under load and need a repeat on a quiet host before any comparison.
+**31 December 2026.** Items 1–3 are verified on `2125506f` ([gates](../dx3-evidence.md#gates-on-main)). Item 4 is open: `package.pack-optional` and `package.verify-three` failed because of packaging defects that are older than DX3. The next commit contains the fixes and still needs its full gates. Owner: coordinator. Safe fallback: the verified ref stays at `789a11a5` and W1 stays unreleased. Route timings were taken under load and need a repeat on a quiet host before any comparison.
 
 ## W1 · Remove sample dependencies and isolate Android source adapters
 

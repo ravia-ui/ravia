@@ -27,8 +27,8 @@ Review-fix:
 - [ ] 2. Load active plan's Closed decisions (if a plan exists under `doc/plans/`)
 - [ ] 3. Run fresh-context `ravia-code-review` (defaulting to `gemini-4-neon-high` in Antigravity unless overridden; fix critical, high, medium + trivial in-hunk lows; max 2 quality rounds)
 - [ ] 4. If implementing a written plan: run `spec-auditor` (defaulting to `gemini-4-neon-high` in Antigravity unless overridden) and close any blocking gaps
-- [ ] 5. Run required gates per `AGENTS.md`: full `make ci` (`check-boundaries`, `fmt-check`, `lint`, `model-tool-test`, `coverage >= 90%`) for integration or before W7 V3 activation (and `make baseline-test` if `tools/validation/` changed); after W7 V3 activation, `make affected BASE=<task-base>` on proven task routes with explicit outstanding integration obligations
-- [ ] 6. Run `make aot-check` (and other applicable extras) at integration or when touching AOT-sensitive runtime, compiler, host, or FFI paths
+- [ ] 5. Run required gates per `AGENTS.md`: full `make ci` (`check-boundaries`, `fmt-check`, `lint`, `model-tool-test`, `coverage >= 90%`) for integration or before W7 V3 activation (and `make baseline-test` if `tools/validation/` changed); after W7 V3 activation, `make affected BASE=<task-base>` on proven task routes with explicit outstanding integration obligations. Where the plan is full or Option A applies, run the reduced lane checks from `AGENTS.md` and leave the full gates to the one run on the combined commit
+- [ ] 6. At integration, run `make aot-check` and the other extras of the plan. In a lane, record them as outstanding obligations
 - [ ] 7. Report summary (findings fixed, verdicts, exact gate metrics, and any outstanding integration obligations)
 ```
 

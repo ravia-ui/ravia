@@ -30,18 +30,23 @@
   <ItemGroup>
     <None Include="buildTransitive/Ravia.WebView.Apple.targets" Pack="true" PackagePath="buildTransitive/Ravia.WebView.Apple.targets" />
     <None Include="buildTransitive/Ravia.WebView.Apple.targets" Pack="true" PackagePath="build/Ravia.WebView.Apple.targets" />
-    <None Include="$(_RaviaWebViewAppleXcframework)/**/*"
-          Condition="'$(RaviaPackWebViewNative)' == 'true' and Exists('$(_RaviaWebViewAppleXcframework)/Info.plist')"
-          Pack="true"
-          PackagePath="native/build/RaviaWebViewApple.xcframework/%(RecursiveDir)%(Filename)%(Extension)"
-          Visible="false" />
   </ItemGroup>
 
-  <Target Name="_VerifyRaviaWebViewAppleArtifacts"
-          BeforeTargets="GenerateNuspec"
+  <!-- PackagePath names only the folder. NuGet adds the rest. With a file name, it takes one without extension as a folder. -->
+  <Target Name="_VerifyAndIncludeRaviaWebViewAppleArtifacts"
+          BeforeTargets="_GetPackageFiles;GenerateNuspec"
+          DependsOnTargets="_RaviaEnsureAppleNativeXcframework"
           Condition="'$(RaviaPackWebViewNative)' == 'true'">
     <Error Condition="!Exists('$(_RaviaWebViewAppleXcframework)/Info.plist')"
            Text="Missing RaviaWebViewApple.xcframework at '$(_RaviaWebViewAppleXcframework)'. Run src/Ravia.WebView.Apple/native/build-xcframework.sh first." />
+    <ItemGroup>
+      <_RaviaWebViewApplePackFile Remove="@(_RaviaWebViewApplePackFile)" />
+      <_RaviaWebViewApplePackFile Include="$(_RaviaWebViewAppleXcframework)/**/*" />
+      <None Include="@(_RaviaWebViewApplePackFile)"
+            Pack="true"
+            PackagePath="native/build/RaviaWebViewApple.xcframework/"
+            Visible="false" />
+    </ItemGroup>
   </Target>
   <Import Project="../../tools/Ravia.AppleNativeBuild.targets" />
 </Project>

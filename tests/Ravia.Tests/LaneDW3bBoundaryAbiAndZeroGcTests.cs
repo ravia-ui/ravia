@@ -391,13 +391,16 @@ public sealed partial class LaneDW3bBoundaryAbiAndZeroGcTests
             Assert.Contains("!$([MSBuild]::IsOSPlatform('Windows'))", bt, StringComparison.Ordinal);
         }
 
-        // Apple Billing & Push populate .xcframework Pack="true" wildcard items dynamically inside
+        // Every Apple adapter populates its .xcframework Pack="true" wildcard items dynamically inside
         // _VerifyAndIncludeRavia*AppleArtifacts via a dedicated private item group with a trailing-slash
         // directory PackagePath (avoids MSB4120 self-reference and NuGet path doubling on extensionless binaries)
         (string Project, string TargetName, string PackProp, string PackItem, string XcframeworkName)[] appleAdapters =
         [
             ("Ravia.Billing.Apple", "_VerifyAndIncludeRaviaBillingAppleArtifacts", "RaviaPackBillingNative", "_RaviaBillingApplePackFile", "RaviaBillingApple.xcframework"),
             ("Ravia.PushNotifications.Apple", "_VerifyAndIncludeRaviaPushNotificationsAppleArtifacts", "RaviaPackPushNotificationsNative", "_RaviaPushApplePackFile", "RaviaPushNotificationsApple.xcframework"),
+            ("Ravia.Camera.Apple", "_VerifyAndIncludeRaviaCameraAppleArtifacts", "RaviaPackCameraNative", "_RaviaCameraApplePackFile", "RaviaCameraApple.xcframework"),
+            ("Ravia.Audio.Apple", "_VerifyAndIncludeRaviaAudioAppleArtifacts", "RaviaPackAudioNative", "_RaviaAudioApplePackFile", "RaviaAudioApple.xcframework"),
+            ("Ravia.WebView.Apple", "_VerifyAndIncludeRaviaWebViewAppleArtifacts", "RaviaPackWebViewNative", "_RaviaWebViewApplePackFile", "RaviaWebViewApple.xcframework"),
         ];
 
         foreach ((string proj, string targetName, string packProp, string packItem, string xcfwName) in appleAdapters)
@@ -411,8 +414,7 @@ public sealed partial class LaneDW3bBoundaryAbiAndZeroGcTests
             Assert.Contains($"PackagePath=\"native/build/{xcfwName}/\"", csproj, StringComparison.Ordinal);
             Assert.DoesNotContain("%(RecursiveDir)", csproj, StringComparison.Ordinal);
             // Must NOT have top-level static Exists() on the xcframework wildcard item
-            Assert.DoesNotContain("and Exists('$(_RaviaBillingAppleXcframework)/Info.plist')", csproj, StringComparison.Ordinal);
-            Assert.DoesNotContain("and Exists('$(_RaviaPushAppleXcframework)/Info.plist')", csproj, StringComparison.Ordinal);
+            Assert.DoesNotContain(" and Exists(", csproj, StringComparison.Ordinal);
         }
     }
 
