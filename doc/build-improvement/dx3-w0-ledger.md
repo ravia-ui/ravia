@@ -97,9 +97,13 @@ Both feeds and every DX3 candidate use version `0.1.0-alpha.6`, so each needs it
 
 | Before | Question | Recommendation |
 |---|---|---|
-| W1 | The optional Apple packages cannot be packed ([cause](dx3-evidence.md#gates-on-main)). The command for feed B uses the same pack | Fix in the commit after `2125506f` |
-| W1 | The iOS export list names hidden Three functions, so `package.verify-three` fails | Fix in the same commit. `package.verify-three` must still pass on it |
-| W1 | Module `mobile-tools` owns `Ravia.IosExports.targets` but does not list `package.verify-three` | Added in the same commit |
+| W1 | The optional Apple packages cannot be packed ([cause](dx3-evidence.md#gates-on-main)). The command for feed B uses the same pack | Done in `f29fe881`. The check passes |
+| W1 | The iOS export list names hidden Three functions, so `package.verify-three` fails | Done in `f29fe881`. The check passes |
+| W1 | Module `mobile-tools` owns `Ravia.IosExports.targets` but does not list `package.verify-three` | Done in `f29fe881` |
+| W1 | An edit of a C# file under `tests/` selects no tooling self-test, although four read these files: `test_hidden_work.py`, `test_coverage.py` (`RepositoryTests.test_each_suite_runs_once_and_builders_stay_apart`), `test_runner.py` (`QuickTests.test_every_test_file_names_its_classes`) and `test_inventory.py` (`RealRepositoryInventoryTests`) | Let the planner select these four. If the edit also changes a path to a repository file or starts a process, select all of `make baseline-test`. Until then run them by hand |
+| W1 | The list of kept results is made by hand | Add a command that records the tree hash, lists what a fix lets us keep and runs the rest. In doubt it runs the check. Needed before the first W1 integration, not before the lanes |
+| W1 | No test proves that the pack audit rejects an unexpected hidden `_ravia_` symbol | Add a negative case to the synthetic feed test |
+| W1 | Two planner triggers are too broad and forced a full plan for a small fix | Narrow them [before the lanes start](dx3.plan.md#7-dx33--select-affected-behavior) |
 | W1 A | `assets/**` belongs to `package-metadata`, so an edit under `assets/fixtures/` would select no test | Give `assets/fixtures/**` its own module with explicit consumers before the first move |
 | W1 A | The guard misses a search below `tests/` in `ravia_three` | Check by hand in review. The other nine native crates are covered |
 | W1 B | 30 of the 44 M14 and M2a2 methods use those apps only for shared data | Move `M14SharedFormScene` and `ProceduralMediaFixtures` to a neutral test source first |

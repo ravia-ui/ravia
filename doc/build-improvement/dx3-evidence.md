@@ -29,7 +29,7 @@ The timings came from local `artifacts/dx2/w7/v2-run2/{ci.log,gates.ledger,ci-ar
 
 | Scope | Evidence required in addition to focused and affected planning |
 |---|---|
-| Every integration | Combined delta, fresh-context review, D verdict, clean SHA, `make ci` with boundaries, fmt-check, lint, model-tool-test and coverage. Confirm model prerequisites actually ran. Retain all reports and residual cleanup status |
+| Every integration | Combined delta, fresh-context review, D verdict, recorded tree hash, compared with the tree of the commit, `make ci` with boundaries, fmt-check, lint, model-tool-test and coverage. Confirm model prerequisites actually ran. Retain all reports and residual cleanup status |
 | Validation tools | `make baseline-test` separately, exact discovery, case and coverage reconciliation, route faults, cancellation and stale-results controls |
 | Runtime, compiler, host, FFI or AOT-sensitive paths | `make aot-check`. For phone hosts, phone samples, templates, packaging, workload changes or release also run `make aot-check-mobile`. Include applicable native mode, Rust mobile, Three and software opt-out checks |
 | Android and distribution | Preserve independent pre-split host and pre-DX3 adapter feeds. Run `make pack`, optional adapter packs via the managed gate wrapper with `--include-camera --include-audio --include-webview --include-billing --include-push` in a separate feed, `make verify-nuget`, `make check-native-modes`, `make check-android-consumers PREVIOUS_FEED=artifacts/nuget-previous`, individual adapter probes and relevant device tests. Run feed consumers before cleanup |
@@ -44,7 +44,7 @@ Coordinator adds a row **before** dispatch with the frozen expectations and name
 
 | Wave / lane | Task base / verified ref | Owners, paths, devices, expected results | Integrated SHA / reports / timings | Remaining debt, obligations and rollback | D verdict / release |
 |---|---|---|---|---|---|
-| W0 | `8a29ffac` / `789a11a5`. The two commits between them change only `doc/build-improvement/` | One tooling worktree `dx/3-w0-b` (B), read-only inventories (A, C), independent freeze (D). Expected: exactly 59 frozen edges, no route, case or product line changes. No device used | `2125506f`. [Results](#w0-results), [gates on main](#gates-on-main) | [Decisions before each wave](dx3-w0-ledger.md#decisions-needed). Rollback: revert the tooling change as one commit, no data or product code depends on it | D accepts the change on `2125506f`. Integration is incomplete, because 2 of 24 extras fail. W1 not released, verified ref unchanged |
+| W0 | `8a29ffac` / `789a11a5`. The two commits between them change only `doc/build-improvement/` | One tooling worktree `dx/3-w0-b` (B), read-only inventories (A, C), independent freeze (D). Expected: exactly 59 frozen edges, no route, case or product line changes. No device used | `2125506f`, `f29fe881`, `371da5fa`. [Results](#w0-results), [gates on main](#gates-on-main), [reruns](#reruns-after-the-fixes) | [Decisions before each wave](dx3-w0-ledger.md#decisions-needed). Rollback: revert the tooling change as one commit, no data or product code depends on it | D finds the reruns on `371da5fa` sufficient, prefers a full run and considers a one-time exception defensible. Verified ref moved there with a one-time exception by the user. W1 released by a separate decision on the same day |
 
 ## W0 results
 
@@ -129,6 +129,24 @@ Commit `2125506f`, tree `54d29ddc`. It differs from the reviewed candidate only 
 - **Optional pack.** `PackagePath` ends in a file name. For files without extension, NuGet takes it as a folder and adds the path again. Do not suppress the warning, because the framework binary would land in the wrong folder. `Ravia.Audio.Apple` and `Ravia.WebView.Apple` use the same pattern. `Ravia.Billing.Apple` and `Ravia.PushNotifications.Apple` show a form that avoids it.
 - **Three on iOS.** `tools/Ravia.IosExports.targets` lists `ravia_basisu_init`, `_state_bytes` and `_transcode`, which are compiled as hidden and cannot be exported.
 
-**Fixes, in the commit after `2125506f`.** Camera, Audio and WebView now pack like Billing. The export list leaves out hidden symbols, which removes exactly these three names from both Three libraries and nothing from the default ones. The pack audit compares the path, number and content of every framework file, and rejects any other hidden `_ravia_` symbol. `LaneDW3bBoundaryAbiAndZeroGcTests` covers all five Apple adapters. `mobile-tools` now owes `package.verify-three`. The full gates on that commit are recorded after they have run.
+**Fixes, in `f29fe881`.** Camera, Audio and WebView now pack like Billing. The export list leaves out hidden symbols, which removes exactly these three names from both Three libraries and nothing from the default ones. The pack audit compares the path, number and content of every framework file, and rejects any other hidden `_ravia_` symbol. `LaneDW3bBoundaryAbiAndZeroGcTests` covers all five Apple adapters. `mobile-tools` now owes `package.verify-three`. Results are [below](#reruns-after-the-fixes).
 
 **Hot reload lines.** `RaviaHotReloadHandler.cs` 197–199 were missed again. A temporary test forced a garbage collection between two registrations and hit exactly these lines. Without the collection it missed exactly these lines. D accepts them as varying.
+
+### Reruns after the fixes
+
+At the user's request, `f29fe881` and `371da5fa` got only the checks that they can affect. The other results are kept from `2125506f`. **`make ci` did not run as a whole on either commit.** Each check ran on a clean commit, on the same machine with the same SDKs. Logs are in `artifacts/dx3/w0/main/`, `main2/` and `main3/`.
+
+| Commit | Results that count |
+|---|---|
+| `2125506f` | `make ci` for coverage, model test and all suites except `Ravia.Tests`. Docs, desktop AOT, software opt-out, Three build, Rust for phones, Android AOT, both Android builds, web, web parity, VS Code, Rider, IDE tests |
+| `f29fe881` | `package.pack-optional` (615 s, 55 packages) and `package.verify-three` (1,160 s), which cover the plain pack and `verify-nuget`. Native modes, Android consumers, iOS AOT, both iOS builds, shell syntax, full `fmt-check` and `lint` |
+| `371da5fa`, tree `1eab05d4` | Whitespace, `check-boundaries`, format of the changed file, `Ravia.Tests` (1,925 of 1,925), `scan.render-signature` (4 of 4), `make baseline-test` (328 s) |
+
+**One test failed on `f29fe881`:** `PackNuGetScript_EmbeddedPythonAudit_ExecutesCleanlyAgainstSyntheticFeed`, 1,924 of 1,925 passed. The audit now reads `nm -gmU`, but the stand-in for `xcrun` in this test still printed the format of `nm -gjU`. The packages were correct. `371da5fa` changes that one line. The failure was avoidable: only 10 selected cases of `Ravia.Tests` ran before the commit, not the whole suite.
+
+**The planner missed one check.** Its plan for `371da5fa` did not list `make baseline-test`, although `test_hidden_work.py` and three other self-tests read the C# files under `tests/`. D found this. It is a [W1 item](dx3-w0-ledger.md#decisions-needed).
+
+**D's verdict.** The three commits together cover every check that the plan requires, and D found no later change that reaches a kept check. Under the rules in `371da5fa`, the verified ref may move only with a written one-time exception by the user. Against it: the rule was one commit old, the selection was corrected twice in review, and later reduced plans would not repeat a kept check. D prefers a full run if about two hours are acceptable. With an exception, D asks for a full run with all extras at the first W1 integration.
+
+**One-time exception, 31 December 2026.** The user chose it in these words: "use the exception." On this basis the verified ref moved from `789a11a5` to `371da5fa` after `make baseline-test` had passed. It sets aside the full run on the new commit and the ban on reusing results of another tree, applies once, and does not cover the release of W1 or a push. The user approved both separately afterwards. **The first W1 integration needs a full run with all extras and without kept results.** The full record is in `artifacts/dx3/w0/main3/exception.md`.

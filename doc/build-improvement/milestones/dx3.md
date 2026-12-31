@@ -2,19 +2,20 @@
 
 [Plan](../dx3.plan.md) · [Parallel assignments](../lanes/dx3.md) · [Proof and gates](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**W0 is on `main`, but not released. No later wave has started.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
+**W0 is complete and W1 is released. No W1 work has started.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
 
 ## W0 · Establish the baseline
 
 - [x] Record clean main, task base, verified ref, intervening changes, machine, artifact paths, devices and per-file owners. Trace four Video seek sites and identify both previous feeds.
 - [x] Reconcile all areas, graph edges, tests, theory rows, linked inputs, output writers, coverage and timings. Freeze the migration ledger and D's independent expectations.
 - [x] Replace category exemptions with exact edges. Reject extra, swapped and stale entries. Record negative controls B1 and B2.
-- [ ] Verify combined W0, archive evidence and release W1.
+- [x] Verify combined W0, archive evidence and release W1.
 
-**31 December 2026.** Items 1–3 are verified on `2125506f` ([gates](../dx3-evidence.md#gates-on-main)). Item 4 is open: `package.pack-optional` and `package.verify-three` failed because of packaging defects that are older than DX3. The next commit contains the fixes and still needs its full gates. Owner: coordinator. Safe fallback: the verified ref stays at `789a11a5` and W1 stays unreleased. Route timings were taken under load and need a repeat on a quiet host before any comparison.
+**31 December 2026.** Items 1–3 are verified on `2125506f` ([gates](../dx3-evidence.md#gates-on-main)). Item 4: `package.pack-optional` and `package.verify-three` failed there because of packaging defects that are older than DX3. Both pass since `f29fe881`, and [all required checks have passed](../dx3-evidence.md#reruns-after-the-fixes) on one of the three commits up to `371da5fa`. The verified ref moved to `371da5fa` with a [one-time exception](../dx3-evidence.md#reruns-after-the-fixes). The user released W1 on the same day. Its first integration needs a full run without kept results. Route timings were taken under load and need a repeat on a quiet host before any comparison.
 
 ## W1 · Remove sample dependencies and isolate Android source adapters
 
+- [ ] Before the lanes start: the coordinator narrows the planner triggers for `Ravia.IosExports.targets` and additive `modules.json` edits, and lets C# edits under `tests/` select the self-tests that read them. D confirms the must-select and must-stay-full cases.
 - [ ] A separates M10 scenarios and genuine Three × Video cases. General Three has no M10, Controls or playback dependency.
 - [ ] A moves shared assets and proves hashes, registration, licensing and invalidation. FE-06 and FE-07 reach zero.
 - [ ] B isolates M2a2, M14, M15, M16 and M16.Web behavior and removes all sample project references from the general suite.
@@ -45,5 +46,5 @@
 ## W5 · Final verification
 
 - [ ] Reconcile W0 to final graph, cases, coverage lines, costs, exceptions, platform scopes and approved differences. Exercise B1–B8 and rollback on a disposable copy.
-- [ ] Resolve fresh-context review findings. Coordinator completes full gates and applicable extras on the exact approved integrated revision. Preserve every first result and open scope.
+- [ ] Resolve fresh-context review findings. Coordinator completes full gates and applicable extras on the exact integrated files, before the commit. Preserve every first result and open scope.
 - [ ] Record D verdict, coordinator decision, approved baseline action, evidence, cleanup and remaining work. Close only verified outcomes.

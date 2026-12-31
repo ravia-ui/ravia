@@ -30,7 +30,7 @@ Fresh-context review:
 - [ ] 3. Read full report, validate every finding against source & docs
 - [ ] 4. Fix valid findings + regression tests
 - [ ] 5. Delta re-verify on the same worker until `verdict: clear` (max 2 rounds), then release the reviewer
-- [ ] 6. Run required gates per `AGENTS.md`: full `make ci` + applicable extras (`make aot-check`, etc.) before W7 V3 activation and for all `main` integrations (once W7 V3 seeds `refs/ravia/verified-integration`, task work on proven routes may use `make affected BASE=<task-base>` while recording outstanding integration obligations. Where the plan is full or Option A applies, the reduced lane checks from `AGENTS.md` apply, and the full gates run once on the combined commit)
+- [ ] 6. Run required gates per `AGENTS.md`: full `make ci` + applicable extras (`make aot-check`, etc.) before W7 V3 activation and for all `main` integrations (once W7 V3 seeds `refs/ravia/verified-integration`, task work on proven routes may use `make affected BASE=<task-base>` while recording outstanding integration obligations. Where the plan is full or Option A applies, the reduced lane checks from `AGENTS.md` apply, and the full gates run once on `main`, before the commit). On `main`, stop after the review and the reduced checks, and ask for the user's approval. For the combined work of a wave, the full run follows as the last step before the commit. A change outside a wave needs no full run (`AGENTS.md`).
 - [ ] 7. Report findings table, verdicts, and gate results to the user
 ```
 
@@ -76,7 +76,7 @@ Start one reviewer with a self-contained brief. Include the absolute checkout pa
 **Delayed activation policy (`AGENTS.md`):** Current mandatory full gates (`make ci` + applicable extras) remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`. Run from the repository root:
 1. For integration on `main` (and all close-outs prior to W7 V3 activation): `make ci` (`check-boundaries`, `fmt-check`, `lint` zero warnings, `model-tool-test`, `coverage >= 90%`) plus `make baseline-test` if `tools/validation/` changed, and applicable `make aot-check` / `make aot-check-mobile` / `make docs`.
 2. After W7 V3 activation on a task branch with a proven reduced route: `make affected BASE=<task-base>` (explicitly recording all outstanding integration obligations; never substituting for serial Coordinator integration on `main`, and private `src/Ravia/**` edits remain non-replacing under Condition 2 Option A).
-3. Where the plan is full or Option A applies: the reduced lane checks under "One full run per integrated result" in `AGENTS.md`. The full gates run once, on the combined commit.
+3. Where the plan is full or Option A applies: the reduced lane checks under "One full run per integrated result" in `AGENTS.md`. The full gates run once, on the combined files on `main`, before the commit. On `main`, stop after the review and the reduced checks, and ask for the user's approval. For the combined work of a wave, the full run follows as the last step before the commit. A change outside a wave needs no full run (`AGENTS.md`).
 
 ### Step 7 — Final report to the user
 

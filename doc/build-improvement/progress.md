@@ -1,38 +1,61 @@
 # Build improvement progress
 
-**31 December 2026 · DX3 W0 is on `main` at `2125506f`. The next commit fixes two older packaging failures. Its full gates decide about the verified ref and W1.** [Detailed plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Evidence](dx3-evidence.md#gates-on-main) · [W0 ledger](dx3-w0-ledger.md) · [Review](dx3.review.md)
+**31 December 2026 · DX3 W0 is on `main` at `371da5fa`, including fixes for two older packaging failures. The verified ref is at the same commit. W1 is released and has not started.** [Detailed plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Evidence](dx3-evidence.md#gates-on-main) · [W0 ledger](dx3-w0-ledger.md) · [Review](dx3.review.md)
 
 ## Current handoff
 
 | Item | State |
 |---|---|
-| W0 | Committed as `2125506f`, not pushed. D accepts the change |
-| Verified ref | `789a11a5`, unchanged |
-| Gates | [22 of 24 extras and `make ci` pass](dx3-evidence.md#gates-on-main). `package.pack-optional` and `package.verify-three` failed on `2125506f`. The next commit contains the fixes and must still pass both |
-| Next | Run the full gates once on the commit with the fixes |
+| W0 | Committed as `2125506f`, `f29fe881` and `371da5fa`. D finds the reruns sufficient and would have preferred a full run |
+| Verified ref | `371da5fa`, moved from `789a11a5` with a [one-time exception](dx3-evidence.md#reruns-after-the-fixes) |
+| Gates | [All required checks passed](dx3-evidence.md#reruns-after-the-fixes), each on one of the three commits. `make ci` ran as a whole only on `2125506f` |
+| Next | [Planner change before the W1 lanes](lanes/dx3.md#before-the-w1-lanes-start), then W1 |
 | Before W1 | [Decisions needed](dx3-w0-ledger.md#decisions-needed), first the module for `assets/fixtures/**`, the native flavor in reports and the pre-DX3 Android feed |
-| Validation rule | Lanes no longer run full gates themselves. They run once, on the combined commit ([AGENTS.md](../../AGENTS.md)) |
+| Validation rule | Lanes no longer run full gates themselves. They run once per wave, on `main`, before the commit. After a fix, only failed and affected checks run again ([AGENTS.md](../../AGENTS.md)) |
 
 DX3 keeps public Video compatibility and allows bounded scheduling defaults only after each group proves faster, safe and equivalent.
 
 ## Next-session prompt
 
 ```text
-Finish DX3 W0. Act as integration coordinator. Read AGENTS.md and
-doc/build-improvement/{progress.md,dx3-evidence.md,dx3-w0-ledger.md,
-lanes/dx3.md,milestones/dx3.md}. Inspect main, status, recent history,
-worktrees and refs/ravia/verified-integration.
+Start DX3 W1. Act as integration coordinator. Read AGENTS.md and
+doc/build-improvement/{progress.md,dx3.plan.md,lanes/dx3.md,
+milestones/dx3.md,dx3-w0-ledger.md,dx3-evidence.md}. Then inspect main,
+status, recent history, worktrees and refs/ravia/verified-integration
+(expected: 371da5fa). W0 is complete and W1 is released. Do not repeat W0
+checks before the first W1 integration.
 
-1. If the evidence has no results for the commit that fixes the packaging
-   failures, run make ci, make baseline-test and every extra of
-   make affected-plan BASE=789a11a5 once on that exact clean commit. Start with
-   package.pack-optional and package.verify-three. Record first results. Do not
-   retry individual failing tests.
-2. Let an independent verifier compare the result. Ask for approval before
-   advancing the verified ref, pushing or removing the worktree.
+Step 1, before any lane starts: one small tooling change, as described in
+"Before the W1 lanes start" and plan section 7.
+- Narrow the planner triggers for tools/Ravia.IosExports.targets and for
+  additive edits of modules.json.
+- Let edits of C# files under tests/ select the four
+  self-tests that read them, as listed in the W0 ledger.
+An independent verifier freezes the expected plans first. Check the change
+with make baseline-test, make check-boundaries, the verifier's cases and a
+review. Show it to me before you commit it.
 
-Then settle the "Before W1" decisions with the user. Do not start W1 in this
-session.
+Step 2: go through the open W1 rows of "Decisions needed" in the W0 ledger.
+Follow the recommendations and ask me only if you want to deviate or if one
+changes the scope. Then start lanes A, B and C in their own worktrees, with
+the verifier independent and one writer per shared file. Beside the lanes,
+build the command that records the tree hash, lists which passed results a fix
+lets us keep, and runs the rest. In doubt it runs the check. It must be ready
+before the first W1 integration.
+
+Validation: worktrees run only quick and affected checks, or the reduced lane
+checks from AGENTS.md when the plan is full. Combine the lanes
+on main without committing, so I can test there. Then code review and its
+changes, my approval, and one full run on main as the last step before the
+commit. After a fix, rerun only failed and affected checks and keep the other
+results. The first W1 integration needs a full run with all extras and
+without kept results.
+
+Do not start W2, change public Video behavior or enable parallel scheduling
+defaults. Leave the worktrees Ravia-UI, claude-port and lane-f alone. Ask
+before you commit, push, remove a worktree or move the verified ref. Report
+F22 and F23 if they occur. Physical devices, DRM, Windows and Linux stay
+unverified.
 ```
 
 ## DX2 closing record
@@ -48,6 +71,7 @@ session.
 
 ## Session log
 
+- 2026-12-31 · **Fixed both packaging failures in `f29fe881` and a test stand-in in `371da5fa`.** Only the affected checks ran again, and all pass. The verified ref moved to `371da5fa` with a one-time exception by the user. New rules: one full run per wave on `main`, as the last step before the commit, and passed results are kept after a fix.
 - 2026-12-31 · **Put DX3 W0 on `main` as `2125506f` and ran the full gates.** `make ci` and 22 of 24 extras pass. The optional pack and the Three package check fail because of older packaging defects, so the verified ref did not move. Full gates now run once per integrated commit instead of also in each lane.
 - 2026-12-31 · **Built the DX3 W0 candidate.** Three lanes and an independent verifier recorded the baseline, froze 59 forbidden edges behind the 14 known exceptions, replaced the exemptions by ID with exact guards, and gave all 5,692 cases a source and all but 18 a destination. It also fixed an older race in the opt-in scheduler, which failed the first `make baseline-test`. No product test, product code or scheduler default changed. [Results and limits](dx3-evidence.md#w0-results).
 - 2026-12-31 · **Completed and activated DX2 W7 (V1 → V2 → V3) on local `main` at `789a11a5` (tree `aea713fa`).** Lane D froze V1–V3 expectations (`lane-d-freeze.md`), cleared V1 (`ready-for-v2-approval`, alongside fresh-context `ravia-code-review` `clear`: 16-area/80-module reconciliation, Condition 2 Option A, `29/29` paired cold/warm routes incl. runtime-reachable Web map `IsMounted` mutation, `B1`–`B8` + rollback + baseline-conflict drills `9/9`, unified delayed-activation policy diff), and cleared V2 (`ready-to-activate`: two consecutive green 14-gate full runs `9b017c00` & `4954a7e3` on exact clean `789a11a5`, `5,692/5,692` C# at `90.11%`, Rust `520`/`569`/`6`, `508/508` baseline, `57/57` model, `2,172` docs, `0` Run 1 / `3` Run 2 timing-only AOT retries reported, `residual=0`). At V3 atomically seeded `refs/ravia/verified-integration` at `789a11a5` without editing the verified tree, verified post-seed `make affected-plan` + disposable combined-change integration, and recorded activation in this separate follow-up docs commit.
