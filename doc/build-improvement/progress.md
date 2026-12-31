@@ -1,8 +1,44 @@
 # Build improvement progress
 
-**31 December 2026 · DX2 complete (W0–W7) and activated on local `main` at `789a11a5`.** [Canonical architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture) · [Target diagrams](dx2-architecture.md) · [Roadmap](roadmap.md) · [Implementation plan](dx2.plan.md) · [Checklist](milestones/dx2.md) · [Ownership](lanes/README.md)
+**31 December 2026 · DX3 planned. W0 has not started.** [Detailed plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Evidence](dx3-evidence.md) · [Review](dx3.review.md)
 
 ## Current handoff
+
+The last implementation milestone was [DX2 W7](dx2-evidence.md#w7-activation-on-main). Preserve the active validation workflow and inspect the live verified ref before starting. DX3 keeps public Video compatibility and allows bounded scheduling defaults only after each group proves faster, safe and equivalent. The first implementation session covers W0 only.
+
+## Next-session prompt
+
+```text
+Start implementing DX3 W0 only. Act as integration coordinator. Read AGENTS.md,
+the canonical architecture in doc/02-architecture-and-rendering.md and
+doc/build-improvement/{dx3.plan.md,lanes/dx3.md,milestones/dx3.md,dx3-evidence.md,dx3.review.md}.
+
+Inspect main, status, recent history and worktrees. Record the task base and
+live refs/ravia/verified-integration separately. Review the intervening diff
+and preserve unrelated work. Reserve files and outputs before dispatch.
+
+Run independent lanes in parallel where capacity allows. Use one tooling
+checkout and keep D independent of implementation.
+A — Inventory native assets, fixture readers, subprocesses and shared writers.
+B — Capture the existing dependency graph, then replace FE-01/06/07 category
+    exemptions with exact edge checks after the baseline is frozen.
+C — Map test cases, theory rows, all four Video seek sites, public contracts
+    and the two Android feed histories.
+D — Freeze expected cases, coverage, timings and forbidden edges before seeing
+    candidate results. Verify B1 and B2 independently.
+
+Reproduce the 14 historical exceptions or explain any drift. Prove that new,
+substituted and stale edges fail. Run make check-boundaries, make baseline-test
+and all applicable AGENTS.md gates. Record evidence, review findings and
+remaining obligations in the W0 checklist, evidence register and handoff.
+
+Stop after W0. Leave test moves, playback changes and scheduler defaults for
+later waves. Do not mark W0 integrated or release W1 without the required
+combined verification. Obtain explicit approval before committing, merging,
+pushing, removing worktrees or advancing the verified ref.
+```
+
+## DX2 closing record
 
 | Item | State |
 |---|---|
@@ -12,17 +48,6 @@
 | Open findings & limits | [F22 and F23](milestones/dx1.md#4-work-found-during-planning-and-building) remain explicitly open (did not recur in W7 V2). Unproven scopes remain documented in [dx2-evidence.md](dx2-evidence.md#w7-activation-on-main) (Windows/Linux hosts, interactive physical iOS UI/video, licensed DRM, private `M6b.PtEngineSmoke`, live device `SurfaceTimeoutVerification`, opt-in `--schedule` & `publish_mode=serial` defaults). |
 | Worktrees | `main` is clean after the W7 activation docs commit. Existing unrelated worktrees (`Ravia-UI`, `claude-port`, `lane-f`) remain preserved untouched until explicitly retired. |
 | Policy | **Active three-tier validation workflow** (focused/edit `make quick` / `make test-lane` / `make test-native-layer` → affected/task `make affected BASE=<task-base>` → full serial Coordinator integration `make ci` + applicable extras on `main` advancing `refs/ravia/verified-integration` via atomic CAS). Condition 2 Option A (`src/Ravia/**` affected route non-replacing) and all core invariants remain enforced. DX1.4–DX1.7 remain permanently superseded. |
-
-## Next steps
-
-1. Resume product roadmap work (see [doc/roadmap/progress.md](../roadmap/progress.md): WebGPU layout rework [issue #17](https://github.com/ravia-ui/ravia/issues/17), M16 `E9c` close-out, or independent `G-arm64`/`H-arm64` platform tracks) using the active three-tier DX2 validation workflow against `refs/ravia/verified-integration` (`789a11a5`).
-2. When ready to publish local `main` commits (`294712b7`, `0c4047a5`, `789a11a5`, and this W7 activation docs commit) or clean up old worktrees/artifacts, obtain explicit user approval first.
-
-## Next-session prompt
-
-```text
-DX2 (W0–W7) is complete and activated on local main (refs/ravia/verified-integration seeded at 789a11a5). Check git status, git log -6 --oneline, git show-ref refs/ravia/verified-integration, and doc/roadmap/progress.md, then continue product work (e.g., WebGPU layout rework / M16 close-out) using the active three-tier validation workflow in AGENTS.md. Keep F22/F23 open, never commit/push/advance refs/ravia/verified-integration without explicit approval, and preserve existing worktrees unless cleanup is approved.
-```
 
 ## Session log
 

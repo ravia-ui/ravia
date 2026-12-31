@@ -1,5 +1,7 @@
 # DX2 parallel lanes and waves
 
+**For current planning use [DX3 assignments and integration order](dx3.md).** The DX2 schedule below is the historical delivery record.
+
 [Handoff](../progress.md) · [Plan](../dx2.plan.md) · [Checklist](../milestones/dx2.md) · [Evidence](../dx2-evidence.md) · [Architecture](../dx2-architecture.md)
 
 **Schedule of record.** W0–W7 are complete and activated on local `main`. W7 landed and activated at `789a11a5` (`refs/ravia/verified-integration` seeded at `789a11a5`; [evidence](../dx2-evidence.md#w7-activation-on-main)). Stage numbers group technical work. The wave table sets the order for agents. The [test execution graph](../dx2-architecture.md#execution) controls jobs inside a validation run independently of this schedule.

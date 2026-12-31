@@ -1,0 +1,52 @@
+# DX3 independent plan review
+
+[Revised plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Exit checklist](milestones/dx3.md)
+
+The following is the independent plan critic’s original report on the draft. The response follows it.
+
+## Verdict
+
+Sound with fixes to the Video exit, migration evidence and scheduler proof.
+
+## Findings
+
+1. **[Major] Mandatory extraction conflicts with compatibility.** §6 requires a policy move even if no compatible hook exists. `VideoSlotTable` consumes seeks directly during reconciliation. `VideoManager` consumes them through `SeekSuppressed` in two submission paths with different DRM handling. `IVideoPlayerFactory.CreatePlayer` receives only source and DRM mode. Freeze `IVideoController` and `VideoProps` too. Require a W0 feasibility trace through all three paths. If no move preserves third-party behavior, retain runtime ownership, document the blocker and mark extraction deferred without blocking independent waves.
+2. **[Major] Multiple filters can collide.** `live_schedule.plan_to_jobs` keys filters by check ID and `build_suite_dag` uses that ID for test jobs. W2 creates multiple groups within one assembly. Give each group a unique identity through selection, execution, results and reservations, or combine filters deterministically. Test a mixed edit selecting two groups in one suite and compare exact case multiplicities.
+3. **[Major] Coverage reconciliation needs a migration rule.** `inventory.reconcile_coverage_sets` remaps paths within each assembly and preserves line numbers. Moving production logic between Ravia and Video changes both. Freeze unchanged lines separately and require reviewed old-to-new assembly and executable-line mapping for changed code, with an omitted covered branch as a negative control.
+4. **[Major] W1/W2 lane verification depends on shared wiring.** Separate registration patches can leave a lane’s actual validation running against an incomplete graph. Have the designated writer supply a complete temporary registration patch before lane checks. Record its hash and repeat affected checks after reconciliation if it changes.
+5. **[Minor] Promotion needs a production control.** Compare bounded trials with ordinary serial `make affected` on the same real delta as well as worker 1. A faster scheduler can still regress the existing command.
+
+## Missed or underexplored
+
+- Add Android Core and compatibility host source paths to §10 if hook changes become necessary. Preserve separate pre-split and pre-DX3 feed identities.
+
+## Path options
+
+### A — Compatibility-first proof (recommended)
+
+- Keep existing hooks, permit documented deferral and promote only measured groups. Some runtime validation may remain broad.
+
+### B — Require extraction before release
+
+- Guarantees a feature-owned example but may stall unrelated improvements pending a separate public contract decision.
+
+## Questions for you
+
+- None if the compatibility-first decision governs the W2 exit.
+
+---
+
+## Disposition after review
+
+The user's compatibility decision selects A. The user also requires per-group speed, safety and exact parity before promotion. These are planning decisions. Implementation evidence is still pending.
+
+| Finding | Resolution in the revised plan |
+|---|---|
+| 1 | W0 traces all four current seek sites including ticks. §6 freezes controller and props contracts. Require compatible moves where available, record incompatible ones as deferred and keep the runtime fallback broad |
+| 2 | §8 combines same-suite filters deterministically, unions resource reservations and checks mixed selections under B7 |
+| 3 | §3 distinguishes unchanged line parity from reviewed assembly/line migration and adds a loss control to B2 |
+| 4 | The single-writer rules require a complete temporary registration patch and recorded digest before lane validation. Changes invalidate those results |
+| 5 | The measurement protocol uses ordinary serial affected execution and scheduler worker 1 as controls |
+| Additional scope | §10 includes conditional Core and compatibility edits. Android verification preserves both previous feed baselines separately |
+
+**Planning review complete.** The next scope is W0 when implementation is requested. No wave result is implied.

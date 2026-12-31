@@ -1,3 +1,22 @@
+# DX3 roadmap · Independent development and faster validation
+
+[Plan](dx3.plan.md) · [Status](progress.md) · [Schedule](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Evidence](dx3-evidence.md)
+
+DX2 established the seven logical layers and activated tiered validation. DX3 addresses the remaining dependencies between feature tests, samples and expensive integration workloads. Keep the existing public Video API, Android feed compatibility and full integration guarantees.
+
+| Wave | Deliverable | Stages |
+|---|---|---|
+| W0 | Baseline case ledger, exact edge guards, measurements | 3.0 |
+| W1 | Independent Three and application suites, neutral assets, lean Android adapters | 3.2 and 3.4 |
+| W2 | Smaller feature suites, isolated integration groups, compatible playback separation | 3.1, 3.4 and 3.5 |
+| W3 | Proven private change selection with complete consumer coverage | 3.3 |
+| W4 | Bounded task defaults for groups with measured speedup, resource safety and exact parity | 3.5 |
+| W5 | Combined proof, recovery drill and independent closeout | 3.6 |
+
+Budget **24–40 engineering days** across seven workstreams. Reforecast from W0 and W2. Parallel work can reduce elapsed time, while integration, hardware access and quiet-host trials remain serialized. [Lane assignments](lanes/dx3.md) govern dispatch.
+
+---
+
 # DX2 roadmap · Build and test one layer at a time
 
 **31 December 2026 · W0–W7 complete & activated at `789a11a5`.** [Next action](progress.md) · [Target diagrams](dx2-architecture.md) · [Detailed steps](dx2.plan.md) · [Status](milestones/dx2.md) · [Evidence](dx2-evidence.md)
