@@ -20,6 +20,7 @@ import changes
 import choice
 import graph
 from graph import Edge, matches
+import trigger_guards
 from manifest_schema import (  # noqa: F401 - re-exported for callers
     CHECK_DEFAULTS,
     EDGE_DEFAULTS,
@@ -93,8 +94,11 @@ class Composer:
         self.snapshot, self.manifest = snapshot, manifest
         self.graph = current if prior is None or prior is current else current.merge(prior)
         self.current = current
+        self.prior = prior
         self.before_tree, self.after_tree = before_tree, after_tree
         self.file_diffs = dict(file_diffs or {})
+        self.additive_manifest = None
+        self.added_consumer_nodes = set()
         self.catalog = manifest["checks"]
         self.modules = {module["id"]: module for module in manifest["modules"]}
         self.node_module = {node: module["id"] for module in manifest["modules"]
@@ -164,20 +168,24 @@ class Composer:
             self.escalate(f"{node} is listed in {MANIFEST} but does not exist")
 
     def widened(self, path):
+        if path == MANIFEST and self.additive_manifest is not None:
+            return False
         return path in self.graph.shared or any(
             self.modules[name]["escalate"] for name in self.ownership[path])
 
     def _read_text_pair(self, path):
         if path in self.file_diffs:
             return self.file_diffs[path]
-        if (self.before_tree is not None and self.after_tree is not None
-                and path in self.before_tree.files and path in self.after_tree.files):
+        if self.before_tree is not None and self.after_tree is not None:
             try:
-                before_raw = self.before_tree.read([path]).get(path)
-                after_raw = self.after_tree.read([path]).get(path)
-                if before_raw is not None and after_raw is not None:
-                    return (before_raw.decode("utf-8-sig", errors="replace"),
-                            after_raw.decode("utf-8-sig", errors="replace"))
+                before_raw = (self.before_tree.read([path]).get(path)
+                              if path in self.before_tree.files else None)
+                after_raw = (self.after_tree.read([path]).get(path)
+                             if path in self.after_tree.files else None)
+                return (
+                    before_raw.decode("utf-8-sig", errors="replace") if before_raw is not None else None,
+                    after_raw.decode("utf-8-sig", errors="replace") if after_raw is not None else None,
+                )
             except OSError:
                 return None, None
         return None, None
@@ -254,6 +262,11 @@ class Composer:
 
     def read_changes(self):
         self.ownership = {path: owners(self.manifest, path) for path in self.snapshot.paths}
+        if MANIFEST in self.snapshot.paths:
+            before_m, after_m = self._read_text_pair(MANIFEST)
+            self.additive_manifest = trigger_guards.classify_manifest_diff(
+                before_m, after_m, self.manifest, self.current.nodes
+            )
         for path, found in self.ownership.items():
             if not found:
                 lost = "" if path in self.graph.files else \
@@ -262,7 +275,10 @@ class Composer:
             for name in found:
                 self.changed[name].append(path)
                 if self.modules[name]["escalate"]:
-                    self.escalate(f"{path}: {self.modules[name]['escalate']}")
+                    if path == MANIFEST and self.additive_manifest is not None:
+                        self.reached.add(path)
+                    else:
+                        self.escalate(f"{path}: {self.modules[name]['escalate']}")
             if path in self.graph.shared:
                 self.escalate(f"{path}: Every project imports this build file")
             direct = self.graph.direct(path)
@@ -274,6 +290,13 @@ class Composer:
                     if edge["from"] is None and (edge["inputs"] is None or any(
                             matches(glob, path) for glob in edge["inputs"])):
                         direct.setdefault(edge["node"], Edge("declared", edge["reason"]))
+            if path == MANIFEST and self.additive_manifest is not None:
+                for mid, edge in self.additive_manifest["added_consumers"]:
+                    self.added_consumer_nodes.add(edge["node"])
+                    direct.setdefault(
+                        edge["node"],
+                        Edge("declared", f"added consumer on {mid}: {edge['reason']}"),
+                    )
             starts = self.starts.setdefault(found[0] if found else "", {})
             for node, edge in direct.items():
                 starts.setdefault(node, (path, edge))
@@ -324,7 +347,8 @@ class Composer:
             target_chains = self.full_chains if is_integration else self.chains
             source = self.full_by_module if is_integration else self.by_module
             for node in item["projects"]:
-                hit = node in (self.edited if item["on"] == "direct" else target_chains)
+                hit = (node in self.edited or node in self.added_consumer_nodes) \
+                    if item["on"] == "direct" else node in target_chains
                 loaded = {name: apps for (name, suite), apps in self.loaded_only.items() if suite == node}
                 for apps in loaded.values() if item["suite"] else ():
                     for app, chain in apps.items():
@@ -411,6 +435,44 @@ class Composer:
                         else:
                             self.select(check, reason)
                     self.reached.update(matched)
+        self.select_additive_manifest()
+        self.select_test_source_selftests()
+
+    def select_additive_manifest(self):
+        if self.additive_manifest is None:
+            return
+        self.select("validation.selftest", f"{MANIFEST}: additive manifest edit", required=True)
+        self.select("validation.boundaries", f"{MANIFEST}: additive manifest edit", required=True)
+        for mid, ck in self.additive_manifest["added_checks"]:
+            reason = f"{MANIFEST}: added check {ck} on {mid}"
+            if self.catalog[ck]["suite"]:
+                self.whole[ck].add(reason)
+            else:
+                self.select(ck, reason, required=True)
+        for mid, ck in self.additive_manifest["added_integration"]:
+            self.select(ck, f"{MANIFEST}: added integration check {ck} on {mid}", required=None)
+        for mid, edge in self.additive_manifest["added_consumers"]:
+            target_mod = self.node_module.get(edge["node"])
+            if target_mod and target_mod in self.modules:
+                reason = f"{MANIFEST}: added consumer {edge['node']} on {mid}"
+                for ck in self.modules[target_mod]["checks"]:
+                    if self.catalog[ck]["suite"]:
+                        self.whole[ck].add(reason)
+                    else:
+                        self.select(ck, reason, required=True)
+
+    def select_test_source_selftests(self):
+        if "validation.selftest" not in self.catalog or "validation.test-sources" not in self.catalog:
+            return
+        for path in self.snapshot.paths:
+            if not (path.startswith("tests/") and path.endswith(".cs")):
+                continue
+            before_text, after_text = self._read_text_pair(path)
+            reason = trigger_guards.test_source_needs_full_selftest(
+                path, before_text, after_text, self.prior, self.current
+            )
+            if reason:
+                self.select("validation.selftest", f"{path}: {reason}", required=True)
 
     def add_cases(self, suite, name, terms, reason, note=None):
         entry = self.cases[suite].setdefault(name, {"filter": terms, "note": note, "reasons": set()})
@@ -670,9 +732,16 @@ def compose(snapshot, current, prior, manifest, before_tree=None, after_tree=Non
 
 
 def needs_prior(snapshot, tree):
-    """Only a removed file or an edited build file can have lost an edge."""
+    """Only a removed file, an edited build file, or an edited C# test file can have lost an edge."""
     return any(path not in tree.files or path.endswith(graph.BUILD_FILES)
-               or posixpath.basename(path) == "Cargo.toml" for path in snapshot.paths)
+               or posixpath.basename(path) == "Cargo.toml"
+               or (path.startswith("tests/") and path.endswith(".cs"))
+               for path in snapshot.paths)
+
+
+def needs_prior_manifest(snapshot):
+    """True when `tools/validation/modules.json` changed and must be diffed against the base commit."""
+    return MANIFEST in snapshot.paths
 
 
 def needs_surface_diff(snapshot, manifest):
@@ -694,7 +763,9 @@ def plan(root, base=None):
         tree = graph.work_tree(root)
         current = prior = graph.build(tree, manifest)
         prior_tree = None
-        if snapshot.baseline.sha and (needs_prior(snapshot, tree) or needs_surface_diff(snapshot, manifest)):
+        if snapshot.baseline.sha and (
+                needs_prior(snapshot, tree) or needs_surface_diff(snapshot, manifest)
+                or needs_prior_manifest(snapshot)):
             prior_tree = graph.commit_tree(root, snapshot.baseline.sha)
             if needs_prior(snapshot, tree):
                 prior = graph.build(prior_tree, manifest)

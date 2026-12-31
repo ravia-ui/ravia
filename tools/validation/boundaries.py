@@ -34,6 +34,7 @@ import legacy_edges
 import planner
 import results
 import suite_budgets
+import trigger_guards
 
 ROOT = Path(__file__).resolve().parents[2]
 CARGO_META_EDGES = frozenset({"cargo workspace", "cargo patch"})
@@ -166,6 +167,7 @@ def check_manifest_and_ownership(manifest, tree, g):
                 problems.append(f"package_feature_inventory.{variant}: unknown enabled package {pkg!r}")
 
     problems.extend(check_package_feature_inventory(manifest, tree, g))
+    problems.extend(trigger_guards.check_conditional_imports(manifest, tree, g))
 
     return problems
 

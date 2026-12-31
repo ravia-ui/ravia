@@ -99,7 +99,8 @@ class Choice:
         named = {path, *(other for other, module in self.modules.items() if module == self.modules.get(path)
                          and owner(other, [*self.direct, *self.homes]) is None)}
         return [item for item in self.items
-                if any(reason.split(" -> ")[0].split(" ")[0] in named for reason in item["reasons"])]
+                if any(reason.split(" -> ", 1)[0].split(":", 1)[0].split(" ", 1)[0] in named
+                       for reason in item["reasons"])]
 
     def compiled(self, node):
         return [item for item in self.items if node in item["builds"]]
@@ -230,10 +231,19 @@ def quick(plan, manifest, root):
     return Choice(plan, manifest, root).run()
 
 
+def _covers_code(item, path):
+    """Whether a planned check actually compiles or tests `path` (not just formatting or static test-file scans)."""
+    if formats(item):
+        return False
+    if item["check"].startswith("validation.") and not path.startswith("tools/validation/"):
+        return False
+    return True
+
+
 def uncompiled(plan, manifest, root):
     """Changed code that even the complete plan neither compiles nor tests."""
     choice = Choice(plan, manifest, root)
     return [path for path in choice.paths if is_code(path) and (root / path).exists()
-            and not any(not formats(item) for item in choice.concerning(path))
+            and not any(_covers_code(item, path) for item in choice.concerning(path))
             and not any(node and (choice.compiled(node) or choice.closest(node))
                         for node in [owner(path, choice.direct)])]

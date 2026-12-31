@@ -299,6 +299,10 @@ class Builder:
         self.values = {name: [value] for name, value in settings.get("properties", {}).items()}
         self.external = set(settings.get("external", {}))
         self.shared_tasks = set(settings.get("shared_tasks", {}))
+        self.conditional_imports = {
+            target: {**spec, "importers": frozenset(spec["importers"])}
+            for target, spec in settings.get("conditional_imports", {}).items()
+        }
         self.solution = manifest.get("solution", "RaviaUi.slnx")
         self.graph = Graph(opaque=self.opaque, files=tree.files)
         self.files = {}
@@ -409,7 +413,13 @@ class Builder:
                     self.graph.problem(path, f"imports {text}, which cannot be resolved")
                     continue
                 present = [target for target in targets if target in self.files]
-                queue.extend((target, common) for target in present)
+                for target in present:
+                    spec = self.conditional_imports.get(target)
+                    if spec and path == spec["from"] and condition.strip() == spec["condition"].strip():
+                        if project in spec["importers"]:
+                            queue.append((target, False))
+                    else:
+                        queue.append((target, common))
                 if targets and not present and "exists(" not in condition.lower():
                     self.graph.problem(path, f"imports {text}, which does not exist")
         return order, shared, properties
@@ -728,35 +738,8 @@ class Builder:
         """
         known = self.tree.files | self.tree.directories
         if not hasattr(self, "_homes"):
-            self._homes = defaultdict(set)
-            for node in self.graph.nodes:
-                home = posixpath.dirname(node)
-                if home.count("/") == 1:
-                    self._homes[home.split("/")[1]].add(home)
-        # Without a source folder nearby, a project's name is an assembly or a namespace.
-        builds_paths = BARE.search(text) is not None
-
-        def begin(segment):
-            segment = segment.rstrip("/")
-            if START.match(segment):
-                return {segment}
-            if "/" in segment:
-                return {f"{top}/{segment}" for top in changes.SOURCE_FOLDERS} & known
-            return self._homes.get(segment, set()) if builds_paths else set()
-
-        found, current, end = set(), set(), None
-        for match in STRING.finditer(text):
-            joined = end is not None and re.fullmatch(r"\s*,\s*", text[end:match.start()])
-            end = match.end()
-            longer = {posixpath.join(path, match[1]) for path in current} & known \
-                if joined and match[1] else set()
-            if longer:
-                current = longer
-                continue
-            found |= current
-            current = begin(match[1])
-        # A bare top-level folder is a scan of the repository. Those are in the manifest.
-        return {path for path in found | current if "/" in path}
+            self._homes = project_homes(self.graph.nodes)
+        return extract_named_paths(text, known, self._homes)
 
     def read_tests(self):
         """Tests that open repository files."""
@@ -783,6 +766,44 @@ class Builder:
                 routed = project and not (target + "/").startswith(home)
                 (self.graph.readers if routed else self.graph.other_readers).append(
                     Reader(path, project, target, classes, "Process" in text, settings))
+
+
+def project_homes(nodes):
+    """Map single-folder project names (e.g. 'Ravia.Maps') to their repository folder(s)."""
+    homes = defaultdict(set)
+    for node in nodes:
+        home = posixpath.dirname(node)
+        if home.count("/") == 1:
+            homes[home.split("/")[1]].add(home)
+    return homes
+
+
+def extract_named_paths(text, known, homes):
+    """Repository paths a test spells out, whole or in pieces."""
+    # Without a source folder nearby, a project's name is an assembly or a namespace.
+    builds_paths = BARE.search(text) is not None
+
+    def begin(segment):
+        segment = segment.rstrip("/")
+        if START.match(segment):
+            return {segment}
+        if "/" in segment:
+            return {f"{top}/{segment}" for top in changes.SOURCE_FOLDERS} & known
+        return homes.get(segment, set()) if builds_paths else set()
+
+    found, current, end = set(), set(), None
+    for match in STRING.finditer(text):
+        joined = end is not None and re.fullmatch(r"\s*,\s*", text[end:match.start()])
+        end = match.end()
+        longer = {posixpath.join(path, match[1]) for path in current} & known \
+            if joined and match[1] else set()
+        if longer:
+            current = longer
+            continue
+        found |= current
+        current = begin(match[1])
+    # A bare top-level folder is a scan of the repository. Those are in the manifest.
+    return {path for path in found | current if "/" in path}
 
 
 def build(tree, manifest):

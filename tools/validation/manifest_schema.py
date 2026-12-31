@@ -234,6 +234,15 @@ def normalize(data, root):
         module["suite_budget"] = suite_budget(module["suite_budget"], f"{module['id']}.suite_budget")
         module["consumers"] = [with_defaults(edge, EDGE_DEFAULTS, ("node", "reason"), module["id"])
                                for edge in module["consumers"]]
+        for edge in module["consumers"]:
+            if not isinstance(edge["node"], str) or not edge["node"].strip():
+                raise ManifestError(f"{module['id']}.consumers: node must be a non-empty string")
+            if not isinstance(edge["reason"], str) or not edge["reason"].strip():
+                raise ManifestError(f"{module['id']}.consumers: reason must be a non-empty string")
+            if edge["from"] is not None and (not isinstance(edge["from"], str) or not edge["from"].strip()):
+                raise ManifestError(f"{module['id']}.consumers: from must be a non-empty string")
+            if edge["inputs"] is not None:
+                check_string_list(edge["inputs"], f"{module['id']}.consumers.inputs", allow_empty=False)
         module["sibling_edges"] = [
             with_defaults(edge, SIBLING_EDGE_DEFAULTS, ("target", "reason"), f"{module['id']}.sibling_edges")
             for edge in module["sibling_edges"]]
@@ -297,9 +306,29 @@ def normalize(data, root):
         if fixture["build_check"] is not None and fixture["build_check"] not in checks:
             raise ManifestError(f"fixture {fid}: unknown build_check {fixture['build_check']!r}")
         fixtures[fid] = fixture
+    raw_graph = data.get("graph", {})
+    if not isinstance(raw_graph, dict):
+        raise ManifestError("graph must be an object")
+    raw_cond_imports = raw_graph.get("conditional_imports", {})
+    if not isinstance(raw_cond_imports, dict):
+        raise ManifestError("graph.conditional_imports must be an object")
+    cond_imports = {}
+    for target, spec in raw_cond_imports.items():
+        if not isinstance(target, str) or not target.strip() or not isinstance(spec, dict):
+            raise ManifestError(f"graph.conditional_imports[{target!r}] must be an object")
+        entry = with_defaults(spec, {}, ("from", "condition", "importers", "reason"),
+                              f"graph.conditional_imports[{target}]")
+        for field_name in ("from", "condition", "reason"):
+            if not isinstance(entry[field_name], str) or not entry[field_name].strip():
+                raise ManifestError(
+                    f"graph.conditional_imports[{target}].{field_name} must be a non-empty string")
+        check_string_list(entry["importers"], f"graph.conditional_imports[{target}].importers",
+                          allow_empty=False)
+        cond_imports[target] = entry
+    graph_cfg = {**raw_graph, "conditional_imports": cond_imports}
     manifest = {"schema_version": SCHEMA_VERSION, "solution": data["solution"], "full": data["full"],
                 "full_integration": data.get("full_integration", []),
-                "templates": data.get("templates", {}), "graph": data.get("graph", {}),
+                "templates": data.get("templates", {}), "graph": graph_cfg,
                 "quick_suites": data.get("quick_suites", {}),
                 "allowed_skips": allowed_skips(data.get("allowed_skips", [])),
                 "package_feature_inventory": package_feature_inventory,

@@ -12,6 +12,20 @@
     },
     "shared_tasks": {
       "src/Ravia.App/msbuild/Ravia.Native.SourceBuild.proj": "Every project imports the call, but only desktop apps and tests that reference Ravia.Gpu, Ravia.Host or Ravia.Testing run it. Declared as consumers of native-engine."
+    },
+    "conditional_imports": {
+      "tools/Ravia.IosExports.targets": {
+        "from": "Directory.Build.targets",
+        "condition": "'$(RaviaTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe'",
+        "importers": [
+          "samples/Ravia.Samples.M10.iOS/Ravia.Samples.M10.iOS.csproj",
+          "samples/Ravia.Samples.M2c.iOS/Ravia.Samples.M2c.iOS.csproj",
+          "src/Ravia.Native.Three.ios/Ravia.Native.Three.ios.csproj",
+          "src/Ravia.Native.ios/Ravia.Native.ios.csproj",
+          "tests/SurfaceTimeoutVerification/iOS/Ravia.Verification.Timeout.iOS.csproj"
+        ],
+        "reason": "Directory.Build.targets imports this only for iOS executables; the two iOS native packages import it directly."
+      }
     }
   },
   "templates": {"format": "fmt.managed", "build": "build.strict", "shell": "text.shell-syntax"},
@@ -85,6 +99,8 @@
     {"id": "text.whitespace", "command": ["bash", "tools/validation/textcheck.sh", "whitespace", "{base}"], "tools": ["bash", "git"], "outputs": ["Exit 0"]},
     {"id": "text.shell-syntax", "command": ["bash", "tools/validation/textcheck.sh", "syntax", "{files}"], "tools": ["bash"], "outputs": ["Exit 0"]},
     {"id": "validation.selftest", "command": ["make", "baseline-test"], "tools": ["python3", "git"], "outputs": ["All planner and measurement tests pass"]},
+    {"id": "validation.boundaries", "command": ["make", "check-boundaries"], "tools": ["python3", "git"], "outputs": ["Boundary, ownership, and independence checks pass"], "covered_by": "ci.full"},
+    {"id": "validation.test-sources", "cwd": "tools/validation/tests", "command": ["python3", "-B", "-m", "unittest", "test_hidden_work", "test_coverage.RepositoryTests.test_each_suite_runs_once_and_builders_stay_apart", "test_runner.QuickTests.test_every_test_file_names_its_classes", "test_inventory.RealRepositoryInventoryTests"], "inputs": ["tests/**/*.cs"], "within": "validation.selftest", "covered_by": "validation.selftest", "tools": ["python3", "git"], "outputs": ["Validation self-tests that read tests/**/*.cs pass"]},
 
     {"id": "prep.compiler", "stage": "prerequisite", "command": ["dotnet", "build", "src/Ravia.Compiler/Ravia.Compiler.csproj", "-nr:false"], "tools": ["dotnet"], "configuration": "Debug", "framework": "netstandard2.0", "native_mode": "none", "outputs": ["src/Ravia.Compiler/bin/Debug/netstandard2.0/Ravia.Compiler.dll"], "covered_by": "ci.full"},
     {"id": "prep.bindings-tests", "stage": "prerequisite", "cleanup": "keep", "command": ["dotnet", "build", "tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj", "-t:_RaviaRustGenerateBindings", "--no-dependencies"], "tools": ["dotnet", "cargo", "uniffi-bindgen-cs"], "configuration": "Debug", "outputs": ["tests/Ravia.Rust.Tests/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs"], "covered_by": "ci.full"},

@@ -80,11 +80,21 @@ class RealRepository(unittest.TestCase):
         self.assertNotIn(("test.native.consumers", ""), composer.selected)
 
     def test_language_server_test_edit_selects_only_its_project(self):
+        # Without a file diff, a tests/**/*.cs edit conservatively selects full validation.selftest.
         plan = self.plan(LSP_TEST)
         self.assertEqual("affected", plan["mode"])
-        self.assertEqual({"fmt.managed", "test.language-server"}, self.ids(plan))
+        self.assertEqual({"fmt.managed", "test.language-server", "validation.selftest"}, self.ids(plan))
         self.assertEqual(["tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj"],
                          [item["node"] for item in plan["affected"]])
+        # With a benign body-only diff (no repo path or process change), only the 4 self-tests run.
+        orig = (ROOT / LSP_TEST).read_text(encoding="utf-8-sig")
+        base = changes.Baseline(sha="a" * 40, head="b" * 40, branch="topic", source="test")
+        snap = changes.Snapshot(base, fingerprint="f" * 64)
+        snap.add(LSP_TEST, "committed: modified")
+        benign = planner.compose(snap, self.graph, self.graph, self.manifest,
+                                 file_diffs={LSP_TEST: (orig, orig + "\n// benign note\n")})
+        self.assertEqual("affected", benign["mode"])
+        self.assertEqual({"fmt.managed", "test.language-server", "validation.test-sources"}, self.ids(benign))
 
     def test_language_server_edit_adds_the_editor_bundles(self):
         plan = self.plan(LSP)
