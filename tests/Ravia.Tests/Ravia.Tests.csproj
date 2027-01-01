@@ -3,13 +3,9 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <DefineConstants>$(DefineConstants);RAVIA_DIAGNOSTICS;RAVIA_PREVIEW</DefineConstants>
-    <!-- Tests that load the generators read the exact Ravia.Compiler.dll of this build. -->
-    <RaviaCompilerFixture>true</RaviaCompilerFixture>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">
@@ -22,91 +18,35 @@
     </PackageReference>
   </ItemGroup>
 
-  <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
-  <Import Project="../../src/Ravia.Sqlite/buildTransitive/Ravia.Sqlite.targets" />
-
+  <!-- Helpers without test cases, one exact path each. -->
   <ItemGroup>
-    <Compile Include="../Shared/**/*.cs" LinkBase="Shared" />
-    <Compile Include="../SharedData/ProceduralMediaFixtures.cs" Link="SharedData/ProceduralMediaFixtures.cs" />
-    <Compile Include="../SharedData/DiagnosticsLoopbackRig.cs" Link="SharedData/DiagnosticsLoopbackRig.cs" />
-    <Compile Include="../SharedData/WebLayoutDifferentialAssert.cs" Link="WebParity/WebLayoutDifferentialAssert.cs" />
-    <AdditionalFiles Include="../SharedData/M14SharedFormScene.ravia" Link="SharedData/M14SharedFormScene.ravia" />
-    <AdditionalFiles Include="../SharedData/LaneCM15PilotStyleProbe.ravia" Link="Components/LaneCM15/LaneCM15PilotStyleProbe.ravia" />
+    <Compile Include="../SharedData/LaneDW3aAudioTestsSupport.cs" Link="SharedData/LaneDW3aAudioTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW3aCameraCaptureTestsSupport.cs" Link="SharedData/LaneDW3aCameraCaptureTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW3aTestSupport.cs" Link="SharedData/LaneDW3aTestSupport.cs" />
+    <Compile Include="../SharedData/LaneDW3aWebViewTestsSupport.cs" Link="SharedData/LaneDW3aWebViewTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW4aWebViewAssetsAndRpcTestsSupport.cs" Link="SharedData/LaneDW4aWebViewAssetsAndRpcTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraGeneral.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraGeneral.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.GeneralTools.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.GeneralTools.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.GeneralVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.GeneralVideo.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingRuntimeGeneralToolsVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingRuntimeGeneralToolsVideo.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RuntimeGeneralTools.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RuntimeGeneralTools.cs" />
+    <Compile Include="../SharedData/M6a2CameraTestsSupport.cs" Link="SharedData/M6a2CameraTestsSupport.cs" />
+    <Compile Include="../SharedData/RecordingOverlayBackend.cs" Link="SharedData/RecordingOverlayBackend.cs" />
+    <Compile Include="../SharedData/SwapchainTrackingRenderer.cs" Link="SharedData/SwapchainTrackingRenderer.cs" />
   </ItemGroup>
 
   <ItemGroup>
-    <RaviaAsset Include="assets/**" />
-    <RaviaAsset Include="../SharedData/m14-badge.png" Link="assets/m14-badge.png" />
-    <Content Include="../../assets/fixtures/video/sample-clip.mp4" Link="Assets/sample-clip.mp4">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
-
-  <!-- Rules without Android types; the Android host itself cannot be referenced from net11.0. -->
-  <ItemGroup>
-    <Compile Include="../../src/Ravia.Video.Android/AndroidVideoFrameRules.cs" Link="Linked/AndroidVideoFrameRules.cs" />
-    <Compile Include="../../src/Ravia.Video.Android/AndroidVideoPlugin.cs" Link="Linked/AndroidVideoPlugin.cs" />
-    <Compile Include="../../src/Ravia.Host.Android.Core/FrameDeliveryWatch.cs" Link="Linked/FrameDeliveryWatch.cs" />
-    <!-- Runs on the stand-ins in AndroidTypes. -->
-    <Compile Include="../../src/Ravia.Host.Android.Core/AndroidChoreographerDriver.cs" Link="Linked/AndroidChoreographerDriver.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
-    <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
-    <ProjectReference Include="../../src/Ravia.Fx/Ravia.Fx.csproj" />
-    <ProjectReference Include="../../src/Ravia.Lottie/Ravia.Lottie.csproj" />
-    <ProjectReference Include="../Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj" />
-    <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
-    <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
-    <ProjectReference Include="../../src/Ravia.A2Ui/Ravia.A2Ui.csproj" />
-    <ProjectReference Include="../../src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj" />
-    <ProjectReference Include="../../src/Ravia.Maps/Ravia.Maps.csproj" />
-    <ProjectReference Include="../../src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
-    <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
-    <ProjectReference Include="../../src/Ravia.Video.Apple/Ravia.Video.Apple.csproj" />
-    <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" />
-    <ProjectReference Include="../../src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
-    <ProjectReference Include="../../src/Ravia.WebView/Ravia.WebView.csproj" />
-    <ProjectReference Include="../../src/Ravia.WebView.Apple/Ravia.WebView.Apple.csproj" />
     <ProjectReference Include="../../src/Ravia.Audio/Ravia.Audio.csproj" />
-    <ProjectReference Include="../../src/Ravia.Audio.Apple/Ravia.Audio.Apple.csproj" />
     <ProjectReference Include="../../src/Ravia.Billing/Ravia.Billing.csproj" />
-    <ProjectReference Include="../../src/Ravia.Billing.Apple/Ravia.Billing.Apple.csproj" />
-    <ProjectReference Include="../../src/Ravia.PushNotifications/Ravia.PushNotifications.csproj" />
-    <ProjectReference Include="../../src/Ravia.PushNotifications.Apple/Ravia.PushNotifications.Apple.csproj" />
-    <ProjectReference Include="../../src/Ravia.RichText/Ravia.RichText.csproj" />
-    <ProjectReference Include="../../src/Ravia.Sqlite/Ravia.Sqlite.csproj" />
-    <ProjectReference Include="../../src/Ravia.Rust/Ravia.Rust.csproj" />
+    <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" />
+    <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
-    <ProjectReference Include="../../src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" />
-    <ProjectReference Include="../../src/Ravia.Host.Windows/Ravia.Host.Windows.csproj" />
-    <ProjectReference Include="../../src/Ravia.Host.Linux/Ravia.Host.Linux.csproj" />
+    <ProjectReference Include="../../src/Ravia.PushNotifications/Ravia.PushNotifications.csproj" />
     <ProjectReference Include="../../src/Ravia.Testing/Ravia.Testing.csproj" />
-    <ProjectReference Include="../../src/Ravia.Diagnostics/Ravia.Diagnostics.csproj" />
-    <ProjectReference Include="../../src/Ravia.Cli/Ravia.Cli.csproj" />
-    <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
-    <ProjectReference Include="../../src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj"
-                      Condition="'$(RaviaSkipAnalyzers)' != 'true'"
-                      OutputItemType="Analyzer"
-                      ReferenceOutputAssembly="false"
-                      SetTargetFramework="TargetFramework=netstandard2.0"
-                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
-    <ProjectReference Include="../../src/Ravia.Sqlite.Generators/Ravia.Sqlite.Generators.csproj"
-                      OutputItemType="Analyzer"
-                      ReferenceOutputAssembly="true"
-                      SetTargetFramework="TargetFramework=netstandard2.0"
-                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+    <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
+    <ProjectReference Include="../../src/Ravia.WebView/Ravia.WebView.csproj" />
   </ItemGroup>
-
-  <ItemGroup>
-    <ProjectReference Include="../../src/Ravia.App/Ravia.App.csproj" />
-    <ProjectReference Include="../../src/Ravia.Web/Ravia.Web.csproj" />
-    <ProjectReference Include="../../src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
-    <PackageReference Include="Microsoft.Build.Framework" />
-  </ItemGroup>
-
-  <Import Project="../../src/Ravia.MapLibre/buildTransitive/Ravia.MapLibre.targets" />
-  <Import Project="../Shared/BuiltFixtures.targets" />
 </Project>

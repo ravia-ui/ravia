@@ -85,7 +85,8 @@ class Step1NarrowTriggersTests(unittest.TestCase):
             ("build.strict", "src/Ravia.Native.Three.ios/Ravia.Native.Three.ios.csproj"),
             ("build.strict", "src/Ravia.Native.ios/Ravia.Native.ios.csproj"),
             ("test.integration", ""),
-            ("test.ravia", ""),
+            ("test.rendering", ""),
+            ("test.tools", ""),
             ("text.whitespace", ""),
         }, {(c["check"], c["subject"]) for c in plan["checks"]})
         by_id = {c["check"]: c for c in plan["checks"]}
@@ -93,11 +94,11 @@ class Step1NarrowTriggersTests(unittest.TestCase):
             "FullyQualifiedName~M9MacOsBaselineTests|FullyQualifiedName~MobileNativeAotDefaultsTests",
             by_id["test.integration"]["filter"],
         )
+        self.assertEqual("FullyQualifiedName~LaneDM15HostOwnershipTests", by_id["test.rendering"]["filter"])
         self.assertEqual(
-            "FullyQualifiedName~LaneDM15HostOwnershipTests|"
             "FullyQualifiedName~LaneDW3bBoundaryAbiAndZeroGcTests|"
             "FullyQualifiedName~M6c2aPackagingAndHotReloadTests",
-            by_id["test.ravia"]["filter"],
+            by_id["test.tools"]["filter"],
         )
         self.assertEqual({
             "aot.mobile-android", "aot.mobile-ios", "build.ios", "build.ios-three",
@@ -295,7 +296,7 @@ class Step1NarrowTriggersTests(unittest.TestCase):
         }, {(c["check"], c["subject"]) for c in p["checks"]})
         self.assertEqual({"aot.M0"}, self.ids(p, "integration_extras"))
 
-        # 2c-3: added consumer with transitive consumers AND on:"direct" checks (Audio.Apple -> M8c2a, M2c.iOS, Ravia.Tests, package.pack-optional)
+        # 2c-3: added consumer with transitive consumers AND on:"direct" checks (Audio.Apple -> M8c2a, M2c.iOS, Ravia.Audio.Tests, package.pack-optional)
         p = self._plan_manifest_edit(lambda r: self._find_mod(r, "mobile-tools")["consumers"].append({
             "node": "src/Ravia.Audio.Apple/Ravia.Audio.Apple.csproj",
             "inputs": ["tools/*-apple-xcframework.sh"],
@@ -304,7 +305,7 @@ class Step1NarrowTriggersTests(unittest.TestCase):
         self.assertEqual("affected", p["mode"])
         self.assertEqual({
             ("build.strict", "samples/Ravia.Samples.M8c2a/Ravia.Samples.M8c2a.csproj"),
-            ("test.ravia", ""),
+            ("test.audio", ""),
             ("validation.boundaries", ""),
             ("validation.selftest", ""),
         }, {(c["check"], c["subject"]) for c in p["checks"]})
@@ -488,7 +489,7 @@ class Step1NarrowTriggersTests(unittest.TestCase):
         self.assertEqual({"fmt.managed", "test.ravia"}, {i["check"] for i in picked.chosen.values()})
 
     def test_tests_cs_path_and_process_edits_escalate_to_full_selftest(self):
-        target = "tests/Ravia.Tests/M6c2aPackagingAndHotReloadTests.cs"
+        target = "tests/Ravia.Tools.Tests/M6c2aPackagingAndHotReloadTests.cs"
         orig = (ROOT / target).read_text(encoding="utf-8-sig")
 
         # Benign body-only edit -> 4 self-tests only.
@@ -541,7 +542,7 @@ class Step1NarrowTriggersTests(unittest.TestCase):
         self.assertNotIn("validation.test-sources", self.ids(p_int_init))
 
         # Reader class rename, split-variable Path.Combine, and backslash relative paths (Finding 4).
-        reader_file = "tests/Ravia.Tests/AndroidListenerLifetimeTests.cs"
+        reader_file = "tests/Ravia.Tools.Tests/AndroidListenerLifetimeTests.cs"
         reader_orig = (ROOT / reader_file).read_text(encoding="utf-8-sig")
         reader_ren = reader_orig.replace("class AndroidListenerLifetimeTests", "class AndroidListenerRenamedTests", 1)
         self.assertNotEqual(reader_orig, reader_ren)

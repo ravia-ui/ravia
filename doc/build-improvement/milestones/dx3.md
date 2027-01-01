@@ -2,7 +2,7 @@
 
 [Plan](../dx3.plan.md) · [Parallel assignments](../lanes/dx3.md) · [Proof and gates](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**W0 is complete at `371da5fa`. W1 is complete at `7b8f3758` (`refs/ravia/verified-integration`). Pre-W2 validation speedups landed at `43b8e422` (targeted live checks passed; full verification deferred to W2). W2 is released and ready to start.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
+**W0 is complete at `371da5fa`. W1 is complete at `7b8f3758` (`refs/ravia/verified-integration`). W2 is verified on `main`, together with the speedups of `43b8e422` ([results](../dx3-evidence.md#w2-results)). W3 is not released.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
 
 ## W0 · Establish the baseline
 
@@ -26,10 +26,12 @@
 
 ## W2 · Separate remaining behavior
 
-- [ ] A partitions integration workloads by child process, fixture and writer. Prove builds and global state remain contained.
-- [ ] B moves control, accessibility, Video, device, renderer and tooling cases with their registrations. Remove FE-01 without shifting the broad dependency to another assembly.
-- [ ] C verifies compatible playback moves. D confirms any compatibility deferral with evidence and records residual runtime coverage. Validate old callers, lifecycle, zero allocation and idle behavior under B6.
+- [x] A partitions integration workloads by child process, fixture and writer. Prove builds and global state remain contained.
+- [x] B moves control, accessibility, Video, device, renderer and tooling cases with their registrations. Remove FE-01 without shifting the broad dependency to another assembly.
+- [x] C verifies compatible playback moves. D confirms any compatibility deferral with evidence and records residual runtime coverage. Validate old callers, lifecycle, zero allocation and idle behavior under B6.
 - [ ] Reconcile all old and new cases, flavors, filters and coverage. Verify combined W2, re-estimate and release W3.
+
+**1 January 2027.** Items 1 to 3 are verified ([W2 results](../dx3-evidence.md#w2-results)). Item 4: cases, coverage and the combined verification are done. The new estimate and the release of W3 are open. The user approved one first step for it: run the Integration groups at the same time in separate copies of the repository, and time it.
 
 ## W3 · Prove affected routes
 

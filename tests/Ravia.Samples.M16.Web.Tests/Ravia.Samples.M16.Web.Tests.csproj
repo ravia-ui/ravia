@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <Compile Include="../SharedData/WebLayoutDifferentialAssert.cs" Link="WebParity/WebLayoutDifferentialAssert.cs" />
+    <Compile Include="../SharedData/WebLayoutDifferentialAssert.Engine.cs" Link="WebParity/WebLayoutDifferentialAssert.Engine.cs" />
   </ItemGroup>
 
   <ItemGroup>

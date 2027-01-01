@@ -4,8 +4,8 @@ namespace Ravia.Tests;
 
 public sealed partial class LaneCW3bViewerTests
 {
-    private const float VpW = 400f;
-    private const float VpH = 300f;
+    internal const float VpW = 400f;
+    internal const float VpH = 300f;
 
     /// <summary>Viewer scene: a 400×300 viewer (optionally inside a vertical ScrollView) with a clickable child box.</summary>
     internal sealed class ViewerScene : RaviaComponent

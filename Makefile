@@ -300,13 +300,13 @@ test: ## Run all C# and Rust unit/integration tests
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
-MANAGED_ONLY_TEST_PROJECTS := tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.csproj tests/Ravia.Runtime.Tests tests/Ravia.Controls.Tests/Ravia.Controls.Tests.csproj tests/Ravia.Controls.Tests tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj tests/Ravia.Maps.Tests tests/Ravia.MapLibre.Tests/Ravia.MapLibre.Tests.csproj tests/Ravia.MapLibre.Tests tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj tests/Ravia.Portable.Tests tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj tests/Ravia.Rust.Tests tests/Ravia.Sqlite.Tests/Ravia.Sqlite.Tests.csproj tests/Ravia.Sqlite.Tests tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj tests/Ravia.Web.Tests
+MANAGED_ONLY_TEST_PROJECTS := tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.csproj tests/Ravia.Runtime.Tests tests/Ravia.Controls.Tests/Ravia.Controls.Tests.csproj tests/Ravia.Controls.Tests tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj tests/Ravia.Maps.Tests tests/Ravia.MapLibre.Tests/Ravia.MapLibre.Tests.csproj tests/Ravia.MapLibre.Tests tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj tests/Ravia.Portable.Tests tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj tests/Ravia.Rust.Tests tests/Ravia.Sqlite.Tests/Ravia.Sqlite.Tests.csproj tests/Ravia.Sqlite.Tests tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj tests/Ravia.Web.Tests tests/Ravia.Audio.Tests/Ravia.Audio.Tests.csproj tests/Ravia.Audio.Tests tests/Ravia.Billing.Tests/Ravia.Billing.Tests.csproj tests/Ravia.Billing.Tests tests/Ravia.Camera.Tests/Ravia.Camera.Tests.csproj tests/Ravia.Camera.Tests tests/Ravia.PushNotifications.Tests/Ravia.PushNotifications.Tests.csproj tests/Ravia.PushNotifications.Tests tests/Ravia.Video.Tests/Ravia.Video.Tests.csproj tests/Ravia.Video.Tests tests/Ravia.WebView.Tests/Ravia.WebView.Tests.csproj tests/Ravia.WebView.Tests tests/Ravia.Samples.M7d.Web.Tests/Ravia.Samples.M7d.Web.Tests.csproj tests/Ravia.Samples.M7d.Web.Tests
 norm_project = $(patsubst ./%,%,$(patsubst %/,%,$(PROJECT)))
 test_lane_native_args = $(if $(filter $(MANAGED_ONLY_TEST_PROJECTS),$(norm_project)),-p:RaviaNativeMode=ManagedOnly,)
 
 test-lane: ## Run focused single-project tests without lingering MSBuild nodes (PROJECT=tests/... [FILTER=...]; local feedback only)
 	@if [ -z "$(PROJECT)" ]; then \
-		echo "usage: make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj [FILTER=FullyQualifiedName~Lane]"; \
+		echo "usage: make test-lane PROJECT=tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.csproj [FILTER=FullyQualifiedName~Lane]"; \
 		exit 2; \
 	fi
 	@if [ -n "$(FILTER)" ]; then \
@@ -402,8 +402,8 @@ worktree-remove: ## Remove a completed parallel agent worktree (LANE=a..e)
 
 # Record that a line ran, not how often. Counting made one test take 211 s instead of 9 s, with the same covered lines.
 COVERAGE_ONCE := DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.SingleHit=true
-# Integration builds repository projects in place. Ravia.Tests and LanguageServer.Tests read Ravia.Compiler.dll from src,
-# so both run in the second group, after Integration. Three starts no builds and takes longest, so it runs beside them.
+# Integration builds repository projects in place. Tools, Rendering and LanguageServer.Tests read Ravia.Compiler.dll from
+# src, so they run in the second group, after Integration. Three starts no builds and takes longest, so it runs beside them.
 TEST_GROUPS := tools/validation/tests-first.slnf tools/validation/tests-second.slnf
 
 coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
@@ -575,7 +575,7 @@ clean: ## Remove .NET, Rust, and coverage build artifacts
 	rm -rf target TestResults tests/*/TestResults BenchmarkDotNet.Artifacts artifacts/nuget *.profraw *.profdata learn/_site learn/.astro learn/api/*.yml learn/api/.manifest learn/src/content/docs/api learn/obj
 
 clean-temp: ## Remove disposable test results, AOT/mobile caches, llvm-cov/no-software/M6b Cargo caches, Learn build outputs, and packed artifacts (keeps desktop debug/release and three caches warm)
-	rm -rf TestResults tests/*/TestResults samples/*/bin/Release/aot-publish samples/*/bin/Release/aot-publish-nosw samples/*/bin/Release/net11.0/osx-arm64 samples/*/obj/Release/net11.0/osx-arm64 native/target/llvm-cov-target native/target/no-software native/target/aarch64-apple-ios native/target/aarch64-apple-ios-sim native/target/aarch64-linux-android native/target/xcframework samples/Ravia.Samples.M6b/rust/target/* learn/_site learn/.astro learn/api learn/src/content/docs/api learn/obj tools/rider-plugin/build artifacts/nuget artifacts/coverage artifacts/previews artifacts/web-e2e artifacts/web-parity *.profraw *.profdata BenchmarkDotNet.Artifacts
+	rm -rf TestResults tests/*/TestResults samples/*/bin/Release/aot-publish samples/*/bin/Release/aot-publish-nosw samples/*/bin/Release/net11.0/osx-arm64 samples/*/obj/Release/net11.0/osx-arm64 samples/*/bin/Release/net11.0-ios* samples/*/obj/Release/net11.0-ios* samples/*/bin/Release/net11.0-android* samples/*/obj/Release/net11.0-android* native/target/llvm-cov-target native/target/no-software native/target/aarch64-apple-ios native/target/aarch64-apple-ios-sim native/target/aarch64-linux-android native/target/xcframework samples/Ravia.Samples.M6b/rust/target/* learn/_site learn/.astro learn/api learn/src/content/docs/api learn/obj tools/rider-plugin/build artifacts/nuget artifacts/coverage artifacts/previews artifacts/web-e2e artifacts/web-parity *.profraw *.profdata BenchmarkDotNet.Artifacts
 
 disk-usage: ## Show top workspace, Rust target, and /tmp/ravia-* disk consumers
 	@echo "=== Workspace ==="

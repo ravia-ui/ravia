@@ -8,6 +8,5 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Ravia" />
-    <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
 </Project>

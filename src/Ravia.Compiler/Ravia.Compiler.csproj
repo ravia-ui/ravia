@@ -24,7 +24,7 @@
     <InternalsVisibleTo Include="Ravia.Compiler.Tests" />
     <InternalsVisibleTo Include="Ravia.LanguageServer" />
     <InternalsVisibleTo Include="Ravia.LanguageServer.Tests" />
-    <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Tools.Tests" />
   </ItemGroup>
 
   <ItemGroup>

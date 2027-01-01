@@ -7,6 +7,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import acceptance
 import boundaries
 import changes
 import choice
@@ -90,7 +91,7 @@ class FrameRouteTests(LiveRoutes):
 
     def test_private_validation_that_loses_its_managed_consumers_fails(self):
         problems = self.judge("frame-validation-private", self.changed("native-frame", test_groups=[]))
-        self.assertProblem(problems, "Missing required affected check(s)", "test.ravia")
+        self.assertProblem(problems, "Missing required affected check(s)", "test.rendering")
 
     def test_contract_that_loses_the_managed_producer_fails(self):
         problems = self.judge("frame-contract", self.changed("native-frame", consumers=[]))
@@ -119,21 +120,21 @@ class FrameRouteTests(LiveRoutes):
 
     def test_consumer_filter_that_turns_into_the_whole_assembly_fails(self):
         def widen(plan):
-            item, = (item for item in plan["checks"] if item["check"] == "test.ravia")
+            item, = (item for item in plan["checks"] if item["check"] == "test.rendering")
             item["filter"] = None
         self.assertProblem(self.judge("frame-validation-private", tamper=widen),
-                           "test.ravia silently widened to the entire assembly")
+                           "test.rendering silently widened to the entire assembly")
 
         def swap_cases(plan):
-            item, = (item for item in plan["checks"] if item["check"] == "test.ravia")
+            item, = (item for item in plan["checks"] if item["check"] == "test.rendering")
             item["filter"] = "FullyQualifiedName~AbiLayoutParityTests"
-        self.assertProblem(self.judge("frame-validation-private", tamper=swap_cases), "Affected filter for test.ravia")
+        self.assertProblem(self.judge("frame-validation-private", tamper=swap_cases), "Affected filter for test.rendering")
 
         def drop_from_command(plan):
-            item, = (item for item in plan["checks"] if item["check"] == "test.ravia")
+            item, = (item for item in plan["checks"] if item["check"] == "test.rendering")
             item["command"] = [word for word in item["command"] if not word.startswith("FILTER=")]
         self.assertProblem(self.judge("frame-validation-private", tamper=drop_from_command),
-                           "test.ravia silently widened to the entire assembly")
+                           "test.rendering silently widened to the entire assembly")
 
     def test_group_of_an_unknown_kind_is_rejected(self):
         raw = planner.load_manifest(ROOT)
@@ -179,6 +180,15 @@ class SuiteRouteTests(LiveRoutes):
                 problems = self.dependency_problems(self.with_import(
                     path, '<ItemGroup><ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" /></ItemGroup>'))
                 self.assertProblem(problems, f"ManagedOnly suite tests-{name.lower()}", "gpu")
+
+    def test_a_host_aware_suite_gets_the_managed_wrapper_only(self):
+        for name in ("Camera", "WebView", "Portable"):
+            path = f"tests/Ravia.{name}.Tests/Ravia.{name}.Tests.csproj"
+            for project, module in (("Ravia.Testing", "testing"), ("Ravia.Host.MacOS", "host-desktop")):
+                with self.subTest(name, project=project):
+                    problems = self.dependency_problems(self.with_import(
+                        path, f'<ItemGroup><ProjectReference Include="../../src/{project}/{project}.csproj" /></ItemGroup>'))
+                    self.assertProblem(problems, f"ManagedOnly suite tests-{name.lower()}", f"module {module}")
 
     def test_every_hidden_build_or_output_is_a_new_edge(self):
         entry = {"file": "tests/Ravia.Tests/OneTests.cs", "nested_builds": [], "undeclared_outputs": []}
@@ -226,9 +236,10 @@ class SuiteRouteTests(LiveRoutes):
         self.assertIsNone(cases("src/Ravia.Controls/Adaptive/AdaptiveDestination.cs"))
 
     def test_lost_registrations_fail(self):
-        for name, module in (("sqlite-generator-private", "sqlite"), ("rust-binding-private", "rust-bindings")):
+        for name, module, suite in (("sqlite-generator-private", "sqlite", "test.macos"),
+                                    ("rust-binding-private", "rust-bindings", "test.tools")):
             problems = self.judge(name, self.changed(module, test_groups=[]))
-            self.assertProblem(problems, "Missing required affected check(s)", "test.ravia")
+            self.assertProblem(problems, "Missing required affected check(s)", suite)
         manifest = copy.deepcopy(self.manifest)
         manifest["checks"]["test.integration"]["fixture_cases"] = {}
         self.assertProblem(self.judge("sample-as-fixture", manifest),
@@ -271,6 +282,9 @@ class SuiteRouteTests(LiveRoutes):
 
 class PrivateConsumerTests(LiveRoutes):
     """A narrow route must keep the tests outside the owner's suites that use the edited code."""
+    # Ravia.Tests and the suites split from it. They all test the runtime through other libraries.
+    GENERAL = ("test.ravia", "test.controls", "test.rendering", "test.tools", "test.a2ui", "test.video", "test.audio",
+               "test.camera", "test.webview", "test.billing", "test.push")
     LEFT_TO_INTEGRATION = boundaries.PRIVATE_CONSUMER_LEFT_TO_INTEGRATION
 
     @classmethod
@@ -295,15 +309,15 @@ class PrivateConsumerTests(LiveRoutes):
 
     def test_the_rule_finds_the_consumers_that_round_one_missed(self):
         path = "src/Ravia.Rust/RustNativeLibraryResolver.cs"
-        self.assertEqual({"test.ravia LaneBW5NativeModuleRuntimeTests",
-                          "test.ravia M6a2SwiftPluginPipelineAndTemplateTests"},
+        self.assertEqual({"test.integration M6a2SwiftPluginPipelineAndTemplateTests",
+                          "test.tools LaneBW5NativeModuleRuntimeTests"},
                          self.missed(path, self.changed("rust-bindings", test_groups=[])))
 
     def test_exceptions_are_still_needed(self):
         self.assertEqual({"src/Ravia/**"}, set(self.LEFT_TO_INTEGRATION))
         missed = self.missed("src/Ravia/Animation/SpringConfig.cs")
         self.assertLessEqual({"test.three MotionTests", "test.web LaneBW3WebHostTests"}, missed)
-        self.assertFalse({name for name in missed if name.startswith(("test.ravia ", "test.controls "))})
+        self.assertFalse({name for name in missed if name.startswith(tuple(f"{suite} " for suite in self.GENERAL))})
 
     def test_corrected_routes_keep_exactly_their_consumers(self):
         """Neither a lost group nor one that turns into the whole suite may pass."""
@@ -328,10 +342,10 @@ class PrivateConsumerTests(LiveRoutes):
 
     def test_runtime_edit_runs_the_general_suites_whole(self):
         self.assertEqual([], self.judge("runtime-hidpi-private"))
-        for suite in ("test.ravia", "test.controls"):
+        for suite in self.GENERAL:
             with self.subTest(suite):
                 self.assertProblem(self.judge("runtime-hidpi-private", self.changed(
-                    "engine", private_checks=["test.runtime", "test.portable", *({"test.ravia", "test.controls"} - {suite})])),
+                    "engine", private_checks=["test.runtime", "test.portable", *(set(self.GENERAL) - {suite})])),
                     f"Missing required affected check(s): ['{suite}']")
 
                 def narrow(plan):
@@ -339,6 +353,25 @@ class PrivateConsumerTests(LiveRoutes):
                         if item["check"] == suite:
                             item["filter"] = "FullyQualifiedName~One"
                 self.assertProblem(self.judge("runtime-hidpi-private", tamper=narrow), f"{suite} must run whole")
+
+    def test_runtime_edit_runs_the_moved_cases_of_other_suites(self):
+        groups = next(item for item in self.manifest["modules"] if item["id"] == "engine")["test_groups"]
+        for suite in acceptance.MOVED:
+            with self.subTest(suite):
+                rest = [item for item in groups if item["check"] != suite]
+                self.assertProblem(self.judge("runtime-hidpi-private", self.changed("engine", test_groups=rest)),
+                                   f"Missing required affected check(s): ['{suite}']")
+
+    def test_a_map_edit_runs_both_parts_of_the_split_web_classes(self):
+        for path, name in (("src/Ravia.Maps/MapController.cs", "Wave5BShowcaseAndCoverageTests"),
+                           ("src/Ravia.MapLibre/MapLibreController.cs", "LaneDW5bTrimZeroGcAndJsHygieneTests")):
+            text = self.text(path)
+            plan = self.plan(path, edits={path: (text, text + "\n// Disposable edit.\n")})
+            filters = {item["check"]: item["filter"] for item in plan["checks"]}
+            for suite, project in (("test.web", "Ravia.Web.Tests"), ("test.samples.m7d.web", "Ravia.Samples.M7d.Web.Tests")):
+                with self.subTest(path=path, suite=suite):
+                    self.assertIn(name, self.index.named[f"tests/{project}/{name}.cs"])
+                    self.assertIn(f"FullyQualifiedName~{name}", filters[suite].split("|"))
 
 
 class RustSurfaceTests(unittest.TestCase):

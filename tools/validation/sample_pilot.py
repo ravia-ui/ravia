@@ -121,7 +121,7 @@ DECLARED_FIXTURES: tuple[DeclaredFixtureSpec, ...] = (
                         "tests/Ravia.Integration.Tests/Ravia.Integration.Tests.csproj", "Release",
                         ("src/Ravia.App",)),
     DeclaredFixtureSpec("Ravia.Compiler", "src/Ravia.Compiler/Ravia.Compiler.csproj",
-                        "tests/Ravia.Tests/Ravia.Tests.csproj", "$(Configuration)",
+                        "tests/Ravia.Tools.Tests/Ravia.Tools.Tests.csproj", "$(Configuration)",
                         ("src/Ravia.Compiler",)),
 )
 

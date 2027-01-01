@@ -8,7 +8,7 @@ namespace Ravia.Samples.M4b;
 /// and <see cref="VirtualizeGrid{TItem}"/>), <see cref="Tabs"/> switching, LTR↔RTL direction toggling,
 /// <see cref="RangeSlider"/>/<see cref="TimeSelector"/>/<see cref="DateRange"/> pure-logic invariants, and
 /// <c>0 B</c> steady-state render GC allocation. Layout, scroll physics, and pointer/keyboard interactions are
-/// verified end-to-end in <c>tests/Ravia.Tests/LaneCW2*.cs</c>.
+/// verified end-to-end in <c>tests/Ravia.Rendering.Tests/LaneCW2*.cs</c>.
 /// Invoked strictly after <c>RaviaApp.Run</c> exits so <c>--smoke-check</c> budgets stay untouched.
 /// </summary>
 public static class M8a1SliversAndControlsSelfCheck

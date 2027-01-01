@@ -1,0 +1,668 @@
+using System.Reflection;
+using Acme.Controls;
+using Ravia.Controls;
+using Xunit;
+using static Ravia.Tests.LaneCM16ControlInventoryTestsSupport;
+
+namespace Ravia.Portable.Tests;
+
+/// <summary>
+/// Lane C Wave 9A (<c>M16f.1 / C9a</c>) blocking verification suite for <see cref="RaviaControlStyleTargets"/>,
+/// <see cref="ControlStyleInventory"/>, and alpha.5-equivalent pre-adoption baselines for all 6 required controls
+/// (<c>Button</c>, <c>Text</c>, <see cref="Slider"/>, <see cref="NumericField"/>, <see cref="DataGrid"/>,
+/// <see cref="TreeView{TItem}"/>) (<c>C9a-MF1</c>–<c>C9a-MF6</c>, <c>Finding11</c>).
+/// Sample showcase tests (<c>C9a-MF7</c>, <c>C9a-MF8</c>) live in <c>Ravia.Samples.M16.Tests</c>.
+/// </summary>
+[Collection("GlobalRegistryAndZeroGc")]
+public sealed class LaneCM16ControlInventoryTests
+{
+    private const uint NumericRootKey = 0x4E55_4D52u;
+    private const uint NumericInputKey = 0x4E55_4D49u;
+    private const uint NumericDecBtnKey = 0x4E55_4D44u;
+    private const uint NumericIncBtnKey = 0x4E55_4D50u;
+    private const uint TreeScrollKey = 0x5452_5356u;
+    private const uint TreeRowKeySalt = 0x5452_5257u;
+
+    [Fact]
+    public void C9a_MF1_ControlInventoryCompletenessSignaturesVariantsAndTargetParity()
+    {
+        // 1. Public RaviaControlStyleTargets parity with frozen M16FakeStyleProviders byte-for-byte.
+        Assert.Equal(M16FakeStyleProviders.ButtonTarget, RaviaControlStyleTargets.Button);
+        Assert.Equal(M16FakeStyleProviders.TextTarget, RaviaControlStyleTargets.Text);
+        Assert.Equal(M16FakeStyleProviders.BoxTarget, RaviaControlStyleTargets.Box);
+        Assert.Equal(M16FakeStyleProviders.SliderTarget, RaviaControlStyleTargets.Slider);
+        Assert.Equal(M16FakeStyleProviders.SliderThumbPart, RaviaControlStyleTargets.SliderThumb);
+
+        Assert.Equal(StyleTargetId.ForQualified("Ravia.Controls/NumericField"), RaviaControlStyleTargets.NumericField);
+        Assert.Equal(StyleTargetId.ForQualified("Ravia.Controls/DataGrid"), RaviaControlStyleTargets.DataGrid);
+        Assert.Equal(StyleTargetId.ForQualified("Ravia.Controls/TreeView"), RaviaControlStyleTargets.TreeView);
+        Assert.Equal(StyleTargetId.ForQualified("Ravia.Controls/ConfirmDialog"), RaviaControlStyleTargets.ConfirmDialog);
+        Assert.Equal(StylePartId.FromName("track"), RaviaControlStyleTargets.SliderTrack);
+        Assert.Equal(StylePartId.FromName("fill"), RaviaControlStyleTargets.SliderFill);
+        Assert.Equal(StylePartId.FromName("input"), RaviaControlStyleTargets.NumericFieldInput);
+        Assert.Equal(StylePartId.FromName("decrement"), RaviaControlStyleTargets.NumericFieldDecrement);
+        Assert.Equal(StylePartId.FromName("increment"), RaviaControlStyleTargets.NumericFieldIncrement);
+        Assert.Equal(StylePartId.FromName("header"), RaviaControlStyleTargets.DataGridHeader);
+        Assert.Equal(StylePartId.FromName("row"), RaviaControlStyleTargets.DataGridRow);
+        Assert.Equal(StylePartId.FromName("cell"), RaviaControlStyleTargets.DataGridCell);
+        Assert.Equal(StylePartId.FromName("row"), RaviaControlStyleTargets.TreeViewRow);
+        Assert.Equal(StylePartId.FromName("toggle"), RaviaControlStyleTargets.TreeViewToggle);
+        Assert.Equal(StylePartId.FromName("label"), RaviaControlStyleTargets.TreeViewLabel);
+
+        // 2. Reflection audit of 100% of public concrete RaviaComponent types in Ravia.Controls.
+        Assembly controlsAsm = typeof(Slider).Assembly;
+        Type[] reflectedControls = controlsAsm
+            .GetTypes()
+            .Where(static t => t.IsPublic && !t.IsAbstract && typeof(RaviaComponent).IsAssignableFrom(t))
+            .OrderBy(static t => t.Name, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.True(reflectedControls.Length >= 50, $"Expected full Ravia.Controls catalog, found only {reflectedControls.Length} components.");
+        Assert.Equal(
+            0,
+            controlsAsm.GetTypes().Count(static t => t.IsNestedPublic && !t.IsAbstract && typeof(RaviaComponent).IsAssignableFrom(t)));
+
+        // Exhaustive audit of every public static StyleTargetId and StylePartId constant on RaviaControlStyleTargets.
+        FieldInfo[] targetFields = typeof(RaviaControlStyleTargets).GetFields(BindingFlags.Public | BindingFlags.Static);
+        int auditedTargets = 0;
+        int auditedParts = 0;
+        foreach (FieldInfo field in targetFields)
+        {
+            if (field.FieldType == typeof(StyleTargetId))
+            {
+                auditedTargets++;
+                var id = (StyleTargetId)field.GetValue(null)!;
+                Assert.True(id.IsValid, $"RaviaControlStyleTargets.{field.Name} must be valid.");
+                bool isPrimitiveTarget = field.Name is "Button" or "Text" or "Box";
+                StyleTargetId expected = isPrimitiveTarget
+                    ? StyleTargetId.ForPrimitive(field.Name)
+                    : StyleTargetId.ForQualified("Ravia.Controls/" + field.Name);
+                Assert.Equal(expected, id);
+                if (field.Name != "Box")
+                {
+                    Assert.True(
+                        ControlStyleInventory.TryGetByTarget(id, out ControlStyleDescriptor targetDesc),
+                        $"RaviaControlStyleTargets.{field.Name} must resolve in ControlStyleInventory.");
+                    Assert.Equal(field.Name, targetDesc.ClrName);
+                }
+            }
+            else if (field.FieldType == typeof(StylePartId))
+            {
+                auditedParts++;
+                var partId = (StylePartId)field.GetValue(null)!;
+                Assert.True(partId.IsValid, $"RaviaControlStyleTargets.{field.Name} must be valid.");
+                (StyleTargetId ownerTarget, string expectedPartName) = field.Name switch
+                {
+                    "SliderTrack" => (RaviaControlStyleTargets.Slider, "track"),
+                    "SliderFill" => (RaviaControlStyleTargets.Slider, "fill"),
+                    "SliderThumb" => (RaviaControlStyleTargets.Slider, "thumb"),
+                    "NumericFieldInput" => (RaviaControlStyleTargets.NumericField, "input"),
+                    "NumericFieldDecrement" => (RaviaControlStyleTargets.NumericField, "decrement"),
+                    "NumericFieldIncrement" => (RaviaControlStyleTargets.NumericField, "increment"),
+                    "DataGridHeader" => (RaviaControlStyleTargets.DataGrid, "header"),
+                    "DataGridRow" => (RaviaControlStyleTargets.DataGrid, "row"),
+                    "DataGridCell" => (RaviaControlStyleTargets.DataGrid, "cell"),
+                    "TreeViewRow" => (RaviaControlStyleTargets.TreeView, "row"),
+                    "TreeViewToggle" => (RaviaControlStyleTargets.TreeView, "toggle"),
+                    "TreeViewLabel" => (RaviaControlStyleTargets.TreeView, "label"),
+                    _ => throw new Xunit.Sdk.XunitException($"Unhandled RaviaControlStyleTargets part field '{field.Name}'."),
+                };
+                Assert.Equal(StylePartId.FromName(expectedPartName), partId);
+                Assert.True(ControlStyleInventory.TryGetByTarget(ownerTarget, out ControlStyleDescriptor ownerDesc));
+                Assert.Contains(expectedPartName, ownerDesc.PlannedParts.Split('|'));
+            }
+        }
+
+        Assert.Equal(58, auditedTargets);
+        Assert.Equal(12, auditedParts);
+
+        // Assert zero generic arity collisions when stripping `N.
+        var reflectedByName = new Dictionary<string, Type>(StringComparer.Ordinal);
+        foreach (Type t in reflectedControls)
+        {
+            string shortName = StripGenericArity(t.Name);
+            Assert.True(
+                reflectedByName.TryAdd(shortName, t),
+                $"Generic arity collision detected for Ravia.Controls component name '{shortName}'.");
+        }
+
+        // 3. Verify ControlStyleInventory.Entries has zero duplicates and covers 100% of reflected types + Button/Text primitives.
+        ReadOnlySpan<ControlStyleDescriptor> entries = ControlStyleInventory.Entries;
+        Assert.Equal(reflectedByName.Count + 2, entries.Length);
+        Assert.Equal(entries.Length, ControlStyleInventory.Count);
+
+        var seenTargets = new HashSet<ulong>();
+        var seenNames = new HashSet<string>(StringComparer.Ordinal);
+        var variantControls = new List<string>();
+        int primitiveCount = 0;
+
+        for (int i = 0; i < entries.Length; i++)
+        {
+            ControlStyleDescriptor d = entries[i];
+            Assert.True(d.TargetId.IsValid, $"Invalid StyleTargetId on inventory entry '{d.ClrName}'.");
+            Assert.False(string.IsNullOrWhiteSpace(d.ClrName));
+            Assert.True(seenTargets.Add(d.TargetId.Value), $"Duplicate StyleTargetId on '{d.ClrName}'.");
+            Assert.True(seenNames.Add(d.ClrName), $"Duplicate ClrName '{d.ClrName}'.");
+
+            Assert.True(ControlStyleInventory.TryGetByTarget(d.TargetId, out ControlStyleDescriptor lookedUp));
+            Assert.Equal(d.TargetId, lookedUp.TargetId);
+            Assert.Equal(d.ClrName, lookedUp.ClrName);
+
+            if (d.EntryPoint == ControlStyleEntryPoint.Primitive)
+            {
+                primitiveCount++;
+                Assert.True(d.ClrName is "Button" or "Text", $"Unexpected primitive entry '{d.ClrName}'.");
+                Assert.Equal(StyleTargetId.ForPrimitive(d.ClrName), d.TargetId);
+                Assert.False(d.RequiresStyleVariantSelector);
+                continue;
+            }
+
+            Assert.Equal(StyleTargetId.ForQualified("Ravia.Controls/" + d.ClrName), d.TargetId);
+            Assert.True(
+                reflectedByName.TryGetValue(d.ClrName, out Type? clrType),
+                $"Inventory entry '{d.ClrName}' does not correspond to any public concrete RaviaComponent in Ravia.Controls.");
+
+            PropertyInfo? styleProp = clrType!.GetProperty("Style", BindingFlags.Public | BindingFlags.Instance);
+            ControlStyleEntryPoint expectedEntryPoint = styleProp is null
+                ? ControlStyleEntryPoint.None
+                : styleProp.PropertyType == typeof(StyleOverride)
+                    ? ControlStyleEntryPoint.StyleOverride
+                    : styleProp.PropertyType == typeof(StyleOverride?)
+                        ? ControlStyleEntryPoint.NullableStyleOverride
+                        : throw new Xunit.Sdk.XunitException($"Unexpected Style property type '{styleProp.PropertyType}' on '{d.ClrName}'.");
+            Assert.Equal(expectedEntryPoint, d.EntryPoint);
+
+            bool hasVariantProp = clrType.GetProperty("Variant", BindingFlags.Public | BindingFlags.Instance) is not null;
+            Assert.Equal(hasVariantProp, d.RequiresStyleVariantSelector);
+            if (d.RequiresStyleVariantSelector)
+            {
+                variantControls.Add(d.ClrName);
+            }
+
+            bool isGeneric = clrType.IsGenericTypeDefinition;
+            Assert.Equal(isGeneric, (d.Minima.Invariants & ControlStructuralInvariants.GenericComponent) != 0);
+
+            bool hasExtraStyleSlots = clrType
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Any(static p => p.Name != "Style" && (p.PropertyType == typeof(StyleOverride) || p.PropertyType == typeof(StyleOverride?)));
+            Assert.Equal(hasExtraStyleSlots, (d.Channels & ControlStyleChannelSupport.HasExtraStyleSlots) != 0);
+        }
+
+        Assert.Equal(2, primitiveCount);
+        foreach (string clrName in reflectedByName.Keys)
+        {
+            Assert.True(seenNames.Contains(clrName), $"Public concrete RaviaComponent '{clrName}' is missing from ControlStyleInventory.");
+        }
+
+        variantControls.Sort(StringComparer.Ordinal);
+        Assert.Equal(["Chip", "ColorPicker", "TabBar", "Tabs"], variantControls);
+
+        // Lookup misses (both invalid None early-return AND valid unregistered binary-search fallthrough) return false.
+        Assert.False(ControlStyleInventory.TryGetByTarget(StyleTargetId.None, out ControlStyleDescriptor missing));
+        Assert.Equal(default, missing);
+        Assert.False(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.Box, out ControlStyleDescriptor missingBox));
+        Assert.Equal(default, missingBox);
+        Assert.False(ControlStyleInventory.TryGetByTarget(StyleTargetId.ForQualified("Acme/Unknown"), out ControlStyleDescriptor missingUnknown));
+        Assert.Equal(default, missingUnknown);
+
+        // Spot-check key pre-adoption descriptors required by C9b/C9c.
+        Assert.True(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.NumericField, out ControlStyleDescriptor nf));
+        Assert.Equal(ControlStyleEntryPoint.StyleOverride, nf.EntryPoint);
+        Assert.Equal(36f, nf.Minima.PointerMinHeightPt);
+        Assert.Equal(44f, nf.Minima.TouchMinHeightPt);
+        Assert.Equal(ControlFocusRingTarget.InnerInputAndSteppers, nf.VisualDefaults.FocusRingTarget);
+        Assert.False(nf.RequiresStyleVariantSelector);
+        Assert.Equal("input|decrement|increment", nf.PlannedParts);
+        Assert.True((nf.Minima.Invariants & ControlStructuralInvariants.InnerInputInset2Pt) != 0);
+
+        Assert.True(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.Slider, out ControlStyleDescriptor sl));
+        Assert.Equal(ControlStyleEntryPoint.StyleOverride, sl.EntryPoint);
+        Assert.Equal(32f, sl.Minima.PointerMinHeightPt);
+        Assert.Equal(44f, sl.Minima.TouchMinHeightPt);
+        Assert.Equal(ControlFocusRingTarget.Thumb, sl.VisualDefaults.FocusRingTarget);
+        Assert.Equal("track|fill|thumb", sl.PlannedParts);
+        Assert.True((sl.Minima.Invariants & ControlStructuralInvariants.UnclippedHitBox) != 0);
+
+        Assert.True(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.DataGrid, out ControlStyleDescriptor dg));
+        Assert.Equal(ControlStyleEntryPoint.NullableStyleOverride, dg.EntryPoint);
+        Assert.Equal("header|row|cell", dg.PlannedParts);
+        Assert.True((dg.Minima.Invariants & ControlStructuralInvariants.ForcesLtrDirection) != 0);
+        Assert.False((dg.Minima.Invariants & ControlStructuralInvariants.PreAdoptionFocusBorderOverwriteQuirk) != 0);
+
+        Assert.True(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.TreeView, out ControlStyleDescriptor tv));
+        Assert.Equal(ControlStyleEntryPoint.StyleOverride, tv.EntryPoint);
+        Assert.Equal(120f, tv.Minima.MinHeightPt);
+        Assert.Equal(32f, tv.Minima.PointerMinHeightPt);
+        Assert.Equal(44f, tv.Minima.TouchMinHeightPt);
+        Assert.Equal(ControlFocusRingTarget.Row, tv.VisualDefaults.FocusRingTarget);
+        Assert.Equal("row|toggle|label", tv.PlannedParts);
+        Assert.True((tv.Minima.Invariants & ControlStructuralInvariants.EnforcesZeroRowGap) != 0);
+
+        Assert.True(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.ConfirmDialog, out ControlStyleDescriptor dlg));
+        Assert.Equal(ControlStyleEntryPoint.StyleOverride, dlg.EntryPoint);
+        Assert.True((dlg.Channels & ControlStyleChannelSupport.ReadsAccessibilityPreferences) != 0);
+
+        Assert.True(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.InteractiveViewer, out ControlStyleDescriptor iv));
+        Assert.Equal(ControlStyleEntryPoint.NullableStyleOverride, iv.EntryPoint);
+
+        Assert.True(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.Accordion, out ControlStyleDescriptor acc));
+        Assert.True((acc.Channels & ControlStyleChannelSupport.HasExtraStyleSlots) != 0);
+
+        Assert.True(ControlStyleInventory.TryGetByTarget(RaviaControlStyleTargets.CapabilityView, out ControlStyleDescriptor cap));
+        Assert.True((cap.Channels & ControlStyleChannelSupport.LayoutPatch) != 0);
+        Assert.True((cap.Channels & ControlStyleChannelSupport.FxPatch) != 0);
+        Assert.True((cap.Channels & ControlStyleChannelSupport.VisualEffect) != 0);
+        Assert.True((cap.Channels & ControlStyleChannelSupport.ReadsAccessibilityPreferences) != 0);
+    }
+
+    [Fact]
+    public void C9a_MF2_ButtonAndTextAlpha5PreAdoptionBaselines()
+    {
+        // (a) FrameBuilder.Button helper defaults: Pointer (36pt), Touch (44pt), hover & press visual defaults.
+        using (var arena = new FrameArena())
+        {
+            var host = new ComponentHost();
+            var btnScene = new ButtonHelperBaselineScene();
+            ComponentId rootId = host.MountRoot(btnScene);
+            InteractionSnapshot snap = default;
+
+            RenderHostFrame(arena, host, rootId, 480f, 320f, in snap, InputModality.Pointer);
+            int btnIdx = FindNodeIndex(arena, rootId.Value, 10u);
+            ref readonly ElementNode btn = ref arena.ActiveNodes[btnIdx];
+            Assert.Equal(Dimension.Px(36f), btn.Style.MinHeight);
+            Assert.Equal(Dimension.Auto, btn.Style.MinWidth);
+            Assert.Equal(new Edges(8f, 14f, 8f, 14f), btn.Style.Padding);
+            Assert.Equal(ColorToken.FromTheme(ThemeColorId.Surface), btn.Style.Background);
+            Assert.Equal(1f, btn.Style.BorderWidth);
+            Assert.Equal(ColorToken.FromTheme(ThemeColorId.BorderSubtle), btn.Style.BorderColor);
+            Assert.Equal(Corners.All(8f), btn.Style.BorderRadius);
+
+            uint labelIdx = btn.FirstChildIndex;
+            Assert.NotEqual(ElementNode.NoneIndex, labelIdx);
+            ref readonly ElementNode lbl = ref arena.ActiveNodes[(int)labelIdx];
+            Assert.Equal(13f, lbl.Style.FontSize);
+            Assert.Equal((ushort)600, lbl.Style.FontWeight);
+            Assert.Equal(ColorToken.FromTheme(ThemeColorId.TextPrimary), lbl.Style.TextColor);
+
+            // Hover & Press visual tints on FrameBuilder.Button helper.
+            var hoverSnap = new InteractionSnapshot(hoveredComponentId: rootId.Value, hoveredStableKey: 10u);
+            RenderHostFrame(arena, host, rootId, 480f, 320f, in hoverSnap, InputModality.Pointer);
+            Assert.Equal(ColorToken.FromTheme(ThemeColorId.SurfaceHover), arena.ActiveNodes[FindNodeIndex(arena, rootId.Value, 10u)].Style.Background);
+
+            var pressSnap = new InteractionSnapshot(pressedComponentId: rootId.Value, pressedStableKey: 10u);
+            RenderHostFrame(arena, host, rootId, 480f, 320f, in pressSnap, InputModality.Pointer);
+            Assert.Equal(ColorToken.FromTheme(ThemeColorId.SurfaceElevated), arena.ActiveNodes[FindNodeIndex(arena, rootId.Value, 10u)].Style.Background);
+
+            // Touch modality: 44x44pt minimum.
+            RenderHostFrame(arena, host, rootId, 480f, 320f, in snap, InputModality.Touch);
+            ref readonly ElementNode touchBtn = ref arena.ActiveNodes[FindNodeIndex(arena, rootId.Value, 10u)];
+            Assert.Equal(Dimension.Px(44f), touchBtn.Style.MinHeight);
+            Assert.Equal(Dimension.Px(44f), touchBtn.Style.MinWidth);
+        }
+
+        // (b) <Button> primitive (ButtonDefaultStyle) + M16FakeStyleProviders Default / Glass / Compact oracle.
+        Style btnDefault = FrameBuilder.ButtonDefaultStyle;
+        Assert.Equal(Edges.Zero, btnDefault.Padding);
+        Assert.Equal(ColorToken.Transparent, btnDefault.Background);
+        Assert.Equal(0f, btnDefault.BorderWidth);
+        Assert.Equal(FlexDirection.Row, btnDefault.Direction);
+        Assert.Equal(AlignItems.Center, btnDefault.AlignItems);
+        Assert.Equal(JustifyContent.Center, btnDefault.JustifyContent);
+
+        // (c) <Text> primitive (Style.Default).
+        Style textDefault = Style.Default;
+        Assert.Equal(14f, textDefault.FontSize);
+        Assert.Equal((ushort)400, textDefault.FontWeight);
+        Assert.Equal(ColorToken.FromTheme(ThemeColorId.TextPrimary), textDefault.TextColor);
+        Assert.Equal(0f, textDefault.LineHeight);
+
+        using (var arena = new FrameArena())
+        {
+            var host = new ComponentHost();
+            InteractionSnapshot snap = default;
+
+            // Default provider: Button base (8/16), primary (Accent), editor (6/12), Text (14pt).
+            host.AttachStyleProvider(M16FakeStyleProviders.Default);
+            {
+                FrameBuilder fb = arena.BeginFrame(640f, 360f, 1f, in snap, host);
+                ComponentStyleContext defBtnCtx = fb.GetComponentStyle(RaviaControlStyleTargets.Button);
+                Style defBtn = fb.BuildStyle(FrameBuilder.ButtonDefaultStyle, defBtnCtx.ResolveRoot(StyleOverride.None, StyleOverride.None));
+                Assert.Equal(Edges.Symmetric(8f, 16f), defBtn.Padding);
+                Assert.Equal(ColorToken.FromTheme(ThemeColorId.TextPrimary), defBtn.TextColor);
+
+                ComponentStyleContext priCtx = fb.GetComponentStyle(RaviaControlStyleTargets.Button, variant: M16FakeStyleProviders.PrimaryVariant);
+                Style priBtn = fb.BuildStyle(FrameBuilder.ButtonDefaultStyle, priCtx.ResolveRoot(StyleOverride.None, StyleOverride.None));
+                Assert.Equal(ColorToken.FromTheme(ThemeColorId.Accent), priBtn.Background);
+
+                using (fb.PushStyleScope(M16FakeStyleProviders.EditorScope))
+                {
+                    ComponentStyleContext edCtx = fb.GetComponentStyle(RaviaControlStyleTargets.Button);
+                    Style edBtn = fb.BuildStyle(FrameBuilder.ButtonDefaultStyle, edCtx.ResolveRoot(StyleOverride.None, StyleOverride.None));
+                    Assert.Equal(Edges.Symmetric(6f, 12f), edBtn.Padding);
+                }
+
+                ComponentStyleContext txtCtx = fb.GetComponentStyle(RaviaControlStyleTargets.Text);
+                Style resolvedText = fb.BuildStyle(Style.Default, txtCtx.ResolveRoot(StyleOverride.None, StyleOverride.None));
+                Assert.Equal(14f, resolvedText.FontSize);
+            }
+
+            // Glass provider: Button base + px-5 + border-0 + backdrop-glass-none preserving inner shadow + Text (14pt).
+            host.AttachStyleProvider(M16FakeStyleProviders.Glass);
+            {
+                FrameBuilder fb = arena.BeginFrame(640f, 360f, 1f, in snap, host);
+                Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
+                _ = fb.OpenCol(in root);
+
+                ComponentStyleContext glassCtx = fb.GetComponentStyle(RaviaControlStyleTargets.Button);
+                StyleOverride glassBase = glassCtx.ResolveRoot(StyleOverride.None, StyleOverride.None);
+                Style glassStyle = fb.BuildStyle(FrameBuilder.ButtonDefaultStyle, in glassBase);
+                uint glassBtnIdx = fb.OpenButton(in glassStyle, stableKey: 20u);
+                fb.ApplyStyleChannels(glassBtnIdx, in glassBase);
+                fb.CloseButton();
+                Assert.Equal(Edges.Symmetric(8f, 16f), glassStyle.Padding);
+                Assert.Equal(1f, glassStyle.BorderWidth);
+                Assert.Equal(Corners.All(12f), glassStyle.BorderRadius);
+                Assert.Equal(Dimension.Px(96f), glassStyle.MinWidth);
+                Assert.True(NodeHasFxKind(arena, glassBtnIdx, GpuFxKind.LiquidGlass));
+                Assert.True(arena.GetNodeInnerShadows(glassBtnIdx).Length > 0);
+
+                // px-5 + border-0 + backdrop-glass-none (preserves vertical padding 8pt, clears border 1->0, clears LiquidGlass while keeping InnerShadow).
+                StyleOverride localOverrides = StyleOverride.Merge(
+                    M16FakeStyleProviders.PaddingX(20f),
+                    StyleOverride.Empty.WithBorderWidth(0f).ClearBackdropGlass());
+                StyleOverride mergedGlass = glassCtx.ResolveRoot(StyleOverride.None, in localOverrides);
+                Style mergedStyle = fb.BuildStyle(FrameBuilder.ButtonDefaultStyle, in mergedGlass);
+                uint clearedIdx = fb.OpenButton(in mergedStyle, stableKey: 21u);
+                fb.ApplyStyleChannels(clearedIdx, in mergedGlass);
+                fb.CloseButton();
+
+                Assert.Equal(new Edges(8f, 20f, 8f, 20f), mergedStyle.Padding);
+                Assert.Equal(0f, mergedStyle.BorderWidth);
+                Assert.False(NodeHasFxKind(arena, clearedIdx, GpuFxKind.LiquidGlass));
+                Assert.True(arena.GetNodeInnerShadows(clearedIdx).Length > 0);
+
+                ComponentStyleContext txtCtx = fb.GetComponentStyle(RaviaControlStyleTargets.Text);
+                Style glassText = fb.BuildStyle(Style.Default, txtCtx.ResolveRoot(StyleOverride.None, StyleOverride.None));
+                Assert.Equal(14f, glassText.FontSize);
+
+                fb.CloseCol();
+            }
+
+            // Compact provider: Button base (4/8, w=120), editor (2/6), Text (13pt).
+            host.AttachStyleProvider(M16FakeStyleProviders.Compact);
+            {
+                FrameBuilder fb = arena.BeginFrame(640f, 360f, 1f, in snap, host);
+                ComponentStyleContext cmpCtx = fb.GetComponentStyle(RaviaControlStyleTargets.Button);
+                Style cmpBtn = fb.BuildStyle(FrameBuilder.ButtonDefaultStyle, cmpCtx.ResolveRoot(StyleOverride.None, StyleOverride.None));
+                Assert.Equal(Edges.Symmetric(4f, 8f), cmpBtn.Padding);
+                Assert.Equal(Dimension.Px(120f), cmpBtn.Width);
+
+                using (fb.PushStyleScope(M16FakeStyleProviders.EditorScope))
+                {
+                    ComponentStyleContext edCtx = fb.GetComponentStyle(RaviaControlStyleTargets.Button);
+                    Style edBtn = fb.BuildStyle(FrameBuilder.ButtonDefaultStyle, edCtx.ResolveRoot(StyleOverride.None, StyleOverride.None));
+                    Assert.Equal(Edges.Symmetric(2f, 6f), edBtn.Padding);
+                }
+
+                ComponentStyleContext txtCtx = fb.GetComponentStyle(RaviaControlStyleTargets.Text);
+                Style cmpText = fb.BuildStyle(Style.Default, txtCtx.ResolveRoot(StyleOverride.None, StyleOverride.None));
+                Assert.Equal(13f, cmpText.FontSize);
+            }
+        }
+    }
+
+    [Fact]
+    public void C9a_MF4_NumericFieldAlpha5PreAdoptionBaseline()
+    {
+        using var arena = new FrameArena();
+        var host = new ComponentHost();
+        var scene = new NumericBaselineScene();
+        ComponentId rootId = host.MountRoot(scene);
+        InteractionSnapshot snap = default;
+
+        // 1. Pointer baseline: 36pt root, 34pt inner input/steppers, Surface bg, BorderSubtle 1px, r=8, SpinButton role.
+        RenderHostFrame(arena, host, rootId, 420f, 200f, in snap, InputModality.Pointer);
+        int nfRootIdx = FindNodeIndex(arena, scene.NumericId.Value, NumericRootKey);
+        int nfInputIdx = FindNodeIndex(arena, scene.NumericId.Value, NumericInputKey);
+        int nfDecIdx = FindNodeIndex(arena, scene.NumericId.Value, NumericDecBtnKey);
+        int nfIncIdx = FindNodeIndex(arena, scene.NumericId.Value, NumericIncBtnKey);
+
+        ref readonly ElementNode nfRoot = ref arena.ActiveNodes[nfRootIdx];
+        Assert.Equal(Dimension.Px(36f), nfRoot.Style.MinHeight);
+        Assert.Equal(ColorToken.FromTheme(ThemeColorId.Surface), nfRoot.Style.Background);
+        Assert.Equal(1f, nfRoot.Style.BorderWidth);
+        Assert.Equal(ColorToken.FromTheme(ThemeColorId.BorderSubtle), nfRoot.Style.BorderColor);
+        Assert.Equal(Corners.All(8f), nfRoot.Style.BorderRadius);
+        Assert.Equal(AccessibilityRole.SpinButton, FindAccessibilityRole(host, (uint)nfRootIdx));
+
+        Assert.Equal(Dimension.Px(34f), arena.ActiveNodes[nfInputIdx].Style.Height);
+        Assert.Equal(Dimension.Px(34f), arena.ActiveNodes[nfDecIdx].Style.Height);
+        Assert.Equal(Dimension.Px(34f), arena.ActiveNodes[nfIncIdx].Style.Height);
+        Assert.Equal("nf-baseline", FindTestId(host, (uint)nfInputIdx));
+
+        // 2. Touch baseline: 44pt root, locked 42pt inner input/stepper fit.
+        RenderHostFrame(arena, host, rootId, 420f, 200f, in snap, InputModality.Touch);
+        Assert.Equal(Dimension.Px(44f), arena.ActiveNodes[FindNodeIndex(arena, scene.NumericId.Value, NumericRootKey)].Style.MinHeight);
+        Assert.Equal(Dimension.Px(42f), arena.ActiveNodes[FindNodeIndex(arena, scene.NumericId.Value, NumericInputKey)].Style.Height);
+        Assert.Equal(Dimension.Px(42f), arena.ActiveNodes[FindNodeIndex(arena, scene.NumericId.Value, NumericDecBtnKey)].Style.Height);
+        Assert.Equal(Dimension.Px(42f), arena.ActiveNodes[FindNodeIndex(arena, scene.NumericId.Value, NumericIncBtnKey)].Style.Height);
+
+        // 3. Inner input focus ring active when keyboard-focused (rendered via 2pt FocusRing shadow spread).
+        var focusedInputSnap = new InteractionSnapshot(
+            focusedComponentId: scene.NumericId.Value,
+            focusedStableKey: NumericInputKey,
+            isKeyboardFocus: true);
+        RenderHostFrame(arena, host, rootId, 420f, 200f, in focusedInputSnap, InputModality.Pointer);
+        ref readonly ElementNode focusedInput = ref arena.ActiveNodes[FindNodeIndex(arena, scene.NumericId.Value, NumericInputKey)];
+        Assert.Equal(ColorToken.FromTheme(ThemeColorId.FocusRing), focusedInput.Style.ShadowColor);
+        Assert.Equal(2f, focusedInput.Style.ShadowSpread);
+
+        // 4. Local px-5 + border-0 clears root border 1->0, applies 20pt horizontal padding, keeps steppers & editability working.
+        scene.NumericStyle = StyleOverride.Merge(
+            M16FakeStyleProviders.PaddingX(20f),
+            StyleOverride.Empty.WithBorderWidth(0f));
+        scene.MarkDirty();
+        RenderHostFrame(arena, host, rootId, 420f, 200f, in snap, InputModality.Pointer);
+        ref readonly ElementNode styledRoot = ref arena.ActiveNodes[FindNodeIndex(arena, scene.NumericId.Value, NumericRootKey)];
+        Assert.Equal(0f, styledRoot.Style.BorderWidth);
+        Assert.Equal(new Edges(0f, 20f, 0f, 20f), styledRoot.Style.Padding);
+
+        // Stepper click increments value cleanly.
+        var incClick = new UiEvent(UiEventKind.Click, stableKey: NumericIncBtnKey);
+        host.DispatchEvent(scene.NumericId, ElementNode.SimpleEventSlot, in incClick);
+        Assert.Equal(25.0, scene.NumericValue, precision: 3);
+
+        // Input editability: write buffer + Submit commits value.
+        Assert.True(host.TextInputStates.SetTextUtf8(scene.NumericId, NumericInputKey, "42"u8, host));
+        var inputEvt = new UiEvent(UiEventKind.Input, stableKey: NumericInputKey);
+        var submitEvt = new UiEvent(UiEventKind.Submit, stableKey: NumericInputKey);
+        host.DispatchEvent(scene.NumericId, slotId: 1, in inputEvt);
+        host.DispatchEvent(scene.NumericId, slotId: 1, in submitEvt);
+        Assert.Equal(42.0, scene.NumericValue, precision: 3);
+    }
+
+    [Fact]
+    public void C9a_MF6_TreeViewAlpha5PreAdoptionBaseline()
+    {
+        using var arena = new FrameArena();
+        var host = new ComponentHost();
+        var scene = new TreeViewBaselineScene();
+        ComponentId rootId = host.MountRoot(scene);
+        InteractionSnapshot snap = default;
+
+        // 1. Pointer baseline: MinHeight 120, Surface bg, BorderSubtle 1px, r=8, inner content padding 4 & GapRow 0, Group role, 32pt rows.
+        RenderHostFrame(arena, host, rootId, 420f, 260f, in snap, InputModality.Pointer);
+        int scrollIdx = FindNodeIndex(arena, scene.TreeId.Value, TreeScrollKey);
+        ref readonly ElementNode scroll = ref arena.ActiveNodes[scrollIdx];
+        Assert.Equal(Dimension.Px(120f), scroll.Style.MinHeight);
+        Assert.Equal(ColorToken.FromTheme(ThemeColorId.Surface), scroll.Style.Background);
+        Assert.Equal(1f, scroll.Style.BorderWidth);
+        Assert.Equal(ColorToken.FromTheme(ThemeColorId.BorderSubtle), scroll.Style.BorderColor);
+        Assert.Equal(Corners.All(8f), scroll.Style.BorderRadius);
+        Assert.Equal(AccessibilityRole.Group, FindAccessibilityRole(host, (uint)scrollIdx));
+        ref readonly ElementNode scrollContent = ref arena.ActiveNodes[(int)scroll.FirstChildIndex];
+        Assert.Equal(Edges.All(4f), scrollContent.Style.Padding);
+        Assert.Equal(0f, scrollContent.Style.GapRow);
+
+        uint firstRowKey = TreeRowKeySalt ^ 1u;
+        int firstRowIdx = FindNodeIndex(arena, scene.TreeId.Value, firstRowKey);
+        Assert.Equal(Dimension.Px(32f), arena.ActiveNodes[firstRowIdx].Style.MinHeight);
+
+        // Row focus ring (1px FocusRing).
+        var focusedRowSnap = new InteractionSnapshot(
+            focusedComponentId: scene.TreeId.Value,
+            focusedStableKey: firstRowKey,
+            isKeyboardFocus: true);
+        RenderHostFrame(arena, host, rootId, 420f, 260f, in focusedRowSnap, InputModality.Pointer);
+        ref readonly ElementNode focusedRow = ref arena.ActiveNodes[FindNodeIndex(arena, scene.TreeId.Value, firstRowKey)];
+        Assert.Equal(1f, focusedRow.Style.BorderWidth);
+        Assert.Equal(ColorToken.FromTheme(ThemeColorId.FocusRing), focusedRow.Style.BorderColor);
+
+        // 2. Touch baseline: 44pt row MinHeight.
+        RenderHostFrame(arena, host, rootId, 420f, 260f, in snap, InputModality.Touch);
+        Assert.Equal(Dimension.Px(44f), arena.ActiveNodes[FindNodeIndex(arena, scene.TreeId.Value, firstRowKey)].Style.MinHeight);
+
+        // 3. Structural invariant: local gap override is clamped back to GapRow == 0f; local px-5 preserves 4pt vertical padding & border-0 clears border.
+        scene.TreeStyle = StyleOverride.Merge(
+            StyleOverride.Empty.WithGap(14f).WithBorderWidth(0f),
+            M16FakeStyleProviders.PaddingX(20f));
+        scene.MarkDirty();
+        RenderHostFrame(arena, host, rootId, 420f, 260f, in snap, InputModality.Pointer);
+        ref readonly ElementNode styledScroll = ref arena.ActiveNodes[FindNodeIndex(arena, scene.TreeId.Value, TreeScrollKey)];
+        ref readonly ElementNode styledContent = ref arena.ActiveNodes[(int)styledScroll.FirstChildIndex];
+        Assert.Equal(0f, styledContent.Style.GapRow);
+        Assert.Equal(new Edges(4f, 20f, 4f, 20f), styledContent.Style.Padding);
+        Assert.Equal(0f, styledScroll.Style.BorderWidth);
+    }
+
+    private static string StripGenericArity(string name)
+    {
+        int tick = name.IndexOf('`');
+        return tick >= 0 ? name[..tick] : name;
+    }
+
+    private static string? FindTestId(ComponentHost host, uint nodeIndex)
+    {
+        return host.AccessibilityMetadata.TryGetTestIdForNode(nodeIndex, out string? testId) ? testId : null;
+    }
+
+    private static bool NodeHasFxKind(FrameArena arena, uint nodeIndex, GpuFxKind kind)
+    {
+        ReadOnlySpan<GpuFxDescriptor> fxs = arena.GetNodeFxDescriptors(nodeIndex);
+        for (int i = 0; i < fxs.Length; i++)
+        {
+            if (fxs[i].Kind == kind)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private sealed class ButtonHelperBaselineScene : RaviaComponent
+    {
+        public override void Render(scoped ref FrameBuilder b)
+        {
+            Style root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
+            _ = b.OpenCol(in root);
+            _ = b.Button("Save"u8, key: 10u);
+            b.CloseCol();
+        }
+    }
+
+    private sealed class NumericBaselineScene : RaviaComponent
+    {
+        private static readonly RaviaCallbackDelegate<double> s_onChanged = static (o, v) =>
+        {
+            var self = (NumericBaselineScene)o;
+            self.NumericValue = v;
+            self.StateHasChanged();
+        };
+
+        private readonly RaviaCallback<double> _onChanged;
+
+        public NumericBaselineScene() => _onChanged = new RaviaCallback<double>(this, s_onChanged);
+
+        public double NumericValue { get; set; } = 20.0;
+        public StyleOverride NumericStyle { get; set; } = StyleOverride.None;
+        public ComponentId NumericId { get; private set; }
+        public void MarkDirty() => StateHasChanged();
+
+        public override void Render(scoped ref FrameBuilder b)
+        {
+            ComponentId selfId = b.OwnerId;
+            Style root = Style.Default with
+            {
+                Width = Dimension.Percent(100f),
+                Height = Dimension.Percent(100f),
+                Padding = Edges.All(12f),
+            };
+            _ = b.OpenCol(in root);
+            if (!b.TryGetChild(selfId, 1u, 1u, out NumericField? nf, out ComponentId nfId))
+            {
+                nf = new NumericField();
+                nfId = b.MountChild(selfId, 1u, 1u, nf);
+            }
+
+            NumericId = nfId;
+            nf.Value = NumericValue;
+            nf.Min = 0.0;
+            nf.Max = 200.0;
+            nf.Step = 5.0;
+            nf.ShowSteppers = true;
+            nf.AriaLabel = "Baseline numeric";
+            nf.TestId = "nf-baseline";
+            nf.ValueChanged = _onChanged;
+            nf.Style = NumericStyle;
+            b.RenderChild(nf, nfId, paramsChanged: true);
+            b.CloseCol();
+        }
+    }
+
+    private sealed class TreeViewBaselineScene : RaviaComponent
+    {
+        private static readonly string[] s_roots = ["Primitives", "Inputs"];
+        private static readonly string[] s_primitiveChildren = ["Button", "Text"];
+        private static readonly string[] s_inputChildren = ["Slider", "NumericField"];
+        private static readonly string[] s_expanded = ["Primitives"];
+        private static readonly Func<string, string> s_identity = static s => s;
+        private static readonly Func<string, IReadOnlyList<string>?> s_children = static s =>
+            s == "Primitives" ? s_primitiveChildren
+            : s == "Inputs" ? s_inputChildren
+            : null;
+
+        public StyleOverride TreeStyle { get; set; } = StyleOverride.None;
+        public ComponentId TreeId { get; private set; }
+        public void MarkDirty() => StateHasChanged();
+
+        public override void Render(scoped ref FrameBuilder b)
+        {
+            ComponentId selfId = b.OwnerId;
+            Style root = Style.Default with
+            {
+                Width = Dimension.Percent(100f),
+                Height = Dimension.Percent(100f),
+                Padding = Edges.All(8f),
+            };
+            _ = b.OpenCol(in root);
+            if (!b.TryGetChild(selfId, 1u, 1u, out TreeView<string>? tv, out ComponentId tvId))
+            {
+                tv = new TreeView<string>();
+                tvId = b.MountChild(selfId, 1u, 1u, tv);
+            }
+
+            TreeId = tvId;
+            tv.Items = s_roots;
+            tv.KeySelector = s_identity;
+            tv.ItemTextSelector = s_identity;
+            tv.ChildrenSelector = s_children;
+            tv.ExpandedKeys = s_expanded;
+            tv.AriaLabel = "Baseline tree";
+            tv.TestId = "tv-baseline";
+            tv.Style = TreeStyle;
+            b.RenderChild(tv, tvId, paramsChanged: true);
+            b.CloseCol();
+        }
+    }
+}

@@ -1,0 +1,872 @@
+using System.Globalization;
+using Ravia.Diagnostics;
+using Ravia.Host;
+using Ravia.Testing;
+using Ravia.Tests;
+using Xunit;
+using static Ravia.Tests.LaneEM15DiagnosticsAndTestingTestsSupport;
+
+namespace Ravia.Tools.Tests;
+
+[Collection("M4d1DiagnosticsNonParallel")]
+public sealed class LaneEM15DiagnosticsAndTestingTests
+{
+    private sealed class InlineSyncDispatcher : IDiagnosticsHostDispatcher
+    {
+        public bool IsLiveClockHost => false;
+        public bool IsUiThread => true;
+        public bool CanResizeWindow => true;
+
+        public bool TryPost(Action callback)
+        {
+            callback();
+            return true;
+        }
+    }
+
+    private sealed class ParityAndCollisionScene : RaviaComponent
+    {
+        public const uint CollidingButtonKey = 77u;
+
+        public bool ShowOverlay { get; set; }
+        public bool HideCollidingPair { get; set; }
+        public bool HideSecondCollidingOnly { get; set; }
+        public int ClickCount { get; private set; }
+        public int Slot12PointerDownCount { get; private set; }
+        public uint LastClickedNodeIndex { get; private set; } = ElementNode.NoneIndex;
+        public float LastClickPointerY { get; private set; }
+
+        public void TriggerRerender() => StateHasChanged();
+
+        public override void Render(scoped ref FrameBuilder b)
+        {
+            ComponentId selfId = b.OwnerId;
+            Style root = Style.Default with
+            {
+                Width = Dimension.Percent(100f),
+                Height = Dimension.Percent(100f),
+                Direction = FlexDirection.Column,
+                Padding = Edges.All(12f),
+                GapRow = 8f,
+                Background = ColorToken.FromTheme(ThemeColorId.AppBackground),
+            };
+            Style labelStyle = Style.Default with
+            {
+                FontSize = 13f,
+                TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
+            };
+            Style boxStyle = Style.Default with
+            {
+                Width = Dimension.Px(140f),
+                Height = Dimension.Px(36f),
+                Background = ColorToken.FromTheme(ThemeColorId.Surface),
+                Flags = HideCollidingPair ? StyleFlags.DisplayNone : StyleFlags.None,
+            };
+
+            _ = b.OpenCol(in root, selfId.Value, 1u);
+            try
+            {
+                _ = b.Text(in labelStyle, "Repeated"u8, selfId.Value, 10u);
+                _ = b.Text(in labelStyle, "Repeated"u8, selfId.Value, 11u);
+
+                // Two colliding nodes sharing (selfId, CollidingButtonKey) with distinct bounds & EventSlotIds.
+                uint first = b.OpenButton(in boxStyle, selfId.Value, CollidingButtonKey, InteractionPresets.Click, ElementNode.SimpleEventSlot);
+                b.SetTestId(first, selfId.Value, CollidingButtonKey, "collide-first");
+                _ = b.Text(in labelStyle, "Collide A"u8);
+                b.CloseButton();
+
+                Style secondBoxStyle = HideSecondCollidingOnly
+                    ? boxStyle with { Flags = StyleFlags.DisplayNone }
+                    : boxStyle;
+                uint second = b.OpenButton(in secondBoxStyle, selfId.Value, CollidingButtonKey, InteractionPresets.Click, eventSlotId: 12);
+                b.SetTestId(second, selfId.Value, CollidingButtonKey, "collide-second");
+                _ = b.Text(in labelStyle, "Collide B"u8);
+                b.CloseButton();
+
+                if (ShowOverlay)
+                {
+                    Style overlayStyle = Style.Default with
+                    {
+                        Width = Dimension.Px(200f),
+                        Height = Dimension.Px(80f),
+                        Direction = FlexDirection.Column,
+                        Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+                    };
+                    _ = b.OpenOverlay(in overlayStyle, OverlayPlacement.ViewportCenter, 0, false, false, false, selfId.Value, 50u);
+                    _ = b.Text(in labelStyle, "Repeated"u8, selfId.Value, 51u);
+                    _ = b.Text(in labelStyle, "Repeated"u8, selfId.Value, 52u);
+                    b.CloseOverlay();
+                }
+            }
+            finally
+            {
+                b.CloseCol();
+            }
+        }
+
+        protected override void OnEvent(in UiEvent e)
+        {
+            if (e.Kind == UiEventKind.Click && e.StableKey == CollidingButtonKey)
+            {
+                ClickCount++;
+                LastClickedNodeIndex = e.NodeIndex;
+                LastClickPointerY = e.PointerY;
+                StateHasChanged();
+            }
+        }
+
+        public override void DispatchEvent(int slotId, in UiEvent e)
+        {
+            if (slotId == 12)
+            {
+                if (e.Kind == UiEventKind.PointerDown)
+                {
+                    Slot12PointerDownCount++;
+                }
+                else if (e.Kind == UiEventKind.Click)
+                {
+                    ClickCount++;
+                    LastClickedNodeIndex = e.NodeIndex;
+                    LastClickPointerY = e.PointerY;
+                    StateHasChanged();
+                }
+
+                return;
+            }
+
+            base.DispatchEvent(slotId, in e);
+        }
+    }
+
+    private sealed class DuplicateScenariosComponent : RaviaComponent
+    {
+        public bool EmitHoverableOffscreenDuplicate { get; set; }
+        public bool EmitCanvasMixedDuplicate { get; set; }
+        public bool EmitDisplayNoneDuplicate { get; set; }
+        public bool EmitTwoDistinctDuplicatePairs { get; set; }
+        public bool EmitThreeWayCollision { get; set; }
+        public bool EmitUnprojectedArenaOnlyCollision { get; set; }
+        public bool EmitUnprojectedPasswordInputCollision { get; set; }
+
+        public void TriggerRerender() => StateHasChanged();
+
+        public override void Render(scoped ref FrameBuilder b)
+        {
+            ComponentId selfId = b.OwnerId;
+            Style root = Style.Default with
+            {
+                Width = Dimension.Px(320f),
+                Height = Dimension.Px(200f),
+                Direction = FlexDirection.Column,
+                Overflow = OverflowMode.Clip,
+                Padding = Edges.All(8f),
+                GapRow = 6f,
+                Background = ColorToken.FromTheme(ThemeColorId.AppBackground),
+            };
+            Style item = Style.Default with
+            {
+                Width = Dimension.Px(120f),
+                Height = Dimension.Px(32f),
+                Background = ColorToken.FromTheme(ThemeColorId.Surface),
+            };
+            Style hiddenParent = Style.Default with
+            {
+                Direction = FlexDirection.Column,
+                Flags = StyleFlags.DisplayNone,
+            };
+
+            _ = b.OpenCol(in root, selfId.Value, 1u);
+            try
+            {
+                if (EmitHoverableOffscreenDuplicate)
+                {
+                    // Hoverable-only (not Clickable/Focusable/KeyInput) + pushed off-screen via large top margin.
+                    uint h1 = b.Box(in item, selfId.Value, 101u, InteractionFlags.Hoverable, ElementNode.NoEventSlot);
+                    b.SetTestId(h1, selfId.Value, 101u, "hover-first");
+
+                    Style offscreen = item with { Margin = new Edges(500f, 0f, 0f, 0f) };
+                    uint h2 = b.Box(in offscreen, selfId.Value, 101u, InteractionFlags.Hoverable, ElementNode.NoEventSlot);
+                    b.SetTestId(h2, selfId.Value, 101u, "hover-second");
+                }
+
+                if (EmitCanvasMixedDuplicate)
+                {
+                    // Mixed Container button + passive ElementKind.Canvas sharing key 202.
+                    uint btn = b.Button("Mixed"u8, key: 202u);
+                    b.SetTestId(btn, selfId.Value, 202u, "mixed-btn");
+
+                    Style canvasStyle = Style.Default with { Width = Dimension.Px(120f), Height = Dimension.Px(40f) };
+                    var c = b.Canvas(in canvasStyle, InteractionMode.None, key: 202u);
+                    uint canvasIdx = c.NodeIndex;
+                    c.Dispose();
+                    if (canvasIdx != ElementNode.NoneIndex)
+                    {
+                        b.SetTestId(canvasIdx, selfId.Value, 202u, "mixed-canvas");
+                    }
+                }
+
+                if (EmitDisplayNoneDuplicate)
+                {
+                    _ = b.Button("Visible One"u8, key: 303u);
+
+                    // Nested inside a DisplayNone container — must be ignored by both DuplicateTargetDiagnostics and VisualLinter.
+                    _ = b.OpenCol(in hiddenParent, selfId.Value, 304u);
+                    _ = b.Button("Hidden Duplicate"u8, key: 303u);
+                    b.CloseCol();
+                }
+
+                if (EmitTwoDistinctDuplicatePairs)
+                {
+                    uint a1 = b.Button("PairA-1"u8, key: 401u);
+                    b.SetTestId(a1, selfId.Value, 401u, "pair-a-1");
+                    uint a2 = b.Button("PairA-2"u8, key: 401u);
+                    b.SetTestId(a2, selfId.Value, 401u, "pair-a-2");
+
+                    uint b1 = b.Button("PairB-1"u8, key: 402u);
+                    b.SetTestId(b1, selfId.Value, 402u, "pair-b-1");
+                    uint b2 = b.Button("PairB-2"u8, key: 402u);
+                    b.SetTestId(b2, selfId.Value, 402u, "pair-b-2");
+                }
+
+                if (EmitThreeWayCollision)
+                {
+                    uint t1 = b.Button("Tri-1"u8, key: 403u);
+                    b.SetTestId(t1, selfId.Value, 403u, "tri-1");
+                    uint t2 = b.Button("Tri-2"u8, key: 403u);
+                    b.SetTestId(t2, selfId.Value, 403u, "tri-2");
+                    uint t3 = b.Button("Tri-3"u8, key: 403u);
+                    b.SetTestId(t3, selfId.Value, 403u, "tri-3");
+                }
+
+                if (EmitUnprojectedArenaOnlyCollision)
+                {
+                    // An overlay inside an Opacity=0 container is omitted from UiTreeProjector (projected == null),
+                    // while remaining an active non-DisplayNone arena node scanned by VisualLinter.
+                    VisualEffect invisibleFx = VisualEffect.Identity with { Opacity = 0f };
+                    Style invisibleContainer = Style.Default with
+                    {
+                        Direction = FlexDirection.Column,
+                    };
+                    b.AttachVisualEffect(ref invisibleContainer, in invisibleFx);
+                    _ = b.OpenCol(in invisibleContainer, selfId.Value, 410u);
+                    _ = b.OpenOverlay(Style.Default, OverlayPlacement.ViewportCenter, 0, false, false, false, selfId.Value, 411u);
+                    uint u1 = b.Button("ArenaOnly-1"u8, key: 404u);
+                    b.SetTestId(u1, selfId.Value, 404u, "arena-only-1");
+                    uint u2 = b.Button("ArenaOnly-2"u8, key: 404u);
+                    b.SetTestId(u2, selfId.Value, 404u, "arena-only-2");
+                    b.CloseOverlay();
+                    b.CloseCol();
+                }
+
+                if (EmitUnprojectedPasswordInputCollision)
+                {
+                    VisualEffect invisibleFx = VisualEffect.Identity with { Opacity = 0f };
+                    Style invisibleContainer = Style.Default with
+                    {
+                        Direction = FlexDirection.Column,
+                    };
+                    b.AttachVisualEffect(ref invisibleContainer, in invisibleFx);
+                    _ = b.OpenCol(in invisibleContainer, selfId.Value, 420u);
+                    _ = b.OpenOverlay(Style.Default, OverlayPlacement.ViewportCenter, 0, false, false, false, selfId.Value, 421u);
+                    _ = b.TextInput(
+                        in item,
+                        value: "s3cr3t",
+                        hasControlledValue: true,
+                        isPassword: true,
+                        isReadOnly: true,
+                        componentId: selfId.Value,
+                        stableKey: 405u);
+                    _ = b.TextInput(
+                        in item,
+                        value: "s3cr3t",
+                        hasControlledValue: true,
+                        isPassword: true,
+                        isReadOnly: true,
+                        componentId: selfId.Value,
+                        stableKey: 405u);
+                    b.CloseOverlay();
+                    b.CloseCol();
+                }
+            }
+            finally
+            {
+                b.CloseCol();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task E8a_MF1_DualStepper_ClickKeyboardAssistiveAndStaleRemount_WorkAcrossHostAndRemoteDriver()
+    {
+        using RaviaTestHost<DualStepperHostPage> host = RaviaTestHost.Create(new DualStepperHostPage());
+        host.PumpAndSettle();
+
+        IReadOnlyList<UiElementRef> upButtons = host.FindAllByStableKey(LocalStepper.UpKey);
+        Assert.Equal(2, upButtons.Count);
+        Assert.NotEqual(upButtons[0].ComponentId, upButtons[1].ComponentId);
+        Assert.Equal(LocalStepper.UpKey, upButtons[1].StableKey);
+        Assert.Equal(ElementNode.SimpleEventSlot, upButtons[1].EventSlotId);
+
+        UiElementRef? secondFound = host.FindByIdentity(host.Root.SecondId, LocalStepper.UpKey);
+        Assert.NotNull(secondFound);
+        Assert.Equal(upButtons[1].ComponentId, secondFound.ComponentId);
+        Assert.Equal(ElementNode.SimpleEventSlot, secondFound.EventSlotId);
+
+        UiTarget secondUpTarget = UiTarget.ByIdentity(host.Root.SecondId, LocalStepper.UpKey);
+
+        // 1. Click activation via RaviaTestHost.
+        await host.TapAsync(secondUpTarget);
+        await host.WaitForSettledAsync();
+        Assert.Equal(0, host.Root.First!.Value);
+        Assert.Equal(1, host.Root.Second!.Value);
+
+        // 2. Keyboard activation (focused from tap -> Space activates Stepper #2).
+        await host.SendKeyAsync(KeyCode.Space);
+        await host.WaitForSettledAsync();
+        Assert.Equal(0, host.Root.First.Value);
+        Assert.Equal(2, host.Root.Second.Value);
+
+        // 3. Assistive activation via FrameLoopController.PerformAccessibilityPress.
+        bool assistiveHandled = host.Controller.PerformAccessibilityPress(
+            secondFound.ComponentId,
+            secondFound.StableKey,
+            secondFound.EventSlotId);
+        Assert.True(assistiveHandled);
+        host.PumpAndSettle();
+        Assert.Equal(0, host.Root.First.Value);
+        Assert.Equal(3, host.Root.Second.Value);
+
+        // 4. Remote driver click activation by UiTarget.ByIdentity.
+        using RaviaDiagnosticsAgent agent = RaviaDiagnosticsAgent.Attach(
+            host.Controller,
+            new InlineSyncDispatcher(),
+            new RaviaDiagnosticsHostOptions("E8a-MF1", Port: 0));
+        await using RaviaRemoteDriver remote = await RaviaRemoteDriver.ConnectAsync(agent.BoundEndpoint);
+        await remote.TapAsync(secondUpTarget);
+        await remote.WaitForSettledAsync();
+        Assert.Equal(0, host.Root.First.Value);
+        Assert.Equal(4, host.Root.Second.Value);
+
+        // 5. Remount Stepper #2 under a new child key -> old ComponentId is invalidated.
+        ComponentId staleSecondId = host.Root.SecondId;
+        host.Root.SecondInstanceKey = 3u;
+        host.Root.TriggerRerender();
+        host.PumpAndSettle();
+
+        Assert.NotEqual(staleSecondId.Value, host.Root.SecondId.Value);
+        Assert.Equal(0, host.Root.Second.Value);
+        Assert.Null(host.FindByIdentity(staleSecondId, LocalStepper.UpKey));
+
+        bool stalePress = host.Controller.PerformAccessibilityPress(
+            staleSecondId.Value,
+            LocalStepper.UpKey,
+            ElementNode.SimpleEventSlot);
+        Assert.False(stalePress);
+        host.PumpAndSettle();
+        Assert.Equal(0, host.Root.First.Value);
+        Assert.Equal(0, host.Root.Second.Value);
+    }
+
+    [Fact]
+    public async Task E8a_MF2_HostAndRemoteDriver_ParityOnRepeatedLabelsAndCollidingNodeIndexTieBreak()
+    {
+        await using DiagnosticsLoopbackRig<ParityAndCollisionScene> rig = await DiagnosticsLoopbackRig<ParityAndCollisionScene>.StartAsync(
+            static () => new ParityAndCollisionScene());
+        await using RaviaRemoteDriver remote = await RaviaRemoteDriver.ConnectAsync(rig.Endpoint);
+
+        // 1. Repeated label parity in base layer (first match wins on both host and remote driver).
+        UiElementRef? hostBase = await rig.InvokeOnUiAsync(static h => h.FindByTextAsync("Repeated").GetAwaiter().GetResult());
+        UiElementRef? remoteBase = await remote.FindByTextAsync("Repeated");
+        Assert.NotNull(hostBase);
+        Assert.NotNull(remoteBase);
+        Assert.Equal(hostBase.NodeIndex, remoteBase.NodeIndex);
+        Assert.Equal(10u, hostBase.StableKey);
+
+        // 2. Repeated label parity with active OverlayPortal (first match in highest overlay layer wins on both).
+        await rig.InvokeOnUiAsync(static h =>
+        {
+            h.Root.ShowOverlay = true;
+            h.Root.TriggerRerender();
+            h.PumpAndSettle();
+        });
+        UiElementRef? hostOv = await rig.InvokeOnUiAsync(static h => h.FindByTextAsync("Repeated").GetAwaiter().GetResult());
+        UiElementRef? remoteOv = await remote.FindByTextAsync("Repeated");
+        Assert.NotNull(hostOv);
+        Assert.NotNull(remoteOv);
+        Assert.Equal(hostOv.NodeIndex, remoteOv.NodeIndex);
+        Assert.Equal(51u, hostOv.StableKey);
+        Assert.True(hostOv.OverlayLayer > 0);
+
+        await rig.InvokeOnUiAsync(static h =>
+        {
+            h.Root.ShowOverlay = false;
+            h.Root.TriggerRerender();
+            h.PumpAndSettle();
+        });
+
+        // 3. Colliding (ComponentId, StableKey) NodeIndex tie-break via UiTarget.FromElement(second).
+        IReadOnlyList<UiElementRef> colliding = await rig.InvokeOnUiAsync(static h => h.FindAllByStableKey(ParityAndCollisionScene.CollidingButtonKey));
+        Assert.Equal(2, colliding.Count);
+        Assert.Equal(colliding[0].ComponentId, colliding[1].ComponentId);
+        Assert.Equal(colliding[0].StableKey, colliding[1].StableKey);
+        Assert.NotEqual(colliding[0].NodeIndex, colliding[1].NodeIndex);
+        Assert.Equal(ElementNode.SimpleEventSlot, colliding[0].EventSlotId);
+        Assert.Equal((ushort)12, colliding[1].EventSlotId);
+
+        UiTarget secondCollidingTarget = UiTarget.FromElement(colliding[1]);
+
+        // Host tap on secondCollidingTarget hits colliding[1] (exact NodeIndex tie-break -> PointerDown on slot 12 & Click at colliding[1].NodeIndex).
+        await rig.InvokeOnUiAsync(h =>
+        {
+            h.TapAsync(secondCollidingTarget).GetAwaiter().GetResult();
+            h.PumpAndSettle();
+        });
+        (int afterHostClicks, int afterHostSlot12Downs, uint afterHostNode, float afterHostY) = await rig.InvokeOnUiAsync(
+            static h => (h.Root.ClickCount, h.Root.Slot12PointerDownCount, h.Root.LastClickedNodeIndex, h.Root.LastClickPointerY));
+        Assert.Equal(1, afterHostClicks);
+        Assert.Equal(1, afterHostSlot12Downs);
+        Assert.Equal(colliding[1].NodeIndex, afterHostNode);
+        Assert.InRange(MathF.Abs(afterHostY - colliding[1].ClippedBounds.CenterY), 0f, 0.5f);
+
+        // Remote driver inspect, FindByKey (non-zero EventSlotId wire round-trip), & tap on secondCollidingTarget also hit colliding[1].
+        UiElementRef? remoteSecond = await remote.FindByKeyAsync("collide-second");
+        Assert.NotNull(remoteSecond);
+        Assert.Equal(colliding[1].NodeIndex, remoteSecond.NodeIndex);
+        Assert.Equal((ushort)12, remoteSecond.EventSlotId);
+
+        DiagnosticsElementInspection? visibleInspect = await remote.InspectElementAsync(secondCollidingTarget);
+        Assert.NotNull(visibleInspect);
+        Assert.Equal(colliding[1].NodeIndex, visibleInspect.Element.NodeIndex);
+        Assert.Equal((ushort)12, visibleInspect.Element.EventSlotId);
+
+        // When NodeIndex has shifted/is stale, cross-frame (ComponentId, StableKey) fallback resolves colliding[0].
+        DiagnosticsElementInspection? shiftedInspect = await remote.InspectElementAsync(secondCollidingTarget with { NodeIndex = 9999u });
+        Assert.NotNull(shiftedInspect);
+        Assert.Equal(colliding[0].NodeIndex, shiftedInspect.Element.NodeIndex);
+
+        await remote.TapAsync(secondCollidingTarget);
+        await remote.WaitForSettledAsync();
+        (int afterRemoteClicks, int afterRemoteSlot12Downs, uint afterRemoteNode, float afterRemoteY) = await rig.InvokeOnUiAsync(
+            static h => (h.Root.ClickCount, h.Root.Slot12PointerDownCount, h.Root.LastClickedNodeIndex, h.Root.LastClickPointerY));
+        Assert.Equal(2, afterRemoteClicks);
+        Assert.Equal(2, afterRemoteSlot12Downs);
+        Assert.Equal(colliding[1].NodeIndex, afterRemoteNode);
+        Assert.InRange(MathF.Abs(afterRemoteY - colliding[1].ClippedBounds.CenterY), 0f, 0.5f);
+
+        // 4. Hiding ONLY the second colliding button still honors exact target.NodeIndex (does not fall back to visible sibling #1).
+        await rig.InvokeOnUiAsync(static h =>
+        {
+            h.Root.HideSecondCollidingOnly = true;
+            h.Root.TriggerRerender();
+            h.PumpAndSettle();
+        });
+
+        DiagnosticsElementInspection? hiddenSecondOnly = await remote.InspectElementAsync(secondCollidingTarget);
+        Assert.NotNull(hiddenSecondOnly);
+        Assert.False(hiddenSecondOnly.Element.IsVisible);
+        Assert.Equal(colliding[1].NodeIndex, hiddenSecondOnly.Element.NodeIndex);
+        Assert.Equal((ushort)12, hiddenSecondOnly.Element.EventSlotId);
+        Assert.Equal(colliding[1].ComponentId, hiddenSecondOnly.OwnerComponentId);
+        Assert.Equal(colliding[1].StableKey, hiddenSecondOnly.OwnerStableKey);
+        Assert.Equal((ushort)12, hiddenSecondOnly.OwnerEventSlotId);
+
+        // Stale NodeIndex still falls back cleanly to the remaining visible colliding sibling.
+        DiagnosticsElementInspection? staleWhileSecondHidden = await remote.InspectElementAsync(secondCollidingTarget with { NodeIndex = 9999u });
+        Assert.NotNull(staleWhileSecondHidden);
+        Assert.True(staleWhileSecondHidden.Element.IsVisible);
+        Assert.Equal(colliding[0].NodeIndex, staleWhileSecondHidden.Element.NodeIndex);
+        Assert.Equal(ElementNode.SimpleEventSlot, staleWhileSecondHidden.Element.EventSlotId);
+
+        // 5. Hidden (DisplayNone) colliding pair also honors target.NodeIndex and EventSlotId via TryBuildHiddenArenaNode.
+        await rig.InvokeOnUiAsync(static h =>
+        {
+            h.Root.HideSecondCollidingOnly = false;
+            h.Root.HideCollidingPair = true;
+            h.Root.TriggerRerender();
+            h.PumpAndSettle();
+        });
+
+        DiagnosticsElementInspection? hiddenSecond = await remote.InspectElementAsync(secondCollidingTarget);
+        Assert.NotNull(hiddenSecond);
+        Assert.False(hiddenSecond.Element.IsVisible);
+        Assert.Equal(colliding[1].NodeIndex, hiddenSecond.Element.NodeIndex);
+        Assert.Equal((ushort)12, hiddenSecond.Element.EventSlotId);
+        Assert.Equal(colliding[1].ComponentId, hiddenSecond.OwnerComponentId);
+        Assert.Equal(colliding[1].StableKey, hiddenSecond.OwnerStableKey);
+        Assert.Equal((ushort)12, hiddenSecond.OwnerEventSlotId);
+    }
+
+    [Fact]
+    public async Task E8a_MF4_DuplicateTargets_AcrossHostVisualLinterRedlineAndRemoteRpc()
+    {
+        using RaviaTestHost<DuplicateScenariosComponent> host = RaviaTestHost.Create(
+            new DuplicateScenariosComponent(),
+            new RaviaTestHostOptions { LogicalWidth = 320f, LogicalHeight = 200f });
+        host.PumpAndSettle();
+
+        using RaviaDiagnosticsAgent agent = RaviaDiagnosticsAgent.Attach(
+            host.Controller,
+            new InlineSyncDispatcher(),
+            new RaviaDiagnosticsHostOptions("E8a-MF4", Port: 0));
+        await using RaviaRemoteDriver remote = await RaviaRemoteDriver.ConnectAsync(agent.BoundEndpoint);
+
+        // 1. Clean baseline + DisplayNone duplicate ignored + active diagnostics overlay sentinel ignored.
+        host.Root.EmitDisplayNoneDuplicate = true;
+        host.Root.TriggerRerender();
+        host.PumpAndSettle();
+
+        await remote.SetOverlayOptionsAsync(new DiagnosticsOverlayOptions { ShowHud = true, ShowSafeAreas = true });
+        host.PumpAndSettle();
+
+        Assert.False(host.TryFindDuplicateTarget(out _));
+        host.AssertNoDuplicateTargets();
+        Assert.Null(await remote.GetDuplicateTargetAsync());
+        VisualLintReport cleanLint = host.RunVisualLint(new VisualLintOptions { Rules = VisualLintRule.DuplicateTarget });
+        Assert.False(cleanLint.HasViolations);
+
+        // Directly verify retained DiagnosticsOverlayIds.SentinelComponentId nodes are ignored by both scanners.
+        using (var sentinelArena = new FrameArena())
+        {
+            InteractionSnapshot emptySnap = default;
+            FrameBuilder sb = sentinelArena.BeginFrame(200f, 100f, 1f, in emptySnap, componentHost: null);
+            Style rowStyle = Style.Default with { Direction = FlexDirection.Row, Width = Dimension.Px(200f), Height = Dimension.Px(40f) };
+            Style btnStyle = Style.Default with { Width = Dimension.Px(40f), Height = Dimension.Px(20f) };
+            _ = sb.OpenRow(in rowStyle);
+            _ = sb.Box(in btnStyle, DiagnosticsOverlayIds.SentinelComponentId, 7u, InteractionPresets.Button, ElementNode.SimpleEventSlot);
+            _ = sb.Box(in btnStyle, DiagnosticsOverlayIds.SentinelComponentId, 7u, InteractionPresets.Button, ElementNode.SimpleEventSlot);
+            sb.CloseRow();
+            Assert.False(DuplicateTargetDiagnostics.TryFind(sentinelArena.ActiveNodes, out _));
+            var emptyTree = new UiTreeSnapshot
+            {
+                LogicalWidth = 200f,
+                LogicalHeight = 100f,
+                DpiScale = 1f,
+                Roots = Array.Empty<UiTreeNode>(),
+            };
+            ThemePalette darkPalette = host.Controller.ActivePalette;
+            VisualLintReport sentinelLint = VisualLinter.Analyze(
+                emptyTree,
+                sentinelArena,
+                host: null,
+                textMetrics: null,
+                in darkPalette,
+                new VisualLintOptions { Rules = VisualLintRule.DuplicateTarget });
+            Assert.False(sentinelLint.HasViolations);
+        }
+
+        // 2. Hoverable-only & off-screen duplicate detected by host, VisualLinter (Path A), and RPC.
+        host.Root.EmitDisplayNoneDuplicate = false;
+        host.Root.EmitHoverableOffscreenDuplicate = true;
+        host.Root.TriggerRerender();
+        // Leave dirty to verify GetDuplicateTargetAsync calls EnsureFreshFrameIfDirtyOnUi()!
+        DiagnosticsDuplicateTargetInfo? hoverRpc = await remote.GetDuplicateTargetAsync();
+        Assert.NotNull(hoverRpc);
+        Assert.Equal(host.RootId.Value, hoverRpc.ComponentId);
+        Assert.Equal(101u, hoverRpc.StableKey);
+        Assert.Equal(ElementKind.Container, hoverRpc.FirstKind);
+        Assert.Equal(ElementKind.Container, hoverRpc.DuplicateKind);
+
+        VisualLintReport hoverLint = host.RunVisualLint(new VisualLintOptions { Rules = VisualLintRule.DuplicateTarget });
+        Assert.Single(hoverLint.Violations);
+        Assert.Equal(VisualLintRule.DuplicateTarget, hoverLint.Violations[0].Rule);
+
+        // IgnoredTestIds filters out the off-screen colliding node so collision clears.
+        VisualLintReport ignoredHoverLint = host.RunVisualLint(new VisualLintOptions
+        {
+            Rules = VisualLintRule.DuplicateTarget,
+            IgnoredTestIds = new HashSet<string>(StringComparer.Ordinal) { "hover-second" },
+        });
+        Assert.False(ignoredHoverLint.HasViolations);
+
+        // 3. Mixed Container + passive ElementKind.Canvas collision reports exact FirstKind/DuplicateKind & throws RaviaAssertionException.
+        host.Root.EmitHoverableOffscreenDuplicate = false;
+        host.Root.EmitCanvasMixedDuplicate = true;
+        host.Root.TriggerRerender();
+        host.PumpAndSettle();
+
+        Assert.True(host.TryFindDuplicateTarget(out DuplicateTargetDiagnostic mixedDiag));
+        Assert.Equal(202u, mixedDiag.StableKey);
+        Assert.Equal(ElementKind.Container, mixedDiag.FirstKind);
+        Assert.Equal(ElementKind.Canvas, mixedDiag.DuplicateKind);
+
+        RaviaAssertionException ex = Assert.Throws<RaviaAssertionException>(() => host.AssertNoDuplicateTargets());
+        Assert.Contains(host.RootId.Value.ToString(CultureInfo.InvariantCulture), ex.Message, StringComparison.Ordinal);
+        Assert.Contains("202", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(mixedDiag.FirstNodeIndex.ToString(CultureInfo.InvariantCulture), ex.Message, StringComparison.Ordinal);
+        Assert.Contains(mixedDiag.DuplicateNodeIndex.ToString(CultureInfo.InvariantCulture), ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Container", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Canvas", ex.Message, StringComparison.Ordinal);
+
+        DiagnosticsDuplicateTargetInfo? mixedRpc = await remote.GetDuplicateTargetAsync();
+        Assert.NotNull(mixedRpc);
+        Assert.Equal(ElementKind.Container, mixedRpc.FirstKind);
+        Assert.Equal(ElementKind.Canvas, mixedRpc.DuplicateKind);
+
+        // 4. VisualLintRule.All keeps the original 5 rules unchanged; opt-in DuplicateTarget reports ALL pairs & PreviewRedlineRenderer paints DUPKEY.
+        host.Root.EmitCanvasMixedDuplicate = false;
+        host.Root.EmitTwoDistinctDuplicatePairs = true;
+        host.Root.TriggerRerender();
+        host.PumpAndSettle();
+
+        Assert.Equal(VisualLintRule.None, VisualLintRule.All & VisualLintRule.DuplicateTarget);
+        VisualLintReport defaultAllReport = host.RunVisualLint(new VisualLintOptions { Rules = VisualLintRule.All });
+        Assert.Empty(defaultAllReport.Filter(VisualLintRule.DuplicateTarget));
+
+        VisualLintReport bothPairs = host.RunVisualLint(new VisualLintOptions { Rules = VisualLintRule.DuplicateTarget });
+        Assert.Equal(2, bothPairs.Violations.Count);
+        Assert.Contains(bothPairs.Violations, v => v.TestId == "pair-a-2" && v.RelatedNodeIndex.HasValue && v.RelatedNodeIndex.Value != v.NodeIndex);
+        Assert.Contains(bothPairs.Violations, v => v.TestId == "pair-b-2" && v.RelatedNodeIndex.HasValue && v.RelatedNodeIndex.Value != v.NodeIndex);
+
+        // IgnoreNode filters out Pair B.
+        VisualLintReport ignoreNodeReport = host.RunVisualLint(new VisualLintOptions
+        {
+            Rules = VisualLintRule.DuplicateTarget,
+            IgnoreNode = static n => n.TestId == "pair-b-2",
+        });
+        Assert.Single(ignoreNodeReport.Violations);
+        Assert.Equal("pair-a-2", ignoreNodeReport.Violations[0].TestId);
+
+        // 5. Three targets sharing one identity emit all 3 distinct unordered collision pairs; ignoring one leaves 1 pair.
+        host.Root.EmitTwoDistinctDuplicatePairs = false;
+        host.Root.EmitThreeWayCollision = true;
+        host.Root.TriggerRerender();
+        host.PumpAndSettle();
+
+        VisualLintReport threeWayReport = host.RunVisualLint(new VisualLintOptions { Rules = VisualLintRule.DuplicateTarget });
+        Assert.Equal(3, threeWayReport.Violations.Count);
+        HashSet<(uint Lo, uint Hi)> unorderedPairs = new();
+        foreach (VisualLintViolation v in threeWayReport.Violations)
+        {
+            Assert.True(v.RelatedNodeIndex.HasValue);
+            uint a = Math.Min(v.NodeIndex, v.RelatedNodeIndex.Value);
+            uint bIdx = Math.Max(v.NodeIndex, v.RelatedNodeIndex.Value);
+            Assert.True(unorderedPairs.Add((a, bIdx)), $"Expected distinct unordered pair, duplicate ({a}, {bIdx}).");
+        }
+
+        Assert.Equal(3, unorderedPairs.Count);
+
+        uint tri1Node = threeWayReport.Violations[0].RelatedNodeIndex!.Value;
+        uint tri2Node = threeWayReport.Violations[0].NodeIndex;
+        uint tri3Node = threeWayReport.Violations[1].NodeIndex;
+        VisualLintReport threeWayOneIgnored = host.RunVisualLint(new VisualLintOptions
+        {
+            Rules = VisualLintRule.DuplicateTarget,
+            IgnoreNode = n => n.NodeIndex == tri2Node,
+        });
+        Assert.Single(threeWayOneIgnored.Violations);
+        Assert.Equal(tri3Node, threeWayOneIgnored.Violations[0].NodeIndex);
+        Assert.Equal(tri1Node, threeWayOneIgnored.Violations[0].RelatedNodeIndex);
+
+        // 6. Arena-only targets absent from the projected UiTreeSnapshot still honor IgnoreNode.
+        host.Root.EmitThreeWayCollision = false;
+        host.Root.EmitUnprojectedArenaOnlyCollision = true;
+        host.Root.TriggerRerender();
+        host.PumpAndSettle();
+
+        Assert.Null(await host.FindByKeyAsync("arena-only-1"));
+        Assert.Null(await host.FindByKeyAsync("arena-only-2"));
+        VisualLintReport arenaOnlyReport = host.RunVisualLint(new VisualLintOptions { Rules = VisualLintRule.DuplicateTarget });
+        Assert.Single(arenaOnlyReport.Violations);
+        Assert.Equal("arena-only-2", arenaOnlyReport.Violations[0].TestId);
+
+        VisualLintReport arenaOnlyIgnored = host.RunVisualLint(new VisualLintOptions
+        {
+            Rules = VisualLintRule.DuplicateTarget,
+            IgnoreNode = static n => n.TestId == "arena-only-2",
+        });
+        Assert.Empty(arenaOnlyIgnored.Violations);
+
+        // Arena-only fallback node preserves semantic Role (AccessibilityRole.Button) and IsInteractive parity with UiTreeProjector.
+        VisualLintReport arenaOnlyIgnoredByRole = host.RunVisualLint(new VisualLintOptions
+        {
+            Rules = VisualLintRule.DuplicateTarget,
+            IgnoreNode = static n => n.Role == AccessibilityRole.Button,
+        });
+        Assert.Empty(arenaOnlyIgnoredByRole.Violations);
+
+        VisualLintReport arenaOnlyIgnoredByInteractive = host.RunVisualLint(new VisualLintOptions
+        {
+            Rules = VisualLintRule.DuplicateTarget,
+            IgnoreNode = static n => n.IsInteractive,
+        });
+        Assert.Empty(arenaOnlyIgnoredByInteractive.Violations);
+
+        VisualLintReport arenaOnlyNonMatchingRole = host.RunVisualLint(new VisualLintOptions
+        {
+            Rules = VisualLintRule.DuplicateTarget,
+            IgnoreNode = static n => n.Role == AccessibilityRole.Image,
+        });
+        Assert.Single(arenaOnlyNonMatchingRole.Violations);
+
+        // 7. Arena-only password TextInput fallback preserves IsTextInput, IsPassword, IsReadOnly, InteractionFlags, StyleFlags, and masked text.
+        host.Root.EmitUnprojectedArenaOnlyCollision = false;
+        host.Root.EmitUnprojectedPasswordInputCollision = true;
+        host.Root.TriggerRerender();
+        host.PumpAndSettle();
+
+        Assert.Single(host.RunVisualLint(new VisualLintOptions { Rules = VisualLintRule.DuplicateTarget }).Violations);
+        Assert.Empty(host.RunVisualLint(new VisualLintOptions
+        {
+            Rules = VisualLintRule.DuplicateTarget,
+            IgnoreNode = static n => n.IsTextInput && n.IsPassword && n.IsReadOnly &&
+                n.Role == AccessibilityRole.SecureTextInput &&
+                (n.InteractionFlags & InteractionFlags.KeyInput) != 0 &&
+                (n.StyleFlags & StyleFlags.RoleTextInput) != 0 &&
+                n.Text == "\u2022\u2022\u2022\u2022\u2022\u2022",
+        }).Violations);
+
+        // Restore two-pair state for PreviewRedlineRenderer verification.
+        host.Root.EmitUnprojectedPasswordInputCollision = false;
+        host.Root.EmitTwoDistinctDuplicatePairs = true;
+        host.Root.TriggerRerender();
+        host.PumpAndSettle();
+        bothPairs = host.RunVisualLint(new VisualLintOptions { Rules = VisualLintRule.DuplicateTarget });
+
+        // PreviewRedlineRenderer draws high-severity red overlay for DuplicateTarget without throwing.
+        byte[] blank = new byte[320 * 200 * 4];
+        RgbaImage baseImg = new(320, 200, blank);
+        RgbaImage redlined = PreviewRedlineRenderer.Render(baseImg, host.GetTree(), bothPairs);
+        bool hasRedErrorPixel = false;
+        for (int i = 0; i < redlined.Pixels.Length; i += 4)
+        {
+            if (redlined.Pixels[i] >= 220 && redlined.Pixels[i + 1] <= 80 && redlined.Pixels[i + 2] <= 80)
+            {
+                hasRedErrorPixel = true;
+                break;
+            }
+        }
+
+        Assert.True(hasRedErrorPixel);
+    }
+
+    // Regression test for Wave 8C review P3 #7:
+    // Resolving identities from the remote host's own UI tree works even when local and remote mount orders allocate different ComponentIds.
+    [Fact]
+    public async Task E8a_Review_RemoteInspectionResolvesOwnHostIdentities_WhenMountOrdersDiffer()
+    {
+        using RaviaTestHost<DualStepperHostPage> localHost = RaviaTestHost.Create(new DualStepperHostPage());
+        localHost.PumpAndSettle();
+        IReadOnlyList<UiElementRef> localUpButtons = localHost.FindAllByStableKey(LocalStepper.UpKey);
+        Assert.Equal(2, localUpButtons.Count);
+
+        await using DiagnosticsLoopbackRig<DualStepperHostPage> remoteRig = await DiagnosticsLoopbackRig<DualStepperHostPage>.StartAsync(
+            static () => new DualStepperHostPage { MountLeadingFiller = true });
+        await using RaviaRemoteDriver remote = await RaviaRemoteDriver.ConnectAsync(remoteRig.Endpoint);
+
+        uint remoteSecondCompId = await remoteRig.InvokeOnUiAsync(static h => h.Root.SecondId.Value);
+        Assert.NotEqual(localUpButtons[1].ComponentId, remoteSecondCompId);
+
+        IReadOnlyList<UiElementRef> remoteUpLabels = await remote.FindAllByTextAsync("Up");
+        Assert.Equal(2, remoteUpLabels.Count);
+
+        DiagnosticsElementInspection? labelInspect = await remote.InspectElementAsync(UiTarget.FromElement(remoteUpLabels[1]));
+        Assert.NotNull(labelInspect);
+        Assert.Equal(remoteSecondCompId, labelInspect.OwnerComponentId);
+        Assert.Equal(LocalStepper.UpKey, labelInspect.OwnerStableKey);
+        Assert.Equal(ElementNode.SimpleEventSlot, labelInspect.OwnerEventSlotId);
+
+        UiTarget remoteSecondUp = UiTarget.ByIdentity(labelInspect.OwnerComponentId, labelInspect.OwnerStableKey);
+        DiagnosticsElementInspection? buttonInspect = await remote.InspectElementAsync(remoteSecondUp);
+        Assert.NotNull(buttonInspect);
+        Assert.Equal(remoteSecondCompId, buttonInspect.Element.ComponentId);
+        Assert.Equal(LocalStepper.UpKey, buttonInspect.Element.StableKey);
+        Assert.Equal(ElementNode.SimpleEventSlot, buttonInspect.Element.EventSlotId);
+
+        // Also exercise the exact dynamic label pattern from learn/snippets/Ravia.Learn.Snippets/M15Components.cs ("Increase (N)").
+        await using DiagnosticsLoopbackRig<LearnSnippetDualStepperPage> snippetRig = await DiagnosticsLoopbackRig<LearnSnippetDualStepperPage>.StartAsync(
+            static () => new LearnSnippetDualStepperPage());
+        await using RaviaRemoteDriver snippetRemote = await RaviaRemoteDriver.ConnectAsync(snippetRig.Endpoint);
+
+        uint snippetSecondCompId = await snippetRig.InvokeOnUiAsync(static h => h.Root.SecondId.Value);
+        IReadOnlyList<UiElementRef> remoteIncreaseLabels = await snippetRemote.FindAllByTextAsync("Increase (", TextMatchMode.Contains);
+        Assert.Equal(2, remoteIncreaseLabels.Count);
+        DiagnosticsElementInspection? snippetLabelInspect = await snippetRemote.InspectElementAsync(UiTarget.FromElement(remoteIncreaseLabels[1]));
+        Assert.NotNull(snippetLabelInspect);
+        Assert.Equal(snippetSecondCompId, snippetLabelInspect.OwnerComponentId);
+        Assert.Equal(LearnSnippetStepper.UpKey, snippetLabelInspect.OwnerStableKey);
+        Assert.Equal(ElementNode.SimpleEventSlot, snippetLabelInspect.OwnerEventSlotId);
+
+        DiagnosticsElementInspection? snippetButtonInspect = await snippetRemote.InspectElementAsync(
+            UiTarget.ByIdentity(snippetLabelInspect.OwnerComponentId, snippetLabelInspect.OwnerStableKey));
+        Assert.NotNull(snippetButtonInspect);
+        Assert.Equal(snippetSecondCompId, snippetButtonInspect.Element.ComponentId);
+        Assert.Equal(LearnSnippetStepper.UpKey, snippetButtonInspect.Element.StableKey);
+        Assert.Equal(ElementNode.SimpleEventSlot, snippetButtonInspect.Element.EventSlotId);
+    }
+
+    private sealed class LearnSnippetStepper : RaviaComponent
+    {
+        public const uint DownKey = 1u;
+        public const uint UpKey = 2u;
+        private int _value;
+
+        protected override void OnEvent(in UiEvent e)
+        {
+            if (e.Kind == UiEventKind.Click && e.StableKey == UpKey)
+            {
+                _value++;
+                StateHasChanged();
+            }
+        }
+
+        public override void Render(scoped ref FrameBuilder b)
+        {
+            Style row = Style.Default with { Direction = FlexDirection.Row, AlignItems = AlignItems.Center, GapColumn = 8f };
+            _ = b.OpenRow(in row);
+            try
+            {
+                _ = b.Button("Decrease"u8, key: DownKey);
+                _ = b.Button($"Increase ({_value})", key: UpKey);
+            }
+            finally
+            {
+                b.CloseRow();
+            }
+        }
+    }
+
+    private sealed class LearnSnippetDualStepperPage : RaviaComponent
+    {
+        private readonly PassiveUnkeyedChild _filler = new();
+        private readonly LearnSnippetStepper _first = new();
+        private readonly LearnSnippetStepper _second = new();
+
+        public ComponentId SecondId { get; private set; }
+
+        public override void Render(scoped ref FrameBuilder b)
+        {
+            ComponentId selfId = b.OwnerId;
+            Style col = Style.Default with { Direction = FlexDirection.Column, Padding = Edges.All(12f), GapRow = 8f };
+            _ = b.OpenCol(in col);
+            try
+            {
+                if (!b.TryGetChild(selfId, 99u, 1u, out PassiveUnkeyedChild? f, out ComponentId fId))
+                {
+                    f = _filler;
+                    fId = b.MountChild(selfId, 99u, 1u, f);
+                }
+
+                if (!b.TryGetChild(selfId, 1u, 1u, out LearnSnippetStepper? first, out ComponentId firstId))
+                {
+                    first = _first;
+                    firstId = b.MountChild(selfId, 1u, 1u, first);
+                }
+
+                if (!b.TryGetChild(selfId, 1u, 2u, out LearnSnippetStepper? second, out ComponentId secondId))
+                {
+                    second = _second;
+                    secondId = b.MountChild(selfId, 1u, 2u, second);
+                }
+
+                SecondId = secondId;
+                b.RenderChild(f, fId, paramsChanged: false, forceRender: true);
+                b.RenderChild(first, firstId, paramsChanged: false, forceRender: true);
+                b.RenderChild(second, secondId, paramsChanged: false, forceRender: true);
+            }
+            finally
+            {
+                b.CloseCol();
+            }
+        }
+    }
+}

@@ -214,25 +214,26 @@ class QuickTests(unittest.TestCase):
 
     def test_a_focus_group_comes_before_the_complete_suite(self):
         items, why = self.choose("src/Ravia.Maps/Components/MapMarker.cs")
-        self.assertIn("FullyQualifiedName~M5c1MapsRenderingTests", items["test.ravia"]["filter"])
+        self.assertIn("FullyQualifiedName~M5c1MapsRenderingTests", items["test.rendering"]["filter"])
         self.assertIn("maps cases", " ".join(why))
 
     def test_maps_tiles_quick_focus_selects_portable_and_retained_native_decode(self):
         items, why = self.choose("src/Ravia.Maps/Tiles/MemoryMapTileCache.cs")
         self.assertIn("test.maps", items)
-        self.assertIn("test.ravia", items)
+        self.assertIn("test.rendering", items)
         self.assertIn("FullyQualifiedName~M5c1MapsProjectionGpxTests.MapController_AndTileSources",
                       items["test.maps"]["filter"])
         self.assertIn("FullyQualifiedName~M5c1MapsProjectionGpxTests.TileCacheAndHttpSource",
                       items["test.maps"]["filter"])
         self.assertIn("DiskAndMemoryTileCaches_HttpRetinaTemplates_MagicGuard_AndProceduralNativeDecode",
-                      items["test.ravia"]["filter"])
+                      items["test.rendering"]["filter"])
         self.assertIn("maps-tiles cases", " ".join(why))
 
     def test_a_focus_group_does_not_stand_in_for_other_files(self):
         color = "src/Ravia.Controls/Color/ColorPicker.Popover.cs"
         items, _ = self.choose(color)
-        self.assertEqual("FullyQualifiedName~LaneCW3bSplitColorTests", items["test.ravia"]["filter"])
+        for suite in ("test.controls", "test.rendering"):
+            self.assertEqual("FullyQualifiedName~LaneCW3bSplitColorTests", items[suite]["filter"])
         items, _ = self.choose(color, "src/Ravia.Controls/Adaptive/AdaptiveDestination.cs")
         self.assertIsNone(items["test.controls"]["filter"])
 
@@ -244,22 +245,23 @@ class QuickTests(unittest.TestCase):
             self.assertIn(items[check]["filter"], items[check]["command"])
 
     def test_an_unrelated_test_edit_does_not_stand_in_for_a_product(self):
-        case = "tests/Ravia.Tests/A2Ui/A2UiBasicCatalogRenderTests.cs"
+        case = "tests/Ravia.A2Ui.Tests/A2Ui/A2UiBasicCatalogRenderTests.cs"
         items, _ = self.choose(case, "src/Ravia.Compiler/RaviaRazorGenerator.cs")
         self.assertIsNone(items["test.compiler"]["filter"])
         items, _ = self.choose(case, "src/Ravia.Maps/Components/MapMarker.cs")
-        for name in ("A2UiBasicCatalogRenderTests", "M5c1MapsRenderingTests"):
-            self.assertIn(name, items["test.ravia"]["filter"])
-        items, _ = self.choose("src/Ravia.Controls/Color/ColorPicker.Popover.cs", "src/Ravia.Fx/Components/FxFill.cs", case)
+        self.assertIn("A2UiBasicCatalogRenderTests", items["test.a2ui"]["filter"])
+        self.assertIn("M5c1MapsRenderingTests", items["test.rendering"]["filter"])
+        items, _ = self.choose("src/Ravia.Controls/Color/ColorPicker.Popover.cs", "src/Ravia.Fx/Components/FxFill.cs",
+                               "tests/Ravia.Rendering.Tests/M5c1MapsRenderingTests.cs")
         self.assertIn("src/Ravia.Fx/Ravia.Fx.csproj only through", " ".join(self.choice.why))
 
     def test_the_general_suite_comes_last(self):
         items, _ = self.choose("src/Ravia.Controls/Adaptive/AdaptiveDestination.cs")
-        self.assertNotIn("test.ravia", items)
+        self.assertFalse({"test.ravia", "test.rendering", "test.tools"} & set(items))
 
     def test_the_suite_that_builds_apps_comes_after_the_general_one(self):
         items, _ = self.choose("src/Ravia.Fx/Lighting/LightSceneCollector.cs")
-        self.assertIn("test.ravia", items)
+        self.assertIn("test.rendering", items)
         self.assertNotIn("test.integration", items)
 
     def test_sample_suites_do_not_displace_library_suites_for_src_products(self):
@@ -267,17 +269,17 @@ class QuickTests(unittest.TestCase):
         self.assertIn("test.web", items)
         self.assertNotIn("test.samples.m16.web", items)
         items, _ = self.choose("src/Ravia.Lottie/LottieEvaluator.cs")
-        self.assertIn("test.ravia", items)
+        self.assertIn("test.rendering", items)
         self.assertNotIn("test.samples.m2a2", items)
         items, _ = self.choose("samples/Ravia.Samples.M14/Program.cs")
         self.assertIn("test.samples.m14", items)
-        self.assertNotIn("test.ravia", items)
+        self.assertFalse({"test.ravia", "test.rendering", "test.tools"} & set(items))
 
     def test_files_outside_every_project_are_tested_or_named(self):
         items, _ = self.choose("tools/ravia-model/budget.mjs")
         self.assertIn("model.test", items)
         items, _ = self.choose("templates/Ravia.Templates/content/ravia-app/RaviaStarterApp.Tests/AppWidgetTests.cs")
-        self.assertIn("test.integration", items)
+        self.assertIn("test.tools", items)
         for path in ("tools/vscode-extension/package.json", "tests/SurfaceTimeoutVerification/prepare_observer.py"):
             self.choose(path)
             self.assertEqual([path], self.choice.unchecked)
@@ -339,7 +341,7 @@ class QuickTests(unittest.TestCase):
     def test_rust_edit_runs_the_crate_tests(self):
         items, _ = self.choose("native/ravia_native/src/lib.rs")
         self.assertIn("rust.coverage.default", items)
-        self.assertNotIn("test.ravia", items)
+        self.assertFalse({"test.ravia", "test.rendering", "test.tools"} & set(items))
 
     def test_every_test_file_names_its_classes(self):
         files = subprocess.check_output(

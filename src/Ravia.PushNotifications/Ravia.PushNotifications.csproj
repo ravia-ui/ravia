@@ -12,10 +12,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Ravia.Tests" />
-  </ItemGroup>
-
-  <ItemGroup>
     <None Include="buildTransitive/Ravia.PushNotifications.props" Pack="true" PackagePath="buildTransitive/Ravia.PushNotifications.props" />
     <None Include="buildTransitive/Ravia.PushNotifications.props" Pack="true" PackagePath="build/Ravia.PushNotifications.props" />
   </ItemGroup>

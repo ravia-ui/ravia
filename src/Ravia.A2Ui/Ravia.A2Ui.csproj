@@ -16,7 +16,7 @@
                       PrivateAssets="all"
                       SetTargetFramework="TargetFramework=netstandard2.0"
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
-    <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.A2Ui.Tests" />
     <InternalsVisibleTo Include="Ravia.A2Ui.Video" />
   </ItemGroup>
 

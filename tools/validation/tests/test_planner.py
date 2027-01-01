@@ -21,9 +21,11 @@ ROOT = Path(__file__).resolve().parents[3]
 LSP = "src/Ravia.LanguageServer/Program.cs"
 LSP_TEST = "tests/Ravia.LanguageServer.Tests/WorkspaceAndDiscoveryTests.cs"
 ANDROID = "src/Ravia.Host.Android.Core/FrameDeliveryWatch.cs"
-SUITES = {"test.ravia", "test.integration", "test.rust", "test.sqlite", "test.portable", "test.macos", "test.compiler",
+SUITES = {"test.ravia", "test.rendering", "test.tools", "test.a2ui", "test.video", "test.audio", "test.camera",
+          "test.webview", "test.billing", "test.push", "test.integration", "test.rust", "test.sqlite", "test.portable", "test.macos", "test.compiler",
           "test.language-server", "test.web", "test.three", "test.samples.m10", "test.three.video",
-          "test.samples.m2a2", "test.samples.m14", "test.samples.m15", "test.samples.m16", "test.samples.m16.web"}
+          "test.samples.m2a2", "test.samples.m14", "test.samples.m15", "test.samples.m16", "test.samples.m16.web",
+          "test.samples.m7d.web"}
 IDE = {"ide.rider-bundle", "ide.vscode-bundle", "ide.tests"}
 
 
@@ -58,7 +60,8 @@ class RealRepository(unittest.TestCase):
     # Selections named in the assignment
 
     def test_required_filtered_suite_does_not_replace_an_independent_scan(self):
-        for suite, scan in (("test.ravia", "scan.project-files"), ("test.compiler", "scan.render-signature")):
+        for suite, scan in (("test.tools", "scan.project-files"), ("test.rendering", "scan.project-files-hosts"),
+                            ("test.compiler", "scan.render-signature")):
             with self.subTest(suite=suite):
                 composer = planner.Composer(None, self.graph, self.graph, self.manifest)
                 composer.select(scan, "A second edit reaches this scan")
@@ -111,7 +114,7 @@ class RealRepository(unittest.TestCase):
 
     def test_linked_android_source_selects_managed_cases_and_phone_hosts(self):
         plan = self.plan(ANDROID)
-        suite, = [item for item in plan["checks"] if item["check"] == "test.ravia"]
+        suite, = [item for item in plan["checks"] if item["check"] == "test.portable"]
         self.assertIsNone(suite["filter"])
         self.assertIn("android-core-frame", [item["group"] for item in suite["focus"]])
         self.assertIn("src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj",
@@ -123,7 +126,7 @@ class RealRepository(unittest.TestCase):
     def test_compiler_edit_reaches_its_broad_consumers(self):
         plan = self.plan("src/Ravia.Compiler/RaviaRazorGenerator.cs")
         self.assertEqual("affected", plan["mode"])
-        self.assertLessEqual({"test.ravia", "test.compiler", "test.language-server", "test.web",
+        self.assertLessEqual({"test.rendering", "test.tools", "test.a2ui", "test.compiler", "test.language-server", "test.web",
                               "test.three", "test.portable"}, self.ids(plan))
         self.assertLessEqual({"aot.M1", "aot.M16", "aot.mobile-android", "aot.mobile-ios",
                               "docs.build", "native.modes", "web.e2e"} | IDE,
@@ -137,17 +140,17 @@ class RealRepository(unittest.TestCase):
                 nodes = {item["node"].rsplit("/", 1)[-1] for item in plan["affected"]}
                 self.assertLessEqual({"Ravia.Samples.M2c.csproj", "Ravia.Samples.M2c.iOS.csproj",
                                       "Ravia.Samples.M2c.Android.csproj",
-                                      "Ravia.Samples.M8c2a.csproj", "Ravia.Tests.csproj",
+                                      "Ravia.Samples.M8c2a.csproj", "Ravia.Host.MacOS.Tests.csproj",
                                       "Ravia.Learn.Snippets.csproj"}, nodes)
-                self.assertIn("test.ravia", self.ids(plan))
-                self.assertFalse({"test.web", "test.three", "test.language-server"} & self.ids(plan))
+                self.assertLessEqual({"test.macos", "test.sqlite", "test.tools"}, self.ids(plan))
+                self.assertFalse({"test.ravia", "test.rendering", "test.web", "test.three", "test.language-server"} & self.ids(plan))
                 self.assertLessEqual({"aot.M2c", "aot.mobile-android", "aot.mobile-ios",
                                       "docs.build", "package.pack", "package.verify"},
                                      self.ids(plan, "integration_extras"))
 
     def test_maps_edit_reaches_native_and_web_adapters(self):
         plan = self.plan("src/Ravia.Maps/Ravia.Maps.csproj")
-        self.assertLessEqual({"test.ravia", "test.web"}, self.ids(plan))
+        self.assertLessEqual({"test.rendering", "test.maps", "test.maplibre", "test.web"}, self.ids(plan))
         self.assertNotIn("test.three", self.ids(plan))
         self.assertLessEqual({"aot.M5c2", "web.e2e", "web.parity", "docs.build", "package.verify"},
                              self.ids(plan, "integration_extras"))
@@ -159,7 +162,7 @@ class RealRepository(unittest.TestCase):
                              self.ids(plan))
         self.assertFalse({"rust.lint.no-software", "test.web", "test.language-server"} & self.ids(plan))
         # This class evaluates the M10 project. Tests that only read project files stay out.
-        filters = {item["check"]: item["filter"] for item in plan["checks"] if item["check"] in ("test.ravia", "test.integration")}
+        filters = {item["check"]: item["filter"] for item in plan["checks"] if item["check"] in ("test.ravia", "test.rendering", "test.tools", "test.integration")}
         self.assertEqual({"test.integration": "FullyQualifiedName~LaneEM9IsolatedBuildsAndNativeModesTests"}, filters)
         self.assertLessEqual({"aot.M10", "aot.mobile-android", "aot.mobile-ios", "rust.mobile",
                               "build.android-three", "build.ios-three"},
@@ -189,7 +192,7 @@ class RealRepository(unittest.TestCase):
                                          **{p: added[p] for p in paths if p in added}})
 
     def test_renaming_or_deleting_a_linked_source_keeps_its_former_consumers(self):
-        tests = "tests/Ravia.Tests/Ravia.Tests.csproj"
+        tests = "tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj"
         text = self.tree.read([tests])[tests]
         unlinked = b"\n".join(line for line in text.splitlines() if b"FrameDeliveryWatch" not in line)
         renamed = "src/Ravia.Host.Android.Core/DeliveryWatch.cs"
@@ -201,7 +204,7 @@ class RealRepository(unittest.TestCase):
             with self.subTest(name):
                 # Without the csproj in the change list, only the prior graph knows the link.
                 plan = self.plan(*paths, current=graph.build(tree, self.manifest))
-                self.assertIn("test.ravia", self.ids(plan))
+                self.assertIn("test.portable", self.ids(plan))
                 self.assertIn("aot.mobile-android", self.ids(plan, "integration_extras"))
 
     def test_a_deleted_file_nobody_owned_escalates(self):
@@ -289,17 +292,17 @@ class RealRepository(unittest.TestCase):
 
     def test_known_readers_of_phone_and_sample_files_are_selected(self):
         cases = {
-            "src/Ravia.Audio.Android/AndroidAudioPlayer.cs": ("test.ravia", "AndroidListenerLifetimeTests"),
-            "src/Ravia.Audio.Android/AndroidAudioCapture.cs": ("test.ravia", "LaneDW3aReviewRound2Tests"),
-            "src/Ravia.WebView.Android/AndroidWebViewInstance.cs": ("test.ravia", "LaneDW3aReviewRound2Tests"),
-            "src/Ravia.Billing.Android/native/build.gradle.kts": ("test.ravia", "LaneDW3bBoundaryAbiAndZeroGcTests"),
-            "src/Ravia.Host.Android.Core/RaviaView.cs": ("test.ravia", "AndroidListenerLifetimeTests"),
-            "src/Ravia.Camera.Android/AndroidCameraService.cs": ("test.ravia", "AndroidListenerLifetimeTests"),
+            "src/Ravia.Audio.Android/AndroidAudioPlayer.cs": ("test.tools", "AndroidListenerLifetimeTests"),
+            "src/Ravia.Audio.Android/AndroidAudioCapture.cs": ("test.tools", "LaneDW3aReviewRound2Tests"),
+            "src/Ravia.WebView.Android/AndroidWebViewInstance.cs": ("test.tools", "LaneDW3aReviewRound2Tests"),
+            "src/Ravia.Billing.Android/native/build.gradle.kts": ("test.tools", "LaneDW3bBoundaryAbiAndZeroGcTests"),
+            "src/Ravia.Host.Android.Core/RaviaView.cs": ("test.tools", "AndroidListenerLifetimeTests"),
+            "src/Ravia.Camera.Android/AndroidCameraService.cs": ("test.tools", "AndroidListenerLifetimeTests"),
             "samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj": ("test.macos", "M9CoverageHardeningTests"),
             "samples/Ravia.Samples.M2c.iOS/Ravia.Samples.M2c.iOS.csproj": ("test.integration", "MobileNativeAotDefaultsTests"),
             "src/Ravia.Host.iOS/Ravia.Host.iOS.csproj": ("test.integration", "MobileNativeAotDefaultsTests"),
             "src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj":
-                ("test.ravia", "LaneEW4aCngConfigPluginsTests")}
+                ("test.tools", "LaneEW4aCngConfigPluginsTests")}
         for path, (suite, name) in cases.items():
             with self.subTest(path):
                 found = [item for item in self.plan(path)["checks"] if item["check"] == suite]
@@ -326,7 +329,7 @@ class RealRepository(unittest.TestCase):
     def test_a_deleted_file_keeps_the_tests_that_read_it(self):
         path = "src/Ravia.Audio.Android/AndroidAudioPlayer.cs"
         plan = self.plan(path, current=graph.build(self.overlay([path]), self.manifest))
-        suite, = [item for item in plan["checks"] if item["check"] == "test.ravia"]
+        suite, = [item for item in plan["checks"] if item["check"] == "test.tools"]
         self.assertIn("AndroidListenerLifetimeTests", [case["group"] for case in suite["focus"]])
 
     def test_generated_web_apps_are_checked_in_the_browser(self):
@@ -432,7 +435,7 @@ class RealRepository(unittest.TestCase):
             with self.subTest(path):
                 plan = self.plan(path)
                 self.assertEqual("affected", plan["mode"])
-                self.assertLessEqual({"test.ravia", "test.macos", "test.three", "rust.coverage.default",
+                self.assertLessEqual({"test.ravia", "test.rendering", "test.tools", "test.macos", "test.three", "rust.coverage.default",
                                       "rust.coverage.three"}, self.ids(plan))
                 self.assertLessEqual({"aot.M1", "aot.M10", "aot.M16", "aot.mobile-android", "aot.mobile-ios",
                                       "native.modes", "rust.software-optout"},

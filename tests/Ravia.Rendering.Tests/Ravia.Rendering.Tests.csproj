@@ -1,0 +1,124 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <DefineConstants>$(DefineConstants);RAVIA_DIAGNOSTICS;RAVIA_PREVIEW</DefineConstants>
+    <!-- Tests that load the generators read the exact Ravia.Compiler.dll of this build. -->
+    <RaviaCompilerFixture>true</RaviaCompilerFixture>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+
+  <!-- Helpers without test cases, one exact path each. -->
+  <ItemGroup>
+    <Compile Include="../Shared/BuiltFixtures.cs" Link="Shared/BuiltFixtures.cs" />
+    <Compile Include="../Shared/LaneCW2PickersAndShowcaseTests.Scene.cs" Link="Shared/LaneCW2PickersAndShowcaseTests.Scene.cs" />
+    <Compile Include="../Shared/LaneCW3bDataGridV2Tests.Host.cs" Link="Shared/LaneCW3bDataGridV2Tests.Host.cs" />
+    <Compile Include="../Shared/LaneCW3bGridV2Scene.cs" Link="Shared/LaneCW3bGridV2Scene.cs" />
+    <Compile Include="../Shared/LaneCW3bReorderSwipeTests.Scenes.cs" Link="Shared/LaneCW3bReorderSwipeTests.Scenes.cs" />
+    <Compile Include="../Shared/LaneCW3bSplitColorTests.Scenes.cs" Link="Shared/LaneCW3bSplitColorTests.Scenes.cs" />
+    <Compile Include="../Shared/LaneCW3bViewerTests.Scene.cs" Link="Shared/LaneCW3bViewerTests.Scene.cs" />
+    <Compile Include="../SharedData/Alpha2GapsTestsSupport.cs" Link="SharedData/Alpha2GapsTestsSupport.cs" />
+    <Compile Include="../SharedData/Alpha3GapsTestsSupport.cs" Link="SharedData/Alpha3GapsTestsSupport.cs" />
+    <Compile Include="../SharedData/ComponentRuntimeAndCodegenTestsSupport.cs" Link="SharedData/ComponentRuntimeAndCodegenTestsSupport.cs" />
+    <Compile Include="../SharedData/ImagePipelineTestsSupport.cs" Link="SharedData/ImagePipelineTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneAM16StylePerformanceTestsSupport.cs" Link="SharedData/LaneAM16StylePerformanceTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneAW4ImagePlaceholderTestsSupport.cs" Link="SharedData/LaneAW4ImagePlaceholderTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneBM15RenderCutoverAndCacheTestsSupport.cs" Link="SharedData/LaneBM15RenderCutoverAndCacheTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneBW1LocalizationTestsSupport.cs" Link="SharedData/LaneBW1LocalizationTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneCM15ControlPilotsTestsSupport.ControlsRendering.cs" Link="SharedData/LaneCM15ControlPilotsTestsSupport.ControlsRendering.cs" />
+    <Compile Include="../SharedData/LaneCM15ControlPilotsTestsSupport.ControlsRenderingWeb.cs" Link="SharedData/LaneCM15ControlPilotsTestsSupport.ControlsRenderingWeb.cs" />
+    <Compile Include="../SharedData/LaneCM16CompositePartsTestsSupport.ControlsPortableRendering.cs" Link="SharedData/LaneCM16CompositePartsTestsSupport.ControlsPortableRendering.cs" />
+    <Compile Include="../SharedData/LaneCM16CompositePartsTestsSupport.ControlsRendering.cs" Link="SharedData/LaneCM16CompositePartsTestsSupport.ControlsRendering.cs" />
+    <Compile Include="../SharedData/LaneCM16ControlAdoptionTestsSupport.cs" Link="SharedData/LaneCM16ControlAdoptionTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneCM16ControlInventoryTestsSupport.cs" Link="SharedData/LaneCM16ControlInventoryTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneCW4NavLinkAndUniversalLinksTestsSupport.cs" Link="SharedData/LaneCW4NavLinkAndUniversalLinksTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneCW5bRichTextAndA2UiAriaTestsSupport.cs" Link="SharedData/LaneCW5bRichTextAndA2UiAriaTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDM15HostOwnershipTestsSupport.cs" Link="SharedData/LaneDM15HostOwnershipTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDM16LiveAppearanceTestsSupport.cs" Link="SharedData/LaneDM16LiveAppearanceTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW1MobileImeAndBridgeTestsSupport.cs" Link="SharedData/LaneDW1MobileImeAndBridgeTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW2AccessibilityV2AndPredictiveBackTestsSupport.cs" Link="SharedData/LaneDW2AccessibilityV2AndPredictiveBackTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW2MultiWindowAndFileDropTestsSupport.HostMacOSRendering.cs" Link="SharedData/LaneDW2MultiWindowAndFileDropTestsSupport.HostMacOSRendering.cs" />
+    <Compile Include="../SharedData/LaneDW2MultiWindowAndFileDropTestsSupport.RenderingRuntime.cs" Link="SharedData/LaneDW2MultiWindowAndFileDropTestsSupport.RenderingRuntime.cs" />
+    <Compile Include="../SharedData/LaneDW3aTestSupport.cs" Link="SharedData/LaneDW3aTestSupport.cs" />
+    <Compile Include="../SharedData/LaneDW3cBackgroundAndCrashTestsSupport.cs" Link="SharedData/LaneDW3cBackgroundAndCrashTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW4bNativeViewAdapterTestsSupport.cs" Link="SharedData/LaneDW4bNativeViewAdapterTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW7aRendererSelectionAndCpuLoopTestsSupport.cs" Link="SharedData/LaneDW7aRendererSelectionAndCpuLoopTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneEM15DiagnosticsAndTestingTestsSupport.cs" Link="SharedData/LaneEM15DiagnosticsAndTestingTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingRuntimeGeneralToolsVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingRuntimeGeneralToolsVideo.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingTools.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingTools.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingVideo.cs" />
+    <Compile Include="../SharedData/LaneEW1AssetsAndGoldenFontTestsSupport.cs" Link="SharedData/LaneEW1AssetsAndGoldenFontTestsSupport.cs" />
+    <Compile Include="../SharedData/M4b2bEngineHooksTestsSupport.cs" Link="SharedData/M4b2bEngineHooksTestsSupport.cs" />
+    <Compile Include="../SharedData/M4eAssetsThemeDiLocalizationTestsSupport.cs" Link="SharedData/M4eAssetsThemeDiLocalizationTestsSupport.cs" />
+    <Compile Include="../SharedData/M5a1TypographyRichTextSelectionTestsSupport.RenderingRuntime.cs" Link="SharedData/M5a1TypographyRichTextSelectionTestsSupport.RenderingRuntime.cs" />
+    <Compile Include="../SharedData/M5a1TypographyRichTextSelectionTestsSupport.RenderingRuntimeTools.cs" Link="SharedData/M5a1TypographyRichTextSelectionTestsSupport.RenderingRuntimeTools.cs" />
+    <Compile Include="../SharedData/M5b1CursorsAndShortcutsTestsSupport.cs" Link="SharedData/M5b1CursorsAndShortcutsTestsSupport.cs" />
+    <Compile Include="../SharedData/M5b1GesturesAndDndTestsSupport.cs" Link="SharedData/M5b1GesturesAndDndTestsSupport.cs" />
+    <Compile Include="../SharedData/M5c2NativeEngineUnitTestsSupport.cs" Link="SharedData/M5c2NativeEngineUnitTestsSupport.cs" />
+    <Compile Include="../SharedData/M6a1AppBuilderAndBridgeTestsSupport.cs" Link="SharedData/M6a1AppBuilderAndBridgeTestsSupport.cs" />
+    <Compile Include="../SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRendering.cs" Link="SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRendering.cs" />
+    <Compile Include="../SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRenderingRuntime.cs" Link="SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRenderingRuntime.cs" />
+    <Compile Include="../SharedData/M6a1ExternalTextureHostTestsSupport.cs" Link="SharedData/M6a1ExternalTextureHostTestsSupport.cs" />
+    <Compile Include="../SharedData/M6a2ExternalTextureAhbTestsSupport.cs" Link="SharedData/M6a2ExternalTextureAhbTestsSupport.cs" />
+    <Compile Include="../SharedData/M6c1aVisualPolishTestsSupport.cs" Link="SharedData/M6c1aVisualPolishTestsSupport.cs" />
+    <Compile Include="../SharedData/PreWave2AbiSyncTestsSupport.cs" Link="SharedData/PreWave2AbiSyncTestsSupport.cs" />
+    <Compile Include="../SharedData/ProceduralMediaFixtures.cs" Link="SharedData/ProceduralMediaFixtures.cs" />
+    <Compile Include="../SharedData/RecordingOverlayBackend.cs" Link="SharedData/RecordingOverlayBackend.cs" />
+    <Compile Include="../SharedData/SafeAreaAndLifecycleTestsSupport.cs" Link="SharedData/SafeAreaAndLifecycleTestsSupport.cs" />
+    <Compile Include="../SharedData/SurfaceTimeoutRecoveryTestsSupport.cs" Link="SharedData/SurfaceTimeoutRecoveryTestsSupport.cs" />
+    <Compile Include="../SharedData/SwapchainTrackingRenderer.cs" Link="SharedData/SwapchainTrackingRenderer.cs" />
+    <Compile Include="../SharedData/VideoAndNativeHostTestsSupport.cs" Link="SharedData/VideoAndNativeHostTestsSupport.cs" />
+    <Compile Include="../SharedData/ViewPage.cs" Link="SharedData/ViewPage.cs" />
+    <Compile Include="../SharedData/Wave7AM14IntegrationTestsSupport.cs" Link="SharedData/Wave7AM14IntegrationTestsSupport.cs" />
+    <AdditionalFiles Include="../SharedData/M14SharedFormScene.ravia" Link="SharedData/M14SharedFormScene.ravia" />
+    <AdditionalFiles Include="../SharedData/TestCounter.razor" Link="SharedData/TestCounter.razor" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RaviaAsset Include="assets/**" />
+    <RaviaAsset Include="../SharedData/m14-badge.png" Link="assets/m14-badge.png" />
+    <Content Include="../../assets/fixtures/video/sample-clip.mp4" Link="Assets/sample-clip.mp4">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
+    <ProjectReference Include="../../src/Ravia.Fx/Ravia.Fx.csproj" />
+    <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../../src/Ravia.Lottie/Ravia.Lottie.csproj" />
+    <ProjectReference Include="../../src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
+    <ProjectReference Include="../../src/Ravia.Maps/Ravia.Maps.csproj" />
+    <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
+    <ProjectReference Include="../../src/Ravia.RichText/Ravia.RichText.csproj" />
+    <ProjectReference Include="../../src/Ravia.Testing/Ravia.Testing.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video.Apple/Ravia.Video.Apple.csproj" />
+    <ProjectReference Include="../../src/Ravia.Web/Ravia.Web.csproj" />
+    <ProjectReference Include="../Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj" />
+    <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+
+  <Import Project="../../src/Ravia.MapLibre/buildTransitive/Ravia.MapLibre.targets" />
+  <Import Project="../Shared/BuiltFixtures.targets" />
+</Project>

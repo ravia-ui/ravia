@@ -349,20 +349,20 @@ class LiveBoundaryCheckTests(unittest.TestCase):
         problems, checked = boundaries.check_private_consumers(manifest, self.tree, self.graph)
         self.assertGreater(checked, 40)
         self.assertTrue(
-            any("RangeSlider.cs" in p and "test.ravia" in p for p in problems),
+            any("RangeSlider.cs" in p and "test.rendering" in p for p in problems),
             problems,
         )
 
     def test_condition7_unregistered_controls_or_maps_consumer_class_fails_boundaries(self):
         for rel, body, expected_src in (
             (
-                "tests/Ravia.Tests/UnregisteredRangeSliderConsumerTests.cs",
+                "tests/Ravia.Rendering.Tests/UnregisteredRangeSliderConsumerTests.cs",
                 b"using Xunit;\npublic class UnregisteredRangeSliderConsumerTests {\n"
                 b"  [Fact] public void UsesSlider() { var _ = typeof(RangeSlider); }\n}\n",
                 "src/Ravia.Controls/Inputs/RangeSlider.cs",
             ),
             (
-                "tests/Ravia.Tests/UnregisteredMapControllerConsumerTests.cs",
+                "tests/Ravia.Rendering.Tests/UnregisteredMapControllerConsumerTests.cs",
                 b"using Xunit;\npublic class UnregisteredMapControllerConsumerTests {\n"
                 b"  [Fact] public void UsesMap() { var _ = typeof(MapController); }\n}\n",
                 "src/Ravia.Maps/MapController.cs",

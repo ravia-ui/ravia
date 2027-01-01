@@ -496,7 +496,7 @@ class Composer:
                 continue
             suite = self.suites.get(reader.project)
             # Directory-level / subprocess scanners in unrelated suites (e.g., packaging/adoption
-            # scanners in Ravia.Tests) defer to integration on proven-private body-only edits.
+            # scanners in Ravia.Tools.Tests) defer to integration on proven-private body-only edits.
             exact_file_hit = any(path == reader.target for path in found)
             trigger_mods = ({m for p in found for m in self.ownership.get(p, ())}
                             if found else ({self.node_module[built]} if built in self.node_module else set()))

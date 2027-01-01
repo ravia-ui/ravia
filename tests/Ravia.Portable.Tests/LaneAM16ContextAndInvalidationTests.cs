@@ -1671,4 +1671,122 @@ public sealed class LaneAM16ContextAndInvalidationTests
         Assert.Equal(1, root.Ancestor.Child.Grandchild!.RenderCount);
         Assert.True(host.IsMounted(root.Ancestor.Child.GrandchildId));
     }
+
+    private sealed class ProfilerStyleMissRoot : RaviaComponent
+    {
+        public bool WrapInEditor { get; set; }
+        public StyledLeaf? Leaf { get; private set; }
+
+        public override void Render(scoped ref FrameBuilder b)
+        {
+            _ = b.OpenCol(Ravia.Style.Default, componentId: b.OwnerId.Value, stableKey: 1u);
+            using (StyleScopeHandle h = WrapInEditor ? b.PushStyleScope(EditorScope) : default)
+            {
+                if (!b.TryGetChild(b.OwnerId, 1u, 1u, out StyledLeaf? leaf, out ComponentId leafId))
+                {
+                    leaf = new StyledLeaf();
+                    leafId = b.MountChild(b.OwnerId, 1u, 1u, leaf);
+                }
+
+                Leaf = leaf;
+                b.RenderChild(leaf, leafId, paramsChanged: false);
+            }
+
+            b.CloseCol();
+        }
+    }
+
+    private sealed class StyledLeaf : RaviaComponent
+    {
+        public bool TruncateThisFrame { get; set; }
+        public void TriggerDirty() => StateHasChanged();
+
+        public override void Render(scoped ref FrameBuilder b)
+        {
+            if (TruncateThisFrame)
+            {
+                _ = b.OpenCol(Ravia.Style.Default, componentId: b.OwnerId.Value, stableKey: 10u);
+                for (int i = 0; i < FrameArena.MaxNodes; i++)
+                {
+                    _ = b.Box(Ravia.Style.Default);
+                }
+
+                b.CloseCol();
+                return;
+            }
+
+            _ = b.Button("Profiled"u8, key: 1u);
+        }
+    }
+
+    [Fact]
+    public void A9b_ProfilerClassifiesStyleVersionAndStyleScopeMemoizationMissesAccurately()
+    {
+        using var arena = new FrameArena();
+        var host = new ComponentHost();
+        host.SetDiagnosticsAttached(true); // Enables memo profiler ring buffer via standard public diagnostics seam.
+        host.AttachStyleProvider(M16FakeStyleProviders.Glass);
+        var root = new ProfilerStyleMissRoot();
+        ComponentId rootId = host.MountRoot(root);
+        InteractionSnapshot snap = default;
+
+        // Frame 1: FirstRender.
+        host.BeginRenderFrame();
+        FrameBuilder fb1 = arena.BeginFrame(400f, 300f, 1f, in snap, host);
+        host.RenderRoot(ref fb1, rootId);
+        host.PruneUnvisitedChildren();
+
+        // Frame 2: Two coalesced non-palette style switches before render (Glass -> Default -> Compact)
+        //          must STILL attribute to MemoizationMissReason.StyleVersion (NOT DirtyState!).
+        host.AttachStyleProvider(M16FakeStyleProviders.Default, StyleImpact.Layout | StyleImpact.Paint);
+        host.AttachStyleProvider(M16FakeStyleProviders.Compact, StyleImpact.Layout | StyleImpact.Paint);
+        host.BeginRenderFrame();
+        FrameBuilder fb2 = arena.BeginFrame(400f, 300f, 1f, in snap, host);
+        host.RenderRoot(ref fb2, rootId);
+        host.PruneUnvisitedChildren();
+
+        // Frame 3: Move into EditorScope => MemoizationMissReason.StyleScope (NOT ArenaEvicted!).
+        root.WrapInEditor = true;
+        host.BeginRenderFrame();
+        FrameBuilder fb3 = arena.BeginFrame(400f, 300f, 1f, in snap, host);
+        host.RenderRoot(ref fb3, rootId);
+        host.PruneUnvisitedChildren();
+
+        // Frame 4: PaletteOnly invalidation followed by explicit StateHasChanged => MemoizationMissReason.DirtyState (NOT ThemeEpoch or StyleVersion!).
+        host.InvalidateStyles(host.StyleVersion + 1u, StyleImpact.PaletteOnly);
+        host.CompletePaletteOnlyRedraw();
+        root.Leaf!.TriggerDirty();
+        host.BeginRenderFrame();
+        FrameBuilder fb4 = arena.BeginFrame(400f, 300f, 1f, in snap, host);
+        host.RenderRoot(ref fb4, rootId);
+        host.PruneUnvisitedChildren();
+
+        // Frame 5-6: Truncated child (CachedArenaGeneration == 0) re-rendering with no style/scope change
+        //            must report MemoizationMissReason.ArenaEvicted (NOT StyleVersion/StyleScope) and 0 style miss increments!
+        root.Leaf.TruncateThisFrame = true;
+        root.Leaf.TriggerDirty();
+        host.BeginRenderFrame();
+        FrameBuilder fb5 = arena.BeginFrame(400f, 300f, 1f, in snap, host);
+        host.RenderRoot(ref fb5, rootId);
+        host.PruneUnvisitedChildren();
+
+        root.Leaf.TruncateThisFrame = false;
+        host.ResetStyleInvalidationStats();
+        host.BeginRenderFrame();
+        FrameBuilder fb6 = arena.BeginFrame(400f, 300f, 1f, in snap, host);
+        host.RenderRoot(ref fb6, rootId);
+        host.PruneUnvisitedChildren();
+        Assert.Equal(0L, host.StyleInvalidationStats.StyleVersionInvalidationMisses);
+        Assert.Equal(0L, host.StyleInvalidationStats.StyleScopeInvalidationMisses);
+
+        Span<MemoizationMissRecord> records = new MemoizationMissRecord[16];
+        int count = host.CopyMemoMissRecords(records, sinceSequence: 0L, out _);
+        Assert.Equal(6, count);
+        Assert.Equal(MemoizationMissReason.FirstRender, records[0].Reason);
+        Assert.Equal(MemoizationMissReason.StyleVersion, records[1].Reason);
+        Assert.Equal(MemoizationMissReason.StyleScope, records[2].Reason);
+        Assert.Equal(MemoizationMissReason.DirtyState, records[3].Reason);
+        Assert.Equal(MemoizationMissReason.DirtyState, records[4].Reason);
+        Assert.Equal(MemoizationMissReason.ArenaEvicted, records[5].Reason);
+    }
 }

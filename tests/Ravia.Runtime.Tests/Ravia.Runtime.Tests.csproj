@@ -22,6 +22,28 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../SharedData/LaneAM16StyleRuntimeTestsSupport.cs" Link="SharedData/LaneAM16StyleRuntimeTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneAW4ImagePlaceholderTestsSupport.cs" Link="SharedData/LaneAW4ImagePlaceholderTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneBM15RenderCutoverAndCacheTestsSupport.cs" Link="SharedData/LaneBM15RenderCutoverAndCacheTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneBW1LocalizationTestsSupport.cs" Link="SharedData/LaneBW1LocalizationTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW2MultiWindowAndFileDropTestsSupport.RenderingRuntime.cs" Link="SharedData/LaneDW2MultiWindowAndFileDropTestsSupport.RenderingRuntime.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingRuntimeGeneralToolsVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingRuntimeGeneralToolsVideo.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RuntimeGeneralTools.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RuntimeGeneralTools.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RuntimeTools.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RuntimeTools.cs" />
+    <Compile Include="../SharedData/M5a1TypographyRichTextSelectionTestsSupport.RenderingRuntime.cs" Link="SharedData/M5a1TypographyRichTextSelectionTestsSupport.RenderingRuntime.cs" />
+    <Compile Include="../SharedData/M5a1TypographyRichTextSelectionTestsSupport.RenderingRuntimeTools.cs" Link="SharedData/M5a1TypographyRichTextSelectionTestsSupport.RenderingRuntimeTools.cs" />
+    <Compile Include="../SharedData/M5a1TypographyRichTextSelectionTestsSupport.RuntimeTools.cs" Link="SharedData/M5a1TypographyRichTextSelectionTestsSupport.RuntimeTools.cs" />
+    <Compile Include="../SharedData/M6a1AppBuilderAndBridgeTestsSupport.cs" Link="SharedData/M6a1AppBuilderAndBridgeTestsSupport.cs" />
+    <Compile Include="../SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRenderingRuntime.cs" Link="SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRenderingRuntime.cs" />
+    <Compile Include="../SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRuntime.cs" Link="SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRuntime.cs" />
+    <Compile Include="../SharedData/M6a1ExternalTextureHostTestsSupport.cs" Link="SharedData/M6a1ExternalTextureHostTestsSupport.cs" />
+    <Compile Include="../SharedData/M6a2ExternalTextureAhbTestsSupport.cs" Link="SharedData/M6a2ExternalTextureAhbTestsSupport.cs" />
+    <Compile Include="../SharedData/PreWave2AbiSyncTestsSupport.cs" Link="SharedData/PreWave2AbiSyncTestsSupport.cs" />
+    <Compile Include="../SharedData/PreWave6AbiSyncTestsSupport.cs" Link="SharedData/PreWave6AbiSyncTestsSupport.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
   </ItemGroup>

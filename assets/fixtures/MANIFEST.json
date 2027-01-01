@@ -207,7 +207,7 @@
         "samples/Ravia.Samples.M3b/App.ravia.cs",
         "samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj",
         "samples/Ravia.Samples.M7d.Web.Browser/Ravia.Samples.M7d.Web.Browser.csproj",
-        "tests/Ravia.Tests/Ravia.Tests.csproj"
+        "tests/Ravia.Rendering.Tests/Ravia.Rendering.Tests.csproj"
       ]
     }
   ]

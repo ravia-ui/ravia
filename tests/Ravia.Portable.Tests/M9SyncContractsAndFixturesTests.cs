@@ -339,9 +339,24 @@ public sealed class M9SyncContractsAndFixturesTests
 
         string csprojText = File.ReadAllText(csprojPath);
         string coreSlnxText = File.ReadAllText(coreSlnxPath);
+
+        // Two Android frame rules are compiled from source on stand-in types. Exactly these two links are allowed; any other
+        // mention of an Android host still fails below.
+        string[] linkedAndroidRules =
+        [
+            "<Compile Include=\"../../src/Ravia.Host.Android.Core/AndroidChoreographerDriver.cs\" Link=\"Linked/AndroidChoreographerDriver.cs\" />",
+            "<Compile Include=\"../../src/Ravia.Host.Android.Core/FrameDeliveryWatch.cs\" Link=\"Linked/FrameDeliveryWatch.cs\" />",
+        ];
+        string projectGraphText = csprojText;
+        foreach (string link in linkedAndroidRules)
+        {
+            Assert.Contains(link, projectGraphText, StringComparison.Ordinal);
+            projectGraphText = projectGraphText.Replace(link, "", StringComparison.Ordinal);
+        }
+
         foreach (string bad in forbidden)
         {
-            Assert.DoesNotContain(bad, csprojText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(bad, projectGraphText, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(bad, coreSlnxText, StringComparison.OrdinalIgnoreCase);
         }
 

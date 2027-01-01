@@ -146,7 +146,7 @@ public sealed class MobileNativeAotDefaultsTests(ITestOutputHelper output)
         using var temp = new TempFolder();
         string project = Head(temp, head, packageMode: false);
         string withoutDefault = string.Join('\n', File.ReadAllLines(project).Where(static l => !l.Contains("<PublishAot", StringComparison.Ordinal)));
-        File.WriteAllText(project, withoutDefault);
+        File.WriteAllText(temp.Own(project), withoutDefault);
         bool android = tfm == AndroidTfm;
         string[] publish = android
             ? ["-p:Configuration=Release", "-p:_IsPublishing=true"]
@@ -482,6 +482,13 @@ public sealed class MobileNativeAotDefaultsTests(ITestOutputHelper output)
         }
 
         public string Root { get; }
+
+        /// <summary>Returns the path, or fails if it is not in this folder. <c>Head</c> also gives tracked samples.</summary>
+        public string Own(string path)
+        {
+            Assert.StartsWith(Root + Path.DirectorySeparatorChar, Path.GetFullPath(path), StringComparison.Ordinal);
+            return path;
+        }
 
         public void Dispose() => Directory.Delete(Root, recursive: true);
     }

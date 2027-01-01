@@ -10,6 +10,5 @@
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <ProjectReference Include="../Ravia.A2Ui/Ravia.A2Ui.csproj" />
     <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" />
-    <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
 </Project>

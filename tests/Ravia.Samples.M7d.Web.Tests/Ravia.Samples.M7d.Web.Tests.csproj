@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <RaviaNativeMode>ManagedOnly</RaviaNativeMode>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
+  </PropertyGroup>
+
+  <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../SharedData/LaneBM16WebCascadeEvaluator.cs" Link="SharedData/LaneBM16WebCascadeEvaluator.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
+    <ProjectReference Include="../../src/Ravia.RichText/Ravia.RichText.csproj" />
+    <ProjectReference Include="../../src/Ravia.A2Ui/Ravia.A2Ui.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
+    <ProjectReference Include="../../src/Ravia.Maps/Ravia.Maps.csproj" />
+    <ProjectReference Include="../../src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
+    <ProjectReference Include="../../src/Ravia.Audio/Ravia.Audio.csproj" />
+    <ProjectReference Include="../../src/Ravia.Web/Ravia.Web.csproj" />
+    <ProjectReference Include="../../src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video.Web/Ravia.Video.Web.csproj" />
+    <ProjectReference Include="../../src/Ravia.MapLibre.Web/Ravia.MapLibre.Web.csproj" />
+    <ProjectReference Include="../../src/Ravia.Audio.Web/Ravia.Audio.Web.csproj" />
+    <ProjectReference Include="../../src/Ravia.Camera.Web/Ravia.Camera.Web.csproj" />
+    <ProjectReference Include="../../samples/Ravia.Samples.M7d.Web/Ravia.Samples.M7d.Web.csproj" />
+    <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+</Project>

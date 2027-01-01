@@ -46,6 +46,7 @@ Coordinator adds a row **before** dispatch with the frozen expectations and name
 |---|---|---|---|---|---|
 | W0 | `8a29ffac` / `789a11a5`. The two commits between them change only `doc/build-improvement/` | One tooling worktree `dx/3-w0-b` (B), read-only inventories (A, C), independent freeze (D). Expected: exactly 59 frozen edges, no route, case or product line changes. No device used | `2125506f`, `f29fe881`, `371da5fa`. [Results](#w0-results), [gates on main](#gates-on-main), [reruns](#reruns-after-the-fixes) | [Decisions before each wave](dx3-w0-ledger.md#decisions-needed). Rollback: revert the tooling change as one commit, no data or product code depends on it | D finds the reruns on `371da5fa` sufficient, prefers a full run and considers a one-time exception defensible. Verified ref moved there with a one-time exception by the user. W1 released by a separate decision on the same day |
 | W1 | Step 1 `83728a24` above `371da5fa` (verified ref) | Coordinator (Step 1 planner narrowing, `keep_results.py`, `native_flavor.py`, shared registration), A (`dx/3-w1-a`: Three split + `assets/fixtures/`), B (`dx/3-w1-b`: 5 sample suites + `tests/SharedData/`), C (`dx/3-w1-c`: 5 Android source adapters + Feed A/B probes), D (independent freeze + Pass 1–3). Expected: 22 suites, 88 modules, 41 FE-01 / 0 FE-06 / 0 FE-07, 5,698 managed cases, 0 lost product lines. No physical device used (`R5CY744Z59A` untouched) | Step 1 `83728a24`; combined W1 committed as `7b8f3758` (tree `555e253e`; `compare-commit` `certifiable=true`, `kept=28`, `rerun=0`). [W1 results](#w1-results): 28/28 full-wave checks passed (`residual=0`) | Physical devices (`R5CY744Z59A`, iOS), live Play Billing/FCM credentials, DRM, Windows, Linux, intermittent F22/F23 (non-occurring), deferred `L1`. Both W1 hygiene follow-ups (`--logger trx` in `coverage:`, `smoke.py` in `verify-nuget-m16-styles.sh`) shipped in `43b8e422`. Rollback: revert `7b8f3758` (and `83728a24`) to `371da5fa` | D Pass 2 **`GO`**, Pass 3 **`ready-to-commit`** (`artifacts/dx3/w1/lane-d/post-wave-verify.md`). Committed at `7b8f3758`, `refs/ravia/verified-integration` advanced to `7b8f3758`, W1 lane worktrees removed. W2 released by user on 1 January 2027 |
+| W2 | `faacf79c` / `7b8f3758` (`43b8e422` is above it and not fully verified) | A (`dx/3-w2-a`: five Integration groups, nested builds, M7d.Web suite), B (`dx/3-w2-b`: remaining `Ravia.Tests` cases, FE-01), C (`dx/3-w2-c`: Video lifecycle tests), Coordinator (shared registration, combination A -> B -> C), D (freeze, verification). Expected: 32 suites, 98 modules, 0 FE-01, 5,698 managed cases plus new cases listed by name, 0 lost product lines, 13 public Video types unchanged, seek extraction deferred. No device used | [W2 results](#w2-results): 23 of 23 on tree `68efe736`, then 12 affected checks on `42fbba9c` | Full run of 28 planned checks (23 executed), no kept results, also settles `43b8e422`. Open: devices, DRM, Windows, Linux, F22/F23. Rollback: drop the uncommitted combination, or revert the one W2 commit. Verified ref stays at `7b8f3758` | D: ready to commit. W3 is not released |
 
 ## W0 results
 
@@ -231,3 +232,61 @@ Run 1 executed via `keep_results.py run --no-keep` (0 kept results, all 28 check
 | `android.adapter-consumers` (3-worker `adapters_legacy`) | 434.5 s | 205.3 s | **2.1× faster**, Feed B `93/93` SHA-256 OK |
 
 **Verification status & handoff note:** `43b8e422` is ***not fully verified*** — `refs/ravia/verified-integration` remains at **`7b8f3758`** until DX3 W2's full unkept wave run on `main` verifies `43b8e422` and W2 together (`make ci`, full 15-sample `aot.desktop`, `aot.mobile-*`, `docs.build`, `web.*`, `ide.*`, `android.consumers`, `rust.mobile`, `rust.software-optout`, `native.three-flavour` remain open obligations for `43b8e422`). Note for W2 hygiene: `Makefile`'s `clean-temp` currently deletes macOS Release sample intermediates (`samples/*/{bin,obj}/Release/net11.0/osx-arm64`) but omits mobile Release outputs (`net11.0-ios` / `net11.0-android`; ~5.0 GB cleaned manually at W1 closeout).
+
+## W2 results
+
+**1 January 2027, on top of `faacf79c`, in the commit that adds this section.** Full records are in `artifacts/dx3/w2/`, which Git ignores: `wave-ledger.json`, `wave-logs/`, `ci-archive/`, `containment-{2,3,4,5}/`, `coordinator/`, `lane-{a,b,c,d}/`. The review is in `.local/reviews/2027-01-01-dx3-w2/`.
+
+### What changed
+
+- **A:** the 27 classes of `Ravia.Integration.Tests` are in five groups (`integration_groups.json`) with declared child processes, fixtures and output places. `containment.py` runs each class alone and compares what it starts and writes with that list: 79 tests, nothing unexplained. `Ravia.Samples.M7d.Web.Tests` is new.
+- **B:** `Ravia.Tests` went from 1,821 to 28 cases. New suites: Rendering, Tools, A2Ui, Audio, Billing, Camera, PushNotifications, Video and WebView. **FE-01 went from 41 to 0.**
+- **C:** 66 new cases for Video lifecycle, seeking, late resources, DRM state and idle behavior. No public Video type and no Video product code changed. D confirmed the deferral of the seek extraction. Five older product problems, F1 to F5, are described in `lane-c/product-findings/README.md` and not fixed.
+- **Product files:** comments in two files, and `InternalsVisibleTo` for the new suites.
+
+### Review and verification
+
+- **Code review** by `gpt-6.3-astra` (high effort), five rounds, last verdict `clear`. All high and medium findings are fixed, except one part of H2, which was rejected with evidence that the reviewer accepted.
+- **Verifier D:** GO before the full run and **ready to commit** after it (`lane-d/w2-verify-delta.md`, `w2-post-wave.md`). D corrected its first GO: it had compared selected checks and not selected cases, and so missed two gaps that the review found. In 7,245 simulated edits the corrected routes lose no case.
+- **User decisions:** accept the wider routes for Sqlite, Compiler, RichText and Controls edits. Leave the namespace `Ravia.Tests` in 86 shared helper files. Fix later: `make test-lane` with a filter that matches nothing exits 0 (`Makefile:313`).
+
+### Full run without kept results on tree `68efe736`
+
+23 of 23 checks passed on the first run of each check, in 1 h 29 min (W1: 28 checks, 2 h 35 min). It also settles the open checks of `43b8e422`. The tree was the same before and after every check, `residual=0`.
+
+| Check | Time | Check | Time |
+|---|---:|---|---:|
+| `ci.full` | 2,266 s | `android.adapter-consumers` | 238 s |
+| `package.verify-three` | 559 s | `native.three-flavour` | 172 s |
+| `android.source-and-pack` | 451 s | `rust.mobile` | 161 s |
+| `aot.mobile-android` | 308 s | `build.ios`, `build.ios-three` | 145 s, 106 s |
+| `package.pack-optional` | 303 s | `validation.selftest` | 143 s |
+| `aot.mobile-ios` | 293 s | `docs.build` | 143 s |
+| `aot.desktop` | 283 s | The other 9 checks | 1 to 85 s each |
+
+- **Second attempts, timing only, in `aot.desktop`:** `Ravia.Samples.M14`, swapchain init 57.99 ms (limit 50 ms). `Ravia.Samples.M16`, swapchain init 131.19 ms (limit 50 ms) and first frame 140.34 ms (limit 100 ms). Both passed the second attempt.
+- **Cases:** 5,764 in 32 suites, 0 failed, 0 skipped. All 5,698 of W1 are there by name, arguments and number. The 66 others are the new Video cases.
+- **Coverage:** managed 333,882 of 370,567 lines, 90.10%. Rust 93.37% default, 93.46% Three, 97.60% M6b.
+- **Ignored files:** the same 22 paths as in W1 before the run, and the four Learn outputs after it.
+
+### Lines that the split had lost
+
+16 lines of W1 were not covered. **11 vary:** `RaviaApp.SmokeCheck.Provider.cs` 746–749 and 752–755 and `AssetPump.cs` 52–54 were not covered in the W0 baseline either, with the same code. **5 were lost,** because they needed tests of different suites in one process: `MapLibreNativeLoader.cs` 249–250, `RustNativeLibraryResolver.cs` 207 and `RaviaTestHost.cs` 254–255.
+
+Three direct tests cover them again (`coordinator/lines-recheck.txt`): `MapLibreNativeLoaderTests`, `RustFallbackResolverTests` and `RaviaTestHost_RefusesMainThreadActionsAfterDispose`. On tree `42fbba9c`, `keep_results.py` kept 21 results, including `ci.full`, and ran the 12 affected checks. All passed. The coverage numbers above belong to tree `68efe736`.
+
+### Open
+
+Physical devices (`R5CY744Z59A` was not used), DRM, Windows, Linux, and live Play Billing and FCM credentials. F22 and F23 did not occur and stay open. Video problems F1 to F5 need an owner. F1 and F3 first: a paused video can miss a seek, and a rejected frame can keep the loop busy.
+
+**Time.** `make ci` takes 38 min (41 min in W0), because Integration (17 min) and then Three (8 min) set its length. The split alone does not shorten it.
+
+**Everyday edits.** No run was timed again. The planner lists these cases for the three W0 edits (`make affected`):
+
+| Edit | Cases at W0 | Cases now | W0 time, warm |
+|---|---:|---:|---:|
+| Geometry overlay | 2 and Rust checks | 2 and Rust checks | 197 s |
+| M16 startup local | 1,925 | 36 | 240 s |
+| DataGrid radius | 5,407 | 2,680 | 1,813 s |
+
+The DataGrid edit still selects all 79 Integration cases, about 17 min. A filter for the classes that use DataGrid would avoid most of that, as W0 already noted. The user decided to make the Integration suite itself faster first, and to measure in the next wave.

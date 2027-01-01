@@ -41,13 +41,15 @@ CARGO_META_EDGES = frozenset({"cargo workspace", "cargo patch"})
 BINDGEN_MODULES = frozenset({"rust-bindings", "samples-m6b-crate"})
 ALLOWED_BINDGEN_OWNERS = frozenset({"rust-bindings", "samples-m6b", "tests-rust"})
 # These call the Ravia.Rust library. They may not run its bindgen targets or build the M6b crate.
-ALLOWED_RUST_API_CONSUMERS = ALLOWED_BINDGEN_OWNERS | frozenset({"learn-snippets", "tests-ravia"})
+ALLOWED_RUST_API_CONSUMERS = ALLOWED_BINDGEN_OWNERS | frozenset({"learn-snippets", "tests-integration", "tests-tools"})
+# These use the managed part of Ravia.Host, and with it the managed wrapper Ravia.Gpu, but nothing else that is native.
+HOST_AWARE_MANAGED_SUITES = frozenset({"tests-portable", "tests-camera", "tests-webview"})
 TOOLING_ONLY_MODULES = frozenset({"toolchain", "mobile-tools"})
 CORE_FORBIDDEN_TARGETS = frozenset({
     "gpu", "host", "host-desktop", "host-android", "host-android-core", "video-android", "host-ios", "native-paint", "native-images", "native-text", "native-gpu", "native-software", "native-engine", "native-three",
     "controls", "maps", "video", "three", "device-features", "testing", "rust-bindings",
     "samples-desktop", "samples-m2c", "samples-m10", "samples-m6b", "samples-m6b-crate",
-    "samples-web", "tests-ravia", "tests-engine", "tests-portable", "tests-maps", "tests-maplibre", "native-layout",
+    "samples-web", "tests-ravia", "tests-a2ui", "tests-audio", "tests-billing", "tests-camera", "tests-push", "tests-rendering", "tests-tools", "tests-video", "tests-webview", "tests-engine", "tests-portable", "tests-maps", "tests-maplibre", "native-layout",
 })
 MANAGED_ONLY_FORBIDDEN = frozenset({
     "gpu", "host-desktop", "host-android", "host-android-core", "video-android", "host-ios", "native-paint", "native-images", "native-text", "native-gpu", "native-software", "native-engine", "native-three",
@@ -759,9 +761,10 @@ def check_forbidden_dependencies(root, manifest, tree, g):
                             f"Production-to-test/sample dependency: {proj} -> {target} ({edge.kind} via {edge.via})"
                         )
 
-        # 5. ManagedOnly isolated test suites (other than host-aware tests-portable) cannot pull GPU/native.
-        if any(p in managed_only_suites for p in mod["projects"]) and mid != "tests-portable":
+        # 5. ManagedOnly isolated test suites cannot pull GPU/native. The host-aware ones may have the managed wrapper.
+        if any(p in managed_only_suites for p in mod["projects"]):
             own = BINDGEN_MODULES if mid in ALLOWED_BINDGEN_OWNERS else frozenset()
+            own |= {"gpu"} if mid in HOST_AWARE_MANAGED_SUITES else frozenset()
             for bad_mod in sorted((MANAGED_ONLY_FORBIDDEN - own) & set(mod_paths)):
                 problems.append(
                     f"ManagedOnly suite {mid} transitively pulls forbidden native/GPU module {bad_mod}: "
@@ -806,7 +809,7 @@ def check_independence_fixtures(root, manifest, tree, g, fixtures=None):
 
 # Check 4: Private Consumer Group Completeness (Condition 7 / Auditor Minor 3)
 
-# The runtime route runs all of Ravia.Tests and Ravia.Controls.Tests, while consumer classes across
+# The runtime route runs all that Ravia.Tests had before DX3 W2, and Ravia.Controls.Tests. The other consumer classes in
 # Ravia.Three.Tests, Ravia.Web.Tests, Ravia.Integration.Tests, Ravia.Host.MacOS.Tests,
 # Ravia.Sqlite.Tests, Ravia.Maps.Tests, and Ravia.MapLibre.Tests remain deferred to full CI.
 PRIVATE_CONSUMER_LEFT_TO_INTEGRATION = {

@@ -658,16 +658,6 @@ public sealed class Wave3AWebEdgeCaseCoverageTests
         _ = wakeups;
     }
 
-    [Fact]
-    public async Task M7dWebProgram_SelfCheck_And_ShutdownBrowserHosts()
-    {
-        int code = await Ravia.Samples.M7d.Web.Program.Main(["--self-check"]);
-        Assert.Equal(0, code);
-        int codeNoArgs = await Ravia.Samples.M7d.Web.Program.Main([]);
-        Assert.Equal(0, codeNoArgs);
-        Ravia.Samples.M7d.Web.Program.ShutdownBrowserHosts();
-    }
-
     private sealed class AllArenaKindsComponent : RaviaComponent
     {
         public override void Render(scoped ref FrameBuilder b)

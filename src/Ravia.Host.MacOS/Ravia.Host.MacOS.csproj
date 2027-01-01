@@ -12,7 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Tools.Tests" />
     <InternalsVisibleTo Include="Ravia.Host.MacOS.Tests" />
   </ItemGroup>
 

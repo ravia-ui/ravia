@@ -26,14 +26,16 @@ TIER1_FILTER="Category=WebParity"
 if [[ -n "$SCENARIO" ]]; then
     TIER1_FILTER="Category=WebParity&Scenario=$SCENARIO"
 fi
-if [[ "$SCENARIO" == "m16-global-styling" ]]; then
-    dotnet test -nr:false tests/Ravia.Samples.M16.Web.Tests/Ravia.Samples.M16.Web.Tests.csproj --filter "$TIER1_FILTER"
-elif [[ -z "$SCENARIO" ]]; then
-    dotnet test -nr:false tests/Ravia.Tests/Ravia.Tests.csproj --filter "$TIER1_FILTER"
-    dotnet test -nr:false tests/Ravia.Samples.M16.Web.Tests/Ravia.Samples.M16.Web.Tests.csproj --filter "$TIER1_FILTER"
-else
-    dotnet test -nr:false tests/Ravia.Tests/Ravia.Tests.csproj --filter "$TIER1_FILTER"
-fi
+# The suites that have cases for each scenario. A filter that matches nothing fails, so a moved case cannot pass unseen.
+case "$SCENARIO" in
+    "") TIER1_SUITES="Ravia.Tools.Tests Ravia.Web.Tests Ravia.Samples.M16.Web.Tests" ;;
+    m16-global-styling) TIER1_SUITES="Ravia.Samples.M16.Web.Tests" ;;
+    layout-flex-grid) TIER1_SUITES="Ravia.Tools.Tests Ravia.Web.Tests" ;;
+    *) TIER1_SUITES="Ravia.Tools.Tests" ;;
+esac
+for suite in $TIER1_SUITES; do
+    dotnet test -nr:false "tests/$suite/$suite.csproj" --filter "$TIER1_FILTER" -- RunConfiguration.TreatNoTestsAsError=true
+done
 
 echo "==> [M12p Tier 2] Building Ravia.Web.DevHost + Ravia.Samples.M7d.Web.Browser (Debug)"
 dotnet build -nr:false tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj -c Debug

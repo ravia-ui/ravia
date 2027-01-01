@@ -20,7 +20,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" ExcludeAssets="runtime" />
-    <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
 
   <Target Name="_SetRaviaAppNuspecProperties"

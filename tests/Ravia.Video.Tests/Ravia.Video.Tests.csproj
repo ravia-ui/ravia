@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <RaviaNativeMode>ManagedOnly</RaviaNativeMode>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <!-- Helpers without test cases, one exact path each. -->
+  <ItemGroup>
+    <Compile Include="../../src/Ravia.Video.Android/AndroidVideoFrameRules.cs" Link="Linked/AndroidVideoFrameRules.cs" />
+    <Compile Include="../../src/Ravia.Video.Android/AndroidVideoPlugin.cs" Link="Linked/AndroidVideoPlugin.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.GeneralVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.GeneralVideo.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingRuntimeGeneralToolsVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingRuntimeGeneralToolsVideo.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.RenderingVideo.cs" />
+    <Compile Include="../SharedData/VideoAndNativeHostTestsSupport.cs" Link="SharedData/VideoAndNativeHostTestsSupport.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video.Apple/Ravia.Video.Apple.csproj" />
+  </ItemGroup>
+</Project>

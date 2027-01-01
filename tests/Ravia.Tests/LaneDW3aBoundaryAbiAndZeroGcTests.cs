@@ -1,70 +1,11 @@
-using System.Text.RegularExpressions;
 using Ravia.Host;
-using Ravia.WebView.Apple;
 using Xunit;
 
 namespace Ravia.Tests;
 
 /// <summary>Lane D Wave 3a — Must-Fail #8 (WebView rows): Swift ABI parity, package boundaries and 0 B GC seam paths.</summary>
-public sealed partial class LaneDW3aBoundaryAbiAndZeroGcTests
+public sealed class LaneDW3aBoundaryAbiAndZeroGcTests
 {
-    [Fact]
-    public void AppleWebView_SwiftCdeclExports_MatchCSharpEntryPoints()
-    {
-        string root = LaneDW3aTestSupport.LocateRepoRoot();
-        string swiftDir = Path.Combine(root, "src", "Ravia.WebView.Apple", "native", "Sources", "RaviaWebViewApple");
-        var exported = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (string file in Directory.EnumerateFiles(swiftDir, "*.swift"))
-        {
-            foreach (Match m in CdeclRegex().Matches(File.ReadAllText(file)))
-            {
-                _ = exported.Add(m.Groups[1].Value);
-            }
-        }
-
-        string cs = File.ReadAllText(Path.Combine(root, "src", "Ravia.WebView.Apple", "AppleWebViewNativeMethods.cs"));
-        var imported = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (Match m in EntryPointRegex().Matches(cs))
-        {
-            _ = imported.Add(m.Groups[1].Value);
-        }
-
-        Assert.NotEmpty(exported);
-        Assert.Equal(exported, imported);
-        Assert.Equal(exported, new SortedSet<string>(AppleWebViewNativeMethods.EntryPoints, StringComparer.Ordinal));
-        Assert.Equal("RaviaWebViewApple", AppleWebViewNativeMethods.LibraryName);
-    }
-
-    [Fact]
-    public void PackageBoundaries_AndroidXOnlyInWebViewAndroid_NoMauiControls_CoreWebViewHostFree()
-    {
-        string root = LaneDW3aTestSupport.LocateRepoRoot();
-        string src = Path.Combine(root, "src");
-        foreach (string csproj in Directory.EnumerateFiles(src, "*.csproj", SearchOption.AllDirectories))
-        {
-            string text = File.ReadAllText(csproj);
-            string name = Path.GetFileNameWithoutExtension(csproj);
-            Assert.DoesNotContain("Include=\"Microsoft.Maui.Controls", text, StringComparison.Ordinal);
-            Assert.DoesNotContain("<UseMaui>true</UseMaui>", text, StringComparison.Ordinal);
-            if (name != "Ravia.WebView.Android")
-            {
-                Assert.DoesNotContain("Include=\"Xamarin.AndroidX.WebKit", text, StringComparison.Ordinal);
-            }
-        }
-
-        string webViewCore = File.ReadAllText(Path.Combine(src, "Ravia.WebView", "Ravia.WebView.csproj"));
-        Assert.DoesNotContain("Ravia.Host", webViewCore, StringComparison.Ordinal);
-        Assert.DoesNotContain("PackageReference", webViewCore, StringComparison.Ordinal);
-
-        string android = File.ReadAllText(Path.Combine(src, "Ravia.WebView.Android", "Ravia.WebView.Android.csproj"));
-        Assert.Contains("Xamarin.AndroidX.WebKit", android, StringComparison.Ordinal);
-        Assert.DoesNotContain("Media3", android, StringComparison.Ordinal);
-        Assert.DoesNotContain("Camera", android, StringComparison.Ordinal);
-
-        string props = File.ReadAllText(Path.Combine(root, "Directory.Packages.props"));
-        Assert.Matches("<PackageVersion Include=\"Xamarin.AndroidX.WebKit\" Version=\"[0-9.]+\" />", props);
-    }
-
     [Fact]
     public void ZeroGc_WebViewSteadyStateRerender_120Frames()
     {
@@ -129,10 +70,4 @@ public sealed partial class LaneDW3aBoundaryAbiAndZeroGcTests
             }
         }
     }
-
-    [GeneratedRegex("@_cdecl\\(\"([a-z0-9_]+)\"\\)")]
-    private static partial Regex CdeclRegex();
-
-    [GeneratedRegex("EntryPoint = \"([a-z0-9_]+)\"")]
-    private static partial Regex EntryPointRegex();
 }

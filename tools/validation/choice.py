@@ -108,7 +108,7 @@ class Choice:
     def closest(self, node):
         """The check that tests this project most directly.
 
-        Ravia.Tests comes late, as it builds the most. For non-sample products, sample suites come after library
+        A suite that builds more comes later. For non-sample products, sample suites come after library
         suites, and a suite that builds and starts apps comes last.
         """
         runs = [item for item in self.items if results.kind(item["command"]) != "exit code"
@@ -213,7 +213,7 @@ class Choice:
             for path in remaining_paths:
                 self.other(path, node)
         elif closest["check"] in self.edited:
-            # Only the closest suite counts. Ravia.Tests builds nearly everything, so its cases prove little.
+            # Only the closest suite counts. A broad suite builds nearly everything, so its cases prove little.
             self.why.append(f"{closest['check']}: {node} only through the changed cases")
         else:
             self.take(closest, f"the closest tests to {node}")

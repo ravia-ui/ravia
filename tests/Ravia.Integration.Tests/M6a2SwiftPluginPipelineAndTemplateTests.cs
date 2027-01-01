@@ -1,5 +1,10 @@
 using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using Ravia.Rust;
+using Ravia.Testing;
 using Xunit;
 
 namespace Ravia.Integration.Tests;
@@ -8,6 +13,51 @@ namespace Ravia.Integration.Tests;
 [Trait("Group", "templates")]
 public sealed unsafe partial class M6a2SwiftPluginPipelineAndTemplateTests
 {
+    private const string LiveTestLibraryName = "RaviaCameraAppleLiveTest";
+    private static int s_liveResolverRegistered;
+    private static string? s_liveFrameworkBinaryPath;
+    private static int s_liveResolverHits;
+    private static int s_swiftFramesReceived;
+    private static int s_lastSwiftSeq;
+    private static nint s_lastSwiftUserData;
+
+    [LibraryImport(LiveTestLibraryName, EntryPoint = "ravia_camera_apple_stream_test")]
+    private static partial int NativeStreamTest(int count, nint callback, nint userData);
+
+    private static void EnsureLiveTestResolver()
+    {
+        if (Interlocked.Exchange(ref s_liveResolverRegistered, 1) == 0)
+        {
+            RustNativeLibraryResolver.RegisterFallbackResolver(
+                typeof(M6a2SwiftPluginPipelineAndTemplateTests).Assembly,
+                ResolveLiveTestLibrary);
+        }
+    }
+
+    private static nint ResolveLiveTestLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
+    {
+        if (!string.Equals(libraryName, LiveTestLibraryName, StringComparison.Ordinal))
+        {
+            return 0;
+        }
+
+        string? path = Volatile.Read(ref s_liveFrameworkBinaryPath);
+        if (string.IsNullOrEmpty(path))
+        {
+            return 0;
+        }
+
+        Interlocked.Increment(ref s_liveResolverHits);
+        return NativeLibrary.TryLoad(path, assembly, searchPath, out nint handle) ? handle : 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnSwiftTestFrame(nint userData, int seq)
+    {
+        Interlocked.Increment(ref s_swiftFramesReceived);
+        Volatile.Write(ref s_lastSwiftSeq, seq);
+        Volatile.Write(ref s_lastSwiftUserData, userData);
+    }
 
     private static string FindRepoRoot()
     {
@@ -138,6 +188,84 @@ public sealed unsafe partial class M6a2SwiftPluginPipelineAndTemplateTests
                 ],
                 outDir);
             Assert.True(testExit == 0, $"Generated plugin tests failed ({testExit}):\n{testOut}\n{testErr}");
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public unsafe void LiveMacOsSwiftFramework_BuildsViaScriptAndStreamsZeroGcCallbacks()
+    {
+        if (!OperatingSystem.IsMacOS())
+        {
+            return;
+        }
+
+        string repoRoot = FindRepoRoot();
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"ravia-swift-xcf-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            string scriptPath = Path.Combine(repoRoot, "tools", "build-apple-xcframework.sh");
+            string packageDir = Path.Combine(repoRoot, "src", "Ravia.Camera.Apple", "native");
+            string outXcf = Path.Combine(tempRoot, "RaviaCameraApple.xcframework");
+
+            (int exit, string stdout, string stderr) = RunProcess(
+                "/bin/bash",
+                [scriptPath, packageDir, "RaviaCameraApple", outXcf, "--macos-only"],
+                repoRoot);
+            Assert.True(exit == 0, $"build-apple-xcframework.sh failed ({exit}):\nSTDOUT:\n{stdout}\nSTDERR:\n{stderr}");
+            Assert.True(Directory.Exists(outXcf));
+
+            string frameworkDir = Path.Combine(outXcf, "macos-arm64", "RaviaCameraApple.framework");
+            string binaryPath = Path.Combine(frameworkDir, "RaviaCameraApple");
+            string plistPath = Path.Combine(frameworkDir, "Info.plist");
+            Assert.True(File.Exists(binaryPath), $"Missing framework binary at {binaryPath}");
+            Assert.True(File.Exists(plistPath), $"Missing framework Info.plist at {plistPath}");
+
+            // Verify @rpath install name via otool -D.
+            (int otoolExit, string otoolOut, _) = RunProcess("/usr/bin/otool", ["-D", binaryPath], repoRoot);
+            Assert.Equal(0, otoolExit);
+            Assert.Contains("@rpath/RaviaCameraApple.framework/RaviaCameraApple", otoolOut, StringComparison.Ordinal);
+
+            // Load via NativeLibrary.SetDllImportResolver + [LibraryImport] and stream callbacks into [UnmanagedCallersOnly].
+            EnsureLiveTestResolver();
+            Volatile.Write(ref s_liveFrameworkBinaryPath, binaryPath);
+            Volatile.Write(ref s_liveResolverHits, 0);
+            delegate* unmanaged[Cdecl]<nint, int, void> cb = &OnSwiftTestFrame;
+            nint cbPtr = (nint)cb;
+
+            // Warmup triggers DllImportResolver + [LibraryImport] binding.
+            Volatile.Write(ref s_swiftFramesReceived, 0);
+            int warm = NativeStreamTest(2, cbPtr, new nint(1));
+            Assert.Equal(2, warm);
+            Assert.True(Volatile.Read(ref s_liveResolverHits) >= 1, "Expected NativeLibrary.SetDllImportResolver to resolve live Swift .framework.");
+
+            // Steady-state 100 callbacks must allocate 0 B on the managed GC heap.
+            int emitted = 0;
+            ZeroGcAssert.AssertZeroAllocations(
+                () =>
+                {
+                    Volatile.Write(ref s_swiftFramesReceived, 0);
+                    emitted = NativeStreamTest(100, cbPtr, new nint(42));
+                    if (emitted != 100)
+                    {
+                        throw new InvalidOperationException("Unexpected frame count.");
+                    }
+                },
+                warmupIterations: 4,
+                measuredIterations: 20,
+                label: "M6a2SwiftUnmanagedCallersOnlyStream");
+
+            Assert.Equal(100, emitted);
+            Assert.Equal(100, Volatile.Read(ref s_swiftFramesReceived));
+            Assert.Equal(99, Volatile.Read(ref s_lastSwiftSeq));
+            Assert.Equal(new nint(42), Volatile.Read(ref s_lastSwiftUserData));
         }
         finally
         {

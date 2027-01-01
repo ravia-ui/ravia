@@ -20,6 +20,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../SharedData/Wave9EM16F5IntegrationTestsSupport.cs" Link="SharedData/Wave9EM16F5IntegrationTestsSupport.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <ProjectReference Include="../../src/Ravia.A2Ui/Ravia.A2Ui.csproj" />

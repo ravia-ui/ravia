@@ -1343,7 +1343,6 @@ public sealed class LaneEM16TokenAdoptionAndLearnTests
             {
                 string fileName = Path.GetFileName(path);
                 if (fileName.Equals("Ravia.M16.FixtureLib.dll", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Equals("Ravia.Tests.dll", StringComparison.OrdinalIgnoreCase) ||
                     fileName.StartsWith("Ravia.Samples.", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;

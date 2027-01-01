@@ -13,8 +13,16 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Ravia.Gpu" />
     <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Tools.Tests" />
+    <InternalsVisibleTo Include="Ravia.Rendering.Tests" />
+    <InternalsVisibleTo Include="Ravia.Portable.Tests" />
+    <InternalsVisibleTo Include="Ravia.MapLibre.Tests" />
+    <InternalsVisibleTo Include="Ravia.Host.MacOS.Tests" />
+    <InternalsVisibleTo Include="Ravia.Compiler.Tests" />
+    <InternalsVisibleTo Include="Ravia.A2Ui.Tests" />
     <InternalsVisibleTo Include="Ravia.Integration.Tests" />
     <InternalsVisibleTo Include="Ravia.Runtime.Tests" />
+    <InternalsVisibleTo Include="Ravia.Video.Tests" />
     <InternalsVisibleTo Include="Ravia.Controls.Tests" />
     <InternalsVisibleTo Include="Ravia.Web" />
     <InternalsVisibleTo Include="Ravia.Three" />

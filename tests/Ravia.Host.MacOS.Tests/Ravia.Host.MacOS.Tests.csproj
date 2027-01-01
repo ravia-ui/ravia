@@ -18,8 +18,30 @@
     </PackageReference>
   </ItemGroup>
 
+  <Import Project="../../src/Ravia.Sqlite/buildTransitive/Ravia.Sqlite.targets" />
+
   <ItemGroup>
     <Compile Include="../Shared/TestEngineLibrary.cs" Link="Shared/TestEngineLibrary.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../SharedData/LaneDW1MobileImeAndBridgeTestsSupport.cs" Link="SharedData/LaneDW1MobileImeAndBridgeTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW2AccessibilityV2AndPredictiveBackTestsSupport.cs" Link="SharedData/LaneDW2AccessibilityV2AndPredictiveBackTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW2MultiWindowAndFileDropTestsSupport.HostMacOSRendering.cs" Link="SharedData/LaneDW2MultiWindowAndFileDropTestsSupport.HostMacOSRendering.cs" />
+    <Compile Include="../SharedData/LaneDW2MultiWindowAndFileDropTestsSupport.HostMacOSTools.cs" Link="SharedData/LaneDW2MultiWindowAndFileDropTestsSupport.HostMacOSTools.cs" />
+    <Compile Include="../SharedData/LaneDW3aTestSupport.cs" Link="SharedData/LaneDW3aTestSupport.cs" />
+    <Compile Include="../SharedData/LaneDW4bNativeViewAdapterTestsSupport.cs" Link="SharedData/LaneDW4bNativeViewAdapterTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW6aSystemMaterialEdrLowPowerTestsSupport.cs" Link="SharedData/LaneDW6aSystemMaterialEdrLowPowerTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW7aRendererSelectionAndCpuLoopTestsSupport.cs" Link="SharedData/LaneDW7aRendererSelectionAndCpuLoopTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW7bLiveStartupAndDialogTestsSupport.HostMacOSPortable.cs" Link="SharedData/LaneDW7bLiveStartupAndDialogTestsSupport.HostMacOSPortable.cs" />
+    <Compile Include="../SharedData/LaneDW7bLiveStartupAndDialogTestsSupport.HostMacOSPortableTools.cs" Link="SharedData/LaneDW7bLiveStartupAndDialogTestsSupport.HostMacOSPortableTools.cs" />
+    <Compile Include="../SharedData/M4b2bEngineHooksTestsSupport.cs" Link="SharedData/M4b2bEngineHooksTestsSupport.cs" />
+    <Compile Include="../SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSPortable.cs" Link="SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSPortable.cs" />
+    <Compile Include="../SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRendering.cs" Link="SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRendering.cs" />
+    <Compile Include="../SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRenderingRuntime.cs" Link="SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRenderingRuntime.cs" />
+    <Compile Include="../SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRuntime.cs" Link="SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSRuntime.cs" />
+    <Compile Include="../SharedData/SurfaceTimeoutRecoveryTestsSupport.cs" Link="SharedData/SurfaceTimeoutRecoveryTestsSupport.cs" />
+    <Compile Include="../SharedData/SwapchainTrackingRenderer.cs" Link="SharedData/SwapchainTrackingRenderer.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -27,5 +49,13 @@
     <ProjectReference Include="../../src/Ravia.Host.MacOS/Ravia.Host.MacOS.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Testing/Ravia.Testing.csproj" />
+    <ProjectReference Include="../../src/Ravia.RichText/Ravia.RichText.csproj" />
+    <ProjectReference Include="../../src/Ravia.Sqlite/Ravia.Sqlite.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
+    <ProjectReference Include="../../src/Ravia.Sqlite.Generators/Ravia.Sqlite.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="true"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 </Project>

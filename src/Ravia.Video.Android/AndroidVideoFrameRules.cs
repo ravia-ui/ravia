@@ -14,7 +14,7 @@ internal enum VideoFramePath
 }
 
 /// <summary>
-/// Rules for decoded Android video frames that need no Android types, so <c>Ravia.Tests</c> compiles this file too.
+/// Rules for decoded Android video frames that need no Android types, so <c>Ravia.Video.Tests</c> compiles this file too.
 /// </summary>
 internal static class AndroidVideoFrameRules
 {

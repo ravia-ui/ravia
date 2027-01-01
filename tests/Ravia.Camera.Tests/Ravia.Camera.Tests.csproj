@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <RaviaNativeMode>ManagedOnly</RaviaNativeMode>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="coverlet.collector">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <!-- Helpers without test cases, one exact path each. -->
+  <ItemGroup>
+    <Compile Include="../SharedData/LaneDW3aBoundaryAbiAndZeroGcTestsSupport.cs" Link="SharedData/LaneDW3aBoundaryAbiAndZeroGcTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW3aCameraCaptureTestsSupport.cs" Link="SharedData/LaneDW3aCameraCaptureTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW3aTestSupport.cs" Link="SharedData/LaneDW3aTestSupport.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraGeneral.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraGeneral.cs" />
+    <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" />
+    <Compile Include="../SharedData/M6a2CameraTestsSupport.cs" Link="SharedData/M6a2CameraTestsSupport.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" />
+    <ProjectReference Include="../../src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
+    <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,6 +1,7 @@
 """Every test suite declares exactly what it depends on, reads and builds."""
 
 import unittest
+import unittest.mock
 
 from legacyworld import World, csproj, project, suite
 import legacy_edges
@@ -86,9 +87,50 @@ class BudgetTests(unittest.TestCase):
         self.world.write(PURE, project(*(f"../../{csproj(name)}" for name in names), test=True))
         references = {"reference": [csproj(name) for name in names]}
         self.budget(references=references)
-        self.assertProblem(PURE, "21 direct references need a reason, because the limit is 20")
-        self.budget(references=references, reason="One reviewed exception")
-        self.assertEqual([], self.problems())
+        self.assertProblem(PURE, "21 direct references are above its limit of 20")
+        self.budget(references=references, reason="A reason alone does not raise the limit")
+        self.assertProblem(PURE, "21 direct references are above its limit of 20")
+        with unittest.mock.patch.dict(suite_budgets.LIMITS, {PURE: 21}):
+            self.assertEqual([], self.problems())
+            self.budget(references=references)
+            self.assertProblem(PURE, "21 direct references need a reason, because the limit is 20")
+        with unittest.mock.patch.dict(suite_budgets.LIMITS, {PURE: 20}):
+            self.assertProblem(PURE, "21 direct references are above its limit of 20")
+
+    def test_a_feature_suite_has_only_its_feature_whatever_its_budget_says(self):
+        name, host, gpu = "Ravia.Camera.Tests", csproj("Ravia.Host"), csproj("Ravia.Gpu")
+        suite_path = csproj(name, "tests")
+        for other in ("Ravia.Gpu", "Ravia.Controls", "Ravia.Testing", "Ravia.Audio", "Ravia.Camera.Android"):
+            self.world.add(csproj(other), project())
+        self.world.add(host, project(f"../../{gpu}"))
+
+        def problems(*references):
+            """The budget always says exactly what the project file says."""
+            self.world.add(suite_path, project(*(f"../../{path}" for path in references), test=True))
+            indirect = [gpu] if host in references and gpu not in references else []
+            budget = {"references": {"reference": sorted(references)}, "indirect": indirect, "build_triggers": ["native engine"]}
+            self.world.modules["camera"] = suite(name, budget, ["code"], id="camera")
+            return [problem for problem in self.problems() if suite_path in problem]
+        self.assertEqual([], problems(host))
+        for other in ("Ravia.Gpu", "Ravia.Controls", "Ravia.Testing", "Ravia.Audio", "Ravia.Camera.Android"):
+            with self.subTest(other):
+                found = problems(host, csproj(other))
+                self.assertEqual(1, len(found), found)
+                self.assertIn(f"{suite_path} -> {csproj(other)}", found[0])
+
+    def test_only_the_host_may_bring_the_wrapper_to_a_feature_suite(self):
+        """Another way to it changes neither the budget nor the modules that the suite reaches."""
+        name, host, gpu, apple = "Ravia.Camera.Tests", csproj("Ravia.Host"), csproj("Ravia.Gpu"), csproj("Ravia.Camera.Apple")
+        suite_path = csproj(name, "tests")
+        self.world.add(gpu, project())
+        self.world.add(host, project(f"../../{gpu}"))
+        self.world.add(suite_path, project(f"../../{host}", f"../../{apple}", test=True))
+        budget = {"references": {"reference": sorted([host, apple])}, "indirect": [gpu], "build_triggers": ["native engine"]}
+        self.world.modules["camera"] = suite(name, budget, ["code"], id="camera")
+        for references, count in (((), 0), ((f"../../{gpu}",), 1)):
+            self.world.add(apple, project(*references))
+            found = [problem for problem in self.problems() if suite_path in problem]
+            self.assertEqual(count, len(found), found)
 
     def test_sample_reached_directly_or_through_a_helper_must_be_temporary(self):
         self.world.write(csproj("Ravia.A"), project("../../" + SAMPLE))

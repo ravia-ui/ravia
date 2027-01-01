@@ -11,11 +11,18 @@ from pathlib import Path
 import coverage
 from graph import matches
 import hidden_work
+import integration_groups
 from legacy_edges import GENERAL_SUITE, LIST, MAX_DIRECT_REFERENCES, lists_references
 
 SHARED = ("samples/", "tests/")
 # Projects that make the build of an app or a test build and copy the native engine first.
 ENGINE_USERS = {f"src/{name}/{name}.csproj" for name in ("Ravia.Gpu", "Ravia.Host", "Ravia.Testing")}
+# Reviewed exceptions from MAX_DIRECT_REFERENCES. Such a suite also needs a reason in its budget.
+LIMITS = {"tests/Ravia.Integration.Tests/Ravia.Integration.Tests.csproj": 21}
+# Suites of one feature, with what they may reference besides their feature, its Apple adapter and FEATURE_BASE. Nothing
+# else, whatever the budget says. Ravia.Host brings the managed wrapper Ravia.Gpu, which nothing else may bring, also not their adapter.
+FEATURES = {"Audio": (), "Billing": (), "Camera": ("Ravia.Host",), "PushNotifications": (), "Video": (), "WebView": ("Ravia.Host",)}
+FEATURE_BASE = ("Ravia", "Ravia.Bridge", "Ravia.Compiler", "Ravia.Analyzers")
 BUILD_EDGES = {"crate", "build order", "build task", "tool"}
 
 
@@ -59,10 +66,24 @@ def measure(g, suite, managed_only=False):
     builds = {path for path, kind in inputs.items() if kind in BUILD_EDGES and path not in g.nodes}
     if not managed_only and g.prerequisites(suite) & ENGINE_USERS:
         builds.add("native engine")
-    if Path(suite).stem == hidden_work.BUILDING_SUITE:
+    if Path(suite).stem == hidden_work.grouped_suite():
         builds.add("builds inside tests")
     return {"references": dict(by_kind), "indirect": sorted(g.prerequisites(suite) - references.keys()),
             "data": sorted(data), "build_triggers": sorted(builds)}
+
+
+def beyond_feature(g, suite):
+    """Projects that the suite of one feature references or reaches, and may not. Other suites have none."""
+    feature = Path(suite).stem.removeprefix("Ravia.").removesuffix(".Tests")
+    if feature not in FEATURES:
+        return []
+    allowed = {*FEATURE_BASE, *FEATURES[feature], f"Ravia.{feature}", f"Ravia.{feature}.Apple"}
+    reached = g.prerequisites(suite)
+
+    def through_host_alone(node):
+        users = {Path(each).stem for each in (suite, *reached) if node in g.references.get(each, {})}
+        return Path(node).stem == "Ravia.Gpu" and users == {"Ravia.Host"}
+    return sorted(node for node in reached if Path(node).stem not in allowed and not through_host_alone(node))
 
 
 def difference(name, declared, actual):
@@ -84,8 +105,12 @@ def check_suite(suite, module, g, manifest, listed):
         named = [[f"{target} ({kind})" for kind, targets in references.items() for target in targets]
                  for references in (budget["references"] or {}, actual["references"])]
         problems += difference("reference", *named)
-        if len(named[1]) > MAX_DIRECT_REFERENCES and not budget["reason"]:
+        limit = LIMITS.get(suite, MAX_DIRECT_REFERENCES)
+        if len(named[1]) > limit:
+            problems.append(f"{len(named[1])} direct references are above its limit of {limit}")
+        elif len(named[1]) > MAX_DIRECT_REFERENCES and not budget["reason"]:
             problems.append(f"{len(named[1])} direct references need a reason, because the limit is {MAX_DIRECT_REFERENCES}")
+    problems += [f"may not depend on this project, because it tests one feature: {route(g, suite, node)}" for node in beyond_feature(g, suite)]
 
     declared = [glob for name in module["fixtures"] for glob in manifest["fixtures"][name]["inputs"]]
     shared = {node for node in g.prerequisites(suite)
@@ -115,4 +140,4 @@ def check(root, manifest, g, reached, frozen):
     for module in manifest["modules"]:
         if module["suite_budget"] is not None and not set(module["projects"]) & set(found):
             problems.append(f"Suite budget: module {module['id']} has a budget but no test suite")
-    return problems
+    return problems + integration_groups.check(root, g)

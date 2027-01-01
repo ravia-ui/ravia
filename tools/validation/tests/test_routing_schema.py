@@ -444,7 +444,7 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
                               "artifacts/nuget-previous"}, set(consumer["tools"]))
 
     def test_all_manifest_modules_have_canonical_layer_and_owner_matching_inventory(self):
-        self.assertEqual(88, len(self.manifest["modules"]))
+        self.assertEqual(98, len(self.manifest["modules"]))
         for module in self.manifest["modules"]:
             mid = module["id"]
             self.assertIn(mid, inventory_audit.AREA_BY_MODULE, mid)
@@ -458,7 +458,8 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
         node_to_mod = {p: m["id"] for m in self.manifest["modules"] for p in m["projects"]}
         key_owners = ("maps", "maps-web", "web", "engine", "gpu", "native-frame", "native-engine", "controls", "host-android",
                       "native-paint", "native-images", "native-text", "native-gpu", "native-software", "host-android-core", "video-android",
-                      "rust-bindings", "sqlite", "tests-ravia", "tests-integration", "tests-rust", "tests-sqlite", "tests-runtime", "tests-controls", "tests-portable", "tests-maps", "tests-maplibre")
+                      "rust-bindings", "sqlite", "tests-ravia", "tests-rendering", "tests-tools", "tests-a2ui", "tests-video", "tests-audio", "tests-camera",
+                      "tests-webview", "tests-billing", "tests-push", "tests-integration", "tests-rust", "tests-sqlite", "tests-runtime", "tests-controls", "tests-portable", "tests-maps", "tests-maplibre")
         for mid in key_owners:
             mod = by_id[mid]
             self.assertTrue(mod["allowed_dependencies"], f"{mid} missing allowed_dependencies")
@@ -470,7 +471,7 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
             }
             self.assertLessEqual(actual_deps, set(mod["allowed_dependencies"]),
                                  f"{mid} actual direct deps exceed allowed_dependencies")
-        for mid in ("tests-ravia", "tests-integration", "tests-rust", "tests-portable"):
+        for mid in ("tests-rendering", "tests-tools", "tests-integration", "tests-rust", "tests-portable"):
             self.assertTrue(by_id[mid]["fixtures"], f"{mid} missing declared fixtures")
         for mod in self.manifest["modules"]:
             for kind in ("contract_inputs", "private_inputs"):
@@ -512,18 +513,18 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
         self.assertEqual({}, bad)
 
     def test_sibling_edge_for_suite_runs_unfiltered_and_maplibre_web_stays_scoped(self):
-        # Editing Ravia.MapLibre.Web must NOT drag in unfiltered desktop test.ravia via maps.sibling_edges[0].
+        # Editing Ravia.MapLibre.Web must NOT drag in unfiltered desktop test.rendering via maps.sibling_edges[0].
         web_plan = self._plan("src/Ravia.MapLibre.Web/BrowserMapLibreEngine.QueriesSpritesAndEnvironment.cs")
-        ravia_checks = [c for c in web_plan["checks"] if c["check"] == "test.ravia"]
-        for c in ravia_checks:
-            self.assertNotIn("sibling edge to tests-ravia", " ".join(c["reasons"]))
+        rendering_checks = [c for c in web_plan["checks"] if c["check"] == "test.rendering"]
+        for c in rendering_checks:
+            self.assertNotIn("sibling edge to tests-rendering", " ".join(c["reasons"]))
 
         # When a sibling_edge DOES fire for a suite:true check alongside a reader/focus filter,
         # it must schedule the suite unfiltered (via self.whole), never silently swallowed by a narrow reader filter.
         maps_plan = self._plan("src/Ravia.Maps/WebMercatorProjection.cs")
-        ravia_entry, = [c for c in maps_plan["checks"] if c["check"] == "test.ravia"]
-        self.assertIsNone(ravia_entry["filter"])
-        self.assertIn("sibling edge to tests-ravia", " ".join(ravia_entry["reasons"]))
+        rendering_entry, = [c for c in maps_plan["checks"] if c["check"] == "test.rendering"]
+        self.assertIsNone(rendering_entry["filter"])
+        self.assertIn("sibling edge to tests-rendering", " ".join(rendering_entry["reasons"]))
 
     def test_dx3_w1_private_consumers_and_android_adapter_pack_targets_routing(self):
         # Moved sample tests stay covered on private edits to native layers and controls.

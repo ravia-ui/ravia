@@ -22,6 +22,16 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../SharedData/LaneCM15ControlPilotsTestsSupport.ControlsRendering.cs" Link="SharedData/LaneCM15ControlPilotsTestsSupport.ControlsRendering.cs" />
+    <Compile Include="../SharedData/LaneCM15ControlPilotsTestsSupport.ControlsRenderingWeb.cs" Link="SharedData/LaneCM15ControlPilotsTestsSupport.ControlsRenderingWeb.cs" />
+    <Compile Include="../SharedData/LaneCM15ControlPilotsTestsSupport.ControlsWeb.cs" Link="SharedData/LaneCM15ControlPilotsTestsSupport.ControlsWeb.cs" />
+    <Compile Include="../SharedData/LaneCM16CompositePartsTestsSupport.ControlsPortableRendering.cs" Link="SharedData/LaneCM16CompositePartsTestsSupport.ControlsPortableRendering.cs" />
+    <Compile Include="../SharedData/LaneCM16CompositePartsTestsSupport.ControlsRendering.cs" Link="SharedData/LaneCM16CompositePartsTestsSupport.ControlsRendering.cs" />
+    <Compile Include="../SharedData/LaneCW4NavLinkAndUniversalLinksTestsSupport.cs" Link="SharedData/LaneCW4NavLinkAndUniversalLinksTestsSupport.cs" />
+    <Compile Include="../SharedData/M4eAssetsThemeDiLocalizationTestsSupport.cs" Link="SharedData/M4eAssetsThemeDiLocalizationTestsSupport.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />

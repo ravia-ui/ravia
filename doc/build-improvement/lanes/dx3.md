@@ -2,7 +2,7 @@
 
 [Plan](../dx3.plan.md) · [Checklist](../milestones/dx3.md) · [Evidence](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**Schedule of record.** W0 is on `main` at `371da5fa`. W1 is complete on `main` at `7b8f3758` (`refs/ravia/verified-integration`; Step 1 at `83728a24`, [W1 results](../dx3-evidence.md#w1-results), Verifier D **`ready-to-commit`**, W1 lane worktrees removed). Pre-W2 Tier 1 + Tier 2 validation speedups (including both W1 hygiene follow-ups) landed on `main` at `43b8e422` (targeted live verification passed; *not fully verified* until W2's full wave run). **W2 is released** with verified ref `7b8f3758` and task base `43b8e422` (or the clean `main` HEAD after the W2-release docs commit). W3–W5 remain pending. A, B and C may work concurrently within one released wave. D verifies independently. The coordinator combines the work. On a smaller team serialize assignments, preserving independent review. Agent concurrency and test-process concurrency are separate decisions.
+**Schedule of record.** W0 is on `main` at `371da5fa`. W1 is complete on `main` at `7b8f3758` (`refs/ravia/verified-integration`; Step 1 at `83728a24`, [W1 results](../dx3-evidence.md#w1-results), Verifier D **`ready-to-commit`**, W1 lane worktrees removed). W2 is verified on `main` together with the speedups of `43b8e422` ([W2 results](../dx3-evidence.md#w2-results)). **W3 is not released.** W3–W5 remain pending. A, B and C may work concurrently within one released wave. D verifies independently. The coordinator combines the work. On a smaller team serialize assignments, preserving independent review. Agent concurrency and test-process concurrency are separate decisions.
 
 ```text
 W0 inventory + guard proof

@@ -25,10 +25,34 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../src/Ravia.Host.Android.Core/AndroidChoreographerDriver.cs" Link="Linked/AndroidChoreographerDriver.cs" />
+    <Compile Include="../../src/Ravia.Host.Android.Core/FrameDeliveryWatch.cs" Link="Linked/FrameDeliveryWatch.cs" />
+    <Compile Include="../SharedData/ImagePipelineTestsSupport.cs" Link="SharedData/ImagePipelineTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneAM16StylePerformanceTestsSupport.cs" Link="SharedData/LaneAM16StylePerformanceTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneCM16CompositePartsTestsSupport.ControlsPortableRendering.cs" Link="SharedData/LaneCM16CompositePartsTestsSupport.ControlsPortableRendering.cs" />
+    <Compile Include="../SharedData/LaneCM16ControlAdoptionTestsSupport.cs" Link="SharedData/LaneCM16ControlAdoptionTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneCM16ControlInventoryTestsSupport.cs" Link="SharedData/LaneCM16ControlInventoryTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDM15HostOwnershipTestsSupport.cs" Link="SharedData/LaneDM15HostOwnershipTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDM16LiveAppearanceTestsSupport.cs" Link="SharedData/LaneDM16LiveAppearanceTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW3aTestSupport.cs" Link="SharedData/LaneDW3aTestSupport.cs" />
+    <Compile Include="../SharedData/LaneDW3cBackgroundAndCrashTestsSupport.cs" Link="SharedData/LaneDW3cBackgroundAndCrashTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW6aSystemMaterialEdrLowPowerTestsSupport.cs" Link="SharedData/LaneDW6aSystemMaterialEdrLowPowerTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneDW7bLiveStartupAndDialogTestsSupport.HostMacOSPortable.cs" Link="SharedData/LaneDW7bLiveStartupAndDialogTestsSupport.HostMacOSPortable.cs" />
+    <Compile Include="../SharedData/LaneDW7bLiveStartupAndDialogTestsSupport.HostMacOSPortableTools.cs" Link="SharedData/LaneDW7bLiveStartupAndDialogTestsSupport.HostMacOSPortableTools.cs" />
+    <Compile Include="../SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSPortable.cs" Link="SharedData/M6a1CoverageAndEdgeCasesTestsSupport.HostMacOSPortable.cs" />
+    <Compile Include="../SharedData/M6c2aPackagingAndHotReloadTestsSupport.cs" Link="SharedData/M6c2aPackagingAndHotReloadTestsSupport.cs" />
+    <Compile Include="../SharedData/PreWave6AbiSyncTestsSupport.cs" Link="SharedData/PreWave6AbiSyncTestsSupport.cs" />
+    <Compile Include="../SharedData/PreWave9M16SyncTestsSupport.cs" Link="SharedData/PreWave9M16SyncTestsSupport.cs" />
+    <Compile Include="../SharedData/SafeAreaAndLifecycleTestsSupport.cs" Link="SharedData/SafeAreaAndLifecycleTestsSupport.cs" />
+    <Compile Include="../SharedData/ViewPage.cs" Link="SharedData/ViewPage.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
     <ProjectReference Include="../Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj" />
+    <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
   </ItemGroup>
 </Project>

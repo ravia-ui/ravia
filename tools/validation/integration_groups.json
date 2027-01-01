@@ -1,0 +1,693 @@
+{
+  "_about": [
+    "The groups of Ravia.Integration.Tests and what each test class may do. One assembly, run in groups with a filter.",
+    "commands: tool and first argument -> working directories. tools/validation/launches.py reads both from the C# file.",
+    "fixtures: BuiltFixtures.Get names. reads: repository folders and files that the class names. writes: names of places.",
+    "children: toolchains (dotnet and utility always count) and programs that the commands start themselves. Only a run shows them, and the containment run checks them."
+  ],
+  "suite": "tests/Ravia.Integration.Tests/Ravia.Integration.Tests.csproj",
+  "places": {
+    "private-temp": {
+      "sharing": "private",
+      "paths": [
+        "<temp>/**"
+      ],
+      "about": "Folders with a unique name under $RAVIA_RUN_TMP, $TMPDIR or /private/tmp. The test deletes them"
+    },
+    "source-debug": {
+      "sharing": "exclusive",
+      "paths": [
+        "src/*/bin/Debug/**",
+        "src/*/obj/**",
+        "tools/Ravia.Analyzers/bin/Debug/**",
+        "tools/Ravia.Analyzers/obj/**"
+      ],
+      "about": "In-place Debug outputs of the projects that a nested build references, and of the analyzers"
+    },
+    "source-release": {
+      "sharing": "exclusive",
+      "paths": [
+        "src/*/bin/Release/**",
+        "src/*/obj/**",
+        "tools/Ravia.Analyzers/bin/Release/**",
+        "tools/Ravia.Analyzers/obj/**"
+      ],
+      "about": "In-place Release outputs of the projects that are packed or referenced, and of the analyzers"
+    },
+    "engine-release": {
+      "sharing": "exclusive",
+      "paths": [
+        "native/target/release/**",
+        "native/target/.ravia-stamps/**",
+        "native/target/.rustc_info.json",
+        "native/target/CACHEDIR.TAG"
+      ],
+      "about": "The Release engine that NativeAOT links"
+    },
+    "engine-no-software": {
+      "sharing": "exclusive",
+      "paths": [
+        "native/target/no-software/**",
+        "native/target/.ravia-stamps/**",
+        "native/target/.rustc_info.json",
+        "native/target/CACHEDIR.TAG"
+      ],
+      "about": "The engine without the software renderer"
+    },
+    "engine-mobile": {
+      "sharing": "exclusive",
+      "paths": [
+        "native/target/aarch64-apple-ios-sim/**",
+        "native/target/aarch64-apple-ios/**",
+        "native/target/aarch64-linux-android/**",
+        "native/target/.ravia-stamps/**",
+        "native/target/.rustc_info.json",
+        "native/target/CACHEDIR.TAG"
+      ],
+      "about": "Engines of the iOS simulator and Android"
+    }
+  },
+  "groups": {
+    "build-model-checks": {
+      "about": "Evaluates and builds small projects to check the build logic, native modes and the model pipeline",
+      "children": [
+        "rust",
+        "xcode",
+        "node",
+        "<program in a temporary folder>",
+        "<program built in the repository>"
+      ],
+      "classes": {
+        "BuiltFixturesContractTests": {
+          "commands": {},
+          "fixtures": [],
+          "reads": [],
+          "writes": [
+            "private-temp"
+          ]
+        },
+        "LaneBM16ReloadAndStaleFilesTests": {
+          "commands": {
+            "dotnet build": [
+              "inherited"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia",
+            "src/Ravia.Compiler"
+          ],
+          "writes": [
+            "private-temp",
+            "source-debug"
+          ]
+        },
+        "LaneBM16StylesheetParserTests": {
+          "commands": {
+            "dotnet msbuild": [
+              "inherited"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia.Compiler"
+          ],
+          "writes": [
+            "private-temp"
+          ]
+        },
+        "LaneEM9IsolatedBuildsAndNativeModesTests": {
+          "commands": {
+            "dotnet <prebuiltDll>": [
+              "temp"
+            ],
+            "dotnet <probeDll>": [
+              "temp"
+            ],
+            "dotnet build": [
+              "temp"
+            ],
+            "dotnet msbuild": [
+              "repository",
+              "temp"
+            ],
+            "dotnet restore": [
+              "temp"
+            ],
+            "nm <realStaged>": [
+              "inherited"
+            ],
+            "ravia add camera": [
+              "inherited"
+            ],
+            "ravia add fx": [
+              "inherited"
+            ],
+            "ravia doctor --target": [
+              "inherited"
+            ],
+            "ravia run --help": [
+              "inherited"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "samples/Ravia.Samples.M10",
+            "src/Ravia.App",
+            "src/Ravia.Camera",
+            "src/Ravia.Camera.Apple",
+            "src/Ravia.Native.Three.osx-arm64",
+            "src/Ravia.Native.osx-arm64",
+            "src/Ravia.Testing",
+            "src/Ravia.Three",
+            "templates/Ravia.Templates/content/ravia-app",
+            "tools/verify-nuget-m9-modes.sh"
+          ],
+          "writes": [
+            "engine-no-software",
+            "private-temp",
+            "source-debug"
+          ]
+        },
+        "MobileNativeAotDefaultsTests": {
+          "commands": {
+            "dotnet msbuild": [
+              "project"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "samples/Ravia.Samples.M10.Android",
+            "samples/Ravia.Samples.M10.iOS",
+            "samples/Ravia.Samples.M2c.Android",
+            "samples/Ravia.Samples.M2c.iOS",
+            "src/Ravia.App",
+            "src/Ravia.Native.osx-arm64",
+            "templates/Ravia.Templates/content/ravia-app"
+          ],
+          "writes": [
+            "private-temp"
+          ]
+        },
+        "ModelBuildTests": {
+          "commands": {
+            "dotnet build": [
+              "temp"
+            ],
+            "dotnet clean": [
+              "temp"
+            ],
+            "dotnet msbuild": [
+              "<folder>",
+              "<projects[1]>",
+              "temp"
+            ],
+            "dotnet restore": [
+              "temp"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia.Compiler",
+            "src/Ravia.Three.Addons"
+          ],
+          "writes": [
+            "private-temp"
+          ]
+        }
+      }
+    },
+    "built-samples": {
+      "about": "Loads the built M2a and M4b samples into the test process. Starts no process",
+      "children": [],
+      "classes": {
+        "LaneAW2BidiRtlBordersTests": {
+          "commands": {},
+          "fixtures": [
+            "M2a"
+          ],
+          "reads": [],
+          "writes": []
+        },
+        "LaneCW1TextAndErrorBoundaryTests": {
+          "commands": {
+            "ravia preview": [
+              "inherited"
+            ]
+          },
+          "fixtures": [
+            "M4b"
+          ],
+          "reads": [],
+          "writes": [
+            "private-temp"
+          ]
+        },
+        "LaneCW2PickersAndShowcaseTests": {
+          "commands": {},
+          "fixtures": [
+            "M4b"
+          ],
+          "reads": [],
+          "writes": []
+        },
+        "LaneCW3aTreeDrawerMenuTests": {
+          "commands": {},
+          "fixtures": [
+            "M4b"
+          ],
+          "reads": [],
+          "writes": []
+        },
+        "LaneCW3bZeroGcAndLintTests": {
+          "commands": {},
+          "fixtures": [
+            "M4b"
+          ],
+          "reads": [],
+          "writes": []
+        },
+        "LaneCW4NavLinkAndUniversalLinksTests": {
+          "commands": {},
+          "fixtures": [
+            "M4b"
+          ],
+          "reads": [],
+          "writes": []
+        },
+        "LaneCW6aFxControlsAndLightSceneTests": {
+          "commands": {},
+          "fixtures": [
+            "M4b"
+          ],
+          "reads": [],
+          "writes": []
+        }
+      }
+    },
+    "live-host": {
+      "about": "Starts built or published macOS apps, packages them and reads their output",
+      "children": [
+        "xcode",
+        "pkgbuild",
+        "AotHead",
+        "Ravia.Samples.M3",
+        "<program in a temporary folder>",
+        "<program built in the repository>"
+      ],
+      "classes": {
+        "LaneBW5NativeModuleRuntimeTests": {
+          "commands": {
+            "<m3a.AppHostPath> --check-native-module": [
+              "fixture"
+            ]
+          },
+          "fixtures": [
+            "M3a"
+          ],
+          "reads": [],
+          "writes": []
+        },
+        "LaneEW2PackageMacOsTests": {
+          "commands": {
+            "<bundledExe> --check-bundle": [
+              "inherited"
+            ],
+            "<m3a.AppHostPath> --check-bundle": [
+              "inherited"
+            ],
+            "codesign --verify": [
+              "inherited"
+            ],
+            "otool -l": [
+              "inherited"
+            ],
+            "ravia package": [
+              "inherited"
+            ]
+          },
+          "fixtures": [
+            "M3a"
+          ],
+          "reads": [
+            "samples/Ravia.Samples.M3a"
+          ],
+          "writes": [
+            "private-temp"
+          ]
+        },
+        "LaneEW3aWatchAndHotReloadTests": {
+          "commands": {
+            "<m3a.AppHostPath> --check-hot-reload": [
+              "inherited"
+            ]
+          },
+          "fixtures": [
+            "M3a"
+          ],
+          "reads": [],
+          "writes": []
+        },
+        "M9HostExtractionIsolationTests": {
+          "commands": {
+            "<binaryPath>": [
+              "temp"
+            ],
+            "dotnet build": [
+              "temp"
+            ],
+            "dotnet publish": [
+              "temp"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia.Host.MacOS",
+            "src/Ravia.Host.Windows"
+          ],
+          "writes": [
+            "private-temp",
+            "source-debug",
+            "source-release"
+          ]
+        },
+        "M9MacOsBaselineTests": {
+          "commands": {
+            "dotnet <dllPath>": [
+              "temp"
+            ],
+            "dotnet build": [
+              "temp"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia.Host.Android",
+            "src/Ravia.Host.Linux",
+            "src/Ravia.Host.MacOS",
+            "src/Ravia.Host.Windows",
+            "src/Ravia.Host.iOS",
+            "tests/Ravia.Host.MacOS.Tests"
+          ],
+          "writes": [
+            "private-temp",
+            "source-release"
+          ]
+        }
+      }
+    },
+    "feed-consumers": {
+      "about": "Packs source projects into a private feed, then restores, builds and runs consumers of it",
+      "children": [
+        "rust",
+        "xcode",
+        "CleanApp.MacOS",
+        "<program in a temporary folder>",
+        "<program built in the repository>"
+      ],
+      "classes": {
+        "LaneDM9c2ExternalFixtureTests": {
+          "commands": {
+            "<binaryPath>": [
+              "temp"
+            ],
+            "dotnet pack": [
+              "repository",
+              "temp"
+            ],
+            "dotnet publish": [
+              "temp"
+            ],
+            "dotnet run": [
+              "temp"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia",
+            "src/Ravia.Audio",
+            "src/Ravia.Bridge",
+            "src/Ravia.Camera",
+            "src/Ravia.Gpu",
+            "src/Ravia.Host",
+            "src/Ravia.Video",
+            "src/Ravia.Video.Apple",
+            "src/Ravia.WebView",
+            "tests/Ravia.M9c.ExternalFixtures"
+          ],
+          "writes": [
+            "private-temp",
+            "source-release"
+          ]
+        },
+        "LaneEM9c1PreRestoreAndCpmTests": {
+          "commands": {
+            "dotnet msbuild": [
+              "temp"
+            ],
+            "dotnet restore": [
+              "temp"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia.App",
+            "src/Ravia.Camera",
+            "src/Ravia.Camera.Android",
+            "src/Ravia.Camera.Apple"
+          ],
+          "writes": [
+            "private-temp"
+          ]
+        },
+        "LaneEM9c3CleanConsumerAndRegistrationTests": {
+          "commands": {
+            "<nativeExe>": [
+              "temp"
+            ],
+            "ReleaseEngine.BuildAsync": [
+              "repository"
+            ],
+            "dotnet build": [
+              "temp"
+            ],
+            "dotnet pack": [
+              "repository",
+              "temp"
+            ],
+            "dotnet publish": [
+              "temp"
+            ],
+            "dotnet restore": [
+              "temp"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia",
+            "src/Ravia.App",
+            "src/Ravia.Bridge",
+            "src/Ravia.Compiler",
+            "src/Ravia.Controls",
+            "src/Ravia.Diagnostics",
+            "src/Ravia.Gpu",
+            "src/Ravia.Host",
+            "src/Ravia.Host.MacOS",
+            "src/Ravia.Native.osx-arm64",
+            "src/Ravia.Navigation",
+            "src/Ravia.Testing",
+            "tests/Ravia.M9c.ExternalFixtures"
+          ],
+          "writes": [
+            "engine-release",
+            "private-temp",
+            "source-release"
+          ]
+        },
+        "M9cJointIntegrationTests": {
+          "commands": {
+            "dotnet pack": [
+              "repository",
+              "temp"
+            ],
+            "dotnet restore": [
+              "temp"
+            ],
+            "dotnet run": [
+              "temp"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia",
+            "src/Ravia.Bridge",
+            "src/Ravia.Gpu",
+            "src/Ravia.Host",
+            "src/Ravia.Host.MacOS",
+            "src/Ravia.Video",
+            "src/Ravia.Video.Apple",
+            "tests/Ravia.M9c.ExternalFixtures"
+          ],
+          "writes": [
+            "private-temp",
+            "source-release"
+          ]
+        }
+      }
+    },
+    "templates-cng": {
+      "about": "Creates projects from the templates, runs the config plugins, and builds the result",
+      "children": [
+        "rust",
+        "xcode",
+        "android",
+        "mdimport",
+        "RaviaStarterApp",
+        "<program in a temporary folder>",
+        "<program built in the repository>"
+      ],
+      "classes": {
+        "LaneEM16TokenAdoptionAndLearnTests": {
+          "commands": {
+            "dotnet build": [
+              "temp"
+            ],
+            "dotnet msbuild": [
+              "temp"
+            ],
+            "dotnet new": [
+              "repository"
+            ],
+            "dotnet test": [
+              "temp"
+            ],
+            "ravia schema": [
+              "inherited"
+            ],
+            "ravia styles init": [
+              "inherited"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia.Compiler",
+            "templates/Ravia.Templates/content/ravia-styled"
+          ],
+          "writes": [
+            "engine-release",
+            "private-temp",
+            "source-debug",
+            "source-release"
+          ]
+        },
+        "LaneEM9c3RegistrationAndDiagnosticsTests": {
+          "commands": {
+            "dotnet build": [
+              "temp"
+            ],
+            "dotnet new": [
+              "repository",
+              "temp"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "templates/Ravia.Templates/content/ravia-plugin"
+          ],
+          "writes": [
+            "private-temp",
+            "source-debug"
+          ]
+        },
+        "LaneEW4aCngConfigPluginsTests": {
+          "commands": {
+            "ReleaseEngine.BuildAsync": [
+              "repository"
+            ],
+            "<copy> --smoke-check": [
+              "<retry>"
+            ],
+            "<copy> --warmup-shader-cache": [
+              "<retry>"
+            ],
+            "<exePath> --smoke-check": [
+              "program"
+            ],
+            "<exePath> --warmup-shader-cache": [
+              "program"
+            ],
+            "dotnet build": [
+              "temp"
+            ],
+            "dotnet publish": [
+              "temp"
+            ],
+            "dotnet test": [
+              "temp"
+            ]
+          },
+          "fixtures": [
+            "AppTasks"
+          ],
+          "reads": [
+            "src/Ravia.App",
+            "src/Ravia.Audio",
+            "src/Ravia.Bridge.MauiEssentials",
+            "src/Ravia.Camera",
+            "src/Ravia.PushNotifications",
+            "templates/Ravia.Templates/content/ravia-app"
+          ],
+          "writes": [
+            "engine-mobile",
+            "engine-release",
+            "private-temp",
+            "source-debug",
+            "source-release"
+          ]
+        },
+        "M4d2CliAndTemplatesTests": {
+          "commands": {
+            "dotnet new": [
+              "inherited"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia.App",
+            "templates/Ravia.Templates",
+            "templates/Ravia.Templates/content/ravia-app"
+          ],
+          "writes": [
+            "private-temp"
+          ]
+        },
+        "M6a2SwiftPluginPipelineAndTemplateTests": {
+          "commands": {
+            "/bin/bash build-apple-xcframework.sh": [
+              "repository"
+            ],
+            "/usr/bin/otool -D": [
+              "repository"
+            ],
+            "dotnet new": [
+              "repository"
+            ],
+            "dotnet test": [
+              "temp"
+            ]
+          },
+          "fixtures": [],
+          "reads": [
+            "src/Ravia.Camera.Apple",
+            "templates/Ravia.Templates/content/ravia-plugin",
+            "tools/build-apple-xcframework.sh"
+          ],
+          "writes": [
+            "private-temp",
+            "source-debug"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -2,7 +2,7 @@ namespace Ravia.Audio;
 
 /// <summary>
 /// Platform-neutral bitmask mirroring Android <c>android.media.session.PlaybackState.ACTION_*</c> flags
-/// so mapping and policy logic stay 100% headlessly testable in <c>Ravia.Tests</c>.
+/// so mapping and policy logic stay 100% headlessly testable in <c>Ravia.Audio.Tests</c>.
 /// </summary>
 [Flags]
 public enum AndroidPlaybackActionFlags : long

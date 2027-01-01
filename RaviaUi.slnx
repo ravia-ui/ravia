@@ -130,6 +130,15 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Ravia.Tests/Ravia.Tests.csproj" />
+    <Project Path="tests/Ravia.A2Ui.Tests/Ravia.A2Ui.Tests.csproj" />
+    <Project Path="tests/Ravia.Audio.Tests/Ravia.Audio.Tests.csproj" />
+    <Project Path="tests/Ravia.Billing.Tests/Ravia.Billing.Tests.csproj" />
+    <Project Path="tests/Ravia.Camera.Tests/Ravia.Camera.Tests.csproj" />
+    <Project Path="tests/Ravia.PushNotifications.Tests/Ravia.PushNotifications.Tests.csproj" />
+    <Project Path="tests/Ravia.Rendering.Tests/Ravia.Rendering.Tests.csproj" />
+    <Project Path="tests/Ravia.Tools.Tests/Ravia.Tools.Tests.csproj" />
+    <Project Path="tests/Ravia.Video.Tests/Ravia.Video.Tests.csproj" />
+    <Project Path="tests/Ravia.WebView.Tests/Ravia.WebView.Tests.csproj" />
     <Project Path="tests/Ravia.Engine.Tests/Ravia.Engine.Tests.csproj" />
     <Project Path="tests/Ravia.Integration.Tests/Ravia.Integration.Tests.csproj" />
     <Project Path="tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj" />
@@ -152,5 +161,6 @@
     <Project Path="tests/Ravia.Samples.M15.Tests/Ravia.Samples.M15.Tests.csproj" />
     <Project Path="tests/Ravia.Samples.M16.Tests/Ravia.Samples.M16.Tests.csproj" />
     <Project Path="tests/Ravia.Samples.M16.Web.Tests/Ravia.Samples.M16.Web.Tests.csproj" />
+    <Project Path="tests/Ravia.Samples.M7d.Web.Tests/Ravia.Samples.M7d.Web.Tests.csproj" />
   </Folder>
 </Solution>

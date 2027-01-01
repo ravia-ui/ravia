@@ -24,10 +24,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Ravia.Tests" />
-  </ItemGroup>
-
-  <ItemGroup>
     <None Include="buildTransitive/Ravia.Audio.Apple.targets" Pack="true" PackagePath="buildTransitive/Ravia.Audio.Apple.targets" />
     <None Include="buildTransitive/Ravia.Audio.Apple.targets" Pack="true" PackagePath="build/Ravia.Audio.Apple.targets" />
   </ItemGroup>

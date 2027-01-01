@@ -1,5 +1,4 @@
 using System.Text;
-using Ravia.Samples.M7d.Web.Showcases;
 using Ravia.WebGpu;
 using Xunit;
 
@@ -308,31 +307,6 @@ public sealed class LaneAW5aAtlasAndImageTests
             b.Image(in imgStyle, in _imgB, componentId: selfId.Value, stableKey: 4u);
 
             b.CloseRow();
-        }
-    }
-
-    private sealed class PercentWarmImageComponent : RaviaComponent
-    {
-        private readonly ImageSource _svgSource = ImageSource.FromSvgMarkup("a5a:percent-svg", SimpleBadgeSvg);
-
-        public override void Render(scoped ref FrameBuilder b)
-        {
-            ComponentId selfId = b.OwnerId;
-            Style root = Style.Default with
-            {
-                Direction = FlexDirection.Column,
-                Width = Dimension.Percent(100f),
-                Height = Dimension.Percent(100f),
-            };
-            b.OpenCol(in root, selfId.Value, 1u);
-
-            Style imgStyle = Style.Default with
-            {
-                Width = Dimension.Percent(50f),
-                Height = Dimension.Px(96f),
-            };
-            b.Image(in imgStyle, in _svgSource, componentId: selfId.Value, stableKey: 2u);
-            b.CloseCol();
         }
     }
 
@@ -702,46 +676,6 @@ public sealed class LaneAW5aAtlasAndImageTests
         Assert.True(backend.IsDisposed);
         Assert.True(releaseCallbacks > 0);
         Assert.True(releasedBeforeBackendDispose);
-    }
-
-    [Fact]
-    public async Task NiceToHave_PercentSizedWarmImage_SettlesOnFrame1_AndWebGpuAtlasShowcase_ZeroGc()
-    {
-        using var backend = new MockWebGpuBackend();
-        using var host = new RaviaWebGpuHost(backend);
-        host.ImageCache.SynchronousMode = true;
-        Assert.True(await host.InitializeAsync("ravia-canvas", 960f, 640f, 2f));
-
-        var pctComp = new PercentWarmImageComponent();
-        host.MountRoot(pctComp);
-        Assert.True(host.Emitter.ImageInstanceCount >= 1);
-
-        using var showcaseBackend = new MockWebGpuBackend();
-        using var showcaseHost = new RaviaWebGpuHost(showcaseBackend);
-        showcaseHost.ImageCache.SynchronousMode = true;
-        Assert.True(await showcaseHost.InitializeAsync("ravia-canvas", 1024f, 720f, 1.5f));
-
-        var showcase = new WebGpuAtlasShowcase();
-        showcaseHost.MountRoot(showcase);
-        Assert.True(showcaseHost.Emitter.GlyphInstanceCount > 0);
-        Assert.True(showcaseHost.Emitter.ImageInstanceCount >= 2);
-        Assert.True(showcaseHost.Emitter.GradientCount >= 1);
-
-        for (int i = 0; i < 2; i++)
-        {
-            showcaseHost.Components.MarkComponentDirty(showcaseHost.Components.RootId);
-            Assert.True(showcaseHost.RenderFrame());
-        }
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int f = 0; f < 30; f++)
-        {
-            showcaseHost.Components.MarkComponentDirty(showcaseHost.Components.RootId);
-            Assert.True(showcaseHost.RenderFrame());
-        }
-
-        long delta = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(0L, delta);
     }
 
     [Fact]

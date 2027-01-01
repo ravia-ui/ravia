@@ -41,6 +41,7 @@
     <ProjectReference Include="../../src/Ravia.Diagnostics/Ravia.Diagnostics.csproj" />
     <ProjectReference Include="../../src/Ravia.Cli/Ravia.Cli.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" />
+    <ProjectReference Include="../../src/Ravia.Rust/Ravia.Rust.csproj" />
   </ItemGroup>
 
   <!--

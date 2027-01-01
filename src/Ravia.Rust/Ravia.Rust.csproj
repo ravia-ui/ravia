@@ -20,7 +20,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Ravia.Tests" />
     <InternalsVisibleTo Include="Ravia.Rust.Tests" />
   </ItemGroup>
 </Project>

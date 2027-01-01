@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using Ravia.Samples.M7d.Web.Showcases;
 using Ravia.WebGpu;
 using Xunit;
 
@@ -12,7 +11,7 @@ namespace Ravia.Web.Tests;
 /// direct-path <c>Rect</c>/<c>Oval</c>/<c>MustFail07</c> non-regression, interleaved <c>ImageRect</c>
 /// preamble replay, unkeyed <c>(0, 0)</c> sibling isolation, bounded <c>16 MB</c> VRAM LRU eviction,
 /// <c>GPUDevice.lost</c> recovery, <c>document.visibilitychange</c> background VRAM purge + resume,
-/// <see cref="WebGpuInteractiveShowcase"/> end-to-end rendering, and 60-frame exact <c>0 B</c> steady-state GC.
+/// and disposal. End-to-end rendering and the <c>0 B</c> gate are in <c>Ravia.Samples.M7d.Web.Tests</c>.
 /// </summary>
 [Collection("WebZeroGc")]
 public sealed class LaneAW5bCanvasAndLifecycleTests
@@ -406,50 +405,6 @@ public sealed class LaneAW5bCanvasAndLifecycleTests
         Assert.True(host.RenderFrame());
         Assert.True(host.CanvasSurfaces.ActiveSurfaceCount > 0);
         Assert.True(host.Emitter.ImageInstanceCount >= 1);
-    }
-
-    [Fact]
-    public async Task MustFail08_SteadyState_ZeroGc_Interaction_Canvas_Ime_AndPostRecovery()
-    {
-        using var backend = new MockWebGpuBackend();
-        using var host = new RaviaWebGpuHost(backend);
-        Assert.True(await host.InitializeAsync("ravia-canvas", 960f, 640f, 2f));
-
-        var showcase = new WebGpuInteractiveShowcase();
-        ComponentId rootId = host.MountRoot(showcase);
-        Assert.True(host.Emitter.CanvasSurfaceInstanceCount >= 1);
-
-        // Exercise a full device.lost -> device.restored cycle BEFORE measuring steady-state GC.
-        backend.SimulateDeviceLost("driver-reset");
-        backend.SimulateDeviceRestored();
-        Assert.True(host.RenderFrame());
-
-        // Warm up pointer move, wheel scroll, cursor resolve, TextInput focus & IME sync, and 5 steady frames.
-        _ = host.DispatchPointerMove(120f, 120f);
-        _ = host.DispatchWheel(120f, 520f, 0f, 24f, precise: true);
-        _ = host.DispatchPointerClick(120f, 290f);
-        for (int i = 0; i < 5; i++)
-        {
-            host.Components.MarkComponentDirty(rootId);
-            _ = host.RenderFrame();
-            _ = host.DispatchPointerMove(120f + (i & 1), 120f);
-            _ = host.ResolveCursor(120f, 120f);
-            _ = host.GetImeOverlayState();
-        }
-
-        long beforeBytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 60; i++)
-        {
-            _ = host.DispatchPointerMove(120f + (i & 1), 120f);
-            _ = host.DispatchWheel(120f, 520f, 0f, 0f, precise: true);
-            _ = host.ResolveCursor(120f, 120f);
-            _ = host.GetImeOverlayState();
-            host.Components.MarkComponentDirty(rootId);
-            _ = host.RenderFrame();
-        }
-
-        long gcDelta = GC.GetAllocatedBytesForCurrentThread() - beforeBytes;
-        Assert.Equal(0L, gcDelta);
     }
 
     [Fact]

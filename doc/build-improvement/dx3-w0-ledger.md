@@ -111,9 +111,9 @@ Both feeds and every DX3 candidate use version `0.1.0-alpha.6`, so each needs it
 | W1 | Reports do not show the native flavor | Add this control before the Three suites split |
 | W1 | `ImageCacheManager.cs` 931–933 and `RaviaHotReloadHandler.cs` 197–199 are covered only in some runs | Add a test for each, or list them as varying lines |
 | W1 C | Feed B is missing | Build it as the first W1 step |
-| W2 B | The planned moves leave about 31 references in `Ravia.Tests`, not 20 | Add a tools and diagnostics suite. Placing about 50 single methods gives exactly 20 with no reserve |
-| W2 B | 15 cases need an Apple adapter and 3 use several features | Let each feature suite reference its own `.Apple` project. Keep the 3 in the residual suite |
-| W2 | `Ravia.Web.Tests` has 22 direct references and builds two Web apps. The plan names no owner | Move the M7d.Web cases to an app suite in W2. Until then its exact list is frozen |
+| W2 B | The planned moves leave about 31 references in `Ravia.Tests`, not 20 | **Decided 1 January 2027.** Add `Ravia.Tools.Tests` (CLI, diagnostics, app tasks: about 295 methods, 449 cases) and `Ravia.A2Ui.Tests` (26 methods), which leaves about 22. Place the small Fx, WebGpu, Maps engine, Host.MacOS, Sqlite and Rust groups with existing owners. Limit 20, working target 18. Each new suite has the same limit |
+| W2 B | The 18 undecided cases: 15 need an Apple adapter and 3 use several features | **Decided 1 January 2027.** Each feature suite references its own `.Apple` project and no sibling. `AppleAvFoundation_HardwareMp4…` needs the engine and goes to `Ravia.Rendering.Tests`. The 3 stay in the residual suite |
+| W2 A | `Ravia.Web.Tests` has 22 direct references and builds two Web apps. The plan names no owner | **Decided 1 January 2027.** Lane A moves the M7d.Web cases to `Ravia.Samples.M7d.Web.Tests` and removes all three temporary entries of `Ravia.Web.Tests`. B adds only its own new files there and supplies project changes as a patch |
 | W3 | §7 sends a changed shared contract to full validation. DX2 selects every consumer in mode `affected` | Keep the DX2 behavior, which D accepts, and correct the sentence |
 | W3 | A fixture edit still selects all checks of the crate that includes it | Add a test-only input kind to the planner |
 | W4 | The scheduler can still miss a subfolder that appears while it records folder stats | In `dir_signatures`, take the stats of each folder before listing it. A patch with a test is in `artifacts/dx3/w0/lane-b/scheduler-race-optional.patch` |

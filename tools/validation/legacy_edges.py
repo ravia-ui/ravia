@@ -30,49 +30,7 @@ SOURCE_READS = {
     ("native/ravia_native/src/tests_m5a.rs", "src/Ravia.Testing/Assets/RaviaGoldenSans-Regular.ttf"):
         "The engine test shapes text with the font that Ravia.Testing ships for golden images, so both use the same bytes",
 }
-REVIEWED = frozenset("""
-    265a74ddfa96
-    d69a2e5c4c9a
-    7a8c0768ba34
-    5896db263094
-    cdf438fc2348
-    d400eb24e052
-    bcf5394e2629
-    26e3d032d8e5
-    7640df94cd96
-    a468bed9a955
-    c7d2fae3e1a0
-    8a6db082dccf
-    f076ea375962
-    656c634ce022
-    a61fc5ee01ef
-    5920f178e6ed
-    571c0702192c
-    f746dd1be7ed
-    e74deedb1021
-    8e43642fcea2
-    00a70698e0e5
-    049b9b749e5c
-    04b66d387e1e
-    88459598ca7c
-    132d5a684ac9
-    6252e0467a2d
-    b0140ef4c85a
-    3f7567ac98cd
-    318f50e087a5
-    7b4f4da5c3c8
-    889cd7cb22ab
-    d49e0c950dd4
-    f8e6d5d7e79b
-    996160c7f578
-    0d705ebb91a7
-    2cd0f2548e5f
-    6efd73deaca5
-    8c2e6170a7d1
-    5ac885cad1e7
-    177d39790615
-    4e393c34cb3a
-""".split())
+REVIEWED = frozenset()
 FIELDS = {"id", "from", "to", "kind", "owner", "removal_step"}
 
 

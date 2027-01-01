@@ -8,6 +8,7 @@ from legacyworld import FIXTURES, FONT, READER, UP, World, csproj, project
 import boundaries
 import inventory
 import legacy_edges
+import suite_budgets
 
 SUITE = csproj("Ravia.Tests", "tests")
 ONE, TWO = f"{FIXTURES}/one.glb", f"{FIXTURES}/two.glb"
@@ -33,6 +34,8 @@ class LegacyWorldTests(unittest.TestCase):
 
 
 class ListTests(LegacyWorldTests):
+    REVIEWED_AT_IMPORT = frozenset(legacy_edges.REVIEWED)
+
     def test_the_listed_edges_pass(self):
         self.assertEqual(set(), self.found())
         self.assertEqual((3, 3), legacy_edges.debt(self.world.forbidden()))
@@ -122,6 +125,37 @@ class ListTests(LegacyWorldTests):
         self.assertEqual({("new", "FE-01", csproj(name)) for name in names}, self.found())
         self.world.write(SUITE, project(*(f"../../{csproj(name)}" for name in names[1:]), test=True))
         self.assertEqual(set(), self.found())
+
+    def test_zero_debt_rejects_the_twenty_first_and_a_swapped_reference(self):
+        """With an empty list, the budget pins the first 20 references and nothing excuses one more."""
+        self.assertEqual([], legacy_edges.load(boundaries.ROOT))
+        self.assertEqual(frozenset(), type(self).REVIEWED_AT_IMPORT)
+        self.world.edges = []
+        self.world.write(READER, "// The fixtures moved.\n")
+        names = [f"Ravia.C{number}" for number in range(legacy_edges.MAX_DIRECT_REFERENCES + 1)]
+        for name in names:
+            self.world.add(csproj(name), project())
+        self.world.review()
+
+        def problems(used):
+            self.world.write(SUITE, project(*(f"../../{csproj(name)}" for name in used), test=True))
+            manifest, _, g = self.world.load()
+            reached = {module["id"]: set(module["allowed_dependencies"]) for module in manifest["modules"]}
+            return [text for text in suite_budgets.check(self.world.root, manifest, g, reached, self.world.edges)
+                    if SUITE in text]
+        self.world.modules["Ravia.Tests"]["suite_budget"] = {"references": {"reference": [csproj(name) for name in names[:-1]]}}
+        self.assertEqual([], problems(names[:-1]))
+        self.assertEqual(set(), self.found())
+        # A swap keeps the count at 20, so only the budget can see it.
+        self.assertEqual([f"Suite budget: {SUITE} reference is not declared: {csproj(names[-1])} (reference)",
+                          f"Suite budget: {SUITE} reference is declared but no longer used: {csproj(names[0])} (reference)"],
+                         problems(names[1:]))
+        # One more reference fails in both checks, and declaring it does not help.
+        self.assertTrue(problems(names))
+        self.assertEqual({("new", "FE-01", csproj(name)) for name in names}, self.found())
+        self.world.modules["Ravia.Tests"]["suite_budget"]["references"]["reference"].append(csproj(names[-1]))
+        self.world.write(SUITE, project(*(f"../../{csproj(name)}" for name in names), test=True))
+        self.assertEqual({("new", "FE-01", csproj(name)) for name in names}, self.found())
 
     def test_injected_duplicate_observation_fails(self):
         entry = self.world.edges[2]

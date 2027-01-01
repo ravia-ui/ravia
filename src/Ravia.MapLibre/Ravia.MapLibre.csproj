@@ -19,7 +19,7 @@
                       PrivateAssets="all"
                       SetTargetFramework="TargetFramework=netstandard2.0"
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
-    <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Rendering.Tests" />
     <InternalsVisibleTo Include="Ravia.MapLibre.Tests" />
     <InternalsVisibleTo Include="Ravia.MapLibre.Web" />
   </ItemGroup>
