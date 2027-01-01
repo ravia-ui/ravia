@@ -190,8 +190,11 @@ class RepositoryTests(unittest.TestCase):
     def test_each_suite_runs_once_and_builders_stay_apart(self):
         groups = [[Path(path).stem for path in json.loads((ROOT / name).read_text())["solution"]["projects"]]
                   for name in re.search(r"^TEST_GROUPS := (.*)", (ROOT / "Makefile").read_text(), re.M)[1].split()]
-        self.assertEqual(coverage.test_projects(ROOT / "RaviaUi.slnx"), sorted(sum(groups, [])))
-        together = next(group for group in groups if "Ravia.Integration.Tests" in group)
+        recipe = re.search(r"^coverage:.*?\n\n", (ROOT / "Makefile").read_text(), re.M | re.S)[0]
+        self.assertEqual(1, recipe.count("integration_run.py"))  # It runs the suite that is in no group.
+        self.assertEqual(coverage.test_projects(ROOT / "RaviaUi.slnx"), sorted(["Ravia.Integration.Tests", *sum(groups, [])]))
+        together = groups[0]  # Runs beside Integration. The second group starts after it.
+        self.assertLess(recipe.index("$$group"), recipe.index("wait $$integration"))
         starts_builds = {path.relative_to(ROOT).parts[1] for path in ROOT.glob("tests/*.Tests/**/*.cs")
                          if not {"bin", "obj"} & set(path.parts)
                          and re.search(r'ProcessStartInfo\("dotnet"', path.read_text(encoding="utf-8-sig"))}

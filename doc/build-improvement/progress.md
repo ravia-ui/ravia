@@ -1,18 +1,19 @@
 # Build improvement progress
 
-**1 January 2027 · DX3 W2 is verified on `main`. Next: a faster Integration suite. The rest of W3 is not released.** [Detailed plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Evidence](dx3-evidence.md#w2-results) · [W0 ledger](dx3-w0-ledger.md) · [Review](dx3.review.md)
+**1 January 2027 · DX3 W2 is verified on `main`. The Integration suite is faster ([results](dx3-evidence.md#faster-integration-suite)). The rest of W3 is not released.** [Detailed plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Evidence](dx3-evidence.md#w2-results) · [W0 ledger](dx3-w0-ledger.md) · [Review](dx3.review.md)
 
 ## Current handoff
 
 | Item | State |
 |---|---|
 | W2 | **Verified.** FE-01 is 0, 32 suites, 5,764 cases in the full run and three more after it. 23 of 23 checks passed, then the 12 affected ones after three new tests ([results](dx3-evidence.md#w2-results)) |
-| Verified ref | `7b8f3758`. To move to the W2 commit with the user's approval |
+| Verified ref | `e8b5ae3f`, the W2 commit |
+| Integration suite | Runs in three places at the same time. `make ci` passed once in 35 min. The copying was made faster after it and passed a short try, not a second `make ci`. The next full run settles the other checks |
 | Open scopes | Physical devices, DRM, Windows, Linux, live Play Billing and FCM credentials, F22 and F23 |
-| Follow-ups | Video problems F1 to F5 (F1 and F3 first). `make test-lane` exits 0 if its filter matches nothing. The lane worktrees `.worktrees/lane-dx3-w2-{a,b,c}` can be removed with the user's approval |
-| Next | Make the Integration suite faster and time it. Then decide the rest of W3 with the user |
+| Follow-ups | Video problems F1 to F5 (F1 and F3 first). `make test-lane` exits 0 if its filter matches nothing. The W2 lane worktrees are removed |
+| Next | Decide the rest of W3 with the user |
 
-**Decided by the user on 1 January 2027.** (1) The next wave starts with a faster Integration suite: its groups run at the same time in separate copies of the repository. It is not built yet. (2) A wave without product changes gets a smaller final run. (3) The checking tools grow only for a real problem. Points 2 and 3 are rules in [AGENTS.md](../../AGENTS.md). Timing belongs to the next wave, not to W2.
+**Decided by the user on 1 January 2027.** (1) The next wave starts with a faster Integration suite: its groups run at the same time in separate copies of the repository. Built, see above. (2) A wave without product changes gets a smaller final run. (3) The checking tools grow only for a real problem. Points 2 and 3 are rules in [AGENTS.md](../../AGENTS.md). Timing belongs to the next wave, not to W2.
 
 **Open.** The scope and release of the rest of W3. Proposal: next, a filter that runs only the Integration classes that use DataGrid for DataGrid edits. Continue only if the measured time drops.
 
@@ -25,16 +26,7 @@ Continue DX3 after W2. Read AGENTS.md and doc/build-improvement/{progress.md,
 dx3-evidence.md}. Inspect main, status, recent history, worktrees and
 refs/ravia/verified-integration.
 
-First task, approved: make Ravia.Integration.Tests faster. It takes about 17 of the
-38 minutes of make ci. Run its five groups (tools/validation/integration_groups.json)
-at the same time in separate copies of the repository, because their builds write to
-the same bin and obj folders. Keep every test and its coverage. Start with a small
-trial of two groups and stop if it does not save clear time. Measure on a quiet
-machine: the suite alone before and after, then make ci once as part of the final run.
-Also time make affected for the DataGrid radius edit of W0
-(artifacts/dx3/w0/scripts/route-edits.json) once, in a disposable clone.
-
-Then ask me about the rest of W3. Proposal: a filter that runs only the Integration
+First ask me about the rest of W3. Proposal: a filter that runs only the Integration
 classes that use DataGrid. Do not start it before I agree. Follow the rules in
 AGENTS.md for a smaller final run and for small checking tools.
 
@@ -56,6 +48,7 @@ Physical devices, DRM, Windows and Linux stay unverified.
 
 ## Session log
 
+- 2027-01-01 · **Made the Integration suite faster.** Its groups run in the repository and in two copies at the same time. 12.5 min instead of 17 in `make ci`, and about 10 min expected after faster copying. No test lost. The user replaced the full run with one `make ci`. [Results](dx3-evidence.md#faster-integration-suite).
 - 2027-01-01 · **Verified DX3 W2 on `main`.** Integration classes are grouped and contained, the general suite is split, FE-01 is 0 and Video has 66 new lifecycle cases. Five review rounds, D ready to commit, 23 of 23 checks. Three more tests cover five lines that the split had lost. [Results](dx3-evidence.md#w2-results).
 - 2027-01-01 · **Committed DX3 W1 (`7b8f3758`, tree `555e253e`), advanced `refs/ravia/verified-integration` to `7b8f3758`, landed pre-W2 validation speedups (`43b8e422`), cleaned ~5.0 GB of disposable outputs, and released DX3 W2.** `7b8f3758` combined Lanes A/B/C + `keep_results.py` + `native_flavor.py` after 6 rounds of `gpt-6.3-astra` (`high`) review, 28/28 unkept full-wave gates (`5,698/5,698` managed at `90.09%`, 22/22 `native_flavors`, Rust `520`/`569`/`6`, `637/637` baseline, `boundaries` PASS, `2,172` docs, `residual=0`), and Verifier D **`ready-to-commit`**; W1 lane worktrees `.worktrees/lane-dx3-w1-{a,b,c}` were removed. Before W2, `43b8e422` delivered Tier 1 + Tier 2 speedups + both W1 hygiene follow-ups (`make baseline-test` `648/648` `529.9 -> 104.2 s`, `package.verify-three` `1,203.9 -> 574.8 s`, `android.adapter-consumers` `434.5 -> 205.3 s`, wave `28 -> 23` checks, shared wave Rust session `residual=0`); full verification of `43b8e422` is deferred to W2's full wave run.
 - 2026-12-31 · **Fixed both packaging failures in `f29fe881` and a test stand-in in `371da5fa`.** Only the affected checks ran again, and all pass. The verified ref moved to `371da5fa` with a one-time exception by the user. New rules: one full run per wave on `main`, as the last step before the commit, and passed results are kept after a fix.

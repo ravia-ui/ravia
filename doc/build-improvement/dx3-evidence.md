@@ -290,3 +290,19 @@ Physical devices (`R5CY744Z59A` was not used), DRM, Windows, Linux, and live Pla
 | DataGrid radius | 5,407 | 2,680 | 1,813 s |
 
 The DataGrid edit still selects all 79 Integration cases, about 17 min. A filter for the classes that use DataGrid would avoid most of that, as W0 already noted. The user decided to make the Integration suite itself faster first, and to measure in the next wave.
+
+## Faster Integration suite
+
+**1 January 2027, on top of `e8b5ae3f`.** Records are in `artifacts/dx3/w3-int/`. `make coverage` starts `tools/validation/integration_run.py`, which runs `templates-cng` in the repository, `feed-consumers` in one copy and the other three groups in a second copy, and joins the reports. `templates-cng` stays in the repository, because its tests compare the app tasks with the build of the suite, and a nested build in a copy changes them. `make affected` is unchanged.
+
+| | W2 | Now |
+|---|---:|---:|
+| `make ci` | 2,266 s | 2,119 s |
+| Integration, with the copies | about 1,035 s | about 750 s, of which about 160 s for the copies |
+| Copies, after a later change of the script | | 9 s in a short try |
+
+- **One `make ci`** on tree `b3e65c17`, the same before and after, `residual=0`, no swap growth. 5,767 cases in 32 suites, none failed or skipped. All 5,764 of W2 are there, and the three others are the tests added after that run. Coverage 333,879 of 370,567 lines, 90.10%.
+- **Lines:** 13 of W2 were not covered, and 10 others were. 12 of the 13 were not covered in W0 and W1 either. The last one, `EventHandlerSignatureTable.cs:220`, is in a method that Integration does not run.
+- **After that run** only the copying in `integration_run.py` changed: file clones instead of `tar`, and only the engine library instead of the whole Cargo folder. Checked with 15 tests in all three places, 64 self-tests and `make check-boundaries`. `make ci` did not run again, so a new total is not measured. About 33 min is expected.
+- **User decision:** no separate runs of the suite before and after, no DataGrid timing, and one `make ci` instead of the full run, although the Makefile changed. All other checks of the full run stay open, and the verified ref stays at `e8b5ae3f`.
+- F22 and F23 did not occur. Physical devices, DRM, Windows and Linux stay unverified.

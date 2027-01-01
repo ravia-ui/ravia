@@ -402,8 +402,9 @@ worktree-remove: ## Remove a completed parallel agent worktree (LANE=a..e)
 
 # Record that a line ran, not how often. Counting made one test take 211 s instead of 9 s, with the same covered lines.
 COVERAGE_ONCE := DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.SingleHit=true
-# Integration builds repository projects in place. Tools, Rendering and LanguageServer.Tests read Ravia.Compiler.dll from
-# src, so they run in the second group, after Integration. Three starts no builds and takes longest, so it runs beside them.
+# Integration builds repository projects in place, so integration_run.py runs its groups at the same time in copies and here.
+# Tools, Rendering and LanguageServer.Tests read Ravia.Compiler.dll from src, so the second group waits for Integration.
+# Three starts no builds and takes longest, so it runs beside them.
 TEST_GROUPS := tools/validation/tests-first.slnf tools/validation/tests-second.slnf
 
 coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
@@ -422,8 +423,10 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 		cov_start=$$(python3 -B -c "import time; print(int(time.time()))"); \
 		$(call dx_time,coverage.restore) dotnet restore $(DOTNET_SLN); \
 		$(call dx_time,coverage.build) dotnet msbuild tools/validation/build-tests.proj; \
-		failed=0; for group in $(TEST_GROUPS); do \
+		failed=0; $(call dx_time,coverage.integration) python3 -B tools/validation/integration_run.py $(COVERAGE_ONCE) & integration=$$!; \
+		for group in $(TEST_GROUPS); do \
 			$(call dx_time,coverage.managed) dotnet test $(dx_trx) $$group --no-build --collect:"XPlat Code Coverage" -- $(COVERAGE_ONCE) || failed=1; \
+			[ -z "$$integration" ] || wait $$integration || failed=1; integration=; \
 		done; [ $$failed = 0 ] || exit 1; \
 		$(call dx_time,coverage.merge) python3 -B tools/validation/coverage.py $(DOTNET_SLN) --minimum $(COVERAGE_MIN) --since "$$cov_start" --configuration Debug --run-id "$${RAVIA_RUN_ID:-local}" --manifest tools/validation/modules.json --report artifacts/coverage.json --lines-report artifacts/coverage-lines.json; \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
