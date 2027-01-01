@@ -36,7 +36,7 @@ Look up any other name with `orca agent models`. If several harnesses offer it, 
 - **Never commit, push, stage, stash or reset.** The user tests and approves the result.
 - **One side works at a time.** While a review runs, do not edit, build or test. Tell the user not to edit this checkout either.
 - **The reviewer is read-only.** Orca cannot enforce this, so compare tree IDs (below) around every review.
-- **The reviewer never runs whole suites.** It may run affected tests only, when reading cannot settle a finding or a fix. The implementer runs the full gates once, at the end.
+- **The reviewer never runs whole suites.** It may run affected tests only, when reading cannot settle a finding or a fix. Use existing evidence first. The coordinator owns applicable integration checks.
 - **Findings are claims to verify, not orders.** Check each against the source, `AGENTS.md` and the active plan's Closed decisions.
 
 ## Tree ID
@@ -84,7 +84,7 @@ orca orchestration worker-start --environment local --worktree "path:$(git rev-p
 - **Valid critical, high or medium** (and low with `include: low`): make the smallest fix, with a regression test for every bug.
 - **Invalid:** reject with `path:line` evidence and change nothing.
 - **Contradicts a locked decision:** leave it for the user.
-- Run focused checks while iterating (`make quick BASE=<task-base>`, `make test-lane PROJECT=... FILTER=...`, or `make test-native-layer CRATE=... [FILTER=...]`, plus `make fmt && make lint` when needed). Do not run the full suite between review rounds.
+- Run focused checks while iterating (`make quick BASE=<task-base>`, `make test-lane PROJECT=... FILTER=...`, or `make test-native-layer CRATE=... [FILTER=...]`). Do not run the full suite between review rounds.
 
 ### 5. Re-check with the same reviewer
 
@@ -104,7 +104,7 @@ Return to step 3. The loop ends when no critical, high or medium finding is open
 
 ### 6. Final gates
 
-Current mandatory full gates (`make ci` + applicable extras) remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`. Because `cross-model-review` normally reviews an integration candidate on `main`, follow "One full run per integrated result" in `AGENTS.md`: run the reduced lane checks during the review. For the combined work of a wave, when the review is clear and the user has approved the result, run `make ci` plus all extras of the plan against `refs/ravia/verified-integration` once on the uncommitted files on `main`, and record their tree hash (*Full run once per wave* in `AGENTS.md`). If code changes after the full run, send that diff to the reviewer (step 5) and apply *Keep passed results*. Until all required checks have passed, report the work as *not fully verified*. Then commit. Show the user any change made after the approval first. Finish with `dotnet build-server shutdown`. Never advance `refs/ravia/verified-integration` without explicit user approval.
+Hand the reviewed result to the coordinator under [AGENTS.md](../../../AGENTS.md#reuse-measurements-and-review-evidence). Review rounds do not trigger benchmarks or full gates. Use affected or reduced checks for the task. After review and approval the coordinator runs the applicable final wave checks once on main before the commit, using the smaller run where eligible. After fixes, send the changed diff to step 5 and apply *Keep passed results*. Record tree hashes, missing evidence and open obligations. A standalone change stays subject to outside-wave rules. No commit or ref advancement through this review skill.
 
 ### 7. Summary
 

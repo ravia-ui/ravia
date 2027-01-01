@@ -68,7 +68,7 @@ Write `doc/plans/<short-kebab-name>.plan.md` following [plan-creator](../../role
 - **File tree** — every path marked `A` / `M` / `D`
 - **Reuse map** — existing same-layer code extended, or `"none: searched <terms>"`
 - **Must-fail matrix** — at most **8 blocking tests** (including `0`-byte GC allocation test when touching frame/layout/render/input paths)
-- Final todo: `make ci` + NativeAOT publish check (where applicable) + `fresh-context-review` (or `fresh-context-review-loop`)
+- Final todo includes fresh-context review before the approved coordinator run of `make ci` and applicable extras per AGENTS.md. Define affected or reduced lane checks separately. Reuse saved performance evidence and state the specific gap for any new timing request.
 
 ### 5. Adversarial critique
 

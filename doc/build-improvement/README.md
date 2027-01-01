@@ -1,9 +1,10 @@
 # Ravia UI build improvement
 
-**DX3 · Independent feature development and faster validation** is in progress. [W0 is on `main`](dx3-evidence.md#gates-on-main), with the verified ref at `371da5fa`. W1 is released. [DX2 completed and activated](dx2-evidence.md#w7-activation-on-main) at `789a11a5`. The [canonical architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture) and [active validation rules](../../AGENTS.md) still apply.
+**DX3 · W0–W2 verified.** [W3 foundations](lanes/dx3.md) await release. Keep the [canonical architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture) and [validation policy](../../AGENTS.md).
 
 | Need | Start here |
 |---|---|
+| Reuse saved measurements before timing work | [Performance register](performance.md) |
 | Current state and next-session prompt | [Progress](progress.md) |
 | Understand DX3 scope, decisions and implementation | [Roadmap](roadmap.md) · [Detailed plan](dx3.plan.md) |
 | Assign owners and combine concurrent changes | [DX3 waves and lanes](lanes/dx3.md) |

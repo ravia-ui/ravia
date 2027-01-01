@@ -25,7 +25,7 @@ Before drafting, read:
   - **Phased steps** with concrete paths and public type/method/ABI signatures
   - **Must-fail matrix** (blocking tests, **at most 8 rows** — include a `0`-byte GC allocation test when touching frame/layout/render/input paths) + separate non-blocking nice-to-have list
   - **Edge cases & architecture risks** table (at least 3 rows, covering zero-GC/boxing, NativeAOT/Hot Reload, HiDPI/FFI/memory bounds as applicable)
-  - **Success criteria** including integration gates (`make ci` — `check-boundaries`, `fmt-check`, `lint`, `model-tool-test`, `coverage >= 90%`), NativeAOT publish check (when touching AOT-sensitive or runtime paths), `fresh-context-review`, and tiered validation policy per `AGENTS.md` (current mandatory full gates remain active until DX2 W7 V3 confirms activation and seeds `refs/ravia/verified-integration`)
+  - **Success criteria** include fresh-context review and the checks at each scope under [AGENTS.md](../../AGENTS.md#reuse-measurements-and-review-evidence). Reserve `make ci` and applicable extras for coordinator integration. Use the smaller final run when eligible. Preserve the release, coverage and AOT requirements. Cite saved timings before requesting additional measurement.
 - Every new public C# and Rust API includes XML (`///`) / Rustdoc (`///`) doc comments; zero `#[allow(dead_code)]`; zero trim/AOT warning suppressions.
 - Keep planned non-test source files modular (**never > 1,000 lines** per non-test file); decompose large GPU, layout, compiler, or host subsystems into smaller cohesive files up front in the File tree.
 

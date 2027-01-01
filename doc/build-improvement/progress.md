@@ -1,38 +1,39 @@
 # Build improvement progress
 
-**1 January 2027 · DX3 W2 is verified on `main`. The Integration suite is faster ([results](dx3-evidence.md#faster-integration-suite)). The rest of W3 is not released.** [Detailed plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Evidence](dx3-evidence.md#w2-results) · [W0 ledger](dx3-w0-ledger.md) · [Review](dx3.review.md)
+**1 January 2027 · W0–W2 verified. Revised W3 awaits explicit release.** [Roadmap](roadmap.md) · [Plan](dx3.plan.md) · [Schedule](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Measurements](performance.md)
 
 ## Current handoff
 
-| Item | State |
-|---|---|
-| W2 | **Verified.** FE-01 is 0, 32 suites, 5,764 cases in the full run and three more after it. 23 of 23 checks passed, then the 12 affected ones after three new tests ([results](dx3-evidence.md#w2-results)) |
-| Verified ref | `e8b5ae3f`, the W2 commit |
-| Integration suite | Runs in three places at the same time. `make ci` passed once in 35 min. The copying was made faster after it and passed a short try, not a second `make ci`. The next full run settles the other checks |
-| Open scopes | Physical devices, DRM, Windows, Linux, live Play Billing and FCM credentials, F22 and F23 |
-| Follow-ups | Video problems F1 to F5 (F1 and F3 first). `make test-lane` exits 0 if its filter matches nothing. The W2 lane worktrees are removed |
-| Next | Decide the rest of W3 with the user |
-
-**Decided by the user on 1 January 2027.** (1) The next wave starts with a faster Integration suite: its groups run at the same time in separate copies of the repository. Built, see above. (2) A wave without product changes gets a smaller final run. (3) The checking tools grow only for a real problem. Points 2 and 3 are rules in [AGENTS.md](../../AGENTS.md). Timing belongs to the next wave, not to W2.
-
-**Open.** The scope and release of the rest of W3. Proposal: next, a filter that runs only the Integration classes that use DataGrid for DataGrid edits. Continue only if the measured time drops.
-
-DX3 keeps public Video compatibility and allows bounded `make affected` scheduling defaults only after each group proves faster, safe and equivalent (W4).
+- W2 is verified at `e8b5ae3f`. Check the live ref and intervening changes each session. [W2 verification](dx3-evidence.md#w2-results) covered 32 suites. The retained playback responsibilities move to W4 review.
+- `28392d39` introduced concurrent Integration coverage. Only the earlier tree passed CI. The later copy change has limited proof. [Carry remaining checks](dx3-evidence.md#faster-integration-suite) into the next applicable run. While the verified ref is still `e8b5ae3f`, the intervening root Makefile change requires the full combined run even if W3 itself only changes tests.
+- W3 starts with foundational contracts and the known zero-match filter issue. W4 owns DataGrid and other features together with tests and selection. W5 addresses incremental builds, W6 execution costs and W7 final acceptance.
+- Physical devices, DRM, Windows, Linux, live Billing/FCM, F22/F23 and Video F1–F5 remain open. No new baseline campaign. Preserve unrelated worktrees.
 
 ## Next-session prompt
 
 ```text
-Continue DX3 after W2. Read AGENTS.md and doc/build-improvement/{progress.md,
-dx3-evidence.md}. Inspect main, status, recent history, worktrees and
-refs/ravia/verified-integration.
+I authorize starting DX3 W3 only. Act as integration coordinator and begin
+implementation. Read AGENTS.md, doc/02-architecture-and-rendering.md and
+doc/build-improvement/{progress.md,performance.md,dx3.plan.md,lanes/dx3.md,
+milestones/dx3.md,dx3-evidence.md}.
 
-First ask me about the rest of W3. Proposal: a filter that runs only the Integration
-classes that use DataGrid. Do not start it before I agree. Follow the rules in
-AGENTS.md for a smaller final run and for small checking tools.
+Check main, status, worktrees and refs/ravia/verified-integration. Record the
+task base, intervening changes, W3 release and file owners. Preserve unrelated
+work. Use saved measurements. Do not repeat baseline benchmarks.
 
-Leave the worktrees Ravia-UI, claude-port and lane-f alone. Ask before you commit,
-push, remove a worktree, release W3 or move refs/ravia/verified-integration.
-Physical devices, DRM, Windows and Linux stay unverified.
+Agree on shared types, lifetimes and dependencies. Run parallel lanes where
+capacity allows. A owns rendering contracts, B runtime, C platform adapters
+and D independent verification. The coordinator owns shared wiring and the
+make test-lane zero-match fix, including plain and stale-report cases.
+Move each responsibility with its tests, build wiring and selection. Split
+projects only for proven dependency benefits. Leave feature work for W4.
+
+Use focused and affected or reduced lane checks. Review existing evidence
+before requesting more runs. Carry forward the Makefile change in 28392d39
+if still above the verified ref. It requires full combined verification.
+Complete review and fixes, update evidence and handoff, then obtain approval
+before the final run and commit. No W4 release, merge, push, worktree removal
+or verified-ref advancement without explicit approval.
 ```
 
 ## DX2 closing record

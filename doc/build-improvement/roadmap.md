@@ -1,19 +1,23 @@
-# DX3 roadmap · Independent development and faster validation
+# DX3 roadmap · Independent layers and faster feedback
 
-[Plan](dx3.plan.md) · [Status](progress.md) · [Schedule](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Evidence](dx3-evidence.md)
+[Handoff](progress.md) · [Plan](dx3.plan.md) · [Parallel lanes](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Saved measurements](performance.md)
 
-DX2 established the seven logical layers and activated tiered validation. DX3 addresses the remaining dependencies between feature tests, samples and expensive integration workloads. Keep the existing public Video API, Android feed compatibility and full integration guarantees.
+**Decision of 1 January 2027.** Move a responsibility, its tests, build wiring and validation routes together. Establish the shared contracts first. Split a project only when it removes a real dependency or an incompatible execution requirement. Keep the [canonical seven layers](../02-architecture-and-rendering.md#canonical-ravia-architecture), public API, package compatibility and single native library.
 
-| Wave | Deliverable | Stages |
+| Wave | Deliverable | State or remaining engineering days |
 |---|---|---|
-| W0 | Baseline case ledger, exact edge guards, measurements | 3.0 |
-| W1 | Independent Three and application suites, neutral assets, lean Android adapters | 3.2 and 3.4 |
-| W2 | Smaller feature suites, isolated integration groups, compatible playback separation | 3.1, 3.4 and 3.5 |
-| W3 | Proven private change selection with complete consumer coverage | 3.3 |
-| W4 | Bounded task defaults for groups with measured speedup, resource safety and exact parity | 3.5 |
-| W5 | Combined proof, recovery drill and independent closeout | 3.6 |
+| W0 | Baseline, inventory and exact dependency guards | Complete |
+| W1 | Independent samples, shared assets and Android source adapters | Complete |
+| W2 | Managed test decomposition and playback characterization | Verified, Video policy deferred |
+| W3 | Rendering and platform contracts, runtime boundaries, zero-match guard | Pending release · 5–10 |
+| W4 | Controls, media and plugins with their final tests and selection | 4–7 |
+| W5 | Incremental managed, native and sample builds with compatible artifact reuse | 3–6 |
+| W6 | Shorter CI, bounded affected scheduling and packaging | 3–5 |
+| W7 | Reconcile evidence, settle gaps and record remaining obligations | 1–2 |
 
-Budget **24–40 engineering days** across seven workstreams. Reforecast from W0 and W2. W0 keeps this range, because it moved nothing and so measured no migration rate. It did find work that the plan does not name: a tools and diagnostics suite and an owner for the M7d.Web cases ([decisions](dx3-w0-ledger.md#decisions-needed)). Reforecast after W1 with real moves. Parallel work can reduce elapsed time, while integration, hardware access and quiet-host trials remain serialized. [Lane assignments](lanes/dx3.md) govern dispatch.
+**Estimate.** 16–30 engineering days remain. Parallel lanes could take 8–16 working days elapsed given three implementers, independent review and available hardware. Reforecast from actual deliveries. The Integration optimization in `28392d39` is an earlier contribution to W6. Preserve it and its [verification limits](dx3-evidence.md#faster-integration-suite).
+
+**Effective immediately.** Consult the [performance register](performance.md) before new timings. Use required runs to record gains. Independent review starts from archived evidence. Follow the [one-run integration contract](lanes/dx3.md#integration-contract), including the smaller final run for eligible waves and the separate release rules. No repeat baseline campaign.
 
 ---
 

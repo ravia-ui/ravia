@@ -60,9 +60,15 @@ This repository uses the structured planning and fresh-context review workflow u
 
 ## Validation & Quality Gates
 
-> **Delayed Activation Status (DX2 W7):** **Current mandatory full gates (`make ci` + all applicable extras) remain active until W7 V3 confirms activation and seeds `refs/ravia/verified-integration`.** Once `refs/ravia/verified-integration` is seeded at V3, the three-tier validation workflow below governs edit, task, and integration scopes without weakening any engineering invariant.
+### Reuse measurements and review evidence
 
-### Three-Tier Validation Workflow (Active Once V3 Seeds `refs/ravia/verified-integration`)
+- Start performance work with the [saved timings and budgets](doc/build-improvement/performance.md). Capture timing during required validation of changed workflows. A new session, agent, review or wave does not restart benchmarking. Before any separate timing run, state which decision requires it, why saved evidence cannot answer it and the smallest comparison needed. No fixed repeat counts or automatic cold/warm sweeps.
+- Reviewers independently check the expected scope, exact cases, artifact identities, inputs and logs. Report missing or conflicting evidence. The owner runs only the necessary checks under the rules below. A review round adds no automatic gate run. After fixes check the changed behavior and apply *Keep passed results* where eligible.
+- Keep the measured scenario, command, revision or tree, environment, time and limitations in the register. Historical timings guide priorities. Only the correctness reuse rules below can satisfy a gate. Keep the existing coverage, compatibility, zero-allocation, AOT and release obligations.
+
+### Three-Tier Validation Workflow
+
+DX2 W7 V3 activated the workflow. Check the live verified ref before planning. A missing or unreliable base requires escalation.
 
 1. **Focused / per-edit (local feedback only):** `make quick BASE=<task-base>`, `make test-lane PROJECT=... [FILTER=...]`, and `make test-native-layer CRATE=<crate> [FILTER=...]`. Fast local feedback on the owning layer; never certifies a task or integration.
 2. **Affected / per-task (task validation):** `make affected BASE=<task-base>` (preview with `make affected-plan BASE=<task-base>`). Validates task impact on proven reduced routes and records explicit **outstanding integration obligations**; never replaces integration or advances `refs/ravia/verified-integration`. Uncertain, global, contract, or unowned changes—and missing/unreliable baselines—escalate to full validation. **Condition 2 (Option A) exception:** private `src/Ravia/**` edits receive fast `make quick` (`test.runtime`) feedback, while their affected route remains explicitly non-replacing and requires full `make ci` at closeout.
@@ -85,7 +91,7 @@ This repository uses the structured planning and fresh-context review workflow u
 
 ### Mandatory Quality Gates & Non-Negotiable Rules
 
-Integrated work on `main` (and all feature work prior to V3 activation) is **not done** until all applicable quality gates pass cleanly from the repository root:
+Full integration requires all applicable gates below from the repository root. The smaller final run above leaves omitted checks open.
 
 1. `make check-boundaries` — permanent `ci:` prerequisite enforcing DX2 manifest ownership, forbidden dependency closures (B1), private consumer coverage, and independence fixtures (B8)
 2. `make fmt-check` — cleanly formatted (`dotnet format` and `rustfmt` when Rust crates are present)
@@ -101,7 +107,7 @@ Run the standard full CI gate via:
 make ci
 ```
 
-Other common targets: `make help`, `make build`, `make build-release`, `make rust-adopt`, `make affected-plan` (explain which checks a change needs), `make quick` (focused per-edit feedback; advisory until W7 V3 confirms activation), `make affected` (affected task checks with explicit outstanding integration work; advisory until W7 V3 confirms activation and never a substitute for Coordinator integration), `make check-boundaries` (DX2 ownership, B1, and B8 gate, included in `make ci`), `make baseline-test` (run it after editing `tools/validation/`, because `make ci` does not), `make test`, `make test-lane`, `make test-native-layer`, `make android-emu`, `make android-emu-create`, `make docs`, `make docs-serve`, `make bench`, `make clean-temp`, `make disk-usage`, `make clean`. Skip code gates only when the user explicitly scopes a task as docs-only. Never commit, merge, push, remove worktrees, or advance `refs/ravia/verified-integration` without explicit user approval.
+Other common targets: `make help`, `make build`, `make build-release`, `make rust-adopt`, `make affected-plan` (explain which checks a change needs), `make quick` (focused per-edit feedback), `make affected` (affected task checks with explicit outstanding integration work; never a substitute for Coordinator integration), `make check-boundaries` (DX2 ownership, B1, and B8 gate, included in `make ci`), `make baseline-test` (run it after editing `tools/validation/`, because `make ci` does not), `make test`, `make test-lane`, `make test-native-layer`, `make android-emu`, `make android-emu-create`, `make docs`, `make docs-serve`, `make bench`, `make clean-temp`, `make disk-usage`, `make clean`. Skip code gates only when the user explicitly scopes a task as docs-only. Never commit, merge, push, remove worktrees, or advance `refs/ravia/verified-integration` without explicit user approval.
 
 **Build Hygiene:** `native/target` is a link that `tools/validation/cleanup.py` manages. Gates (`make ci`, `lint`, `test-lane`, `aot-check`, …) build Rust in a disposable root and delete it when they end. `make build*` keeps its output in `artifacts/rust-kept`. Prefer these targets to raw `cargo` or `dotnet`, and never start raw builds in a worktree while a gate runs there. Only one of these targets runs per worktree at a time, and others wait. A gate also removes the engine library from `bin`, so build an app again before starting it directly. If a gate stops because `native/target` is a real directory, run `make rust-adopt`, which moves it and deletes nothing. Run `make clean-temp` at session handoff to reclaim AOT, docs, and packaging outputs. Always clean script/test temp directories (`/tmp/ravia-*`) with `trap`/`finally`, and remove finished git worktrees promptly (`make worktree-remove`).
 

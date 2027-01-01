@@ -2,7 +2,7 @@
 
 [Plan](../dx3.plan.md) · [Parallel assignments](../lanes/dx3.md) · [Proof and gates](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**W0 is complete at `371da5fa`. W1 is complete at `7b8f3758` (`refs/ravia/verified-integration`). W2 is verified on `main`, together with the speedups of `43b8e422` ([results](../dx3-evidence.md#w2-results)). W3 is not released.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
+**W0–W2 verified. W3 awaits release.** Record only demonstrated outcomes. Keep deferred product work and pending verification separate. [Performance register](../performance.md)
 
 ## W0 · Establish the baseline
 
@@ -29,26 +29,38 @@
 - [x] A partitions integration workloads by child process, fixture and writer. Prove builds and global state remain contained.
 - [x] B moves control, accessibility, Video, device, renderer and tooling cases with their registrations. Remove FE-01 without shifting the broad dependency to another assembly.
 - [x] C verifies compatible playback moves. D confirms any compatibility deferral with evidence and records residual runtime coverage. Validate old callers, lifecycle, zero allocation and idle behavior under B6.
-- [ ] Reconcile all old and new cases, flavors, filters and coverage. Verify combined W2, re-estimate and release W3.
+- [x] Reconcile cases, coverage and combined verification at `e8b5ae3f`. [W2 results](../dx3-evidence.md#w2-results). W4 carries the playback deferral.
 
-**1 January 2027.** Items 1 to 3 are verified ([W2 results](../dx3-evidence.md#w2-results)). Item 4: cases, coverage and the combined verification are done. The new estimate and the release of W3 are open. The user approved one first step for it: run the Integration groups at the same time in separate copies of the repository, and time it.
+## W3 · Foundation
 
-## W3 · Prove affected routes
+- [ ] Coordinator records scope, writers and stable contracts. Detect a zero-match test filter without hiding actual failures.
+- [ ] A proves packet and metrics ownership, managed/native parity and the rendering-project decision.
+- [ ] B isolates runtime responsibilities and paired tests. No interim feature suite migrations.
+- [ ] C verifies thin hosts, portable platform capabilities and target-specific adapters.
+- [ ] D verifies closure and actual execution. Record approved combined results and remaining obligations.
 
-- [ ] A proves geometry and native consumer scope, including wider shared inputs and full integration obligations.
-- [ ] B proves control routing, retained DX2 routes and explicit runtime closeout status. C proves sample, feature and adapter cases.
-- [ ] D compares every [acceptance case](../dx3.plan.md#independence-acceptance-cases) to actual execution on clean and warm inputs. Include missed, extra, broken, restored and mixed controls B3/B4/B8.
-- [ ] Verify combined W3 and release W4.
+## W4 · Features
 
-## W4 · Promote measured parallel groups
+- [ ] A migrates Controls, Navigation and RichText, starting with DataGrid and its genuine rendering and Integration consumers.
+- [ ] B resolves Video F1/F3 then F2/F4/F5, preserving external players. Record residual runtime responsibilities. Verify Audio and Camera.
+- [ ] C verifies Maps, MapLibre and remaining Android plugins, retaining source isolation and legacy packages.
+- [ ] Each change includes tests, fixtures, graph and selection. D checks [acceptance cases](../dx3.plan.md#independence-acceptance-cases), case parity and observed costs. Record combined exit.
 
-- [ ] A passes write, resource, cancellation and orphan controls B7. B proves serial override and conservative fallback.
-- [ ] C and D measure matched workloads and compare all executed identities, coverage, timings, RSS, overlap and cleanup.
-- [ ] Record each group's decision and limits. Promote only qualifying groups, rerun with actual defaults and verify unchanged serial publishing.
-- [ ] Verify combined W4 and release W5. Record an unmet speedup goal if no group qualifies.
+## W5 · Incremental builds
 
-## W5 · Final verification
+- [ ] A verifies managed no-op behavior, private edits and generator invalidation.
+- [ ] B verifies package-local changes and compatible engine restaging with stale and wrong-flavor rejection.
+- [ ] C verifies sample-only and shared-input behavior. D confirms identities, build counts and combined exit.
 
-- [ ] Reconcile W0 to final graph, cases, coverage lines, costs, exceptions, platform scopes and approved differences. Exercise B1–B8 and rollback on a disposable copy.
-- [ ] Resolve fresh-context review findings. Coordinator completes full gates and applicable extras on the exact integrated files, before the commit. Preserve every first result and open scope.
-- [ ] Record D verdict, coordinator decision, approved baseline action, evidence, cleanup and remaining work. Close only verified outcomes.
+## W6 · Execution and CI
+
+- [x] Initial parallel Integration coverage runner landed in `28392d39`. [Scope and limitations](../dx3-evidence.md#faster-integration-suite).
+- [ ] A settles the final copy change in the next applicable run, reduces demonstrated duplicated work and evaluates the second-group barrier.
+- [ ] B demonstrates speed, resource safety and exact parity for each promoted group. Keep other combinations serial.
+- [ ] C verifies package and AOT deduplication. D confirms coverage, observed timing, safe fallback and combined exit.
+
+## W7 · Acceptance
+
+- [ ] Reconcile architecture, delivery evidence and B1–B8. Verify only missing or invalidated proof. Report actual gains, estimates and gaps separately.
+- [ ] Review accumulated obligations and record applicable combined verification, D verdict, coordinator decision and named unverified targets.
+- [ ] Update user-facing commands, guidance, performance register and handoff. No automatic release, push or verified-ref update.

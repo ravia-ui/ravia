@@ -2,7 +2,7 @@
 
 [Revised plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Exit checklist](milestones/dx3.md)
 
-The following is the independent plan critic’s original report on the draft. The response follows it.
+The first review and its section references describe the original W0 plan. See the [W3–W7 revision](#revision-review) for the current schedule.
 
 ## Verdict
 
@@ -50,3 +50,31 @@ The user's compatibility decision selects A. The user also requires per-group sp
 | Additional scope | §10 includes conditional Core and compatibility edits. Android verification preserves both previous feed baselines separately |
 
 **Planning review complete.** The next scope is W0 when implementation is requested. No wave result is implied.
+
+## Revision review
+
+Independent review of the W3–W7 revision, 1 January 2027. Original response follows.
+
+## Verdict
+Sound with fixes. The revised sequence keeps implementations, tests, build wiring and selection together, and preserves the integration gates.
+
+## Findings
+1. **Major — The Android gate matrix contradicts the active planner.** `dx3-evidence.md` prescribes separate packs and overlapping verification. `tools/validation/modules.json:197–203` specifies a single optional superset including Three, shared source probes and distinct legacy consumers. The listed Make command alone skips Feed B. Refer to the planner’s selected checks, supersession rules and both historical feed identities.
+2. **Minor — The W3 zero-match fix needs a standalone proof.** `Makefile:43,313` normally emits no TRX without `TEST_RESULTS` or timings. Require the no-match check to fail in an ordinary invocation and with an existing report directory. Preserve the runner’s reports and original failure code.
+
+## Missed or underexplored
+- Explicitly classify W3’s combined delta. `28392d39` changed the root Makefile after verified `e8b5ae3f`. The shared build change rules out the smaller run even if the foundation review requires no product edits.
+
+## Path options
+### A — Reference existing planner checks (recommended)
+- Preserves both feeds and removes duplicate work without changing tooling.
+
+### B — Document the exact equivalent commands
+- Easier to execute manually, but prone to drift as the planner changes.
+
+## Questions for you
+- None.
+
+## Revision disposition
+
+Adopted A in the [gate matrix](dx3-evidence.md#gate-matrix). The [plan](dx3.plan.md#4-w3--foundation) includes standalone and stale-report tests. The [handoff](progress.md) and [schedule](lanes/dx3.md) account for the intervening Makefile change. W3 remains unreleased.
