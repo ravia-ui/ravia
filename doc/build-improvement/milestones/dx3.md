@@ -2,7 +2,7 @@
 
 [Plan](../dx3.plan.md) · [Parallel assignments](../lanes/dx3.md) · [Proof and gates](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**W0–W2 verified. W3 awaits release.** Record only demonstrated outcomes. Keep deferred product work and pending verification separate. [Performance register](../performance.md)
+**W0–W3 verified.** Record only demonstrated outcomes. Keep deferred product work and pending verification separate. [Performance register](../performance.md)
 
 ## W0 · Establish the baseline
 
@@ -33,11 +33,13 @@
 
 ## W3 · Foundation
 
-- [ ] Coordinator records scope, writers and stable contracts. Detect a zero-match test filter without hiding actual failures.
-- [ ] A proves packet and metrics ownership, managed/native parity and the rendering-project decision.
-- [ ] B isolates runtime responsibilities and paired tests. No interim feature suite migrations.
-- [ ] C verifies thin hosts, portable platform capabilities and target-specific adapters.
-- [ ] D verifies closure and actual execution. Record approved combined results and remaining obligations.
+- [x] Coordinator records scope, writers and stable contracts. Detect a zero-match test filter without hiding actual failures.
+- [x] A proves packet and metrics ownership, managed/native parity and the rendering-project decision.
+- [x] B isolates runtime responsibilities and paired tests. No interim feature suite migrations.
+- [x] C verifies thin hosts, portable platform capabilities and target-specific adapters.
+- [x] D verifies closure and actual execution. Record approved combined results and remaining obligations.
+
+**1 January 2027.** All 22 checks of the full run have passed. Desktop AOT needed a [rerun](../dx3-evidence.md#full-run) that the user accepted. D: ready to commit. W4 is not released. [W3 results](../dx3-evidence.md#w3-results).
 
 ## W4 · Features
 

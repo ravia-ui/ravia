@@ -1,8 +1,7 @@
 using System.Runtime.CompilerServices;
-using Acme.Controls;
 using Xunit;
 
-namespace Ravia.Portable.Tests;
+namespace Ravia.Runtime.Tests;
 
 /// <summary>
 /// Portable <c>A9c</c> (<c>M16a.3</c>) blocking tests verifying:
@@ -13,14 +12,14 @@ namespace Ravia.Portable.Tests;
 /// </summary>
 public sealed class LaneAM16StylePerformancePortableTests
 {
-    private static readonly StyleTargetId ButtonTarget = M16FakeStyleProviders.ButtonTarget;
+    private static readonly StyleTargetId ButtonTarget = StyleTargetId.ForPrimitive("Button");
     private static readonly StyleTargetId ScopedOnlyTarget = StyleTargetId.ForQualified("Perf/ScopedOnly");
     private static readonly StyleTargetId MissingTarget = StyleTargetId.ForQualified("Perf/Missing");
     private static readonly StylePartId FillPart = StylePartId.FromName("fill");
     private static readonly StylePartId UnusedPart = StylePartId.FromName("unused");
-    private static readonly StyleScopeId EditorScope = M16FakeStyleProviders.EditorScope;
+    private static readonly StyleScopeId EditorScope = StyleScopeId.FromName("editor");
     private static readonly StyleScopeId SidebarScope = StyleScopeId.FromName("sidebar");
-    private static readonly StyleVariantId PrimaryVariant = M16FakeStyleProviders.PrimaryVariant;
+    private static readonly StyleVariantId PrimaryVariant = StyleVariantId.FromName("primary");
     private static readonly StyleVariantId AccentVariant = StyleVariantId.FromName("accent");
 
     /// <summary>

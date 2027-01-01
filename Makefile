@@ -303,6 +303,8 @@ test: ## Run all C# and Rust unit/integration tests
 MANAGED_ONLY_TEST_PROJECTS := tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.csproj tests/Ravia.Runtime.Tests tests/Ravia.Controls.Tests/Ravia.Controls.Tests.csproj tests/Ravia.Controls.Tests tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj tests/Ravia.Maps.Tests tests/Ravia.MapLibre.Tests/Ravia.MapLibre.Tests.csproj tests/Ravia.MapLibre.Tests tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj tests/Ravia.Portable.Tests tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj tests/Ravia.Rust.Tests tests/Ravia.Sqlite.Tests/Ravia.Sqlite.Tests.csproj tests/Ravia.Sqlite.Tests tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj tests/Ravia.Web.Tests tests/Ravia.Audio.Tests/Ravia.Audio.Tests.csproj tests/Ravia.Audio.Tests tests/Ravia.Billing.Tests/Ravia.Billing.Tests.csproj tests/Ravia.Billing.Tests tests/Ravia.Camera.Tests/Ravia.Camera.Tests.csproj tests/Ravia.Camera.Tests tests/Ravia.PushNotifications.Tests/Ravia.PushNotifications.Tests.csproj tests/Ravia.PushNotifications.Tests tests/Ravia.Video.Tests/Ravia.Video.Tests.csproj tests/Ravia.Video.Tests tests/Ravia.WebView.Tests/Ravia.WebView.Tests.csproj tests/Ravia.WebView.Tests tests/Ravia.Samples.M7d.Web.Tests/Ravia.Samples.M7d.Web.Tests.csproj tests/Ravia.Samples.M7d.Web.Tests
 norm_project = $(patsubst ./%,%,$(patsubst %/,%,$(PROJECT)))
 test_lane_native_args = $(if $(filter $(MANAGED_ONLY_TEST_PROJECTS),$(norm_project)),-p:RaviaNativeMode=ManagedOnly,)
+# A filter that matches no test is an error. The test host decides this for its own run, so old reports cannot count.
+test_lane_settings = -- RunConfiguration.TreatNoTestsAsError=true
 
 test-lane: ## Run focused single-project tests without lingering MSBuild nodes (PROJECT=tests/... [FILTER=...]; local feedback only)
 	@if [ -z "$(PROJECT)" ]; then \
@@ -310,9 +312,9 @@ test-lane: ## Run focused single-project tests without lingering MSBuild nodes (
 		exit 2; \
 	fi
 	@if [ -n "$(FILTER)" ]; then \
-		$(call dx_time,test.lane) dotnet test $(test_reports) -nr:false $(test_lane_native_args) "$(PROJECT)" --filter "$(FILTER)"; \
+		$(call dx_time,test.lane) dotnet test $(test_reports) -nr:false $(test_lane_native_args) "$(PROJECT)" --filter "$(FILTER)" $(test_lane_settings); \
 	else \
-		$(call dx_time,test.lane) dotnet test $(test_reports) -nr:false $(test_lane_native_args) "$(PROJECT)"; \
+		$(call dx_time,test.lane) dotnet test $(test_reports) -nr:false $(test_lane_native_args) "$(PROJECT)" $(test_lane_settings); \
 	fi
 
 test-native-consumers: ## Run filtered façade consumers of a private native service edit (FILTER=...)

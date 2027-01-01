@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <Compile Include="../SharedData/LaneAM16StyleRuntimeTestsSupport.cs" Link="SharedData/LaneAM16StyleRuntimeTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneAM16TypedStyleRuntimeTestsSupport.cs" Link="SharedData/LaneAM16TypedStyleRuntimeTestsSupport.cs" />
     <Compile Include="../SharedData/LaneAW4ImagePlaceholderTestsSupport.cs" Link="SharedData/LaneAW4ImagePlaceholderTestsSupport.cs" />
     <Compile Include="../SharedData/LaneBM15RenderCutoverAndCacheTestsSupport.cs" Link="SharedData/LaneBM15RenderCutoverAndCacheTestsSupport.cs" />
     <Compile Include="../SharedData/LaneBW1LocalizationTestsSupport.cs" Link="SharedData/LaneBW1LocalizationTestsSupport.cs" />

@@ -447,14 +447,17 @@ pub struct RaviaGpuComputeDispatchCmd {
 const _: () = {
     assert!(size_of::<RaviaViewportHandle>() == 8);
     assert!(align_of::<RaviaViewportHandle>() == 4);
+    assert!(offset_of!(RaviaViewportHandle, id) == 0);
     assert!(offset_of!(RaviaViewportHandle, generation) == 4);
 
     assert!(size_of::<RaviaGpuPipelineHandle>() == 8);
     assert!(align_of::<RaviaGpuPipelineHandle>() == 4);
+    assert!(offset_of!(RaviaGpuPipelineHandle, id) == 0);
     assert!(offset_of!(RaviaGpuPipelineHandle, generation) == 4);
 
     assert!(size_of::<RaviaGpuBufferHandle>() == 8);
     assert!(align_of::<RaviaGpuBufferHandle>() == 4);
+    assert!(offset_of!(RaviaGpuBufferHandle, id) == 0);
     assert!(offset_of!(RaviaGpuBufferHandle, generation) == 4);
 
     assert!(size_of::<RaviaViewportOptions>() == 16);
@@ -466,6 +469,7 @@ const _: () = {
 
     assert!(size_of::<RaviaViewportStats>() == 32);
     assert!(align_of::<RaviaViewportStats>() == 8);
+    assert!(offset_of!(RaviaViewportStats, resident_bytes) == 0);
     assert!(offset_of!(RaviaViewportStats, budget_bytes) == 8);
     assert!(offset_of!(RaviaViewportStats, active_viewport_count) == 16);
     assert!(offset_of!(RaviaViewportStats, allocated_texture_count) == 20);
@@ -474,12 +478,14 @@ const _: () = {
 
     assert!(size_of::<RaviaVertexAttrDesc>() == 16);
     assert!(align_of::<RaviaVertexAttrDesc>() == 4);
+    assert!(offset_of!(RaviaVertexAttrDesc, format) == 0);
     assert!(offset_of!(RaviaVertexAttrDesc, offset) == 4);
     assert!(offset_of!(RaviaVertexAttrDesc, shader_location) == 8);
     assert!(offset_of!(RaviaVertexAttrDesc, reserved) == 12);
 
     assert!(size_of::<RaviaGpuPipelineDesc>() == 80);
     assert!(align_of::<RaviaGpuPipelineDesc>() == 8);
+    assert!(offset_of!(RaviaGpuPipelineDesc, wgsl_utf8) == 0);
     assert!(offset_of!(RaviaGpuPipelineDesc, vertex_entry_utf8) == 8);
     assert!(offset_of!(RaviaGpuPipelineDesc, fragment_entry_utf8) == 16);
     assert!(offset_of!(RaviaGpuPipelineDesc, vertex_attrs) == 24);
@@ -505,6 +511,7 @@ const _: () = {
 
     assert!(size_of::<RaviaGpuDrawCmd>() == 72);
     assert!(align_of::<RaviaGpuDrawCmd>() == 4);
+    assert!(offset_of!(RaviaGpuDrawCmd, pipeline) == 0);
     assert!(offset_of!(RaviaGpuDrawCmd, vertex_buffer) == 8);
     assert!(offset_of!(RaviaGpuDrawCmd, index_buffer) == 16);
     assert!(offset_of!(RaviaGpuDrawCmd, uniform_offset) == 24);
@@ -522,6 +529,7 @@ const _: () = {
 
     assert!(size_of::<RaviaViewportPassDesc>() == 56);
     assert!(align_of::<RaviaViewportPassDesc>() == 8);
+    assert!(offset_of!(RaviaViewportPassDesc, commands) == 0);
     assert!(offset_of!(RaviaViewportPassDesc, inline_uniform_bytes) == 8);
     assert!(offset_of!(RaviaViewportPassDesc, command_count) == 16);
     assert!(offset_of!(RaviaViewportPassDesc, inline_uniform_len) == 20);
@@ -536,10 +544,12 @@ const _: () = {
 
     assert!(size_of::<RaviaGpuComputePipelineHandle>() == 8);
     assert!(align_of::<RaviaGpuComputePipelineHandle>() == 4);
+    assert!(offset_of!(RaviaGpuComputePipelineHandle, id) == 0);
     assert!(offset_of!(RaviaGpuComputePipelineHandle, generation) == 4);
 
     assert!(size_of::<RaviaGpuComputePipelineDesc>() == 40);
     assert!(align_of::<RaviaGpuComputePipelineDesc>() == 8);
+    assert!(offset_of!(RaviaGpuComputePipelineDesc, wgsl_utf8) == 0);
     assert!(offset_of!(RaviaGpuComputePipelineDesc, entry_utf8) == 8);
     assert!(offset_of!(RaviaGpuComputePipelineDesc, wgsl_len) == 16);
     assert!(offset_of!(RaviaGpuComputePipelineDesc, entry_len) == 20);
@@ -550,6 +560,7 @@ const _: () = {
 
     assert!(size_of::<RaviaGpuComputeDispatchCmd>() == 64);
     assert!(align_of::<RaviaGpuComputeDispatchCmd>() == 4);
+    assert!(offset_of!(RaviaGpuComputeDispatchCmd, pipeline) == 0);
     assert!(offset_of!(RaviaGpuComputeDispatchCmd, storage_buffer0) == 8);
     assert!(offset_of!(RaviaGpuComputeDispatchCmd, storage_buffer1) == 16);
     assert!(offset_of!(RaviaGpuComputeDispatchCmd, storage_buffer2) == 24);

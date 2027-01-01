@@ -78,6 +78,15 @@ pub struct RaviaFontFallbackStats {
 
 const _: () = assert!(std::mem::size_of::<RaviaFontFallbackStats>() == 20);
 const _: () = assert!(std::mem::align_of::<RaviaFontFallbackStats>() == 4);
+const _: () = {
+    use std::mem::offset_of;
+    assert!(offset_of!(RaviaFontFallbackStats, os_query_count) == 0);
+    assert!(offset_of!(RaviaFontFallbackStats, loaded_face_count) == 4);
+    assert!(offset_of!(RaviaFontFallbackStats, negative_cache_entries) == 8);
+    assert!(offset_of!(RaviaFontFallbackStats, mapped_file_count) == 12);
+    assert!(offset_of!(RaviaFontFallbackStats, enabled) == 16);
+    assert!(offset_of!(RaviaFontFallbackStats, reserved) == 17);
+};
 
 struct MappedFileEntry {
     path_id: u32,

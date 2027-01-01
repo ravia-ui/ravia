@@ -29,6 +29,7 @@
     <Compile Include="../../src/Ravia.Host.Android.Core/FrameDeliveryWatch.cs" Link="Linked/FrameDeliveryWatch.cs" />
     <Compile Include="../SharedData/ImagePipelineTestsSupport.cs" Link="SharedData/ImagePipelineTestsSupport.cs" />
     <Compile Include="../SharedData/LaneAM16StylePerformanceTestsSupport.cs" Link="SharedData/LaneAM16StylePerformanceTestsSupport.cs" />
+    <Compile Include="../SharedData/LaneAM16TypedStyleRuntimeTestsSupport.cs" Link="SharedData/LaneAM16TypedStyleRuntimeTestsSupport.cs" />
     <Compile Include="../SharedData/LaneCM16CompositePartsTestsSupport.ControlsPortableRendering.cs" Link="SharedData/LaneCM16CompositePartsTestsSupport.ControlsPortableRendering.cs" />
     <Compile Include="../SharedData/LaneCM16ControlAdoptionTestsSupport.cs" Link="SharedData/LaneCM16ControlAdoptionTestsSupport.cs" />
     <Compile Include="../SharedData/LaneCM16ControlInventoryTestsSupport.cs" Link="SharedData/LaneCM16ControlInventoryTestsSupport.cs" />

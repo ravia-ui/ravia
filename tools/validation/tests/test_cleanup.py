@@ -533,5 +533,25 @@ class MakeHandoffTests(unittest.TestCase):
         self.assertIn("RUNNER", self.make("test-lane", project, RAVIA_RUN_EXTERNAL="/other").stdout)
 
 
+    def test_lane_fails_without_a_matching_test_and_keeps_the_exit_code(self):
+        (self.root / "bin").mkdir()
+        dotnet = self.root / "bin/dotnet"
+        dotnet.write_text('#!/bin/sh\nprintf "ARG %s\\n" "$@"\nexit "$FAKE_EXIT"\n')
+        dotnet.chmod(0o755)
+        path = f"{dotnet.parent}{os.pathsep}{os.environ['PATH']}"
+        for extra in ([], ["FILTER=FullyQualifiedName~One|FullyQualifiedName~Two"]):
+            for reports in ([], [f"TEST_RESULTS={self.root}"]):
+                for code in (0, 3):
+                    with self.subTest(extra=extra, reports=reports, code=code):
+                        result = self.make("test-lane", "PROJECT=tests/A", *extra, *reports, PATH=path,
+                                           FAKE_EXIT=str(code), RAVIA_RUN_EXTERNAL=str(self.root))
+                        given = [line[4:] for line in result.stdout.splitlines() if line.startswith("ARG ")]
+                        self.assertEqual(["--", "RunConfiguration.TreatNoTestsAsError=true"], given[-2:])
+                        self.assertEqual(bool(extra), "--filter" in given)
+                        self.assertEqual(bool(reports), "--results-directory" in given)
+                        self.assertEqual(code == 0, result.returncode == 0)
+                        self.assertEqual(code == 3, "Error 3" in result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

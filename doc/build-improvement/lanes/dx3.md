@@ -2,7 +2,7 @@
 
 [Handoff](../progress.md) · [Plan](../dx3.plan.md) · [Checklist](../milestones/dx3.md) · [Measurements](../performance.md) · [Evidence](../dx3-evidence.md)
 
-**Schedule of record, 1 January 2027.** W0–W2 verified. W3 awaits explicit release. The prior Integration optimization is recorded under W6. A, B and C can work concurrently within a released wave. D independently evaluates the combined result. A smaller team can serialize the assignments.
+**Schedule of record, 1 January 2027.** W0–W3 verified. W4 awaits explicit release. The prior Integration optimization is recorded under W6. A, B and C can work concurrently within a released wave. D independently evaluates the combined result. A smaller team can serialize the assignments.
 
 | Wave | A | B | C | D checks | Coordinator combination order |
 |---|---|---|---|---|---|

@@ -1,6 +1,6 @@
 # DX3 · Independent feature development and faster validation
 
-**Revised 1 January 2027. W0–W2 verified. W3 awaits release.** [Schedule](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Performance](performance.md) · [Evidence](dx3-evidence.md) · [Review](dx3.review.md) · [Handoff](progress.md)
+**Revised 1 January 2027. W0–W3 verified.** [Schedule](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Performance](performance.md) · [Evidence](dx3-evidence.md) · [Review](dx3.review.md) · [Handoff](progress.md)
 
 ## 1. Outcome and constraints
 
@@ -16,7 +16,7 @@ Use the [seven logical layers](../02-architecture-and-rendering.md#canonical-rav
 | Playback | Existing hooks and third-party compatibility. Retain runtime work that cannot safely move | Accepted | W2 deferral, §6 |
 | Timing and review | Use saved measurements and existing evidence. Record the reason for extra work | Accepted | [AGENTS.md](../../AGENTS.md) |
 | Concurrent checks | Promote only proven groups. Preserve serial fallback and exclusive devices | Accepted | DX2 pilot |
-| Cost and thresholds | [16–30 engineering days](roadmap.md) and [feedback budgets](performance.md#time-budgets) | Provisional | Reforecast from actual deliveries |
+| Cost and thresholds | [11–20 engineering days after W3](roadmap.md) and [feedback budgets](performance.md#time-budgets) | Provisional | Reforecast from actual deliveries |
 
 **Out of scope.** New public APIs, a new native distribution, wholesale framework replacement, new Web backend, duplicated test frameworks, weakened coverage or activation of unproven routes. This plan authorizes no release or Git operation.
 

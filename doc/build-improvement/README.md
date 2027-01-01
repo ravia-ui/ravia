@@ -1,6 +1,6 @@
 # Ravia UI build improvement
 
-**DX3 · W0–W2 verified.** [W3 foundations](lanes/dx3.md) await release. Keep the [canonical architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture) and [validation policy](../../AGENTS.md).
+**DX3 · W0–W3 verified.** [W3 foundations](dx3-evidence.md#w3-results) are complete. W4 is not released. Keep the [canonical architecture](../02-architecture-and-rendering.md#canonical-ravia-architecture) and [validation policy](../../AGENTS.md).
 
 | Need | Start here |
 |---|---|

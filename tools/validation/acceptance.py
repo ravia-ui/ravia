@@ -444,19 +444,20 @@ def frame_fixtures(checks, tree):
         return []
     source = "native/ravia_frame/src/"
     geometry = "native/ravia_geometry/src/lib.rs"
-    parity = {"test.rendering": frozenset({"FullyQualifiedName~AbiLayoutParityTests",
-                                       "FullyQualifiedName~HeadlessLayoutAndGpuTests"})}
+    parity = {"test.rendering": frozenset({"FullyQualifiedName~HeadlessLayoutAndGpuTests"}),
+              "test.engine": frozenset({"FullyQualifiedName~EnginePacketAndLayoutTests",
+                                        "FullyQualifiedName~RustDeclarationParityTests"})}
     private = {"fmt.rust", "test.native.frame", "rust.lint.default", "rust.coverage.default"}
     quick = {"required_quick_checks": frozenset({"fmt.rust", "test.native.frame"}),
              "forbidden_quick_checks": (SUITES - {"test.native.frame"}) | {"rust.coverage.default"}}
     return [
         edited("frame-validation-private",
                "A private validation edit keeps the managed cases that render packets through it "
-               "(HeadlessLayoutAndGpuTests) and the layout parity cases (AbiLayoutParityTests), and nothing else",
+               "(HeadlessLayoutAndGpuTests, EnginePacketAndLayoutTests) and the parity cases (RustDeclarationParityTests), and nothing else",
                tree, source + "abi_validate.rs",
                swap("    if node_count > MAX_NODES || utf8_count > UTF8_CAPACITY_BYTES {\n",
                     "    let too_large = node_count > MAX_NODES || utf8_count > UTF8_CAPACITY_BYTES;\n    if too_large {\n"),
-               required=private | {"test.rendering"}, siblings=SUITES, required_affected_filters=parity,
+               required=private | {"test.rendering", "test.engine"}, siblings=SUITES, required_affected_filters=parity,
                also_forbidden=frozenset({"rust.coverage.three", "rust.coverage.m6b"}), required_scope="private",
                required_integration_extras=frozenset({"rust.coverage.three", "rust.software-optout", "native.modes"}),
                **quick),

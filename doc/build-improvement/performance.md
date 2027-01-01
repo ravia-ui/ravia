@@ -13,8 +13,27 @@ These are observed wall times. Do not combine overlapping tasks, compare CI with
 | DX3 W0 CI | `8a29ffac` | 41m04s | [Baseline](dx3-evidence.md#baseline), 15 suites |
 | DX3 W1 wave | `ad584d68` | 2h35m | [28 checks](dx3-evidence.md#w1-results), includes a failed attempt |
 | DX3 W2 wave | `68efe736` | 1h29m | [23 checks](dx3-evidence.md#w2-results), includes CI. Subsequent targeted checks on `42fbba9c` are separate |
+| DX3 W3 wave | `a18eb6e4` | 1h31m | [22 checks](dx3-evidence.md#full-run), includes CI and a failed desktop AOT. Its rerun took 5m45s |
+| DX3 W3 CI | `a18eb6e4` | 39m22s | 5,922 cases in 32 suites |
 | DX3 W2 CI | `68efe736` | 37m46s | 5,764 cases in 32 suites |
 | Parallel Integration inside CI | `b3e65c17` | 35m19s | [5,767 cases](dx3-evidence.md#faster-integration-suite). Later copy changes in `28392d39` had a short check only. No final CI duration for that version |
+
+### DX3 W3 lane checks
+
+Single observations of 1 January 2027 during required checks, on the baseline host with other lanes running. Indicative only.
+
+| Check | Elapsed | Cases and load |
+|---|---:|---|
+| `make test-lane` Runtime, combined files | 24 s | 221 cases |
+| `make test-lane` Engine / Rendering, lane A | 51 s, 64 s after review fixes / 176 s | 131 / 694 cases. The layout checks needed the Rendering suite before |
+| `make test-lane` Engine, combined files | 59 s and 62 s | 131 cases, then 137 with the 6 cases added in review |
+| `make test-lane` Portable, lane B | 13 s | 136 cases |
+| `make quick` for a private styling edit | no time claim | 19 cases instead of 2 |
+| `make check-boundaries` | 20 s | combined files |
+| `make baseline-test` | 405 s, 163 s and 141 s in lanes | 724 tests combined, 723 in lanes. The 405 s ran beside `fmt-check` at load 107 |
+| `make fmt-check` | 384 s, 229 s in lane A | ran beside `baseline-test` at load 110 |
+
+**Do not start `baseline-test` and `fmt-check` together.** Each uses most cores, so both became slower than alone.
 
 DX3 baseline host was an Apple M1 Max, 10 cores, 64 GB, .NET SDK 11.0.100 and Rust 1.95.0. See the [W0 environment](dx3-evidence.md#baseline) and [W1 inputs](dx3-evidence.md#host-and-inputs). Different revisions and environments limit precise speedup claims.
 

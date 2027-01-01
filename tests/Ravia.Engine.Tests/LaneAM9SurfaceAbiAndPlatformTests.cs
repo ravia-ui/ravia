@@ -3,14 +3,14 @@ using System.Runtime.InteropServices;
 using Ravia.Gpu;
 using Xunit;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Engine.Tests;
 
 /// <summary>
 /// Blocking managed tests for Lane A <c>M9.1A</c>: cross-platform surface ABI layout parity,
 /// typed borrowed-handle factories, OS-aware pre-unsafe rejection telemetry, 0 B steady-state GC
 /// FFI boundary, and zero-regression Apple font-fallback / image-decode parity.
 /// </summary>
-[Collection("GlobalRegistryAndZeroGc")]
+[Collection("EngineHeadlessAndZeroGc")]
 public sealed class LaneAM9SurfaceAbiAndPlatformTests
 {
     private static bool IsSurfaceKindSupportedOnCurrentOs(RaviaSurfaceKind kind) => kind switch

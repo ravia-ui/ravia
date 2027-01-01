@@ -9,13 +9,13 @@
 | W0 | Baseline, inventory and exact dependency guards | Complete |
 | W1 | Independent samples, shared assets and Android source adapters | Complete |
 | W2 | Managed test decomposition and playback characterization | Verified, Video policy deferred |
-| W3 | Rendering and platform contracts, runtime boundaries, zero-match guard | Pending release · 5–10 |
+| W3 | Rendering and platform contracts, runtime boundaries, zero-match guard | [Verified](dx3-evidence.md#w3-results) |
 | W4 | Controls, media and plugins with their final tests and selection | 4–7 |
 | W5 | Incremental managed, native and sample builds with compatible artifact reuse | 3–6 |
 | W6 | Shorter CI, bounded affected scheduling and packaging | 3–5 |
 | W7 | Reconcile evidence, settle gaps and record remaining obligations | 1–2 |
 
-**Estimate.** 16–30 engineering days remain. Parallel lanes could take 8–16 working days elapsed given three implementers, independent review and available hardware. Reforecast from actual deliveries. The Integration optimization in `28392d39` is an earlier contribution to W6. Preserve it and its [verification limits](dx3-evidence.md#faster-integration-suite).
+**Estimate.** 11–20 engineering days remain after W3, from the rows above. The earlier range of 8–16 working days elapsed included W3. It assumed three implementers, independent review and available hardware. Reforecast from actual deliveries. The Integration optimization in `28392d39` is an earlier contribution to W6. Preserve it and its [verification limits](dx3-evidence.md#faster-integration-suite).
 
 **Effective immediately.** Consult the [performance register](performance.md) before new timings. Use required runs to record gains. Independent review starts from archived evidence. Follow the [one-run integration contract](lanes/dx3.md#integration-contract), including the smaller final run for eligible waves and the separate release rules. No repeat baseline campaign.
 

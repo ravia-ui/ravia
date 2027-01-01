@@ -47,6 +47,7 @@ Coordinator adds a row **before** dispatch with the frozen expectations and name
 | W0 | `8a29ffac` / `789a11a5`. The two commits between them change only `doc/build-improvement/` | One tooling worktree `dx/3-w0-b` (B), read-only inventories (A, C), independent freeze (D). Expected: exactly 59 frozen edges, no route, case or product line changes. No device used | `2125506f`, `f29fe881`, `371da5fa`. [Results](#w0-results), [gates on main](#gates-on-main), [reruns](#reruns-after-the-fixes) | [Decisions before each wave](dx3-w0-ledger.md#decisions-needed). Rollback: revert the tooling change as one commit, no data or product code depends on it | D finds the reruns on `371da5fa` sufficient, prefers a full run and considers a one-time exception defensible. Verified ref moved there with a one-time exception by the user. W1 released by a separate decision on the same day |
 | W1 | Step 1 `83728a24` above `371da5fa` (verified ref) | Coordinator (Step 1 planner narrowing, `keep_results.py`, `native_flavor.py`, shared registration), A (`dx/3-w1-a`: Three split + `assets/fixtures/`), B (`dx/3-w1-b`: 5 sample suites + `tests/SharedData/`), C (`dx/3-w1-c`: 5 Android source adapters + Feed A/B probes), D (independent freeze + Pass 1–3). Expected: 22 suites, 88 modules, 41 FE-01 / 0 FE-06 / 0 FE-07, 5,698 managed cases, 0 lost product lines. No physical device used (`R5CY744Z59A` untouched) | Step 1 `83728a24`; combined W1 committed as `7b8f3758` (tree `555e253e`; `compare-commit` `certifiable=true`, `kept=28`, `rerun=0`). [W1 results](#w1-results): 28/28 full-wave checks passed (`residual=0`) | Physical devices (`R5CY744Z59A`, iOS), live Play Billing/FCM credentials, DRM, Windows, Linux, intermittent F22/F23 (non-occurring), deferred `L1`. Both W1 hygiene follow-ups (`--logger trx` in `coverage:`, `smoke.py` in `verify-nuget-m16-styles.sh`) shipped in `43b8e422`. Rollback: revert `7b8f3758` (and `83728a24`) to `371da5fa` | D Pass 2 **`GO`**, Pass 3 **`ready-to-commit`** (`artifacts/dx3/w1/lane-d/post-wave-verify.md`). Committed at `7b8f3758`, `refs/ravia/verified-integration` advanced to `7b8f3758`, W1 lane worktrees removed. W2 released by user on 1 January 2027 |
 | W2 | `faacf79c` / `7b8f3758` (`43b8e422` is above it and not fully verified) | A (`dx/3-w2-a`: five Integration groups, nested builds, M7d.Web suite), B (`dx/3-w2-b`: remaining `Ravia.Tests` cases, FE-01), C (`dx/3-w2-c`: Video lifecycle tests), Coordinator (shared registration, combination A -> B -> C), D (freeze, verification). Expected: 32 suites, 98 modules, 0 FE-01, 5,698 managed cases plus new cases listed by name, 0 lost product lines, 13 public Video types unchanged, seek extraction deferred. No device used | [W2 results](#w2-results): 23 of 23 on tree `68efe736`, then 12 affected checks on `42fbba9c` | Full run of 28 planned checks (23 executed), no kept results, also settles `43b8e422`. Open: devices, DRM, Windows, Linux, F22/F23. Rollback: drop the uncommitted combination, or revert the one W2 commit. Verified ref subsequently advanced to `e8b5ae3f` | D: ready to commit. W3 is not released |
+| W3 | `10d665a4` / `e8b5ae3f` (`28392d39` and `10d665a4` are above it and not fully verified) | A (`dx/3-w3-a`: packet, texture and metrics contracts, ABI tests), B (`dx/3-w3-b`: runtime cases, W4 list), C (`dx/3-w3-c`: platform capabilities, fence, OS imports), Coordinator (zero-match fix, shared registration, combination A -> B -> C), D (freeze, verification). Expected: 32 suites, 98 modules, 5,767 cases plus new cases listed by name, 0 lost product lines, no ABI or public API change, no new project. No device used | [W3 results](#w3-results). [Full run](#full-run) passed on tree `a18eb6e4`, desktop AOT after a rerun | None of the 27 planned checks (22 executed). `28392d39` and `10d665a4` are settled too. Open: devices, DRM, Windows, Linux, F22/F23, Video F1–F5 and the [product findings](#product-findings-without-an-owner). Rollback: drop the uncommitted combination, or revert the one W3 commit | D: ready to commit. W4 not released |
 
 ## W0 results
 
@@ -306,3 +307,72 @@ The DataGrid edit still selects all 79 Integration cases, about 17 min. A filter
 - **After that run** only the copying in `integration_run.py` changed: file clones instead of `tar`, and only the engine library instead of the whole Cargo folder. Checked with 15 tests in all three places, 64 self-tests and `make check-boundaries`. `make ci` did not run again, so a new total is not measured. About 33 min is expected.
 - **User decision:** no separate runs of the suite before and after, no DataGrid timing, and one `make ci` instead of the full run, although the Makefile changed. All other checks of the full run stay open, and the verified ref stays at `e8b5ae3f`.
 - F22 and F23 did not occur. Physical devices, DRM, Windows and Linux stay unverified.
+
+## W3 results
+
+**1 January 2027, on top of `10d665a4`, in the commit that adds this section.** Full records are in `artifacts/dx3/w3/`, which Git ignores: `dispatch.md`, `coordinator/`, `lane-{a,b,c,d}/` and `review/`.
+
+### What changed
+
+No C# product file changed. The only change in product source is 25 more compile-time offset checks in Rust.
+
+| Slice | Delivered | Closed without a move, and why |
+|---|---|---|
+| Coordinator | `make test-lane` fails if a filter matches no test, through `RunConfiguration.TreatNoTestsAsError`. It counts only its own run, so an old report cannot matter | A filter that matches only skipped cases still passes and prints `Skipped!`. The plan asked for a failure. That needs a new gate script, no case is skipped today, and the runner rejects 0 executed cases |
+| A · Contracts | The layout proof left `Ravia.Rendering.Tests`, which has 16 direct project references. Types of `Ravia` are checked in `Ravia.Runtime.Tests`, types of `Ravia.Gpu` in `Ravia.Engine.Tests`. New cases compare C# with the Rust sources: structs, enums, flags, capacities and exports | **No separate contracts project.** The contract files need 236 of the 270 files of `Ravia`. A split would remove no compile edge and change type identities |
+| B · Runtime | 15 cases moved from Portable to Runtime.Tests, so they build without Controls, Host, Gpu, Compiler and Navigation. 6 new cases record how a style target is named. `make quick` for a styling edit runs 19 cases instead of 2 | `src/Ravia` references only Bridge, so no product split is needed. `"Ravia.Controls/"` in `ComponentHost.Diagnostics.cs` stays, because every neutral rule changes a name for some component |
+| C · Platform | Each of the 18 ways to drop an Android frame closes its fence and releases its buffer exactly once. A test allows exactly one OS import in `Ravia` and none in `Ravia.Bridge` | `libc close` stays: an app can use `ExternalTextureHost` without Android Core, and its dropped fences would leak. The Mach calls in `ProcessMetrics` stay: headless Mac processes would report a different value |
+
+**Selection.** In 1,170 simulated edits 25 plans differ. 5 follow a moved class, 20 add native checks for `FrameArena*.cs`. The simulation covers edits in `native/`, `Ravia`, `Ravia.Gpu` and `Ravia.Bridge`. **Accepted loss:** 86 private files of `src/Ravia` no longer select the moved layout cases, because they do not declare a layout. D agrees.
+
+### Review and verification
+
+- **Verifier D** froze its expectations before it saw a result and gives **GO for the full run** on tree `c56cda17`, before the review fixes. Those changed two test files of the Engine suite and no product or selection file. D corrected three points of the freeze: 9 more Portable cases could move, one struct does have a C# twin, and one test collection does exist in Portable.
+- **Code review** in a fresh context, round 1: 1 medium and 3 low findings. The medium one: two combined capability flags could not be read from Rust and counted as equal. Fixed, with two of the low ones. The third, repeated assertions, was rejected, because they are older than W3 and a moved case keeps every assertion. Round 2 on tree `1ab2258e`: **clear**, with 2 low findings. Both are settled: pointers and nested structs are now compared by type, which two injected faults confirm, and this section names the missing limits.
+- **Cross-model review** (`neon`, high effort), round 1 on tree `39cc4779`: 2 medium and 5 low findings. Both medium ones are fixed. The Rust reader now fails on a declaration that it cannot read, and C# flag names without a Rust constant are compared by value. 6 new cases for the reader, which are not in D's list of expected cases. Four injected faults failed exactly the four flag cases. Round 2 on tree `9361c3d7`: **clear**. Of the 5 low findings, the one about the performance register is fixed. The user left the other 4 open. They are listed in `.local/reviews/2027-01-01-dx3-w3/ledger.md`.
+- **Checks on the combined files:** Runtime 221 passed and `make baseline-test` 724 passed on `c56cda17`. Engine 137 passed after the last test change. `make check-boundaries` and the format check pass. Rendering (694), Portable (136) and the native frame, layout and text tests (54, 10, 32) passed in their lanes, on the same files. The [full run](#full-run) repeated all of them.
+
+### Full run
+
+Tree `a18eb6e4`, without kept results, 1 h 31 min. 21 of 22 checks passed on their first run. The tree was the same before and after each of them.
+
+- **Cases:** 5,922 in 32 suites, 0 failed, 0 skipped. These are the 5,916 that D expected and the 6 that the review added.
+- **Coverage:** managed 333,907 of 370,567 lines, 90.11%. Rust 93.37% default, 93.46% Three, 97.60% M6b.
+- **Desktop AOT failed first.** `Ravia.Samples.M0` missed only the frame time limit of 8.33 ms, in both attempts: p95 9.203 ms and 15.260 ms. Load from other programs is the likely cause, but it is not proven. Product code differs from the verified `e8b5ae3f` only in compile-time asserts and comments. The user allowed one rerun with another project paused and agreed to count a pass. It passed for all samples, M0 at the first attempt with p95 2.714 ms. Only documents changed during the rerun.
+- **Second attempt in that rerun, timing only:** `Ravia.Samples.M2c`, swapchain init 356.56 ms (limit 50 ms) and first frame 377.70 ms (limit 100 ms). Then 12.25 ms and 31.10 ms.
+- **Six product lines lost their coverage** against the run before, and 34 gained it. `MapLibreNativeCallbacks.cs` 528-529 are known to vary. **Open:** `DecodeScheduler.cs` 613-616 in `Ravia.Three` were covered in all four runs since W0. They ask the renderers to draw again when a texture is disposed while its image loads and a copy waits for it. Code and tests did not change. 37 related tests of `Ravia.Three.Tests` did not reach them either. From reading the code only the M10 sample tests can, depending on whether the image decodes before a page closes. No run proves it.
+- **D:** Ready to commit. Desktop AOT counts only through the decision of the user, because the cause is not proven. D accepts the six lines as an open record.
+
+### Input for W4
+
+"Stays" must not leave the runtime. Public types keep their assembly, name and signature, so W4 can move only private policy unless the user decides otherwise.
+
+| ID | W4 lane and responsibility | Files in `src/Ravia` | Stays in the runtime |
+|---|---|---|---|
+| C1 | A · name of a control target | `Components/ComponentHost.Diagnostics.cs:244-268` | lookup of the component. Needs a decision about an API first |
+| C2 | A · slivers, used only by `Ravia.Controls` | `Controls/Sliver*.cs`, `ScrollStateTable.Sliver.cs`, `VirtualizeGrid.State.cs`, `Arena/FrameBuilder*.M8a1.cs` | scroll slots, sticky nodes, `VirtualizeStateTable` |
+| C3–C6 | A · list windows, handler hooks, control lifetime, selection | `VirtualizeStateTable.cs`, `OverlayTabHandler.cs`, `ComponentHost.Controls.cs`, `SelectionAreaStateTable*.cs` | all of it. Shared by several features |
+| M1 | B · playback policy, with F1–F5. F5 is in `Ravia.Video.Android` | `Video/{VideoManager,VideoSlotTable,IVideoSurfaceBackend}.cs`, `Arena/FrameBuilderState.Video.cs` | handle lifetime, submit order, dirty and idle state |
+| M2 | B · player contract | `Video/VideoTypes.cs`, `IVideoPlayer`, `IVideoController` | all of it |
+| P1 | C · native views | `NativeHost/*`, `OpenNativeHost` | slots and placement |
+| P2 | C · viewport producers | `Viewports/GpuViewportManager.NativeProducer.cs` | slots, frame order, enum values shared with Rust |
+| P3–P5 | C · system material, custom renderer, image loader hook | `ISystemMaterialProvider.cs`, `ComponentHost.Web.cs`, `ImageCacheManager.Custom.cs` | all of it. They name no feature |
+| - | C · OS import in a feature | `malloc_zone_pressure_relief`, `Ravia.MapLibre/Native/MapLibreNativeCallbacks.cs:713` | not in the runtime |
+
+Nine lifecycle cases in `Ravia.Video.Tests` need only `Ravia`. Decide their owner together with M1.
+
+### Product findings without an owner
+
+All are older than W3. A fix changes behavior, so each needs a decision. Each has a GitHub issue since 1 January 2027.
+
+1. **Shortcut key** ([#18](https://github.com/ravia-ui/ravia/issues/18)). `InteractionController` uses Command only on macOS, `ShortcutChord` documents it for iOS too. By reading the code, Command shortcuts fail for WebGPU in a browser on a Mac. Not run.
+2. **Hardware keys on iOS and Android** ([#19](https://github.com/ravia-ui/ravia/issues/19)). The shipped hosts pass no key press to components, so shortcuts do not work there.
+3. **Fence in the default method** ([#20](https://github.com/ravia-ui/ravia/issues/20)). `IExternalTextureHost.PublishAndroidHardwareBuffer` releases the buffer but never closes the fence, against its documentation.
+4. **Closer that throws** ([#21](https://github.com/ravia-ui/ravia/issues/21)). A custom `closeFenceFd` that throws skips the release callback.
+
+### Limits
+
+- Exports are compared by name, not by parameters. The target type of a pointer, `f32` and `f64` constants, and enums without a Rust constant are not compared.
+- The import test sees P/Invokes in `Ravia` and `Ravia.Bridge` only.
+- A private runtime edit still rebuilds the contracts, because they share an assembly.
+- The built-in fence close on Android needs a device. 32-bit layouts were not run.

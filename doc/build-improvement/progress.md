@@ -1,39 +1,30 @@
 # Build improvement progress
 
-**1 January 2027 · W0–W2 verified. Revised W3 awaits explicit release.** [Roadmap](roadmap.md) · [Plan](dx3.plan.md) · [Schedule](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Measurements](performance.md)
+**1 January 2027 · W0–W3 verified. W4 is not released.** [Roadmap](roadmap.md) · [Plan](dx3.plan.md) · [Schedule](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Measurements](performance.md)
 
 ## Current handoff
 
-- W2 is verified at `e8b5ae3f`. Check the live ref and intervening changes each session. [W2 verification](dx3-evidence.md#w2-results) covered 32 suites. The retained playback responsibilities move to W4 review.
-- `28392d39` introduced concurrent Integration coverage. Only the earlier tree passed CI. The later copy change has limited proof. [Carry remaining checks](dx3-evidence.md#faster-integration-suite) into the next applicable run. While the verified ref is still `e8b5ae3f`, the intervening root Makefile change requires the full combined run even if W3 itself only changes tests.
-- W3 starts with foundational contracts and the known zero-match filter issue. W4 owns DataGrid and other features together with tests and selection. W5 addresses incremental builds, W6 execution costs and W7 final acceptance.
-- Physical devices, DRM, Windows, Linux, live Billing/FCM, F22/F23 and Video F1–F5 remain open. No new baseline campaign. Preserve unrelated worktrees.
+- **W3 passed its full run** on tree `a18eb6e4` and is committed on `main`, above `10d665a4`. [Results, rerun and limits](dx3-evidence.md#full-run). The run also settles `28392d39`.
+- **Next step:** the user approves the move of the verified ref from `e8b5ae3f` to the W3 commit, the push and the removal of the W3 worktrees. Each needs its own approval.
+- The W3 lane worktrees `.worktrees/lane-dx3-w3-{a,b,c}` stay until their removal is approved. Preserve the unrelated worktrees.
+- **Before W4:** the user releases it and names an owner for the [four product findings](dx3-evidence.md#product-findings-without-an-owner), GitHub issues 18 to 21. W4 starts from the [input list](dx3-evidence.md#input-for-w4). DataGrid comes first in lane A, Video F1 and F3 first in lane B.
+- Physical devices, DRM, Windows, Linux, live Billing/FCM, F22/F23 and Video F1–F5 remain open. No new baseline campaign.
 
 ## Next-session prompt
 
 ```text
-I authorize starting DX3 W3 only. Act as integration coordinator and begin
-implementation. Read AGENTS.md, doc/02-architecture-and-rendering.md and
-doc/build-improvement/{progress.md,performance.md,dx3.plan.md,lanes/dx3.md,
-milestones/dx3.md,dx3-evidence.md}.
+Continue DX3 as integration coordinator. W3 is verified and committed on main.
+Read AGENTS.md and doc/build-improvement/{progress.md,dx3.plan.md,lanes/dx3.md,
+dx3-evidence.md (W3 results),milestones/dx3.md}.
 
-Check main, status, worktrees and refs/ravia/verified-integration. Record the
-task base, intervening changes, W3 release and file owners. Preserve unrelated
-work. Use saved measurements. Do not repeat baseline benchmarks.
+Check main, status, worktrees and refs/ravia/verified-integration. If the ref
+is still e8b5ae3f, compare the W3 commit with the tested tree
+(keep_results.py compare-commit, ledger artifacts/dx3/w3/wave-ledger.json) and
+ask me to approve the advance. Ask separately before pushing or removing the
+W3 worktrees.
 
-Agree on shared types, lifetimes and dependencies. Run parallel lanes where
-capacity allows. A owns rendering contracts, B runtime, C platform adapters
-and D independent verification. The coordinator owns shared wiring and the
-make test-lane zero-match fix, including plain and stale-report cases.
-Move each responsibility with its tests, build wiring and selection. Split
-projects only for proven dependency benefits. Leave feature work for W4.
-
-Use focused and affected or reduced lane checks. Review existing evidence
-before requesting more runs. Carry forward the Makefile change in 28392d39
-if still above the verified ref. It requires full combined verification.
-Complete review and fixes, update evidence and handoff, then obtain approval
-before the final run and commit. No W4 release, merge, push, worktree removal
-or verified-ref advancement without explicit approval.
+Do not start W4 until I release it. Then start from "Input for W4": DataGrid
+first in lane A, Video F1 and F3 first in lane B.
 ```
 
 ## DX2 closing record
@@ -49,6 +40,7 @@ or verified-ref advancement without explicit approval.
 
 ## Session log
 
+- 2027-01-01 · **Verified DX3 W3 on `main`.** Three lanes and an independent verifier. The C#/Rust layout proof runs without hosts and controls, 15 runtime cases left the Portable suite, every dropped Android frame has an exactly-once proof, and a filter without a match fails. No C# product file changed and no project was added. 22 of 22 checks, desktop AOT after an accepted rerun. [Results](dx3-evidence.md#w3-results).
 - 2027-01-01 · **Made the Integration suite faster.** Its groups run in the repository and in two copies at the same time. 12.5 min instead of 17 in `make ci`, and about 10 min expected after faster copying. No test lost. The user replaced the full run with one `make ci`. [Results](dx3-evidence.md#faster-integration-suite).
 - 2027-01-01 · **Verified DX3 W2 on `main`.** Integration classes are grouped and contained, the general suite is split, FE-01 is 0 and Video has 66 new lifecycle cases. Five review rounds, D ready to commit, 23 of 23 checks. Three more tests cover five lines that the split had lost. [Results](dx3-evidence.md#w2-results).
 - 2027-01-01 · **Committed DX3 W1 (`7b8f3758`, tree `555e253e`), advanced `refs/ravia/verified-integration` to `7b8f3758`, landed pre-W2 validation speedups (`43b8e422`), cleaned ~5.0 GB of disposable outputs, and released DX3 W2.** `7b8f3758` combined Lanes A/B/C + `keep_results.py` + `native_flavor.py` after 6 rounds of `gpt-6.3-astra` (`high`) review, 28/28 unkept full-wave gates (`5,698/5,698` managed at `90.09%`, 22/22 `native_flavors`, Rust `520`/`569`/`6`, `637/637` baseline, `boundaries` PASS, `2,172` docs, `residual=0`), and Verifier D **`ready-to-commit`**; W1 lane worktrees `.worktrees/lane-dx3-w1-{a,b,c}` were removed. Before W2, `43b8e422` delivered Tier 1 + Tier 2 speedups + both W1 hygiene follow-ups (`make baseline-test` `648/648` `529.9 -> 104.2 s`, `package.verify-three` `1,203.9 -> 574.8 s`, `android.adapter-consumers` `434.5 -> 205.3 s`, wave `28 -> 23` checks, shared wave Rust session `residual=0`); full verification of `43b8e422` is deferred to W2's full wave run.
