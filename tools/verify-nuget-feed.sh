@@ -24,6 +24,7 @@ SKIP_MOBILE=0
 SKIP_GPU_PREVIEW=0
 SKIP_WEB=0
 INCLUDE_THREE=0
+WORKERS="${RAVIA_NUGET_VERIFY_WORKERS:-3}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -33,8 +34,10 @@ while [ $# -gt 0 ]; do
     --skip-gpu-preview) SKIP_GPU_PREVIEW=1; shift ;;
     --skip-web) SKIP_WEB=1; shift ;;
     --include-three) INCLUDE_THREE=1; shift ;;
+    --workers) WORKERS="$2"; shift 2 ;;
+    --serial) WORKERS=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--feed <dir>] [--version <semver>] [--skip-mobile] [--skip-gpu-preview] [--skip-web] [--include-three]"
+      echo "Usage: $0 [--feed <dir>] [--version <semver>] [--skip-mobile] [--skip-gpu-preview] [--skip-web] [--include-three] [--workers N] [--serial]"
       exit 0
       ;;
     *)
@@ -225,6 +228,21 @@ grep -q "BuiltInCpu" "${CPU_SMOKE_LOG}"
 grep -q "WgpuInitialized=False" "${CPU_SMOKE_LOG}"
 echo "Verified packaged SingleApp.app launches and renders in BuiltInCpu mode with WgpuInitialized=False"
 
+# Architecture contract check: targeting osx-x64 with arm64-only Ravia.Native.osx-arm64 must fail fast on both apps and Library/test projects.
+OSX_X64_LOG="${STAGE_DIR}/osx-x64-check.log"
+if dotnet msbuild "${SINGLE_DIR}/SingleApp/SingleApp.csproj" -nologo -nr:false -t:_VerifyRaviaNativeOsxArchitecture -p:TargetFramework=net11.0 -p:RuntimeIdentifier=osx-x64 -p:Configuration=Release >"${OSX_X64_LOG}" 2>&1; then
+  echo "error: expected osx-x64 architecture check to fail fast on SingleApp" >&2
+  exit 1
+fi
+grep -q "Ravia.Native.osx-arm64 supports macOS Apple Silicon (osx-arm64) only" "${OSX_X64_LOG}"
+if dotnet msbuild "${SINGLE_DIR}/SingleApp.Tests/SingleApp.Tests.csproj" -nologo -nr:false -t:_VerifyRaviaNativeOsxArchitecture -p:TargetFramework=net11.0 -p:RuntimeIdentifier=osx-x64 -p:Configuration=Debug >"${OSX_X64_LOG}" 2>&1; then
+  echo "error: expected osx-x64 architecture check to fail fast on Library/test project SingleApp.Tests" >&2
+  exit 1
+fi
+grep -q "Ravia.Native.osx-arm64 supports macOS Apple Silicon (osx-arm64) only" "${OSX_X64_LOG}"
+echo "Verified osx-x64 fail-fast architecture error on Ravia.Native.osx-arm64 (app + test/library)"
+
+step_fx_app() {
 echo "=== 2b. Validating isolated opt-in 'ravia add fx' + Ravia.Fx NativeAOT publish (M13e) ==="
 FX_DIR="${STAGE_DIR}/FxApp"
 dotnet new ravia -n FxApp --ravia-version "${VERSION}" -o "${FX_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"
@@ -251,20 +269,7 @@ if find "${PUB_FX_MAC}" -name "libravia_native.dylib" | grep -q .; then
   exit 1
 fi
 echo "Verified isolated FxApp ('ravia add fx'): 0 trim/AOT warnings, 0 sidecar .dylib leaks"
-
-# Architecture contract check: targeting osx-x64 with arm64-only Ravia.Native.osx-arm64 must fail fast on both apps and Library/test projects.
-OSX_X64_LOG="${STAGE_DIR}/osx-x64-check.log"
-if dotnet msbuild "${SINGLE_DIR}/SingleApp/SingleApp.csproj" -nologo -nr:false -t:_VerifyRaviaNativeOsxArchitecture -p:TargetFramework=net11.0 -p:RuntimeIdentifier=osx-x64 -p:Configuration=Release >"${OSX_X64_LOG}" 2>&1; then
-  echo "error: expected osx-x64 architecture check to fail fast on SingleApp" >&2
-  exit 1
-fi
-grep -q "Ravia.Native.osx-arm64 supports macOS Apple Silicon (osx-arm64) only" "${OSX_X64_LOG}"
-if dotnet msbuild "${SINGLE_DIR}/SingleApp.Tests/SingleApp.Tests.csproj" -nologo -nr:false -t:_VerifyRaviaNativeOsxArchitecture -p:TargetFramework=net11.0 -p:RuntimeIdentifier=osx-x64 -p:Configuration=Debug >"${OSX_X64_LOG}" 2>&1; then
-  echo "error: expected osx-x64 architecture check to fail fast on Library/test project SingleApp.Tests" >&2
-  exit 1
-fi
-grep -q "Ravia.Native.osx-arm64 supports macOS Apple Silicon (osx-arm64) only" "${OSX_X64_LOG}"
-echo "Verified osx-x64 fail-fast architecture error on Ravia.Native.osx-arm64 (app + test/library)"
+}
 
 verify_ios_exports() {
   python3 - "$1" "${NUGET_PACKAGES}/$2/${VERSION}/native/ios" <<'PY'
@@ -295,6 +300,7 @@ verify_android_native_aot() {
   done
 }
 
+step_single_mobile() {
 if [ "${SKIP_MOBILE}" -eq 0 ]; then
   echo "=== 3. Validating SingleApp iOS & Android Release builds (Must-Fail #3) ==="
   dotnet build "${SINGLE_DIR}/SingleApp/SingleApp.csproj" -f net11.0-ios -c Release -nr:false -p:NuGetAudit=false
@@ -361,7 +367,9 @@ PY
   # A CoreCLR build must still work on what publishing left in obj.
   dotnet build "${SINGLE_DIR}/SingleApp/SingleApp.csproj" "${IPHONE_ARGS[@]}"
 fi
+}
 
+step_split_app() {
 echo "=== 4. Validating '--split' app template in pure NuGet mode ==="
 SPLIT_DIR="${STAGE_DIR}/SplitApp"
 dotnet new ravia -n SplitApp --split --ravia-version "${VERSION}" -o "${SPLIT_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"
@@ -387,7 +395,9 @@ print("Verified SplitApp iOS & Android Release: 0 Ravia.Native.osx-arm64 in asse
 PY
   verify_android_native_aot "${SPLIT_DIR}/SplitApp.Android" SplitApp.Android
 fi
+}
 
+step_web_apps() {
 if [ "${SKIP_WEB}" -eq 0 ]; then
   echo "=== 4b. Validating pure NuGet-mode '--web' & '--split --web' + opt-in .Web adapters (M12e.2) ==="
   # Post-M9.1 Fork 1A: Ravia.App no longer depends directly on Ravia.Native.osx-arm64 or Ravia.Host.MacOS
@@ -542,7 +552,9 @@ assert not leaks, f"Native binary leaked into WebSplitApp dist: {leaks}"
 print("Verified NuGet-mode WebSplitApp dist (including _content/WebSplitApp.Shared/Assets/app-icon.svg, 0 native leaks)")
 PY
 fi
+}
 
+step_m15_m16_libs() {
 echo "=== 5. Validating 'dotnet new ravialib' in pure NuGet mode (Must-Fail #4a) ==="
 LIB_DIR="${STAGE_DIR}/SampleDesignSystem"
 dotnet new ravialib -n SampleDesignSystem --package-id Acme.SampleDesignSystem --ravia-version "${VERSION}" -o "${LIB_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"
@@ -550,13 +562,16 @@ cp "${STAGE_DIR}/NuGet.Config" "${LIB_DIR}/NuGet.Config"
 dotnet test "${LIB_DIR}/SampleDesignSystem.slnx" -nr:false -p:NuGetAudit=false
 dotnet pack "${LIB_DIR}/SampleDesignSystem/SampleDesignSystem.csproj" -c Release -nr:false -p:NuGetAudit=false -o "${STAGE_DIR}/lib-pkg"
 
-M15_EXT_ARGS=(--stage-dir "${STAGE_DIR}" --version "${VERSION}")
+M15_EXT_ARGS=(--stage-dir "${STAGE_DIR}" --version "${VERSION}" --defer-gpu-smoke)
 if [ "${SKIP_GPU_PREVIEW}" -eq 1 ]; then
   M15_EXT_ARGS+=(--skip-gpu-preview)
 fi
 bash "${SCRIPT_DIR}/verify-nuget-m15-external.sh" "${M15_EXT_ARGS[@]}"
 bash "${SCRIPT_DIR}/verify-nuget-m16-styles.sh" "${M15_EXT_ARGS[@]}" --feed "${FEED_ABS}" --template-hive "${TEMPLATE_HIVE}"
+}
 
+step_plugin_and_transitive() {
+SPLIT_DIR="${STAGE_DIR}/SplitApp"
 echo "=== 6. Validating 'dotnet new raviaplugin' in pure NuGet mode (Must-Fail #4b) ==="
 PLUGIN_DIR="${STAGE_DIR}/SamplePlugin"
 dotnet new raviaplugin -n SamplePlugin --package-id Acme.SamplePlugin --ravia-version "${VERSION}" -o "${PLUGIN_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"
@@ -756,7 +771,9 @@ assert fw_matches, f"Missing transitive iOS tiny_rust_lib.framework in {ios_bin}
 print(f"Verified G7 mobile transitive native packaging: Android APK has libravia_native.so + libtiny_rust_lib.so (0 XA4301); iOS has {fw_matches[0]}")
 PY
 fi
+}
 
+step_three_app() {
 if [ "${INCLUDE_THREE}" -eq 1 ]; then
   echo "=== 8. Validating opt-in Ravia.Three (three-flavour engine replaces the base engine) ==="
   THREE_DIR="${STAGE_DIR}/ThreeApp"
@@ -832,12 +849,98 @@ print("Verified 8c/8d: iOS links only Ravia.Native.Three.ios; APK holds one thre
 PY
   fi
 fi
+}
 
+step_m9_modes() {
 echo "=== 9. Validating M9.1E isolated native modes, pre-restore RaviaTargets, and per-OS split heads ==="
 bash "${SCRIPT_DIR}/verify-nuget-m9-modes.sh" \
   --stage-dir "${STAGE_DIR}" \
   --feed "${FEED_ABS}" \
   --version "${VERSION}" \
   --template-hive "${TEMPLATE_HIVE}"
+}
+
+track_split_plugin_transitive() {
+  step_split_app
+  step_plugin_and_transitive
+}
+
+track_fx_and_web() {
+  step_fx_app
+  step_web_apps
+}
+
+PHASE_B_TRACKS=(track_split_plugin_transitive)
+if [ "${SKIP_MOBILE}" -eq 0 ]; then
+  PHASE_B_TRACKS+=(step_single_mobile)
+fi
+PHASE_B_TRACKS+=(step_m15_m16_libs)
+if [ "${INCLUDE_THREE}" -eq 1 ]; then
+  PHASE_B_TRACKS+=(step_three_app)
+fi
+PHASE_B_TRACKS+=(step_m9_modes track_fx_and_web)
+
+if [ "${WORKERS}" -le 1 ]; then
+  for trk in "${PHASE_B_TRACKS[@]}"; do
+    "${trk}"
+  done
+else
+  echo "=== Phase B: Running ${#PHASE_B_TRACKS[@]} isolated NuGet verification tracks across ${WORKERS} workers ==="
+  TRACK_PIDS=()
+  TRACK_NAMES=()
+  TRACK_FAIL=0
+  reap_finished() {
+    local next_pids=() next_names=() i pid name rc
+    for i in "${!TRACK_PIDS[@]}"; do
+      pid="${TRACK_PIDS[$i]}"
+      name="${TRACK_NAMES[$i]}"
+      if kill -0 "${pid}" 2>/dev/null; then
+        next_pids+=("${pid}")
+        next_names+=("${name}")
+      else
+        rc=0
+        wait "${pid}" || rc=$?
+        if [ "${rc}" -ne 0 ]; then
+          echo "error: track ${name} failed (exit ${rc})" >&2
+          TRACK_FAIL=1
+        fi
+      fi
+    done
+    TRACK_PIDS=("${next_pids[@]+"${next_pids[@]}"}")
+    TRACK_NAMES=("${next_names[@]+"${next_names[@]}"}")
+  }
+  for trk in "${PHASE_B_TRACKS[@]}"; do
+    while [ "${#TRACK_PIDS[@]}" -ge "${WORKERS}" ]; do
+      sleep 0.25
+      reap_finished
+    done
+    mkdir -p "${STAGE_DIR}/dotnet-home-${trk}"
+    (
+      export DOTNET_CLI_HOME="${STAGE_DIR}/dotnet-home-${trk}"
+      "${trk}"
+    ) > "${STAGE_DIR}/track-${trk}.log" 2>&1 &
+    TRACK_PIDS+=("$!")
+    TRACK_NAMES+=("${trk}")
+  done
+  while [ "${#TRACK_PIDS[@]}" -gt 0 ]; do
+    sleep 0.25
+    reap_finished
+  done
+  for trk in "${PHASE_B_TRACKS[@]}"; do
+    echo "=== [track:${trk}] ==="
+    cat "${STAGE_DIR}/track-${trk}.log"
+  done
+  if [ "${TRACK_FAIL}" -ne 0 ]; then
+    echo "error: one or more parallel NuGet verification tracks failed" >&2
+    exit 1
+  fi
+fi
+
+# Phase C: strictly serial quiet-GPU smoke checks (zero concurrent builds or compilers).
+if [ "${SKIP_GPU_PREVIEW}" -eq 0 ]; then
+  echo "=== Phase C: Quiet-GPU smoke checks (M15 external + M16 styles, via smoke.py) ==="
+  bash "${SCRIPT_DIR}/verify-nuget-m15-external.sh" --stage-dir "${STAGE_DIR}" --version "${VERSION}" --gpu-smoke-only
+  bash "${SCRIPT_DIR}/verify-nuget-m16-styles.sh" --stage-dir "${STAGE_DIR}" --feed "${FEED_ABS}" --version "${VERSION}" --template-hive "${TEMPLATE_HIVE}" --gpu-smoke-only
+fi
 
 echo "VERIFY_NUGET_FEED_PASS"

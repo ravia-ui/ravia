@@ -36,10 +36,11 @@ else
 # Set only in a baseline snapshot. Normal recipes run directly, without a Python process.
 ifneq ($(strip $(RAVIA_TIMINGS)),)
 dx_time = python3 -B tools/validation/reporting.py $(1)
-dx_trx = --logger trx
 endif
+# Emit TRX reports unconditionally in `coverage:` so every full CI run archives exact per-case results.
+dx_trx = --logger trx
 # A runner passes its own empty folder, so an old report can never count.
-test_reports = $(if $(TEST_RESULTS),--logger trx --results-directory "$(TEST_RESULTS)",$(dx_trx))
+test_reports = $(if $(TEST_RESULTS),--logger trx --results-directory "$(TEST_RESULTS)",$(if $(strip $(RAVIA_TIMINGS)),$(dx_trx),))
 
 COVERAGE_MIN := 90
 DOCS_PORT ?= 9099
@@ -430,47 +431,8 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 	fi
 
 aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
-	@if [ -n "$(RUST_MANIFEST)" ]; then \
-		$(call stamp_desktop_pre,release,default,native/target,); \
-		$(call dx_time,aot.rust) env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) --workspace --release; \
-		if [ "$$(uname -s)" = "Darwin" ] && [ -f native/target/release/libravia_native.dylib ]; then \
-			tools/ravia-cargo-build.sh --fix-macos-dylib native/target/release/libravia_native.dylib; \
-		fi; \
-		$(call stamp_desktop_post,release,default,native/target,); \
-	fi
 	@if [ -n "$(AOT_PROJECTS)" ]; then \
-		set -eu; \
-		rm -f artifacts/aot-retries.txt; \
-		for proj in $(AOT_PROJECTS); do \
-			name=$$(basename "$$proj" .csproj); \
-			dir=$$(dirname "$$proj"); \
-			pub_dir="$$dir/bin/Release/aot-publish"; \
-			rm -rf "$$pub_dir"; \
-			$(call dx_time,aot.publish.$$name) dotnet publish "$$proj" -c Release -o "$$pub_dir"; \
-			bin="$$pub_dir/$$name"; \
-			if [ ! -x "$$bin" ]; then \
-				echo "error: expected NativeAOT executable $$bin was not produced"; \
-				exit 1; \
-			fi; \
-			if [ -e "$$pub_dir/$$name.dll" ]; then \
-				echo "error: $$pub_dir contains managed $$name.dll; project did not publish with PublishAot=true"; \
-				exit 1; \
-			fi; \
-			if [ -e "$$pub_dir/libravia_native.dylib" ] || [ -e "$$pub_dir/libravia_native.so" ] || [ -e "$$pub_dir/ravia_native.dll" ]; then \
-				echo "error: NativeAOT publish directory $$pub_dir must not ship sidecar libravia_native dynamic library"; \
-				exit 1; \
-			fi; \
-			$(call dx_time,aot.warmup.$$name) "$$bin" --warmup-shader-cache; \
-			$(call dx_time,aot.smoke.$$name) python3 -B tools/validation/smoke.py "$$bin" --smoke-check; \
-			if [ "$$name" = "Ravia.Samples.M14" ] || [ "$$name" = "Ravia.Samples.M16" ]; then \
-				RAVIA_NO_ERROR_DIALOG=1 $(call dx_time,aot.software.$$name) "$$bin" --renderer=software --tab=shared --smoke-check; \
-			fi; \
-			if [ "$${KEEP_AOT_PUBLISH:-0}" != "1" ]; then \
-				rm -rf "$$pub_dir" "$$dir/bin/Release/net11.0/osx-arm64" "$$dir/obj/Release/net11.0/osx-arm64"; \
-				if [ "$$name" = "Ravia.Samples.M6b" ]; then rm -rf samples/Ravia.Samples.M6b/rust/target/release; fi; \
-			fi; \
-		done; \
-		if [ -s artifacts/aot-retries.txt ]; then echo "Samples that needed a second attempt:"; cat artifacts/aot-retries.txt; fi; \
+		python3 -B tools/validation/aot_check.py --projects $(AOT_PROJECTS); \
 	else \
 		echo "No AOT_PROJECTS configured in Makefile yet (wire M0 host/sample here)."; \
 	fi
@@ -572,8 +534,8 @@ BASELINE_GATE ?= language
 baseline: ## Measure in disposable scratch (BASELINE_GATE=language|ci|aot-check|aot-check-mobile|docs)
 	python3 -B tools/validation/baseline.py "$(BASELINE_GATE)" --report "artifacts/dx1/$(BASELINE_GATE)-$$$$.json"
 
-baseline-test: ## Run validation tooling self-tests (required after editing tools/validation/; not included in make ci)
-	python3 -B -m unittest discover -s tools/validation/tests
+baseline-test: ## Run validation tooling self-tests in parallel across worker processes (set BASELINE_WORKERS=1 for serial)
+	python3 -B tools/validation/run_selftests.py
 
 .PHONY: affected-plan keep-results
 affected-plan: ## Explain which checks current changes need and outstanding integration work (BASE=<commit>; defaults to refs/ravia/verified-integration on main)

@@ -10,6 +10,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import graph
+import manifest_schema
 import native_flavor
 from tree_ledger import load_manifest_from_tree
 
@@ -608,7 +609,7 @@ def ci_keep_analysis(delta_snap, before_tree, after_tree, delta_plan, manifest=N
             add_replacement(entry)
     catalog = active_manifest.get("checks", {})
     for entry in delta_plan.get("integration_extras", ()):
-        if catalog.get(entry["check"], {}).get("covered_by") == "ci.full":
+        if "ci.full" in manifest_schema.covering_chain(catalog, entry["check"]):
             add_replacement(entry)
 
     for doc_path in touched_input_docs:
@@ -659,7 +660,8 @@ def _check_affected_by_delta(check_id, subject, delta_snap, delta_plan, manifest
     catalog = manifest.get("checks", {})
     for sel_id in sorted(selected_ids):
         spec = catalog.get(sel_id, {})
-        if spec.get("covered_by") == check_id or spec.get("within") == check_id:
+        covers = set(manifest_schema.covering_chain(catalog, sel_id)) | set(manifest_schema.superseding_checks(catalog, sel_id))
+        if check_id in covers or spec.get("within") == check_id:
             return True, f"diff selects {sel_id} (covered by {check_id})"
     if check_id in FEED_CONSUMERS and (selected_ids & FEED_PRODUCERS):
         return True, f"diff affects package feed producer(s) {', '.join(sorted(selected_ids & FEED_PRODUCERS))}"

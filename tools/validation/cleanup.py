@@ -11,6 +11,7 @@ if sys.version_info < (3, 12):  # Before the imports, some of which are newer th
     sys.exit("[rust-run] STOPPED: python3 must be 3.12 or newer, this one is %d.%d" % sys.version_info[:2])
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 import json
 import os
@@ -351,6 +352,16 @@ class Workspace:
         except (OSError, ValueError, KeyError, TypeError):
             return False
 
+    def shared_inside(self, run):
+        """Whether `run` is a live shared disposable gate session owned by this worktree."""
+        if not self.inside(run):
+            return False
+        try:
+            record = json.loads(self.manifest(run).read_text())
+        except (OSError, ValueError, TypeError):
+            return False
+        return bool(record.get("shared")) and not bool(record.get("keep"))
+
 
 def check_cargo_config(root, env):
     """A configured target directory would send output where cleanup cannot see it."""
@@ -464,8 +475,128 @@ def finish(space, record, report, base):
     return problems
 
 
-def run(space, command, keep=False, env=None):
+def _run_inside_shared(space, command, env=None):
+    """Run a single check inside an already-open shared wave gate session without re-locking or wiping Cargo."""
     env = dict(os.environ if env is None else env)
+    run_id = env.get("RAVIA_RUN_ID", "")
+    if not space.shared_inside(run_id):
+        raise Stop(f"Cannot reuse shared gate run {run_id!r}: session is not live")
+    outer_tmp = space.owned(run_id)[1]
+    if not outer_tmp.is_dir():
+        raise Stop(f"Shared gate temp directory missing for run {run_id}: {outer_tmp}")
+    for key in CARGO_ENV:
+        env.pop(key, None)
+    supply_macos_wrapper(space.root, env)
+    step_tmp = outer_tmp / f"step-{uuid.uuid4().hex[:8]}"
+    step_tmp.mkdir(mode=0o700, exist_ok=True)
+    env.update(TMPDIR=f"{step_tmp}/", TMP=str(step_tmp), TEMP=str(step_tmp),
+               MSBUILDDISABLENODEREUSE="1")
+    signals = Signals()
+    process = None
+    try:
+        signals.hold()
+        try:
+            process = subprocess.Popen(command, cwd=space.root, env=env, start_new_session=True)
+        except OSError as exc:
+            say(f"{command[0]}: {exc.strerror}")
+            return 127
+        signals.release()
+        while True:
+            try:
+                status = process.wait(timeout=1)
+                return status if status >= 0 else 128 - status
+            except subprocess.TimeoutExpired:
+                continue
+    except Interrupted as exc:
+        return 128 + exc.number
+    finally:
+        signals.hold()
+        if process is not None:
+            stop_group(process)
+        shutil.rmtree(step_tmp, onexc=space._retry)
+        signals.restore()
+
+
+@contextmanager
+def shared_gate_session(root=ROOT, label="keep-results-wave", env=None):
+    """Hold one worktree-locked disposable Rust target root across multiple wave checks, deleting it cleanly on exit."""
+    space = Workspace(root)
+    base_env = dict(os.environ if env is None else env)
+    began = time.monotonic()
+    handle = lock(space, label, base_env.get("RAVIA_RUN_ID"))
+    ident = None
+    record = None
+    report = None
+    paths = None
+    session_code = 0
+    try:
+        space.recover()
+        space.check_links()
+        for key in CARGO_ENV:
+            base_env.pop(key, None)
+        check_cargo_config(space.root, base_env)
+        supply_macos_wrapper(space.root, base_env)
+        ident = space.new_id()
+        paths = space.owned(ident)
+        record = {
+            "id": ident, "command": label, "keep": False, "shared": True, "since": time.time(),
+            "paths": [str(p) for p in paths],
+            "owner": {"pid": os.getpid(), "started": started(os.getpid())},
+        }
+        report = {
+            "id": ident, "command": label, "keep": False, "shared": True, "exit": 0,
+            "peak_bytes": 0, "rust_peak_bytes": 0,
+        }
+        space.write(record)
+        for path in paths:
+            path.mkdir(mode=0o700)
+        space.point_links(paths[0])
+        shared_env = dict(base_env)
+        shared_env.update(
+            RAVIA_RUN_ID=ident, RAVIA_RUN_SHARED="1", RAVIA_RUN_TMP=str(paths[1]),
+            TMPDIR=f"{paths[1]}/", TMP=str(paths[1]), TEMP=str(paths[1]),
+            MSBUILDDISABLENODEREUSE="1",
+        )
+        if sys.platform == "darwin":
+            shared_env.setdefault("NUGET_SCRATCH", str(Path(tempfile.gettempdir(), "NuGetScratch")))
+        try:
+            yield {"run_id": ident, "env": shared_env, "rust_root": paths[0], "tmp_root": paths[1]}
+        except BaseException:
+            session_code = 1
+            raise
+        finally:
+            sizes = [disk(p) for p in paths]
+            if None not in sizes:
+                report["peak_bytes"] = max(report["peak_bytes"], sum(sizes))
+                report["rust_peak_bytes"] = max(report["rust_peak_bytes"], sizes[0])
+            report["rust_built"] = any(has_files(paths[0] / name) for name in LINKS)
+            cleaning = time.monotonic()
+            problems = finish(space, record, report, paths[0])
+            report["cleanup_seconds"] = round(time.monotonic() - cleaning, 2)
+            if problems:
+                session_code = session_code or 1
+                report["problems"] = problems
+                record["owner"] = None
+                space.write(record)
+                say("CLEANUP INCOMPLETE: " + "; ".join(problems))
+            else:
+                space.manifest(ident).unlink()
+            report["exit"] = session_code
+            report["seconds"] = round(time.monotonic() - began, 2)
+            reports = space.runs / "reports"
+            reports.mkdir(exist_ok=True)
+            (reports / f"{ident}.json").write_text(json.dumps(report, indent=2))
+            say(f"{ident} shared exit={session_code} peak={report['peak_bytes'] / 1e9:.2f}GB "
+                f"rust={report['rust_peak_bytes'] / 1e9:.2f}GB "
+                f"cleanup={report['cleanup_seconds']}s residual={report.get('residual_bytes', '?')}")
+    finally:
+        handle.close()
+
+
+def run(space, command, keep=False, env=None, shared=False):
+    env = dict(os.environ if env is None else env)
+    if not shared and env.get("RAVIA_RUN_SHARED") == "1" and space.shared_inside(env.get("RAVIA_RUN_ID")):
+        return _run_inside_shared(space, command, env=env)
     label = " ".join(command[1:]) or command[0]
     began = time.monotonic()
     handle = lock(space, label, env.get("RAVIA_RUN_ID"))
@@ -482,10 +613,10 @@ def run(space, command, keep=False, env=None):
         ident = space.new_id()
         paths = space.owned(ident)
         base = space.kept if keep else paths[0]
-        record = {"id": ident, "command": label, "keep": keep, "since": time.time(),
+        record = {"id": ident, "command": label, "keep": keep, "shared": bool(shared and not keep), "since": time.time(),
                   "paths": [str(p) for p in paths],
                   "owner": {"pid": os.getpid(), "started": started(os.getpid())}}
-        report = {"id": ident, "command": label, "keep": keep, "exit": 1,
+        report = {"id": ident, "command": label, "keep": keep, "shared": bool(shared and not keep), "exit": 1,
                   "peak_bytes": 0, "rust_peak_bytes": 0}
 
         def sample():
@@ -506,6 +637,10 @@ def run(space, command, keep=False, env=None):
                        TMPDIR=f"{paths[1]}/", TMP=str(paths[1]), TEMP=str(paths[1]),
                        # Another worktree must never build on a node that ends with this run.
                        MSBUILDDISABLENODEREUSE="1")
+            if shared and not keep:
+                env["RAVIA_RUN_SHARED"] = "1"
+            else:
+                env.pop("RAVIA_RUN_SHARED", None)
             if sys.platform == "darwin":
                 # Its locks guard the package cache, which all worktrees share.
                 env.setdefault("NUGET_SCRATCH", str(Path(tempfile.gettempdir(), "NuGetScratch")))
@@ -565,6 +700,8 @@ def run(space, command, keep=False, env=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["gate", "keep", "adopt", "recover", "inside"])
+    parser.add_argument("--shared", action="store_true",
+                        help="Allow nested cleanup.py calls within this gate run to share its disposable Rust target.")
     parser.add_argument("command", nargs="*")
     args = parser.parse_args(argv)
     space = Workspace()
@@ -582,7 +719,9 @@ def main(argv=None):
             return 0
         if not args.command:
             parser.error("a command is required")
-        return run(space, args.command, keep=args.mode == "keep")
+        if args.shared and args.mode != "gate":
+            parser.error("--shared is only supported with gate mode")
+        return run(space, args.command, keep=args.mode == "keep", shared=args.shared)
     except Stop as exc:
         say(f"STOPPED: {exc}")
         return 1

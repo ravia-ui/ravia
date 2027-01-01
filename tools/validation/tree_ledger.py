@@ -27,6 +27,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import changes
 import graph
+import manifest_schema
 import planner
 
 SCHEMA_VERSION = 2
@@ -436,8 +437,10 @@ def _qualifies_rerun(failed_rec, later_rec, manifest=None, *, validator=None):
         if failed_flt is not None and later_flt not in (None, failed_flt):
             return False
     elif manifest is not None:
-        spec = manifest.get("checks", {}).get(failed_rec.get("check"), {})
-        if spec.get("covered_by") == later_rec.get("check") and not later_rec.get("filter"):
+        catalog = manifest.get("checks", {})
+        cid = failed_rec.get("check")
+        covers = set(manifest_schema.covering_chain(catalog, cid)) | set(manifest_schema.superseding_checks(catalog, cid))
+        if later_rec.get("check") in covers and not later_rec.get("filter"):
             covered_match = True
     if not same_target and not covered_match:
         return False

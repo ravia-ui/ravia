@@ -7,18 +7,59 @@ set -euo pipefail
 # proving M15 1-arg Render, draggable CanvasScope (PointerCancel + keyboard), all 4 CanvasBudget resources,
 # .ravia RenderFragment ownership, UiTarget.ByIdentity, AssertNoDuplicateTargets, and 0 B steady-state GC.
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 STAGE_DIR=""
 VERSION=""
 SKIP_GPU_PREVIEW=0
+DEFER_GPU_SMOKE=0
+GPU_SMOKE_ONLY=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --stage-dir) STAGE_DIR="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
     --skip-gpu-preview) SKIP_GPU_PREVIEW=1; shift ;;
+    --defer-gpu-smoke) DEFER_GPU_SMOKE=1; shift ;;
+    --gpu-smoke-only) GPU_SMOKE_ONLY=1; shift ;;
     *) echo "error: unknown option '$1'" >&2; exit 2 ;;
   esac
 done
+
+run_m15_ext_gpu_smoke() {
+  local bin="${STAGE_DIR}/pub-m15-external/M15ExternalConsumerApp"
+  local gpu_log="${STAGE_DIR}/m15-external-gpu-smoke.log"
+  local retry_notes="${STAGE_DIR}/m15-external-smoke-retries.txt"
+  test -x "${bin}" || { echo "error: missing NativeAOT binary ${bin}" >&2; exit 1; }
+  rm -f "${retry_notes}"
+  # Explicitly require --renderer=hardware even when RAVIA_RENDERER=software is present in the environment
+  # so GPU verification can never silently pass via software fallback or skipped shader warmup.
+  RAVIA_RENDERER=software "${bin}" --renderer=hardware --warmup-shader-cache
+  RAVIA_RENDERER=software python3 -B "${REPO_ROOT}/tools/validation/smoke.py" \
+    --notes "${retry_notes}" -- "${bin}" --renderer=hardware --smoke-check | tee "${gpu_log}"
+  if ! grep -Fq "Mode=MetalWindow" "${gpu_log}" && ! grep -Fq "Mode=HeadlessMetal" "${gpu_log}"; then
+    echo "error: hardware GPU smoke check did not run Mode=MetalWindow or Mode=HeadlessMetal" >&2
+    exit 1
+  fi
+  if grep -Fq "BuiltInCpu" "${gpu_log}" || grep -Fq "WgpuInitialized=False" "${gpu_log}"; then
+    echo "error: hardware GPU smoke check unexpectedly fell back to BuiltInCpu" >&2
+    exit 1
+  fi
+}
+
+if [ "${GPU_SMOKE_ONLY}" -eq 1 ]; then
+  if [ -z "${STAGE_DIR}" ]; then
+    echo "error: --stage-dir is required with --gpu-smoke-only" >&2
+    exit 2
+  fi
+  if [ "${SKIP_GPU_PREVIEW}" -eq 0 ]; then
+    run_m15_ext_gpu_smoke
+    echo "Verified Section 5b M15 clean-feed external consumer (M16 Probe #5): strict allowlist, 0 B GC, NativeAOT CPU/GPU PASS"
+  else
+    echo "Verified Section 5b M15 clean-feed external consumer (M16 Probe #5): strict allowlist, 0 B GC, NativeAOT CPU PASS (GPU SKIPPED)"
+  fi
+  exit 0
+fi
 
 if [ -z "${STAGE_DIR}" ] || [ -z "${VERSION}" ]; then
   echo "error: --stage-dir and --version are required" >&2
@@ -604,21 +645,11 @@ RAVIA_RENDERER=software RAVIA_NO_ERROR_DIALOG=1 "${PUB_EXT}/M15ExternalConsumerA
 grep -q "BuiltInCpu" "${EXT_CPU_LOG}"
 grep -q "WgpuInitialized=False" "${EXT_CPU_LOG}"
 
-if [ "${SKIP_GPU_PREVIEW}" -eq 0 ]; then
-  EXT_GPU_LOG="${STAGE_DIR}/m15-external-gpu-smoke.log"
-  # Explicitly require --renderer=hardware even when RAVIA_RENDERER=software is present in the environment
-  # so GPU verification can never silently pass via software fallback or skipped shader warmup.
-  RAVIA_RENDERER=software "${PUB_EXT}/M15ExternalConsumerApp" --renderer=hardware --warmup-shader-cache
-  RAVIA_RENDERER=software "${PUB_EXT}/M15ExternalConsumerApp" --renderer=hardware --smoke-check | tee "${EXT_GPU_LOG}"
-  if ! grep -Fq "Mode=MetalWindow" "${EXT_GPU_LOG}" && ! grep -Fq "Mode=HeadlessMetal" "${EXT_GPU_LOG}"; then
-    echo "error: hardware GPU smoke check did not run Mode=MetalWindow or Mode=HeadlessMetal" >&2
-    exit 1
-  fi
-  if grep -Fq "BuiltInCpu" "${EXT_GPU_LOG}" || grep -Fq "WgpuInitialized=False" "${EXT_GPU_LOG}"; then
-    echo "error: hardware GPU smoke check unexpectedly fell back to BuiltInCpu" >&2
-    exit 1
-  fi
+if [ "${SKIP_GPU_PREVIEW}" -eq 0 ] && [ "${DEFER_GPU_SMOKE}" -eq 0 ]; then
+  run_m15_ext_gpu_smoke
   echo "Verified Section 5b M15 clean-feed external consumer (M16 Probe #5): strict allowlist, 0 B GC, NativeAOT CPU/GPU PASS"
+elif [ "${DEFER_GPU_SMOKE}" -eq 1 ]; then
+  echo "Verified Section 5b M15 clean-feed external consumer (M16 Probe #5): strict allowlist, 0 B GC, NativeAOT CPU PASS (GPU deferred to quiet phase)"
 else
   echo "Verified Section 5b M15 clean-feed external consumer (M16 Probe #5): strict allowlist, 0 B GC, NativeAOT CPU PASS (GPU SKIPPED)"
 fi

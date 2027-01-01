@@ -263,6 +263,12 @@ def parse_makefile_aot_projects(root: Path = ROOT) -> tuple[list[str], list[str]
     for idx, line in enumerate(lines):
         if "--renderer=software" in line and idx > 0:
             software.extend(re.findall(r"Ravia\.Samples\.(\w+)", lines[idx - 1]))
+    aot_helper = root / "tools/validation/aot_check.py"
+    if not software and aot_helper.is_file():
+        helper_text = aot_helper.read_text(encoding="utf-8")
+        sw_match = re.search(r"SOFTWARE_SMOKE_SAMPLES\s*=\s*frozenset\(\{([^}]*)\}\)", helper_text, re.S)
+        if sw_match:
+            software.extend(re.findall(r"Ravia\.Samples\.(\w+)", sw_match.group(1)))
     return projects, sorted(set(software))
 
 

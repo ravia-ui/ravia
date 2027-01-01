@@ -88,8 +88,12 @@ def render_plan(plan_data):
         f"Baseline: {plan_data['baseline'].get('sha') or 'none'} ({plan_data['baseline'].get('source')})",
         f"Mode: {plan_data['mode']} | certifiable={plan_data['certifiable']} | "
         f"planner={plan_data['plan_mode']} | no_keep={plan_data['no_keep']}",
-        f"Keep: {len(plan_data['keep'])} | Run: {len(plan_data['run'])}",
+        f"Keep: {len(plan_data['keep'])} | Run: {len(plan_data['run'])}"
+        + (f" | Superseded: {len(plan_data['superseded'])}" if plan_data.get("superseded") else ""),
     ]
+    if plan_data.get("superseded"):
+        lines.extend(["", f"Superseded ({len(plan_data['superseded'])}):",
+                      *(f"  SKIP  {s['check']}  -> covered by {s['by']}" for s in plan_data["superseded"])])
     if plan_data.get("certification_problems"):
         lines.extend(["", "Certification problems:", *(f"  ! {p}" for p in plan_data["certification_problems"])])
     if plan_data["non_output_ignored"]:

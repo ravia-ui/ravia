@@ -13,7 +13,7 @@ CHECK_DEFAULTS = {
     "stage": "task", "cwd": ".", "tools": [], "configuration": None, "native_mode": None,
     "features": [], "framework": None, "rid": None, "platforms": [], "outputs": [], "depends": [], "note": None,
     "projects": [], "inputs": [], "on": "affected", "suite": False, "filtered_command": None,
-    "covered_by": None, "within": None, "depends_for": {}, "projects_from": None,
+    "covered_by": None, "within": None, "supersedes": [], "depends_for": {}, "projects_from": None,
     "projects_except": None, "cleanup": None, "layer": None, "owner": None, "fixtures": [],
     # The cases that load each app this suite builds. A change that reaches the suite only through those apps needs
     # no other case of it.
@@ -182,6 +182,41 @@ def suite_budget(entry, where):
     return budget
 
 
+def covering_chain(catalog, check_id):
+    """Return transitive `covered_by` ancestors for `check_id` from nearest to outermost (cycle-safe)."""
+    chain, seen = [], {check_id}
+    cur = check_id
+    while True:
+        spec = catalog.get(cur)
+        cov = spec.get("covered_by") if isinstance(spec, dict) else None
+        if not cov or cov in seen:
+            break
+        chain.append(cov)
+        seen.add(cov)
+        cur = cov
+    return chain
+
+
+def superseding_checks(catalog, check_id):
+    """Return transitive check IDs that declare `supersedes` covering `check_id` (cycle-safe)."""
+    direct = {}
+    for cid, spec in catalog.items():
+        if not isinstance(spec, dict):
+            continue
+        for sub in spec.get("supersedes") or ():
+            direct.setdefault(sub, []).append(cid)
+    found, queue = [], list(direct.get(check_id, ()))
+    seen = {check_id}
+    while queue:
+        nxt = queue.pop(0)
+        if nxt in seen:
+            continue
+        seen.add(nxt)
+        found.append(nxt)
+        queue.extend(direct.get(nxt, ()))
+    return found
+
+
 def normalize(data, root):
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ManifestError(f"schema_version must be {SCHEMA_VERSION}")
@@ -335,8 +370,31 @@ def normalize(data, root):
                 "fixtures": fixtures, "checks": checks, "modules": modules}
     named = [*manifest["full"], *manifest["full_integration"], *manifest["templates"].values()]
     for item in checks.values():
-        named += [*item["depends"], *(name for names in item["depends_for"].values() for name in names),
+        check_string_list(item["supersedes"], f"{item['id']}.supersedes")
+        if item["id"] in item["supersedes"]:
+            raise ManifestError(f"{item['id']}: supersedes cannot reference self")
+        named += [*item["depends"], *item["supersedes"],
+                  *(name for names in item["depends_for"].values() for name in names),
                   *filter(None, (item["covered_by"], item["within"]))]
+        if item["covered_by"]:
+            cur, seen_cov = item["id"], {item["id"]}
+            while cur in checks and checks[cur]["covered_by"]:
+                nxt = checks[cur]["covered_by"]
+                if nxt in seen_cov:
+                    raise ManifestError(f"{item['id']}: covered_by cycle through {nxt}")
+                seen_cov.add(nxt)
+                cur = nxt
+        if item["supersedes"]:
+            stack = list(item["supersedes"])
+            seen_sup = {item["id"]}
+            while stack:
+                nxt = stack.pop()
+                if nxt == item["id"]:
+                    raise ManifestError(f"{item['id']}: supersedes cycle")
+                if nxt in seen_sup or nxt not in checks:
+                    continue
+                seen_sup.add(nxt)
+                stack.extend(checks[nxt]["supersedes"])
         unknown_fixtures = set(item["fixtures"]) - set(fixtures)
         if unknown_fixtures:
             raise ManifestError(f"{item['id']}: unknown fixtures {sorted(unknown_fixtures)}")

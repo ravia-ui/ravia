@@ -20,6 +20,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import changes
 import graph
+import manifest_schema
 import planner
 from keep_ci_rules import (  # noqa: F401 - re-exported for callers/tests
     CI_GATE_FILES,
@@ -302,6 +303,37 @@ def _plan_for_tree(root, base, target_tree):
     return snap, manifest, delta_plan, base_tree_oid
 
 
+def _collapse_superseded_entries(entries, manifest):
+    """Drop checks strictly superseded by another selected check in `entries` and rewire their deps."""
+    catalog = manifest.get("checks", {})
+    present_ids = {e["check"] for e in entries}
+    sup_map = {}
+    for entry in entries:
+        cid = entry["check"]
+        # Prefer the outermost selected superset so transitive chains (native.modes -> package.verify -> package.verify-three)
+        # resolve directly to the check that actually executes.
+        for sup_id in reversed(manifest_schema.superseding_checks(catalog, cid)):
+            if sup_id in present_ids:
+                sup_map[cid] = sup_id
+                break
+    if not sup_map:
+        return entries, []
+    kept_entries = []
+    superseded_info = []
+    for entry in entries:
+        cid = entry["check"]
+        if cid in sup_map:
+            superseded_info.append({"check": cid, "subject": entry.get("subject") or "", "by": sup_map[cid]})
+            continue
+        deps = []
+        for dep in entry.get("depends", ()):
+            mapped = sup_map.get(dep, dep)
+            if mapped != cid and mapped not in deps:
+                deps.append(mapped)
+        kept_entries.append({**entry, "depends": deps})
+    return kept_entries, superseded_info
+
+
 def _integration_required_entries(full_plan, manifest, snap, mode):
     """Derive required check set: in integration mode, require `ci.full` plus uncovered checks/extras (H1)."""
     raw, seen = [], set()
@@ -316,7 +348,7 @@ def _integration_required_entries(full_plan, manifest, snap, mode):
     catalog = manifest.get("checks", {})
     needs_ci = (
         any(not is_non_input_doc(p, manifest) for p in snap.paths)
-        or any(catalog.get(e["check"], {}).get("covered_by") == "ci.full" for e in raw)
+        or any("ci.full" in manifest_schema.covering_chain(catalog, e["check"]) for e in raw)
     )
     if not needs_ci or "ci.full" not in catalog:
         return raw
@@ -330,7 +362,7 @@ def _integration_required_entries(full_plan, manifest, snap, mode):
     }]
     for entry in raw:
         cid = entry["check"]
-        if cid == "ci.full" or cid == build_tmpl or catalog.get(cid, {}).get("covered_by") == "ci.full":
+        if cid == "ci.full" or cid == build_tmpl or "ci.full" in manifest_schema.covering_chain(catalog, cid):
             continue
         out.append(entry)
     return out
@@ -407,6 +439,7 @@ def build_keep_plan(root, ledger, *, base=None, no_keep=False, current_env=None,
         warnings.append(f"certification: {prob}")
 
     required = _integration_required_entries(full_plan, manifest, snap, mode)
+    required, superseded_entries = _collapse_superseded_entries(required, manifest)
     seen = {_check_key(e) for e in required}
     baseline_verified_sha = full_plan["baseline"].get("verified_sha")
     catalog = manifest.get("checks", {})
@@ -538,8 +571,11 @@ def build_keep_plan(root, ledger, *, base=None, no_keep=False, current_env=None,
         spec = catalog.get(cid)
         if not isinstance(spec, dict):
             continue
-        cov = spec.get("covered_by")
-        if cov and any(k[0] == cov for k in to_run):
+        cov_chain = [
+            *manifest_schema.covering_chain(catalog, cid),
+            *manifest_schema.superseding_checks(catalog, cid),
+        ]
+        if cov_chain and any(k[0] in cov_chain for k in to_run):
             continue
         flt = failed_rec.get("filter") or None
         _pref, f_files, _suff = _extract_template_files(spec, failed_rec.get("command"), subj, flt, base_val)
@@ -630,7 +666,11 @@ def build_keep_plan(root, ledger, *, base=None, no_keep=False, current_env=None,
         for item in list(to_run.values()):
             for dep_id in _deps_for_item(item, manifest):
                 dep_key = (dep_id, "")
-                if dep_key in to_run or dep_key in kept or dep_id not in catalog:
+                if dep_id not in catalog:
+                    continue
+                dep_stage = catalog[dep_id].get("stage")
+                sup_ids = () if dep_stage == "prerequisite" else manifest_schema.superseding_checks(catalog, dep_id)
+                if dep_key in to_run or dep_key in kept or any((s, "") in to_run or (s, "") in kept for s in sup_ids):
                     continue
                 dep_entry = _entry_for(dep_id)
                 entry_by_key[dep_key] = dep_entry
@@ -670,13 +710,14 @@ def build_keep_plan(root, ledger, *, base=None, no_keep=False, current_env=None,
                         "live artifacts/nuget is missing or differs from kept package.pack-optional manifest; must rebuild feed",
                     )
                     changed = True
-            if (run_ids & DEFAULT_FEED_CONSUMERS) and kept_pack is not None and ("package.pack", "") not in to_run and ("package.pack-optional", "") not in to_run:
-                valid_live = {d for d in (kept_pack.get("feed_digest"), kept_opt and kept_opt.get("feed_digest")) if d}
+            if (run_ids & DEFAULT_FEED_CONSUMERS) and (kept_pack is not None or kept_opt is not None) and ("package.pack", "") not in to_run and ("package.pack-optional", "") not in to_run:
+                valid_live = {d for d in (kept_pack and kept_pack.get("feed_digest"), kept_opt and kept_opt.get("feed_digest")) if d}
                 if not live_feed["digest"] or live_feed["digest"] not in valid_live:
-                    del kept[("package.pack", "")]
-                    to_run[("package.pack", "")] = _make_run_item(
-                        _entry_for("package.pack"),
-                        "live artifacts/nuget is missing or differs from kept package.pack manifest; must rebuild feed",
+                    rebuild_id = "package.pack-optional" if (kept_pack is None and kept_opt is not None) else "package.pack"
+                    del kept[(rebuild_id, "")]
+                    to_run[(rebuild_id, "")] = _make_run_item(
+                        _entry_for(rebuild_id),
+                        f"live artifacts/nuget is missing or differs from kept {rebuild_id} manifest; must rebuild feed",
                     )
                     changed = True
 
@@ -825,4 +866,5 @@ def build_keep_plan(root, ledger, *, base=None, no_keep=False, current_env=None,
         "verifier_confirmations_needed": verifier_confirmations_needed,
         "keep": sorted(kept.values(), key=lambda x: (x["check"], x["subject"])),
         "run": _topological_order(list(to_run.values()), manifest),
+        "superseded": superseded_entries,
     }

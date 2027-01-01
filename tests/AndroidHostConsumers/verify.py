@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import os
 from pathlib import Path
@@ -291,7 +292,40 @@ def _extract_archive_targets(feed: Path, package: str, version: str):
         return {n: zf.read(n).decode("utf-8") for n in sorted(zf.namelist()) if n.endswith(".targets")}
 
 
-def adapters_legacy(work, pre_dx3_feed, feed, only=None, manifest_path=None):
+def _verify_one_adapter_legacy(work, pre_dx3_feed, feed, version, spec):
+    old_groups, old_names = H.verify_adapter_package(pre_dx3_feed, spec, version)
+    new_groups, new_names = H.verify_adapter_package(feed, spec, version)
+    H.require(old_groups == new_groups,
+              f"Dependency metadata changed in {spec.package}: {old_groups} -> {new_groups}")
+    H.require(sorted(old_names) == sorted(new_names),
+              f"Packaged file set changed in {spec.package}: {sorted(old_names)} -> {sorted(new_names)}")
+    old_targets = _extract_archive_targets(pre_dx3_feed, spec.package, version)
+    new_targets = _extract_archive_targets(feed, spec.package, version)
+    H.require(old_targets == new_targets, f"Packaged .targets content changed in {spec.package}")
+
+    extra_inspect = ("-p:RaviaCameraEnableMlKitBarcode=true",) if spec.key == "Camera" else ()
+    _, old_asm, _, _, old_props, old_ref_dir, old_ravia = H.restore_adapter_feed(
+        work / f"pre-dx3-{spec.slug}", pre_dx3_feed, version, spec, extra_inspect_args=extra_inspect)
+    project, new_asm, env, props, new_props, new_ref_dir, new_ravia = H.restore_adapter_feed(
+        work / f"candidate-{spec.slug}", feed, version, spec, extra_inspect_args=extra_inspect)
+    H.require(old_ravia == new_ravia,
+              f"Resolved package graph/versions changed for {spec.package}: {old_ravia} -> {new_ravia}")
+    H.require(old_props == new_props,
+              f"Evaluated consumer build properties/assets changed for {spec.package}: {old_props} -> {new_props}")
+    H.require(old_ref_dir == new_ref_dir,
+              f"Android reference pack changed for {spec.package}: {old_ref_dir} -> {new_ref_dir}")
+
+    H.compare_precompiled_adapter(work, old_asm, new_asm, new_ref_dir, spec)
+    H.run("dotnet", "publish", project, *H.COMMON, "--no-restore", *props, env=env)
+    generated = list((project.parent / "obj").rglob("MainActivity.g.cs"))
+    H.require(generated and all("global::Ravia.Host.Android.AndroidRaviaActivity" in file.read_text()
+                                for file in generated),
+              f"Missing or unexpected CNG activity for {spec.package}")
+    H.verify_publish(project, required_dex=(spec.dex_marker,))
+    print(f"Verified Feed B drop-in & clean-feed publish for {spec.package}", flush=True)
+
+
+def adapters_legacy(work, pre_dx3_feed, feed, only=None, manifest_path=None, workers=None):
     pre_dx3_feed, feed = pre_dx3_feed.resolve(), feed.resolve()
     _reject_aliased_feeds("adapters-legacy", pre_dx3_feed, feed)
     # M10: frozen reference manifest verification is mandatory and fails closed if missing.
@@ -319,37 +353,33 @@ def adapters_legacy(work, pre_dx3_feed, feed, only=None, manifest_path=None):
 
     selected = [s for s in H.ADAPTERS if not only or s.slug == only]
     H.require(selected, f"Unknown adapter filter {only!r}")
-    for spec in selected:
-        old_groups, old_names = H.verify_adapter_package(pre_dx3_feed, spec, version)
-        new_groups, new_names = H.verify_adapter_package(feed, spec, version)
-        H.require(old_groups == new_groups,
-                  f"Dependency metadata changed in {spec.package}: {old_groups} -> {new_groups}")
-        H.require(sorted(old_names) == sorted(new_names),
-                  f"Packaged file set changed in {spec.package}: {sorted(old_names)} -> {sorted(new_names)}")
-        old_targets = _extract_archive_targets(pre_dx3_feed, spec.package, version)
-        new_targets = _extract_archive_targets(feed, spec.package, version)
-        H.require(old_targets == new_targets, f"Packaged .targets content changed in {spec.package}")
-
-        extra_inspect = ("-p:RaviaCameraEnableMlKitBarcode=true",) if spec.key == "Camera" else ()
-        _, old_asm, _, _, old_props, old_ref_dir, old_ravia = H.restore_adapter_feed(
-            work / f"pre-dx3-{spec.slug}", pre_dx3_feed, version, spec, extra_inspect_args=extra_inspect)
-        project, new_asm, env, props, new_props, new_ref_dir, new_ravia = H.restore_adapter_feed(
-            work / f"candidate-{spec.slug}", feed, version, spec, extra_inspect_args=extra_inspect)
-        H.require(old_ravia == new_ravia,
-                  f"Resolved package graph/versions changed for {spec.package}: {old_ravia} -> {new_ravia}")
-        H.require(old_props == new_props,
-                  f"Evaluated consumer build properties/assets changed for {spec.package}: {old_props} -> {new_props}")
-        H.require(old_ref_dir == new_ref_dir,
-                  f"Android reference pack changed for {spec.package}: {old_ref_dir} -> {new_ref_dir}")
-
-        H.compare_precompiled_adapter(work, old_asm, new_asm, new_ref_dir, spec)
-        H.run("dotnet", "publish", project, *H.COMMON, "--no-restore", *props, env=env)
-        generated = list((project.parent / "obj").rglob("MainActivity.g.cs"))
-        H.require(generated and all("global::Ravia.Host.Android.AndroidRaviaActivity" in file.read_text()
-                                    for file in generated),
-                  f"Missing or unexpected CNG activity for {spec.package}")
-        H.verify_publish(project, required_dex=(spec.dex_marker,))
-        print(f"Verified Feed B drop-in & clean-feed publish for {spec.package}", flush=True)
+    if workers is None:
+        raw_w = os.environ.get("RAVIA_ANDROID_VERIFY_WORKERS", "").strip()
+        workers = max(1, int(raw_w)) if raw_w else min(3, len(selected))
+    workers = max(1, min(workers, len(selected)))
+    if workers == 1 or len(selected) <= 1:
+        for spec in selected:
+            _verify_one_adapter_legacy(work, pre_dx3_feed, feed, version, spec)
+    else:
+        print(f"Verifying {len(selected)} Android adapters across {workers} worker(s)...", flush=True)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = {
+                pool.submit(_verify_one_adapter_legacy, work, pre_dx3_feed, feed, version, spec): spec
+                for spec in selected
+            }
+            errors = []
+            for fut in as_completed(futs):
+                spec = futs[fut]
+                try:
+                    fut.result()
+                except BaseException as exc:
+                    errors.append((spec.package, exc))
+            if errors:
+                pkg, exc = errors[0]
+                if len(errors) > 1:
+                    names = ", ".join(p for p, _ in errors)
+                    print(f"error: {len(errors)} adapter checks failed ({names})", file=sys.stderr, flush=True)
+                raise exc
 
 
 def main():
@@ -368,11 +398,13 @@ def main():
     adapters_pkg.add_argument("--feed", required=True, type=Path)
     adapters_pkg.add_argument("--manifest", default=None, type=Path)
     adapters_pkg.add_argument("--only", choices=tuple(s.slug for s in H.ADAPTERS))
+    adapters_pkg.add_argument("--workers", type=int, default=None)
     adapters_all = modes.add_parser("adapters-all")
     adapters_all.add_argument("--pre-dx3-feed", required=True, type=Path)
     adapters_all.add_argument("--feed", required=True, type=Path)
     adapters_all.add_argument("--manifest", default=None, type=Path)
     adapters_all.add_argument("--only", choices=tuple(s.slug for s in H.ADAPTERS))
+    adapters_all.add_argument("--workers", type=int, default=None)
     args = parser.parse_args()
     H.require(os.environ.get("RAVIA_RUN_ID"), "Use tools/validation/cleanup.py gate -- as in README.md")
     for key in ("RAVIA_REPO_ROOT", "RaviaRepoRoot"):
@@ -404,9 +436,10 @@ def main():
             direct_pack(work / "direct-pack")
             verify_three_references()
             adapters_legacy(work / "adapters-legacy", args.pre_dx3_feed, args.feed,
-                            only=args.only, manifest_path=args.manifest)
+                            only=args.only, manifest_path=args.manifest, workers=args.workers)
         else:
-            adapters_legacy(work, args.pre_dx3_feed, args.feed, only=args.only, manifest_path=args.manifest)
+            adapters_legacy(work, args.pre_dx3_feed, args.feed,
+                            only=args.only, manifest_path=args.manifest, workers=args.workers)
 
 
 if __name__ == "__main__":

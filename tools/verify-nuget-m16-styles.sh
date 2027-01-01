@@ -14,6 +14,8 @@ FEED_DIR="${REPO_ROOT}/artifacts/nuget"
 VERSION=""
 TEMPLATE_HIVE=""
 SKIP_GPU_PREVIEW=0
+DEFER_GPU_SMOKE=0
+GPU_SMOKE_ONLY=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -22,13 +24,45 @@ while [ $# -gt 0 ]; do
     --version) VERSION="$2"; shift 2 ;;
     --template-hive) TEMPLATE_HIVE="$2"; shift 2 ;;
     --skip-gpu-preview) SKIP_GPU_PREVIEW=1; shift ;;
+    --defer-gpu-smoke) DEFER_GPU_SMOKE=1; shift ;;
+    --gpu-smoke-only) GPU_SMOKE_ONLY=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--stage-dir <dir>] [--feed <dir>] [--version <semver>] [--template-hive <dir>] [--skip-gpu-preview]"
+      echo "Usage: $0 [--stage-dir <dir>] [--feed <dir>] [--version <semver>] [--template-hive <dir>] [--skip-gpu-preview] [--defer-gpu-smoke] [--gpu-smoke-only]"
       exit 0
       ;;
     *) echo "error: unknown option '$1'" >&2; exit 2 ;;
   esac
 done
+
+run_m16_gpu_smoke() {
+  local bin="${STAGE_DIR}/pub-m16-styles/StyledConsumerApp"
+  local gpu_log="${STAGE_DIR}/m16-gpu-smoke.log"
+  local retry_notes="${STAGE_DIR}/m16-smoke-retries.txt"
+  test -x "${bin}" || fail "missing NativeAOT binary ${bin}"
+  rm -f "${retry_notes}"
+  # --renderer=hardware wins over the environment variable, so a CPU fallback cannot pass here.
+  RAVIA_RENDERER=software "${bin}" --renderer=hardware --warmup-shader-cache
+  RAVIA_RENDERER=software python3 -B "${REPO_ROOT}/tools/validation/smoke.py" \
+    --notes "${retry_notes}" -- "${bin}" --renderer=hardware --smoke-check | tee "${gpu_log}"
+  grep -q "PackagedStyling=PASS" "${gpu_log}" || fail "packaged styling was not checked in the NativeAOT binary (GPU)"
+  grep -qE 'Mode=(MetalWindow|HeadlessMetal)' "${gpu_log}" || fail "the GPU smoke check did not use Metal"
+  ! grep -qE 'BuiltInCpu|WgpuInitialized=False' "${gpu_log}" || fail "the GPU smoke check fell back to the CPU"
+}
+
+if [ "${GPU_SMOKE_ONLY}" -eq 1 ]; then
+  if [ -z "${STAGE_DIR}" ]; then
+    echo "error: --stage-dir is required with --gpu-smoke-only" >&2
+    exit 2
+  fi
+  fail() { echo "error: $*" >&2; exit 1; }
+  if [ "${SKIP_GPU_PREVIEW}" -eq 0 ]; then
+    run_m16_gpu_smoke
+    echo "VERIFY_NUGET_M16_STYLES_PASS (CPU and GPU)"
+  else
+    echo "VERIFY_NUGET_M16_STYLES_PASS (CPU only, GPU skipped)"
+  fi
+  exit 0
+fi
 
 if [ -z "${VERSION}" ]; then
   VERSION="$(python3 -c '
@@ -305,14 +339,8 @@ grep -q "PackagedStyling=PASS" "${CPU_LOG}" || fail "packaged styling was not ch
 grep -q "BuiltInCpu" "${CPU_LOG}" || fail "the CPU smoke check did not use the CPU renderer"
 grep -q "WgpuInitialized=False" "${CPU_LOG}" || fail "the CPU smoke check initialized wgpu"
 
-if [ "${SKIP_GPU_PREVIEW}" -eq 0 ]; then
-  GPU_LOG="${STAGE_DIR}/m16-gpu-smoke.log"
-  # --renderer=hardware wins over the environment variable, so a CPU fallback cannot pass here.
-  RAVIA_RENDERER=software "${BIN}" --renderer=hardware --warmup-shader-cache
-  RAVIA_RENDERER=software "${BIN}" --renderer=hardware --smoke-check | tee "${GPU_LOG}"
-  grep -q "PackagedStyling=PASS" "${GPU_LOG}" || fail "packaged styling was not checked in the NativeAOT binary (GPU)"
-  grep -qE 'Mode=(MetalWindow|HeadlessMetal)' "${GPU_LOG}" || fail "the GPU smoke check did not use Metal"
-  ! grep -qE 'BuiltInCpu|WgpuInitialized=False' "${GPU_LOG}" || fail "the GPU smoke check fell back to the CPU"
+if [ "${SKIP_GPU_PREVIEW}" -eq 0 ] && [ "${DEFER_GPU_SMOKE}" -eq 0 ]; then
+  run_m16_gpu_smoke
 fi
 
 echo "=== 5c. M16 styling: packed raviastyled template ==="
@@ -327,8 +355,10 @@ require_tests "${STAGE_DIR}/m16-template-results/template.trx" \
 require_packages "${TEMPLATE_DIR}/M16StyledTemplate/obj/project.assets.json"
 require_packages "${TEMPLATE_DIR}/M16StyledTemplate.Tests/obj/project.assets.json" --project=M16StyledTemplate
 
-if [ "${SKIP_GPU_PREVIEW}" -eq 0 ]; then
+if [ "${SKIP_GPU_PREVIEW}" -eq 0 ] && [ "${DEFER_GPU_SMOKE}" -eq 0 ]; then
   echo "VERIFY_NUGET_M16_STYLES_PASS (CPU and GPU)"
+elif [ "${DEFER_GPU_SMOKE}" -eq 1 ]; then
+  echo "VERIFY_NUGET_M16_STYLES_CPU_PASS (GPU deferred to quiet phase)"
 else
   echo "VERIFY_NUGET_M16_STYLES_PASS (CPU only, GPU skipped)"
 fi
