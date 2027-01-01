@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="Assets/sample-clip.mp4">
+    <Content Include="../../assets/fixtures/video/sample-clip.mp4" Link="Assets/sample-clip.mp4">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>

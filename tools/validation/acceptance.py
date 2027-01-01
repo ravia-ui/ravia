@@ -234,13 +234,14 @@ def default_acceptance_fixtures(manifest, tree):
                         "and forbids sibling/GPU/OS suites",
             paths=(rb,),
             edits={rb: rb_priv},
-            required_affected_checks=frozenset({"fmt.managed", ctrl_suite, "test.ravia", "test.integration"}),
+            required_affected_checks=frozenset({"fmt.managed", ctrl_suite, "test.ravia", "test.integration", "test.samples.m16"}),
             forbidden_affected_checks=ctrl_forbidden - {"test.ravia"},
             required_affected_filters={
                 "test.ravia": frozenset(f"FullyQualifiedName~{name}" for name in (
                     "LaneCM16ControlAdoptionTests", "LaneCW2ReviewRegressionTests", "LaneCW2TabsRadioSliderTests",
                     "LaneCW2ZeroGcTests", "LaneCW5aControlsAriaAndKeyboardTests", "LaneCW7aControlsSoftwareParityTests")),
                 "test.integration": frozenset({"FullyQualifiedName~LaneCW2PickersAndShowcaseTests"}),
+                "test.samples.m16": frozenset({"FullyQualifiedName~LaneCM16ControlAdoptionTests"}),
             },
             required_quick_checks=frozenset({"fmt.managed", ctrl_suite}),
             forbidden_quick_checks=ctrl_forbidden,
@@ -256,8 +257,9 @@ def default_acceptance_fixtures(manifest, tree):
             paths=(rb,),
             edits={rb: rb_pub},
             required_affected_checks=frozenset({
-                "fmt.managed", "test.compiler", "test.portable", "test.ravia", "test.web", "test.three",
+                "fmt.managed", "test.compiler", "test.portable", "test.ravia", "test.web", "test.samples.m10",
             }),
+            forbidden_affected_checks=frozenset({"test.three"}),
             required_affected_nodes=frozenset({
                 "src/Ravia.Controls/Ravia.Controls.csproj",
                 "src/Ravia.A2Ui/Ravia.A2Ui.csproj",
@@ -353,7 +355,9 @@ def default_acceptance_fixtures(manifest, tree):
 
 SUITES = frozenset({
     "test.ravia", "test.runtime", "test.controls", "test.portable", "test.maps", "test.maplibre", "test.macos",
-    "test.compiler", "test.language-server", "test.web", "test.three", "test.native.geometry", "test.native.frame",
+    "test.compiler", "test.language-server", "test.web", "test.three", "test.samples.m10", "test.three.video",
+    "test.samples.m2a2", "test.samples.m14", "test.samples.m15", "test.samples.m16", "test.samples.m16.web",
+    "test.native.geometry", "test.native.frame",
     "test.integration", "test.rust", "test.sqlite",
     "test.native.layout", "test.native.paint", "test.native.images", "test.native.text",
     "test.native.gpu", "test.native.gpu.three", "test.native.software", "test.native.consumers", "test.engine",
@@ -504,13 +508,17 @@ def service_fixtures(checks, tree):
         suite = "test.native." + name
         if suite not in checks:
             continue
+        extra_suites = {"test.samples.m2a2"} if name == "images" else set()
+        filters = dict(_service_consumers(name))
+        if name == "images":
+            filters["test.samples.m2a2"] = _managed_terms("LaneAW4ImagePlaceholderTests")
         out.append(edited(
             f"{name}-calculation-private", f"Private {name} arithmetic must not test sibling packages",
             tree, f"native/ravia_{name}/src/{file}", swap(old, new),
-            required={"fmt.rust", suite, "test.native.consumers", "test.engine", "test.ravia"},
+            required={"fmt.rust", suite, "test.native.consumers", "test.engine", "test.ravia"} | extra_suites,
             siblings=SUITES, required_scope="private",
             also_forbidden={"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"},
-            required_affected_filters=_service_consumers(name),
+            required_affected_filters=filters,
             require_unfiltered_quick=frozenset({suite}), require_whole_affected=frozenset({suite}),
             required_quick_checks=frozenset({"fmt.rust", suite}),
             forbidden_quick_checks=(SUITES - {suite}) | {"rust.coverage.default", "rust.coverage.three"},
@@ -685,8 +693,8 @@ def sample_selector_fixtures(checks, tree):
             id="m2a2-distinct-from-m2a",
             description="Editing M2a2 selects M2a2 consumers and aot.M2a2 without pulling in M2a or test.integration",
             paths=(m2a2,),
-            required_affected_checks=frozenset({"fmt.managed", "test.ravia"}),
-            forbidden_affected_checks=SUITES - {"test.ravia"},
+            required_affected_checks=frozenset({"fmt.managed", "test.samples.m2a2"}),
+            forbidden_affected_checks=SUITES - {"test.samples.m2a2"},
             required_affected_nodes=frozenset({"samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj"}),
             forbidden_affected_nodes=frozenset({"samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj"}),
             required_integration_extras=frozenset({"aot.M2a2"}),

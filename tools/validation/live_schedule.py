@@ -604,7 +604,11 @@ def plan_to_jobs(root, plan, manifest, *, mode="affected", instrumented=False, m
         jid = f"{ck}:{Path(subject).stem}" if subject else ck
         if any(j.id == jid for j in jobs_list):
             jid = f"{jid}-{idx}"
-        cmd = tuple(runner.direct_command(item["command"]))
+        cmd_list = runner.direct_command(item["command"])
+        exp_flav = live_helpers.native_flavor.expected_flavor_for_check(cat)
+        if exp_flav is not None and live_helpers.results._unwrap_command(cmd_list)[:1] == ["cargo"]:
+            cmd_list = live_helpers.native_flavor.instrument_cargo_workspace_command(cmd_list, exp_flav)
+        cmd = tuple(cmd_list)
         proj = subject or (cat["projects"][0] if cat["projects"] else ck)
         dep_ids = []
         for dep_ck in cat.get("depends") or ():
@@ -691,6 +695,19 @@ def _extract_expected_cases(report):
     return expected
 
 
+def _suite_run_items(suites, manifest):
+    """Build synthetic `run_items` for `verify_scheduled_results` from explicit suite names (H18)."""
+    items = []
+    for raw in suites:
+        ck = resolve_suite(raw, manifest)
+        spec = manifest["checks"][ck]
+        items.append({
+            "check": ck, "subject": "", "command": list(spec["command"]),
+            "cwd": spec.get("cwd", "."), "filter": None,
+        })
+    return items
+
+
 def run_trial(root, suites, workers_list, *, modes=("plain",), msbuild_nodes=1,
               order="chain", out_dir=None, reserve_dir=None, configuration="Debug",
               timeout=600.0, warmup=True):
@@ -702,6 +719,7 @@ def run_trial(root, suites, workers_list, *, modes=("plain",), msbuild_nodes=1,
     manifest = planner.load_manifest(root)
     tree = graph.work_tree(root)
     g = graph.build(tree, manifest)
+    suite_items = _suite_run_items(suites, manifest)
 
     trial = {"root": str(root), "suites": list(suites), "workers": workers_list, "modes": {}, "ok": True}
     for mode_name in modes:
@@ -717,6 +735,7 @@ def run_trial(root, suites, workers_list, *, modes=("plain",), msbuild_nodes=1,
                 root, warm_dag, limits=_default_limits(workers=1, msbuild_nodes=msbuild_nodes),
                 proven=(), reserve_dir=reserve_dir, order=order,
             )
+            verify_scheduled_results(warm_rep, suite_items, manifest=manifest)
             warmup_seconds = warm_rep["wall_seconds"]
             if warm_rep["outcome"] != "passed":
                 trial["ok"] = False
@@ -737,6 +756,7 @@ def run_trial(root, suites, workers_list, *, modes=("plain",), msbuild_nodes=1,
             report = submit_jobs(
                 root, dag, limits=limits, proven=proven, reserve_dir=reserve_dir, order=order,
             )
+            verify_scheduled_results(report, suite_items, manifest=manifest)
             mode_runs[str(workers)] = report
             if report["outcome"] != "passed":
                 trial["ok"] = False
@@ -845,14 +865,17 @@ def main(argv=None):
             print(str(exc), file=sys.stderr)
             return 1
         suites = [s.strip() for s in args.suites.split(",") if s.strip()]
+        manifest = planner.load_manifest(args.root)
         dag = build_suite_dag(
             args.root, suites, instrumented=args.instrumented, msbuild_nodes=args.msbuild_nodes,
+            manifest=manifest,
         )
         limits = _default_limits(workers=args.workers, msbuild_nodes=args.msbuild_nodes)
         proven = () if args.workers == 1 else DEFAULT_PROVEN
         report = submit_jobs(
             args.root, dag, limits=limits, proven=proven, reserve_dir=args.reserve_dir, order=args.order,
         )
+        verify_scheduled_results(report, _suite_run_items(suites, manifest), manifest=manifest)
         payload = serialize_report(report)
         if args.out:
             args.out.parent.mkdir(parents=True, exist_ok=True)

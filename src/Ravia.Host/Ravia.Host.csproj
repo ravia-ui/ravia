@@ -23,5 +23,6 @@
     <InternalsVisibleTo Include="Ravia.Host.MacOS.Tests" />
     <InternalsVisibleTo Include="Ravia.Host.Windows.Tests" />
     <InternalsVisibleTo Include="Ravia.Host.Linux.Tests" />
+    <InternalsVisibleTo Include="Ravia.Samples.M15.Tests" />
   </ItemGroup>
 </Project>

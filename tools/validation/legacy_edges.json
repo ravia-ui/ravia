@@ -1,10 +1,5 @@
 {
   "edges": [
-    {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj", "kind": "reference", "owner": "B", "removal_step": "DX3 W1"},
-    {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj", "kind": "reference", "owner": "B", "removal_step": "DX3 W1"},
-    {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "samples/Ravia.Samples.M16.Web/Ravia.Samples.M16.Web.csproj", "kind": "reference", "owner": "B", "removal_step": "DX3 W1"},
-    {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj", "kind": "reference", "owner": "B", "removal_step": "DX3 W1"},
-    {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj", "kind": "reference", "owner": "B", "removal_step": "DX3 W1"},
     {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj", "kind": "analyzer", "owner": "B", "removal_step": "DX3 W2"},
     {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj", "kind": "reference", "owner": "B", "removal_step": "DX3 W2"},
     {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "src/Ravia.A2Ui/Ravia.A2Ui.csproj", "kind": "reference", "owner": "B", "removal_step": "DX3 W2"},
@@ -45,19 +40,6 @@
     {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "src/Ravia.WebView/Ravia.WebView.csproj", "kind": "reference", "owner": "B", "removal_step": "DX3 W2"},
     {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "src/Ravia/Ravia.csproj", "kind": "reference", "owner": "B", "removal_step": "DX3 W2"},
     {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "tests/Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj", "kind": "reference", "owner": "B", "removal_step": "DX3 W2"},
-    {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "tools/Ravia.Analyzers/Ravia.Analyzers.csproj", "kind": "analyzer", "owner": "B", "removal_step": "DX3 W2"},
-    {"id": "FE-07", "from": "native/ravia_native/src/ffi_three/assets/image_budget_tests.rs", "to": "tests/Ravia.Three.Tests/Loaders/Fixtures/gray.jpg", "kind": "file", "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-07", "from": "native/ravia_native/src/ffi_three/assets/image_budget_tests.rs", "to": "tests/Ravia.Three.Tests/Loaders/Fixtures/progressive.jpg", "kind": "file", "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-07", "from": "native/ravia_native/src/ffi_three/assets/image_budget_tests.rs", "to": "tests/Ravia.Three.Tests/Loaders/Fixtures/transparent.png", "kind": "file", "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-07", "from": "native/ravia_native/src/ffi_three/assets/image_tests.rs", "to": "tests/Ravia.Three.Tests/Loaders/Fixtures", "kind": "directory", "members": ["gray.jpg", "interlaced.png", "progressive.jpg", "transparent.png"], "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-07", "from": "native/ravia_native/src/ffi_three/assets/jpeg_malformed_tests.rs", "to": "tests/Ravia.Three.Tests/Loaders/Fixtures/gray.jpg", "kind": "file", "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-07", "from": "native/ravia_native/src/ffi_three/assets/jpeg_malformed_tests.rs", "to": "tests/Ravia.Three.Tests/Loaders/Fixtures/progressive.jpg", "kind": "file", "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-06", "from": "native/ravia_native/src/tests_m5a2.rs", "to": "samples/Ravia.Samples.M4b/assets/fonts/RaviaDisplay.ttf", "kind": "file", "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-07", "from": "native/ravia_three/src/loaders/tests_scene.rs", "to": "tests/Ravia.Three.Tests/Loaders/Fixtures/Fox.glb", "kind": "file", "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-07", "from": "native/ravia_three/src/loaders/tests_scene.rs", "to": "tests/Ravia.Three.Tests/Loaders/Fixtures/bindings.glb", "kind": "file", "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-07", "from": "native/ravia_three/src/loaders/tests_scene.rs", "to": "tests/Ravia.Three.Tests/Loaders/Fixtures/meshopt.glb", "kind": "file", "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-07", "from": "native/ravia_three/src/loaders/tests_scene.rs", "to": "tests/Ravia.Three.Tests/Loaders/Fixtures/quantized.glb", "kind": "file", "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-07", "from": "native/ravia_three/src/loaders/tests_scene.rs", "to": "tests/Ravia.Three.Tests/Loaders/Fixtures/scene.glb", "kind": "file", "owner": "A", "removal_step": "DX3 W1"},
-    {"id": "FE-07", "from": "native/ravia_three/src/tests_scene.rs", "to": "tests/Ravia.Three.Tests/Fixtures/three-r186/sorting.json", "kind": "file", "owner": "A", "removal_step": "DX3 W1"}
+    {"id": "FE-01", "from": "tests/Ravia.Tests/Ravia.Tests.csproj", "to": "tools/Ravia.Analyzers/Ravia.Analyzers.csproj", "kind": "analyzer", "owner": "B", "removal_step": "DX3 W2"}
   ]
 }

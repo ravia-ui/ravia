@@ -27,8 +27,14 @@
     <None Include="Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/**/*.glb" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Goldens/**/*" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../samples/Ravia.Samples.M10.Shared/Assets/SciFiHelmet-astc.glb" Link="SciFiHelmet-astc.glb" CopyToOutputDirectory="PreserveNewest" />
-    <RaviaAsset Include="Loaders/Fixtures/scene.glb" />
+    <None Include="../../assets/fixtures/three-r186/sorting.json" Link="Fixtures/three-r186/sorting.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../assets/fixtures/environments/studio.hdr" Link="Goldens/three-r186/textures/studio.hdr" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../assets/fixtures/models/gltf/**/*.glb" Link="Loaders/Fixtures/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../assets/fixtures/models/gltf/**/*.gltf" Link="Loaders/Fixtures/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../assets/fixtures/models/gltf/expected.json" Link="Loaders/Fixtures/expected.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../assets/fixtures/images/*.png" Link="Loaders/Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../assets/fixtures/images/*.jpg" Link="Loaders/Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <RaviaAsset Include="../../assets/fixtures/models/gltf/scene.glb" Link="Loaders/Fixtures/scene.glb" />
     <EmbeddedResource Include="Goldens/three-r186/textures/uv_grid.png" LogicalName="textures/uv_grid.png" />
   </ItemGroup>
 
@@ -39,8 +45,6 @@
     <ProjectReference Include="../../src/Ravia.Testing/Ravia.Testing.csproj" />
     <ProjectReference Include="../../src/Ravia.Three/Ravia.Three.csproj" />
     <ProjectReference Include="../../src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />
-    <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
-    <ProjectReference Include="../../samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false"

@@ -26,7 +26,14 @@ TIER1_FILTER="Category=WebParity"
 if [[ -n "$SCENARIO" ]]; then
     TIER1_FILTER="Category=WebParity&Scenario=$SCENARIO"
 fi
-dotnet test -nr:false tests/Ravia.Tests/Ravia.Tests.csproj --filter "$TIER1_FILTER"
+if [[ "$SCENARIO" == "m16-global-styling" ]]; then
+    dotnet test -nr:false tests/Ravia.Samples.M16.Web.Tests/Ravia.Samples.M16.Web.Tests.csproj --filter "$TIER1_FILTER"
+elif [[ -z "$SCENARIO" ]]; then
+    dotnet test -nr:false tests/Ravia.Tests/Ravia.Tests.csproj --filter "$TIER1_FILTER"
+    dotnet test -nr:false tests/Ravia.Samples.M16.Web.Tests/Ravia.Samples.M16.Web.Tests.csproj --filter "$TIER1_FILTER"
+else
+    dotnet test -nr:false tests/Ravia.Tests/Ravia.Tests.csproj --filter "$TIER1_FILTER"
+fi
 
 echo "==> [M12p Tier 2] Building Ravia.Web.DevHost + Ravia.Samples.M7d.Web.Browser (Debug)"
 dotnet build -nr:false tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj -c Debug

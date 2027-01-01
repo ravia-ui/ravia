@@ -19,6 +19,7 @@
                       SetTargetFramework="TargetFramework=netstandard2.0"
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
     <InternalsVisibleTo Include="Ravia.Three.Tests" />
+    <InternalsVisibleTo Include="Ravia.Samples.M10.Tests" />
   </ItemGroup>
 
   <!-- RaviaModel items for the projects that use the package. The optimizer itself (tools/ravia-model) is never packed. -->

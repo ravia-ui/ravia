@@ -15,11 +15,11 @@ internal sealed class Ktx2Fixture
     internal uint TypeSize = 1;
     internal uint Width;
     internal uint Height;
-    internal uint Depth;
-    internal uint Layers;
+    internal uint Depth { get; set; }
+    internal uint Layers { get; set; }
     internal uint Faces = 1;
     internal uint LevelCount;
-    internal uint Scheme;
+    internal uint Scheme { get; set; }
     internal byte Model;
     internal byte Transfer;
     internal byte[] Dims = new byte[4];

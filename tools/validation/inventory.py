@@ -36,6 +36,7 @@ from inventory_audit import (
     longest_dependency_chain,
 )
 import legacy_edges
+import native_flavor
 import planner
 import results
 import suite_budgets
@@ -352,16 +353,31 @@ def check_run_id(root, run_id, configuration, began, coverage_summary):
 
 def check_reports(root, solution, began=None, configuration="Debug", run_id=None,
                   allowed_skips=(), require_trx=True, require_coverage=True,
-                  extra_coverage_paths=()):
-    """Verify solution + disk test suites have one fresh TRX and canonical coverage report each.
+                  extra_coverage_paths=(), expected_flavors=None, expected_modes=None, symbol_reader=None):
+    """Verify solution + disk test suites have one fresh TRX, canonical coverage report, and matching native flavor.
 
-    `began` is when the run started. The engine flavor is not in these reports, so it is not checked.
+    `began` is when the run started. When `expected_flavors` is supplied (or `tools/validation/modules.json`
+    exists under `root`), per-suite native flavors are verified from a fresh, run-bound `artifacts/coverage.json`
+    when `require_coverage=True`, or directly from the current TRX outputs when `require_coverage=False`.
     """
     root = Path(root).resolve()
     solution_path = (root / solution) if not Path(solution).is_absolute() else Path(solution)
     expected = coverage.test_projects(solution_path)
     on_disk = coverage.on_disk_test_projects(root)
     problems = []
+    if (expected_flavors is None or expected_modes is None) and (root / planner.MANIFEST).is_file():
+        try:
+            manifest_data = planner.load_manifest(root)
+        except planner.ManifestError:
+            raw_manifest = json.loads((root / planner.MANIFEST).read_text(encoding="utf-8"))
+            checks_obj = raw_manifest.get("checks", {})
+            if isinstance(checks_obj, list):
+                checks_obj = {c["id"]: c for c in checks_obj}
+            manifest_data = {**raw_manifest, "checks": checks_obj}
+        if expected_flavors is None:
+            expected_flavors = native_flavor.expected_suite_flavors(manifest_data)
+        if expected_modes is None:
+            expected_modes = native_flavor.expected_suite_modes(manifest_data)
     if not began:
         problems.append("No start time of the run, so old reports cannot be told apart from new ones")
     if not expected:
@@ -426,10 +442,70 @@ def check_reports(root, solution, began=None, configuration="Debug", run_id=None
 
     if run_id is not None:
         problems.extend(check_run_id(root, run_id, configuration, began, cov_summary))
+
+    observed_flavors = {}
+    if expected_flavors is not None:
+        cov_json_path = root / "artifacts/coverage.json"
+        if require_coverage:
+            if not cov_json_path.is_file():
+                problems.append("Native flavors cannot be confirmed: artifacts/coverage.json is missing")
+            else:
+                parse_ok = False
+                cov_report = None
+                try:
+                    cov_mtime = cov_json_path.stat().st_mtime
+                    cov_report = json.loads(cov_json_path.read_text(encoding="utf-8"))
+                    parse_ok = True
+                except (OSError, ValueError, AttributeError) as exc:
+                    problems.append(f"Native flavors cannot be confirmed from artifacts/coverage.json: {exc!r}")
+                if parse_ok and not isinstance(cov_report, dict):
+                    problems.append(
+                        f"Native flavors cannot be confirmed: artifacts/coverage.json must be a JSON object "
+                        f"(got {type(cov_report).__name__})"
+                    )
+                elif parse_ok:
+                    cov_binding_problems = []
+                    if began and cov_mtime < began:
+                        cov_binding_problems.append("artifacts/coverage.json is older than this run")
+                    if cov_report.get("configuration") != configuration:
+                        cov_binding_problems.append(
+                            f"artifacts/coverage.json configuration {cov_report.get('configuration')!r} "
+                            f"!= expected {configuration!r}"
+                        )
+                    if cov_report.get("suites") != expected:
+                        cov_binding_problems.append("artifacts/coverage.json lists other suites than this run")
+                    if run_id is not None and cov_report.get("run_id") != run_id:
+                        cov_binding_problems.append(
+                            f"artifacts/coverage.json run_id {cov_report.get('run_id')!r} != expected {run_id!r}"
+                        )
+                    for bp in cov_binding_problems:
+                        if bp not in problems:
+                            problems.append(bp)
+                    recorded_flavors = cov_report.get("native_flavors")
+                    if recorded_flavors is None:
+                        problems.append("artifacts/coverage.json is missing required 'native_flavors' map")
+                    else:
+                        observed_flavors = recorded_flavors
+                        problems.extend(native_flavor.verify_suite_flavors(
+                            recorded_flavors, expected_flavors, expected, expected_modes=expected_modes
+                        ))
+        else:
+            for suite in expected:
+                trx_rel = trx_summary.get(suite, {}).get("file")
+                trx_p = (root / trx_rel) if trx_rel else None
+                observed_flavors[suite] = native_flavor.inspect_suite(
+                    root, suite, configuration=configuration, trx_path=trx_p,
+                    symbol_reader=symbol_reader, expected_mode=(expected_modes or {}).get(suite),
+                )
+            problems.extend(native_flavor.verify_suite_flavors(
+                observed_flavors, expected_flavors, expected, expected_modes=expected_modes
+            ))
+
     return {
         "configuration": configuration, "run_id": run_id,
         "expected_suites": expected, "on_disk_suites": sorted(on_disk),
         "trx": trx_summary, "coverage": cov_summary,
+        "native_flavors": observed_flavors,
         "problems": problems, "ok": not problems,
     }
 

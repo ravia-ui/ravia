@@ -1,0 +1,10 @@
+<Project>
+  <Target Name="_RaviaRecordCompileInputs"
+          BeforeTargets="CoreCompile"
+          Condition="'$(RaviaCompileAuditDir)' != ''">
+    <MakeDir Directories="$(RaviaCompileAuditDir)" />
+    <WriteLinesToFile File="$(RaviaCompileAuditDir)/$(MSBuildProjectName).compile.txt"
+                      Lines="@(Compile->'%(FullPath)')"
+                      Overwrite="false" />
+  </Target>
+</Project>

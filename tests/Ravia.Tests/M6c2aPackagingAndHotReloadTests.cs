@@ -509,6 +509,115 @@ public sealed class M6c2aPackagingAndHotReloadTests
         }
     }
 
+    [Fact]
+    public void PackNuGetScript_EmbeddedPythonAudit_RejectsUnexpectedHiddenRaviaSymbol()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string repoRoot = LocateRepoRoot();
+        string packScript = File.ReadAllText(Path.Combine(repoRoot, "tools", "pack-nuget.sh"));
+        int startMarker = packScript.IndexOf("<<'PY'", StringComparison.Ordinal);
+        Assert.True(startMarker >= 0, "Could not locate embedded Python audit start marker in tools/pack-nuget.sh.");
+        int scriptStart = packScript.IndexOf('\n', startMarker) + 1;
+        int scriptEnd = packScript.IndexOf("\nPY\n", scriptStart, StringComparison.Ordinal);
+        if (scriptEnd < 0)
+        {
+            scriptEnd = packScript.IndexOf("\nPY", scriptStart, StringComparison.Ordinal);
+        }
+
+        Assert.True(scriptEnd > scriptStart, "Could not locate embedded Python audit end marker in tools/pack-nuget.sh.");
+        string pyAudit = packScript[scriptStart..scriptEnd];
+
+        const string ver = "0.1.0-test.1";
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"ravia-pack-hidden-audit-{Guid.NewGuid():N}");
+        string outDir = Path.Combine(tempRoot, "out");
+        string binDir = Path.Combine(tempRoot, "bin");
+        Directory.CreateDirectory(outDir);
+        Directory.CreateDirectory(binDir);
+
+        try
+        {
+            string pyPath = Path.Combine(tempRoot, "audit.py");
+            File.WriteAllText(pyPath, pyAudit, new UTF8Encoding(false));
+
+            WriteExecutableShim(Path.Combine(binDir, "nm"), """
+                #!/usr/bin/env sh
+                target=""
+                for a in "$@"; do target="$a"; done
+                echo "0000000000000000 T _ravia_software_create"
+                case "$target" in
+                  *osx-arm64*) echo "0000000000000001 T ravia_native::software::render" ;;
+                esac
+                i=0
+                while [ "$i" -lt 105 ]; do
+                  echo "0000000000000010 T _sym_$i"
+                  i=$((i + 1))
+                done
+                """);
+            WriteExecutableShim(Path.Combine(binDir, "llvm-nm"), """
+                #!/usr/bin/env sh
+                echo "0000000000000000 T ravia_software_create"
+                i=0
+                while [ "$i" -lt 105 ]; do
+                  echo "0000000000000010 T sym_$i"
+                  i=$((i + 1))
+                done
+                """);
+
+            string[] allIds =
+            [
+                "Ravia.Bridge", "Ravia", "Ravia.Navigation", "Ravia.Controls", "Ravia.Fx", "Ravia.Compiler",
+                "Ravia.Gpu", "Ravia.Host", "Ravia.Host.MacOS", "Ravia.Native.osx-arm64", "Ravia.Native.ios",
+                "Ravia.Native.android-arm64", "Ravia.Host.iOS", "Ravia.Host.Android",
+                "Ravia.Bridge.MauiEssentials", "Ravia.Testing", "Ravia.Diagnostics", "Ravia.App",
+                "Ravia.Video", "Ravia.Video.Apple", "Ravia.Maps", "Ravia.MapLibre", "Ravia.A2Ui", "Ravia.A2Ui.Video",
+                "Ravia.RichText", "Ravia.Sqlite", "Ravia.Rust", "Ravia.Camera", "Ravia.Audio", "Ravia.WebView",
+                "Ravia.Billing", "Ravia.PushNotifications",
+                "Ravia.Web", "Ravia.WebGpu", "Ravia.Video.Web", "Ravia.MapLibre.Web", "Ravia.Audio.Web", "Ravia.Camera.Web",
+                "Ravia.Templates", "Ravia.Cli",
+            ];
+
+            foreach (string id in allIds)
+            {
+                WriteSyntheticAuditPackage(outDir, id, ver, pluginManifestVersionOverride: null);
+            }
+
+            // (a) Unexpected hidden ('private external') _ravia_* symbol in Ravia.Native.ios must fail the iOS symbol audit.
+            WriteExecutableShim(Path.Combine(binDir, "xcrun"), """
+                #!/usr/bin/env sh
+                echo "0000000000000000 (__TEXT,__text) external _ravia_context_create"
+                echo "0000000000000010 (__TEXT,__text) private external _ravia_unexpected_hidden"
+                """);
+
+            (int hiddenExit, string hiddenOutput) = RunPythonAudit(pyPath, outDir, ver, binDir, repoRoot);
+            Assert.NotEqual(0, hiddenExit);
+            Assert.Contains("unexpected hidden symbols", hiddenOutput, StringComparison.Ordinal);
+            Assert.Contains("_ravia_unexpected_hidden", hiddenOutput, StringComparison.Ordinal);
+
+            // (b) Even the Three-only basisu allowlisted symbol must be rejected on non-Three Ravia.Native.ios.
+            WriteExecutableShim(Path.Combine(binDir, "xcrun"), """
+                #!/usr/bin/env sh
+                echo "0000000000000000 (__TEXT,__text) external _ravia_context_create"
+                echo "0000000000000010 (__TEXT,__text) private external _ravia_basisu_init"
+                """);
+
+            (int basisuExit, string basisuOutput) = RunPythonAudit(pyPath, outDir, ver, binDir, repoRoot);
+            Assert.NotEqual(0, basisuExit);
+            Assert.Contains("unexpected hidden symbols", basisuOutput, StringComparison.Ordinal);
+            Assert.Contains("_ravia_basisu_init", basisuOutput, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
     private static void WriteExecutableShim(string path, string content)
     {
         File.WriteAllText(path, content.Replace("\r\n", "\n", StringComparison.Ordinal), new UTF8Encoding(false));

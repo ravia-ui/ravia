@@ -1,8 +1,6 @@
 use super::image_tests::step;
-const GRAY: &[u8] =
-    include_bytes!("../../../../../tests/Ravia.Three.Tests/Loaders/Fixtures/gray.jpg");
-const PROG: &[u8] =
-    include_bytes!("../../../../../tests/Ravia.Three.Tests/Loaders/Fixtures/progressive.jpg");
+const GRAY: &[u8] = include_bytes!("../../../../../assets/fixtures/images/gray.jpg");
+const PROG: &[u8] = include_bytes!("../../../../../assets/fixtures/images/progressive.jpg");
 #[test]
 fn incomplete_entropy_and_illegal_tables() {
     let mut bad = GRAY.to_vec();

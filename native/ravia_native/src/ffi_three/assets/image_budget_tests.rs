@@ -94,10 +94,8 @@ fn verify_metered(bytes: &[u8], expected: i32, expected_sizes: Option<(usize, us
 #[test]
 fn no_hidden_heap() {
     for bytes in [
-        include_bytes!("../../../../../tests/Ravia.Three.Tests/Loaders/Fixtures/transparent.png")
-            .as_slice(),
-        include_bytes!("../../../../../tests/Ravia.Three.Tests/Loaders/Fixtures/progressive.jpg")
-            .as_slice(),
+        include_bytes!("../../../../../assets/fixtures/images/transparent.png").as_slice(),
+        include_bytes!("../../../../../assets/fixtures/images/progressive.jpg").as_slice(),
     ] {
         verify_metered(bytes, 0, None);
     }
@@ -123,8 +121,7 @@ fn dynamic_png_and_bad_adler_peak() {
 
 #[test]
 fn malformed_jpeg_drops_coefficients_after_entropy_failure() {
-    let mut jpeg =
-        *include_bytes!("../../../../../tests/Ravia.Three.Tests/Loaders/Fixtures/gray.jpg");
+    let mut jpeg = *include_bytes!("../../../../../assets/fixtures/images/gray.jpg");
     let entropy = jpeg.len() - 3;
     jpeg[entropy] = 0x3e; // Invalid fill bits after the one-block EOB, before EOI.
     let pixels = 5 * 3 * 4;

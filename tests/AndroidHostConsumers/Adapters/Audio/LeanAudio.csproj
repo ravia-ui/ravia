@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../AdapterCommon.props" />
+  <PropertyGroup>
+    <ApplicationId>dev.raviaui.verification.leanaudio</ApplicationId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(RaviaAndroidSourceRoot)/src/Ravia.Audio.Android/Ravia.Audio.Android.csproj" />
+  </ItemGroup>
+</Project>

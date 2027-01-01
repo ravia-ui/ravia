@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../AdapterCommon.props" />
+  <PropertyGroup>
+    <ApplicationId>dev.raviaui.verification.leanpush</ApplicationId>
+  </PropertyGroup>
+  <Import Project="$(RaviaAndroidSourceRoot)/src/Ravia.PushNotifications.Android/buildTransitive/Ravia.PushNotifications.Android.targets" />
+  <ItemGroup>
+    <ProjectReference Include="$(RaviaAndroidSourceRoot)/src/Ravia.PushNotifications.Android/Ravia.PushNotifications.Android.csproj" />
+  </ItemGroup>
+</Project>

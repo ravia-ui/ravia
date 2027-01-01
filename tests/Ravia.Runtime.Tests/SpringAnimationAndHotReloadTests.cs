@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace Ravia.Runtime.Tests;
@@ -150,6 +151,147 @@ public sealed class SpringAnimationAndHotReloadTests
             _ = pool.Step(1f / 60f);
             float sample = pool.UseSpring(owner, 3u, 100f, unstable, out _);
             Assert.True(float.IsFinite(sample), $"Spring leaked non-finite float: {sample}");
+        }
+    }
+
+    [Fact]
+    public void HotReloadRegistry_Register_PrunesGarbageCollectedHosts()
+    {
+        WeakReference<ComponentHost> deadHostRef = RegisterEphemeralHotReloadHost();
+        for (int attempt = 0; attempt < 16 && deadHostRef.TryGetTarget(out ComponentHost? stillAlive); attempt++)
+        {
+            stillAlive = null;
+            _ = stillAlive;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        }
+
+        Assert.False(deadHostRef.TryGetTarget(out ComponentHost? remaining), "Ephemeral ComponentHost should be collected before pruning.");
+        _ = remaining;
+
+        var liveHost = new ComponentHost();
+        try
+        {
+            int wakeupCount = 0;
+            RaviaHotReloadRegistry.Register(liveHost, () => Interlocked.Increment(ref wakeupCount));
+            RaviaHotReloadRegistry.NotifyHotReload(null);
+            Assert.True(wakeupCount >= 1);
+        }
+        finally
+        {
+            RaviaHotReloadRegistry.Unregister(liveHost);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<ComponentHost> RegisterEphemeralHotReloadHost()
+    {
+        var ephemeral = new ComponentHost();
+        RaviaHotReloadRegistry.Register(ephemeral, static () => { });
+        return new WeakReference<ComponentHost>(ephemeral);
+    }
+
+    [Fact]
+    public async Task ImageCacheManager_Dispose_DropsQueuedLifoWorkItemsAndDecrementsPendingCount()
+    {
+        var backend = new NoOpImageDecoderBackend();
+        var fetcher = new BlockingImageFetcher(expectedConcurrentFetches: 4);
+        var host = new ComponentHost();
+        ComponentId owner = host.MountRoot(new DummyComponent());
+
+        using var manager = new ImageCacheManager(backend, localFetcher: fetcher);
+        try
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                ImageSource src = ImageSource.FromFile($"/virtual/active-{i}.png");
+                ImageLookupResult res = manager.ResolveOrRequest(in src, 128, owner, (uint)(i + 1), 0, 1u);
+                Assert.Equal(ImageLoadStatus.Loading, res.Status);
+            }
+
+            await fetcher.AllWorkersEntered.WaitAsync(TimeSpan.FromSeconds(5));
+
+            for (int i = 4; i < 7; i++)
+            {
+                ImageSource src = ImageSource.FromFile($"/virtual/queued-{i}.png");
+                ImageLookupResult res = manager.ResolveOrRequest(in src, 128, owner, (uint)(i + 1), 0, 1u);
+                Assert.Equal(ImageLoadStatus.Loading, res.Status);
+            }
+
+            Assert.Equal(7, manager.PendingDecodeCount);
+
+            manager.Dispose();
+
+            // All 3 queued LIFO items must be dropped immediately while the 4 active fetches remain until released.
+            Assert.Equal(4, manager.PendingDecodeCount);
+        }
+        finally
+        {
+            fetcher.ReleaseAll();
+        }
+
+        await fetcher.WaitWorkersExitedAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private sealed class NoOpImageDecoderBackend : IImageDecoderBackend
+    {
+        public bool TryDecodeOffThread(ReadOnlySpan<byte> encodedBytes, uint maxTargetPx, out nint decodedPtr, out DecodedImageMetadata metadata)
+        {
+            decodedPtr = nint.Zero;
+            metadata = default;
+            return false;
+        }
+
+        public void FreeDecoded(nint decodedPtr) => _ = decodedPtr;
+
+        public bool TryStageOnUiThread(nint decodedPtr, out ImageHandle handle)
+        {
+            handle = ImageHandle.None;
+            return false;
+        }
+
+        public void ReleaseImage(ImageHandle handle) => _ = handle;
+
+        public int DrainEvictedImages(Span<ImageHandle> destination) => 0;
+    }
+
+    private sealed class BlockingImageFetcher(int expectedConcurrentFetches) : IImageFetcher
+    {
+        private readonly TaskCompletionSource _allEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _allExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _entered;
+        private int _exited;
+
+        public Task AllWorkersEntered => _allEntered.Task;
+
+        public void ReleaseAll() => _release.TrySetResult();
+
+        public Task WaitWorkersExitedAsync(TimeSpan timeout) => _allExited.Task.WaitAsync(timeout);
+
+        public async ValueTask<UnmanagedByteBuffer?> FetchAsync(ImageSource source, int maxBytes, CancellationToken ct)
+        {
+            _ = source;
+            _ = maxBytes;
+            if (Interlocked.Increment(ref _entered) >= expectedConcurrentFetches)
+            {
+                _allEntered.TrySetResult();
+            }
+
+            try
+            {
+                await _release.Task.ConfigureAwait(false);
+            }
+            finally
+            {
+                if (Interlocked.Increment(ref _exited) >= expectedConcurrentFetches)
+                {
+                    _allExited.TrySetResult();
+                }
+            }
+
+            return null;
         }
     }
 

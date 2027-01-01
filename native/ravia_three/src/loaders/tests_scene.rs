@@ -2,14 +2,11 @@ use super::*;
 #[test]
 fn authored_scenes_and_fox_have_consistent_sections() {
     for input in [
-        include_bytes!("../../../../tests/Ravia.Three.Tests/Loaders/Fixtures/Fox.glb").as_slice(),
-        include_bytes!("../../../../tests/Ravia.Three.Tests/Loaders/Fixtures/scene.glb").as_slice(),
-        include_bytes!("../../../../tests/Ravia.Three.Tests/Loaders/Fixtures/quantized.glb")
-            .as_slice(),
-        include_bytes!("../../../../tests/Ravia.Three.Tests/Loaders/Fixtures/bindings.glb")
-            .as_slice(),
-        include_bytes!("../../../../tests/Ravia.Three.Tests/Loaders/Fixtures/meshopt.glb")
-            .as_slice(),
+        include_bytes!("../../../../assets/fixtures/models/gltf/Fox.glb").as_slice(),
+        include_bytes!("../../../../assets/fixtures/models/gltf/scene.glb").as_slice(),
+        include_bytes!("../../../../assets/fixtures/models/gltf/quantized.glb").as_slice(),
+        include_bytes!("../../../../assets/fixtures/models/gltf/bindings.glb").as_slice(),
+        include_bytes!("../../../../assets/fixtures/models/gltf/meshopt.glb").as_slice(),
     ] {
         let mut job = Job {
             remaining: 16 << 20,

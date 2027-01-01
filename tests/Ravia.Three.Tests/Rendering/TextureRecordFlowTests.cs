@@ -382,16 +382,8 @@ public sealed unsafe class TextureRecordFlowTests
     internal static DataTexture Halves() =>
         new([255, 0, 0, 255, 0, 0, 255, 255], 2, 1) { NeedsUpdate = true, WrapS = ThreeConstants.RepeatWrapping };
 
-    internal static (Scene Scene, Camera Camera, PlaneGeometry Geometry) Plane(Material material)
-    {
-        var scene = new Scene();
-        var geometry = new PlaneGeometry(2, 2);
-        scene.Add(new Mesh(geometry, material));
-        var camera = new OrthographicCamera(-1, 1, 1, -1, 0.1f, 10);
-        camera.Position.Set(0, 0, 2);
-        camera.UpdateProjectionMatrix();
-        return (scene, camera, geometry);
-    }
+    internal static (Scene Scene, Camera Camera, PlaneGeometry Geometry) Plane(Material material) =>
+        TextureSceneHelper.Plane(material);
 
     private static string Rgb(byte[] p) => $"{p[0]},{p[1]},{p[2]}";
 

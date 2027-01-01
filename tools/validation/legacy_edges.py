@@ -31,11 +31,6 @@ SOURCE_READS = {
         "The engine test shapes text with the font that Ravia.Testing ships for golden images, so both use the same bytes",
 }
 REVIEWED = frozenset("""
-    9a38e2a3f95c
-    6cd59ab3e14e
-    fa45df5ba7b8
-    74e10b867755
-    321f5a9c4e99
     265a74ddfa96
     d69a2e5c4c9a
     7a8c0768ba34
@@ -77,19 +72,6 @@ REVIEWED = frozenset("""
     5ac885cad1e7
     177d39790615
     4e393c34cb3a
-    172332c19327
-    6c0b320d8dc6
-    7338df4f8c21
-    a9d3cb6adc06
-    aaa600808730
-    ad310e320188
-    2fb31f0d7246
-    4ba6ea168605
-    33f955cc79c6
-    86c676fe13f3
-    719a8c66d6ca
-    b8448ce0853e
-    4548c328cd9c
 """.split())
 FIELDS = {"id", "from", "to", "kind", "owner", "removal_step"}
 

@@ -145,5 +145,12 @@
     <Project Path="tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj" />
     <Project Path="tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj" />
     <Project Path="tests/Ravia.Three.Tests/Ravia.Three.Tests.csproj" />
+    <Project Path="tests/Ravia.Samples.M10.Tests/Ravia.Samples.M10.Tests.csproj" />
+    <Project Path="tests/Ravia.Three.Video.Tests/Ravia.Three.Video.Tests.csproj" />
+    <Project Path="tests/Ravia.Samples.M2a2.Tests/Ravia.Samples.M2a2.Tests.csproj" />
+    <Project Path="tests/Ravia.Samples.M14.Tests/Ravia.Samples.M14.Tests.csproj" />
+    <Project Path="tests/Ravia.Samples.M15.Tests/Ravia.Samples.M15.Tests.csproj" />
+    <Project Path="tests/Ravia.Samples.M16.Tests/Ravia.Samples.M16.Tests.csproj" />
+    <Project Path="tests/Ravia.Samples.M16.Web.Tests/Ravia.Samples.M16.Web.Tests.csproj" />
   </Folder>
 </Solution>

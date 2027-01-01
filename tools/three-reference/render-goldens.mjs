@@ -32,6 +32,13 @@ const server = http.createServer((req, res) => {
   // /goldens/<path> serves the goldens folder (schema-2 scene textures); everything else the harness folder.
   const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if ((loader || gallery) && pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
+  if (pathname === '/goldens/textures/studio.hdr') {
+    const p = path.join(repo, 'assets/fixtures/environments/studio.hdr');
+    if (!fs.existsSync(p)) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'content-type': 'application/octet-stream' });
+    fs.createReadStream(p).pipe(res);
+    return;
+  }
   const root = pathname.startsWith('/goldens/') ? outDir : here;
   const p = path.join(root, root === outDir ? pathname.slice('/goldens/'.length) : pathname);
   if (!p.startsWith(root) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
@@ -79,10 +86,11 @@ try {
   await page.goto(`http://127.0.0.1:${port}/golden-page/index.html`);
   await page.waitForFunction('window.goldenReady === true', { timeout: 30000 });
   if (loader) {
+    const fixtureDir = path.join(repo, 'assets/fixtures/models/gltf');
     const dir = path.join(repo, 'tests/Ravia.Three.Tests/Loaders');
     const inputs = {};
     for (const name of ['scene.gltf', 'scene.glb', 'quantized.glb', 'meshopt.glb', 'bindings.glb', 'Fox.glb']) {
-      inputs[name] = fs.readFileSync(path.join(dir, 'Fixtures', name)).toString('base64');
+      inputs[name] = fs.readFileSync(path.join(fixtureDir, name)).toString('base64');
     }
     const expected = await page.evaluate(async data => {
       const { inspectFixtures } = await import('/golden-page/loaders/fixtures.js');
@@ -98,14 +106,14 @@ try {
     const gold = path.join(dir, 'Goldens');
     fs.mkdirSync(gold, { recursive: true });
     const json = (target, value) => fs.writeFileSync(target, JSON.stringify(value, null, 2) + '\n');
-    json(path.join(dir, 'Fixtures', 'expected.json'), expected);
+    json(path.join(fixtureDir, 'expected.json'), expected);
     json(path.join(gold, 'scene.json'), { ...info, chrome: manifest.chrome, renderer: 'webgpu' });
     fs.writeFileSync(path.join(gold, 'scene.png'), encodePng(info.size, info.size, rgba));
     console.log('ok   imported scene', info);
   }
   if (gallery) {
     // The models of the gallery page. Usually next to views.json, or in --out for a comparison of two runs.
-    const gold = path.join(repo, 'tests/Ravia.Three.Tests/Loaders/Goldens/gallery');
+    const gold = path.join(repo, 'tests/Ravia.Samples.M10.Tests/Loaders/Goldens/gallery');
     const { models, ...setup } = JSON.parse(fs.readFileSync(path.join(gold, 'views.json'), 'utf8'));
     const target = options.out ? pngDir : gold;
     fs.mkdirSync(target, { recursive: true });

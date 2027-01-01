@@ -27,11 +27,17 @@
 
   <ItemGroup>
     <Compile Include="../Shared/**/*.cs" LinkBase="Shared" />
+    <Compile Include="../SharedData/ProceduralMediaFixtures.cs" Link="SharedData/ProceduralMediaFixtures.cs" />
+    <Compile Include="../SharedData/DiagnosticsLoopbackRig.cs" Link="SharedData/DiagnosticsLoopbackRig.cs" />
+    <Compile Include="../SharedData/WebLayoutDifferentialAssert.cs" Link="WebParity/WebLayoutDifferentialAssert.cs" />
+    <AdditionalFiles Include="../SharedData/M14SharedFormScene.ravia" Link="SharedData/M14SharedFormScene.ravia" />
+    <AdditionalFiles Include="../SharedData/LaneCM15PilotStyleProbe.ravia" Link="Components/LaneCM15/LaneCM15PilotStyleProbe.ravia" />
   </ItemGroup>
 
   <ItemGroup>
     <RaviaAsset Include="assets/**" />
-    <Content Include="../../samples/Ravia.Samples.M3b/Assets/sample-clip.mp4" Link="Assets/sample-clip.mp4">
+    <RaviaAsset Include="../SharedData/m14-badge.png" Link="assets/m14-badge.png" />
+    <Content Include="../../assets/fixtures/video/sample-clip.mp4" Link="Assets/sample-clip.mp4">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
@@ -50,10 +56,6 @@
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Fx/Ravia.Fx.csproj" />
     <ProjectReference Include="../../src/Ravia.Lottie/Ravia.Lottie.csproj" />
-    <ProjectReference Include="../../samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj" />
-    <ProjectReference Include="../../samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj" />
-    <ProjectReference Include="../../samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj" />
-    <ProjectReference Include="../../samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj" />
     <ProjectReference Include="../Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj" />
     <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
@@ -102,7 +104,6 @@
     <ProjectReference Include="../../src/Ravia.App/Ravia.App.csproj" />
     <ProjectReference Include="../../src/Ravia.Web/Ravia.Web.csproj" />
     <ProjectReference Include="../../src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
-    <ProjectReference Include="../../samples/Ravia.Samples.M16.Web/Ravia.Samples.M16.Web.csproj" />
     <PackageReference Include="Microsoft.Build.Framework" />
   </ItemGroup>
 

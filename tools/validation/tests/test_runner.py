@@ -262,6 +262,17 @@ class QuickTests(unittest.TestCase):
         self.assertIn("test.ravia", items)
         self.assertNotIn("test.integration", items)
 
+    def test_sample_suites_do_not_displace_library_suites_for_src_products(self):
+        items, _ = self.choose("src/Ravia.WebGpu/BrowserWebGpuBackend.cs")
+        self.assertIn("test.web", items)
+        self.assertNotIn("test.samples.m16.web", items)
+        items, _ = self.choose("src/Ravia.Lottie/LottieEvaluator.cs")
+        self.assertIn("test.ravia", items)
+        self.assertNotIn("test.samples.m2a2", items)
+        items, _ = self.choose("samples/Ravia.Samples.M14/Program.cs")
+        self.assertIn("test.samples.m14", items)
+        self.assertNotIn("test.ravia", items)
+
     def test_files_outside_every_project_are_tested_or_named(self):
         items, _ = self.choose("tools/ravia-model/budget.mjs")
         self.assertIn("model.test", items)

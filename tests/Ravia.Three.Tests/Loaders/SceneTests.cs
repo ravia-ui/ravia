@@ -6,8 +6,8 @@ namespace Ravia.Three.Tests.Loaders;
 
 public sealed class SceneTests
 {
-    internal static byte[] Fixture(string name, [System.Runtime.CompilerServices.CallerFilePath] string file = "") =>
-        File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(file)!, "Fixtures", name));
+    internal static byte[] Fixture(string name) =>
+        File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Loaders", "Fixtures", name));
 
     [Theory]
     [InlineData("""{"materials":[{"extensions":{"KHR_materials_unlit":false}}]}""")]

@@ -19,8 +19,10 @@ import time
 
 import cleanup
 import jobs as model
+import native_flavor
 import processes
 import reservations
+import results
 
 # The child waits for one line, so that its reservation names it before it can touch anything. If the
 # scheduler dies first, the child reads the end of the pipe and leaves.
@@ -483,12 +485,41 @@ class Scheduler:
         problems = [*problems, *([f"Exit code {code}"] if code else [])]
         cases = None
         coverage_lines = None
+        observed_flavor = None
         if job.evidence.source == "trx":
-            cases, found = model.read_cases(active.folder / "results", job.evidence, active.began)
+            res_dir = active.folder / "results"
+            cases, found = model.read_cases(res_dir, job.evidence, active.began)
             problems += found
+            trx_files = [p for p in sorted(res_dir.rglob("*.trx"))
+                         if not results.is_attachment_mirror(p.relative_to(res_dir))]
+            expected_flavor = native_flavor.expected_flavor_for_check({
+                "native_mode": job.configuration.native_mode,
+                "features": job.configuration.features,
+            }) if job.configuration.native_mode else None
+            if len(trx_files) == 1:
+                observed_flavor = native_flavor.inspect_trx_files(
+                    trx_files,
+                    expected_assembly=job.evidence.suite,
+                    expected_mode=job.configuration.native_mode,
+                    repo_root=self.root,
+                )
+                if expected_flavor is not None:
+                    suite_key = job.evidence.suite or name
+                    problems.extend(observed_flavor.get("problems") or ())
+                    problems.extend(native_flavor.verify_suite_flavors(
+                        {suite_key: observed_flavor},
+                        {suite_key: expected_flavor},
+                        [suite_key],
+                        expected_modes={suite_key: job.configuration.native_mode},
+                    ))
+            elif expected_flavor is not None and not found:
+                problems.append(
+                    f"Missing single TRX for native flavor verification of {name} (expected {expected_flavor!r})"
+                )
+            problems = list(dict.fromkeys(problems))
             if job.evidence.coverage:
                 coverage_lines, cov_problems = model.read_coverage(
-                    active.folder / "results", active.began, repo_root=self.root)
+                    res_dir, active.began, repo_root=self.root)
                 problems += cov_problems
         outputs = {}
         for path in job.outputs:
@@ -503,7 +534,7 @@ class Scheduler:
         rss_val = active.peak_rss_bytes if (active.peak_rss_bytes > 0 or active.nested.supported) else None
         full_text = active.log.read_text(encoding="utf-8", errors="replace")
         self.finish(name, "failed" if problems else "passed", problems, exit=code, cases=cases, outputs=outputs,
-                    coverage_lines=coverage_lines, began=active.clock, ended=self.clock(),
+                    coverage_lines=coverage_lines, native_flavor=observed_flavor, began=active.clock, ended=self.clock(),
                     peak_rss_bytes=rss_val, nested_builds=active.nested.summary(),
                     log=full_text[-2000:], full_log=full_text)
 

@@ -465,18 +465,26 @@ class Step1NarrowTriggersTests(unittest.TestCase):
     def test_historical_371da5fa_selects_four_self_tests_not_full_baseline(self):
         before_tree = graph.commit_tree(ROOT, "f29fe881")
         after_tree = graph.commit_tree(ROOT, "371da5fa")
+        # Overlay Step 1 schema additions onto 371da5fa's own manifest so future W1+ suites do not escalate it.
+        hist_raw = json.loads(after_tree.read([MANIFEST_PATH])[MANIFEST_PATH].decode("utf-8"))
+        new_checks = [c for c in self.manifest_raw["checks"]
+                      if c["id"] in ("validation.boundaries", "validation.test-sources")]
+        hist_raw["graph"]["conditional_imports"] = copy.deepcopy(self.manifest_raw["graph"]["conditional_imports"])
+        hist_raw["checks"].extend(copy.deepcopy(new_checks))
+        hist_manifest = planner.normalize(hist_raw, ROOT)
         path = "tests/Ravia.Tests/M6c2aPackagingAndHotReloadTests.cs"
         plan = self.compose_for(
             path,
-            current=graph.build(after_tree, self.manifest),
-            prior=graph.build(before_tree, self.manifest),
+            current=graph.build(after_tree, hist_manifest),
+            prior=graph.build(before_tree, hist_manifest),
+            manifest=hist_manifest,
             before_tree=before_tree, after_tree=after_tree,
         )
-        self.assertEqual("affected", plan["mode"])
+        self.assertEqual("affected", plan["mode"], plan["escalations"])
         self.assertEqual({"fmt.managed", "test.ravia", "validation.test-sources"}, self.ids(plan))
         self.assertEqual({"scan.render-signature"}, self.ids(plan, "integration_extras"))
         self.assertNotIn("validation.selftest", self.ids(plan))
-        picked = choice.quick(plan, self.manifest, ROOT)
+        picked = choice.quick(plan, hist_manifest, ROOT)
         self.assertEqual({"fmt.managed", "test.ravia"}, {i["check"] for i in picked.chosen.values()})
 
     def test_tests_cs_path_and_process_edits_escalate_to_full_selftest(self):

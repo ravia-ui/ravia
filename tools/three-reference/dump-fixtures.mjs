@@ -13,7 +13,9 @@ import RenderList from 'three/src/renderers/common/RenderList.js';
 
 const here = dirname( fileURLToPath( import.meta.url ) );
 const outDir = join( here, '..', '..', 'tests', 'Ravia.Three.Tests', 'Fixtures', 'three-r186' );
+const sharedFixturesDir = join( here, '..', '..', 'assets', 'fixtures' );
 mkdirSync( outDir, { recursive: true } );
+mkdirSync( join( sharedFixturesDir, 'three-r186' ), { recursive: true } );
 
 if ( THREE.REVISION !== '186' ) throw new Error( `expected three r186, got r${THREE.REVISION}` );
 
@@ -424,7 +426,7 @@ function sortingFixtures() {
 
 	add( 'seeded_mix', mixed );
 
-	write( 'sorting', { cases } );
+	writeFileSync( join( sharedFixturesDir, 'three-r186', 'sorting.json' ), JSON.stringify( { three: THREE.REVISION, cases } ) + '\n' );
 
 }
 
@@ -717,7 +719,11 @@ function environmentFixtures() {
 	const files = [ 'studio', 'px', 'nx', 'py', 'ny', 'pz', 'nz' ].map( name => 'textures/' + name + '.hdr' );
 	for ( const scene of scenes ) if ( scene.environmentSetup ) files.push( scene.name + '.png' );
 	const hashes = Object.fromEntries( files.map( file => [
-		file, createHash( 'sha256' ).update( readFileSync( join( directory, file ) ) ).digest( 'hex' )
+		file, createHash( 'sha256' ).update( readFileSync(
+			file === 'textures/studio.hdr'
+				? join( sharedFixturesDir, 'environments', 'studio.hdr' )
+				: join( directory, file )
+		) ).digest( 'hex' )
 	] ) );
 	const cube = new THREE.CubeTexture();
 	const scene = new THREE.Scene();

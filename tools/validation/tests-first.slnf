@@ -12,6 +12,10 @@
       "tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj",
       "tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.csproj",
       "tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj",
+      "tests/Ravia.Samples.M14.Tests/Ravia.Samples.M14.Tests.csproj",
+      "tests/Ravia.Samples.M15.Tests/Ravia.Samples.M15.Tests.csproj",
+      "tests/Ravia.Samples.M16.Web.Tests/Ravia.Samples.M16.Web.Tests.csproj",
+      "tests/Ravia.Samples.M2a2.Tests/Ravia.Samples.M2a2.Tests.csproj",
       "tests/Ravia.Sqlite.Tests/Ravia.Sqlite.Tests.csproj",
       "tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj"
     ]

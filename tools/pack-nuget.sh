@@ -755,12 +755,31 @@ def verify_xcframework(plugin):
         changed = [name for name, path in files.items() if package.read(f"{folder}/{name}") != path.read_bytes()]
         assert not changed, f"Ravia.{plugin}.Apple: changed content {changed}"
 
+def verify_android_adapter(pkg_id: str, portable_id: str, allow_androidx: bool = False):
+    """Optional Android adapters depend on published Ravia.Host.Android and never leak Core, Video, or .so files."""
+    names, spec = load_pkg(pkg_id)
+    assert not any("libravia_native" in n or n.lower().endswith(".so") for n in names), f"Native lib leaked into {pkg_id}: {names}"
+    groups = get_dep_groups(spec)
+    assert len(groups) == 1, f"{pkg_id}: expected 1 Android dependency group, got {groups}"
+    tfm, deps = next(iter(groups.items()))
+    assert re.fullmatch(r"net11\.0-android(?:[0-9]+(?:\.[0-9]+)?)?", tfm), f"{pkg_id}: unexpected TFM {tfm}"
+    assert deps.get("Ravia.Host.Android", {}).get("version") == version, f"{pkg_id}: missing Ravia.Host.Android {version} dep: {deps}"
+    assert deps.get("Ravia.Host.Android", {}).get("exclude") == "Build,Analyzers", f"{pkg_id}: unexpected Ravia.Host.Android exclude: {deps}"
+    assert {portable_id, "Ravia", "Ravia.Bridge"}.issubset(deps), f"{pkg_id}: missing core/portable deps: {deps}"
+    leaked = set(deps).intersection({"Ravia.Host.Android.Core", "Ravia.Video", "Ravia.Video.Android"})
+    assert not leaked, f"{pkg_id}: leaked private/video dependencies: {sorted(leaked)}"
+    if not allow_androidx:
+        assert not any(d.startswith("Xamarin.AndroidX") for d in deps), f"{pkg_id} must not depend on AndroidX: {deps}"
+    for ext in ("dll", "xml"):
+        assert names.count(f"lib/{tfm}/{pkg_id}.{ext}") == 1, f"{pkg_id}: missing lib/{tfm}/{pkg_id}.{ext}"
+    return names, groups
+
 if include_camera:
     cam_apple_names, _ = load_pkg("Ravia.Camera.Apple")
     verify_xcframework("Camera")
     assert "buildTransitive/Ravia.Camera.Apple.targets" in cam_apple_names, cam_apple_names
     assert "native/build/RaviaCameraApple.xcframework/Info.plist" in cam_apple_names, cam_apple_names
-    cam_android_names, _ = load_pkg("Ravia.Camera.Android")
+    cam_android_names, _ = verify_android_adapter("Ravia.Camera.Android", "Ravia.Camera")
     assert "buildTransitive/Ravia.Camera.Android.targets" in cam_android_names, cam_android_names
     assert "native/build/outputs/aar/ravia-camera-android-release.aar" in cam_android_names, cam_android_names
 
@@ -769,17 +788,14 @@ if include_audio:
     verify_xcframework("Audio")
     assert "buildTransitive/Ravia.Audio.Apple.targets" in aud_apple_names, aud_apple_names
     assert "native/build/RaviaAudioApple.xcframework/Info.plist" in aud_apple_names, aud_apple_names
-    aud_android_names, aud_android_spec = load_pkg("Ravia.Audio.Android")
-    for deps in get_dep_groups(aud_android_spec).values():
-        assert not any(d.startswith("Xamarin.AndroidX") for d in deps), f"Ravia.Audio.Android must not depend on AndroidX: {deps}"
+    verify_android_adapter("Ravia.Audio.Android", "Ravia.Audio")
 
 if include_webview:
     wv_apple_names, _ = load_pkg("Ravia.WebView.Apple")
     verify_xcframework("WebView")
     assert "buildTransitive/Ravia.WebView.Apple.targets" in wv_apple_names, wv_apple_names
     assert "native/build/RaviaWebViewApple.xcframework/Info.plist" in wv_apple_names, wv_apple_names
-    _, wv_android_spec = load_pkg("Ravia.WebView.Android")
-    wv_groups = get_dep_groups(wv_android_spec)
+    _, wv_groups = verify_android_adapter("Ravia.WebView.Android", "Ravia.WebView", allow_androidx=True)
     assert any(deps.get("Xamarin.AndroidX.WebKit", {}).get("version", "").startswith("1.18.0") for deps in wv_groups.values()), f"Ravia.WebView.Android missing Xamarin.AndroidX.WebKit 1.18.0 dep: {wv_groups}"
 
 if include_billing:
@@ -787,22 +803,18 @@ if include_billing:
     verify_xcframework("Billing")
     assert "buildTransitive/Ravia.Billing.Apple.targets" in bill_apple_names, bill_apple_names
     assert "native/build/RaviaBillingApple.xcframework/Info.plist" in bill_apple_names, bill_apple_names
-    bill_android_names, bill_android_spec = load_pkg("Ravia.Billing.Android")
+    bill_android_names, _ = verify_android_adapter("Ravia.Billing.Android", "Ravia.Billing")
     assert "buildTransitive/Ravia.Billing.Android.targets" in bill_android_names, bill_android_names
     assert "native/build/outputs/aar/ravia-billing-android-release.aar" in bill_android_names, bill_android_names
-    for deps in get_dep_groups(bill_android_spec).values():
-        assert not any(d.startswith("Xamarin.AndroidX") for d in deps), f"Ravia.Billing.Android must not depend on AndroidX: {deps}"
 
 if include_push:
     push_apple_names, _ = load_pkg("Ravia.PushNotifications.Apple")
     verify_xcframework("PushNotifications")
     assert "buildTransitive/Ravia.PushNotifications.Apple.targets" in push_apple_names, push_apple_names
     assert "native/build/RaviaPushNotificationsApple.xcframework/Info.plist" in push_apple_names, push_apple_names
-    push_android_names, push_android_spec = load_pkg("Ravia.PushNotifications.Android")
+    push_android_names, _ = verify_android_adapter("Ravia.PushNotifications.Android", "Ravia.PushNotifications")
     assert "buildTransitive/Ravia.PushNotifications.Android.targets" in push_android_names, push_android_names
     assert "native/build/outputs/aar/ravia-push-android-release.aar" in push_android_names, push_android_names
-    for deps in get_dep_groups(push_android_spec).values():
-        assert not any(d.startswith("Xamarin.AndroidX") for d in deps), f"Ravia.PushNotifications.Android must not depend on AndroidX: {deps}"
 
 # SW4 M14 software-renderer symbol audit (always runs on base desktop & mobile native packages):
 # 1. Exported C-ABI stub ravia_software_create must exist on all targets (NativeAOT <DirectPInvoke> parity).

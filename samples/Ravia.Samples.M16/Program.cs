@@ -1,38 +1,62 @@
 using Acme.Controls;
-using Ravia;
 using Ravia.Host;
 using Ravia.Samples.M16;
 using Ravia.Samples.M16.LaneC;
 using Ravia.Samples.M16.Shared;
 
-RaviaRendererMode rendererMode = M16ShowcaseCli.ParseRendererModeArg(args);
-
-if (M16ShowcaseCli.IsWarmupOnly(args))
-{
-    return M16ShowcaseCli.ShouldSkipShaderWarmup(rendererMode)
-        ? 0
-        : RaviaApp.WarmupShaderCache();
-}
-
-bool smokeCheck = M16ShowcaseCli.IsSmokeCheck(args);
-if (smokeCheck)
-{
-    if (!M16SyncSmokeVerifier.TryVerify(out string? failureReason))
-    {
-        Console.Error.WriteLine($"M16.0 smoke verification failed: {failureReason}");
-        return 1;
-    }
-}
-
-int initialTab = M16ShowcaseCli.ParseTabArg(args);
-WindowOptions options = M16ShowcaseCli.CreateWindowOptions(args, rendererMode);
-var shell = new M16ShowcaseShell(initialTab, rendererMode);
-var scene = new M16ShowcaseScene(shell);
-scene.Host.AttachStyleProvider(initialTab == 3 ? LaneCControlStyleProviders.Default : M16FakeStyleProviders.Default);
-return RaviaApp.Run(options, scene);
+return M16ShowcaseEntry.Run(args);
 
 namespace Ravia.Samples.M16
 {
+    /// <summary>
+    /// Production startup entry point for the <c>M16</c> Design System Playground showcase.
+    /// Accepts an optional <see cref="IDesktopHostProvider"/> for deterministic in-process
+    /// startup tests while keeping top-level <c>Program.cs</c> a single forwarding call.
+    /// </summary>
+    public static class M16ShowcaseEntry
+    {
+        /// <summary>
+        /// Runs the M16 showcase startup pipeline: CLI parsing, optional shader warmup,
+        /// optional <c>--smoke-check</c> verification, shell/scene/provider wiring, and <see cref="RaviaApp.Run(RaviaAppBuilder)"/>.
+        /// </summary>
+        public static int Run(
+            string[] cliArgs,
+            IDesktopHostProvider? hostProvider = null,
+            TextWriter? errorWriter = null,
+            bool injectBrokenSmokeExpectation = false)
+        {
+            ArgumentNullException.ThrowIfNull(cliArgs);
+            TextWriter stderr = errorWriter ?? Console.Error;
+            RaviaRendererMode rendererMode = M16ShowcaseCli.ParseRendererModeArg(cliArgs);
+
+            if (M16ShowcaseCli.IsWarmupOnly(cliArgs))
+            {
+                return M16ShowcaseCli.ShouldSkipShaderWarmup(rendererMode)
+                    ? 0
+                    : RaviaApp.WarmupShaderCache();
+            }
+
+            bool smokeCheck = M16ShowcaseCli.IsSmokeCheck(cliArgs);
+            if (smokeCheck)
+            {
+                if (!M16SyncSmokeVerifier.TryVerify(out string? failureReason, injectBrokenSmokeExpectation))
+                {
+                    stderr.WriteLine($"M16.0 smoke verification failed: {failureReason}");
+                    return 1;
+                }
+            }
+
+            int initialTab = M16ShowcaseCli.ParseTabArg(cliArgs);
+            WindowOptions options = M16ShowcaseCli.CreateWindowOptions(cliArgs, rendererMode);
+            var shell = new M16ShowcaseShell(initialTab, rendererMode);
+            var scene = new M16ShowcaseScene(shell);
+            scene.Host.AttachStyleProvider(initialTab == 3 ? LaneCControlStyleProviders.Default : M16FakeStyleProviders.Default);
+            return hostProvider is null
+                ? RaviaApp.Run(options, scene)
+                : RaviaApp.Run(options, scene, hostProvider);
+        }
+    }
+
     /// <summary>
     /// NativeAOT-safe CLI argument parsing and <see cref="WindowOptions"/> construction for the
     /// <c>M16</c> Design System Playground showcase.

@@ -1,5 +1,4 @@
 using Ravia.Gpu;
-using Ravia.Samples.M14.A;
 using Ravia.Samples.M14.Shared;
 using Ravia.Testing;
 using Xunit;
@@ -12,7 +11,7 @@ namespace Ravia.Tests;
 /// full 2D <c>&lt;Canvas&gt;</c> CPU renderer, BiDi/<c>&lt;RichText&gt;</c>/Emoji/<c>TextOverflow.Fade</c>,
 /// sheared transforms &amp; static M13 effects, post-shrink image cache &amp; <c>48 MiB</c> offscreen cap,
 /// <c>SW3</c> optimizations + bit-exact Tier 2 damage tracking, bounded multi-adapter GPU probing,
-/// <c>0 B</c> steady-state GC, and <see cref="LaneAShowcasePage"/> zero-<c>wgpu</c> mount.
+/// <c>0 B</c> steady-state GC, and <c>LaneAShowcasePage</c> zero-<c>wgpu</c> mount.
 /// </summary>
 [Collection("GlobalRegistryAndZeroGc")]
 public sealed class LaneAW7bSoftwareCoverageAndAdaptersTests
@@ -697,145 +696,6 @@ public sealed class LaneAW7bSoftwareCoverageAndAdaptersTests
         //    d) Invalid dimensions throw ArgumentOutOfRangeException.
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             RaviaOffscreenRenderer.CreateStandalone(new OffscreenRenderOptions(width: 0u, height: 64u)));
-    }
-
-    // Must-Fail #7: 0 B steady-state managed GC on <Canvas>+BiDi CPU loop & TryCreateWithReport + LaneAShowcasePage 960x620 SoftwareOnly.
-    [Fact]
-    public async Task LaneAW7b_MustFail7_ZeroGcSteadyState_AndShowcaseZeroWgpuInit()
-    {
-        // A. 0 B steady-state GC on 2D <Canvas> CPU RenderFrame + AcquireFrameLease + CopyRgba8Straight.
-        using var context = new RaviaGpuContext();
-        using var arena = new FrameArena();
-        arena.SetRenderCapabilities(RenderCapabilities.None);
-        var swOpts = new RaviaSoftwareRendererOptions { Width = 320u, Height = 200u, PreferredFormat = RaviaCpuPixelFormat.Bgra8Premul };
-        using var sw = new RaviaSoftwareRenderer(in swOpts);
-        byte[] copyBuf = new byte[sw.RequiredRgba8ByteLength];
-        ThemePalette dark = ThemePalettes.Dark;
-        var canvasScene = new Full14OpCanvasScene(default);
-        var selfId = new ComponentId(1, 1);
-
-        ZeroGcAssert.AssertZeroAllocations(() =>
-        {
-            FrameBuilder b = arena.BeginFrame(320f, 200f, 1f);
-            b.RenderOwned(canvasScene, selfId);
-            if (sw.RenderFrame(context, arena, in dark, out _) != RaviaStatus.Ok)
-            {
-                throw new InvalidOperationException("Canvas CPU render failed.");
-            }
-
-            if (sw.AcquireFrameLease(out RaviaCpuPixelLease lease) != RaviaStatus.Ok)
-            {
-                throw new InvalidOperationException("Lease acquire failed.");
-            }
-
-            using (lease)
-            {
-                if (!lease.View.IsValid)
-                {
-                    throw new InvalidOperationException("Invalid lease view.");
-                }
-            }
-
-            if (sw.CopyRgba8Straight(copyBuf, out _, out _) != RaviaStatus.Ok)
-            {
-                throw new InvalidOperationException("CopyRgba8Straight failed.");
-            }
-        }, warmupIterations: 3, measuredIterations: 20, label: "LaneAW7b Canvas CPU render/lease/copy zero-GC");
-
-        // B. 0 B managed GC on TryCreateWithReport failure report path.
-        ZeroGcAssert.AssertZeroAllocations(() =>
-        {
-            Span<RaviaAdapterAttemptInfo> attempts = stackalloc RaviaAdapterAttemptInfo[8];
-            RaviaStatus status = RaviaHeadlessRenderer.TryCreateWithReport(
-                64u,
-                64u,
-                RaviaSurfaceFlags.ForceSystemSoftwareAdapter,
-                attempts,
-                out RaviaGpuSelectionReport report,
-                out RaviaHeadlessRenderer? renderer);
-            if (status != RaviaStatus.Unsupported || renderer is not null || report.AttemptCount != 1u)
-            {
-                throw new InvalidOperationException("Unexpected ForceSystemSoftwareAdapter probe result.");
-            }
-        }, warmupIterations: 2, measuredIterations: 10, label: "LaneAW7b TryCreateWithReport zero-GC");
-
-        // C. LaneAShowcasePage under SoftwareOnly (960x620): VisualLinter-clean, 0 idle, 0 wgpu init until button click.
-        using RaviaTestHost host = RaviaTestHost.Create(new OpaqueBackdropWrapper<LaneAShowcasePage>(), new RaviaTestHostOptions
-        {
-            LogicalWidth = 960f,
-            LogicalHeight = 620f,
-            RendererMode = RaviaRendererMode.SoftwareOnly,
-        });
-
-        Assert.False(host.RendererInfo.WgpuInitialized);
-        Assert.Equal(RaviaRendererBackendKind.BuiltInCpu, host.RendererInfo.ActiveBackend);
-        host.AssertNoVisualIssues();
-        await host.WaitForSettledAsync();
-        host.AssertIdleZeroRenders();
-
-        Assert.NotNull(await host.FindByKeyAsync("lane-a-status"));
-        Assert.NotNull(await host.FindByKeyAsync("lane-a-badge"));
-        Assert.NotNull(await host.FindByKeyAsync("lane-a-w7b-canvas"));
-        Assert.NotNull(await host.FindByKeyAsync("lane-a-bidi-richtext"));
-        Assert.NotNull(await host.FindByKeyAsync("lane-a-probe-btn"));
-
-        UiElementRef? probeBefore = await host.FindByKeyAsync("lane-a-probe-readout");
-        Assert.NotNull(probeBefore);
-        Assert.Contains("Not probed", probeBefore.Text ?? string.Empty, StringComparison.Ordinal);
-
-        // Explicit button click invokes TryCreateWithReport and updates readout.
-        await host.TapAsync(UiTarget.ByKey("lane-a-probe-btn"));
-        UiElementRef? probeAfter = await host.FindByKeyAsync("lane-a-probe-readout");
-        Assert.NotNull(probeAfter);
-        Assert.Contains("Default=Ok", probeAfter.Text ?? string.Empty, StringComparison.Ordinal);
-        Assert.Contains("SysSW=Unsupported", probeAfter.Text ?? string.Empty, StringComparison.Ordinal);
-
-        await host.TapAsync(UiTarget.ByKey("lane-a-fit-toggle"));
-        await host.TapAsync(UiTarget.ByKey("lane-a-capture-btn"));
-        UiElementRef? snap = await host.FindByKeyAsync("lane-a-snapshot-readout");
-        Assert.NotNull(snap);
-        Assert.Contains("Gen=1", snap.Text ?? string.Empty, StringComparison.Ordinal);
-    }
-
-    // Must-Fail #8: O(1) Light<->Dark theme swap triggers clean full CPU redraw & GPU showcase non-regression.
-    [Fact]
-    public async Task LaneAW7b_MustFail8_ThemeSwapFullRedraw_AndGpuShowcaseNonRegression()
-    {
-        using RaviaTestHost cpuHost = RaviaTestHost.Create(new OpaqueBackdropWrapper<LaneAShowcasePage>(), new RaviaTestHostOptions
-        {
-            LogicalWidth = 960f,
-            LogicalHeight = 620f,
-            RendererMode = RaviaRendererMode.SoftwareOnly,
-        });
-        cpuHost.SetTheme(ThemePalettes.Light);
-        RgbaImage lightShot = await cpuHost.CaptureScreenshotAsync();
-        cpuHost.SetTheme(ThemePalettes.Dark);
-        RgbaImage darkShot = await cpuHost.CaptureScreenshotAsync();
-
-        int changed = 0;
-        for (int i = 0; i < lightShot.Pixels.Length; i += 4)
-        {
-            if (Math.Abs(lightShot.Pixels[i] - darkShot.Pixels[i]) > 16)
-            {
-                changed++;
-            }
-        }
-
-        Assert.True(changed > 100_000, $"Expected O(1) Light->Dark theme swap to redraw >100k pixels, got {changed}");
-
-        // GPU non-regression smoke on LaneAShowcasePage.
-        using RaviaTestHost gpuHost = RaviaTestHost.Create(new OpaqueBackdropWrapper<LaneAShowcasePage>(), new RaviaTestHostOptions
-        {
-            LogicalWidth = 960f,
-            LogicalHeight = 620f,
-            EnableGpuRendering = true,
-            RendererMode = RaviaRendererMode.HardwareOnly,
-        });
-        Assert.True(gpuHost.RendererInfo.WgpuInitialized);
-        gpuHost.AssertNoVisualIssues();
-        RgbaImage gpuShot = await gpuHost.CaptureScreenshotAsync();
-        Assert.Equal(960, gpuShot.Width);
-        Assert.Equal(620, gpuShot.Height);
     }
 
     private static void AssertZeroLayoutDrift(ReadOnlySpan<LayoutBox> gpuBoxes, ReadOnlySpan<LayoutBox> cpuBoxes)

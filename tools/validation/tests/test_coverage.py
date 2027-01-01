@@ -198,7 +198,7 @@ class RepositoryTests(unittest.TestCase):
         # The language server suite starts its own built program with dotnet, and builds nothing.
         self.assertEqual({"Ravia.Integration.Tests", "Ravia.LanguageServer.Tests"}, starts_builds)
         # These read src/Ravia.Compiler/bin, which Integration may build again.
-        self.assertFalse({"Ravia.Tests", "Ravia.LanguageServer.Tests"} & set(together))
+        self.assertFalse({"Ravia.Tests", "Ravia.LanguageServer.Tests", "Ravia.Samples.M16.Tests"} & set(together))
 
     def test_make_builds_before_it_tests_and_records_lines_once(self):
         recipe = re.search(r"^coverage:.*?\n\n", (ROOT / "Makefile").read_text(), re.M | re.S)[0]

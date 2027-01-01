@@ -14,5 +14,7 @@
   <Target Name="RecordResolvedReferences" AfterTargets="ResolveReferences">
     <WriteLinesToFile File="$(MSBuildProjectDirectory)/references.txt"
                       Lines="@(ReferencePath->'%(Filename)')" Overwrite="true" />
+    <WriteLinesToFile File="$(MSBuildProjectDirectory)/compile-inputs.txt"
+                      Lines="@(Compile->'%(FullPath)')" Overwrite="true" />
   </Target>
 </Project>

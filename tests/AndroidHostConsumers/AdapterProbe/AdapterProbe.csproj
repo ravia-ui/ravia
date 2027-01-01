@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The CLR executes only managed registration paths. Resolve DLLs from the isolated app folder. -->
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <DefineConstants>$(DefineConstants);ADAPTER_$(AdapterDefine)</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Previous)/*.dll" />
+  </ItemGroup>
+  <Target Name="CompareAdapter" DependsOnTargets="CollectApiCompatInputs">
+    <Microsoft.DotNet.ApiCompat.Task.ValidateAssembliesTask
+      LeftAssemblies="$(Previous)/$(AdapterAssembly).dll"
+      RightAssemblies="$(Current)/$(AdapterAssembly).dll"
+      LeftAssembliesReferences="$(Previous);$(AndroidRefDir)"
+      RightAssembliesReferences="$(Current);$(AndroidRefDir)"
+      EnableRuleCannotChangeParameterName="true"
+      EnableStrictMode="true"
+      RoslynAssembliesPath="$(RoslynAssembliesPath)" />
+  </Target>
+</Project>

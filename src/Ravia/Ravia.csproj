@@ -19,6 +19,11 @@
     <InternalsVisibleTo Include="Ravia.Web" />
     <InternalsVisibleTo Include="Ravia.Three" />
     <InternalsVisibleTo Include="Ravia.Three.Tests" />
+    <InternalsVisibleTo Include="Ravia.Samples.M10.Tests" />
+    <InternalsVisibleTo Include="Ravia.Samples.M14.Tests" />
+    <InternalsVisibleTo Include="Ravia.Samples.M15.Tests" />
+    <InternalsVisibleTo Include="Ravia.Samples.M16.Tests" />
+    <InternalsVisibleTo Include="Ravia.Samples.M16.Web.Tests" />
     <InternalsVisibleTo Include="Ravia.Host" />
     <InternalsVisibleTo Include="Ravia.Host.MacOS" />
     <InternalsVisibleTo Include="Ravia.Host.Android.Core" />

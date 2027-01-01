@@ -14,7 +14,8 @@
   <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
 
   <ItemGroup>
-    <RaviaAsset Include="assets/**" />
+    <AdditionalFiles Include="../../tests/SharedData/M14SharedFormScene.ravia" Link="Shared/M14SharedFormScene.ravia" />
+    <RaviaAsset Include="../../tests/SharedData/m14-badge.png" Link="assets/m14-badge.png" />
   </ItemGroup>
 
   <ItemGroup>

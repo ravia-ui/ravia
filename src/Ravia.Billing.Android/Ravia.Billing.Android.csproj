@@ -11,13 +11,29 @@
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
     <_RaviaBillingAndroidAar>$(MSBuildThisFileDirectory)native/build/outputs/aar/ravia-billing-android-release.aar</_RaviaBillingAndroidAar>
     <RaviaAndroidNativeAar>$(_RaviaBillingAndroidAar)</RaviaAndroidNativeAar>
+    <!-- Isolate pack and Three-flavour outputs so packing never modifies source build outputs. -->
+    <_RaviaAndroidOutputPrefix Condition="'$(RaviaPackNuGet)' == 'true' or '$(IsPackable)' == 'true'">pack/</_RaviaAndroidOutputPrefix>
+    <_RaviaAndroidOutputPrefix Condition="'$(RaviaNativeFlavor)' == 'three'">$(_RaviaAndroidOutputPrefix)three/</_RaviaAndroidOutputPrefix>
+    <IntermediateOutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">obj/$(_RaviaAndroidOutputPrefix)$(Configuration)/</IntermediateOutputPath>
+    <OutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">bin/$(_RaviaAndroidOutputPrefix)$(Configuration)/</OutputPath>
+    <NuspecOutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">$(IntermediateOutputPath)</NuspecOutputPath>
   </PropertyGroup>
+
+  <!-- Only Core stages the Three engine. Include SDK-added transitive references in this
+       default so a second build cannot clean the shared libraries' default outputs. -->
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <GlobalPropertiesToRemove>RaviaNativeFlavor</GlobalPropertiesToRemove>
+    </ProjectReference>
+  </ItemDefinitionGroup>
 
   <ItemGroup>
     <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <ProjectReference Include="../Ravia.Billing/Ravia.Billing.csproj" />
-    <ProjectReference Include="../Ravia.Host.Android/Ravia.Host.Android.csproj" />
+    <ProjectReference Include="../Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj" GlobalPropertiesToRemove="">
+      <PrivateAssets Condition="'$(RaviaPackNuGet)' == 'true' or '$(_IsPacking)' == 'true'">all</PrivateAssets>
+    </ProjectReference>
   </ItemGroup>
 
   <!-- The Kotlin .aar is consumed by apps via buildTransitive (Bind=false); never auto-bind gradle outputs here. -->
@@ -37,6 +53,8 @@
           PackagePath="native/build/outputs/aar/ravia-billing-android-release.aar"
           Visible="false" />
   </ItemGroup>
+
+  <Import Project="../../tools/Ravia.AndroidAdapterPack.targets" />
 
   <Target Name="_VerifyRaviaBillingAndroidArtifacts"
           BeforeTargets="GenerateNuspec"

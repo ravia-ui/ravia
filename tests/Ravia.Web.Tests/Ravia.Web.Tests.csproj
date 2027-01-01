@@ -3,6 +3,9 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <RaviaNativeMode>ManagedOnly</RaviaNativeMode>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
   </PropertyGroup>
 
   <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />

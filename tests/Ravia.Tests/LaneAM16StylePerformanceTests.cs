@@ -2,8 +2,6 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Acme.Controls;
 using Ravia.Gpu;
-using Ravia.Samples.M16.LaneA;
-using Ravia.Samples.M16.Shared;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -14,7 +12,6 @@ namespace Ravia.Tests;
 /// <list type="bullet">
 /// <item><description><c>A9c-MF2</c>: Real <see cref="ImmutableStyleProvider"/> 1,000-control &amp; 256-control profiling vs frozen <c>M16.0</c> Release ceilings + indexed-vs-unindexed responsive comparison (<c>T4</c>, <c>T7</c>).</description></item>
 /// <item><description><c>A9c-MF3</c>: Direct <see cref="RaviaSoftwareRenderer"/> + <see cref="RaviaGpuContext"/> CPU fallback parity under <c>Glass ↔ Compact</c>, <c>ReducedTransparency</c>, <c>HighContrast</c> (<c>255</c> opaque), 1,000-control saturation, and <c>0 B</c> steady-state managed GC (<c>T4</c>, <c>T6</c>, <c>T7</c>).</description></item>
-/// <item><description><c>A9c-MF7</c>: Upgraded <see cref="LaneAShowcasePage"/> A9c benchmark/fallback telemetry (<c>904 × 470</c>, <c>0 B</c> steady-state GC, <c>0</c> truncation, clean <see cref="IDisposable.Dispose"/>).</description></item>
 /// <item><description><c>A9c-MF8</c>: Frozen ABI/value-type struct sizes and <c>&lt;= 1,000</c> LOC modularity gates.</description></item>
 /// </list>
 /// </summary>
@@ -449,106 +446,6 @@ public sealed class LaneAM16StylePerformanceTests(ITestOutputHelper output)
 
         long gcAfter = GC.GetAllocatedBytesForCurrentThread();
         Assert.Equal(0L, gcAfter - gcBefore);
-    }
-
-    [Fact]
-    public void A9c_MF7_UpgradedLaneAShowcasePageBenchmarkFallbacksZeroGcAndDispose()
-    {
-        using var arena = new FrameArena();
-        var host = new ComponentHost();
-        var shellHost = new ComponentHost();
-        try
-        {
-            host.AttachStyleProvider(CreateGlassImmutableProvider());
-            var page = new LaneAShowcasePage();
-            ComponentId pageId = host.MountRoot(page);
-            InteractionSnapshot snap = default;
-
-            // Initial render before running benchmark.
-            host.BeginRenderFrame();
-            FrameBuilder fb0 = arena.BeginFrame(904f, 470f, 1f, in snap, host);
-            host.RenderRoot(ref fb0, pageId);
-            host.PruneUnvisitedChildren();
-            Assert.False(fb0.Truncated);
-            Assert.False(page.LastPerfSnapshot.HasRun);
-
-            // Trigger A9c controls: Red.Transp (501), HighContrast (502), Run 1k Bench (500).
-            uint[] a9cClicks = [501u, 502u, 500u, 502u, 501u, 500u];
-            foreach (uint key in a9cClicks)
-            {
-                var click = new UiEvent(UiEventKind.Click, stableKey: key);
-                host.DispatchEvent(pageId, ElementNode.SimpleEventSlot, in click);
-                host.BeginRenderFrame();
-                FrameBuilder fb = arena.BeginFrame(904f, 470f, 1f, in snap, host);
-                host.RenderRoot(ref fb, pageId);
-                host.PruneUnvisitedChildren();
-                Assert.True(fb.NodeCount > 15u);
-                Assert.False(fb.Truncated);
-            }
-
-            LaneAPerfSnapshot perf = page.LastPerfSnapshot;
-            Assert.True(perf.HasRun);
-            Assert.Equal(2, perf.RunCount);
-            Assert.Equal(0L, perf.LastGcBytes);
-            Assert.Equal((uint)FrameArena.MaxFxDescriptors, perf.SaturatedFxCount);
-            Assert.Equal((uint)FrameArena.MaxInnerShadows, perf.SaturatedInnerShadowCount);
-            Assert.False(perf.ReducedTransparencyActive);
-            Assert.False(perf.HighContrastActive);
-
-            // Verify existing A9a/A9b triggers remain intact.
-            uint[] existingClicks = [100u, 102u, 300u, 301u, 302u, 303u];
-            foreach (uint key in existingClicks)
-            {
-                var click = new UiEvent(UiEventKind.Click, stableKey: key);
-                host.DispatchEvent(pageId, ElementNode.SimpleEventSlot, in click);
-                host.BeginRenderFrame();
-                FrameBuilder fb = arena.BeginFrame(904f, 470f, 1f, in snap, host);
-                host.RenderRoot(ref fb, pageId);
-                host.PruneUnvisitedChildren();
-                Assert.False(fb.Truncated);
-            }
-
-            // Warmup + 0 B steady-state GC proof for upgraded LaneAShowcasePage.
-            for (int w = 0; w < 8; w++)
-            {
-                host.BeginRenderFrame();
-                FrameBuilder fb = arena.BeginFrame(904f, 470f, 1f, in snap, host);
-                host.RenderRoot(ref fb, pageId);
-                host.PruneUnvisitedChildren();
-            }
-
-            long gcBefore = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 64; i++)
-            {
-                host.BeginRenderFrame();
-                FrameBuilder fb = arena.BeginFrame(904f, 470f, 1f, in snap, host);
-                host.RenderRoot(ref fb, pageId);
-                host.PruneUnvisitedChildren();
-            }
-
-            long gcAfter = GC.GetAllocatedBytesForCurrentThread();
-            Assert.Equal(0L, gcAfter - gcBefore);
-
-            // Verify inside M16ShowcaseShell at 960 x 620.
-            shellHost.AttachStyleProvider(CreateGlassImmutableProvider());
-            var shell = new M16ShowcaseShell(initialTab: 1);
-            shell.AttachHost(shellHost);
-            ComponentId shellId = shellHost.MountRoot(shell);
-            shellHost.BeginRenderFrame();
-            FrameBuilder shellFb = arena.BeginFrame(960f, 620f, 1f, in snap, shellHost);
-            shellHost.RenderRoot(ref shellFb, shellId);
-            shellHost.PruneUnvisitedChildren();
-            Assert.False(shellFb.Truncated);
-
-            host.Clear();
-            page.Dispose();
-            page.Dispose(); // Idempotent double-dispose.
-        }
-        finally
-        {
-            host.Clear();
-            shellHost.Clear();
-        }
     }
 
     [Fact]

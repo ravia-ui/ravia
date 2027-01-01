@@ -2,7 +2,7 @@
 
 [Plan](../dx3.plan.md) · [Parallel assignments](../lanes/dx3.md) · [Proof and gates](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**W0 is complete and W1 is released. No W1 work has started.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
+**W0 is complete at `371da5fa`. W1 Step 1 is committed at `83728a24` and combined W1 passed all 28 full-wave gates on uncommitted tree `ad584d68` (Verifier D `ready-to-commit`), pending commit, verified-ref advancement, and W2 release approval.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
 
 ## W0 · Establish the baseline
 
@@ -15,12 +15,14 @@
 
 ## W1 · Remove sample dependencies and isolate Android source adapters
 
-- [ ] Before the lanes start: the coordinator narrows the planner triggers for `Ravia.IosExports.targets` and additive `modules.json` edits, and lets C# edits under `tests/` select the self-tests that read them. D confirms the must-select and must-stay-full cases.
-- [ ] A separates M10 scenarios and genuine Three × Video cases. General Three has no M10, Controls or playback dependency.
-- [ ] A moves shared assets and proves hashes, registration, licensing and invalidation. FE-06 and FE-07 reach zero.
-- [ ] B isolates M2a2, M14, M15, M16 and M16.Web behavior and removes all sample project references from the general suite.
-- [ ] C proves Core alone, each of five adapters alone with Core, playback present, optional packs and compatibility consumers. No unpublished package dependency.
+- [x] Before the lanes start: the coordinator narrows the planner triggers for `Ravia.IosExports.targets` and additive `modules.json` edits, and lets C# edits under `tests/` select the self-tests that read them. D confirms the must-select and must-stay-full cases.
+- [x] A separates M10 scenarios and genuine Three × Video cases. General Three has no M10, Controls or playback dependency.
+- [x] A moves shared assets and proves hashes, registration, licensing and invalidation. FE-06 and FE-07 reach zero.
+- [x] B isolates M2a2, M14, M15, M16 and M16.Web behavior and removes all sample project references from the general suite.
+- [x] C proves Core alone, each of five adapters alone with Core, playback present, optional packs and compatibility consumers. No unpublished package dependency.
 - [ ] Reconcile cases, product lines, output identities and B3/B5 closure checks. Verify combined W1 and release W2.
+
+**1 January 2027.** Item 1 is committed at `83728a24`. Items 2–5 and the reconciliation/verification portion of item 6 passed the full unkept 28-check wave run on exact tree `ad584d68` ([W1 results](../dx3-evidence.md#w1-results); D Pass 3 verdict **`ready-to-commit`** in `artifacts/dx3/w1/lane-d/post-wave-verify.md`). Item 6 remains open solely for explicit user approval to commit on `main`, advance `refs/ravia/verified-integration`, and release W2.
 
 ## W2 · Separate remaining behavior
 

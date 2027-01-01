@@ -2,7 +2,7 @@
 
 [Plan](../dx3.plan.md) · [Checklist](../milestones/dx3.md) · [Evidence](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**Schedule of record.** W0 is on `main` at `371da5fa`, with [all required checks passed across its three commits](../dx3-evidence.md#reruns-after-the-fixes). The verified ref is at that commit. W1 is released and starts with the [planner change](#before-the-w1-lanes-start). **Its first integration needs a full run without kept results.** Later waves are pending. A, B and C may work concurrently within one released wave. D verifies independently. The coordinator combines the work. On a smaller team serialize assignments, preserving independent review. Agent concurrency and test-process concurrency are separate decisions.
+**Schedule of record.** W0 is on `main` at `371da5fa` (`refs/ravia/verified-integration`). W1 Step 1 (planner narrowing + test-source self-tests) is committed at `83728a24`, and combined W1 passed all 28 full-wave gates without kept results on uncommitted tree `ad584d68` ([W1 results](../dx3-evidence.md#w1-results), Verifier D **`ready-to-commit`**). Commit, verified-ref advancement, W1 worktree cleanup, and W2 release each await explicit user approval. W2–W5 remain pending. A, B and C may work concurrently within one released wave. D verifies independently. The coordinator combines the work. On a smaller team serialize assignments, preserving independent review. Agent concurrency and test-process concurrency are separate decisions.
 
 ```text
 W0 inventory + guard proof

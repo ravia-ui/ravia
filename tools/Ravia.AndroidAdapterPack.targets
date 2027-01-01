@@ -1,0 +1,107 @@
+<Project>
+  <!--
+    Shared NuGet packing targets for optional Android adapters (Ravia.{Audio,Billing,Camera,
+    PushNotifications,WebView}.Android). Source builds compile against Ravia.Host.Android.Core;
+    packed packages depend on the published Ravia.Host.Android compatibility host without
+    mutating Release source build outputs.
+  -->
+  <UsingTask TaskName="_WriteRaviaAndroidPackAssets"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <SourceAssetsFile ParameterType="System.String" Required="true" />
+      <OutputAssetsFile ParameterType="System.String" Required="true" />
+      <HostPackageVersion ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Runtime.Serialization.Json" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Xml" />
+      <Using Namespace="System.Xml.Linq" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        if (string.IsNullOrWhiteSpace(HostPackageVersion))
+            throw new InvalidOperationException("HostPackageVersion must be non-empty when packing Android adapters.");
+        if (!File.Exists(SourceAssetsFile))
+            throw new FileNotFoundException("Missing restored project.assets.json.", SourceAssetsFile);
+        XDocument doc;
+        using (var reader = JsonReaderWriterFactory.CreateJsonReader(File.ReadAllBytes(SourceAssetsFile), XmlDictionaryReaderQuotas.Max))
+            doc = XDocument.Load(reader);
+        var project = doc.Root.Element("project") ?? throw new InvalidOperationException("Missing project node in assets file.");
+        var frameworks = project.Element("frameworks")?.Elements().ToList();
+        if (frameworks == null || frameworks.Count == 0)
+            throw new InvalidOperationException("No target frameworks found in assets file.");
+        foreach (var fw in frameworks)
+        {
+            var deps = fw.Element("dependencies");
+            if (deps == null)
+            {
+                deps = new XElement("dependencies", new XAttribute("type", "object"));
+                fw.Add(deps);
+            }
+            deps.Elements().Where(e => e.Name.LocalName == "Ravia.Host.Android" || (string)e.Attribute("item") == "Ravia.Host.Android").Remove();
+            deps.Add(new XElement("Ravia.Host.Android",
+                new XAttribute("type", "object"),
+                new XElement("target", new XAttribute("type", "string"), "Package"),
+                new XElement("version", new XAttribute("type", "string"), "[" + HostPackageVersion + ", )")));
+        }
+        var restore = project.Element("restore");
+        var restoreFrameworks = restore != null ? restore.Element("frameworks") : null;
+        if (restoreFrameworks != null)
+        {
+            foreach (var fw in restoreFrameworks.Elements())
+            {
+                var projRefs = fw.Element("projectReferences");
+                if (projRefs == null) continue;
+                foreach (var pref in projRefs.Elements())
+                {
+                    var key = (string)pref.Attribute("item") ?? pref.Name.LocalName;
+                    if (key.EndsWith("Ravia.Host.Android.Core.csproj", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var pa = pref.Element("privateAssets");
+                        if (pa == null) pref.Add(new XElement("privateAssets", new XAttribute("type", "string"), "all"));
+                        else pa.Value = "all";
+                    }
+                }
+            }
+        }
+        using var ms = new MemoryStream();
+        using (var writer = JsonReaderWriterFactory.CreateJsonWriter(ms, Encoding.UTF8, ownsStream: false, indent: true))
+            doc.Save(writer);
+        var bytes = ms.ToArray();
+        Directory.CreateDirectory(Path.GetDirectoryName(OutputAssetsFile));
+        if (!File.Exists(OutputAssetsFile) || !File.ReadAllBytes(OutputAssetsFile).SequenceEqual(bytes))
+            File.WriteAllBytes(OutputAssetsFile, bytes);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="_RequireRaviaPackNuGetAndroidAdapter"
+          BeforeTargets="Restore;PrepareForBuild;BeforeBuild;_GetAbsoluteOutputPathsForPack;_GetProjectReferenceVersions;GenerateNuspec"
+          Condition="'$(IsPackable)' == 'true' and '$(RaviaPackNuGet)' != 'true'">
+    <Error Text="Pack $(MSBuildProjectName) with -p:RaviaPackNuGet=true (or via tools/pack-nuget.sh) so pack outputs stay isolated from Release source builds and libravia_native is never embedded." />
+  </Target>
+
+  <Target Name="_PrepareRaviaAndroidHostPackDependency"
+          DependsOnTargets="_RequireRaviaPackNuGetAndroidAdapter;$(GetPackageVersionDependsOn)"
+          BeforeTargets="_GetAbsoluteOutputPathsForPack;_GetProjectReferenceVersions;GenerateNuspec"
+          Condition="'$(IsPackable)' == 'true' and '$(RaviaPackNuGet)' == 'true'">
+    <PropertyGroup>
+      <_RaviaPackRestoreDir>$(IntermediateOutputPath)pack-restore</_RaviaPackRestoreDir>
+      <_RaviaPackAssetsFile>$(_RaviaPackRestoreDir)/project.assets.json</_RaviaPackAssetsFile>
+    </PropertyGroup>
+    <_WriteRaviaAndroidPackAssets
+      SourceAssetsFile="$(MSBuildProjectExtensionsPath)project.assets.json"
+      OutputAssetsFile="$(_RaviaPackAssetsFile)"
+      HostPackageVersion="$(PackageVersion)" />
+    <PropertyGroup>
+      <RestoreOutputPath>$(_RaviaPackRestoreDir)</RestoreOutputPath>
+      <ProjectAssetsFile>$(_RaviaPackAssetsFile)</ProjectAssetsFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <NuGetPackInput Include="$(_RaviaPackAssetsFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -5,7 +5,7 @@ Generates the three.js **r186** reference data that `tests/Ravia.Three.Tests` co
 ```bash
 cd tools/three-reference
 npm ci             # installs the pinned three@0.186.0 from package-lock.json
-npm run fixtures   # writes tests/Ravia.Three.Tests/Fixtures/three-r186/*.json
+npm run fixtures   # writes tests/Ravia.Three.Tests/Fixtures/three-r186/*.json and assets/fixtures/three-r186/sorting.json
 npm run textures   # writes the eight golden textures (tests/Ravia.Three.Tests/Goldens/three-r186/textures/*.png)
 npm run textures:check   # renders them twice in memory: both runs and the files on disk must be byte-identical
 ```
@@ -65,7 +65,7 @@ An `environmentSetup` object selects the F2d harness. It can name a `sky` and `l
 
 ## Gallery models
 
-`node render-goldens.mjs --gallery` draws the gallery page (route 34) with r186's own `KTX2Loader` and `MeshoptDecoder`, from the same model files as the sample. The page's camera, lights, tone mapping and the place of each model are in `tests/Ravia.Three.Tests/Loaders/Goldens/gallery/views.json`. `GalleryTests` does not read them: it draws the page's own scene at 512², so a change of the page fails until `views.json` and the images follow. Unknown options and `--out` without a folder stop the tool before it draws (`npm test`). It writes the PNGs and `reference.json` (hashes of the models, triangles, texture formats) beside it, or into `--out DIR` for a comparison of two runs.
+`node render-goldens.mjs --gallery` draws the gallery page (route 34) with r186's own `KTX2Loader` and `MeshoptDecoder`, from the same model files as the sample. The page's camera, lights, tone mapping and the place of each model are in `tests/Ravia.Samples.M10.Tests/Loaders/Goldens/gallery/views.json`. `GalleryTests` does not read them: it draws the page's own scene at 512², so a change of the page fails until `views.json` and the images follow. Unknown options and `--out` without a folder stop the tool before it draws (`npm test`). It writes the PNGs and `reference.json` (hashes of the models, triangles, texture formats) beside it, or into `--out DIR` for a comparison of two runs.
 
 Two things that Ravia does not draw are left out of the reference: transmission (`transmissionOff` counts the materials), and with `derivedTangents` the tangents of the file. SciFiHelmet needs the second one: in a close view r186 differs from Ravia in 0.76 % of the pixels with its tangents (limit 0.1 %) and in 0.000 % without them. FlightHelmet is compared with its tangents, 0.07 %.
 

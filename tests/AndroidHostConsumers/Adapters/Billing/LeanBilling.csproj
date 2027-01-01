@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../AdapterCommon.props" />
+  <PropertyGroup>
+    <ApplicationId>dev.raviaui.verification.leanbilling</ApplicationId>
+  </PropertyGroup>
+  <Import Project="$(RaviaAndroidSourceRoot)/src/Ravia.Billing.Android/buildTransitive/Ravia.Billing.Android.targets" />
+  <ItemGroup>
+    <ProjectReference Include="$(RaviaAndroidSourceRoot)/src/Ravia.Billing.Android/Ravia.Billing.Android.csproj" />
+  </ItemGroup>
+</Project>

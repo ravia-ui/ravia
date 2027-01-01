@@ -1347,6 +1347,8 @@ class CoverageAndLiveScheduleTests(Bench):
                 "test.maps": {
                     "status": "passed", "problems": [], "exit": 0, "began": 1.0, "ended": 1.5,
                     "cases": Counter({("Ravia.Maps.Tests", "Ravia.Maps.Tests.T.M", "id"): 1}),
+                    "native_flavor": {"flavor": "ManagedOnly", "mode": "ManagedOnly", "library": None,
+                                      "sha256": None, "verified_by": "absent+stamp", "problems": []},
                 },
             },
         }
@@ -1735,7 +1737,16 @@ class CoverageAndLiveScheduleTests(Bench):
             "jobs": {
                 "rust.coverage.default": {
                     "status": "passed", "problems": [], "exit": 0,
-                    "full_log": "test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n",
+                    "full_log": (
+                        "Running `rustc --crate-name ravia_gpu src/lib.rs --test -C extra-filename=-aaaa1111 "
+                        "--out-dir native/target/llvm-cov-target/debug/deps`\n"
+                        "Running `rustc --crate-name ravia_native src/lib.rs --test --cfg 'feature=\"default\"' "
+                        "--cfg 'feature=\"software-renderer\"' -C extra-filename=-bbbb2222 "
+                        "--out-dir native/target/llvm-cov-target/debug/deps`\n"
+                        "     Running `native/target/llvm-cov-target/debug/deps/ravia_gpu-aaaa1111`\n"
+                        "     Running `native/target/llvm-cov-target/debug/deps/ravia_native-bbbb2222`\n"
+                        "test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+                    ),
                 },
                 "model.test": {
                     "status": "passed", "problems": [], "exit": 0,
@@ -1785,6 +1796,8 @@ class CoverageAndLiveScheduleTests(Bench):
                         ("Ravia.Maps.Tests", "Ravia.Maps.Tests.T.A", "id1"): 1,
                         ("Ravia.Maps.Tests", "Ravia.Maps.Tests.T.B", "id2"): 1,
                     }),
+                    "native_flavor": {"flavor": "ManagedOnly", "mode": "ManagedOnly", "library": None,
+                                      "sha256": None, "verified_by": "absent+stamp", "problems": []},
                 },
             },
         }

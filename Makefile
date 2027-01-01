@@ -363,11 +363,15 @@ test-macos: ## Run isolated macOS desktop host test solution (Ravia.MacOS.slnx)
 test-web-sln: ## Run isolated Web test solution (solutions/Ravia.Web.slnx) in ManagedOnly mode
 	dotnet test $(test_reports) solutions/Ravia.Web.slnx -nr:false -p:RaviaNativeMode=ManagedOnly
 
-check-android-consumers: ## Publish lean source and legacy package probes (after make pack, PREVIOUS_FEED=<original packages>)
+check-android-consumers: ## Publish lean source and legacy package probes (after make pack, PREVIOUS_FEED=<original packages>, optional PRE_DX3_FEED=<pre-DX3 optional feed>, optional PRE_DX3_MANIFEST=<sha256 manifest>, LEGACY_ONLY=1 to reuse shared android.source-and-pack)
 	@test -n "$(PREVIOUS_FEED)" || { echo "PREVIOUS_FEED must name the previous local NuGet feed" >&2; exit 2; }
-	python3 -B tests/AndroidHostConsumers/verify.py lean
-	python3 -B tests/AndroidHostConsumers/verify.py pack
+	@if [ "$(LEGACY_ONLY)" != "1" ]; then \
+		python3 -B tests/AndroidHostConsumers/verify.py source-and-pack; \
+	fi
 	python3 -B tests/AndroidHostConsumers/verify.py legacy --previous-feed "$(PREVIOUS_FEED)" --feed "$(CURDIR)/artifacts/nuget"
+	@if [ -n "$(PRE_DX3_FEED)" ]; then \
+		python3 -B tests/AndroidHostConsumers/verify.py adapters-legacy --pre-dx3-feed "$(PRE_DX3_FEED)" --feed "$(CURDIR)/artifacts/nuget" --manifest "$(if $(PRE_DX3_MANIFEST),$(PRE_DX3_MANIFEST),$(CURDIR)/artifacts/dx3/w1/nuget-pre-dx3.sha256)"; \
+	fi
 
 check-native-modes: ## Verify isolated M9.1E native modes, RaviaTargets, Prebuilt, ManagedOnly, and per-OS split heads against local NuGet feed
 	tools/verify-nuget-m9-modes.sh
@@ -420,7 +424,7 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 		failed=0; for group in $(TEST_GROUPS); do \
 			$(call dx_time,coverage.managed) dotnet test $(dx_trx) $$group --no-build --collect:"XPlat Code Coverage" -- $(COVERAGE_ONCE) || failed=1; \
 		done; [ $$failed = 0 ] || exit 1; \
-		$(call dx_time,coverage.merge) python3 -B tools/validation/coverage.py $(DOTNET_SLN) --minimum $(COVERAGE_MIN) --since "$$cov_start" --configuration Debug --run-id "$${RAVIA_RUN_ID:-local}" --report artifacts/coverage.json --lines-report artifacts/coverage-lines.json; \
+		$(call dx_time,coverage.merge) python3 -B tools/validation/coverage.py $(DOTNET_SLN) --minimum $(COVERAGE_MIN) --since "$$cov_start" --configuration Debug --run-id "$${RAVIA_RUN_ID:-local}" --manifest tools/validation/modules.json --report artifacts/coverage.json --lines-report artifacts/coverage-lines.json; \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
@@ -571,9 +575,12 @@ baseline: ## Measure in disposable scratch (BASELINE_GATE=language|ci|aot-check|
 baseline-test: ## Run validation tooling self-tests (required after editing tools/validation/; not included in make ci)
 	python3 -B -m unittest discover -s tools/validation/tests
 
-.PHONY: affected-plan
+.PHONY: affected-plan keep-results
 affected-plan: ## Explain which checks current changes need and outstanding integration work (BASE=<commit>; defaults to refs/ravia/verified-integration on main)
 	@python3 -B tools/validation/planner.py $(if $(BASE),--base "$(BASE)")
+
+keep-results: ## Record tree hashes, list kept results after a fix, and run remaining checks (KEEP_ARGS="plan --ledger ...")
+	@python3 -B tools/validation/keep_results.py $(KEEP_ARGS)
 
 .PHONY: quick affected engine-probe schedule-trial sample-pilot
 quick: ## Focused per-edit feedback (BASE=<commit>); current full gates remain active until W7 V3 confirms activation

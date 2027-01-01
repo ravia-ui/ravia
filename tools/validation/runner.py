@@ -25,6 +25,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import changes
 import choice
+import native_flavor
 import planner
 import results
 from choice import label
@@ -228,12 +229,17 @@ class Run:
         command = direct_command(item["command"])
         source = results.kind(command)
         folder = Path(tempfile.mkdtemp(prefix="check-", dir=self.scratch))
+        check_spec = self.manifest["checks"][item["check"]]
+        expected_flavor = native_flavor.expected_flavor_for_check(check_spec)
         if source == "trx":
             command = [*command, f"TEST_RESULTS={folder}"] if command[0] == "make" else \
                 [*command, "--logger", "trx", "--results-directory", str(folder)]
+        elif expected_flavor is not None and results._unwrap_command(command)[:1] == ["cargo"]:
+            command = native_flavor.instrument_cargo_workspace_command(command, expected_flavor)
         say(f"\n[{self.mode}] {name}\n  {shlex.join(command)}")
         record = {"check": name, "command": command, "filter": item.get("filter"), "status": "failed",
-                  "native_mode": item.get("native_mode"), "configuration": item.get("configuration")}
+                  "native_mode": item.get("native_mode"), "configuration": item.get("configuration"),
+                  "expected_native_flavor": expected_flavor}
         self.done[name] = record  # Before it starts, so that an interrupted run still lists it.
         began, clock = time.time() - 1, time.monotonic()
         log = folder / "output.log"
@@ -242,9 +248,30 @@ class Run:
         finally:
             record["seconds"] = round(time.monotonic() - clock, 2)
         text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+        observed_flavor_record = None
+        projects = check_spec["projects"]
         if source == "trx":
             evidence = results.read_trx(folder, began, configuration=item.get("configuration"),
                                         run_id=self.run_id)
+            if expected_flavor is not None and evidence.reports:
+                trx_files = sorted(folder.glob("*.trx"))
+                expected_asm = Path(projects[0]).stem if len(projects) == 1 and projects[0].endswith(".csproj") else None
+                observed_flavor_record = native_flavor.inspect_trx_files(
+                    trx_files,
+                    expected_assembly=expected_asm,
+                    expected_mode=item.get("native_mode") or check_spec.get("native_mode"),
+                    repo_root=self.root,
+                )
+                evidence.native_flavor = observed_flavor_record["flavor"]
+                evidence.expected_native_flavor = expected_flavor
+                evidence.problems.extend(observed_flavor_record.get("problems") or ())
+                if expected_asm:
+                    evidence.problems.extend(native_flavor.verify_suite_flavors(
+                        {expected_asm: observed_flavor_record},
+                        {expected_asm: expected_flavor},
+                        [expected_asm],
+                        expected_modes={expected_asm: item.get("native_mode") or check_spec.get("native_mode")},
+                    ))
         elif source == "cargo-package":
             crate, features, target = results.extract_cargo_expectation(command, item)
             unwrapped = results._unwrap_command(command)
@@ -256,15 +283,38 @@ class Run:
                 allow_filtered=bool(item.get("filter")),
                 require_metadata=unwrapped[:1] == ["make"] and bool(results.NATIVE_TEST_TARGETS.intersection(unwrapped[1:])),
             )
+            if evidence.native_flavor is not None:
+                observed_flavor_record = {
+                    "flavor": evidence.native_flavor,
+                    "features": list(evidence.features),
+                    "verified_by": "cargo-metadata",
+                }
         else:
             evidence = results.read_log(source, text)
-        projects = self.manifest["checks"][item["check"]]["projects"]
+            if expected_flavor is not None and results._unwrap_command(command)[:1] == ["cargo"]:
+                observed_flavor_record = native_flavor.verify_cargo_workspace_command(
+                    command, text, expected_flavor, check_spec.get("features", ()),
+                    cwd=self.root / item.get("cwd", "."),
+                )
+                evidence.native_flavor = observed_flavor_record["flavor"]
+                evidence.expected_native_flavor = expected_flavor
+                evidence.problems.extend(observed_flavor_record["problems"])
         problems = [f"Exit code {code}"] if code else []
-        problems += results.judge(evidence, projects, item.get("filter"), self.manifest["allowed_skips"])
+        enforce_flavor = expected_flavor if (
+            source in ("trx", "cargo-package")
+            or (expected_flavor is not None and results._unwrap_command(command)[:1] == ["cargo"])
+        ) else None
+        problems += results.judge(
+            evidence, projects, item.get("filter"), self.manifest["allowed_skips"],
+            expected_flavor=enforce_flavor,
+        )
+        # Deduplicate identical problem lines (e.g., verify_suite_flavors + results.judge mismatch)
+        problems = list(dict.fromkeys(problems))
         if item.get("filter") and source in ("trx", "cargo-package"):
             problems += results.check_executed_filter_bounds(evidence, expected_filter=item.get("filter"))
         planned = {Path(node).stem for node in item.get("builds", ())}
         record.update(exit=code, status="failed" if problems else "passed", problems=problems,
+                      native_flavor=observed_flavor_record,
                       tests=evidence.report() if source != "exit code" else None,
                       unplanned_builds=sorted(set(BUILT.findall(text)) - planned) if planned else [])
         return record
@@ -447,6 +497,8 @@ def start(root, mode, base=None, execute=stream, *, schedule=False, workers=2):
                         "check": name, "command": direct_command(item["command"]), "filter": item.get("filter"),
                         "status": status, "seconds": secs, "exit": rec.get("exit"),
                         "tests": tests_info,
+                        "expected_native_flavor": rec.get("expected_native_flavor"),
+                        "native_flavor": rec.get("native_flavor"),
                         "problems": list(rec.get("problems") or ()),
                     }
                 if sched_report.get("outcome") == "stale":

@@ -1,0 +1,20 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(RaviaAndroidSourceRoot)/src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj" />
+  </ItemGroup>
+  <Target Name="RecordResolvedReferences" AfterTargets="ResolveReferences">
+    <WriteLinesToFile File="$(MSBuildProjectDirectory)/references.txt"
+                      Lines="@(ReferencePath->'%(Filename)')" Overwrite="true" />
+    <WriteLinesToFile File="$(MSBuildProjectDirectory)/compile-inputs.txt"
+                      Lines="@(Compile->'%(FullPath)')" Overwrite="true" />
+  </Target>
+</Project>

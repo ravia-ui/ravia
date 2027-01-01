@@ -34,10 +34,10 @@
           BeforeTargets="ResolveProjectStaticWebAssets"
           DependsOnTargets="ResolveStaticWebAssetsConfiguration">
     <PropertyGroup>
-      <_M3bAssetsDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../Ravia.Samples.M3b/Assets/'))</_M3bAssetsDir>
+      <_FixtureVideoDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../../assets/fixtures/video/'))</_FixtureVideoDir>
     </PropertyGroup>
     <ItemGroup>
-      <_M7dSampleVideoFile Include="$(_M3bAssetsDir)sample-clip.mp4" RelativePath="sample-clip.mp4" />
+      <_M7dSampleVideoFile Include="$(_FixtureVideoDir)sample-clip.mp4" RelativePath="sample-clip.mp4" />
     </ItemGroup>
     <DefineStaticWebAssets
       CandidateAssets="@(_M7dSampleVideoFile)"
@@ -49,7 +49,7 @@
       AssetRole="Primary"
       CopyToOutputDirectory="Never"
       CopyToPublishDirectory="PreserveNewest"
-      ContentRoot="$(_M3bAssetsDir)"
+      ContentRoot="$(_FixtureVideoDir)"
       BasePath="$(StaticWebAssetBasePath)">
       <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
       <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />

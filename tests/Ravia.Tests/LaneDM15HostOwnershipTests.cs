@@ -7,7 +7,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Ravia.Bridge;
 using Ravia.Gpu;
 using Ravia.Host;
-using Ravia.Samples.M15.LaneD;
 using Xunit;
 
 namespace Ravia.Tests;
@@ -18,7 +17,6 @@ namespace Ravia.Tests;
 /// + mobile <see cref="ComponentSceneFactory.CreateDeferred"/> unscoped/scoped roots),
 /// <c>D8a-MF5</c> (dual <see cref="RaviaEmbeddedRuntime"/> isolation),
 /// <c>D8a-MF6</c> (<see cref="RaviaOffscreenRenderer"/> CPU/GPU/shared ownership, ownerless fail-fast, and leaked-<see cref="CanvasScope"/> recovery),
-/// <c>D8a-MF7</c> (<c>0 B</c> steady-state GC across multi-window, deferred root, embedded, and warmed <see cref="LaneDShowcasePage"/> + <c>OnUnmount</c> disposal),
 /// and <c>D8a-MF8</c> (Roslyn static audit of <c>src/Ravia.Host*</c> + <c>src/Ravia.Gpu/</c>).
 /// </summary>
 [Collection("GlobalRegistryAndZeroGc")]
@@ -464,172 +462,6 @@ public sealed unsafe partial class LaneDM15HostOwnershipTests
             {
                 ObjcAutoreleasePoolPop(pool);
             }
-        }
-    }
-
-    // D8a-MF7: 0 B steady-state GC across multi-window, deferred mobile root, dual embedded, and warmed LaneDShowcasePage + OnUnmount disposal.
-    [Fact]
-    public void D8a_MF7_ZeroGcSteadyState_MultiWindowDeferredEmbeddedAndShowcasePageWithOnUnmountDisposal()
-    {
-        // 1. Multi-window + deferred mobile root (unscoped & scoped) 0 B steady-state GC.
-        {
-            var compA = new IsolatedWindowComponent();
-            var compB = new IsolatedWindowComponent();
-            var compU = new IsolatedWindowComponent();
-            var compS = new IsolatedWindowComponent();
-            var rootServices = new TrackingServiceProvider();
-            var childServices = new TrackingServiceProvider();
-
-            var sceneA = new ComponentScene<IsolatedWindowComponent>(compA);
-            RaviaAppConfiguration cfgB = RaviaAppBuilder.Create().UseRoot(_ => new IsolatedWindowComponent()).BuildConfiguration();
-            ComponentScene<RaviaComponent> sceneB = ComponentSceneFactory.CreateForSecondaryComponent(compB, cfgB);
-            ComponentSceneFactory.MountDeferredRootIfPending(sceneB);
-
-            ComponentScene<RaviaComponent> sceneU = ComponentSceneFactory.CreateDeferred(
-                RaviaAppBuilder.Create().UseRoot(_ => compU, scoped: false).BuildConfiguration());
-            ComponentSceneFactory.MountDeferredRootIfPending(sceneU);
-
-            ComponentScene<RaviaComponent> sceneS = ComponentSceneFactory.CreateDeferred(
-                RaviaAppBuilder.Create()
-                    .UseServices(rootServices, () => new RaviaServiceScopeHandle(childServices, childServices))
-                    .UseRoot(_ => compS, scoped: true)
-                    .BuildConfiguration());
-            ComponentSceneFactory.MountDeferredRootIfPending(sceneS);
-
-            using var arenaA = new FrameArena();
-            using var arenaB = new FrameArena();
-            using var arenaU = new FrameArena();
-            using var arenaS = new FrameArena();
-            var loopA = new FrameLoopController(sceneA, arenaA, new CountingNoOpRenderer(), ViewportMetrics.FromLogical(320f, 220f, 1f));
-            var loopB = new FrameLoopController(sceneB, arenaB, new CountingNoOpRenderer(), ViewportMetrics.FromLogical(320f, 220f, 1f));
-            var loopU = new FrameLoopController(sceneU, arenaU, new CountingNoOpRenderer(), ViewportMetrics.FromLogical(320f, 220f, 1f));
-            var loopS = new FrameLoopController(sceneS, arenaS, new CountingNoOpRenderer(), ViewportMetrics.FromLogical(320f, 220f, 1f));
-
-            var clickKey2 = new UiEvent(UiEventKind.Click, stableKey: IsolatedWindowComponent.Key2);
-            var clickCanvas = new UiEvent(UiEventKind.Click, stableKey: IsolatedWindowComponent.CanvasKey);
-
-            for (int i = 0; i < 6; i++)
-            {
-                _ = sceneA.DispatchEvent(sceneA.RootId, ElementNode.SimpleEventSlot, in clickKey2);
-                _ = sceneB.DispatchEvent(sceneB.RootId, ElementNode.SimpleEventSlot, in clickKey2);
-                _ = sceneU.DispatchEvent(sceneU.RootId, ElementNode.SimpleEventSlot, in clickCanvas);
-                _ = sceneS.DispatchEvent(sceneS.RootId, ElementNode.SimpleEventSlot, in clickCanvas);
-                _ = loopA.StepIfDirty();
-                _ = loopB.StepIfDirty();
-                _ = loopU.StepIfDirty();
-                _ = loopS.StepIfDirty();
-            }
-
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 15; i++)
-            {
-                _ = sceneA.DispatchEvent(sceneA.RootId, ElementNode.SimpleEventSlot, in clickKey2);
-                _ = sceneB.DispatchEvent(sceneB.RootId, ElementNode.SimpleEventSlot, in clickKey2);
-                _ = sceneU.DispatchEvent(sceneU.RootId, ElementNode.SimpleEventSlot, in clickCanvas);
-                _ = sceneS.DispatchEvent(sceneS.RootId, ElementNode.SimpleEventSlot, in clickCanvas);
-                _ = loopA.StepIfDirty();
-                _ = loopB.StepIfDirty();
-                _ = loopU.StepIfDirty();
-                _ = loopS.StepIfDirty();
-            }
-
-            Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
-        }
-
-        // 2. Dual RaviaEmbeddedRuntime 0 B steady-state GC.
-        {
-            var compA = new IsolatedWindowComponent();
-            var compB = new IsolatedWindowComponent();
-            ViewportMetrics metrics = ViewportMetrics.FromLogical(320f, 220f, 1f);
-            using var rtA = new RaviaEmbeddedRuntime(RaviaAppBuilder.Create().UseRoot(_ => compA).BuildConfiguration(), new StubBridgeHostContext(), initialRenderer: new CountingNoOpRenderer(), initialMetrics: metrics);
-            using var rtB = new RaviaEmbeddedRuntime(RaviaAppBuilder.Create().UseRoot(_ => compB).BuildConfiguration(), new StubBridgeHostContext(), initialRenderer: new CountingNoOpRenderer(), initialMetrics: metrics);
-
-            var sceneA = (ComponentScene<RaviaComponent>)rtA.Scene;
-            var sceneB = (ComponentScene<RaviaComponent>)rtB.Scene;
-            var clickKey1 = new UiEvent(UiEventKind.Click, stableKey: IsolatedWindowComponent.Key1);
-
-            for (int i = 0; i < 6; i++)
-            {
-                _ = sceneA.DispatchEvent(sceneA.RootId, ElementNode.SimpleEventSlot, in clickKey1);
-                _ = sceneB.DispatchEvent(sceneB.RootId, ElementNode.SimpleEventSlot, in clickKey1);
-                _ = rtA.StepIfDirty();
-                _ = rtB.StepIfDirty();
-            }
-
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 15; i++)
-            {
-                _ = sceneA.DispatchEvent(sceneA.RootId, ElementNode.SimpleEventSlot, in clickKey1);
-                _ = sceneB.DispatchEvent(sceneB.RootId, ElementNode.SimpleEventSlot, in clickKey1);
-                _ = rtA.StepIfDirty();
-                _ = rtB.StepIfDirty();
-            }
-
-            Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
-        }
-
-        // 3. LaneDShowcasePage: lazy secondary probe allocation (false on Frame 1), 0 B warmed GC, and OnUnmount() disposal.
-        {
-            var page = new LaneDShowcasePage();
-            var scene = new ComponentScene<LaneDShowcasePage>(page);
-            using var arena = new FrameArena();
-            var loop = new FrameLoopController(scene, arena, new CountingNoOpRenderer(), ViewportMetrics.FromLogical(960f, 620f, 1f));
-
-            Assert.Equal(FrameStepKind.FullRender, loop.StepIfDirty().Kind);
-            // Lazy probe MUST NOT be allocated on startup/initial render (--tab=d --smoke-check idle RSS invariant).
-            Assert.False(page.HasAllocatedProbe);
-            Assert.Equal(scene.RootId, page.LastPageOwner);
-            Assert.Equal(scene.RootId, page.LastFragmentOwner);
-            Assert.Equal(scene.RootId, page.LastFragmentOwnerAfterAdapter);
-            Assert.NotEqual(scene.RootId, page.LastCardOwnerBeforeFragment);
-            Assert.Equal(page.LastCardOwnerBeforeFragment, page.LastCardOwnerAfterFragment);
-            Assert.True(page.LastAdapterOwner.IsValid);
-            Assert.NotEqual(scene.RootId, page.LastAdapterOwner);
-            Assert.NotEqual(page.LastCardOwnerBeforeFragment, page.LastAdapterOwner);
-
-            var clickFragBefore = new UiEvent(UiEventKind.Click, stableKey: LaneDShowcasePage.FragBeforeResolvedKey);
-            var clickFragAfter = new UiEvent(UiEventKind.Click, stableKey: LaneDShowcasePage.FragAfterResolvedKey);
-            var clickCanvas = new UiEvent(UiEventKind.Click, stableKey: LaneDShowcasePage.CanvasTileKey);
-            var clickProbe = new UiEvent(UiEventKind.Click, stableKey: LaneDShowcasePage.ProbeButtonKey);
-
-            // First probe click lazily allocates & runs the secondary host probe.
-            Assert.True(scene.DispatchEvent(scene.RootId, ElementNode.SimpleEventSlot, in clickProbe));
-            Assert.True(page.HasAllocatedProbe);
-            Assert.Equal(1, page.ProbeRunCount);
-            Assert.True(page.LastProbeRootOwner.IsValid);
-            Assert.True(page.LastProbeNodeCount > 0u);
-            Assert.Equal(1, page.LastProbeClicks);
-            _ = loop.StepIfDirty();
-
-            // Warm up steady-state controls (fragment buttons, canvas tile, and warmed reused probe).
-            for (int i = 0; i < 6; i++)
-            {
-                Assert.True(scene.DispatchEvent(scene.RootId, ElementNode.SimpleEventSlot, in clickFragBefore));
-                Assert.True(scene.DispatchEvent(scene.RootId, ElementNode.SimpleEventSlot, in clickFragAfter));
-                Assert.True(scene.DispatchEvent(scene.RootId, ElementNode.SimpleEventSlot, in clickCanvas));
-                Assert.True(scene.DispatchEvent(scene.RootId, ElementNode.SimpleEventSlot, in clickProbe));
-                _ = loop.StepIfDirty();
-            }
-
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 15; i++)
-            {
-                Assert.True(scene.DispatchEvent(scene.RootId, ElementNode.SimpleEventSlot, in clickFragBefore));
-                Assert.True(scene.DispatchEvent(scene.RootId, ElementNode.SimpleEventSlot, in clickFragAfter));
-                Assert.True(scene.DispatchEvent(scene.RootId, ElementNode.SimpleEventSlot, in clickCanvas));
-                Assert.True(scene.DispatchEvent(scene.RootId, ElementNode.SimpleEventSlot, in clickProbe));
-                _ = loop.StepIfDirty();
-            }
-
-            Assert.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
-            Assert.Equal(21, page.FragBeforeClicks);
-            Assert.Equal(21, page.FragAfterClicks);
-            Assert.Equal(21, page.CanvasClicks);
-            Assert.Equal(22, page.ProbeRunCount);
-
-            // Unmount MUST deterministically dispose the secondary FrameArena.
-            scene.UnmountScene();
-            Assert.False(page.HasAllocatedProbe);
         }
     }
 

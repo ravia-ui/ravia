@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import native_flavor
 from results import is_attachment_mirror
 
 DEFAULT_OPAQUE = (
@@ -215,6 +216,20 @@ def valid_line_sets(lines):
     return {assembly: sorted(entries) for assembly, entries in sorted(grouped.items())}
 
 
+def collect_suite_flavors(repo_root, projects, manifest, configuration="Debug", symbol_reader=None):
+    """Inspect and validate observed native flavors and modes for all suites against `manifest`."""
+    expected = native_flavor.expected_suite_flavors(manifest)
+    expected_modes = native_flavor.expected_suite_modes(manifest)
+    observed = {}
+    for suite in projects:
+        observed[suite] = native_flavor.inspect_suite(
+            repo_root, suite, configuration=configuration, symbol_reader=symbol_reader,
+            expected_mode=expected_modes.get(suite),
+        )
+    problems = native_flavor.verify_suite_flavors(observed, expected, projects, expected_modes=expected_modes)
+    return observed, problems
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("solution", type=Path)
@@ -226,6 +241,8 @@ def main(argv=None):
                         help="reject coverage reports with mtime older than this epoch timestamp")
     parser.add_argument("--configuration", help="build configuration key (e.g. Debug)")
     parser.add_argument("--run-id", help="run identifier key for reconciliation")
+    parser.add_argument("--manifest", type=Path,
+                        help="modules.json path for per-suite native flavor inspection and verification")
     options = parser.parse_args(argv)
 
     repo_root = options.solution.resolve().parent
@@ -238,6 +255,20 @@ def main(argv=None):
                  for name in sorted(on_disk - set(projects))]
     lines, parse_problems = validate_reports_nonempty(paths, repo_root=repo_root) if not problems else ({}, [])
     problems.extend(parse_problems)
+    observed_flavors = None
+    if options.manifest is not None and not problems:
+        manifest_path = options.manifest if options.manifest.is_absolute() else (repo_root / options.manifest)
+        try:
+            manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            problems.append(f"Cannot read manifest {manifest_path}: {exc!r}")
+        else:
+            if isinstance(manifest_data.get("checks"), list):
+                manifest_data = {**manifest_data, "checks": {c["id"]: c for c in manifest_data["checks"]}}
+            observed_flavors, flavor_problems = collect_suite_flavors(
+                repo_root, projects, manifest_data, configuration=options.configuration or "Debug"
+            )
+            problems.extend(flavor_problems)
     if problems:
         print("\n".join(f"error: {problem}" for problem in problems), file=sys.stderr)
         return 1
@@ -251,6 +282,8 @@ def main(argv=None):
             payload["configuration"] = options.configuration
         if options.run_id:
             payload["run_id"] = options.run_id
+        if observed_flavors is not None:
+            payload["native_flavors"] = observed_flavors
         options.report.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
     if options.lines_report:
         options.lines_report.parent.mkdir(parents=True, exist_ok=True)
@@ -262,6 +295,8 @@ def main(argv=None):
             "valid": valid,
             "covered_lines": covered_line_sets(lines),
         }
+        if observed_flavors is not None:
+            payload["native_flavors"] = observed_flavors
         options.lines_report.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
     print(f"C# Merged Line Coverage: {percent:.2f}% ({covered}/{valid} lines, min {options.minimum:g}%)")
     return 0 if percent >= options.minimum else 1

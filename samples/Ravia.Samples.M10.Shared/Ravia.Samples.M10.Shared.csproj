@@ -12,8 +12,8 @@
     <RaviaAsset Include="Assets/*.png" />
     <RaviaAsset Include="Assets/inspect.gltf" />
     <RaviaAsset Include="Assets/scene.glb" />
-    <EmbeddedResource Include="../../tests/Ravia.Three.Tests/Goldens/three-r186/textures/studio.hdr" LogicalName="Assets/studio.hdr" />
-    <EmbeddedResource Include="../Ravia.Samples.M3b/Assets/sample-clip.mp4" LogicalName="Assets/sample-clip.mp4" />
+    <EmbeddedResource Include="../../assets/fixtures/environments/studio.hdr" LogicalName="Assets/studio.hdr" />
+    <EmbeddedResource Include="../../assets/fixtures/video/sample-clip.mp4" LogicalName="Assets/sample-clip.mp4" />
   </ItemGroup>
 
   <ItemGroup>

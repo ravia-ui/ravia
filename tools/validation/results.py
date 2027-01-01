@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
+import native_flavor
+
 CARGO = re.compile(r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored(?:; (\d+) measured; (\d+) filtered out)?", re.M)
 CARGO_ALL = re.compile(r"^test (\S+)(?: - .*)? \.\.\. (ok|FAILED|ignored)(?:\s*\(.*\))?$", re.M)
 CARGO_RUNNING_BIN = re.compile(r"^\s*Running\s+(?:(unittests|tests|benches)\s+(\S+)\s+)?\(([^)]+)\)\s*$")
@@ -39,6 +41,8 @@ class Evidence:
     package: str | None = None
     features: tuple = ()
     target: str | None = None
+    native_flavor: str | None = None
+    expected_native_flavor: str | None = None
     problems: list = field(default_factory=list)
 
     def report(self):
@@ -56,6 +60,10 @@ class Evidence:
             data["features"] = list(self.features)
         if self.target:
             data["target"] = self.target
+        if self.native_flavor is not None:
+            data["native_flavor"] = self.native_flavor
+        if self.expected_native_flavor is not None:
+            data["expected_native_flavor"] = self.expected_native_flavor
         return data
 
 
@@ -513,16 +521,31 @@ def read_cargo_package(text, expected_crate=None, expected_features=None, expect
         evidence.package = next(iter(observed_crates))
 
     obs_feats = sorted(f for f in re.split(r"[,\s]+", meta["features"]) if f) if "features" in meta else None
-    if obs_feats and not evidence.features:
+    if obs_feats:
         evidence.features = tuple(obs_feats)
+        evidence.native_flavor = native_flavor.derive_cargo_flavor(obs_feats)
+    elif saw_binary_header:
+        bin_paths = [sec["bin_path"].replace("\\", "/") for sec in sections if sec["bin_path"]]
+        if any("/target/three/" in p for p in bin_paths):
+            evidence.native_flavor = "three"
+        elif any("/target/no-software/" in p for p in bin_paths):
+            evidence.native_flavor = "no-software"
+        elif not require_metadata:
+            evidence.native_flavor = "default"
     if expected_features is not None:
         want_feats = sorted(f for f in expected_features if f)
+        evidence.expected_native_flavor = native_flavor.derive_cargo_flavor(want_feats)
         if obs_feats is not None:
             if want_feats != obs_feats:
                 evidence.problems.append(f"Feature set mismatch: expected {want_feats}, observed {obs_feats}")
         elif require_metadata and want_feats:
             evidence.problems.append(
                 f"Missing [native-layer] feature metadata: cannot verify expected features {want_feats}"
+            )
+        if evidence.native_flavor and evidence.native_flavor != evidence.expected_native_flavor:
+            evidence.problems.append(
+                f"Native flavor mismatch: observed {evidence.native_flavor!r}, "
+                f"expected {evidence.expected_native_flavor!r}"
             )
     elif require_metadata and not obs_feats:
         evidence.problems.append("Missing [native-layer] feature metadata")
@@ -644,12 +667,21 @@ def check_executed_filter_bounds(evidence, expected_filter=None, required_cases=
     return problems
 
 
-def judge(evidence, projects=(), terms=None, allowed=None):
+def judge(evidence, projects=(), terms=None, allowed=None, expected_flavor=None):
     """Why this evidence is not a pass. Empty means it is one."""
-    if evidence.source == "exit code":
-        return []
-    allowed = allowed or {}
     problems = list(evidence.problems)
+    if expected_flavor is not None:
+        if not evidence.native_flavor:
+            problems.append(f"Missing native flavor in test evidence (expected {expected_flavor!r})")
+        elif evidence.native_flavor not in native_flavor.VALID_FLAVORS:
+            problems.append(f"Unknown native flavor {evidence.native_flavor!r} (expected {expected_flavor!r})")
+        elif evidence.native_flavor != expected_flavor:
+            problems.append(
+                f"Native flavor mismatch: observed {evidence.native_flavor!r}, expected {expected_flavor!r}"
+            )
+    if evidence.source == "exit code":
+        return list(dict.fromkeys(problems))
+    allowed = allowed or {}
     problems += [f"Failed: {name}" for name in sorted(evidence.failed)]
     problems += [f"Skipped without a listed reason: {name}" for name in sorted(evidence.skipped)
                  if name not in allowed]

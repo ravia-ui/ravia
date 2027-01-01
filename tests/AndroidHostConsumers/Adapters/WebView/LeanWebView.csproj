@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../AdapterCommon.props" />
+  <PropertyGroup>
+    <ApplicationId>dev.raviaui.verification.leanwebview</ApplicationId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(RaviaAndroidSourceRoot)/src/Ravia.WebView.Android/Ravia.WebView.Android.csproj" />
+  </ItemGroup>
+</Project>

@@ -26,5 +26,6 @@
     <InternalsVisibleTo Include="Ravia.Tests" />
     <InternalsVisibleTo Include="Ravia.Integration.Tests" />
     <InternalsVisibleTo Include="Ravia.Controls.Tests" />
+    <InternalsVisibleTo Include="Ravia.Samples.M16.Tests" />
   </ItemGroup>
 </Project>

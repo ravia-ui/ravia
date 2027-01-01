@@ -3,8 +3,11 @@
     "path": "../../RaviaUi.slnx",
     "projects": [
       "tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj",
+      "tests/Ravia.Samples.M10.Tests/Ravia.Samples.M10.Tests.csproj",
+      "tests/Ravia.Samples.M16.Tests/Ravia.Samples.M16.Tests.csproj",
       "tests/Ravia.Tests/Ravia.Tests.csproj",
-      "tests/Ravia.Three.Tests/Ravia.Three.Tests.csproj"
+      "tests/Ravia.Three.Tests/Ravia.Three.Tests.csproj",
+      "tests/Ravia.Three.Video.Tests/Ravia.Three.Video.Tests.csproj"
     ]
   }
 }

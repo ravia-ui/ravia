@@ -259,7 +259,7 @@ impl Parser<'_> {
 fn sort_matches_r186() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/Ravia.Three.Tests/Fixtures/three-r186/sorting.json"
+        "/../../assets/fixtures/three-r186/sorting.json"
     );
     let fixture = Json::parse(&std::fs::read_to_string(path).expect("sorting.json"));
     assert_eq!(fixture.get("three").str(), "186");

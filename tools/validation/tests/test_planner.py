@@ -22,7 +22,8 @@ LSP = "src/Ravia.LanguageServer/Program.cs"
 LSP_TEST = "tests/Ravia.LanguageServer.Tests/WorkspaceAndDiscoveryTests.cs"
 ANDROID = "src/Ravia.Host.Android.Core/FrameDeliveryWatch.cs"
 SUITES = {"test.ravia", "test.integration", "test.rust", "test.sqlite", "test.portable", "test.macos", "test.compiler",
-          "test.language-server", "test.web", "test.three"}
+          "test.language-server", "test.web", "test.three", "test.samples.m10", "test.three.video",
+          "test.samples.m2a2", "test.samples.m14", "test.samples.m15", "test.samples.m16", "test.samples.m16.web"}
 IDE = {"ide.rider-bundle", "ide.vscode-bundle", "ide.tests"}
 
 
@@ -104,7 +105,7 @@ class RealRepository(unittest.TestCase):
 
     def test_language_server_file_read_by_another_suite_adds_only_those_cases(self):
         plan = self.plan("src/Ravia.LanguageServer/Handlers/CompletionHandler.cs")
-        check, = [item for item in plan["checks"] if item["check"] == "test.ravia"]
+        check, = [item for item in plan["checks"] if item["check"] == "test.samples.m16"]
         self.assertEqual("FullyQualifiedName~LaneBM16ShowcaseTests", check["filter"])
         self.assertIn("FILTER=FullyQualifiedName~LaneBM16ShowcaseTests", check["command"])
 
@@ -366,7 +367,7 @@ class RealRepository(unittest.TestCase):
                 self.assertNotIn("package.pack", extras)
 
     def test_model_fixtures_run_the_tool_that_writes_them(self):
-        plan = self.plan("tests/Ravia.Three.Tests/Loaders/Fixtures/optimized/everything.source.glb")
+        plan = self.plan("assets/fixtures/models/gltf/optimized/everything.source.glb")
         self.assertLessEqual({"model.test", "test.three"}, self.ids(plan))
 
     def test_templates_and_packaging_require_the_phone_checks(self):

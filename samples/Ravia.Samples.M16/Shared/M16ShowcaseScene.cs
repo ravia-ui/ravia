@@ -36,6 +36,9 @@ public sealed class M16ShowcaseScene : IRaviaScene
     /// <summary>Underlying <see cref="ComponentHost"/> hosting the Playground shell.</summary>
     public ComponentHost Host => _inner.Host;
 
+    /// <summary>Underlying <see cref="M16ShowcaseShell"/> rendered by this scene.</summary>
+    public M16ShowcaseShell Shell => _shell;
+
     /// <summary>Currently active requested color scheme (<c>System</c>, <c>Light</c>, or <c>Dark</c>).</summary>
     public ColorScheme RequestedScheme => _requestedScheme;
 

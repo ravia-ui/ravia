@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <ApplicationId>dev.raviaui.verification.cleanfeed.$(AdapterSlug)</ApplicationId>
+    <ApplicationTitle>CleanFeed $(AdapterKey)</ApplicationTitle>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RaviaAppRole>App</RaviaAppRole>
+    <RaviaSingleProject>true</RaviaSingleProject>
+    <DefineConstants>$(DefineConstants);ADAPTER_$(AdapterDefine)</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Ravia.App" Version="[$(RaviaVersion)]" />
+    <PackageReference Include="$(AdapterPackage)" Version="[$(RaviaVersion)]" />
+  </ItemGroup>
+  <Target Name="InspectConsumerProperties" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <_MonoAndroidRef Include="@(ReferencePath)" Condition="'%(Filename)' == 'Mono.Android'" />
+      <_RaviaInspectLine Include="TargetFramework=$(TargetFramework)" />
+      <_RaviaInspectLine Include="TargetPlatformVersion=$(TargetPlatformVersion)" />
+      <_RaviaInspectLine Include="SupportedOSPlatformVersion=$(SupportedOSPlatformVersion)" />
+      <_RaviaInspectLine Include="PublishAot=$(PublishAot)" />
+      <_RaviaInspectLine Include="AndroidRefDir=%(_MonoAndroidRef.RootDir)%(_MonoAndroidRef.Directory)" Condition="'@(_MonoAndroidRef)' != ''" />
+      <_RaviaInspectLine Include="AndroidLibrary=%(AndroidLibrary.Filename)%(AndroidLibrary.Extension)|Bind=%(AndroidLibrary.Bind)" Condition="'@(AndroidLibrary)' != ''" />
+      <_RaviaInspectLine Include="AndroidMavenLibrary=%(AndroidMavenLibrary.Identity)|Version=%(AndroidMavenLibrary.Version)|Bind=%(AndroidMavenLibrary.Bind)" Condition="'@(AndroidMavenLibrary)' != ''" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(MSBuildProjectDirectory)/inspect.txt"
+                      Lines="@(_RaviaInspectLine)" Overwrite="true" />
+  </Target>
+</Project>

@@ -26,6 +26,8 @@
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
     <InternalsVisibleTo Include="Ravia.Three.Addons" />
     <InternalsVisibleTo Include="Ravia.Three.Tests" />
+    <InternalsVisibleTo Include="Ravia.Samples.M10.Tests" />
+    <InternalsVisibleTo Include="Ravia.Three.Video.Tests" />
     <!-- Pre-wave sample only (F0b, plan E8); never shipped. F1 replaces the internal renderer with the public WebGLRenderer. -->
     <InternalsVisibleTo Include="Ravia.Samples.M10.Shared" Condition="'$(RaviaPackNuGet)' != 'true'" />
   </ItemGroup>

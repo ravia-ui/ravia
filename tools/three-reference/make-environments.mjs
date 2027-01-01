@@ -43,7 +43,10 @@ function encode(name, width, height, sample) {
       }
     }
   }
-  writeFileSync(new URL('../../tests/Ravia.Three.Tests/Goldens/three-r186/textures/' + name + '.hdr', import.meta.url), Buffer.from(bytes));
+  const target = name === 'studio'
+    ? new URL('../../assets/fixtures/environments/studio.hdr', import.meta.url)
+    : new URL('../../tests/Ravia.Three.Tests/Goldens/three-r186/textures/' + name + '.hdr', import.meta.url);
+  writeFileSync(target, Buffer.from(bytes));
 }
 
 axes.forEach((name, i) => encode(name, 128, 128, (x, y) => pixel(x, y, i)));

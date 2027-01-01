@@ -108,14 +108,22 @@ class Choice:
     def closest(self, node):
         """The check that tests this project most directly.
 
-        Ravia.Tests comes late, as it builds the most. A suite that builds and starts apps comes last.
+        Ravia.Tests comes late, as it builds the most. For non-sample products, sample suites come after library
+        suites, and a suite that builds and starts apps comes last.
         """
         runs = [item for item in self.items if results.kind(item["command"]) != "exit code"
                 and node in [*item["builds"], *self.catalog[item["check"]]["projects"]]]
         preferred = self.manifest["quick_suites"].get(node)
+        is_sample_node = node.startswith("samples/")
         return min(runs, default=None, key=lambda item: (
-            item["check"] != preferred, stem(node) + ".Tests" not in map(stem, self.catalog[item["check"]]["projects"]),
-            bool(self.catalog[item["check"]].get("fixture_cases")), len(item["builds"]), item["check"]))
+            item["check"] != preferred,
+            stem(node) + ".Tests" not in map(stem, self.catalog[item["check"]]["projects"]),
+            bool(self.catalog[item["check"]].get("fixture_cases")),
+            not is_sample_node and any(
+                p.startswith("tests/Ravia.Samples.") for p in self.catalog[item["check"]]["projects"]
+            ),
+            len(item["builds"]),
+            item["check"]))
 
     def take(self, item, reason):
         """A complete suite, or the check as the plan has it."""

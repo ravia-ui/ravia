@@ -5,7 +5,7 @@ internal sealed class FakePointer : IRelativePointer
 {
     internal IRelativePointerTarget? Target;
     internal int Locks, Releases;
-    internal bool Refuse;
+    internal bool Refuse { get; set; }
 
     public bool IsSupported { get; set; } = true;
 

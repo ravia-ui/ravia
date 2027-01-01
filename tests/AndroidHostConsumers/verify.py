@@ -3,249 +3,410 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
+import sys
 import tempfile
-import xml.etree.ElementTree as ET
 import zipfile
 
-FIXTURES = Path(__file__).resolve().parent
-ROOT = FIXTURES.parents[1]
-HOST = "Ravia.Host.Android"
-CORE = HOST + ".Core"
-VIDEO = "Ravia.Video"
-ADAPTER = VIDEO + ".Android"
-APP = "Ravia.App"
-NATIVE = "Ravia.Native.android-arm64"
-SUPPORT = {CORE, ADAPTER}
-ANDROID_SDK = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or Path.home() / "Library/Android/sdk")
-COMMON = ["-nr:false", "-p:NuGetAudit=false", "-p:Configuration=Release", "-p:TrimmerSingleWarn=false"]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import helpers as H  # noqa: E402
 
 
-def require(condition, reason):
-    if not condition:
-        raise RuntimeError(reason)
+def _check_graph_sets(label, observed, *, required, forbidden, allow_androidx=False):
+    for source, names in observed.items():
+        missing = required - names
+        bad = names.intersection(forbidden)
+        H.require(not missing and not bad,
+                  f"{label} {source} mismatch: missing={sorted(missing)} forbidden={sorted(bad)} all={sorted(names)}")
+        if not allow_androidx:
+            androidx = sorted(n for n in names if n.startswith("Xamarin.AndroidX"))
+            H.require(not androidx, f"{label} {source} leaked AndroidX: {androidx}")
+        print(f"[{label}] {source}:", sorted(n for n in names if n.startswith("Ravia")), flush=True)
 
 
-def run(*cmd, env=None):
-    print("+", *cmd, flush=True)
-    subprocess.run(cmd, check=True, env=env, cwd=ROOT)
-
-
-def read_json(path):
-    return json.loads(path.read_text(encoding="utf-8-sig"))
-
-
-def copy_project(work, name):
-    project = work / name
-    shutil.copytree(FIXTURES / name, project, ignore=shutil.ignore_patterns("obj", "bin"))
-    return project / (name + ".csproj")
-
-
-def lean(work):
-    project = copy_project(work, "Lean")
-    run("dotnet", "publish", project, *COMMON, f"-p:RaviaAndroidSourceRoot={ROOT}", "-p:RaviaBuildAndroidNativeRust=true")
+def _collect_source_graph(project, *, inspected_src_projects=(), extra_msbuild_args=()):
+    eval_refs = {ref["Filename"] for ref in H.evaluated_project_references(project, *extra_msbuild_args)}
     obj = project.parent / "obj"
-    graph = read_json(obj / "Lean.csproj.nuget.dgspec.json")
-    assets = read_json(obj / "project.assets.json")
-    observed = {
+    graph = H.read_json(obj / f"{project.name}.nuget.dgspec.json")
+    assets = H.read_json(obj / "project.assets.json")
+    resolved = set((project.parent / "references.txt").read_text().splitlines())
+    # M5: audit the actual @(Compile) inputs recorded at CoreCompile during the exact dotnet publish
+    # for BOTH the probe and every inspected src/ project (catches conditional & late Compile items).
+    compile_inputs = H.read_compile_audit_inputs(project.parent, project.stem)
+    H.require(any(Path(p).name == "MainActivity.cs" for p in compile_inputs),
+              f"Unexpected CoreCompile inputs for {project.stem}: {compile_inputs}")
+    H.check_compile_input_paths(
+        f"{project.stem} probe", compile_inputs,
+        probe_dir=project.parent, repo_root=H.ROOT, allowed_src_projects=(),
+    )
+    for src_name in inspected_src_projects:
+        src_proj = H.ROOT / "src" / src_name / f"{src_name}.csproj"
+        src_compiles = H.read_compile_audit_inputs(project.parent, src_name)
+        H.check_compile_input_paths(
+            f"{project.stem} -> {src_name}", src_compiles,
+            probe_dir=src_proj.parent, repo_root=H.ROOT, allowed_src_projects=(src_name,),
+        )
+    return {
+        "evaluated ProjectReference": eval_refs,
         "restore graph": {Path(path).stem for path in graph["projects"]},
-        "resolved references": set((project.parent / "references.txt").read_text().splitlines()),
+        "resolved references": resolved,
         "assets": {key.split("/")[0] for key in assets["libraries"]},
     }
-    for source, names in observed.items():
-        bad = names.intersection({HOST, ADAPTER, VIDEO})
-        require(CORE in names and not bad, f"Unexpected {source}: {sorted(names)}")
-        print(source, sorted(n for n in names if n.startswith("Ravia")))
-    verify_publish(project, lean_build=True)
 
 
-def verify_publish(project, *, lean_build):
-    output = project.parent / "bin/Release/net11.0-android/publish"
-    packages = [p for p in output.glob("*-Signed.*") if p.suffix in (".apk", ".aab")]
-    require({p.suffix for p in packages} == {".apk", ".aab"}, f"Missing signed APK or AAB in {output}")
-    for path in packages:
-        run("bash", ROOT / "tools/aot-check-mobile.sh", "--verify-apk", path, "--app", project.stem)
-        with zipfile.ZipFile(path) as archive:
-            names = archive.namelist()
-            require(sum(n.endswith("/libravia_native.so") for n in names) == 1, f"Engine count in {path}")
-            if lean_build:
-                # The namespace Ravia.Host.Android still belongs to Core. Match only assembly identities.
-                banned = (HOST, VIDEO, ADAPTER)
-                for name in names:
-                    require(Path(name).stem not in banned, f"Unexpected asset {name}")
-                library, = (n for n in names if n.endswith("/libLean.so"))
-                data = archive.read(library)
-                for token in (*[n + ".dll" for n in banned], "AndroidMediaVideoPlayer", "SyntheticYuvVideoPlayer"):
-                    require(token.encode() not in data and token.encode("utf-16le") not in data,
-                            f"Unexpected {token} in {library}")
+def lean_core(work):
+    project = H.copy_project(work, "Lean")
+    src_arg = f"-p:RaviaAndroidSourceRoot={H.ROOT}"
+    audit_args = H.compile_audit_args(project.parent)
+    H.run("dotnet", "publish", project, *H.COMMON, src_arg, "-p:RaviaBuildAndroidNativeRust=true", *audit_args)
+    observed = _collect_source_graph(
+        project,
+        inspected_src_projects=(H.CORE,),
+        extra_msbuild_args=(src_arg,),
+    )
+    forbidden = {H.HOST, H.VIDEO_ADAPTER, H.VIDEO} | H.ALL_ADAPTER_PACKAGES | H.ALL_ADAPTER_PORTABLES
+    _check_graph_sets("lean-core", observed, required={H.CORE}, forbidden=forbidden)
+    banned = (H.HOST, H.VIDEO, H.VIDEO_ADAPTER)
+    H.verify_publish(
+        project,
+        banned_assemblies=banned,
+        banned_tokens=(*[n + ".dll" for n in banned], "AndroidMediaVideoPlayer", "SyntheticYuvVideoPlayer"),
+    )
 
 
-def metadata(feed, name, version):
-    with zipfile.ZipFile(feed / f"{name}.{version}.nupkg") as archive:
-        spec = ET.fromstring(archive.read(name + ".nuspec"))
-        require(spec.findtext(".//{*}version") == version, f"Wrong version in {name}")
-        groups = {}
-        for group in spec.findall(".//{*}dependencies/{*}group"):
-            tfm = group.attrib["targetFramework"]
-            require(tfm not in groups, f"Duplicate dependency group {tfm}")
-            groups[tfm] = sorted(tuple(sorted(dep.attrib.items())) for dep in group)
-        return groups
+def lean_explicit_playback(work):
+    project = H.copy_project(work, "ExplicitPlayback")
+    src_arg = f"-p:RaviaAndroidSourceRoot={H.ROOT}"
+    audit_args = H.compile_audit_args(project.parent)
+    H.run("dotnet", "publish", project, *H.COMMON, src_arg, "-p:RaviaBuildAndroidNativeRust=true", *audit_args)
+    observed = _collect_source_graph(
+        project,
+        inspected_src_projects=(H.CORE, H.VIDEO_ADAPTER),
+        extra_msbuild_args=(src_arg,),
+    )
+    forbidden = {H.HOST} | H.ALL_ADAPTER_PACKAGES | H.ALL_ADAPTER_PORTABLES
+    _check_graph_sets("lean-playback", observed,
+                      required={H.CORE, H.VIDEO_ADAPTER, H.VIDEO}, forbidden=forbidden)
+    H.verify_publish(
+        project,
+        banned_assemblies=(H.HOST,),
+        banned_tokens=(H.HOST + ".dll",),
+    )
+
+
+def legacy_source(work):
+    project = H.copy_project(work, "LegacySource")
+    src_arg = f"-p:RaviaAndroidSourceRoot={H.ROOT}"
+    audit_args = H.compile_audit_args(project.parent)
+    H.run("dotnet", "publish", project, *H.COMMON, src_arg, "-p:RaviaBuildAndroidNativeRust=true", *audit_args)
+    observed = _collect_source_graph(
+        project,
+        inspected_src_projects=(H.HOST, H.CORE, H.VIDEO_ADAPTER),
+        extra_msbuild_args=(src_arg,),
+    )
+    _check_graph_sets("legacy-source", observed,
+                      required={H.HOST, H.CORE, H.VIDEO_ADAPTER, H.VIDEO},
+                      forbidden=H.ALL_ADAPTER_PACKAGES | H.ALL_ADAPTER_PORTABLES)
+    H.verify_publish(project)
+
+
+def lean_adapter(work, spec: H.AdapterSpec):
+    project = H.copy_adapter_project(work, spec)
+    src_arg = f"-p:RaviaAndroidSourceRoot={H.ROOT}"
+    audit_args = H.compile_audit_args(project.parent)
+    H.run("dotnet", "publish", project, *H.COMMON, src_arg, "-p:RaviaBuildAndroidNativeRust=true", *audit_args)
+    observed = _collect_source_graph(
+        project,
+        inspected_src_projects=(H.CORE, spec.package),
+        extra_msbuild_args=(src_arg,),
+    )
+    siblings = (H.ALL_ADAPTER_PACKAGES - {spec.package}) | (H.ALL_ADAPTER_PORTABLES - {spec.portable})
+    forbidden = {H.HOST, H.VIDEO_ADAPTER, H.VIDEO} | siblings
+    required = {H.CORE, spec.package, spec.portable, "Ravia", "Ravia.Bridge"}
+    _check_graph_sets(f"lean-{spec.slug}", observed, required=required,
+                      forbidden=forbidden, allow_androidx=spec.allows_androidx)
+    if spec.allows_androidx:
+        H.require("Xamarin.AndroidX.WebKit" in observed["assets"],
+                  f"WebView lean probe missing Xamarin.AndroidX.WebKit in assets: {sorted(observed['assets'])}")
+    banned = (H.HOST, H.VIDEO, H.VIDEO_ADAPTER)
+    sibling_dex = tuple(other.dex_marker for other in H.ADAPTERS if other.key != spec.key)
+    H.verify_publish(
+        project,
+        banned_assemblies=banned,
+        banned_tokens=(*[n + ".dll" for n in banned], "AndroidMediaVideoPlayer", "SyntheticYuvVideoPlayer"),
+        required_dex=(spec.dex_marker,),
+        forbidden_dex=sibling_dex,
+    )
+
+
+def lean(work, only=None):
+    targets = {
+        "core": lambda: lean_core(work),
+        "playback": lambda: lean_explicit_playback(work),
+        "legacy-source": lambda: legacy_source(work),
+        **{spec.slug: (lambda s=spec: lean_adapter(work, s)) for spec in H.ADAPTERS},
+    }
+    selected = [only] if only else list(targets)
+    for name in selected:
+        targets[name]()
 
 
 def verify_three_references():
-    # Inspect the restored graph. The SDK adds references that are absent from the project XML.
-    project = ROOT / "src" / ADAPTER / (ADAPTER + ".csproj")
-    output = subprocess.check_output([
-        "dotnet", "msbuild", project, *COMMON, "-p:RaviaNativeFlavor=three",
-        "-t:IncludeTransitiveProjectReferences", "-getItem:ProjectReference",
-    ], cwd=ROOT)
-    references = json.loads(output)["Items"]["ProjectReference"]
-    names = {ref["Filename"] for ref in references}
-    require({CORE, VIDEO, "Ravia.Bridge"} <= names, f"Incomplete Android reference graph: {names}")
-    for ref in references:
-        name = ref["Filename"]
-        removed = ref.get("GlobalPropertiesToRemove", "").split(";")
-        require(("RaviaNativeFlavor" in removed) == (name != CORE),
-                f"Only {CORE} should inherit RaviaNativeFlavor. Check {name}: {removed}")
-    print("Verified Three propagation to Core alone across", sorted(names))
+    # Inspect the restored graph for Video.Android and all 5 optional adapters.
+    # The SDK adds transitive references that are absent from project XML.
+    targets = [
+        (H.VIDEO_ADAPTER, {H.CORE, H.VIDEO, "Ravia.Bridge"}, {H.HOST}),
+        *[(spec.package, {H.CORE, spec.portable, "Ravia", "Ravia.Bridge"}, {H.HOST, H.VIDEO, H.VIDEO_ADAPTER})
+          for spec in H.ADAPTERS],
+    ]
+    for name, required, forbidden in targets:
+        project = H.ROOT / "src" / name / f"{name}.csproj"
+        references = H.evaluated_project_references(project, "-p:RaviaNativeFlavor=three")
+        names = {ref["Filename"] for ref in references}
+        H.require(required <= names and not names.intersection(forbidden),
+                  f"Unexpected Android reference graph for {name}: {sorted(names)}")
+        for ref in references:
+            ref_name = ref["Filename"]
+            removed = ref.get("GlobalPropertiesToRemove", "").split(";")
+            H.require(("RaviaNativeFlavor" in removed) == (ref_name != H.CORE),
+                      f"{name}: only {H.CORE} should inherit RaviaNativeFlavor. Check {ref_name}: {removed}")
+        print(f"Verified Three propagation to {H.CORE} alone for {name}:", sorted(names), flush=True)
 
 
 def direct_pack(work):
-    """The CLI propagates _IsPacking to references, including the host of an optional plugin."""
+    """Direct dotnet pack for all 5 Android adapters and the compatibility host without pack-nuget.sh."""
+    monitored = (H.HOST, H.CORE, H.VIDEO_ADAPTER, *(spec.package for spec in H.ADAPTERS))
+
     def source_outputs():
         return {p: (p.stat().st_mtime_ns, p.stat().st_size)
-                for name in (HOST, CORE, ADAPTER) for folder in ("obj", "bin")
-                for p in (ROOT / "src" / name / folder / "Release").rglob("*") if p.is_file()}
+                for name in monitored for folder in ("obj", "bin")
+                for p in (H.ROOT / "src" / name / folder / "Release").rglob("*") if p.is_file()}
 
     before = source_outputs()
-    version = ET.parse(ROOT / "Directory.Build.props").findtext(".//Version")
-    plugin = "Ravia.Audio.Android"
-    for name in (plugin, HOST):
-        project = ROOT / "src" / name / (name + ".csproj")
-        flags = ["-p:RaviaPackAudioNative=true"] if name == plugin else []
-        run("dotnet", "pack", project, *COMMON, "-p:RaviaPackNuGet=true", *flags, "-o", work)
-        groups = metadata(work, name, version)
-        require(len(groups) == 1, f"Unexpected dependency groups for {name}: {groups}")
-        deps = {dict(dep)["id"] for dep in next(iter(groups.values()))}
-        require(not deps.intersection(SUPPORT), f"Private dependencies leaked into {name}: {deps}")
-        if name == plugin:
-            require(HOST in deps, f"Missing host dependency in {name}")
-        require(before == source_outputs(), f"Packing {name} modified Android source outputs")
+    version = H.repo_version()
+
+    # Negative check: direct pack without -p:RaviaPackNuGet=true must fail closed and leave source outputs untouched.
+    audio_proj = H.ROOT / "src" / H.ADAPTERS[0].package / f"{H.ADAPTERS[0].package}.csproj"
+    bad_pack = H.run_capture("dotnet", "pack", audio_proj, *H.COMMON,
+                             f"-p:{H.ADAPTERS[0].pack_flag}=true", "-o", work / "unguarded")
+    H.require(bad_pack.returncode != 0 and "RaviaPackNuGet=true" in (bad_pack.stdout + bad_pack.stderr),
+              f"Packing {H.ADAPTERS[0].package} without -p:RaviaPackNuGet=true should fail closed: "
+              f"rc={bad_pack.returncode} out={(bad_pack.stdout + bad_pack.stderr)[-400:]}")
+    H.require(before == source_outputs(), "Failed unguarded adapter pack modified Android source outputs")
+
+    for spec in H.ADAPTERS:
+        project = H.ROOT / "src" / spec.package / f"{spec.package}.csproj"
+        H.run("dotnet", "pack", project, *H.COMMON, "-p:RaviaPackNuGet=true",
+              f"-p:{spec.pack_flag}=true", "-o", work)
+        H.verify_adapter_package(work, spec, version)
+        H.require(before == source_outputs(), f"Packing {spec.package} modified Android source outputs")
+        print(f"Verified direct pack for {spec.package} v{version}", flush=True)
+
+    host_project = H.ROOT / "src" / H.HOST / f"{H.HOST}.csproj"
+    H.run("dotnet", "pack", host_project, *H.COMMON, "-p:RaviaPackNuGet=true", "-o", work)
+    H.verify_host_package(work, version)
+    H.require(before == source_outputs(), f"Packing {H.HOST} modified Android source outputs")
+    print(f"Verified direct pack for {H.HOST} v{version}", flush=True)
 
 
-def restore(work, feed, version, *, previous):
-    # The repository cache supplies only non-Ravia dependencies. Use separate, initially empty
-    # package directories even when comparing two builds of the same package version.
-    work.mkdir()
-    project = copy_project(work, "Legacy")
-    cache = work / "packages"
-    external = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget/packages")).resolve()
-    config = ET.fromstring("""
-    <configuration>
-      <packageSources><clear /></packageSources>
-      <packageSourceMapping>
-        <clear />
-        <packageSource key="candidate"><package pattern="Ravia"/><package pattern="Ravia.*"/></packageSource>
-        <packageSource key="external"><package pattern="*"/></packageSource>
-      </packageSourceMapping>
-    </configuration>""")
-    for key, path in (("candidate", feed), ("external", external)):
-        ET.SubElement(config.find("packageSources"), "add", key=key, value=str(path))
-    ET.ElementTree(config).write(work / "NuGet.Config")
-    env = dict(os.environ, NUGET_PACKAGES=str(cache))
-    run("dotnet", "restore", project, *COMMON, "--configfile", work / "NuGet.Config",
-        f"-p:RaviaVersion={version}", "--no-http-cache", env=env)
-    assets = read_json(project.parent / "obj/project.assets.json")
+def _restore_legacy_host(work, feed, version, *, previous):
+    work.mkdir(parents=True, exist_ok=True)
+    project = H.copy_project(work, "Legacy")
+    cfg_path, cache, env = H.write_isolated_nuget_config(work, feed)
+    H.run("dotnet", "restore", project, *H.COMMON, "--configfile", cfg_path,
+          f"-p:RaviaVersion={version}", "--no-http-cache", env=env)
+    assets = H.read_json(project.parent / "obj/project.assets.json")
     packages = {key.split("/")[0] for key in assets["libraries"]}
-    require({HOST, VIDEO, APP, NATIVE} <= packages and not packages.intersection(SUPPORT),
-            f"Wrong package graph: {sorted(packages)}")
+    H.require({H.HOST, H.VIDEO, H.APP, H.NATIVE} <= packages and not packages.intersection(H.SUPPORT),
+              f"Wrong package graph: {sorted(packages)}")
     output = work / "assemblies"
     output.mkdir()
-    required = {HOST + ".dll"}
+    required = {H.HOST + ".dll"}
     if not previous:
-        required.update(n + ".dll" for n in SUPPORT)
+        required.update(n + ".dll" for n in H.SUPPORT)
     for target, libraries in assets["targets"].items():
-        host = libraries[f"{HOST}/{version}"]
+        host = libraries[f"{H.HOST}/{version}"]
         for kind in ("compile", "runtime"):
             names = {Path(p).name for p in host[kind] if p.endswith(".dll")}
-            require(names == required, f"{target} {kind}: {names} != {required}")
-    for name in (HOST, VIDEO, "Ravia", "Ravia.Bridge", "Ravia.Gpu", "Ravia.Host"):
+            H.require(names == required, f"{target} {kind}: {names} != {required}")
+    for name in (H.HOST, H.VIDEO, "Ravia", "Ravia.Bridge", "Ravia.Gpu", "Ravia.Host"):
         key = f"{name}/{version}"
         location = cache / assets["libraries"][key]["path"]
         package = feed / f"{name}.{version}.nupkg"
-        require((location / package.name.lower()).read_bytes() == package.read_bytes(),
-                f"{name} did not come from {feed}")
+        H.require((location / package.name.lower()).read_bytes() == package.read_bytes(),
+                  f"{name} did not come from {feed}")
         for path in location.glob("lib/*/*.dll"):
             shutil.copyfile(path, output / path.name)
     print("Verified", feed, "compile/runtime:", sorted(required), flush=True)
     return project, output, env
 
 
-def compare(work, old, new):
-    probe = copy_project(work, "Probe")
-    props = [*COMMON, f"-p:Previous={old}", f"-p:Current={new}"]
-    run("dotnet", "msbuild", probe, "-t:CompareHost", *props)
-    run("dotnet", "build", probe, *COMMON, f"-p:Previous={old}")
+def _compare_host(work, old, new):
+    probe = H.copy_project(work, "Probe")
+    props = [*H.COMMON, f"-p:Previous={old}", f"-p:Current={new}"]
+    H.run("dotnet", "msbuild", probe, "-t:CompareHost", *props)
+    H.run("dotnet", "build", probe, *H.COMMON, f"-p:Previous={old}")
     executable = probe.parent / "bin/Release/net11.0/Probe.dll"
     digest = hashlib.sha256(executable.read_bytes()).hexdigest()
-    run("dotnet", executable)
+    H.run("dotnet", executable)
     for assembly in new.glob("*.dll"):
         shutil.copyfile(assembly, executable.parent / assembly.name)
-    require(hashlib.sha256(executable.read_bytes()).hexdigest() == digest, "Probe rebuilt")
-    run("dotnet", executable)
+    H.require(hashlib.sha256(executable.read_bytes()).hexdigest() == digest, "Probe rebuilt")
+    H.run("dotnet", executable)
     print("Reused previous consumer SHA256", digest, flush=True)
+
+
+def _reject_aliased_feeds(label, ref_feed: Path, candidate_feed: Path):
+    H.require(ref_feed.is_dir(), f"{label} reference feed does not exist: {ref_feed}")
+    H.require(candidate_feed.is_dir(), f"{label} candidate feed does not exist: {candidate_feed}")
+    same = ref_feed.resolve() == candidate_feed.resolve() or os.path.samefile(ref_feed, candidate_feed)
+    H.require(not same, f"{label} reference feed and candidate feed point to the same directory: {ref_feed}")
 
 
 def legacy(work, old_feed, feed):
     old_feed, feed = old_feed.resolve(), feed.resolve()
-    version = ET.parse(ROOT / "Directory.Build.props").findtext(".//Version")
-    for package in SUPPORT:
-        require(not list(feed.glob(f"{package}.*.nupkg")), f"Unexpected standalone {package}")
-    for package in (HOST, APP):
-        old = metadata(old_feed, package, version)
-        new = metadata(feed, package, version)
-        require(old and old == new, f"Dependency metadata changed in {package}: {old} -> {new}")
-    _, old, _ = restore(work / "old", old_feed, version, previous=True)
-    project, current, env = restore(work / "current", feed, version, previous=False)
-    compare(work, old, current)
-    run("dotnet", "publish", project, *COMMON, "--no-restore", f"-p:RaviaVersion={version}", env=env)
+    _reject_aliased_feeds("legacy", old_feed, feed)
+    version = H.repo_version()
+    for package in H.SUPPORT:
+        H.require(not list(feed.glob(f"{package}.*.nupkg")), f"Unexpected standalone {package}")
+    for package in (H.HOST, H.APP):
+        old, _ = H.package_metadata(old_feed, package, version)
+        new, _ = H.package_metadata(feed, package, version)
+        H.require(old and old == new, f"Dependency metadata changed in {package}: {old} -> {new}")
+    _, old, _ = _restore_legacy_host(work / "old", old_feed, version, previous=True)
+    project, current, env = _restore_legacy_host(work / "current", feed, version, previous=False)
+    _compare_host(work, old, current)
+    H.run("dotnet", "publish", project, *H.COMMON, "--no-restore", f"-p:RaviaVersion={version}", env=env)
     generated = list((project.parent / "obj").rglob("MainActivity.g.cs"))
-    require(generated and all("global::Ravia.Host.Android.AndroidRaviaActivity" in file.read_text()
-                              for file in generated), "Missing or unexpected CNG activity")
-    verify_publish(project, lean_build=False)
+    H.require(generated and all("global::Ravia.Host.Android.AndroidRaviaActivity" in file.read_text()
+                                for file in generated), "Missing or unexpected CNG activity")
+    H.verify_publish(project)
+
+
+def _extract_archive_targets(feed: Path, package: str, version: str):
+    with zipfile.ZipFile(feed / f"{package}.{version}.nupkg") as zf:
+        return {n: zf.read(n).decode("utf-8") for n in sorted(zf.namelist()) if n.endswith(".targets")}
+
+
+def adapters_legacy(work, pre_dx3_feed, feed, only=None, manifest_path=None):
+    pre_dx3_feed, feed = pre_dx3_feed.resolve(), feed.resolve()
+    _reject_aliased_feeds("adapters-legacy", pre_dx3_feed, feed)
+    # M10: frozen reference manifest verification is mandatory and fails closed if missing.
+    default_feed = (H.ROOT / "artifacts/nuget-pre-dx3").resolve()
+    default_manifest = (H.ROOT / "artifacts/dx3/w1/nuget-pre-dx3.sha256").resolve()
+    if manifest_path is not None:
+        chosen_manifest = manifest_path.resolve()
+    elif pre_dx3_feed == default_feed:
+        chosen_manifest = default_manifest
+    else:
+        H.require(
+            False,
+            f"Alternate --pre-dx3-feed ({pre_dx3_feed}) requires an explicit approved --manifest <sha256-file>",
+        )
+    H.verify_feed_sha256_manifest(pre_dx3_feed, chosen_manifest)
+    version = H.repo_version()
+    for label, target_feed in (("pre-dx3", pre_dx3_feed), ("candidate", feed)):
+        for forbidden in H.SUPPORT:
+            H.require(not list(target_feed.glob(f"{forbidden}.*.nupkg")),
+                      f"Unexpected standalone {forbidden} in {label} feed {target_feed}")
+    for package in (H.HOST, H.APP):
+        old, _ = H.package_metadata(pre_dx3_feed, package, version)
+        new, _ = H.package_metadata(feed, package, version)
+        H.require(old and old == new, f"Dependency metadata changed in {package}: {old} -> {new}")
+
+    selected = [s for s in H.ADAPTERS if not only or s.slug == only]
+    H.require(selected, f"Unknown adapter filter {only!r}")
+    for spec in selected:
+        old_groups, old_names = H.verify_adapter_package(pre_dx3_feed, spec, version)
+        new_groups, new_names = H.verify_adapter_package(feed, spec, version)
+        H.require(old_groups == new_groups,
+                  f"Dependency metadata changed in {spec.package}: {old_groups} -> {new_groups}")
+        H.require(sorted(old_names) == sorted(new_names),
+                  f"Packaged file set changed in {spec.package}: {sorted(old_names)} -> {sorted(new_names)}")
+        old_targets = _extract_archive_targets(pre_dx3_feed, spec.package, version)
+        new_targets = _extract_archive_targets(feed, spec.package, version)
+        H.require(old_targets == new_targets, f"Packaged .targets content changed in {spec.package}")
+
+        extra_inspect = ("-p:RaviaCameraEnableMlKitBarcode=true",) if spec.key == "Camera" else ()
+        _, old_asm, _, _, old_props, old_ref_dir, old_ravia = H.restore_adapter_feed(
+            work / f"pre-dx3-{spec.slug}", pre_dx3_feed, version, spec, extra_inspect_args=extra_inspect)
+        project, new_asm, env, props, new_props, new_ref_dir, new_ravia = H.restore_adapter_feed(
+            work / f"candidate-{spec.slug}", feed, version, spec, extra_inspect_args=extra_inspect)
+        H.require(old_ravia == new_ravia,
+                  f"Resolved package graph/versions changed for {spec.package}: {old_ravia} -> {new_ravia}")
+        H.require(old_props == new_props,
+                  f"Evaluated consumer build properties/assets changed for {spec.package}: {old_props} -> {new_props}")
+        H.require(old_ref_dir == new_ref_dir,
+                  f"Android reference pack changed for {spec.package}: {old_ref_dir} -> {new_ref_dir}")
+
+        H.compare_precompiled_adapter(work, old_asm, new_asm, new_ref_dir, spec)
+        H.run("dotnet", "publish", project, *H.COMMON, "--no-restore", *props, env=env)
+        generated = list((project.parent / "obj").rglob("MainActivity.g.cs"))
+        H.require(generated and all("global::Ravia.Host.Android.AndroidRaviaActivity" in file.read_text()
+                                    for file in generated),
+                  f"Missing or unexpected CNG activity for {spec.package}")
+        H.verify_publish(project, required_dex=(spec.dex_marker,))
+        print(f"Verified Feed B drop-in & clean-feed publish for {spec.package}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
-    modes.add_parser("lean")
+    lean_cmd = modes.add_parser("lean")
+    lean_cmd.add_argument("--only", choices=("core", "playback", "legacy-source", *(s.slug for s in H.ADAPTERS)))
     modes.add_parser("pack")
+    sp_cmd = modes.add_parser("source-and-pack")
+    sp_cmd.add_argument("--only", choices=("core", "playback", "legacy-source", *(s.slug for s in H.ADAPTERS)))
     packaged = modes.add_parser("legacy")
     packaged.add_argument("--previous-feed", required=True, type=Path)
     packaged.add_argument("--feed", required=True, type=Path)
+    adapters_pkg = modes.add_parser("adapters-legacy")
+    adapters_pkg.add_argument("--pre-dx3-feed", required=True, type=Path)
+    adapters_pkg.add_argument("--feed", required=True, type=Path)
+    adapters_pkg.add_argument("--manifest", default=None, type=Path)
+    adapters_pkg.add_argument("--only", choices=tuple(s.slug for s in H.ADAPTERS))
+    adapters_all = modes.add_parser("adapters-all")
+    adapters_all.add_argument("--pre-dx3-feed", required=True, type=Path)
+    adapters_all.add_argument("--feed", required=True, type=Path)
+    adapters_all.add_argument("--manifest", default=None, type=Path)
+    adapters_all.add_argument("--only", choices=tuple(s.slug for s in H.ADAPTERS))
     args = parser.parse_args()
-    require(os.environ.get("RAVIA_RUN_ID"), "Use tools/validation/cleanup.py gate -- as in README.md")
+    H.require(os.environ.get("RAVIA_RUN_ID"), "Use tools/validation/cleanup.py gate -- as in README.md")
     for key in ("RAVIA_REPO_ROOT", "RaviaRepoRoot"):
         os.environ.pop(key, None)
-    if ANDROID_SDK.is_dir():
-        COMMON.append(f"-p:AndroidSdkDirectory={ANDROID_SDK}")
-    scratch = ROOT / "artifacts"
+    if H.ANDROID_SDK.is_dir():
+        H.COMMON.append(f"-p:AndroidSdkDirectory={H.ANDROID_SDK}")
+    scratch = H.ROOT / "artifacts"
     scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="android-consumer-", dir=scratch) as directory:
         work = Path(directory)
         for file in ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"):
             (work / file).write_text("<Project />")
         if args.mode == "lean":
-            lean(work)
+            lean(work, only=args.only)
         elif args.mode == "pack":
             direct_pack(work)
             verify_three_references()
-        else:
+        elif args.mode == "source-and-pack":
+            lean(work, only=args.only)
+            (work / "direct-pack").mkdir(parents=True, exist_ok=True)
+            direct_pack(work / "direct-pack")
+            verify_three_references()
+        elif args.mode == "legacy":
             legacy(work, args.previous_feed, args.feed)
+        elif args.mode == "adapters-all":
+            lean(work, only=args.only)
+            (work / "direct-pack").mkdir(parents=True, exist_ok=True)
+            (work / "adapters-legacy").mkdir(parents=True, exist_ok=True)
+            direct_pack(work / "direct-pack")
+            verify_three_references()
+            adapters_legacy(work / "adapters-legacy", args.pre_dx3_feed, args.feed,
+                            only=args.only, manifest_path=args.manifest)
+        else:
+            adapters_legacy(work, args.pre_dx3_feed, args.feed, only=args.only, manifest_path=args.manifest)
 
 
 if __name__ == "__main__":

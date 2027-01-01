@@ -11,6 +11,7 @@ import subprocess
 import cleanup
 import inventory
 import jobs as model
+import native_flavor
 import results
 import runner
 import scheduler
@@ -196,7 +197,10 @@ def verify_scheduled_results(sched_report, run_items, manifest=None):
             continue
         cmd = runner.direct_command(item["command"])
         src_kind = results.kind(cmd)
-        projects = checks_meta.get(item["check"], {}).get("projects", ())
+        check_spec = checks_meta.get(item["check"], {})
+        projects = check_spec.get("projects", ())
+        expected_flavor = native_flavor.expected_flavor_for_check(check_spec) if manifest is not None else None
+        expected_mode = check_spec.get("native_mode") if manifest is not None else None
         log_text = rec.get("full_log") if rec.get("full_log") is not None else rec.get("log", "")
         ev = None
         job_problems = []
@@ -217,9 +221,30 @@ def verify_scheduled_results(sched_report, run_items, manifest=None):
                 assemblies=assemblies,
                 names=method_names,
             )
+            if expected_flavor is not None:
+                obs_flavor = rec.get("native_flavor")
+                rec["expected_native_flavor"] = expected_flavor
+                if not isinstance(obs_flavor, dict):
+                    ev.problems.append(
+                        f"Missing native_flavor inspection for scheduled suite {item['check']} "
+                        f"(expected {expected_flavor!r})"
+                    )
+                else:
+                    ev.native_flavor = obs_flavor.get("flavor")
+                    ev.expected_native_flavor = expected_flavor
+                    ev.problems.extend(obs_flavor.get("problems") or ())
+                    suite_stem = Path(projects[0]).stem if projects else item["check"]
+                    ev.problems.extend(native_flavor.verify_suite_flavors(
+                        {suite_stem: obs_flavor},
+                        {suite_stem: expected_flavor},
+                        [suite_stem],
+                        expected_modes={suite_stem: expected_mode} if expected_mode else None,
+                    ))
             rec["tests"] = ev.report()
             if rec.get("status") == "passed":
-                job_problems = results.judge(ev, projects, item.get("filter"), allowed_skips)
+                job_problems = results.judge(
+                    ev, projects, item.get("filter"), allowed_skips, expected_flavor=expected_flavor
+                )
                 if item.get("filter"):
                     job_problems += results.check_executed_filter_bounds(ev, expected_filter=item["filter"])
         elif src_kind == "cargo-package":
@@ -233,16 +258,43 @@ def verify_scheduled_results(sched_report, run_items, manifest=None):
                 allow_filtered=bool(item.get("filter")),
                 require_metadata=unwrapped[:1] == ["make"] and bool(results.NATIVE_TEST_TARGETS.intersection(unwrapped[1:])),
             )
+            if expected_flavor is not None:
+                rec["expected_native_flavor"] = expected_flavor
+                rec["native_flavor"] = {
+                    "flavor": ev.native_flavor, "features": list(ev.features), "verified_by": "cargo-metadata"
+                }
             rec["tests"] = ev.report()
             if rec.get("status") == "passed":
-                job_problems = results.judge(ev, projects, item.get("filter"), allowed_skips)
+                job_problems = results.judge(
+                    ev, projects, item.get("filter"), allowed_skips, expected_flavor=expected_flavor
+                )
                 if item.get("filter"):
                     job_problems += results.check_executed_filter_bounds(ev, expected_filter=item["filter"])
         elif src_kind in ("cargo", "node"):
             ev = results.read_log(src_kind, log_text)
+            if src_kind == "cargo" and expected_flavor is not None:
+                ws = native_flavor.verify_cargo_workspace_command(
+                    cmd, log_text, expected_flavor, check_spec.get("features", ())
+                )
+                rec["expected_native_flavor"] = expected_flavor
+                rec["native_flavor"] = ws
+                ev.native_flavor = ws["flavor"]
+                ev.expected_native_flavor = expected_flavor
+                ev.problems.extend(ws["problems"])
             rec["tests"] = ev.report()
             if rec.get("status") == "passed":
-                job_problems = results.judge(ev, projects, item.get("filter"), allowed_skips)
+                job_problems = results.judge(
+                    ev, projects, item.get("filter"), allowed_skips,
+                    expected_flavor=expected_flavor if src_kind == "cargo" else None,
+                )
+        elif expected_flavor is not None and results._unwrap_command(cmd)[:1] == ["cargo"]:
+            ws = native_flavor.verify_cargo_workspace_command(
+                cmd, log_text, expected_flavor, check_spec.get("features", ())
+            )
+            rec["expected_native_flavor"] = expected_flavor
+            rec["native_flavor"] = ws
+            if rec.get("status") == "passed":
+                job_problems = list(ws["problems"])
 
         if job_problems:
             rec["status"] = "failed"
@@ -359,10 +411,20 @@ def resolve_coverlet_adapter_dir(assets_path):
 def cmd_test_instrumented(args):
     """Internal helper: run coverage-instrumented tests against a private writable copy of bin/."""
     src_dir = Path(args.bin_dir).resolve()
-    dst_dir = Path(args.tmp).resolve() / "inst-bin"
+    dst_dir = Path(args.tmp).resolve() / "bin" / "inst"
     if dst_dir.exists():
         shutil.rmtree(dst_dir)
+    dst_dir.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src_dir, dst_dir)
+    # H18: carry the originating build stamp to <tmp>/obj/inst so native_flavor verifies the actual private bin/inst copy.
+    src_obj = native_flavor._obj_dir_for_output(src_dir)
+    if src_obj is not None:
+        src_stamp = src_obj / "ravia-native-asset.stamp"
+        if src_stamp.is_file():
+            dst_obj = native_flavor._obj_dir_for_output(dst_dir)
+            if dst_obj is not None:
+                dst_obj.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_stamp, dst_obj / "ravia-native-asset.stamp")
     dll = dst_dir / args.assembly
     cmd = [
         "dotnet", "test", str(dll),

@@ -933,8 +933,8 @@ pub static SVG_FONT_WRITERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn m5a2_svg_custom_font_dedup_disposal_and_asymmetric_fit() {
     const TEST_FAMILY_ID: u16 = 777;
     let font_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../samples/Ravia.Samples.M4b/assets/fonts/RaviaDisplay.ttf");
-    let font_bytes = std::fs::read(&font_path).expect("read RaviaDisplay.ttf");
+        .join("../ravia_text/assets/RaviaFallback-Regular.ttf");
+    let font_bytes = std::fs::read(&font_path).expect("read RaviaFallback-Regular.ttf");
 
     let _guard = SVG_FONT_WRITERS.lock().unwrap();
     let mut ctx1 = RaviaContext::new();

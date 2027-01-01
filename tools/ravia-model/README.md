@@ -25,7 +25,7 @@ These two commands are the only ones that download anything. `node_modules/` and
 | `ktx2.mjs` | Reads KTX2 and removes levels above `MaxTextureSize` |
 | `fetch.mjs` | The download |
 | `test/*.test.mjs` | The tests: tool and list, reader, textures and threads, limits |
-| `test/fixtures.mjs` | Writes the models in `tests/Ravia.Three.Tests/Loaders/Fixtures/optimized` |
+| `test/fixtures.mjs` | Writes the models in `assets/fixtures/models/gltf/optimized` |
 
 ## The list
 

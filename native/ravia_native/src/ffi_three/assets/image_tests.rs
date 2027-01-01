@@ -96,7 +96,7 @@ macro_rules! fixture {
     ($name:literal) => {
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../tests/Ravia.Three.Tests/Loaders/Fixtures/",
+            "/../../assets/fixtures/images/",
             $name
         ))
         .as_slice()

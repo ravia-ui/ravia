@@ -434,15 +434,17 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
         self.assertEqual("full", plan["mode"])
         extras = {item["check"]: item for item in plan["integration_extras"]}
         consumer = extras["android.consumers"]
+        self.assertIn("android.source-and-pack", extras)
         self.assertIn("package.pack", extras)
+        self.assertIn("android.source-and-pack", consumer["depends"])
         self.assertIn("package.pack", consumer["depends"])
-        self.assertEqual(["make", "check-android-consumers", "PREVIOUS_FEED=artifacts/nuget-previous"],
+        self.assertEqual(["make", "check-android-consumers", "PREVIOUS_FEED=artifacts/nuget-previous", "LEGACY_ONLY=1"],
                          consumer["command"])
         self.assertLessEqual({"dotnet", "maui-mobile", "Android SDK", "Android NDK", "cargo", "python3",
                               "artifacts/nuget-previous"}, set(consumer["tools"]))
 
     def test_all_manifest_modules_have_canonical_layer_and_owner_matching_inventory(self):
-        self.assertEqual(80, len(self.manifest["modules"]))
+        self.assertEqual(88, len(self.manifest["modules"]))
         for module in self.manifest["modules"]:
             mid = module["id"]
             self.assertIn(mid, inventory_audit.AREA_BY_MODULE, mid)
@@ -522,6 +524,218 @@ class LiveRepositoryOwnershipAndSeparationTests(unittest.TestCase):
         ravia_entry, = [c for c in maps_plan["checks"] if c["check"] == "test.ravia"]
         self.assertIsNone(ravia_entry["filter"])
         self.assertIn("sibling edge to tests-ravia", " ".join(ravia_entry["reasons"]))
+
+    def test_dx3_w1_private_consumers_and_android_adapter_pack_targets_routing(self):
+        # Moved sample tests stay covered on private edits to native layers and controls.
+        sw_plan = self._plan("native/ravia_software/src/canvas.rs")
+        self.assertIn("test.samples.m14", {c["check"] for c in sw_plan["checks"]})
+        three_prod = self._plan("native/ravia_gpu/src/three_producer.rs")
+        self.assertLessEqual({"test.three", "test.samples.m10", "test.three.video"},
+                             {c["check"] for c in three_prod["checks"]})
+        slider_plan = self._plan("src/Ravia.Controls/Inputs/Slider.cs")
+        self.assertLessEqual({"test.samples.m14", "test.samples.m15", "test.samples.m16", "test.samples.m16.web"},
+                             {c["check"] for c in slider_plan["checks"]})
+        # Core Android host edits select optional pack + adapter consumer checks.
+        core_plan = self._plan("src/Ravia.Host.Android.Core/IAndroidHostHooks.cs")
+        self.assertLessEqual({"package.pack-optional", "android.adapter-consumers"},
+                             {c["check"] for c in core_plan["integration_extras"]})
+        # Shared Android adapter pack targets affect all 5 Android adapters without pulling iOS extras.
+        pack_targets = "tools/Ravia.AndroidAdapterPack.targets"
+        self.assertEqual(["device-features"], planner.owners(self.manifest, pack_targets))
+        pack_plan = self._plan(pack_targets)
+        affected_nodes = {a["node"] for a in pack_plan["affected"]}
+        for adapter in ("Audio", "Billing", "Camera", "PushNotifications", "WebView"):
+            self.assertIn(f"src/Ravia.{adapter}.Android/Ravia.{adapter}.Android.csproj", affected_nodes)
+        self.assertLessEqual({"package.pack-optional", "android.adapter-consumers"},
+                             {c["check"] for c in pack_plan["integration_extras"]})
+        self.assertNotIn("aot.mobile-ios", {c["check"] for c in pack_plan["integration_extras"]})
+
+    def test_h12_and_m13_android_probes_factor_shared_source_and_pack_without_duplication(self):
+        # M13: lean + direct pack + Three live in shared `android.source-and-pack` (no package.pack dep),
+        # while `android.consumers` (Feed A, LEGACY_ONLY=1) and `android.adapter-consumers` (Feed B, adapters-legacy)
+        # depend on `android.source-and-pack` so full integration runs lean+pack+Three ONCE!
+        sp_check = self.manifest["checks"]["android.source-and-pack"]
+        self.assertIn("source-and-pack", sp_check["command"])
+        self.assertNotIn("package.pack", sp_check["depends"])
+        self.assertNotIn("package.pack-optional", sp_check["depends"])
+
+        adapter_check = self.manifest["checks"]["android.adapter-consumers"]
+        self.assertIn("adapters-legacy", adapter_check["command"])
+        self.assertIn("--manifest", adapter_check["command"])
+        self.assertIn("artifacts/dx3/w1/nuget-pre-dx3.sha256", adapter_check["tools"])
+        self.assertEqual(["android.source-and-pack", "package.pack-optional"], adapter_check["depends"])
+
+        # Android-only adapter edit selects android.source-and-pack + android.adapter-consumers + package.pack-optional,
+        # without dragging in package.pack!
+        audio_plan = self._plan("src/Ravia.Audio.Android/AndroidAudioService.cs")
+        audio_extras = {c["check"] for c in audio_plan["integration_extras"]}
+        self.assertLessEqual({"android.source-and-pack", "android.adapter-consumers", "package.pack-optional"}, audio_extras)
+        self.assertNotIn("package.pack", audio_extras)
+
+        # Portable adapter edit reaches its Android adapter transitively -> selects shared source-and-pack + Feed B!
+        cam_plan = self._plan("src/Ravia.Camera/CameraView.cs")
+        cam_extras = {c["check"] for c in cam_plan["integration_extras"]}
+        self.assertLessEqual({"android.source-and-pack", "android.adapter-consumers", "package.pack-optional"}, cam_extras)
+
+        # Core/Host Android edits select shared source-and-pack + Feed A + Feed B!
+        core_plan = self._plan("src/Ravia.Host.Android.Core/IAndroidHostHooks.cs")
+        core_extras = {c["check"] for c in core_plan["integration_extras"]}
+        self.assertLessEqual(
+            {"android.source-and-pack", "android.consumers", "android.adapter-consumers",
+             "package.pack", "package.pack-optional"},
+            core_extras,
+        )
+
+        # Unrelated Apple adapter edit must NOT select Android probes.
+        apple_plan = self._plan("src/Ravia.Audio.Apple/AppleAudioService.cs")
+        apple_extras = {c["check"] for c in apple_plan["integration_extras"]}
+        self.assertNotIn("android.source-and-pack", apple_extras)
+        self.assertNotIn("android.consumers", apple_extras)
+        self.assertNotIn("android.adapter-consumers", apple_extras)
+
+    def test_m8_m16_program_selects_app_build_and_focused_startup_without_general_ravia_suite(self):
+        import choice
+        prog_plan = self._plan("samples/Ravia.Samples.M16/Program.cs")
+        check_ids = {c["check"] for c in prog_plan["checks"]}
+        self.assertIn("build.sample-m16", check_ids)
+        self.assertIn("test.samples.m16", check_ids)
+        self.assertNotIn("test.ravia", check_ids)
+        self.assertNotIn("test.runtime", check_ids)
+        self.assertNotIn("test.samples.m14", check_ids)
+
+        q = choice.quick(prog_plan, self.manifest, ROOT)
+        self.assertIn("test.samples.m16", q.chosen)
+        self.assertEqual("FullyQualifiedName~M16StartupTests", q.chosen["test.samples.m16"]["filter"])
+
+    def test_m5_m6_android_consumer_compile_link_and_feed_manifest_guards(self):
+        import importlib.util
+        import tempfile
+        import hashlib
+        helpers_spec = importlib.util.spec_from_file_location(
+            "android_consumer_helpers", ROOT / "tests/AndroidHostConsumers/helpers.py"
+        )
+        helpers_mod = importlib.util.module_from_spec(helpers_spec)
+        sys.modules[helpers_spec.name] = helpers_mod
+        helpers_spec.loader.exec_module(helpers_mod)
+        verify_spec = importlib.util.spec_from_file_location(
+            "android_consumer_verify", ROOT / "tests/AndroidHostConsumers/verify.py"
+        )
+        verify_mod = importlib.util.module_from_spec(verify_spec)
+        sys.modules[verify_spec.name] = verify_mod
+        verify_spec.loader.exec_module(verify_mod)
+
+        # M5: Linking src/Ravia.Video.Android/AndroidVideoFrameRules.cs conditionally or late before CoreCompile MUST fail closed!
+        import os
+        import subprocess
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory(prefix="ravia-m5-") as tmp:
+            tmp_path = Path(tmp)
+            for fname in ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"):
+                (tmp_path / fname).write_text("<Project />", encoding="utf-8")
+            probe_dir = tmp_path / "LeanAudio"
+            probe_dir.mkdir()
+            ok_main = probe_dir / "MainActivity.cs"
+            ok_main.write_text("public static class MainActivity {}\n", encoding="utf-8")
+            forbidden_link = ROOT / "src/Ravia.Video.Android/AndroidVideoFrameRules.cs"
+            # Conditional <Compile Condition="'$(RaviaBuildAndroidNativeRust)' == 'true'"> + late BeforeCompile addition!
+            proj_file = probe_dir / "LeanAudio.csproj"
+            proj_file.write_text(
+                '<Project Sdk="Microsoft.NET.Sdk">\n'
+                '  <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>disable</ImplicitUsings></PropertyGroup>\n'
+                '  <ItemGroup Condition="\'$(RaviaBuildAndroidNativeRust)\' == \'true\'">\n'
+                f'    <Compile Include="{forbidden_link}" Link="LinkedVideo.cs" />\n'
+                '  </ItemGroup>\n'
+                '  <Target Name="InjectLateLink" BeforeTargets="BeforeCompile">\n'
+                f'    <ItemGroup><Compile Include="{ROOT / "src/Ravia.Video.Android/AndroidVideoPlugin.cs"}" /></ItemGroup>\n'
+                '  </Target>\n'
+                '</Project>\n',
+                encoding="utf-8",
+            )
+            audit_args = helpers_mod.compile_audit_args(probe_dir)
+            proc = subprocess.run(
+                ["dotnet", "msbuild", str(proj_file), "-nr:false", "-nologo",
+                 "-t:BeforeCompile,_RaviaRecordCompileInputs", "-p:RaviaBuildAndroidNativeRust=true", *audit_args],
+                cwd=tmp_path, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(0, proc.returncode, proc.stdout + proc.stderr)
+            recorded = helpers_mod.read_compile_audit_inputs(probe_dir, "LeanAudio")
+            self.assertTrue(any(p.endswith("AndroidVideoFrameRules.cs") for p in recorded), recorded)
+            self.assertTrue(any(p.endswith("AndroidVideoPlugin.cs") for p in recorded), recorded)
+            with self.assertRaises(RuntimeError) as ctx:
+                helpers_mod.check_compile_input_paths(
+                    "LeanAudio probe", recorded,
+                    probe_dir=probe_dir, repo_root=ROOT, allowed_src_projects=(),
+                )
+            self.assertIn("AndroidVideoFrameRules.cs", str(ctx.exception))
+            self.assertIn("AndroidVideoPlugin.cs", str(ctx.exception))
+
+        # M6 & M10: Aliased feeds, tampered manifests, missing default manifest, and alternate feed without --manifest MUST fail closed!
+        with tempfile.TemporaryDirectory(prefix="ravia-m6-") as tmp:
+            feed_dir = Path(tmp) / "feed"
+            cand_dir = Path(tmp) / "cand"
+            feed_dir.mkdir()
+            cand_dir.mkdir()
+            pkg = feed_dir / "Ravia.Audio.Android.0.1.0.nupkg"
+            pkg.write_bytes(b"v1")
+            link_dir = Path(tmp) / "alias"
+            link_dir.symlink_to(feed_dir)
+            with self.assertRaises(RuntimeError):
+                verify_mod._reject_aliased_feeds("adapters-legacy", feed_dir, feed_dir)
+            with self.assertRaises(RuntimeError):
+                verify_mod._reject_aliased_feeds("adapters-legacy", feed_dir, link_dir)
+
+            manifest_file = Path(tmp) / "feed.sha256"
+            digest = hashlib.sha256(b"v1").hexdigest()
+            manifest_file.write_text(f"{digest}  artifacts/nuget-pre-dx3/{pkg.name}\n", encoding="utf-8")
+            helpers_mod.verify_feed_sha256_manifest(feed_dir, manifest_file)
+            pkg.write_bytes(b"tampered")
+            with self.assertRaises(RuntimeError):
+                helpers_mod.verify_feed_sha256_manifest(feed_dir, manifest_file)
+
+            # M10: alternate --pre-dx3-feed without explicit --manifest fails closed!
+            with self.assertRaises(RuntimeError) as alt_ctx:
+                verify_mod.adapters_legacy(Path(tmp) / "work", feed_dir, cand_dir, manifest_path=None)
+            self.assertIn("--manifest", str(alt_ctx.exception))
+
+            # M10: missing default manifest on default feed path fails closed (never silently skips)!
+            fake_root = Path(tmp) / "fake-repo"
+            def_feed = fake_root / "artifacts/nuget-pre-dx3"
+            def_feed.mkdir(parents=True)
+            (def_feed / "Ravia.0.1.0.nupkg").write_bytes(b"x")
+            with patch.object(verify_mod.H, "ROOT", fake_root):
+                with self.assertRaises(RuntimeError) as miss_ctx:
+                    verify_mod.adapters_legacy(Path(tmp) / "work2", def_feed, cand_dir, manifest_path=None)
+            self.assertIn("Missing frozen feed checksum manifest", str(miss_ctx.exception))
+
+        # H20 & M15: standalone `make check-android-consumers` invokes `source-and-pack` (stopping immediately if
+        # lean fails even when pack would succeed) and forwards `--manifest` for default and alternate PRE_DX3_FEED!
+        mk_default = subprocess.run(
+            ["make", "-n", "check-android-consumers", "PREVIOUS_FEED=artifacts/nuget-previous",
+             "PRE_DX3_FEED=artifacts/nuget-pre-dx3"],
+            cwd=ROOT, capture_output=True, text=True, check=True,
+        ).stdout
+        self.assertIn("verify.py source-and-pack", mk_default)
+        self.assertNotIn("verify.py lean;", mk_default)
+        self.assertIn("--manifest", mk_default)
+        self.assertIn("artifacts/dx3/w1/nuget-pre-dx3.sha256", mk_default)
+
+        mk_alt = subprocess.run(
+            ["make", "-n", "check-android-consumers", "PREVIOUS_FEED=artifacts/nuget-previous",
+             "PRE_DX3_FEED=/custom/feed-b", "PRE_DX3_MANIFEST=/custom/feed-b.sha256"],
+            cwd=ROOT, capture_output=True, text=True, check=True,
+        ).stdout
+        self.assertIn("--pre-dx3-feed \"/custom/feed-b\"", mk_alt)
+        self.assertIn("--manifest \"/custom/feed-b.sha256\"", mk_alt)
+
+        # H20 runtime proof: inside `source-and-pack`, a failing `lean` aborts BEFORE `direct_pack` can mask it!
+        pack_called = []
+        with patch.dict(os.environ, {"RAVIA_RUN_ID": "test-h20"}), \
+                patch.object(verify_mod, "lean", side_effect=RuntimeError("lean probe failed")), \
+                patch.object(verify_mod, "direct_pack", side_effect=lambda *a, **k: pack_called.append(True)), \
+                patch.object(sys, "argv", ["verify.py", "source-and-pack"]):
+            with self.assertRaisesRegex(RuntimeError, "lean probe failed"):
+                verify_mod.main()
+        self.assertEqual([], pack_called)
 
 
 if __name__ == "__main__":

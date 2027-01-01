@@ -99,7 +99,7 @@ public sealed partial class App : RaviaComponent
             return nextToExe;
         }
 
-        return Path.Combine(Directory.GetCurrentDirectory(), "samples", "Ravia.Samples.M3b", "Assets", "sample-clip.mp4");
+        return Path.Combine(Directory.GetCurrentDirectory(), "assets", "fixtures", "video", "sample-clip.mp4");
     }
 
     private void OpenVideoFile()

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../AdapterCommon.props" />
+  <PropertyGroup>
+    <ApplicationId>dev.raviaui.verification.leancamera</ApplicationId>
+  </PropertyGroup>
+  <Import Project="$(RaviaAndroidSourceRoot)/src/Ravia.Camera.Android/buildTransitive/Ravia.Camera.Android.targets" />
+  <ItemGroup>
+    <ProjectReference Include="$(RaviaAndroidSourceRoot)/src/Ravia.Camera.Android/Ravia.Camera.Android.csproj" />
+  </ItemGroup>
+</Project>

@@ -7,7 +7,7 @@ import { readModel } from '../gltf.mjs';
 import { optimize } from '../optimize.mjs';
 import { everything, glb, stripes } from './models.mjs';
 
-export const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../tests/Ravia.Three.Tests/Loaders/Fixtures');
+export const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets/fixtures/models/gltf');
 
 /** Source, output and options of each fixture, relative to the fixture folder. */
 export const PAIRS = [
