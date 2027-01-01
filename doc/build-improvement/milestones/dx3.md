@@ -39,7 +39,7 @@
 - [x] C verifies thin hosts, portable platform capabilities and target-specific adapters.
 - [x] D verifies closure and actual execution. Record approved combined results and remaining obligations.
 
-**1 January 2027.** All 22 checks of the full run have passed. Desktop AOT needed a [rerun](../dx3-evidence.md#full-run) that the user accepted. D: ready to commit. W4 is not released. [W3 results](../dx3-evidence.md#w3-results).
+**1 January 2027.** All 22 checks of the full run have passed. Desktop AOT needed a [rerun](../dx3-evidence.md#full-run) that the user accepted. W3 is committed and verified at `2c277e48`. W4 awaits release. [W3 results](../dx3-evidence.md#w3-results).
 
 ## W4 · Features
 
@@ -48,21 +48,32 @@
 - [ ] C verifies Maps, MapLibre and remaining Android plugins, retaining source isolation and legacy packages.
 - [ ] Each change includes tests, fixtures, graph and selection. D checks [acceptance cases](../dx3.plan.md#independence-acceptance-cases), case parity and observed costs. Record combined exit.
 
-## W5 · Incremental builds
+## W5 · One integration for both parts
+
+### W5.1 · Unify the engine
+
+- [ ] Before edits, freeze supported targets, existing exports, package consumers and feature-dependent assertions using [saved evidence](../performance.md#native-build-overlap). Record owners and rollback.
+- [ ] A moves the Three adapter and its tests to the façade. Verify the shared device, queue, encoder and viewport targets, exclusive attachment, release, reset and idle behavior. Keep GPU conversion helpers local.
+- [ ] Coordinator enables `make test-native-layer CRATE=ravia_three` and registers `test.native.three`. D checks [independent renderer execution](../dx3.plan.md#renderer-checks), scene sorting, zero-match rejection, GPU resource reservations and the replacement façade fixture. Reject dependencies in both directions between renderers. Confirm a private Three edit selects no sibling suite for focused feedback.
+- [ ] B verifies unset, true and false for desktop fallback, forced selection, direct creation, capability reporting, GPU startup and mobile policy with Source and Prebuilt apps. No native recompilation for the switch.
+- [ ] C verifies one payload per supported target, clean 2D and Three restores, legacy IDs and selectors, mixed-version diagnostics, C++ linkage, notices, iOS exports and Android alignment. Update CLI, templates and Learn.
+- [ ] Coordinator replaces obsolete gates and output directories with the [new matrix](../dx3.plan.md#unified-engine). D reconciles conditional cases, coverage, actual library identity, M6b and application consumers. Share the combined inputs with W5.2.
+
+### W5.2 · Incremental builds
 
 - [ ] A verifies managed no-op behavior, private edits and generator invalidation.
-- [ ] B verifies package-local changes and compatible engine restaging with stale and wrong-flavor rejection.
-- [ ] C verifies sample-only and shared-input behavior. D confirms identities, build counts and combined exit.
+- [ ] B verifies crate-local changes, Three, software and `RAVIA_BASISU_FULL_INIT` invalidation, packaging/AOT producer reuse, dynamic restaging and static relinking. Reject stale, incomplete and incompatible artifacts.
+- [ ] C verifies sample-only and shared-input behavior. D confirms identities and producer counts. Complete fresh-context review and one approved full W5 integration with all applicable extras.
 
 ## W6 · Execution and CI
 
 - [x] Initial parallel Integration coverage runner landed in `28392d39`. [Scope and limitations](../dx3-evidence.md#faster-integration-suite).
-- [ ] A settles the final copy change in the next applicable run, reduces demonstrated duplicated work and evaluates the second-group barrier.
+- [ ] A reduces demonstrated duplicate work and evaluates the second-group barrier. [W3](../dx3-evidence.md#full-run) verified the earlier copy change.
 - [ ] B demonstrates speed, resource safety and exact parity for each promoted group. Keep other combinations serial.
-- [ ] C verifies package and AOT deduplication. D confirms coverage, observed timing, safe fallback and combined exit.
+- [ ] C compares pack traversal and isolated Android probes. Preserve both feed histories, M2c and M10, device/simulator and dev/Release obligations. D confirms package parity, coverage, observed timing, safe fallback and combined exit.
 
 ## W7 · Acceptance
 
-- [ ] Reconcile architecture, delivery evidence and B1–B8. Verify only missing or invalidated proof. Report actual gains, estimates and gaps separately.
+- [ ] Reconcile architecture, independent edit routes, unified engine identities and B1–B8. Report linked app and package sizes, cold start, memory, frame time, allocation and idle behavior. Verify only missing or invalidated proof. Separate actual gains, estimates and gaps.
 - [ ] Review accumulated obligations and record applicable combined verification, D verdict, coordinator decision and named unverified targets.
 - [ ] Update user-facing commands, guidance, performance register and handoff. No automatic release, push or verified-ref update.

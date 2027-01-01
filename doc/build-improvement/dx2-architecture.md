@@ -65,6 +65,8 @@ flowchart TD
 
 ## Native architecture
 
+**DX3 transition.** The diagram below records DX2 and remains applicable through W4. Use the [W5.1 target graph](dx3.plan.md#unified-engine) for the next migration. The façade will compose both renderers and Three, with the Three adapter outside the generic GPU crate. The seven logical layers and independent test selection still apply.
+
 Every box beginning with `ravia_` is an internal Rust package or the existing façade. Only the façade owns exported C calls, context identity and error translation. Compile and test a package with its prerequisites. A downstream engine, managed consumer or sample must never become its test dependency.
 
 ```mermaid

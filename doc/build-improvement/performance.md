@@ -16,7 +16,24 @@ These are observed wall times. Do not combine overlapping tasks, compare CI with
 | DX3 W3 wave | `a18eb6e4` | 1h31m | [22 checks](dx3-evidence.md#full-run), includes CI and a failed desktop AOT. Its rerun took 5m45s |
 | DX3 W3 CI | `a18eb6e4` | 39m22s | 5,922 cases in 32 suites |
 | DX3 W2 CI | `68efe736` | 37m46s | 5,764 cases in 32 suites |
-| Parallel Integration inside CI | `b3e65c17` | 35m19s | [5,767 cases](dx3-evidence.md#faster-integration-suite). Later copy changes in `28392d39` had a short check only. No final CI duration for that version |
+| Parallel Integration inside CI | `b3e65c17` | 35m19s | [5,767 cases](dx3-evidence.md#faster-integration-suite). [W3](dx3-evidence.md#full-run) verified the later copy changes in `28392d39` together with the foundation changes |
+
+### Native build overlap
+
+Use these observations to prioritize [W5](dx3.plan.md#unified-engine). On 1 January 2027 the W3 integration ledger recorded tree `a18eb6e43507c9c8707031e393b3a474372f0eb3` on macOS arm64, .NET 11.0.100 and rustc 1.95.0. See `artifacts/dx3/w3/{wave-ledger.json,wave-logs/}`. The run shared outputs and overlapping jobs. These individual observations include warm outputs. See [W3 results](dx3-evidence.md#full-run) for the accepted desktop AOT rerun.
+
+| Workflow | Observed | What W5 should change |
+|---|---:|---|
+| `make ci` | 39m22s | Rust default passed 520 cases. Three passed 569 including all 520 crate/test names. Check conditional assertions before retiring duplicated execution. Keep M6b separate |
+| `make build-three` | 160s | Retire the separate target directory and default-engine absence check. Retain the required Debug and Release outputs |
+| `make check-software-optout` | 94s | Replace the extra source engine and symbol exclusion test with managed permission tests and real app smoke proof |
+| `make check-rust-mobile` | 250s | Eight engine checks become three, plus the same three fixture checks |
+| `tools/pack-nuget.sh` with all six optional switches including `--include-three` | 468s | The two native sets each target macOS, both iOS slices and Android. Reuse one set. Keep managed packages and all consumer scenarios |
+| `make aot-check` | 38.43s Rust step | A workspace rebuild followed packing. The enclosing check failed M0 timing. Match producer inputs before attributing the rebuild or claiming savings |
+
+**Size trade-off.** In the local `0.1.0-alpha.6` NuGet files the uncompressed macOS dynamic library grows from 9.19 to 10.65 MiB and the Android library from 11.40 to 13.26 MiB with Three. The [M14 linked desktop sample](../benchmarks/m14-sw3-report.md) grew by 113 KiB with software. These comparisons cannot predict final mobile app size or runtime cost. Record the combined impact from normal W5 validation.
+
+The preliminary 4–8 minute wave saving is an estimate only. Do not add concurrent durations, equate a retired check with saved wall time or repeat the W3 baseline. Compare like workloads and actual producer counts at the next required integration.
 
 ### DX3 W3 lane checks
 

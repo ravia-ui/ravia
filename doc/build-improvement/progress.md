@@ -4,27 +4,43 @@
 
 ## Current handoff
 
-- **W3 passed its full run** on tree `a18eb6e4` and is committed on `main`, above `10d665a4`. [Results, rerun and limits](dx3-evidence.md#full-run). The run also settles `28392d39`.
-- **Next step:** the user approves the move of the verified ref from `e8b5ae3f` to the W3 commit, the push and the removal of the W3 worktrees. Each needs its own approval.
-- The W3 lane worktrees `.worktrees/lane-dx3-w3-{a,b,c}` stay until their removal is approved. Preserve the unrelated worktrees.
+- **W3 passed its full run** on tree `a18eb6e4` and is committed on `main` at `2c277e48`. The verified ref advanced to that commit. [Results, accepted timing rerun and limits](dx3-evidence.md#full-run). The run also settles `28392d39`.
+- Check live Git state before dispatch. Preserve existing worktrees. A push or worktree removal requires separate approval.
 - **Before W4:** the user releases it and names an owner for the [four product findings](dx3-evidence.md#product-findings-without-an-owner), GitHub issues 18 to 21. W4 starts from the [input list](dx3-evidence.md#input-for-w4). DataGrid comes first in lane A, Video F1 and F3 first in lane B.
 - Physical devices, DRM, Windows, Linux, live Billing/FCM, F22/F23 and Video F1–F5 remain open. No new baseline campaign.
 
+**After W3.** W4 keeps existing engine checks and avoids new variants. [W5.1](dx3.plan.md#unified-engine) unifies Three and software in the native library. W5.2 reuses that output. Both share one W5 integration. Use the [saved overlap evidence](performance.md#native-build-overlap).
+
 ## Next-session prompt
 
+Sending this prompt releases W4 and assigns the coordinator to triage the four open findings. No behavior changes for those issues are authorized by this handoff.
+
 ```text
-Continue DX3 as integration coordinator. W3 is verified and committed on main.
-Read AGENTS.md and doc/build-improvement/{progress.md,dx3.plan.md,lanes/dx3.md,
-dx3-evidence.md (W3 results),milestones/dx3.md}.
+Start DX3 W4 as integration coordinator. I release W4 and assign you
+triage of issues #18–21. Track them separately and bring behavior
+changes to me for a decision.
 
-Check main, status, worktrees and refs/ravia/verified-integration. If the ref
-is still e8b5ae3f, compare the W3 commit with the tested tree
-(keep_results.py compare-commit, ledger artifacts/dx3/w3/wave-ledger.json) and
-ask me to approve the advance. Ask separately before pushing or removing the
-W3 worktrees.
+Read AGENTS.md and doc/build-improvement/{progress.md,dx3.plan.md
+§§3–7,lanes/dx3.md,milestones/dx3.md,dx3-evidence.md “Input for W4”,
+performance.md}. Check main, status, worktrees and the live verified
+ref. W3 was verified at 2c277e48. Review the intervening diff and use
+the current main HEAD as the W4 task base. Reuse saved measurements.
 
-Do not start W4 until I release it. Then start from "Input for W4": DataGrid
-first in lane A, Video F1 and F3 first in lane B.
+Record owners and shared files before dispatch. Run A–C in parallel
+in separate worktrees, with D independently checking expected cases,
+required consumers and forbidden work.
+
+A — DataGrid first, then TreeView, Navigation and RichText.
+B — Video F1/F3, then F2/F4/F5, Audio and Camera. Preserve public APIs
+    and third-party players. Move private policy only where compatible.
+C — Maps and MapLibre isolation, then Billing, WebView and Push.
+
+Move each responsibility with its tests, fixtures and validation routes.
+Keep current engine checks until W5. Use focused and affected checks
+per AGENTS.md. No lane-level full CI or repeated baseline benchmarks.
+Review the combined work before requesting approval for one full run.
+Ask before merging, committing, pushing, removing worktrees or moving
+the verified ref. Stop at W4.
 ```
 
 ## DX2 closing record

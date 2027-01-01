@@ -7,6 +7,7 @@
 | Reuse saved measurements before timing work | [Performance register](performance.md) |
 | Current state and next-session prompt | [Progress](progress.md) |
 | Understand DX3 scope, decisions and implementation | [Roadmap](roadmap.md) · [Detailed plan](dx3.plan.md) |
+| Plan one native engine with independent crates | [W5 composition, migration and reuse](dx3.plan.md#unified-engine) · [Saved build overlap](performance.md#native-build-overlap) |
 | Assign owners and combine concurrent changes | [DX3 waves and lanes](lanes/dx3.md) |
 | Find frozen edges, case and asset destinations, open decisions | [W0 ledger](dx3-w0-ledger.md) |
 | Track delivery and verify each exit | [Checklist](milestones/dx3.md) · [Evidence and measurements](dx3-evidence.md) |

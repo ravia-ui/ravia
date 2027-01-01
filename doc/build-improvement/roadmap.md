@@ -11,11 +11,21 @@
 | W2 | Managed test decomposition and playback characterization | Verified, Video policy deferred |
 | W3 | Rendering and platform contracts, runtime boundaries, zero-match guard | [Verified](dx3-evidence.md#w3-results) |
 | W4 | Controls, media and plugins with their final tests and selection | 4–7 |
-| W5 | Incremental managed, native and sample builds with compatible artifact reuse | 3–6 |
-| W6 | Shorter CI, bounded affected scheduling and packaging | 3–5 |
-| W7 | Reconcile evidence, settle gaps and record remaining obligations | 1–2 |
+| W5.1 | [Unify the native engine](dx3.plan.md#unified-engine), move the Three adapter, migrate software policy, packages and tests | 3–5 |
+| W5.2 | Reuse compatible managed, native and sample outputs across builds, packaging and AOT | 2–4 |
+| W6 | Shorter CI, bounded scheduling, package traversal and isolated Android publishes | 3–5 |
+| W7 | Verify layer independence, engine identity, footprint and actual elapsed gains. Settle gaps | 1–2 |
 
-**Estimate.** 11–20 engineering days remain after W3, from the rows above. The earlier range of 8–16 working days elapsed included W3. It assumed three implementers, independent review and available hardware. Reforecast from actual deliveries. The Integration optimization in `28392d39` is an earlier contribution to W6. Preserve it and its [verification limits](dx3-evidence.md#faster-integration-suite).
+**Estimate.** 13–23 engineering days after W3, including 5–9 for W5. These are effort estimates. Parallel lanes share hardware and the coordinator. Reforecast from actual deliveries. [W3 verified](dx3-evidence.md#full-run) the earlier W6 Integration optimization in `28392d39`.
+
+### One native engine, independent development
+
+W4 continues feature isolation under the current build rules. **W5.1 and W5.2 share one integration run.** First compose one `ravia_native` with Three and software for each supported target. Then optimize reuse of that engine. Keep target, profile and instrumentation differences. W6 schedules only proven compatible work.
+
+- Keep `Ravia.Three` and its add-ons optional for managed apps. The façade owns the Three viewport adapter. The 2D and 3D renderers share a `wgpu` device and queue at runtime. Neither crate depends on the other. Software rendering stays CPU-only.
+- Add [focused Three testing](dx3.plan.md#renderer-checks) alongside GPU and software. A private Three edit runs its own crate tests first. Test the adapter and shared resource lifecycle separately. Sharing a binary alone never selects another layer’s unit tests.
+- Keep GPU as the default. `RaviaEnableSoftwareRenderer=false` disables managed CPU rendering without another Rust build. Keep automatic mobile fallback off. Accept legacy flavor inputs and migrate old package references without duplicate native payloads.
+- Accept larger native binaries in place of the old size exclusions. Verify real app size, startup, memory, frame time, zero allocation and idle behavior during required checks. [Saved evidence](performance.md#native-build-overlap) guides priorities. Retain both M2c and M10 use cases.
 
 **Effective immediately.** Consult the [performance register](performance.md) before new timings. Use required runs to record gains. Independent review starts from archived evidence. Follow the [one-run integration contract](lanes/dx3.md#integration-contract), including the smaller final run for eligible waves and the separate release rules. No repeat baseline campaign.
 

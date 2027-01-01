@@ -2,7 +2,7 @@
 
 [Revised plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Exit checklist](milestones/dx3.md)
 
-The first review and its section references describe the original W0 plan. See the [W3–W7 revision](#revision-review) for the current schedule.
+The first review and its section references describe the original W0 plan. See the [W3–W7 revision](#revision-review), [W5 engine review](#w5-engine-review) and [current schedule](lanes/dx3.md).
 
 ## Verdict
 
@@ -78,3 +78,32 @@ Sound with fixes. The revised sequence keeps implementations, tests, build wirin
 ## Revision disposition
 
 Adopted A in the [gate matrix](dx3-evidence.md#gate-matrix). The [plan](dx3.plan.md#4-w3--foundation) includes standalone and stale-report tests. The [handoff](progress.md) and [schedule](lanes/dx3.md) account for the intervening Makefile change. W3 remains unreleased.
+
+## W5 engine review
+
+Independent review of the proposed W5 change, 1 January 2027. Earlier wave status statements above are historical.
+
+## Verdict
+Sound with fixes before W5 implementation.
+
+## Findings
+1. **[Major] GPU privacy blocks a wholesale adapter move.** `three_producer/canvas.rs` accesses private `SharedRenderer` fields and `video.rs` uses `pub(super) create_video_bind_group_layout`. Keep generic conversion helpers inside GPU. Move the exclusive producer and ownership to the façade. Specify how Three compilation signals reach `native_heap::release_after_compile` after removing the dependency.
+2. **[Major] Mobile producers are missing from §11.** `Ravia.Host.Android.Core.csproj` and `Ravia.Host.iOS.csproj` select separate roots, features and stamps. Android plugins partition outputs and `tests/AndroidHostConsumers/verify.py` asserts propagation. Include these files at W5 cutover. Test mixed legacy/default heads for duplicate writers and stale AAR or archive selection before W6 overlap.
+3. **[Major] Mobile permission remains ambiguous.** `Ravia.App.Native.props` defaults the property to true. Specify whether unset mobile apps can directly create software renderers independently of host fallback. Test unset, true and false. `DoctorProbes.cs` can report compiled availability, but its own process cannot infer another app’s switch.
+4. **[Major] Build-script environment can escape stamp invalidation.** `ravia_three/build.rs` consumes `RAVIA_BASISU_FULL_INIT`. The current stamp misses it. Include presence in producer identity and demonstrate a changed setting reaches Cargo even when source timestamps match.
+
+## Missed or underexplored
+- Exercise an old Three package with a new base on macOS. Its imported target actively removes the base dylib. Reject the combination before asset filtering.
+
+## Path options
+### A — Keep GPU conversion helpers local (recommended)
+- Preserves encapsulation and avoids exposing renderer internals. Requires neutral helper names and tests.
+### B — Move conversion code too
+- Centralizes adaptation but needs narrow cross-crate GPU operations and renewed coverage.
+
+## Questions for you
+- None if unset mobile creation preserves the previous `Unsupported` result.
+
+## W5 disposition
+
+Adopted A in [§8](dx3.plan.md#unified-engine). The plan keeps conversion helpers inside GPU and forwards the compilation signal from the façade. It includes mobile producer ownership, mixed-package detection, an explicit managed permission table and environment-sensitive stamps. The [delivery checklist](milestones/dx3.md) tracks implementation and proof. This review covers the plan only.
