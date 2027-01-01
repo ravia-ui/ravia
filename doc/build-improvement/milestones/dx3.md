@@ -2,7 +2,7 @@
 
 [Plan](../dx3.plan.md) · [Parallel assignments](../lanes/dx3.md) · [Proof and gates](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**W0 is complete at `371da5fa`. W1 Step 1 is committed at `83728a24` and combined W1 passed all 28 full-wave gates on uncommitted tree `ad584d68` (Verifier D `ready-to-commit`), pending commit, verified-ref advancement, and W2 release approval.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
+**W0 is complete at `371da5fa`. W1 is complete at `7b8f3758` (`refs/ravia/verified-integration`). Pre-W2 validation speedups landed at `43b8e422` (targeted live checks passed; full verification deferred to W2). W2 is released and ready to start.** Only the coordinator checks items after recording evidence on the combined revision. Each exit also requires the [integration contract](../lanes/dx3.md#integration-contract). Keep incomplete items open with owner, reason and safe fallback.
 
 ## W0 · Establish the baseline
 
@@ -20,9 +20,9 @@
 - [x] A moves shared assets and proves hashes, registration, licensing and invalidation. FE-06 and FE-07 reach zero.
 - [x] B isolates M2a2, M14, M15, M16 and M16.Web behavior and removes all sample project references from the general suite.
 - [x] C proves Core alone, each of five adapters alone with Core, playback present, optional packs and compatibility consumers. No unpublished package dependency.
-- [ ] Reconcile cases, product lines, output identities and B3/B5 closure checks. Verify combined W1 and release W2.
+- [x] Reconcile cases, product lines, output identities and B3/B5 closure checks. Verify combined W1 and release W2.
 
-**1 January 2027.** Item 1 is committed at `83728a24`. Items 2–5 and the reconciliation/verification portion of item 6 passed the full unkept 28-check wave run on exact tree `ad584d68` ([W1 results](../dx3-evidence.md#w1-results); D Pass 3 verdict **`ready-to-commit`** in `artifacts/dx3/w1/lane-d/post-wave-verify.md`). Item 6 remains open solely for explicit user approval to commit on `main`, advance `refs/ravia/verified-integration`, and release W2.
+**1 January 2027.** Item 1 is committed at `83728a24`. Items 2–6 passed the full unkept 28-check wave run on tree `ad584d68` ([W1 results](../dx3-evidence.md#w1-results); D Pass 3 verdict **`ready-to-commit`** in `artifacts/dx3/w1/lane-d/post-wave-verify.md`), committed and pushed on `main` as `7b8f3758` (tree `555e253e`; `keep_results.py compare-commit` verified `certifiable=true`, `kept=28`, `rerun=0`), W1 lane worktrees `.worktrees/lane-dx3-w1-{a,b,c}` and branches `dx/3-w1-{a,b,c}` were removed, and `refs/ravia/verified-integration` advanced atomically from `371da5fa` to `7b8f3758`. Pre-W2 Tier 1 + Tier 2 validation speedups (including both W1 hygiene follow-ups) then landed on `main` as `43b8e422` ([details](../dx3-evidence.md#pre-w2-validation-speedups-43b8e422); targeted live checks passed, full verification deferred to W2). The user released W2 on 1 January 2027.
 
 ## W2 · Separate remaining behavior
 

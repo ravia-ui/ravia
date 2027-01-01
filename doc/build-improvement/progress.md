@@ -1,50 +1,69 @@
 # Build improvement progress
 
-**1 January 2027 · DX3 W1 Step 1 is committed at `83728a24`, and combined W1 passed all 28 full-wave gates on uncommitted tree `ad584d68` (Verifier D `ready-to-commit`). Commit, verified-ref advancement, W1 worktree cleanup, and W2 release await explicit user approval.** [Detailed plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Evidence](dx3-evidence.md#w1-results) · [W0 ledger](dx3-w0-ledger.md) · [Review](dx3.review.md)
+**1 January 2027 · DX3 W1 is complete and verified on `main` at `7b8f3758` (`refs/ravia/verified-integration`). Pre-W2 Tier 1 + Tier 2 validation speedups landed at `43b8e422` (targeted live checks passed; full wave deferred to W2). W2 is released and ready to start.** [Detailed plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Evidence](dx3-evidence.md#w1-results) · [W0 ledger](dx3-w0-ledger.md) · [Review](dx3.review.md)
 
 ## Current handoff
 
 | Item | State |
 |---|---|
-| W1 | Step 1 committed as `83728a24`; combined W1 (Lanes A/B/C + `keep_results.py` + `native_flavor.py`) verified on uncommitted tree `ad584d68` ([W1 results](dx3-evidence.md#w1-results)). D Pass 3 verdict: **`ready-to-commit`** |
-| Verified ref | `371da5fa` (advancement to W1 commit awaits explicit user approval after commit) |
-| Gates | **28/28 passed** on tree `ad584d68` (`keep=28, run=0, certifiable=true`, `residual=0`; 27/28 on Attempt 1, `package.verify-three` passed Attempt 2 via `keep_results.py` after documented timing-only `StyledConsumerApp` spike; `aot.desktop` had 2 permitted timing-only retries `M2a`/`M3a`). Managed `5,698/5,698` (`90.09%`, 22/22 `native_flavors`), Rust `520`/`569`/`6` (`93.37%`/`93.46%`/`97.60%`), `baseline-test` `637/637`, `boundaries` PASS (`41` FE-01, `0` FE-06/07), `docs` `2,172` pages |
-| Open scopes | Physical Android `R5CY744Z59A` untouched, physical iOS, live Play Billing/FCM credentials, DRM, Windows, Linux, F22/F23 (did not occur, remain open), deferred `L1` |
-| Next | Commit W1 on `main`, compare commit tree via `keep_results.py compare-commit`, advance `refs/ravia/verified-integration`, remove `.worktrees/lane-dx3-w1-{a,b,c}`, and decide W2 release (each with explicit user approval) |
-| Before W2 | Review W2 rows in [Decisions needed](dx3-w0-ledger.md#decisions-needed) (tools/diagnostics suite to reach 20 refs in `Ravia.Tests`, Apple adapters per feature suite, M7d.Web app suite, 18 undecided cases) plus W1 follow-ups (always emit `--logger trx` in `coverage:`, wrap `verify-nuget-m16-styles.sh:311` with `smoke.py`) |
-| Validation rule | Lanes run focused/affected or reduced lane checks; one full run runs once per wave on `main` before the commit; after a fix, `tools/validation/keep_results.py` keeps unaffected passed results and reruns only failed/affected checks ([AGENTS.md](../../AGENTS.md)) |
+| W1 | **Complete.** Step 1 `83728a24`; combined W1 committed and pushed as **`7b8f3758`** (tree `555e253e`, `keep_results.py compare-commit` `certifiable=true`, `kept=28`, `rerun=0`, Verifier D Pass 3 **`ready-to-commit`**). W1 lane worktrees `.worktrees/lane-dx3-w1-{a,b,c}` and branches `dx/3-w1-{a,b,c}` removed ([W1 results](dx3-evidence.md#w1-results)) |
+| Verified ref | **`7b8f375822cf0524716f6cc0d4fb99f4b1c115b4`** (atomically advanced from `371da5fa` with user approval) |
+| Pre-W2 speedups | Committed and pushed as **`43b8e422`** (tree `0063721c`, `HEAD` on `main`). Ships Tier 1 + Tier 2 wave speedups (`supersedes` `28 -> 23` checks, shared wave Rust session, parallel `baseline-test` `5.1×`, parallel `verify-nuget-feed.sh` & `adapters-legacy` `2.1×`, `aot_check.py`, bounded `keep_parallel.py` DAG) **and both W1 hygiene follow-ups** (`--logger trx` unconditional in `coverage:`, `smoke.py` in `verify-nuget-m16-styles.sh` & `verify-nuget-m15-external.sh`). Targeted live checks passed (`residual=0`); ***not fully verified*** until W2's full wave run on `main` ([details](dx3-evidence.md#pre-w2-validation-speedups-43b8e422)) |
+| W1 baseline gates | **28/28 passed** on `7b8f3758` (`ad584d68` + docs-only records delta, `residual=0`): managed `5,698/5,698` (`90.09%`, 22/22 `native_flavors`), Rust `520`/`569`/`6` (`93.37%`/`93.46%`/`97.60%`), `baseline-test` `637/637` (`648/648` on `43b8e422` in `104.2 s`), `boundaries` PASS (`41` FE-01, `0` FE-06/07), `docs` `2,172` pages |
+| Open scopes | Physical Android `R5CY744Z59A` untouched, physical iOS, live Play Billing/FCM credentials, DRM, Windows, Linux, F22/F23 (did not occur, remain open), deferred `L1`, and the unrun full-wave checks for `43b8e422` (settled by W2's full wave run) |
+| Next | **Start DX3 W2** (released by user on 1 January 2027) from clean `main` HEAD (above `43b8e422`) against verified ref `7b8f3758` |
+| Before W2 lanes | Resolve open W2 rows in [Decisions needed](dx3-w0-ledger.md#decisions-needed) (tools/diagnostics suite to reach 20 refs in `Ravia.Tests`, Apple adapters per feature suite, `M7d.Web` app suite ownership, 18 undecided cases) and have Verifier D freeze W2 expectations before implementation. (Optional small hygiene: extend `Makefile` `clean-temp` to remove `samples/*/{bin,obj}/Release/net11.0-{ios,android}*`) |
+| Validation rule | Lanes run focused/affected or reduced lane checks; one full run runs once per wave on `main` before the commit via `tools/validation/keep_results.py run --no-keep` (23 deduplicated checks, shared wave Rust session, `--workers 2` default / `--serial` fallback); after a fix, `keep_results.py` keeps unaffected passed results and reruns only failed/affected checks ([AGENTS.md](../../AGENTS.md)) |
 
-DX3 keeps public Video compatibility and allows bounded scheduling defaults only after each group proves faster, safe and equivalent.
+DX3 keeps public Video compatibility and allows bounded `make affected` scheduling defaults only after each group proves faster, safe and equivalent (W4).
 
 ## Next-session prompt
 
 ```text
-Start DX3 W2 (only after confirming W1 is committed on main, refs/ravia/verified-integration
-points to the W1 commit, and W2 is explicitly released). Act as integration coordinator.
-Read AGENTS.md and doc/build-improvement/{progress.md,dx3.plan.md,lanes/dx3.md,
-milestones/dx3.md,dx3-w0-ledger.md,dx3-evidence.md}. Inspect main, status, recent history,
-worktrees and refs/ravia/verified-integration.
+Start DX3 W2. Act as integration coordinator. Read AGENTS.md and
+doc/build-improvement/{progress.md,dx3.plan.md,lanes/dx3.md,milestones/dx3.md,
+dx3-w0-ledger.md,dx3-evidence.md}. Then inspect main, status, recent history,
+worktrees and refs/ravia/verified-integration (expected: 7b8f3758).
+
+State: DX3 W1 is complete and verified on main at 7b8f3758 (refs/ravia/verified-integration),
+W1 lane worktrees are removed, and W2 is explicitly released. Commit 43b8e422 on main
+already shipped both W1 hygiene follow-ups (unconditional --logger trx in Makefile
+coverage: and smoke.py in verify-nuget-m16-styles.sh / verify-nuget-m15-external.sh)
+plus Tier 1 + Tier 2 wave validation speedups (supersedes 28 -> 23 checks, shared wave
+Rust session, parallel make baseline-test / verify-nuget-feed.sh / adapters-legacy,
+aot_check.py, and bounded keep_parallel.py DAG). Commit 43b8e422 passed targeted live
+checks and is not fully verified yet; W2's full unkept wave run on main will verify
+both 43b8e422 and W2 together.
 
 Before dispatching W2 lanes:
 - Resolve the open W2 rows of "Decisions needed" in doc/build-improvement/dx3-w0-ledger.md
-  (tools/diagnostics suite sizing, Apple adapter refs per feature suite, M7d.Web suite
-  ownership, and the 18 undecided cases).
-- Include the two small W1 evidence follow-ups: always emit --logger trx in Makefile's
-  coverage: target and wrap tools/verify-nuget-m16-styles.sh:311 with smoke.py.
-- Have independent Verifier D freeze W2 expectations before implementation.
+  (tools/diagnostics suite sizing to hit <= 20 refs in Ravia.Tests, Apple adapter refs per
+  feature suite, M7d.Web app suite ownership, and the 18 undecided cases). Follow the
+  recommendations and ask me only if you want to deviate or if one changes the scope.
+- Optionally include the tiny clean-temp hygiene fix for mobile Release outputs
+  (samples/*/{bin,obj}/Release/net11.0-{ios,android}*).
+- Have independent Verifier D freeze W2 expectations and add the W2 row to
+  doc/build-improvement/dx3-evidence.md before implementation starts.
 
-Dispatch W2 lanes A (integration workload partitioning & nested-build isolation),
-B (migrate remaining general tests and retire FE-01 without shifting broad deps), and
-C (compatible playback policy / lifecycle tests per §6 deferral) in their own worktrees
-with one writer per shared file. Use tools/validation/keep_results.py for tree-hash
-recording and selective reruns after fixes; run one full wave verification on main after
-review and user approval before commit.
+Dispatch W2 lanes A (partition integration workloads & isolate nested builds),
+B (migrate remaining general tests, retire FE-01 to 0 without shifting broad deps, and
+freeze destination projects/namespaces/helpers with C first), and C (compatible playback
+policy / lifecycle tests per §6 deferral, owning new lifecycle test sources only; D
+confirms any deferral with evidence) in their own worktrees off the clean main task base,
+with Verifier D independent and one writer per shared file.
 
-Do not start W3, change public Video behavior, or enable parallel scheduling defaults.
-Leave the worktrees Ravia-UI, claude-port and lane-f alone. Ask before you commit, push,
-remove a worktree, release W3, or move refs/ravia/verified-integration. Report F22 and F23
-if they occur. Physical devices (including R5CY744Z59A), DRM, Windows and Linux stay
-unverified.
+Validation: worktrees run only quick and affected checks, or the reduced lane checks from
+AGENTS.md when the plan is full. Combine lanes in order A -> B -> C on main without
+committing, so I can test there. Then run cross-model review and its changes, get my
+approval, and run one full unkept wave verification on main via
+tools/validation/keep_results.py run --no-keep as the last step before the commit.
+After a fix, rerun only failed and affected checks and keep the other passed results.
+
+Do not start W3, change public Video behavior, or enable make affected parallel scheduling
+defaults (reserved for W4). Leave the worktrees Ravia-UI, claude-port and lane-f alone.
+Ask before you commit, push, remove a worktree, release W3, or move
+refs/ravia/verified-integration. Report F22 and F23 if they occur. Physical devices
+(including R5CY744Z59A), DRM, Windows and Linux stay unverified.
 ```
 
 ## DX2 closing record
@@ -60,12 +79,8 @@ unverified.
 
 ## Session log
 
-- 2027-01-01 · **Completed DX3 W1 verification on uncommitted tree `ad584d68` above Step 1 commit `83728a24`.** Combined Lanes A (`Ravia.Samples.M10.Tests`, `Ravia.Three.Video.Tests`, 17 neutral assets in `assets/fixtures/`, `FE-06`/`FE-07` -> `0`), B (5 isolated sample suites, `tests/SharedData/`, 0 sample refs in `Ravia.Tests`, `FE-01` `46 -> 41`, M16 startup + negative hidden `_ravia_` + deterministic HotReload/ImageCache tests), C (5 Android adapters on `Ravia.Host.Android.Core`, Feed A + Feed B parity probes), and Coordinator (`keep_results.py`, `native_flavor.py`). Cleared 6 rounds of `gpt-6.3-astra` (`high`) cross-model review (`H1–H27`/`M1–M25` fixed, `L1` deferred) and Verifier D Pass 2 (`GO`). Unkept 28-check full wave run passed 27/28 on Attempt 1 and 28/28 after keeping 27 checks and rerunning only `package.verify-three` following a timing-only `StyledConsumerApp` spike (`5,698/5,698` managed at `90.09%`, 22/22 `native_flavors`, Rust `520`/`569`/`6`, `baseline-test` `637/637`, `boundaries` PASS, `docs` `2,172` pages, `residual=0`; 2 timing-only retries in `aot.desktop` reported). Verifier D Pass 3 issued **`ready-to-commit`**. Awaiting user approval for commit, verified-ref advancement, W1 worktree cleanup, and W2 release.
+- 2027-01-01 · **Committed DX3 W1 (`7b8f3758`, tree `555e253e`), advanced `refs/ravia/verified-integration` to `7b8f3758`, landed pre-W2 validation speedups (`43b8e422`), cleaned ~5.0 GB of disposable outputs, and released DX3 W2.** `7b8f3758` combined Lanes A/B/C + `keep_results.py` + `native_flavor.py` after 6 rounds of `gpt-6.3-astra` (`high`) review, 28/28 unkept full-wave gates (`5,698/5,698` managed at `90.09%`, 22/22 `native_flavors`, Rust `520`/`569`/`6`, `637/637` baseline, `boundaries` PASS, `2,172` docs, `residual=0`), and Verifier D **`ready-to-commit`**; W1 lane worktrees `.worktrees/lane-dx3-w1-{a,b,c}` were removed. Before W2, `43b8e422` delivered Tier 1 + Tier 2 speedups + both W1 hygiene follow-ups (`make baseline-test` `648/648` `529.9 -> 104.2 s`, `package.verify-three` `1,203.9 -> 574.8 s`, `android.adapter-consumers` `434.5 -> 205.3 s`, wave `28 -> 23` checks, shared wave Rust session `residual=0`); full verification of `43b8e422` is deferred to W2's full wave run.
 - 2026-12-31 · **Fixed both packaging failures in `f29fe881` and a test stand-in in `371da5fa`.** Only the affected checks ran again, and all pass. The verified ref moved to `371da5fa` with a one-time exception by the user. New rules: one full run per wave on `main`, as the last step before the commit, and passed results are kept after a fix.
 - 2026-12-31 · **Put DX3 W0 on `main` as `2125506f` and ran the full gates.** `make ci` and 22 of 24 extras pass. The optional pack and the Three package check fail because of older packaging defects, so the verified ref did not move. Full gates now run once per integrated commit instead of also in each lane.
 - 2026-12-31 · **Built the DX3 W0 candidate.** Three lanes and an independent verifier recorded the baseline, froze 59 forbidden edges behind the 14 known exceptions, replaced the exemptions by ID with exact guards, and gave all 5,692 cases a source and all but 18 a destination. It also fixed an older race in the opt-in scheduler, which failed the first `make baseline-test`. No product test, product code or scheduler default changed. [Results and limits](dx3-evidence.md#w0-results).
 - 2026-12-31 · **Completed and activated DX2 W7 (V1 → V2 → V3) on local `main` at `789a11a5` (tree `aea713fa`).** Lane D froze V1–V3 expectations (`lane-d-freeze.md`), cleared V1 (`ready-for-v2-approval`, alongside fresh-context `ravia-code-review` `clear`: 16-area/80-module reconciliation, Condition 2 Option A, `29/29` paired cold/warm routes incl. runtime-reachable Web map `IsMounted` mutation, `B1`–`B8` + rollback + baseline-conflict drills `9/9`, unified delayed-activation policy diff), and cleared V2 (`ready-to-activate`: two consecutive green 14-gate full runs `9b017c00` & `4954a7e3` on exact clean `789a11a5`, `5,692/5,692` C# at `90.11%`, Rust `520`/`569`/`6`, `508/508` baseline, `57/57` model, `2,172` docs, `0` Run 1 / `3` Run 2 timing-only AOT retries reported, `residual=0`). At V3 atomically seeded `refs/ravia/verified-integration` at `789a11a5` without editing the verified tree, verified post-seed `make affected-plan` + disposable combined-change integration, and recorded activation in this separate follow-up docs commit.
-- 2026-12-30 · Integrated W6 (`3.2` `ravia_paint`/`ravia_gpu`/`ravia_software` + portable platform abstractions + `snap.rs`/`direction.rs`, `FE-04`/`FE-05` retired, feature/flavor routing & `w6_acceptance.py`, `3.4` Maps/Web audit + `IsMounted` guards + 11 `ManagedOnly` tests) on local `main` as `294712b7` (tree `e031f37c`) after 3 rounds of `claude-opus-5-6` (`high`) review (`clear`, 1H + 13L resolved, `0` open), full serialized gates (`baseline-test` 496/496, `ci` 5,692/5,692 at `90.11%`, Rust 520/569/6, `aot-check` 15/15 with `0` retries, `aot-check-mobile` 4/4, `pack` 40 `.nupkg`s with real iOS/Android 0 `ravia_software` symbols, `check-software-optout` Run 2 pass, `verify-web` Run 2 pass, `verify-web-parity` 12/12, `docs` 2,172 pages, exact W5 dylib link/export parity, `residual=0`), and Lane D **`ready-to-integrate`**. Released W7 (Activation). No policy change yet.
-- 2026-12-30 · Integrated W5 at `97ba6bad` after shared preparation `9c72b478`, six rounds of Neon high review, the [F14 and desktop timing fixes](dx2-evidence.md#w5-allocation-and-desktop-timing-fixes) and final verification. Released W6. No policy change.
-- 2026-12-30 · Verified and integrated W4 (`2.3` `ravia_layout`, `2.4` `Ravia.Engine.Tests` + `engine_probe.py`, `1.5` live bounded scheduler + warm-matched trials, `1.6` 6-phase sample pilot + serial publish fallback, F24/F25 fixes, W4 conditions 1–7) on local `main` as `903884c9` (closing Stages 1 & 2). Hardened across 6 rounds of `claude-opus-5-6` (`high`) cross-model review (`clear`, all 34 findings resolved, `0` open). Final gates on exact committed tree `4f7d6c4f`: `make baseline-test` 474/474, `make ci` 5,677/5,677 at `90.10%` (`residual=0`), `make check-software-optout`, `make aot-check` (quiet-host Run 2 pass, 1 timing retry `M2c`), `make aot-check-mobile` (4/4). Retired W4 worktrees and released W5 (Shared preparation first).
-- 2026-12-29 · Verified W3 (`2.2` `ravia_frame`, `1.3a`/`1.3b` Integration, Rust and SQLite suites, `1.4` routes, `1.5` prototype) on tree `b2ffb13b` and integrated it as `93de27df` (`bc882c0c` docs). The audit found a private route that skipped its real consumers, and the same mistake in routes from W1 and W2. The first `make ci` failed on a double analyzer build caused by W3. The second full run passed (5,666/5,666, `90.10%`, 0 AOT retries). Prepared W4.
