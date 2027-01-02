@@ -48,7 +48,7 @@ def activation_fixtures(manifest, tree, all_suites):
             lambda s: s + "\n// Disposable W7 mixed private overlay note.\n",
         )
         mixed_req = frozenset({
-            "fmt.managed", "fmt.rust", "test.maps", "test.maplibre",
+            "fmt.managed", "fmt.rust", "test.maps", "test.maplibre", "test.web",
             "test.native.geometry", "rust.coverage.default", "test.rendering",
         })
         out.append(AcceptanceFixture(
@@ -57,7 +57,14 @@ def activation_fixtures(manifest, tree, all_suites):
             paths=(wmp, overlay_rs),
             edits={wmp: wmp_priv, overlay_rs: overlay_priv},
             required_affected_checks=mixed_req,
-            required_affected_filters={"test.rendering": frozenset({"FullyQualifiedName~OverlayPortalTests"})},
+            required_affected_filters={
+                "test.rendering": frozenset({"FullyQualifiedName~OverlayPortalTests"}),
+                "test.web": frozenset({
+                    "FullyQualifiedName~LaneDW5bMapLibreAndMapsTests",
+                    "FullyQualifiedName~Step34MapsWebBoundaryTests",
+                    "FullyQualifiedName~Wave5CWebMediaCoverageTests",
+                }),
+            },
             forbidden_affected_checks=(all_suites - mixed_req) | frozenset({
                 "rust.coverage.three", "rust.coverage.m6b", "model.test",
             }),

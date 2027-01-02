@@ -46,13 +46,13 @@ ALLOWED_RUST_API_CONSUMERS = ALLOWED_BINDGEN_OWNERS | frozenset({"learn-snippets
 HOST_AWARE_MANAGED_SUITES = frozenset({"tests-portable", "tests-camera", "tests-webview"})
 TOOLING_ONLY_MODULES = frozenset({"toolchain", "mobile-tools"})
 CORE_FORBIDDEN_TARGETS = frozenset({
-    "gpu", "host", "host-desktop", "host-android", "host-android-core", "video-android", "host-ios", "native-paint", "native-images", "native-text", "native-gpu", "native-software", "native-engine", "native-three",
-    "controls", "maps", "video", "three", "device-features", "testing", "rust-bindings",
+    "gpu", "host", "host-desktop", "host-android", "host-android-core", "video-android", "audio-android", "camera-android", "billing-android", "webview-android", "push-android", "host-ios", "native-paint", "native-images", "native-text", "native-gpu", "native-software", "native-engine", "native-three",
+    "controls", "navigation", "richtext", "maps", "maplibre", "video", "three", "audio", "camera", "billing", "webview", "push", "device-features", "testing", "rust-bindings",
     "samples-desktop", "samples-m2c", "samples-m10", "samples-m6b", "samples-m6b-crate",
-    "samples-web", "tests-ravia", "tests-a2ui", "tests-audio", "tests-billing", "tests-camera", "tests-push", "tests-rendering", "tests-tools", "tests-video", "tests-webview", "tests-engine", "tests-portable", "tests-maps", "tests-maplibre", "native-layout",
+    "samples-web", "tests-ravia", "tests-a2ui", "tests-audio", "tests-billing", "tests-camera", "tests-push", "tests-rendering", "tests-controls-rendering", "tests-navigation", "tests-richtext", "tests-tools", "tests-video", "tests-webview", "tests-engine", "tests-portable", "tests-maps", "tests-maplibre", "native-layout",
 })
 MANAGED_ONLY_FORBIDDEN = frozenset({
-    "gpu", "host-desktop", "host-android", "host-android-core", "video-android", "host-ios", "native-paint", "native-images", "native-text", "native-gpu", "native-software", "native-engine", "native-three",
+    "gpu", "host-desktop", "host-android", "host-android-core", "video-android", "audio-android", "camera-android", "billing-android", "webview-android", "push-android", "host-ios", "native-paint", "native-images", "native-text", "native-gpu", "native-software", "native-engine", "native-three",
     "testing", "rust-bindings", "samples-m6b-crate",
 })
 # Crates from outside the repository, per kind of dependency. Everything that is not listed is refused, because

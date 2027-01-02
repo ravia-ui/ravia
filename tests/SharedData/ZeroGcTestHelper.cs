@@ -1,9 +1,9 @@
 using Xunit;
 
-namespace Ravia.Controls.Tests;
+namespace Ravia.Tests;
 
 /// <summary>
-/// Test-only zero-GC assertion helper shared across pure <c>Ravia.Controls.Tests</c> suites without referencing <c>Ravia.Testing</c>.
+/// Test-only zero-GC assertion helper shared across pure <c>ManagedOnly</c> test suites without referencing <c>Ravia.Testing</c>.
 /// </summary>
 internal static class ZeroGcTestHelper
 {

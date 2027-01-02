@@ -28,11 +28,6 @@
   <ItemGroup>
     <Compile Include="../Shared/BuiltFixtures.cs" Link="Shared/BuiltFixtures.cs" />
     <Compile Include="../Shared/LaneCW2PickersAndShowcaseTests.Scene.cs" Link="Shared/LaneCW2PickersAndShowcaseTests.Scene.cs" />
-    <Compile Include="../Shared/LaneCW3bDataGridV2Tests.Host.cs" Link="Shared/LaneCW3bDataGridV2Tests.Host.cs" />
-    <Compile Include="../Shared/LaneCW3bGridV2Scene.cs" Link="Shared/LaneCW3bGridV2Scene.cs" />
-    <Compile Include="../Shared/LaneCW3bReorderSwipeTests.Scenes.cs" Link="Shared/LaneCW3bReorderSwipeTests.Scenes.cs" />
-    <Compile Include="../Shared/LaneCW3bSplitColorTests.Scenes.cs" Link="Shared/LaneCW3bSplitColorTests.Scenes.cs" />
-    <Compile Include="../Shared/LaneCW3bViewerTests.Scene.cs" Link="Shared/LaneCW3bViewerTests.Scene.cs" />
     <Compile Include="../SharedData/Alpha2GapsTestsSupport.cs" Link="SharedData/Alpha2GapsTestsSupport.cs" />
     <Compile Include="../SharedData/Alpha3GapsTestsSupport.cs" Link="SharedData/Alpha3GapsTestsSupport.cs" />
     <Compile Include="../SharedData/ComponentRuntimeAndCodegenTestsSupport.cs" Link="SharedData/ComponentRuntimeAndCodegenTestsSupport.cs" />

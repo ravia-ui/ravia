@@ -237,6 +237,171 @@ public sealed class LaneDW5bVideoAndCameraTests
         Assert.Contains("stream.m3u8", htmlNative, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void VideoAdapter_F1_RemountWithNewKey_KeepsSeekWakeup_AndDeliversPausedSeekOnce()
+    {
+        var bridge = new RaviaBridgeServices();
+        var backend = new InMemoryWebDomBackend();
+        using var host = new RaviaWebHost(backend, bridge);
+        using var interop = new InMemoryWebVideoInterop { IsNativeHlsSupported = true };
+        var controller = new VideoController();
+        host.UseWebVideo(interop: interop);
+
+        var root = new MultiVideoHostComponent(
+            new MultiVideoItem { Key = 1u, Controller = controller });
+        host.MountRoot(root, "#app");
+        host.RenderFrame();
+
+        uint firstId = FindSingleVideoComponentId(interop);
+
+        root.First.Key = 2u;
+        root.TriggerRender();
+        host.RenderFrame();
+
+        Assert.Equal(1, interop.ActivePlayerCount);
+        Assert.Equal(1, interop.DetachCount);
+        uint secondId = FindSingleVideoComponentId(interop);
+        Assert.NotEqual(firstId, secondId);
+        Assert.True(interop.TryGetPlayer(secondId, out InMemoryWebVideoInterop.PlayerRecord? secondRec));
+        Assert.NotNull(secondRec);
+
+        // Paused seek must immediately reach the remounted session via its wakeup without another render.
+        controller.Seek(4.5);
+
+        Assert.Equal(1, secondRec!.SeekCount);
+        Assert.Equal(4.5, secondRec.Telemetry.PositionSeconds, precision: 2);
+        Assert.Equal(4.5, controller.PositionSeconds, precision: 2);
+        Assert.False(controller.HasPendingSeek);
+    }
+
+    [Fact]
+    public void VideoAdapter_F1_SharedController_SurvivorKeepsSeekWakeup_AndDeliversPausedSeekOnce()
+    {
+        var bridge = new RaviaBridgeServices();
+        var backend = new InMemoryWebDomBackend();
+        using var host = new RaviaWebHost(backend, bridge);
+        using var interop = new InMemoryWebVideoInterop { IsNativeHlsSupported = true };
+        var controller = new VideoController();
+        host.UseWebVideo(interop: interop);
+
+        var root = new MultiVideoHostComponent(
+            new MultiVideoItem { Key = 1u, Controller = controller },
+            new MultiVideoItem { Key = 2u, Controller = controller });
+        host.MountRoot(root, "#app");
+        host.RenderFrame();
+
+        Assert.Equal(2, interop.ActivePlayerCount);
+
+        // Unmount the second (most-recently-attached) video; survivor must re-acquire seek wakeup.
+        root.Second!.Mounted = false;
+        root.TriggerRender();
+        host.RenderFrame();
+
+        Assert.Equal(1, interop.ActivePlayerCount);
+        Assert.Equal(1, interop.DetachCount);
+        uint survivorId = FindSingleVideoComponentId(interop);
+        Assert.True(interop.TryGetPlayer(survivorId, out InMemoryWebVideoInterop.PlayerRecord? survivorRec));
+        Assert.NotNull(survivorRec);
+
+        controller.Seek(6.25);
+
+        Assert.Equal(1, survivorRec!.SeekCount);
+        Assert.Equal(6.25, survivorRec.Telemetry.PositionSeconds, precision: 2);
+        Assert.Equal(6.25, controller.PositionSeconds, precision: 2);
+        Assert.False(controller.HasPendingSeek);
+    }
+
+    [Fact]
+    public void VideoAdapter_F1_ControllerMovedToEarlierVideo_KeepsSeekWakeup_AndDeliversPausedSeekOnce()
+    {
+        var bridge = new RaviaBridgeServices();
+        var backend = new InMemoryWebDomBackend();
+        using var host = new RaviaWebHost(backend, bridge);
+        using var interop = new InMemoryWebVideoInterop { IsNativeHlsSupported = true };
+        var controller = new VideoController();
+        host.UseWebVideo(interop: interop);
+
+        var firstItem = new MultiVideoItem { Key = 1u, Controller = null };
+        var secondItem = new MultiVideoItem { Key = 2u, Controller = controller };
+        var root = new MultiVideoHostComponent(firstItem, secondItem);
+        host.MountRoot(root, "#app");
+        host.RenderFrame();
+
+        Assert.Equal(2, interop.ActivePlayerCount);
+        uint firstId = root.FirstId.Value;
+        uint secondId = root.SecondId.Value;
+
+        // Move controller from the later video to the earlier video in the same render pass.
+        firstItem.Controller = controller;
+        secondItem.Controller = null;
+        root.TriggerRender();
+        host.RenderFrame();
+
+        Assert.True(interop.TryGetPlayer(firstId, out InMemoryWebVideoInterop.PlayerRecord? firstRec));
+        Assert.True(interop.TryGetPlayer(secondId, out InMemoryWebVideoInterop.PlayerRecord? secondRec));
+        Assert.NotNull(firstRec);
+        Assert.NotNull(secondRec);
+
+        controller.Seek(3.75);
+
+        Assert.Equal(1, firstRec!.SeekCount);
+        Assert.Equal(3.75, firstRec.Telemetry.PositionSeconds, precision: 2);
+        Assert.Equal(0, secondRec!.SeekCount);
+        Assert.Equal(3.75, controller.PositionSeconds, precision: 2);
+        Assert.False(controller.HasPendingSeek);
+    }
+
+    private sealed class MultiVideoItem
+    {
+        public uint Key = 1u;
+        public bool Mounted = true;
+        public string? Source = "https://cdn.example.invalid/clip.mp4";
+        public VideoController? Controller;
+    }
+
+    private sealed class MultiVideoHostComponent(MultiVideoItem first, MultiVideoItem? second = null)
+        : RaviaComponent, IRaviaWebRenderable
+    {
+        public MultiVideoItem First { get; } = first;
+        public MultiVideoItem? Second { get; } = second;
+        public ComponentId FirstId { get; private set; }
+        public ComponentId SecondId { get; private set; }
+
+        public void TriggerRender() => StateHasChanged();
+
+        public override void Render(scoped ref FrameBuilder b) { }
+
+        public void RenderWeb(scoped ref WebTreeBuilder b, ComponentId id)
+        {
+            FirstId = RenderItem(ref b, id, 1u, First);
+            if (Second is not null)
+            {
+                SecondId = RenderItem(ref b, id, 2u, Second);
+            }
+        }
+
+        private static ComponentId RenderItem(scoped ref WebTreeBuilder b, ComponentId id, uint callSite, MultiVideoItem item)
+        {
+            if (!item.Mounted)
+            {
+                return default;
+            }
+
+            if (!b.TryGetChild(id, callSite, item.Key, out Ravia.Video.Video? child, out ComponentId childId))
+            {
+                child = new Ravia.Video.Video();
+                childId = b.MountChild(id, callSite, item.Key, child);
+            }
+
+            child.Source = item.Source;
+            child.Controller = item.Controller;
+            child.Playing = false;
+            child.Muted = true;
+            b.RenderChild(child, childId, paramsChanged: true);
+            return childId;
+        }
+    }
+
     // MF-4: Web CameraView auto-registration, virtual capture paths (no /opfs/cache crash),
     // null <video src> (preserves srcObject), photo, MediaRecorder, BarcodeDetector fallback,
     // FIFO blob eviction, mobile track mute/end, and unmount teardown.

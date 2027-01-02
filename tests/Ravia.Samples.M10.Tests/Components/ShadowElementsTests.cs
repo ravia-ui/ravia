@@ -51,6 +51,26 @@ public sealed class ShadowElementsTests
         Assert.True(page.InvalidRun);
     }
 
+    [Fact]
+    public void BenchmarkStartResetsStaleRenderCountersBeforeAccumulating()
+    {
+        var page = new ShadowGallery { Spotlight = true };
+        using var rig = new CanvasTestRig<ShadowGallery>(page, 480, 640);
+        for (int i = 0; i < 5; i++) _ = rig.Frame();
+        Assert.Equal(1, page.Renderer.Info.Render.FrameCalls);
+        Assert.Equal(2, page.Renderer.Info.Render.DrawCalls);
+
+        // Entering Benchmark while Info.Render holds prior non-perf counts must reset before disabling AutoReset.
+        page.Benchmark();
+        Assert.Equal(0, page.Renderer.Info.Render.FrameCalls);
+        Assert.Equal(0, page.Renderer.Info.Render.DrawCalls);
+
+        for (int i = 0; i < 6; i++) _ = rig.Frame();
+        Assert.Equal(4, page.Renderer.Info.Render.ShadowLights);
+        Assert.Equal(6, page.Renderer.Info.Render.FrameCalls);
+        Assert.Equal(17, page.Renderer.Info.Render.DrawCalls / page.Renderer.Info.Render.FrameCalls);
+    }
+
     [Theory]
     [InlineData(false, 1050)]
     [InlineData(true, 1050)]

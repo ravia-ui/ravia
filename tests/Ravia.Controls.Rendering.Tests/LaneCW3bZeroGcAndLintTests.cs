@@ -1,9 +1,8 @@
-using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Testing;
 using Xunit;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 /// <summary>Lane C3b (M8a.2b): MF8 (a–g) steady-state 0 B GC and the AGENTS.md visual-lint / AOT self-check gate.</summary>
 [Collection("GlobalRegistryAndZeroGc")]

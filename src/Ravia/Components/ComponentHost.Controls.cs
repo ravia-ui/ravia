@@ -333,12 +333,17 @@ public sealed partial class ComponentHost
         }
 
         VideoManager? previous = _videos;
-        previous?.BindSlotTable(null);
+        previous?.BindSlotTable(null, null);
         _videoSlots.AttachManager(videos);
         previous?.SetWakeup(null);
         _videos = videos;
-        _videos?.BindSlotTable(_videoSlots);
+        _videos?.BindSlotTable(_videoSlots, this);
         _videos?.SetWakeup(_crossThreadWakeup);
+        if (videos?.PlayerFactory is not null && _videoSlots.HasSlotsNeedingPlayer)
+        {
+            _videoSlots.MarkOwnersNeedingPlayerDirty(this);
+            videos.RequestVideoRedraw();
+        }
     }
 
     /// <summary>Attaches a host-owned <see cref="NativeHostManager"/> (or detaches when <c>null</c>).</summary>

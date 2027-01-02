@@ -1,11 +1,10 @@
 using Ravia.Bridge;
-using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Testing;
 using Ravia.Tests;
 using Xunit;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 /// <summary>C3b review round 1 regressions (template editor text, deferred commits, measured-height invalidation, folds, keyboard sort, …).</summary>
 [Collection("GlobalRegistryAndZeroGc")]

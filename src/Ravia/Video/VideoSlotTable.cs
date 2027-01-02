@@ -8,7 +8,7 @@ namespace Ravia;
 public sealed class VideoSlotTable
 {
     private const int InitialCapacity = 4;
-    private const double TimeUpdateIntervalSeconds = 0.25;
+    internal const double TimeUpdateIntervalSeconds = 0.25;
 
     internal struct VideoSlot
     {
@@ -30,6 +30,7 @@ public sealed class VideoSlotTable
         public uint LastReportedWidth;
         public uint LastReportedHeight;
         public bool DirtyFrame;
+        public bool SubmissionRejected;
         public bool SubmittedThisCycle;
     }
 
@@ -63,6 +64,11 @@ public sealed class VideoSlotTable
     {
         get
         {
+            if (_manager is { Backend: null })
+            {
+                return false;
+            }
+
             for (int i = 0; i < _slotCount; i++)
             {
                 ref readonly VideoSlot slot = ref _slots[i];
@@ -76,7 +82,7 @@ public sealed class VideoSlotTable
                     return true;
                 }
 
-                if (!slot.DrmProtected && (slot.DirtyFrame || slot.Player.HasNewFrame))
+                if (!slot.DrmProtected && (slot.DirtyFrame || (!slot.SubmissionRejected && slot.Player.HasNewFrame)))
                 {
                     return true;
                 }
@@ -92,6 +98,7 @@ public sealed class VideoSlotTable
         get
         {
             bool hasFactory = _manager?.PlayerFactory is not null;
+            bool hasBackend = _manager?.Backend is not null;
             for (int i = 0; i < _slotCount; i++)
             {
                 ref readonly VideoSlot slot = ref _slots[i];
@@ -110,7 +117,7 @@ public sealed class VideoSlotTable
                     continue;
                 }
 
-                if (!slot.DrmProtected && !slot.NativeHandle.IsValid)
+                if (hasBackend && !slot.DrmProtected && !slot.NativeHandle.IsValid)
                 {
                     return true;
                 }
@@ -134,6 +141,18 @@ public sealed class VideoSlotTable
             }
 
             return false;
+        }
+    }
+
+    internal void MarkOwnersNeedingPlayerDirty(ComponentHost host)
+    {
+        for (int i = 0; i < _slotCount; i++)
+        {
+            ref readonly VideoSlot slot = ref _slots[i];
+            if (slot.Active && slot.Player is null && !string.IsNullOrWhiteSpace(slot.Source) && slot.OwnerId.IsValid)
+            {
+                host.MarkComponentDirty(slot.OwnerId);
+            }
         }
     }
 
@@ -169,7 +188,7 @@ public sealed class VideoSlotTable
         _manager = manager;
         if (manager is not null)
         {
-            Action seekWakeup = manager.RequestVideoRedraw;
+            Action seekWakeup = manager.SeekWakeupAction;
             for (int i = 0; i < _slotCount; i++)
             {
                 if (_slots[i].Active)
@@ -214,11 +233,16 @@ public sealed class VideoSlotTable
         slot.LastVisitedFrame = currentFrame;
         if (!ReferenceEquals(slot.Controller, props.Controller))
         {
-            slot.Controller?.AttachSeekWakeup(null);
+            IVideoController? previousController = slot.Controller;
             slot.Controller = props.Controller;
+            if (previousController is not null && !HasAnyActiveSlotWithController(previousController))
+            {
+                previousController.AttachSeekWakeup(null);
+            }
+
             if (slot.Controller is not null && _manager is not null)
             {
-                slot.Controller.AttachSeekWakeup(_manager.RequestVideoRedraw);
+                slot.Controller.AttachSeekWakeup(_manager.SeekWakeupAction);
             }
         }
 
@@ -236,6 +260,7 @@ public sealed class VideoSlotTable
             slot.Source = props.Source;
             slot.DrmProtected = props.DrmProtected;
             slot.DirtyFrame = slot.Player is not null && !props.DrmProtected;
+            slot.SubmissionRejected = false;
             slot.LastReportedState = VideoPlaybackState.Idle;
             slot.LastReportedTimeSeconds = double.NegativeInfinity;
             slot.LastReportedErrorCode = 0;
@@ -250,6 +275,7 @@ public sealed class VideoSlotTable
             {
                 slot.Player.Seek(seekSec);
                 slot.DirtyFrame = true;
+                slot.SubmissionRejected = false;
             }
 
             props.Controller?.UpdateTelemetry(
@@ -289,6 +315,7 @@ public sealed class VideoSlotTable
             {
                 slot.Player.Seek(seekSec);
                 slot.DirtyFrame = true;
+                slot.SubmissionRejected = false;
                 anyNewFrame = true;
             }
 
@@ -297,6 +324,7 @@ public sealed class VideoSlotTable
                 if (!slot.DrmProtected)
                 {
                     slot.DirtyFrame = true;
+                    slot.SubmissionRejected = false;
                     anyNewFrame = true;
                 }
             }
@@ -319,6 +347,7 @@ public sealed class VideoSlotTable
             if (_slots[i].Active && !_slots[i].DrmProtected && _slots[i].Player is not null)
             {
                 _slots[i].DirtyFrame = true;
+                _slots[i].SubmissionRejected = false;
             }
         }
     }
@@ -333,6 +362,7 @@ public sealed class VideoSlotTable
                 if (!_slots[i].DrmProtected && _slots[i].Player is not null)
                 {
                     _slots[i].DirtyFrame = true;
+                    _slots[i].SubmissionRejected = false;
                 }
             }
         }
@@ -358,6 +388,7 @@ public sealed class VideoSlotTable
             if (!slot.DrmProtected && slot.Player is not null)
             {
                 slot.DirtyFrame = true;
+                slot.SubmissionRejected = false;
             }
         }
     }
@@ -434,11 +465,6 @@ public sealed class VideoSlotTable
 
     internal void DispatchSlotEvents(ComponentHost? host)
     {
-        if (host is null)
-        {
-            return;
-        }
-
         for (int i = 0; i < _slotCount; i++)
         {
             ref VideoSlot slot = ref _slots[i];
@@ -461,12 +487,17 @@ public sealed class VideoSlotTable
 
         slot.Controller?.UpdateTelemetry(state, pos, dur, width, height);
 
-        if (host is null || slot.EventSlotId == ElementNode.NoEventSlot)
+        if (slot.EventSlotId == ElementNode.NoEventSlot)
         {
             slot.LastReportedState = state;
             slot.LastReportedErrorCode = err;
             slot.LastReportedWidth = width;
             slot.LastReportedHeight = height;
+            return;
+        }
+
+        if (host is null)
+        {
             return;
         }
 
@@ -558,7 +589,7 @@ public sealed class VideoSlotTable
             _manager.EnqueuePendingDestroy(slot.NativeHandle);
         }
 
-        slot.Controller?.AttachSeekWakeup(null);
+        IVideoController? previousController = slot.Controller;
 
         if (slot.Player is not null)
         {
@@ -568,6 +599,24 @@ public sealed class VideoSlotTable
 
         slot = default;
         _activeCount--;
+
+        if (previousController is not null && !HasAnyActiveSlotWithController(previousController))
+        {
+            previousController.AttachSeekWakeup(null);
+        }
+    }
+
+    private bool HasAnyActiveSlotWithController(IVideoController controller)
+    {
+        for (int i = 0; i < _slotCount; i++)
+        {
+            if (_slots[i].Active && ReferenceEquals(_slots[i].Controller, controller))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private int FindSlot(ComponentId ownerId, uint stableKey)

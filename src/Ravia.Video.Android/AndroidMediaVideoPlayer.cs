@@ -30,6 +30,7 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
     private ImageListener? _imageListener;
     private string? _source;
     private bool _prepared;
+    private AndroidPendingSeekState _pendingSeek;
     private bool _playing;
     private bool _muted;
     private bool _loop;
@@ -121,16 +122,25 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
     /// <inheritdoc />
     public void Seek(double positionSeconds)
     {
-        if (_disposed || _mediaPlayer is null || !_prepared)
+        if (_pendingSeek.TryPrepareSeek(
+                _disposed,
+                _mediaPlayer is not null,
+                _prepared,
+                positionSeconds,
+                DurationSeconds,
+                out double clamped,
+                out long seekMilliseconds))
         {
-            return;
+            ApplySeekToPreparedPlayer(clamped, seekMilliseconds);
         }
+    }
 
-        double clamped = Math.Max(0.0, DurationSeconds > 0.0 ? Math.Min(positionSeconds, DurationSeconds) : positionSeconds);
+    private void ApplySeekToPreparedPlayer(double clampedSeconds, long seekMilliseconds)
+    {
         // The one-argument overload jumps back to a sync frame, losing the paused
         // image when a purged surface seeks back to its saved presentation time.
-        _mediaPlayer.SeekTo((long)Math.Round(clamped * 1000.0), MediaPlayerSeekMode.Closest);
-        PositionSeconds = clamped;
+        _mediaPlayer!.SeekTo(seekMilliseconds, MediaPlayerSeekMode.Closest);
+        PositionSeconds = clampedSeconds;
         _hasPendingImage = !_drmProtected;
         _invalidationHost?.RequestVideoRedraw();
     }
@@ -549,6 +559,11 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
         _mediaPlayer.SetVolume(gain, gain);
         _appliedPlaybackRate = 1f;
         ApplyPlaybackRate();
+        if (_pendingSeek.TryConsumeOnPrepared(DurationSeconds, out double pendingClamped, out long pendingSeekMs))
+        {
+            ApplySeekToPreparedPlayer(pendingClamped, pendingSeekMs);
+        }
+
         ApplyPlaybackState();
     }
 
@@ -612,6 +627,7 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
             return;
         }
 
+        _pendingSeek.Clear();
         State = VideoPlaybackState.Error;
         LastErrorCode = (int)e.What;
         e.Handled = true;
@@ -687,6 +703,7 @@ public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
 
     private void ReleasePlayer()
     {
+        _pendingSeek.Clear();
         if (_mediaPlayer is not null)
         {
             _mediaPlayer.Prepared -= OnPrepared;

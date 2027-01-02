@@ -1,7 +1,6 @@
-using Ravia.Navigation;
 using Xunit;
 
-namespace Ravia.Controls.Tests;
+namespace Ravia.Navigation.Tests;
 
 public sealed class M4b3NavigationGuardsAndShellTests
 {

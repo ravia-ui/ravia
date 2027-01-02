@@ -283,7 +283,7 @@ class SuiteRouteTests(LiveRoutes):
 class PrivateConsumerTests(LiveRoutes):
     """A narrow route must keep the tests outside the owner's suites that use the edited code."""
     # Ravia.Tests and the suites split from it. They all test the runtime through other libraries.
-    GENERAL = ("test.ravia", "test.controls", "test.rendering", "test.tools", "test.a2ui", "test.video", "test.audio",
+    GENERAL = ("test.ravia", "test.controls", "test.controls.rendering", "test.navigation", "test.richtext", "test.rendering", "test.tools", "test.a2ui", "test.video", "test.audio",
                "test.camera", "test.webview", "test.billing", "test.push")
     LEFT_TO_INTEGRATION = boundaries.PRIVATE_CONSUMER_LEFT_TO_INTEGRATION
 
@@ -323,7 +323,7 @@ class PrivateConsumerTests(LiveRoutes):
         """Neither a lost group nor one that turns into the whole suite may pass."""
         for name, module, group in (("radiobutton-private-helper", "controls", "controls-radio-users"),
                                     ("radiobutton-private-helper", "controls", "controls-input-app-users"),
-                                    ("maplibre-fake-provider-private", "maps", "maplibre-filter-users"),
+                                    ("maplibre-fake-provider-private", "maplibre", "maplibre-filter-users"),
                                     ("overlay-placement-private", "native-geometry", "geometry-overlay-users")):
             with self.subTest(name=name, group=group):
                 self.assertEqual([], self.judge(name))

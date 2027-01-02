@@ -1,10 +1,9 @@
 using System.Text;
-using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Testing;
 using Xunit;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 public sealed class DataGridTests
 {

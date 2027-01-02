@@ -1,6 +1,6 @@
 # DX3 · Independent feature development and faster validation
 
-**Revised 1 January 2027. W0–W3 verified.** [Schedule](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Performance](performance.md) · [Evidence](dx3-evidence.md) · [Review](dx3.review.md) · [Handoff](progress.md)
+**Revised 2 January 2027. W0–W4 verified.** [Schedule](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Performance](performance.md) · [Evidence](dx3-evidence.md) · [Review](dx3.review.md) · [Handoff](progress.md)
 
 ## 1. Outcome and constraints
 
@@ -18,7 +18,7 @@ Use the [seven logical layers](../02-architecture-and-rendering.md#canonical-rav
 | Playback | Existing hooks and third-party compatibility. Retain runtime work that cannot safely move | Accepted | W2 deferral, §6 |
 | Timing and review | Use saved measurements and existing evidence. Record the reason for extra work | Accepted | [AGENTS.md](../../AGENTS.md) |
 | Concurrent checks | Promote only proven groups. Preserve serial fallback and exclusive devices | Accepted | DX2 pilot |
-| Cost and thresholds | [13–23 engineering days after W3](roadmap.md) and [feedback budgets](performance.md#time-budgets) | Provisional | Reforecast from actual deliveries |
+| Cost and thresholds | [9–16 engineering days after W4](roadmap.md) and [feedback budgets](performance.md#time-budgets) | Provisional | Reforecast from actual deliveries |
 
 **Out of scope.** New public APIs, additional shipped libraries, enabling mobile CPU fallback by default, wholesale framework replacement, new Web backend, duplicated test frameworks, weakened coverage or activation of unproven routes. This plan authorizes no release or Git operation.
 
@@ -62,6 +62,7 @@ The [saved case projections](performance.md#development-feedback) explain why Da
 - [W1](dx3-evidence.md#w1-results) separated M10, Three and application consumers, moved shared assets, isolated five Android source adapters and preserved the two feed histories.
 - [W2](dx3-evidence.md#w2-results) reduced the residual general suite to 28 cases, grouped Integration and added 66 playback cases. All tracked FE-01/06/07 debt reached zero. Playback policy remained in the runtime.
 - [W3](dx3-evidence.md#full-run) verified the foundation and the [Integration coverage runner](dx3-evidence.md#faster-integration-suite) at `28392d39`. Use the [W4 inputs](dx3-evidence.md#input-for-w4) for ownership decisions. Concurrent `make affected` remains subject to W6 proof.
+- [W4](dx3-evidence.md#w4-results) isolated Controls/Navigation/RichText (cutting DataGrid affected cases from 2,660 to 153 and Integration from 79 to 3), fixed Video F1–F5 while preserving third-party players, split Maps/MapLibre and Audio/Camera/Billing/WebView/Push modules with lean Android probes, and kept existing engine checks intact for W5.
 
 The earlier W3–W5 sequence is superseded. The [W0 ledger](dx3-w0-ledger.md) and original review describe historical assignments. The [current wave schedule](lanes/dx3.md) controls dispatch.
 

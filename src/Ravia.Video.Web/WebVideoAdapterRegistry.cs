@@ -116,8 +116,9 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
 
         if (!ReferenceEquals(session.AttachedController, activeController))
         {
-            session.AttachedController?.AttachSeekWakeup(null);
+            IVideoController? previousController = session.AttachedController;
             session.AttachedController = activeController;
+            RebindOrDetachControllerWakeup(previousController);
             activeController.AttachSeekWakeup(session.SeekWakeup);
         }
 
@@ -256,7 +257,9 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
         for (int i = 0; i < _sessions.Count; i++)
         {
             VideoSession s = _sessions[i];
-            s.AttachedController?.AttachSeekWakeup(null);
+            IVideoController? previousController = s.AttachedController;
+            s.AttachedController = null;
+            previousController?.AttachSeekWakeup(null);
             _interop.DetachPlayer(s.ComponentIdValue);
         }
 
@@ -466,7 +469,9 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
             if (!_host.Components.IsMounted(session.ComponentId))
             {
                 _sessions.RemoveAt(i);
-                session.AttachedController?.AttachSeekWakeup(null);
+                IVideoController? previousController = session.AttachedController;
+                session.AttachedController = null;
+                RebindOrDetachControllerWakeup(previousController);
                 _interop.DetachPlayer(session.ComponentIdValue);
             }
         }
@@ -476,6 +481,27 @@ public sealed class WebVideoAdapterRegistry : IWebVideoControllerService, IDispo
         {
             ArmPostPruneSweep(_host.Components);
         }
+    }
+
+    private void RebindOrDetachControllerWakeup(IVideoController? previousController)
+    {
+        if (previousController is null)
+        {
+            return;
+        }
+
+        for (int i = _sessions.Count - 1; i >= 0; i--)
+        {
+            VideoSession remaining = _sessions[i];
+            if (ReferenceEquals(remaining.AttachedController, previousController) &&
+                _host.Components.IsMounted(remaining.ComponentId))
+            {
+                previousController.AttachSeekWakeup(remaining.SeekWakeup);
+                return;
+            }
+        }
+
+        previousController.AttachSeekWakeup(null);
     }
 
     private static string? ResolveVideoSource(string? source)

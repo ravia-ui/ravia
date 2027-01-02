@@ -10,6 +10,7 @@
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <ProjectReference Include="../Ravia.Controls/Ravia.Controls.csproj" />
     <InternalsVisibleTo Include="Ravia.Rendering.Tests" />
+    <InternalsVisibleTo Include="Ravia.RichText.Tests" />
     <InternalsVisibleTo Include="Ravia.Host.MacOS.Tests" />
     <InternalsVisibleTo Include="Ravia.Web.Tests" />
     <InternalsVisibleTo Include="Ravia.Samples.M7d.Web.Tests" />

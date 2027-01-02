@@ -84,6 +84,7 @@ public partial class ShadowGallery
         {
             _savedReset = Renderer.Info.AutoReset;
             Renderer.Info.AutoReset = false;
+            Renderer.Info.Reset();
             _capturing = true;
             _samples = 0;
             _capture = default;

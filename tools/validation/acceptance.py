@@ -84,13 +84,18 @@ def default_acceptance_fixtures(manifest, tree):
         )
         fixtures.append(AcceptanceFixture(
             id="maps-projection-private",
-            description="Private rename of local `wrapped` in WebMercatorProjection stays scoped to Maps",
+            description="Private rename of local `wrapped` in WebMercatorProjection stays scoped to Maps, MapLibre, and ManagedOnly Web MapLibre projection consumers",
             paths=(wmp,),
             edits={wmp: wmp_priv},
-            required_affected_checks=frozenset({"fmt.managed", "test.maps", "test.maplibre"}),
+            required_affected_checks=frozenset({"fmt.managed", "test.maps", "test.maplibre", "test.web"}),
+            required_affected_filters={"test.web": frozenset({
+                "FullyQualifiedName~LaneDW5bMapLibreAndMapsTests",
+                "FullyQualifiedName~Step34MapsWebBoundaryTests",
+                "FullyQualifiedName~Wave5CWebMediaCoverageTests",
+            })},
             forbidden_affected_checks=frozenset({
                 "test.rendering", "test.portable", "test.macos", "test.three",
-                "test.compiler", "test.language-server", "test.web", "rust.coverage.default",
+                "test.compiler", "test.language-server", "rust.coverage.default",
             }),
             forbidden_affected_nodes=frozenset({"src/Ravia/Ravia.csproj", "src/Ravia.Gpu/Ravia.Gpu.csproj"}),
             required_integration_extras=frozenset({"aot.M5c2", "web.parity"}),
@@ -136,13 +141,16 @@ def default_acceptance_fixtures(manifest, tree):
         )
         fixtures.append(AcceptanceFixture(
             id="maps-polyline-stress-private",
-            description="Private PolylineSimplifier edit selects polyline stress in quick without projection",
+            description="Private PolylineSimplifier edit selects polyline stress in quick and M5c1MapsRenderingTests in affected without MapLibre",
             paths=(poly,),
             edits={poly: poly_priv},
-            required_affected_checks=frozenset({"fmt.managed", "test.maps", "test.maplibre"}),
-            forbidden_affected_checks=frozenset({"test.rendering", "test.portable", "test.three", "test.web"}),
+            required_affected_checks=frozenset({"fmt.managed", "test.maps", "test.rendering"}),
+            forbidden_affected_checks=frozenset({"test.maplibre", "test.portable", "test.three", "test.web"}),
+            required_affected_filters={"test.rendering": frozenset({
+                "FullyQualifiedName~M5c1MapsRenderingTests",
+            })},
             required_quick_checks=frozenset({"fmt.managed", "test.maps"}),
-            forbidden_quick_checks=frozenset({"test.rendering", "test.portable", "test.three", "test.web"}),
+            forbidden_quick_checks=frozenset({"test.maplibre", "test.rendering", "test.portable", "test.three", "test.web"}),
             required_quick_filters={"test.maps": frozenset({
                 "FullyQualifiedName~M5c1MapsProjectionGpxTests.PolylineSimplifier",
             })},
@@ -234,12 +242,13 @@ def default_acceptance_fixtures(manifest, tree):
                         "and forbids sibling/GPU/OS suites",
             paths=(rb,),
             edits={rb: rb_priv},
-            required_affected_checks=frozenset({"fmt.managed", ctrl_suite, "test.portable", "test.rendering", "test.integration", "test.samples.m16"}),
+            required_affected_checks=frozenset({"fmt.managed", ctrl_suite, "test.controls.rendering", "test.portable", "test.rendering", "test.integration", "test.samples.m16"}),
             forbidden_affected_checks=ctrl_forbidden - {"test.rendering"},
             required_affected_filters={
+                "test.controls.rendering": frozenset({"FullyQualifiedName~LaneCW5aControlsAriaAndKeyboardTests"}),
                 "test.rendering": frozenset(f"FullyQualifiedName~{name}" for name in (
                     "LaneCM16ControlAdoptionTests", "LaneCW2ReviewRegressionTests", "LaneCW2TabsRadioSliderTests",
-                    "LaneCW2ZeroGcTests", "LaneCW5aControlsAriaAndKeyboardTests", "LaneCW7aControlsSoftwareParityTests")),
+                    "LaneCW2ZeroGcTests", "LaneCW7aControlsSoftwareParityTests")),
                 "test.portable": frozenset({"FullyQualifiedName~LaneCM16ControlAdoptionTests"}),
                 "test.integration": frozenset({"FullyQualifiedName~LaneCW2PickersAndShowcaseTests"}),
                 "test.samples.m16": frozenset({"FullyQualifiedName~LaneCM16ControlAdoptionTests"}),
@@ -350,13 +359,21 @@ def default_acceptance_fixtures(manifest, tree):
             })},
         ))
 
+    import w4_acceptance
+    import w4_lane_c_acceptance
     import w7_acceptance
-    fixtures += web_map_fixtures(checks, tree) + w7_acceptance.activation_fixtures(manifest, tree, SUITES)
+    fixtures += (
+        web_map_fixtures(checks, tree)
+        + w4_acceptance.controls_navigation_richtext_fixtures(checks, tree, SUITES)
+        + w4_acceptance.media_fixtures(checks, tree, SUITES)
+        + w4_lane_c_acceptance.lane_c_fixtures(checks, tree, SUITES)
+        + w7_acceptance.activation_fixtures(manifest, tree, SUITES)
+    )
     return [closed(fixture) for fixture in fixtures]
 
 
 SUITES = frozenset({
-    "test.ravia", "test.runtime", "test.controls", "test.portable", "test.maps", "test.maplibre", "test.macos",
+    "test.ravia", "test.runtime", "test.controls", "test.controls.rendering", "test.navigation", "test.richtext", "test.portable", "test.maps", "test.maplibre", "test.macos",
     "test.a2ui", "test.audio", "test.billing", "test.camera", "test.push", "test.rendering", "test.tools", "test.video", "test.webview",
     "test.compiler", "test.language-server", "test.web", "test.three", "test.samples.m10", "test.three.video",
     "test.samples.m2a2", "test.samples.m14", "test.samples.m15", "test.samples.m16", "test.samples.m16.web",
@@ -370,7 +387,7 @@ SUITES = frozenset({
 
 # What was one suite, Ravia.Tests, until DX3 W2. A private runtime edit still runs all of it.
 SPLIT = frozenset({
-    "test.ravia", "test.a2ui", "test.audio", "test.billing", "test.camera", "test.push", "test.rendering", "test.tools", "test.video", "test.webview",
+    "test.ravia", "test.a2ui", "test.audio", "test.billing", "test.camera", "test.push", "test.rendering", "test.controls.rendering", "test.navigation", "test.richtext", "test.tools", "test.video", "test.webview",
 })
 
 

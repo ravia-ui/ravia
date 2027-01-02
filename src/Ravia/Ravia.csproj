@@ -24,6 +24,9 @@
     <InternalsVisibleTo Include="Ravia.Runtime.Tests" />
     <InternalsVisibleTo Include="Ravia.Video.Tests" />
     <InternalsVisibleTo Include="Ravia.Controls.Tests" />
+    <InternalsVisibleTo Include="Ravia.Controls.Rendering.Tests" />
+    <InternalsVisibleTo Include="Ravia.Navigation.Tests" />
+    <InternalsVisibleTo Include="Ravia.RichText.Tests" />
     <InternalsVisibleTo Include="Ravia.Web" />
     <InternalsVisibleTo Include="Ravia.Three" />
     <InternalsVisibleTo Include="Ravia.Three.Tests" />

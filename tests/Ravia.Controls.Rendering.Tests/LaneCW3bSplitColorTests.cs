@@ -1,11 +1,10 @@
 using System.Runtime.CompilerServices;
-using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Testing;
 using Xunit;
 using static Ravia.Tests.LaneCW3bSplitColorTests;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 /// <summary>Lane C3b (M8a.2b) Pass 1: resizable horizontal/vertical <see cref="SplitView"/> and <see cref="ColorPicker"/> (MF3).</summary>
 [Collection("GlobalRegistryAndZeroGc")]

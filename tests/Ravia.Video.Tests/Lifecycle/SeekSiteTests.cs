@@ -1,3 +1,4 @@
+using Ravia.Host.Android;
 using Xunit;
 
 namespace Ravia.Video.Tests.Lifecycle;
@@ -165,8 +166,10 @@ public sealed class SeekSiteTests
     }
 
     /// <summary>
-    /// Current limit: a platform player ignores a seek until its media is ready. The runtime has consumed the seek
-    /// by then and does not repeat it.
+    /// Third-party player contract: when an external player itself ignores <see cref="IVideoPlayer.Seek"/>
+    /// before preparation, the runtime has already consumed the controller seek once and does not repeat it
+    /// (players own pre-prepare deferral; <c>AndroidMediaVideoPlayer</c> now preserves it via
+    /// <see cref="AndroidPendingSeekState"/>, verified below).
     /// </summary>
     [Theory]
     [InlineData(SeekSite.Render)]
@@ -194,6 +197,176 @@ public sealed class SeekSiteTests
         Assert.Equal(1, factory.Last.SeekCount);
         Assert.Equal(0, factory.Last.LastSubmittedPosition);
         Assert.Equal(0, controller.PositionSeconds);
+    }
+
+    /// <summary>
+    /// F5 end-to-end lifecycle proof: a player using <see cref="AndroidPendingSeekState"/> preserves a seek
+    /// issued before preparation at any of the four runtime seek sites, applies it once upon preparation,
+    /// and discards a queued seek if the source is replaced before preparation completes.
+    /// </summary>
+    [Theory]
+    [InlineData(SeekSite.Render)]
+    [InlineData(SeekSite.Tick)]
+    [InlineData(SeekSite.Prepare)]
+    [InlineData(SeekSite.CachedRedraw)]
+    public void F5_UnpreparedPlayerWithPendingSeekState_AppliesSeekOnPrepare_AndDiscardsOnSourceReplacement(SeekSite site)
+    {
+        var backend = new RecordingVideoBackend();
+        var factory = new DeferringSeekFactory();
+        var controller = new VideoController();
+        var item = new VideoItem { Source = "android://a", Controller = controller };
+        using var stage = new VideoStage(backend, factory, new VideoRoot(item));
+        stage.Settle();
+
+        DeferringSeekPlayer first = Assert.Single(factory.Players);
+        stage.SeekAt(site, controller, 4.5);
+        stage.FinishFrame(site);
+        stage.Settle();
+
+        Assert.Equal(0, first.AppliedSeekCount);
+        Assert.False(controller.HasPendingSeek);
+
+        first.CompletePrepare();
+        stage.Settle();
+
+        Assert.Equal(1, first.AppliedSeekCount);
+        Assert.Equal(4.5, first.LastSubmittedPosition);
+        Assert.Equal(4.5, controller.PositionSeconds);
+        stage.AssertSilent(5);
+
+        // Source replacement before preparation discards the pending seek on the old source.
+        item.Source = "android://b";
+        stage.Root.Changed();
+        stage.Settle();
+        DeferringSeekPlayer second = factory.Players[1];
+        stage.SeekAt(site, controller, 8.0);
+        stage.FinishFrame(site);
+        stage.Settle();
+        Assert.Equal(0, second.AppliedSeekCount);
+
+        item.Source = "android://c";
+        stage.Root.Changed();
+        stage.Settle();
+        DeferringSeekPlayer third = factory.Players[2];
+        Assert.Equal(1, second.DisposeCount);
+        Assert.False(second.HasPendingSeek);
+
+        third.CompletePrepare();
+        stage.Settle();
+        Assert.Equal(0, third.AppliedSeekCount);
+        Assert.Equal(0.0, third.LastSubmittedPosition);
+        Assert.Equal(0.0, controller.PositionSeconds);
+    }
+
+    private sealed class DeferringSeekFactory : IVideoPlayerFactory
+    {
+        public List<DeferringSeekPlayer> Players { get; } = [];
+
+        public IVideoPlayer CreatePlayer(string? source, bool drmProtected)
+        {
+            var player = new DeferringSeekPlayer();
+            Players.Add(player);
+            return player;
+        }
+    }
+
+    private sealed class DeferringSeekPlayer : IVideoPlayer
+    {
+        private static readonly byte[] s_plane = new byte[64 * 36 * 2];
+        private IVideoInvalidationHost? _host;
+        private AndroidPendingSeekState _pendingSeek;
+        private bool _prepared;
+        private bool _disposed;
+
+        public int AppliedSeekCount { get; private set; }
+        public int DisposeCount { get; private set; }
+        public double LastSubmittedPosition { get; private set; } = double.NaN;
+        public bool HasPendingSeek => _pendingSeek.HasPending;
+
+        public bool WantsTick => false;
+        public bool HasNewFrame { get; private set; }
+        public VideoPlaybackState State { get; private set; } = VideoPlaybackState.Loading;
+        public double PositionSeconds { get; private set; }
+        public double DurationSeconds => _prepared ? ThirdPartyPlayer.Duration : 0.0;
+        public uint VideoWidth => _prepared ? 64u : 0u;
+        public uint VideoHeight => _prepared ? 36u : 0u;
+        public int LastErrorCode => 0;
+        public INativeHostSurface? DrmUnderlaySurface => null;
+
+        public void AttachInvalidationHost(IVideoInvalidationHost? host) => _host = host;
+        public void ApplyProps(in VideoProps props) { }
+
+        public void Seek(double positionSeconds)
+        {
+            if (_pendingSeek.TryPrepareSeek(_disposed, hasMediaPlayer: true, _prepared, positionSeconds, DurationSeconds, out double clamped, out _))
+            {
+                ApplySeek(clamped);
+            }
+        }
+
+        public void CompletePrepare()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _prepared = true;
+            State = VideoPlaybackState.Ready;
+            if (_pendingSeek.TryConsumeOnPrepared(DurationSeconds, out double clamped, out _))
+            {
+                ApplySeek(clamped);
+            }
+            else
+            {
+                HasNewFrame = true;
+                _host?.RequestVideoRedraw();
+            }
+        }
+
+        public bool Tick(float deltaTimeSeconds) => false;
+
+        public bool SubmitLatestFrame(IVideoSurfaceBackend backend, VideoHandle handle)
+        {
+            if (_disposed || !_prepared)
+            {
+                return false;
+            }
+
+            VideoFrameMeta meta = ThirdPartyPlayer.Meta;
+            if (!backend.TrySubmitVideoYuvPlanes(handle, in meta, s_plane, s_plane, 128, 128))
+            {
+                return false;
+            }
+
+            HasNewFrame = false;
+            LastSubmittedPosition = PositionSeconds;
+            return true;
+        }
+
+        public void NotifySurfacePurged()
+        {
+            if (_prepared)
+            {
+                HasNewFrame = true;
+                _host?.RequestVideoRedraw();
+            }
+        }
+
+        public void Dispose()
+        {
+            _disposed = true;
+            _pendingSeek.Clear();
+            DisposeCount++;
+        }
+
+        private void ApplySeek(double clampedSeconds)
+        {
+            AppliedSeekCount++;
+            PositionSeconds = clampedSeconds;
+            HasNewFrame = true;
+            _host?.RequestVideoRedraw();
+        }
     }
 
     [Theory]

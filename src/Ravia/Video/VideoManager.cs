@@ -7,9 +7,11 @@ namespace Ravia;
 /// </summary>
 public sealed class VideoManager : IVideoInvalidationHost, IDisposable
 {
+    private readonly Action _seekWakeupAction;
     private IVideoSurfaceBackend? _backend;
     private IVideoPlayerFactory? _playerFactory;
     private VideoSlotTable? _slotTable;
+    private ComponentHost? _host;
     private Action? _wakeup;
     private int _pendingRedrawFlag;
     private int _syncSeekThreadId;
@@ -21,9 +23,12 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
     /// <summary>Creates a <see cref="VideoManager"/> bound to optional GPU backend and player factory.</summary>
     public VideoManager(IVideoSurfaceBackend? backend = null, IVideoPlayerFactory? playerFactory = null)
     {
+        _seekWakeupAction = RequestVideoRedraw;
         _backend = backend;
         _playerFactory = playerFactory;
     }
+
+    internal Action SeekWakeupAction => _seekWakeupAction;
 
     /// <summary>Active GPU video surface backend, or <c>null</c> when detached.</summary>
     public IVideoSurfaceBackend? Backend => _backend;
@@ -44,13 +49,22 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
     public void SetPlayerFactory(IVideoPlayerFactory? factory)
     {
         _playerFactory = factory;
-        if (factory is not null && _slotTable is { HasSlotsNeedingPlayer: true })
+        if (factory is not null && _slotTable is { HasSlotsNeedingPlayer: true } slotTable)
         {
+            if (_host is { } host)
+            {
+                slotTable.MarkOwnersNeedingPlayerDirty(host);
+            }
+
             RequestVideoRedraw();
         }
     }
 
-    internal void BindSlotTable(VideoSlotTable? slotTable) => _slotTable = slotTable;
+    internal void BindSlotTable(VideoSlotTable? slotTable, ComponentHost? host = null)
+    {
+        _slotTable = slotTable;
+        _host = host;
+    }
 
     internal void EnqueuePendingDestroy(VideoHandle handle)
     {
@@ -94,14 +108,37 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
             return;
         }
 
-        if (_backend is not null)
+        IVideoSurfaceBackend? oldBackend = _backend;
+        int previousThreadId = Volatile.Read(ref _syncSeekThreadId);
+        Volatile.Write(ref _syncSeekThreadId, Environment.CurrentManagedThreadId);
+        try
         {
-            _slotTable?.MoveAllHandlesToPendingDestroy(this);
-            DrainPendingDestroys(_backend);
+            if (oldBackend is not null)
+            {
+                _slotTable?.MoveAllHandlesToPendingDestroy(this);
+                DrainPendingDestroys(oldBackend);
+            }
+
+            _backend = newBackend;
+
+            if (oldBackend is null)
+            {
+                _slotTable?.MarkAllTexturesPurged();
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _syncSeekThreadId, previousThreadId);
+            if (newBackend is null)
+            {
+                _ = Interlocked.Exchange(ref _pendingRedrawFlag, 0);
+            }
         }
 
-        _backend = newBackend;
-        _slotTable?.MarkAllTexturesPurged();
+        if (newBackend is not null && _slotTable is { HasAnySlots: true })
+        {
+            RequestVideoRedraw();
+        }
     }
 
     /// <summary>Purges resident video GPU textures and CoreVideo caches on background / critical memory pressure.</summary>
@@ -154,6 +191,7 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
 
         if (backend is null || !slotTable.HasAnySlots)
         {
+            _ = Interlocked.Exchange(ref _pendingRedrawFlag, 0);
             return;
         }
 
@@ -180,6 +218,7 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
             if (slot.Player is null)
             {
                 slot.DirtyFrame = false;
+                slot.SubmissionRejected = false;
                 continue;
             }
 
@@ -187,6 +226,7 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
             {
                 slot.NativeHandle = backend.CreateVideo();
                 slot.DirtyFrame = true;
+                slot.SubmissionRejected = false;
             }
 
             arena.SetVideoHandle(slot.NodeIndex, slot.NativeHandle);
@@ -195,12 +235,14 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
             {
                 SeekSuppressed(slot.Player, seekSec);
                 slot.DirtyFrame = true;
+                slot.SubmissionRejected = false;
             }
 
             if (slot.DirtyFrame || slot.Player.HasNewFrame)
             {
-                _ = slot.Player.SubmitLatestFrame(backend, slot.NativeHandle);
+                bool submitted = slot.Player.SubmitLatestFrame(backend, slot.NativeHandle);
                 slot.DirtyFrame = false;
+                slot.SubmissionRejected = !submitted && slot.Player.HasNewFrame;
             }
         }
 
@@ -229,7 +271,8 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
             return false;
         }
 
-        if (Interlocked.Exchange(ref _pendingRedrawFlag, 0) != 0)
+        bool redrawRequested = Interlocked.Exchange(ref _pendingRedrawFlag, 0) != 0;
+        if (redrawRequested)
         {
             slotTable.MarkAllActiveDirty();
         }
@@ -244,6 +287,7 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
             if (!slot.Active || slot.Player is null)
             {
                 slot.DirtyFrame = false;
+                slot.SubmissionRejected = false;
                 continue;
             }
 
@@ -251,26 +295,45 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
             {
                 SeekSuppressed(slot.Player, seekSec);
                 slot.DirtyFrame = !slot.DrmProtected;
+                slot.SubmissionRejected = false;
                 mustReport = true;
             }
 
-            if (slot.DrmProtected || !slot.NativeHandle.IsValid)
+            if (slot.DrmProtected)
             {
                 slot.DirtyFrame = false;
+                slot.SubmissionRejected = false;
+                if (redrawRequested && HasTelemetryChanged(in slot))
+                {
+                    mustReport = true;
+                }
+
                 continue;
             }
 
-            if (slot.DirtyFrame || slot.Player.HasNewFrame)
+            if (!slot.NativeHandle.IsValid)
+            {
+                slot.DirtyFrame = false;
+                slot.SubmissionRejected = false;
+                continue;
+            }
+
+            if (slot.DirtyFrame || (!slot.SubmissionRejected && slot.Player.HasNewFrame))
             {
                 slot.DirtyFrame = false;
                 if (slot.Player.SubmitLatestFrame(backend, slot.NativeHandle))
                 {
+                    slot.SubmissionRejected = false;
                     slot.SubmittedThisCycle = true;
                     submittedAny = true;
                 }
+                else
+                {
+                    slot.SubmissionRejected = slot.Player.HasNewFrame;
+                }
 
-                // A player that fails here wants no more ticks, so nothing else would report it.
-                mustReport |= slot.Player.State == VideoPlaybackState.Error && slot.LastReportedState != VideoPlaybackState.Error;
+                // A paused or failed player gets no further ticks, so report state, position, or dimension arrivals here.
+                mustReport |= HasTelemetryChanged(in slot);
             }
         }
 
@@ -280,6 +343,41 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
         }
 
         return submittedAny;
+    }
+
+    private static bool HasTelemetryChanged(in VideoSlotTable.VideoSlot slot)
+    {
+        IVideoPlayer player = slot.Player!;
+        if (player.State != slot.LastReportedState ||
+            player.LastErrorCode != slot.LastReportedErrorCode ||
+            (player.VideoWidth != 0 && player.VideoHeight != 0 &&
+             (player.VideoWidth != slot.LastReportedWidth || player.VideoHeight != slot.LastReportedHeight)))
+        {
+            return true;
+        }
+
+        double pos = player.PositionSeconds;
+        if (slot.EventSlotId != ElementNode.NoEventSlot &&
+            double.IsFinite(pos) &&
+            (double.IsNegativeInfinity(slot.LastReportedTimeSeconds) ||
+             Math.Abs(pos - slot.LastReportedTimeSeconds) >= VideoSlotTable.TimeUpdateIntervalSeconds))
+        {
+            return true;
+        }
+
+        IVideoController? controller = slot.Controller;
+        if (controller is null)
+        {
+            return false;
+        }
+
+        double normalizedPos = double.IsFinite(pos) ? Math.Max(0.0, pos) : 0.0;
+        double normalizedDur = double.IsFinite(player.DurationSeconds) ? Math.Max(0.0, player.DurationSeconds) : 0.0;
+        return player.State != controller.State ||
+            normalizedPos != controller.PositionSeconds ||
+            normalizedDur != controller.DurationSeconds ||
+            player.VideoWidth != controller.VideoWidth ||
+            player.VideoHeight != controller.VideoHeight;
     }
 
     /// <summary>Restores dirty bits if cached GPU presentation transiently failed or invalidated.</summary>
@@ -296,6 +394,7 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
             if (slots[i].Active && slots[i].SubmittedThisCycle)
             {
                 slots[i].DirtyFrame = true;
+                slots[i].SubmissionRejected = false;
                 slots[i].SubmittedThisCycle = false;
             }
         }
@@ -318,6 +417,7 @@ public sealed class VideoManager : IVideoInvalidationHost, IDisposable
 
         _backend = null;
         _slotTable = null;
+        _host = null;
         _wakeup = null;
     }
 

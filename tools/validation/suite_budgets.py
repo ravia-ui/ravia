@@ -21,7 +21,7 @@ ENGINE_USERS = {f"src/{name}/{name}.csproj" for name in ("Ravia.Gpu", "Ravia.Hos
 LIMITS = {"tests/Ravia.Integration.Tests/Ravia.Integration.Tests.csproj": 21}
 # Suites of one feature, with what they may reference besides their feature, its Apple adapter and FEATURE_BASE. Nothing
 # else, whatever the budget says. Ravia.Host brings the managed wrapper Ravia.Gpu, which nothing else may bring, also not their adapter.
-FEATURES = {"Audio": (), "Billing": (), "Camera": ("Ravia.Host",), "PushNotifications": (), "Video": (), "WebView": ("Ravia.Host",)}
+FEATURES = {"Audio": (), "Billing": (), "Camera": ("Ravia.Host",), "MapLibre": ("Ravia.Maps",), "Maps": (), "PushNotifications": (), "Video": (), "WebView": ("Ravia.Host",)}
 FEATURE_BASE = ("Ravia", "Ravia.Bridge", "Ravia.Compiler", "Ravia.Analyzers")
 BUILD_EDGES = {"crate", "build order", "build task", "tool"}
 

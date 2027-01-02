@@ -1,11 +1,10 @@
-using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Testing;
 using Ravia.Tests;
 using Xunit;
 using static Ravia.Tests.LaneCW3bDataGridV2Tests;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 /// <summary>C3b pass 2 — <c>&lt;DataGrid&gt;</c> v2: sorting, column resize / reorder, D10 index contract, row heights (MF5, MF6).</summary>
 public sealed class LaneCW3bDataGridV2Tests

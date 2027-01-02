@@ -1,9 +1,8 @@
 using Ravia.Bridge;
-using Ravia.Navigation;
 using Xunit;
 using static Ravia.Tests.LaneCW4NavLinkAndUniversalLinksTestsSupport;
 
-namespace Ravia.Controls.Tests;
+namespace Ravia.Navigation.Tests;
 
 /// <summary>
 /// Wave 4B Slice C4 (<c>M11a.2</c>) tests: declarative <see cref="Link"/> &amp; <see cref="NavLink"/>,

@@ -1,7 +1,7 @@
-using Ravia.Navigation;
+using Ravia.Tests;
 using Xunit;
 
-namespace Ravia.Controls.Tests;
+namespace Ravia.Navigation.Tests;
 
 /// <summary>
 /// Wave 5B Slice C5a (<c>M12c.1</c>) tests for <see cref="NavigationHistorySynchronizer"/>,

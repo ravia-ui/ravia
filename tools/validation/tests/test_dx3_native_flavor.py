@@ -97,14 +97,14 @@ class NativeFlavorUnitTests(unittest.TestCase):
     def test_real_manifest_expected_flavors_match_controlled_taxonomy(self):
         manifest = planner.load_manifest(ROOT)
         suite_flavors = native_flavor.expected_suite_flavors(manifest)
-        self.assertEqual(32, len(suite_flavors))
+        self.assertEqual(35, len(suite_flavors))
         for name in ("Ravia.Three.Tests", "Ravia.Samples.M10.Tests", "Ravia.Three.Video.Tests"):
             self.assertEqual("three", suite_flavors[name], name)
-        for name in ("Ravia.Tests", "Ravia.Rendering.Tests", "Ravia.Tools.Tests", "Ravia.A2Ui.Tests", "Ravia.Engine.Tests", "Ravia.Integration.Tests", "Ravia.Host.MacOS.Tests",
+        for name in ("Ravia.Tests", "Ravia.Rendering.Tests", "Ravia.Controls.Rendering.Tests", "Ravia.Tools.Tests", "Ravia.A2Ui.Tests", "Ravia.Engine.Tests", "Ravia.Integration.Tests", "Ravia.Host.MacOS.Tests",
                      "Ravia.Samples.M2a2.Tests", "Ravia.Samples.M14.Tests", "Ravia.Samples.M15.Tests",
                      "Ravia.Samples.M16.Tests", "Ravia.Samples.M16.Web.Tests"):
             self.assertEqual("default", suite_flavors[name], name)
-        for name in ("Ravia.Runtime.Tests", "Ravia.Controls.Tests", "Ravia.Portable.Tests",
+        for name in ("Ravia.Runtime.Tests", "Ravia.Controls.Tests", "Ravia.Navigation.Tests", "Ravia.RichText.Tests", "Ravia.Portable.Tests",
                      "Ravia.Maps.Tests", "Ravia.MapLibre.Tests", "Ravia.Rust.Tests",
                      "Ravia.Sqlite.Tests", "Ravia.Web.Tests", "Ravia.Video.Tests", "Ravia.Audio.Tests",
                      "Ravia.Camera.Tests", "Ravia.WebView.Tests", "Ravia.Billing.Tests",

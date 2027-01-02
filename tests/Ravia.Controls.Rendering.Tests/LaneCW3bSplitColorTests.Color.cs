@@ -1,9 +1,8 @@
-using Ravia.Controls;
 using Ravia.Testing;
 using Xunit;
 using static Ravia.Tests.LaneCW3bSplitColorTests;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 public sealed partial class LaneCW3bSplitColorTests
 {

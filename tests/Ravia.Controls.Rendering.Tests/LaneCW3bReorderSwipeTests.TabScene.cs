@@ -1,6 +1,5 @@
-using Ravia.Controls;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 public sealed partial class LaneCW3bReorderSwipeTests
 {

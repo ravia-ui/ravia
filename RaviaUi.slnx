@@ -145,6 +145,9 @@
     <Project Path="tests/Ravia.Sqlite.Tests/Ravia.Sqlite.Tests.csproj" />
     <Project Path="tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.csproj" />
     <Project Path="tests/Ravia.Controls.Tests/Ravia.Controls.Tests.csproj" />
+    <Project Path="tests/Ravia.Controls.Rendering.Tests/Ravia.Controls.Rendering.Tests.csproj" />
+    <Project Path="tests/Ravia.Navigation.Tests/Ravia.Navigation.Tests.csproj" />
+    <Project Path="tests/Ravia.RichText.Tests/Ravia.RichText.Tests.csproj" />
     <Project Path="tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj" />
     <Project Path="tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj" />
     <Project Path="tests/Ravia.MapLibre.Tests/Ravia.MapLibre.Tests.csproj" />

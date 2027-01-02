@@ -1,10 +1,9 @@
-using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Testing;
 using Ravia.Tests;
 using Xunit;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 /// <summary>C3b review round 2 regressions (deferred-commit invalidation, drain latch, safe Dismissible keys, header equality, …).</summary>
 [Collection("GlobalRegistryAndZeroGc")]

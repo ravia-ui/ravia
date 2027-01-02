@@ -23,6 +23,7 @@
 
   <!-- Helpers without test cases, one exact path each. -->
   <ItemGroup>
+    <Compile Include="../../src/Ravia.Video.Android/AndroidPendingSeekState.cs" Link="Linked/AndroidPendingSeekState.cs" />
     <Compile Include="../../src/Ravia.Video.Android/AndroidVideoFrameRules.cs" Link="Linked/AndroidVideoFrameRules.cs" />
     <Compile Include="../../src/Ravia.Video.Android/AndroidVideoPlugin.cs" Link="Linked/AndroidVideoPlugin.cs" />
     <Compile Include="../SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" Link="SharedData/LaneEM9c3RegistrationAndDiagnosticsTestsSupport.CameraRenderingRuntimeGeneralToolsVideo.cs" />

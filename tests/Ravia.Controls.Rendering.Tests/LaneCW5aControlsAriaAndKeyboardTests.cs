@@ -1,9 +1,8 @@
-using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Testing;
 using Xunit;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 /// <summary>
 /// Wave 5B Slice C5a (<c>M12c.1</c>) Accessibility v2 and keyboard contract tests across

@@ -1,9 +1,8 @@
 using System.Text.Json.Serialization;
 using Ravia.Bridge;
-using Ravia.Navigation;
 using Xunit;
 
-namespace Ravia.Controls.Tests;
+namespace Ravia.Navigation.Tests;
 
 [JsonSerializable(typeof(LaneDW3cRestorationTests.SampleDraftPayload))]
 internal partial class LaneDW3cRestorationJsonContext : JsonSerializerContext;

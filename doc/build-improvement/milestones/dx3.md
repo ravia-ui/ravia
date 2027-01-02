@@ -2,7 +2,7 @@
 
 [Plan](../dx3.plan.md) · [Parallel assignments](../lanes/dx3.md) · [Proof and gates](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**W0–W3 verified.** Record only demonstrated outcomes. Keep deferred product work and pending verification separate. [Performance register](../performance.md)
+**W0–W4 verified.** Record only demonstrated outcomes. Keep deferred product work and pending verification separate. [Performance register](../performance.md)
 
 ## W0 · Establish the baseline
 
@@ -43,10 +43,12 @@
 
 ## W4 · Features
 
-- [ ] A migrates Controls, Navigation and RichText, starting with DataGrid and its genuine rendering and Integration consumers.
-- [ ] B resolves Video F1/F3 then F2/F4/F5, preserving external players. Record residual runtime responsibilities. Verify Audio and Camera.
-- [ ] C verifies Maps, MapLibre and remaining Android plugins, retaining source isolation and legacy packages.
-- [ ] Each change includes tests, fixtures, graph and selection. D checks [acceptance cases](../dx3.plan.md#independence-acceptance-cases), case parity and observed costs. Record combined exit.
+- [x] A migrates Controls, Navigation and RichText, starting with DataGrid and its genuine rendering and Integration consumers.
+- [x] B resolves Video F1/F3 then F2/F4/F5, preserving external players. Record residual runtime responsibilities. Verify Audio and Camera.
+- [x] C verifies Maps, MapLibre and remaining Android plugins, retaining source isolation and legacy packages.
+- [x] Each change includes tests, fixtures, graph and selection. D checks [acceptance cases](../dx3.plan.md#independence-acceptance-cases), case parity and observed costs. Record combined exit.
+
+**2 January 2027.** All 22 checks of the full combined wave run (+ 5 superseded checks) passed and are certified on tree `6cfa6ea9` ([W4 results](../dx3-evidence.md#w4-results); 5,966 managed cases across 35 suites at 90.11% Debug SingleHit, Rust 93.37% / 93.46% / 97.60%, `keep_results.py` `certifiable=True`, `Keep: 22 | Run: 0`). Run 1 on `092d0d1d` caught a pre-existing M10 `ShadowGallery.Start()` counter-reset bug and a `rust.software-optout` timing miss; after fixing `ShadowGallery` with a deterministic regression test and annotating both failures, the 8-check kept-results rerun on `6cfa6ea9` passed cleanly. Separate issues #18–21 were triaged (`18-A`, `19-A`, `20-A`, `21-A` approved by the user for standalone post-W4 slices; zero edits in W4). W4 is committed and verified on `main`; W5 awaits explicit release.
 
 ## W5 · One integration for both parts
 

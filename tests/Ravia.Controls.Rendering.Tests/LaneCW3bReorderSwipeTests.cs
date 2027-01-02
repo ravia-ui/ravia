@@ -1,10 +1,9 @@
-using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Testing;
 using Xunit;
 using static Ravia.Tests.LaneCW3bReorderSwipeTests;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 /// <summary>Lane C3b (M8a.2b) Pass 1: <see cref="ReorderableList{TItem}"/> (MF1) and <see cref="SwipeableRow"/>/<see cref="Dismissible"/> (MF2).</summary>
 [Collection("GlobalRegistryAndZeroGc")]

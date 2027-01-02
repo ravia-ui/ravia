@@ -1,10 +1,9 @@
-using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Testing;
 using Xunit;
 using static Ravia.Tests.LaneCW3bViewerTests;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 /// <summary>Lane C3b (M8a.2b) Pass 2: MF4 <see cref="InteractiveViewer"/> (GPU-only pan/zoom, clamped inertia, arbitration, tap latency) + math.</summary>
 public sealed class LaneCW3bViewerTests

@@ -1,9 +1,8 @@
-using Ravia.Controls;
 using Ravia.Testing;
 using Ravia.Tests;
 using Xunit;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 /// <summary>C3b pass 2 — <c>&lt;DataGrid&gt;</c> inline editing + the <see cref="IOverlayTabHandler"/> seam (MF7).</summary>
 public sealed class LaneCW3bDataGridV2EditingTests

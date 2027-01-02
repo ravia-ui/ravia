@@ -206,7 +206,7 @@ class QuickTests(unittest.TestCase):
         for path, suite in ((LSP, "test.language-server"),
                             ("src/Ravia.Compiler/RaviaRazorGenerator.cs", "test.compiler"),
                             ("src/Ravia.Controls/Adaptive/AdaptiveDestination.cs", "test.controls"),
-                            ("src/Ravia.Navigation/DeactivationGuard.cs", "test.controls")):
+                            ("src/Ravia.Navigation/DeactivationGuard.cs", "test.navigation")):
             items, why = self.choose(path)
             self.assertEqual({"fmt.managed", suite}, set(items))
             self.assertIsNone(items[suite]["filter"])
@@ -232,7 +232,7 @@ class QuickTests(unittest.TestCase):
     def test_a_focus_group_does_not_stand_in_for_other_files(self):
         color = "src/Ravia.Controls/Color/ColorPicker.Popover.cs"
         items, _ = self.choose(color)
-        for suite in ("test.controls", "test.rendering"):
+        for suite in ("test.controls", "test.controls.rendering"):
             self.assertEqual("FullyQualifiedName~LaneCW3bSplitColorTests", items[suite]["filter"])
         items, _ = self.choose(color, "src/Ravia.Controls/Adaptive/AdaptiveDestination.cs")
         self.assertIsNone(items["test.controls"]["filter"])

@@ -1,9 +1,8 @@
-using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Testing;
 using Xunit;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 [Collection("GlobalRegistryAndZeroGc")]
 public sealed class LaneCW3aTreeDrawerMenuTests

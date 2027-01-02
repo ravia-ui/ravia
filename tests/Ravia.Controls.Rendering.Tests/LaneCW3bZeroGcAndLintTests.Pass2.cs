@@ -1,10 +1,9 @@
-using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Testing;
 using Ravia.Tests;
 using Xunit;
 
-namespace Ravia.Rendering.Tests;
+namespace Ravia.Controls.Rendering.Tests;
 
 /// <summary>Lane C3b (M8a.2b) Pass 2: MF8 (c, f, g) steady-state 0 B GC and the pass-2 lint-gate scenes.</summary>
 public sealed partial class LaneCW3bZeroGcAndLintTests

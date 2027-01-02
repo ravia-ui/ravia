@@ -1,6 +1,6 @@
 # Ravia performance register
 
-**Last reviewed 1 January 2027.** Start here before planning a timing run. The records below are sufficient to prioritize work. [Evidence](dx3-evidence.md) preserves methodology and qualifications. [AGENTS.md](../../AGENTS.md) governs whether a correctness result can be kept.
+**Last reviewed 2 January 2027.** Start here before planning a timing run. The records below are sufficient to prioritize work. [Evidence](dx3-evidence.md) preserves methodology and qualifications. [AGENTS.md](../../AGENTS.md) governs whether a correctness result can be kept.
 
 ## Saved timings
 
@@ -15,6 +15,8 @@ These are observed wall times. Do not combine overlapping tasks, compare CI with
 | DX3 W2 wave | `68efe736` | 1h29m | [23 checks](dx3-evidence.md#w2-results), includes CI. Subsequent targeted checks on `42fbba9c` are separate |
 | DX3 W3 wave | `a18eb6e4` | 1h31m | [22 checks](dx3-evidence.md#full-run), includes CI and a failed desktop AOT. Its rerun took 5m45s |
 | DX3 W3 CI | `a18eb6e4` | 39m22s | 5,922 cases in 32 suites |
+| DX3 W4 wave | `092d0d1d` → `6cfa6ea9` | 1h22m + 54m | [22 checks](dx3-evidence.md#w4-full-run) (+5 superseded). Run 1 (`092d0d1d`, 20/22) caught a pre-existing M10 `ShadowGallery` bug and a `rust.software-optout` timing miss; 8-check kept-results rerun on `6cfa6ea9` passed (14 kept, 0 remaining) |
+| DX3 W4 CI | `6cfa6ea9` | 35m59s | 5,966 cases in 35 suites (`2,158.6 s`; `Ravia.Three.Tests` 8m14s, `Ravia.Tools.Tests` 1m38s, `Ravia.Rendering.Tests` 1m26s) |
 | DX3 W2 CI | `68efe736` | 37m46s | 5,764 cases in 32 suites |
 | Parallel Integration inside CI | `b3e65c17` | 35m19s | [5,767 cases](dx3-evidence.md#faster-integration-suite). [W3](dx3-evidence.md#full-run) verified the later copy changes in `28392d39` together with the foundation changes |
 
@@ -65,6 +67,8 @@ DX3 baseline host was an Apple M1 Max, 10 cores, 64 GB, .NET SDK 11.0.100 and Ru
 | DataGrid radius | 45.46 / 26.81 | 1,919.67 / 1,813.32 | 5,407 → 2,680 |
 
 The later planner simulation against the 5,767-case archive estimated 2,683 cases across 15 suites for DataGrid. That includes all 79 Integration cases. The new Integration runner affects coverage, while ordinary affected selection still needs W4 work. [DX2 scheduler trials](dx2-evidence.md) established overlap for four isolated suites. Preserve the serial sample publish decision unless contrary evidence is demonstrated.
+
+[W4](dx3-evidence.md#w4-results) planner simulations against the 5,922-case W3 archive cut DataGrid radius affected cases from **2,660** (15 suites, 79 Integration) to **153** (9 suites, 3 Integration, −94.2%), TreeView private rendering from **2,660** to **62** (−97.7%), NavLink private edits from **2,660** to **120** (−95.5%), and RichText codec/editor edits from **1,199** to **99** (−91.7%), while preserving wide routing for `ControlMetrics.cs` (2,645 cases). No new cold/warm elapsed timing sweep was run.
 
 ## Time budgets
 

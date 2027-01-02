@@ -10,13 +10,13 @@
 | W1 | Independent samples, shared assets and Android source adapters | Complete |
 | W2 | Managed test decomposition and playback characterization | Verified, Video policy deferred |
 | W3 | Rendering and platform contracts, runtime boundaries, zero-match guard | [Verified](dx3-evidence.md#w3-results) |
-| W4 | Controls, media and plugins with their final tests and selection | 4–7 |
+| W4 | Controls, media and plugins with their final tests and selection | [Verified](dx3-evidence.md#w4-results) |
 | W5.1 | [Unify the native engine](dx3.plan.md#unified-engine), move the Three adapter, migrate software policy, packages and tests | 3–5 |
 | W5.2 | Reuse compatible managed, native and sample outputs across builds, packaging and AOT | 2–4 |
 | W6 | Shorter CI, bounded scheduling, package traversal and isolated Android publishes | 3–5 |
 | W7 | Verify layer independence, engine identity, footprint and actual elapsed gains. Settle gaps | 1–2 |
 
-**Estimate.** 13–23 engineering days after W3, including 5–9 for W5. These are effort estimates. Parallel lanes share hardware and the coordinator. Reforecast from actual deliveries. [W3 verified](dx3-evidence.md#full-run) the earlier W6 Integration optimization in `28392d39`.
+**Estimate.** 9–16 engineering days after W4, including 5–9 for W5. These are effort estimates. Parallel lanes share hardware and the coordinator. Reforecast from actual deliveries. [W3 verified](dx3-evidence.md#full-run) the earlier W6 Integration optimization in `28392d39`.
 
 ### One native engine, independent development
 
