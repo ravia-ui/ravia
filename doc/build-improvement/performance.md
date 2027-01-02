@@ -70,6 +70,19 @@ The later planner simulation against the 5,767-case archive estimated 2,683 case
 
 [W4](dx3-evidence.md#w4-results) planner simulations against the 5,922-case W3 archive cut DataGrid radius affected cases from **2,660** (15 suites, 79 Integration) to **153** (9 suites, 3 Integration, −94.2%), TreeView private rendering from **2,660** to **62** (−97.7%), NavLink private edits from **2,660** to **120** (−95.5%), and RichText codec/editor edits from **1,199** to **99** (−91.7%), while preserving wide routing for `ControlMetrics.cs` (2,645 cases). No new cold/warm elapsed timing sweep was run.
 
+### W4 focused build costs
+
+These are individual `make test-lane` observations from parallel W4 worktrees on 1 January 2027, based on `0d0e01a2` with lane edits. Sources are `artifacts/dx3/w4/lane-{a,b}/summary.md` and their `logs/` directories. The local Mac ran concurrent work. Exact load, cache state and per-command SDK details were not recorded. These observations guide W5.2 priorities and cannot establish speedup.
+
+| Project and scope | Lane log | Elapsed | Test execution | Rust compilation |
+|---|---|---:|---:|---:|
+| `Ravia.Controls.Rendering.Tests`, 68 cases | A · `test-controls-rendering.log` | about 80 s | 11 s | 64 s |
+| `Ravia.Tests`, 7 Audio/Camera cases | B · `test-ravia-audio-camera.log` | 81 s | 956 ms | 47.76 s |
+| `Ravia.Audio.Tests`, 35 cases | B · `test-audio.log` | 47 s | 154 ms | None |
+| `Ravia.Camera.Tests`, 16 cases | B · `test-camera.log` | 47 s | 232 ms | None |
+
+Use required [W5.2 checks](dx3.plan.md#developer-cache) to distinguish time spent on restore, managed compilation, generators, native compilation, staging and test startup. Collect elapsed times, hits and misses by reason, actual compiler invocations, selected and executed case identities, loaded hashes, retained bytes and cleanup. Compare like commands across separate processes. A fast cache lookup alone cannot establish faster feedback. Follow the reuse rules below for any missing comparison.
+
 ## Time budgets
 
 | Scope | Working target |

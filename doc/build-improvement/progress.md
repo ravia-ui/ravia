@@ -6,7 +6,7 @@
 
 - **W4 passed its full combined wave run** on trees `092d0d1d` → `6cfa6ea9` (`22 / 22` + `5` superseded, `keep_results.py` `certifiable=True`, `5,966 / 5,966` cases across `35` suites at `90.11%` C# / `93.37%`/`93.46%`/`97.60%` Rust) after clearing Verifier D (`GO`), Fresh-Context Review (`clear`), Opus (`clear`), and Astra (`clear`, 3 rounds, 11/11 findings resolved). Committed on `main` and `refs/ravia/verified-integration` advanced. [Results, accepted timing reruns and limits](dx3-evidence.md#w4-results).
 - Check live Git state before dispatch. Preserve existing unrelated worktrees (`Ravia-UI`, `.worktrees/claude-port`, `.worktrees/lane-f`) and Feeds A/B. Any commit, push, worktree removal, or verified-ref advance requires explicit user approval.
-- **Before W5:** the user releases **DX3 W5 (W5.1 + W5.2)**. W5.1 unifies `ravia_native` (Three + software in one native library per target, façade Three viewport adapter, managed `RaviaEnableSoftwareRenderer` switch, one payload per target + legacy compat packages) and W5.2 reuses compatible outputs; both share **one combined W5 integration run**. Start from the [saved overlap evidence](performance.md#native-build-overlap) and split `tools/validation/boundaries.py` (`995` LOC) before adding W5 façade/Three rules.
+- **Next wave.** W4 is verified at `d9dc4ade`. [W5.1](dx3.plan.md#unified-engine) unifies the engine. [W5.2](dx3.plan.md#developer-cache) adds reuse between focused developer commands and eliminates duplicate compilation within eligible build runs. Both share **one full W5 integration**. Use [W4 lane costs](performance.md#w4-focused-build-costs) and [native overlap](performance.md#native-build-overlap). The [cleanup exception](rust-cleanup.md#w52-developer-cache) remains inactive until implemented and verified.
 - **Separate post-W4 issue slices (outside DX3 W5):** User approved `18-A`, `20-A` + `21-A` for standalone post-W4 slices and `19-A` for a post-DX3 mobile feature slice (tracked in `artifacts/dx3/w4/issues-18-21-triage.md`; zero edits in W4).
 - Physical devices (incl. Android hardware `MediaPlayer.SeekTo` proof for Video F5), DRM, Windows, Linux, live Billing/FCM credentials, and intermittent F22/F23 remain open. No new baseline campaign.
 
@@ -15,40 +15,34 @@
 Sending this prompt releases DX3 W5 (W5.1 + W5.2 sharing one combined integration run). Separate post-W4 slices for issues #18–21 are not authorized unless explicitly added.
 
 ```text
-Start DX3 W5 (W5.1 + W5.2) as integration coordinator. I release W5.
+Start DX3 W5 as integration coordinator. I release W5.1 and W5.2 as one wave.
 
 Read AGENTS.md and doc/build-improvement/{progress.md,dx3.plan.md §8,
-lanes/dx3.md,milestones/dx3.md,dx3-evidence.md,performance.md
-(“Native build overlap”)}. Check main, git status, worktrees, Feeds A/B,
-and the live refs/ravia/verified-integration ref. Reuse saved
-measurements — no repeated baseline benchmarks.
+lanes/dx3.md,milestones/dx3.md,rust-cleanup.md,performance.md,dx3-evidence.md}.
+Check main, status, worktrees, Feeds A/B and the live verified ref. W4 was
+verified at d9dc4ade. Review the intervening diff and use current main HEAD
+as the task base. Reuse saved W4 measurements. No new baseline campaign.
 
-W5.1 and W5.2 share one combined product integration on main (no
-intervening commit, full run, or verified-ref move between W5.1 and
-W5.2). Before dispatching W5.1 lanes, freeze supported targets, C ABI
-exports, package consumers, conditional Rust assertions, and expected
-producer counts with Verifier D, and split tools/validation/boundaries.py
-(995 LOC) so W5 rules stay under the 1,000-line ceiling.
+Record owners, ABI, targets, consumers, assertions and expected builds with
+verifier D. Split boundaries.py before adding rules. Run A–C in parallel
+in separate worktrees. Keep shared registration with the coordinator.
 
-Run W5.1 A–C in parallel in separate worktrees (D verifies combined
-inputs):
-A — Native composition: link Three and software into one ravia_native,
-    move ThreeRendererShared / viewport adapter into the façade, remove
-    the ravia_gpu -> ravia_three edge, add make test-native-layer
-    CRATE=ravia_three and test.native.three.
-B — Managed permission: RaviaEnableSoftwareRenderer switch (unset/true/
-    false) in Source and Prebuilt/NativeAOT without native rebuilds;
-    keep GPU default and mobile fallback off.
-C — Distribution: single payload per target, legacy Ravia.Native.Three.*
-    dependency-only compat packages, Android/iOS producer alignment,
-    CLI/templates/Learn updates.
+W5.1 — A unifies the native engine, moves the Three adapter to the façade
+and enables independent renderer tests. B implements managed software
+permission, keeping GPU default and mobile fallback off. C consolidates
+native payloads and preserves package upgrades. D checks the combined tree.
 
-Hand the verified combined W5.1 patch/tree to W5.2 (A managed no-op/
-invalidation, B native stamps/RAVIA_BASISU_FULL_INIT/AOT producer reuse,
-C sample reuse). Keep focused/affected lane checks per AGENTS.md, clear
-fresh-context review and D, and wait for my approval before the single
-full unkept W5 integration run, commit, verified-ref advance, push, or
-worktree cleanup. Stop at W5.
+W5.2 — Use that same tree without an intervening commit or full run.
+A fixes managed invalidation and investigates Audio and Camera startup.
+B implements bounded, validated developer reuse across focused commands,
+native stamps and AOT producer reuse. C verifies staging, samples and package
+isolation. D proves actual compiler counts, loaded bytes, fresh test results,
+invalidation, cleanup and complete cache bypass for affected and full gates.
+
+Follow AGENTS.md for lane checks and fresh-context review. Seek approval
+before one full combined W5 run on main. Ask separately before merging,
+committing, pushing, moving the verified ref or removing worktrees.
+Keep issues #18–21 separate. Stop after W5.
 ```
 
 ## DX2 closing record

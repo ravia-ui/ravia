@@ -63,9 +63,11 @@
 
 ### W5.2 · Incremental builds
 
-- [ ] A verifies managed no-op behavior, private edits and generator invalidation.
+- [ ] A verifies managed no-op behavior, private edits and generator invalidation. Account for Audio and Camera startup costs separately from Rust.
+- [ ] B and the coordinator implement [bounded developer reuse](../dx3.plan.md#developer-cache). A repeated focused rendering command after a managed edit performs zero Rust compilation. An unchanged native crate test reuses compatible builds and executes fresh tests.
+- [ ] D verifies invalidation, wrong and incomplete entries, concurrent writers, interruption between cleanup and publication, eviction, zero limit, purge, clean bypass and worktree isolation. A failing test on a cache hit must fail. Confirm affected and integration checks never consume or populate the developer cache.
 - [ ] B verifies crate-local changes, Three, software and `RAVIA_BASISU_FULL_INIT` invalidation, packaging/AOT producer reuse, dynamic restaging and static relinking. Reject stale, incomplete and incompatible artifacts.
-- [ ] C verifies sample-only and shared-input behavior. D confirms identities and producer counts. Complete fresh-context review and one approved full W5 integration with all applicable extras.
+- [ ] C verifies sample-only and shared-input behavior, staging and package isolation. Prove the selected rendering host loads the correct bytes despite a conflicting local copy. D confirms identities, producer counts, actual elapsed gains and retained storage. Document unproven routes. Complete fresh-context review and one approved full W5 integration with all applicable extras.
 
 ## W6 · Execution and CI
 

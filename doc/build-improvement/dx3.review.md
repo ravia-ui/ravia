@@ -2,7 +2,7 @@
 
 [Revised plan](dx3.plan.md) · [Wave assignments](lanes/dx3.md) · [Exit checklist](milestones/dx3.md)
 
-The first review and its section references describe the original W0 plan. See the [W3–W7 revision](#revision-review), [W5 engine review](#w5-engine-review) and [current schedule](lanes/dx3.md).
+The first review and its section references describe the original W0 plan. See the [W3–W7 revision](#revision-review), [W5 engine review](#w5-engine-review), [W5.2 reuse review](#developer-cache-review) and [current schedule](lanes/dx3.md).
 
 ## Verdict
 
@@ -107,3 +107,32 @@ Sound with fixes before W5 implementation.
 ## W5 disposition
 
 Adopted A in [§8](dx3.plan.md#unified-engine). The plan keeps conversion helpers inside GPU and forwards the compilation signal from the façade. It includes mobile producer ownership, mixed-package detection, an explicit managed permission table and environment-sensitive stamps. The [delivery checklist](milestones/dx3.md) tracks implementation and proof. This review covers the plan only.
+
+## Developer cache review
+
+Independent W5.2 plan review, 2 January 2027.
+
+## Verdict
+Sound with fixes before rollout.
+
+## Findings
+1. **Major** — `engine_probe.py` runs a dedicated `Ravia.Engine.Tests` process with an explicit loader. Its success cannot prove which library `DataGridTests` loaded. Verify the resolved path and digest inside the selected test host. Include a conflicting `bin` copy in the failure case.
+2. **Major** — `Ravia.Native.SourceBuild.proj` checks both libraries and `.ravia-stamps` under the disposable target. `sync_stamp()` can invalidate restored outputs when the stamp is absent. Restore the matching stamp with both libraries before MSBuild evaluates the target. Prove zero Cargo builds on the second invocation.
+3. **Major** — `cleanup.py` recognizes exactly two owned roots. `finish()` deletes both before publication. Register separate unpublished staging before copying, retain its recovery record through atomic publication and test interruption between cleanup and publication.
+
+## Missed or underexplored
+- Show `RAVIA_DEV_CACHE=1` in the opt-in example. Specify how lowering the cap to zero affects existing entries.
+
+## Path options
+### A — Promote independently (recommended)
+- Enable engine reuse once proven. Keep crate snapshots disposable until relocation and preserved-timestamp tests pass.
+
+### B — Promote together
+- Simpler rollout, but Cargo relocation can delay managed feedback gains.
+
+## Questions for you
+- None. Use saved W4 measurements.
+
+## Developer cache disposition
+
+Adopted A in [W5.2](dx3.plan.md#developer-cache). The plan requires in-process evidence, matching stamps and libraries before MSBuild, and separate proof for each route. The [cleanup transition](rust-cleanup.md#w52-developer-cache) covers staging, crash recovery and a zero limit. Implementation and rollout remain pending.

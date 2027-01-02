@@ -1,8 +1,18 @@
 # Rust disk hygiene per validation run
 
-**Contract. Implemented by the [DX1.1 design](dx1-1.plan.md), [verified](evidence.md#dx-w1-main-review) before commit.** [Build lane](lanes/lane-a-build.md) · [Verification](evidence.md) · [Worktrees](lanes/README.md#2-one-worktree-per-step)
+**Contract. Implemented by the [DX1.1 design](dx1-1.plan.md), [verified](evidence.md#dx-w1-main-review) before commit.** [Build lane](lanes/lane-a-build.md) · [Verification](evidence.md) · [Worktrees](lanes/README.md#worktrees-and-capacity)
 
 **Decision, 2026-12-27.** Each validation run removes its own Rust build and temporary files before it returns. This supersedes the earlier proposal to keep Cargo build outputs warm across runs. Reuse compatible outputs within a run. Keep unaffected tasks fast by avoiding unnecessary Rust builds.
+
+## W5.2 developer cache
+
+**Planned exception, inactive until implemented and verified.** The current disposable policy remains in effect. At [W5.2 rollout](dx3.plan.md#developer-cache), retain only explicitly registered developer build artifacts between eligible focused commands. Keep `native/target` managed by `cleanup.py` and every run’s scratch disposable. Update the Build Hygiene section of `AGENTS.md` with the implementation.
+
+- Use a separate ignored, worktree-local `artifacts/rust-developer/` store. Never share with `artifacts/rust-kept`, reference feeds or other worktrees. No cached reports, coverage hits, credentials, temporary paths or process locks. Use the existing worktree lock, canonical ownership checks and run IDs. Materialize copies or copy-on-write clones, never writable hard links into a retained entry.
+- Under the lock, validate inputs before reuse and recheck them before publication. Once writers stop, register a separate unpublished staging directory under the developer store before copying validated outputs. Leave the two scratch roots in `cleanup.py` unchanged. Keep a separate recovery record across `finish()`, which deletes those roots. Only after command and cleanup succeed, publish the complete entry atomically and clear its record. Test interruption before and after the rename. Reject incomplete, modified or incompatible entries. On failure or cancellation discard unpublished staging, preserve the original error and retain the prior valid entry. Treat unsafe ownership as a hard failure. Never follow links outside owned storage.
+- Start opt-in with `RAVIA_DEV_CACHE=1`. Keep `RAVIA_DEV_CACHE=0` as a bypass after promotion. Only the outer eligible command can grant access. Default off for unsupported hosts. Full gates, including their nested focused commands, always bypass the store. A bypass must use clean inputs even if a cached library was previously staged in `bin`.
+- Provisional retained limit **4 GiB per worktree** across entries, configurable down to zero. Account for all retained files. At the next eligible command enforce a reduced limit before lookup. Zero purges inactive entries and bypasses reuse. Evict least recently used inactive entries under the lock before admitting another. Skip publishing oversized entries. Discard abandoned staging through existing recovery rules. Report retained bytes separately from the required zero disposable residual.
+- `make disk-usage` shows retained bytes. `make clean-temp` preserves valid entries. `make clean-dev-cache`, `make clean` and approved worktree removal purge only that worktree’s owned cache under the lock. Preserve explicit build outputs on a cache-only purge. An incompatible schema or unsafe hit disables reuse for its scope until repaired. Return to the disposable path without rerunning failed tests.
 
 ## 1. What counts as a run
 

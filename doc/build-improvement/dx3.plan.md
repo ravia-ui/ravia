@@ -18,7 +18,8 @@ Use the [seven logical layers](../02-architecture-and-rendering.md#canonical-rav
 | Playback | Existing hooks and third-party compatibility. Retain runtime work that cannot safely move | Accepted | W2 deferral, §6 |
 | Timing and review | Use saved measurements and existing evidence. Record the reason for extra work | Accepted | [AGENTS.md](../../AGENTS.md) |
 | Concurrent checks | Promote only proven groups. Preserve serial fallback and exclusive devices | Accepted | DX2 pilot |
-| Cost and thresholds | [9–16 engineering days after W4](roadmap.md) and [feedback budgets](performance.md#time-budgets) | Provisional | Reforecast from actual deliveries |
+| Developer build reuse | W5.2 adds bounded, validated reuse between focused local commands. Always execute selected tests. Keep affected and integration runs isolated | Accepted | [W4 build costs](performance.md#w4-focused-build-costs) and [cleanup transition](rust-cleanup.md#w52-developer-cache) |
+| Cost and thresholds | [11–19 engineering days after W4](roadmap.md) and [feedback budgets](performance.md#time-budgets) | Provisional | Includes 2–3 extra engineering days for cache isolation and proof |
 
 **Out of scope.** New public APIs, additional shipped libraries, enabling mobile CPU fallback by default, wholesale framework replacement, new Web backend, duplicated test frameworks, weakened coverage or activation of unproven routes. This plan authorizes no release or Git operation.
 
@@ -213,6 +214,31 @@ Target one workspace lint, test and coverage pass per applicable mode for the un
 
 ### W5.2 · Reuse compatible outputs
 
+<a id="developer-cache"></a>
+
+#### Reuse between developer commands
+
+**Goal.** After a successful focused run, the next edit to a managed control, Video behavior or app setting can use the unchanged native engine. A repeated native unit test can reuse compatible compilation work. Run the tests on every invocation, including discovery, zero-match detection and fresh reports. Cached test results never count. Use the [W4 observations](performance.md#w4-focused-build-costs) instead of another baseline sweep.
+
+**Example after rollout.** Run each command separately in the same worktree. The first builds the engine if necessary. After editing only `DataGrid.Render.cs`, the second executes the selected tests with the same verified engine and no Rust compilation. A changed filter still selects its own cases.
+
+```sh
+RAVIA_DEV_CACHE=1 make test-lane PROJECT=tests/Ravia.Controls.Rendering.Tests/Ravia.Controls.Rendering.Tests.csproj FILTER=DataGridTests
+# Edit the managed DataGrid implementation.
+RAVIA_DEV_CACHE=1 make test-lane PROJECT=tests/Ravia.Controls.Rendering.Tests/Ravia.Controls.Rendering.Tests.csproj FILTER=DataGridTests
+```
+
+**Parallel responsibilities within W5.2.** Agree on command eligibility and artifact identity before dispatch. A, B and C can then proceed together. D defines expected outcomes before reviewing the combined result.
+
+1. **Coordinator · Scope and ownership.** Extend the outer Make/cleanup wrapper to distinguish direct local `quick`, `test-lane` and `test-native-layer` invocations from nested checks. Start with uninstrumented desktop Debug/dev on supported managed runners. The outer command owns eligibility. Default to disposable operation for unknown or mixed goals, CI, `affected`, integration, coverage, benchmarks, publishing, packaging and releases. An environment flag or nested Make cannot override that exclusion. Follow the [storage and rollback contract](rust-cleanup.md#w52-developer-cache).
+2. **B · Native identity.** Extend `tools/ravia-native-stamp.py` and `tools/Ravia.NativeInputs.targets`. Key the engine by the native inputs below, including effective Cargo and linker configuration, build scripts, wrappers, toolchain versions, resolved features, generated inputs and content of dirty and new sources. Scope by worktree and schema. Validate output names, sizes and digests. Restore the matching static library, dynamic library and `.ravia-stamps` entry in disposable scratch before `Ravia.Native.SourceBuild.proj` runs its stamp and output checks. Prove an exact hit runs no Cargo build even after a managed edit. Exclude managed-only edits, test filters and the runtime permission from native identity. Never key by Git HEAD or timestamps alone.
+3. **B · Rebuild scope.** Cache the complete compatible engine output set for managed rendering tests. Keep crate build state separately per compatible Cargo configuration for focused native work. Seed disposable scratch only from a validated snapshot. Let Cargo validate units, invalidate changed crates and dependents by content even with unchanged timestamps, and relink when needed. Never treat a changed source closure as an engine hit. If relocation, ownership or input completeness is uncertain, rebuild cleanly. Prove a private Three edit leaves GPU and software compilation reusable, and the reverse. Preserve crate-local test selection.
+4. **A · Managed work.** Reuse normal incremental MSBuild outputs. Inspect project, generator, analyzer, restore and host startup work for the W4 Audio and Camera cases even when Rust is absent. Prove no-op compilation is skipped and private changes invalidate only required consumers. ManagedOnly must never read or seed the native cache. Share no writable `bin` or `obj` with another worktree.
+5. **C · Consumers.** Reuse the validated engine in eligible source-mode developer tests. Respect explicit Prebuilt inputs. Prove the canonical path and digest inside the selected rendering test process using its normal loader. Exercise a conflicting `bin` copy. Reuse path and digest logic from `tests/Ravia.Engine.Tests/EngineProbeLibraryLoader.cs` through shared test source. The separate `engine_probe.py` process only proves its own load. Keep sample staging, static relinking and packaging reuse within their own allowed lifetimes. A cache entry cannot become a package, release input or reference feed.
+6. **D · Exit.** Use required checks to demonstrate a miss followed by a hit in **separate processes**, an edited managed consumer, a changed native leaf, a changed toolchain or ABI, and an intentionally wrong entry. Include corrupt, incomplete, interrupted and over-budget entries, simultaneous writers and sibling worktrees. Inject a failing selected test on a hit. It must still fail. Show that a nested integration invocation with a populated cache neither reads nor writes it. Compare executed cases and actual artifact identities with the clean path. Record compile counts, lookup, staging, build, test and total elapsed times, retained bytes and cleanup residuals. Promote engine outputs and native crate snapshots independently, only for proven faster, equivalent routes. Leave other routes disposable and document gaps. The W5.2 cache exit remains open for any unproven required route.
+
+#### Reuse inside a build or validation run
+
 Start from the reviewed combined W5.1 inputs. Use one producer per exact build identity within a permitted output lifetime. Include source closure (including Three, software, C/C++ and vendored inputs), lockfile, toolchains, target triple, profile, instrumentation, ABI, flags and output kind. Invalidate pre-migration stamps. Align the desktop AOT engine invocation in `tools/validation/aot_check.py` with the packaging producer for `-p ravia_native --lib --release`. Preserve any separate workspace obligations. Record actual producer invocations and loaded hashes, including cache misses and restaging. Keep Debug, Release, instrumented builds, different targets and static versus dynamic uses distinct.
 
 Use existing managed incremental builds, Cargo tracking, [cleanup rules](rust-cleanup.md) and `tools/validation/engine_probe.py`. Remove the default input exclusion for `ravia_three` in `tools/Ravia.NativeInputs.targets`. Include build-script environment inputs in the stamp, specifically whether `RAVIA_BASISU_FULL_INIT` is present as read by `native/ravia_three/build.rs`. Prove toggling it reaches Cargo with unchanged source timestamps. Do not bypass worktree isolation or retain disposable gate outputs as app dependencies.
@@ -247,7 +273,7 @@ Compare the final graph, cases, line sets, artifacts and elapsed results with th
 | B4 | Break an affected consumer with a compiling private edit, or remove its filter | Actual test fails or missing-consumer guard rejects the route |
 | B5 | Add Video to a lean consumer, leak Core into a package, ship two engines or bypass disabled software policy | Source graph, artifact, clean-feed or runtime check fails |
 | B6 | Introduce per-frame allocation, duplicate seek, leaked handle or redraw while paused | Warmed current-thread allocation delta must be **0 bytes** and lifecycle/idle assertions must fail on faults |
-| B7 | Overwrite one of two filters, overlap a shared writer, leave an orphan, substitute a wrong engine or publish partial results | Scheduler blocks or rejects, reaps children, reports failure and suppresses promotion |
+| B7 | Overwrite a filter, overlap a writer, leave an orphan, substitute a stale engine, leak a developer entry into integration or publish partial results | Reject unsafe reuse, run selected tests on valid hits, reap children and preserve failures. Block promotion on any isolation failure |
 | B8 | Treat private runtime checks as final, omit a mixed edit or use a stale verified ref | Require full validation or reject stale update in a disposable repository |
 
 ### Contract and risk checklist
@@ -271,6 +297,8 @@ Compare the final graph, cases, line sets, artifacts and elapsed results with th
 | M | `src/Ravia.Host.{Android.Core,Android,iOS}/*.csproj`, `src/Ravia.*.Android/*.csproj`, `tests/AndroidHostConsumers/verify.py` | W5.1 C migrates mobile producers and updates existing propagation assertions before W6 scheduling |
 | M | `tools/{Ravia.NativeInputs.targets,Ravia.IosExports.targets,ravia-native-stamp.py,pack-nuget.sh,verify-nuget*.sh}`, `tools/validation/{native_flavor,engine_probe,inventory,cleanup,keep_*,aot_check}.py` | Coordinator reconciles W5 stamps, payload audits, report readers and registration. Extend existing tools only for real migration needs |
 | M | `Makefile`, `tools/validation/{modules.json,boundaries.py,acceptance.py,w6_acceptance.py}`, `tools/validation/tests/{test_planner,test_w6_routing_and_boundaries,test_dx3_native_flavor}.py` | Coordinator registers focused Three checks, replaces dual-configuration expectations and migrates adapter fixtures with A |
+| A / M | `tests/SharedData/NativeLibraryIdentity.cs` (add), `tests/Ravia.Engine.Tests/EngineProbeLibraryLoader.cs`, `tests/Ravia.Controls.Rendering.Tests/`, affected test projects and `src/Ravia.App/msbuild/Ravia.Native.SourceBuild.proj` | C verifies normal consumer loading without replacing its resolver or linking test assemblies |
+| A / M | `tools/validation/developer_cache.py`, `tools/validation/tests/test_developer_cache.py` (add), `tools/validation/{cleanup.py,tests/test_cleanup.py,tests/test_native_inputs.py}`, `Makefile`, `AGENTS.md`, `doc/build-improvement/rust-cleanup.md` (modify at rollout) | B owns validated storage. Coordinator reuses worktree locks, cleanup and wrapper dispatch, and updates the active contract only with proof |
 | A / D conditional | `tests/Ravia.<Feature>.Tests/` or `tests/Ravia.<Feature>.Rendering.Tests/` and superseded originals | Create only on the §5 criteria. Delete old sources with verified replacement |
 | M conditional | `RaviaUi.slnx`, `Makefile`, `Directory.Build.*`, `tools/validation/{modules.json,tests-first.slnf,tests-second.slnf,build-tests.proj}` | Single shared writer reconciles registration before verification |
 | M conditional | Existing build and runner files in §§7–9 and `tools/validation/tests/` | Extend existing paths only for demonstrated defects or speedups |
