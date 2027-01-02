@@ -39,7 +39,7 @@ public partial class CreatingAScene
 
     private string Status => _renderer.IsAvailable
         ? "WebGPURenderer → native wgpu, 4× MSAA, demand-driven loop (ticks only while this page is shown)."
-        : "Ravia.Three renderer unavailable (default engine): the scene updates but nothing is drawn.";
+        : "Ravia.Three renderer unavailable (native engine missing): the scene updates but nothing is drawn.";
 
     /// <summary>Stops the loop and releases the renderer and the cube's GPU resources.</summary>
     public void Dispose()

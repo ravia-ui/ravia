@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import hashlib
 import os
 from pathlib import Path
 import platform
@@ -24,6 +25,15 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 RUST_MANIFEST = ROOT / "native/Cargo.toml"
 SOFTWARE_SMOKE_SAMPLES = frozenset({"Ravia.Samples.M14", "Ravia.Samples.M16"})
+SOFTWARE_POLICY_DISABLED_SAMPLES = frozenset({"Ravia.Samples.M14"})
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def _host_rid() -> str:
@@ -59,7 +69,7 @@ def _build_desktop_rust(root: Path, env: dict[str, str]):
     ]
     _run(pre_cmd, cwd=root, env=env)
     cargo_env = {k: v for k, v in env.items() if k != "CARGO_TARGET_DIR"}
-    _run(["cargo", "build", "--manifest-path", str(manifest), "--workspace", "--release"],
+    _run(["cargo", "build", "--manifest-path", str(manifest), "-p", "ravia_native", "--lib", "--release"],
          cwd=root, env=cargo_env)
     dylib_path = root / "native/target/release" / dylib
     if platform.system() == "Darwin" and dylib_path.is_file():
@@ -97,6 +107,80 @@ def _publish_sample(root: Path, proj_rel: str, env: dict[str, str]) -> tuple[str
     return name, sample_dir, pub_dir
 
 
+def _verify_software_policy_disabled(
+    root: Path,
+    name: str,
+    sample_dir: Path,
+    *,
+    notes_path: Path,
+    keep_publish: bool,
+    env: dict[str, str],
+) -> None:
+    """Prove -p:RaviaEnableSoftwareRenderer=false disables CPU fallback in NativeAOT with 0 Cargo rebuild."""
+    proj = sample_dir / f"{name}.csproj"
+    pub_dir = sample_dir / "bin/Release/aot-publish-sw-disabled"
+    static_lib = root / "native/target/release/libravia_native.a"
+    before_sha = _sha256_file(static_lib) if static_lib.is_file() else None
+    before_mtime = static_lib.stat().st_mtime_ns if static_lib.is_file() else None
+
+    shutil.rmtree(pub_dir, ignore_errors=True)
+    try:
+        _run(
+            ["dotnet", "publish", str(proj), "-c", "Release",
+             "-p:RaviaEnableSoftwareRenderer=false", "-o", str(pub_dir)],
+            cwd=root,
+            env=env,
+        )
+        if before_sha is not None:
+            after_sha = _sha256_file(static_lib)
+            after_mtime = static_lib.stat().st_mtime_ns
+            if after_sha != before_sha or after_mtime != before_mtime:
+                raise RuntimeError(
+                    f"Publishing {name} with -p:RaviaEnableSoftwareRenderer=false unexpectedly modified "
+                    f"{static_lib} (sha {before_sha}->{after_sha}, mtime {before_mtime}->{after_mtime})"
+                )
+        binary = pub_dir / name
+        if not (binary.is_file() and os.access(binary, os.X_OK)):
+            raise RuntimeError(f"expected NativeAOT executable {binary} was not produced")
+        sw_env = dict(env, RAVIA_NO_ERROR_DIALOG="1")
+        proc = subprocess.run(
+            [str(binary), "--renderer=software", "--smoke-check"],
+            cwd=root,
+            env=sw_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        if proc.returncode != 1:
+            raise RuntimeError(
+                f"{name} -p:RaviaEnableSoftwareRenderer=false --renderer=software expected exit 1, "
+                f"got {proc.returncode}:\n{combined}"
+            )
+        if "UnsupportedMode" not in combined or (
+            "RaviaEnableSoftwareRenderer" not in combined and "Ravia.EnableSoftwareRenderer" not in combined
+        ):
+            raise RuntimeError(
+                f"{name} -p:RaviaEnableSoftwareRenderer=false --renderer=software missing UnsupportedMode "
+                f"or managed-policy diagnostic:\n{combined}"
+            )
+        _run([str(binary), "--warmup-shader-cache"], cwd=root, env=env)
+        _run(
+            [sys.executable, "-B", str(root / "tools/validation/smoke.py"),
+             "--notes", str(notes_path), "--", str(binary), "--smoke-check"],
+            cwd=root,
+            env=env,
+        )
+        print(
+            f"Verified W5.1 NativeAOT managed software policy ({name}): "
+            f"libravia_native.a unchanged ({before_sha or 'n/a'}), --renderer=software exit 1 UnsupportedMode, GPU smoke PASS",
+            flush=True,
+        )
+    finally:
+        if not keep_publish:
+            shutil.rmtree(pub_dir, ignore_errors=True)
+
+
 def _smoke_and_cleanup(root: Path, name: str, sample_dir: Path, pub_dir: Path,
                        *, notes_path: Path, keep_publish: bool, env: dict[str, str]):
     binary = pub_dir / name
@@ -109,6 +193,11 @@ def _smoke_and_cleanup(root: Path, name: str, sample_dir: Path, pub_dir: Path,
             sw_env = dict(env, RAVIA_NO_ERROR_DIALOG="1")
             _run([str(binary), "--renderer=software", "--tab=shared", "--smoke-check"],
                  cwd=root, env=sw_env)
+        if name in SOFTWARE_POLICY_DISABLED_SAMPLES:
+            _verify_software_policy_disabled(
+                root, name, sample_dir,
+                notes_path=notes_path, keep_publish=keep_publish, env=env,
+            )
     finally:
         if not keep_publish:
             rid = _host_rid()

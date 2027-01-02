@@ -46,8 +46,9 @@ public partial class LaneAShowcasePage : RaviaComponent
     public LaneAShowcasePage()
     {
         _capabilities = RaviaSoftwareRenderer.QueryNativeCapabilities();
+        string policyLabel = FormatManagedPolicyLabel();
         _statusSummary =
-            $"Status: A7b CPU ready (Compiled={_capabilities.IsSoftwareCompiled}, Max={_capabilities.MaxCpuWidth}px, Budget={_capabilities.MaxCpuBufferMiB}MiB, Cache={_capabilities.DefaultCpuImageCacheMiB}MiB)";
+            $"Status: A7b CPU (Compiled={_capabilities.IsSoftwareCompiled}, Policy={policyLabel}, Max={_capabilities.MaxCpuWidth}px, Budget={_capabilities.MaxCpuBufferMiB}MiB, Cache={_capabilities.DefaultCpuImageCacheMiB}MiB)";
         _badgeWavePath = new CanvasPath();
         _badgeWavePath.MoveTo(18f, 36f);
         _badgeWavePath.CubicTo(52f, 8f, 92f, 64f, 132f, 28f);
@@ -195,60 +196,84 @@ public partial class LaneAShowcasePage : RaviaComponent
         using var context = new RaviaGpuContext();
         using var arena = new FrameArena();
         arena.SetRenderCapabilities(RenderCapabilities.None);
-        using var renderer = new RaviaSoftwareRenderer(in opts);
-
-        FrameBuilder ui = arena.BeginFrame(width, height, 1f);
-        Style rootStyle = Style.Default with
+        RaviaStatus createStatus = RaviaSoftwareRenderer.TryCreate(in opts, out RaviaSoftwareRenderer? renderer);
+        if (createStatus != RaviaStatus.Ok || renderer is null)
         {
-            Width = Dimension.Px(width),
-            Height = Dimension.Px(height),
-            Direction = FlexDirection.Column,
-            Padding = Edges.All(10f),
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
-            BorderRadius = Corners.All(12f),
-            BorderWidth = 1f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-        };
-        _ = ui.OpenCol(in rootStyle, 1u, 1u);
-        Style textStyle = Style.Default with
-        {
-            FontSize = 14f,
-            TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
-        };
-        _ = ui.Text(in textStyle, $"{_sampleText}", 1u, 2u);
-        ui.CloseCol();
-
-        ThemePalette palette = ThemePalettes.Dark;
-        RaviaStatus renderStatus = renderer.RenderFrame(context, arena, in palette, out RaviaRenderStats stats);
-        if (renderStatus != RaviaStatus.Ok)
-        {
-            _snapshotReadout = $"Render failed: {renderStatus}";
+            _snapshotReadout = createStatus == RaviaStatus.Unsupported
+                ? "CPU compiled, but disabled by managed policy (RaviaEnableSoftwareRenderer)"
+                : $"CPU create failed: {createStatus}";
             StateHasChanged();
             return;
         }
 
-        uint generation = 0;
-        uint stride = 0;
-        RaviaCpuPixelFormat fmt = RaviaCpuPixelFormat.Rgba8Premul;
-        int nonZeroPixels = 0;
-        if (renderer.AcquireFrameLease(out RaviaCpuPixelLease lease) == RaviaStatus.Ok)
+        using (renderer)
         {
-            using (lease)
+            FrameBuilder ui = arena.BeginFrame(width, height, 1f);
+            Style rootStyle = Style.Default with
             {
-                RaviaCpuPixelBufferView view = lease.View;
-                generation = view.Generation;
-                stride = view.StrideBytes;
-                fmt = view.PixelFormat;
-                nonZeroPixels = CountNonZeroAlphaPixels(in view);
+                Width = Dimension.Px(width),
+                Height = Dimension.Px(height),
+                Direction = FlexDirection.Column,
+                Padding = Edges.All(10f),
+                Background = ColorToken.FromTheme(ThemeColorId.Surface),
+                BorderRadius = Corners.All(12f),
+                BorderWidth = 1f,
+                BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
+            };
+            _ = ui.OpenCol(in rootStyle, 1u, 1u);
+            Style textStyle = Style.Default with
+            {
+                FontSize = 14f,
+                TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
+            };
+            _ = ui.Text(in textStyle, $"{_sampleText}", 1u, 2u);
+            ui.CloseCol();
+
+            ThemePalette palette = ThemePalettes.Dark;
+            RaviaStatus renderStatus = renderer.RenderFrame(context, arena, in palette, out RaviaRenderStats stats);
+            if (renderStatus != RaviaStatus.Ok)
+            {
+                _snapshotReadout = $"Render failed: {renderStatus}";
+                StateHasChanged();
+                return;
             }
+
+            uint generation = 0;
+            uint stride = 0;
+            RaviaCpuPixelFormat fmt = RaviaCpuPixelFormat.Rgba8Premul;
+            int nonZeroPixels = 0;
+            if (renderer.AcquireFrameLease(out RaviaCpuPixelLease lease) == RaviaStatus.Ok)
+            {
+                using (lease)
+                {
+                    RaviaCpuPixelBufferView view = lease.View;
+                    generation = view.Generation;
+                    stride = view.StrideBytes;
+                    fmt = view.PixelFormat;
+                    nonZeroPixels = CountNonZeroAlphaPixels(in view);
+                }
+            }
+
+            ulong cacheBytes = renderer.TryGetImageCacheStats(out RaviaImageCacheStats cacheStats)
+                ? cacheStats.ResidentBytes
+                : 0UL;
+
+            _snapshotReadout = $"Gen={generation} · {fmt} · Stride={stride}B · Draws={stats.DrawCalls} · Px={nonZeroPixels} · Cache={cacheBytes}B";
         }
 
-        ulong cacheBytes = renderer.TryGetImageCacheStats(out RaviaImageCacheStats cacheStats)
-            ? cacheStats.ResidentBytes
-            : 0UL;
-
-        _snapshotReadout = $"Gen={generation} · {fmt} · Stride={stride}B · Draws={stats.DrawCalls} · Px={nonZeroPixels} · Cache={cacheBytes}B";
         StateHasChanged();
+    }
+
+    private static string FormatManagedPolicyLabel()
+    {
+        bool hasSwitch = AppContext.TryGetSwitch("Ravia.EnableSoftwareRenderer", out bool enabled);
+        bool isMobile = OperatingSystem.IsIOS() || OperatingSystem.IsAndroid();
+        if (isMobile)
+        {
+            return hasSwitch && enabled ? "DirectOnly" : "Disabled";
+        }
+
+        return !hasSwitch || enabled ? "Allowed" : "Disabled";
     }
 
     private static unsafe int CountNonZeroAlphaPixels(in RaviaCpuPixelBufferView view)

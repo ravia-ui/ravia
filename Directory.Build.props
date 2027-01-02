@@ -19,10 +19,12 @@
     <PackageProjectUrl>https://github.com/ravia-ui/ravia</PackageProjectUrl>
     <RepositoryUrl>https://github.com/ravia-ui/ravia.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PublishRepositoryUrl>true</PublishRepositoryUrl>
-    <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <PackageTags>ravia;ui;gpu;razor;nativeaot;flexbox;cross-platform;csharp</PackageTags>
+
+    <!-- Skip per-project SourceLink Git queries and HEAD-SHA AssemblyInfo rewrites during local Debug builds (kept active for Release and NuGet pack). -->
+    <EnableSourceControlManagerQueries Condition="'$(EnableSourceControlManagerQueries)' == '' and '$(Configuration)' != 'Release' and '$(RaviaPackNuGet)' != 'true'">false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionInInformationalVersion Condition="'$(IncludeSourceRevisionInInformationalVersion)' == '' and '$(Configuration)' != 'Release' and '$(RaviaPackNuGet)' != 'true'">false</IncludeSourceRevisionInInformationalVersion>
 
     <!-- M9.1E: Internal repo-root marker (leaves RaviaRepoRoot unset in-repo so Prebuilt Ravia.Native.*.targets remain active). -->
     <_RaviaSourceRepoRoot>$(MSBuildThisFileDirectory)</_RaviaSourceRepoRoot>
@@ -31,6 +33,12 @@
 
   <Import Project="$(MSBuildThisFileDirectory)src/Ravia.App/buildTransitive/Ravia.App.Native.props"
           Condition="Exists('$(MSBuildThisFileDirectory)src/Ravia.App/buildTransitive/Ravia.App.Native.props')" />
+
+  <!-- ManagedOnly builds never load Swift/Kotlin adapter binaries; skip xcframework/AAR builds unless explicitly overridden or packing. -->
+  <PropertyGroup>
+    <RaviaSkipAppleNativeBuild Condition="'$(RaviaSkipAppleNativeBuild)' == '' and ('$(RaviaNativeMode)' == 'ManagedOnly' or '$(RaviaSkipNativeLib)' == 'true') and '$(RaviaPackNuGet)' != 'true' and '$(RaviaPackAudioNative)' != 'true' and '$(RaviaPackCameraNative)' != 'true' and '$(RaviaPackBillingNative)' != 'true' and '$(RaviaPackPushNotificationsNative)' != 'true' and '$(RaviaPackWebViewNative)' != 'true'">true</RaviaSkipAppleNativeBuild>
+    <RaviaSkipAndroidNativeBuild Condition="'$(RaviaSkipAndroidNativeBuild)' == '' and ('$(RaviaNativeMode)' == 'ManagedOnly' or '$(RaviaSkipNativeLib)' == 'true') and '$(RaviaPackNuGet)' != 'true' and '$(RaviaPackAudioNative)' != 'true' and '$(RaviaPackCameraNative)' != 'true' and '$(RaviaPackBillingNative)' != 'true' and '$(RaviaPackPushNotificationsNative)' != 'true' and '$(RaviaPackWebViewNative)' != 'true'">true</RaviaSkipAndroidNativeBuild>
+  </PropertyGroup>
 
   <PropertyGroup Condition="'$(AndroidSdkDirectory)' == '' and '$(ANDROID_HOME)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(HOME)/Library/Android/sdk')">
     <AndroidSdkDirectory>$(HOME)/Library/Android/sdk</AndroidSdkDirectory>
@@ -55,6 +63,11 @@
   <PropertyGroup Condition="'$(IsPackable)' != 'false'">
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>ravia-nuget-icon-128.png</PackageIcon>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(IsPackable)' != 'false' and ('$(Configuration)' == 'Release' or '$(RaviaPackNuGet)' == 'true')">
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <IncludeSymbols>true</IncludeSymbols>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(IsPackable)' != 'false'">

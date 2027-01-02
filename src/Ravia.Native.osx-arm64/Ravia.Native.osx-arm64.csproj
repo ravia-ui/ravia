@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Ravia.Native.osx-arm64</AssemblyName>
     <PackageId>Ravia.Native.osx-arm64</PackageId>
-    <Description>Prebuilt macOS arm64 (Apple Silicon) native GPU/layout engine (libravia_native.dylib and NativeAOT staticlib libravia_native.a) for Ravia UI.</Description>
+    <Description>Prebuilt unified macOS arm64 (Apple Silicon) native GPU, layout, Ravia.Three 3D, and software-fallback engine (libravia_native.dylib and NativeAOT staticlib libravia_native.a) for Ravia UI.</Description>
 
     <EnableDefaultItems>false</EnableDefaultItems>
     <IncludeBuildOutput>false</IncludeBuildOutput>
@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <Compile Remove="**/*" />
+    <None Include="../Ravia.Three/THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" />
     <None Include="buildTransitive/Ravia.Native.osx-arm64.targets" Pack="true" PackagePath="buildTransitive/Ravia.Native.osx-arm64.targets" />
     <None Include="buildTransitive/Ravia.Native.osx-arm64.targets" Pack="true" PackagePath="build/Ravia.Native.osx-arm64.targets" />
     <None Include="$(_RaviaNativeOsxDylib)"

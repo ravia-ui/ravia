@@ -51,11 +51,11 @@ class SampleInventoryAndAuditTests(unittest.TestCase):
         self.assertEqual("M2a", m2a.declared_fixture)
         self.assertIsNone(m2a2.declared_fixture)
 
-        # M6b records bindgen + native fixture crate; M10 uses three flavor; M14/M16 enable software smoke.
+        # M6b records bindgen + native fixture crate; M10 uses unified default flavor; M14/M16 enable software smoke.
         m6b = sample_pilot.CATALOG_BY_ID["M6b"]
         self.assertTrue(m6b.bindgen)
         self.assertIn("uniffi-bindgen-cs", m6b.child_tools)
-        self.assertEqual("three", sample_pilot.CATALOG_BY_ID["M10"].native_flavor)
+        self.assertEqual("default", sample_pilot.CATALOG_BY_ID["M10"].native_flavor)
         self.assertTrue(sample_pilot.CATALOG_BY_ID["M14"].software_smoke)
         self.assertTrue(sample_pilot.CATALOG_BY_ID["M16"].software_smoke)
 
@@ -149,17 +149,17 @@ class SampleSelectionAndPhaseSeparationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sample_pilot.build_desktop_pilot_jobs(["M0", "M1"], max_publishers=3)
 
-    def test_three_flavor_sample_sets_cargo_target_dir_and_restore_watches_root_msbuild(self):
+    def test_m10_uses_unified_native_engine_and_restore_watches_root_msbuild(self):
         jobs_list, _ = sample_pilot.build_desktop_pilot_jobs(["M10"])
         by_id = {j.id: j for j in jobs_list}
-        native_three = by_id["sample.native.three"]
-        self.assertEqual(("native/target/three/release",), native_three.outputs)
-        self.assertIn("RAVIA_CARGO_TARGET_DIR=native/target/three", native_three.command)
-        self.assertIn("native/ravia_layout", native_three.inputs)
-        self.assertIn("native/ravia_text", native_three.inputs)
-        self.assertIn("native/ravia_images", native_three.inputs)
-        self.assertIn("native/ravia_three", native_three.inputs)
-        self.assertIn("native/third_party", native_three.inputs)
+        native_default = by_id["sample.native.default"]
+        self.assertEqual(("native/target/release",), native_default.outputs)
+        self.assertNotIn("RAVIA_CARGO_TARGET_DIR=native/target/three", native_default.command)
+        self.assertIn("native/ravia_layout", native_default.inputs)
+        self.assertIn("native/ravia_text", native_default.inputs)
+        self.assertIn("native/ravia_images", native_default.inputs)
+        self.assertIn("native/ravia_three", native_default.inputs)
+        self.assertIn("native/third_party", native_default.inputs)
 
         restore_m10 = by_id["sample.M10.restore"]
         self.assertIn("Directory.Build.targets", restore_m10.inputs)
@@ -619,10 +619,218 @@ class SafeShutdownAndRetryIsolationTests(unittest.TestCase):
                     shared = next(j for j in jobs_list if j.id == "sample.shared.build")
                     for sid in selection:
                         self.assertIn(f"sample.{sid}.restore", shared.depends)
-                    # M10 publish depends on native three; M0 publish depends on native default.
+                    # Both M0 and M10 publish depend on the single unified native default producer.
                     by_id = {j.id: j for j in jobs_list}
                     self.assertIn("sample.native.default", by_id["sample.M0.publish"].depends)
-                    self.assertIn("sample.native.three", by_id["sample.M10.publish"].depends)
+                    self.assertIn("sample.native.default", by_id["sample.M10.publish"].depends)
+
+
+class W52SampleStagingAndPackageIsolationTests(unittest.TestCase):
+    """DX3 W5.2 Lane C proofs for M16 sample staging, shared invalidation, static AOT relinking, and package isolation."""
+
+    def test_w52_m16_only_edit_reuses_framework_inputs_and_excludes_sibling_samples(self):
+        jobs_m16, _ = sample_pilot.build_desktop_pilot_jobs(["M16"], root=ROOT, rid="osx-arm64")
+        by_id_m16 = {j.id: j for j in jobs_m16}
+        shared_m16 = by_id_m16["sample.shared.build"]
+        native_m16 = by_id_m16["sample.native.default"]
+        pub_m16 = by_id_m16["sample.M16.publish"]
+
+        # M16-only selection excludes unrelated samples and unrelated framework libraries.
+        self.assertFalse(any(p.startswith("samples/Ravia.Samples.M16") for p in shared_m16.inputs))
+        self.assertFalse(any(p.startswith("samples/Ravia.Samples.M16") for p in native_m16.inputs))
+        self.assertFalse(any("Ravia.Maps" in p or "Ravia.Video" in p for p in shared_m16.inputs))
+        self.assertIn("src/Ravia", shared_m16.inputs)
+        self.assertIn("src/Ravia.Controls", shared_m16.inputs)
+        self.assertIn("tests/Ravia.M16.FixtureLib", shared_m16.inputs)
+        # Publish reuses prebuilt shared framework libs & native engine without re-entering them.
+        pub_cmd = " ".join(pub_m16.command)
+        self.assertIn("-p:BuildProjectReferences=false", pub_cmd)
+        self.assertIn("-p:RaviaExcludeDesktopNativeLib=true", pub_cmd)
+
+        # In a multi-sample graph (M0 + M16), M16 sources never pollute shared.build or sibling M0 inputs.
+        jobs_pair, _ = sample_pilot.build_desktop_pilot_jobs(["M0", "M16"], root=ROOT, rid="osx-arm64")
+        by_id_pair = {j.id: j for j in jobs_pair}
+        self.assertFalse(any(p.startswith("samples/Ravia.Samples.M16") for p in by_id_pair["sample.shared.build"].inputs))
+        self.assertFalse(any(p.startswith("samples/Ravia.Samples.M16") for p in by_id_pair["sample.M0.build"].inputs))
+        self.assertFalse(any(p.startswith("samples/Ravia.Samples.M16") for p in by_id_pair["sample.M0.publish"].inputs))
+        self.assertTrue(any(p.startswith("samples/Ravia.Samples.M16/") for p in by_id_pair["sample.M16.build"].inputs))
+
+        # Fixture key proof: editing M16 source changes M16's key only; framework and sibling M0 keys stay identical.
+        with tempfile.TemporaryDirectory(prefix="ravia-w52-m16-edit-") as td:
+            tmp = Path(td)
+            for rel, body in (
+                ("src/Ravia/Core.cs", "class Core {}\n"),
+                ("src/Ravia.Controls/DataGrid.cs", "class DataGrid {}\n"),
+                ("samples/Ravia.Samples.M0/Program.cs", "class M0 {}\n"),
+                ("samples/Ravia.Samples.M16/App.cs", "class M16 { int V = 1; }\n"),
+            ):
+                p = tmp / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            k_fw = sample_pilot.FixtureKey("Shared", "src/Ravia.Controls/Ravia.Controls.csproj", "Release", "net11.0", "osx-arm64")
+            k_m0 = sample_pilot.FixtureKey("M0", "samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj", "Release", "net11.0", "osx-arm64")
+            k_m16 = sample_pilot.FixtureKey("M16", "samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj", "Release", "net11.0", "osx-arm64")
+
+            fw_in = ("src/Ravia", "src/Ravia.Controls")
+            m0_in = ("src/Ravia", "samples/Ravia.Samples.M0")
+            m16_in = ("src/Ravia", "src/Ravia.Controls", "samples/Ravia.Samples.M16")
+
+            d_fw_1 = sample_pilot.compute_fixture_build_key(tmp, k_fw, fw_in)
+            d_m0_1 = sample_pilot.compute_fixture_build_key(tmp, k_m0, m0_in)
+            d_m16_1 = sample_pilot.compute_fixture_build_key(tmp, k_m16, m16_in)
+
+            (tmp / "samples/Ravia.Samples.M16/App.cs").write_text("class M16 { int V = 2; }\n", encoding="utf-8")
+            self.assertEqual(d_fw_1, sample_pilot.compute_fixture_build_key(tmp, k_fw, fw_in))
+            self.assertEqual(d_m0_1, sample_pilot.compute_fixture_build_key(tmp, k_m0, m0_in))
+            self.assertNotEqual(d_m16_1, sample_pilot.compute_fixture_build_key(tmp, k_m16, m16_in))
+
+    def test_w52_shared_library_edit_invalidates_all_real_consumers(self):
+        jobs_all, _ = sample_pilot.build_desktop_pilot_jobs(["M0", "M14", "M16"], root=ROOT, rid="osx-arm64")
+        by_id = {j.id: j for j in jobs_all}
+        shared_inputs = set(by_id["sample.shared.build"].inputs)
+        self.assertIn("src/Ravia", shared_inputs)
+        self.assertIn("src/Ravia.Controls", shared_inputs)
+        for sid in ("M0", "M14", "M16"):
+            self.assertIn("sample.shared.build", by_id[f"sample.{sid}.build"].depends)
+
+        # M0 does not depend on Ravia.Controls; its isolated shared build must exclude src/Ravia.Controls.
+        jobs_m0, _ = sample_pilot.build_desktop_pilot_jobs(["M0"], root=ROOT, rid="osx-arm64")
+        shared_m0 = next(j for j in jobs_m0 if j.id == "sample.shared.build")
+        self.assertIn("src/Ravia", shared_m0.inputs)
+        self.assertNotIn("src/Ravia.Controls", shared_m0.inputs)
+
+        with tempfile.TemporaryDirectory(prefix="ravia-w52-shared-edit-") as td:
+            tmp = Path(td)
+            for rel, body in (
+                ("src/Ravia/Core.cs", "class Core { int V = 1; }\n"),
+                ("src/Ravia.Controls/DataGrid.cs", "class DataGrid { int V = 1; }\n"),
+                ("samples/M0/Program.cs", "class M0 {}\n"),
+                ("samples/M14/Program.cs", "class M14 {}\n"),
+                ("samples/M16/Program.cs", "class M16 {}\n"),
+            ):
+                p = tmp / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            k_m0 = sample_pilot.FixtureKey("M0", "samples/M0/M0.csproj", "Release", "net11.0", "osx-arm64")
+            k_m14 = sample_pilot.FixtureKey("M14", "samples/M14/M14.csproj", "Release", "net11.0", "osx-arm64")
+            k_m16 = sample_pilot.FixtureKey("M16", "samples/M16/M16.csproj", "Release", "net11.0", "osx-arm64")
+            in_m0 = ("src/Ravia", "samples/M0")
+            in_m14 = ("src/Ravia", "src/Ravia.Controls", "samples/M14")
+            in_m16 = ("src/Ravia", "src/Ravia.Controls", "samples/M16")
+
+            b_m0 = sample_pilot.compute_fixture_build_key(tmp, k_m0, in_m0)
+            b_m14 = sample_pilot.compute_fixture_build_key(tmp, k_m14, in_m14)
+            b_m16 = sample_pilot.compute_fixture_build_key(tmp, k_m16, in_m16)
+
+            # Edit src/Ravia.Controls -> invalidates M14 and M16, leaves M0 valid.
+            (tmp / "src/Ravia.Controls/DataGrid.cs").write_text("class DataGrid { int V = 2; }\n", encoding="utf-8")
+            self.assertEqual(b_m0, sample_pilot.compute_fixture_build_key(tmp, k_m0, in_m0))
+            self.assertNotEqual(b_m14, sample_pilot.compute_fixture_build_key(tmp, k_m14, in_m14))
+            self.assertNotEqual(b_m16, sample_pilot.compute_fixture_build_key(tmp, k_m16, in_m16))
+
+            # Edit src/Ravia -> invalidates ALL consumers (M0, M14, M16).
+            c_m14 = sample_pilot.compute_fixture_build_key(tmp, k_m14, in_m14)
+            c_m16 = sample_pilot.compute_fixture_build_key(tmp, k_m16, in_m16)
+            (tmp / "src/Ravia/Core.cs").write_text("class Core { int V = 2; }\n", encoding="utf-8")
+            self.assertNotEqual(b_m0, sample_pilot.compute_fixture_build_key(tmp, k_m0, in_m0))
+            self.assertNotEqual(c_m14, sample_pilot.compute_fixture_build_key(tmp, k_m14, in_m14))
+            self.assertNotEqual(c_m16, sample_pilot.compute_fixture_build_key(tmp, k_m16, in_m16))
+
+    def test_w52_static_nativeaot_publish_always_relinks_with_no_dynamic_shortcut(self):
+        all_desktop = [s.id for s in sample_pilot.CATALOG if s.platform == "desktop" and s.variant != "software"]
+        jobs_list, _ = sample_pilot.build_desktop_pilot_jobs(all_desktop, root=ROOT, rid="osx-arm64")
+        by_id = {j.id: j for j in jobs_list}
+
+        for sid in all_desktop:
+            pub = by_id[f"sample.{sid}.publish"]
+            ver = by_id[f"sample.{sid}.verify"]
+            cmd = " ".join(pub.command)
+            self.assertIn("dotnet publish", cmd)
+            self.assertIn("rm -rf", cmd)
+            self.assertNotIn("libravia_native.dylib", cmd)
+            self.assertIn("sample.native.default", pub.depends)
+            self.assertIn(f"sample.{sid}.publish", ver.depends)
+            self.assertIn("verify-artifact", " ".join(ver.command))
+
+        # Native targets link static archive for PublishAot=true, strip sidecar dylibs, and skip dynamic copy.
+        native_targets = (ROOT / "src/Ravia.App/buildTransitive/Ravia.App.Native.targets").read_text(encoding="utf-8")
+        self.assertIn('<DirectPInvoke Include="ravia_native" />', native_targets)
+        self.assertIn('$(RaviaNativeLinkDir)/libravia_native.a', native_targets)
+        self.assertIn("RemoveRaviaNativeDynamicLibForAot", native_targets)
+        self.assertIn("'$(PublishAot)' != 'true'", native_targets)
+
+        # Native edit invalidates NativeAOT build key while keeping managed shared inputs intact.
+        with tempfile.TemporaryDirectory(prefix="ravia-w52-aot-relink-") as td:
+            tmp = Path(td)
+            for rel, body in (
+                ("src/Ravia/Core.cs", "class Core {}\n"),
+                ("native/ravia_native/src/lib.rs", "pub fn v() -> i32 { 1 }\n"),
+                ("samples/M16/App.cs", "class App {}\n"),
+            ):
+                p = tmp / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            k_shared = sample_pilot.FixtureKey("Shared", "src/Ravia/Ravia.csproj", "Release", "net11.0", "osx-arm64")
+            k_aot = sample_pilot.FixtureKey("M16", "samples/M16/M16.csproj", "Release", "net11.0", "osx-arm64",
+                                            properties=(("PublishAot", "true"),))
+            shared_before = sample_pilot.compute_fixture_build_key(tmp, k_shared, ("src/Ravia",))
+            aot_before = sample_pilot.compute_fixture_build_key(tmp, k_aot, ("src/Ravia", "native/ravia_native", "samples/M16"))
+
+            (tmp / "native/ravia_native/src/lib.rs").write_text("pub fn v() -> i32 { 2 }\n", encoding="utf-8")
+            self.assertEqual(shared_before, sample_pilot.compute_fixture_build_key(tmp, k_shared, ("src/Ravia",)))
+            self.assertNotEqual(aot_before, sample_pilot.compute_fixture_build_key(tmp, k_aot, ("src/Ravia", "native/ravia_native", "samples/M16")))
+
+    def test_w52_packaging_aot_and_sample_pilot_never_read_developer_cache(self):
+        isolated_files = (
+            "tools/validation/sample_pilot.py",
+            "tools/pack-nuget.sh",
+            "tools/verify-nuget-feed.sh",
+            "tools/verify-nuget-m9-modes.sh",
+            "tools/verify-nuget-m15-external.sh",
+            "tools/verify-nuget-m16-styles.sh",
+            "tools/validation/aot_check.py",
+            "tools/aot-check-mobile.sh",
+        )
+        for rel in isolated_files:
+            path = ROOT / rel
+            self.assertTrue(path.is_file(), f"Missing expected packaging/AOT script: {rel}")
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("rust-developer", text, f"{rel} must NEVER reference artifacts/rust-developer/")
+            self.assertNotIn("developer_cache", text, f"{rel} must NEVER import or call developer_cache")
+
+        # Defense-in-depth: run_pilot strips RAVIA_DEV_CACHE_GRANT and forces RAVIA_DEV_CACHE=0/BYPASS=1.
+        with tempfile.TemporaryDirectory(prefix="ravia-w52-pilot-env-") as td:
+            tmp = Path(td)
+            (tmp / "src").mkdir()
+            (tmp / "src/in.txt").write_text("ok\n", encoding="utf-8")
+            fake_job = model.Job(
+                id="dummy", kind="report", command=("/bin/sh", "-c", "true"),
+                inputs=("src/in.txt",), configuration=model.Configuration("dummy", "Release"),
+                evidence=model.Evidence("exit code"), timeout=5.0, cleanup_owner="sample-pilot",
+            )
+            captured_env: dict[str, str] = {}
+
+            def _fake_submit(_root, _jobs, **kwargs):
+                captured_env.update(kwargs.get("env") or {})
+                return {"outcome": "passed", "jobs": {}, "peak_memory_mb": 0.0}
+
+            import live_schedule
+            import unittest.mock as _mock
+
+            with _mock.patch.dict(os.environ, {"RAVIA_DEV_CACHE": "1", "RAVIA_DEV_CACHE_GRANT": "run123:quick"}, clear=False):
+                with _mock.patch.object(sample_pilot, "build_desktop_pilot_jobs", return_value=([fake_job], {})):
+                    with _mock.patch.object(live_schedule, "submit_jobs", side_effect=_fake_submit):
+                        rep = sample_pilot.run_pilot(
+                            ["M16"], root=tmp, workers=1, publish_mode="serial",
+                            run_rel_dir="artifacts/sample-pilot", reservations_dir=tmp / "res",
+                        )
+            self.assertEqual("passed", rep["outcome"])
+            self.assertEqual("0", captured_env.get("RAVIA_DEV_CACHE"))
+            self.assertEqual("1", captured_env.get("RAVIA_DEV_CACHE_BYPASS"))
+            self.assertNotIn("RAVIA_DEV_CACHE_GRANT", captured_env)
 
 
 if __name__ == "__main__":

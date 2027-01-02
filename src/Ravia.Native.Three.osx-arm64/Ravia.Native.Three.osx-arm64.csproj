@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Ravia.Native.Three.osx-arm64</AssemblyName>
     <PackageId>Ravia.Native.Three.osx-arm64</PackageId>
-    <Description>Prebuilt macOS arm64 (Apple Silicon) native GPU/layout engine with the Ravia.Three 3D renderer (three-flavour libravia_native.dylib and NativeAOT staticlib libravia_native.a) for Ravia UI.</Description>
+    <Description>Compatibility shim package pinning exact same-version Ravia.Native.osx-arm64 (unified macOS arm64 engine with 2D, Ravia.Three 3D, and software fallback).</Description>
 
     <EnableDefaultItems>false</EnableDefaultItems>
     <IncludeBuildOutput>false</IncludeBuildOutput>
@@ -11,39 +11,20 @@
     <IsAotCompatible>false</IsAotCompatible>
     <EnableAotAnalyzer>false</EnableAotAnalyzer>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
-    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <NoPackageAnalysis>true</NoPackageAnalysis>
     <RaviaSkipAnalyzers>true</RaviaSkipAnalyzers>
     <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
-
-    <_RaviaNativeReleaseDir>$(MSBuildThisFileDirectory)../../native/target/three/release</_RaviaNativeReleaseDir>
-    <_RaviaNativeThreeOsxDylib>$(_RaviaNativeReleaseDir)/libravia_native.dylib</_RaviaNativeThreeOsxDylib>
-    <_RaviaNativeThreeOsxStaticLib>$(_RaviaNativeReleaseDir)/libravia_native.a</_RaviaNativeThreeOsxStaticLib>
+    <NuspecFile>Ravia.Native.Three.osx-arm64.nuspec</NuspecFile>
+    <NuspecBasePath>$(MSBuildThisFileDirectory)</NuspecBasePath>
   </PropertyGroup>
 
   <ItemGroup>
     <Compile Remove="**/*" />
-    <None Include="../Ravia.Three/THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" />
-    <None Include="buildTransitive/Ravia.Native.Three.osx-arm64.props" Pack="true" PackagePath="buildTransitive/Ravia.Native.Three.osx-arm64.props" />
-    <None Include="buildTransitive/Ravia.Native.Three.osx-arm64.props" Pack="true" PackagePath="build/Ravia.Native.Three.osx-arm64.props" />
-    <None Include="buildTransitive/Ravia.Native.Three.osx-arm64.targets" Pack="true" PackagePath="buildTransitive/Ravia.Native.Three.osx-arm64.targets" />
-    <None Include="buildTransitive/Ravia.Native.Three.osx-arm64.targets" Pack="true" PackagePath="build/Ravia.Native.Three.osx-arm64.targets" />
-    <None Include="$(_RaviaNativeThreeOsxDylib)"
-          Condition="Exists('$(_RaviaNativeThreeOsxDylib)')"
-          Pack="true"
-          PackagePath="runtimes/osx-arm64/native/libravia_native.dylib"
-          Visible="false" />
-    <None Include="$(_RaviaNativeThreeOsxStaticLib)"
-          Condition="Exists('$(_RaviaNativeThreeOsxStaticLib)')"
-          Pack="true"
-          PackagePath="native/osx-arm64/libravia_native.a"
-          Visible="false" />
   </ItemGroup>
 
-  <Target Name="_VerifyRaviaNativeThreeOsxArtifacts" BeforeTargets="GenerateNuspec">
-    <Error Condition="!Exists('$(_RaviaNativeThreeOsxDylib)')"
-           Text="Missing Release macOS dynamic library '$(_RaviaNativeThreeOsxDylib)'. Run tools/pack-nuget.sh --include-three or make build-three first." />
-    <Error Condition="!Exists('$(_RaviaNativeThreeOsxStaticLib)')"
-           Text="Missing Release macOS static library '$(_RaviaNativeThreeOsxStaticLib)'. Run tools/pack-nuget.sh --include-three or make build-three first." />
+  <Target Name="_SetRaviaNativeThreeOsxNuspecProperties" BeforeTargets="_GetOutputItemsFromPack;GenerateNuspec">
+    <PropertyGroup>
+      <NuspecProperties>version=$(PackageVersion);repoRoot=$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../..'))</NuspecProperties>
+    </PropertyGroup>
   </Target>
 </Project>

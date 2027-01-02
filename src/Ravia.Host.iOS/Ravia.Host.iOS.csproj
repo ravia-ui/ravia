@@ -15,14 +15,8 @@
     <RaviaIosProfile Condition="'$(RaviaIosProfile)' == ''">debug</RaviaIosProfile>
     <RaviaIosUseXcframework Condition="'$(RaviaIosUseXcframework)' == '' and '$(Configuration)' == 'Release'">true</RaviaIosUseXcframework>
     <RaviaIosUseXcframework Condition="'$(RaviaIosUseXcframework)' == ''">false</RaviaIosUseXcframework>
-    <!-- RaviaNativeFlavor=three (passed by the M10 iOS head): build/link the engine with the three cargo feature into native/target/three/. -->
-    <RaviaIosTargetRoot Condition="'$(RaviaNativeFlavor)' == 'three'">$(MSBuildThisFileDirectory)../../native/target/three</RaviaIosTargetRoot>
-    <RaviaIosTargetRoot Condition="'$(RaviaIosTargetRoot)' == ''">$(MSBuildThisFileDirectory)../../native/target</RaviaIosTargetRoot>
-    <RaviaIosCargoExtraArgs Condition="'$(RaviaNativeFlavor)' == 'three'"> --extra-args &quot;--features three&quot;</RaviaIosCargoExtraArgs>
-    <RaviaIosCargoEnv Condition="'$(RaviaNativeFlavor)' == 'three'">RAVIA_CARGO_TARGET_DIR=$(RaviaIosTargetRoot)</RaviaIosCargoEnv>
-    <!-- Keep flavour builds apart from default builds of this project (no shared obj/ or bin/). -->
-    <IntermediateOutputPath Condition="'$(RaviaNativeFlavor)' == 'three'">obj/three/$(Configuration)/</IntermediateOutputPath>
-    <OutputPath Condition="'$(RaviaNativeFlavor)' == 'three'">bin/three/$(Configuration)/</OutputPath>
+    <!-- Unified engine: single native/target root and single output root for all consumers. -->
+    <RaviaIosTargetRoot>$(MSBuildThisFileDirectory)../../native/target</RaviaIosTargetRoot>
     <RaviaIosStaticLib>$(RaviaIosTargetRoot)/$(RaviaIosRustTriple)/$(RaviaIosProfile)/libravia_native.a</RaviaIosStaticLib>
     <RaviaIosXcframework>$(RaviaIosTargetRoot)/xcframework/$(RaviaIosProfile)/ravia_native.xcframework</RaviaIosXcframework>
     <RaviaIosXcframeworkSliceDir Condition="'$(RaviaIosRid)' == 'ios-arm64'">ios-arm64</RaviaIosXcframeworkSliceDir>
@@ -39,9 +33,7 @@
   </ItemGroup>
 
   <PropertyGroup>
-    <_RaviaNativeInputsIncludeThree Condition="'$(RaviaNativeFlavor)' == 'three'">true</_RaviaNativeInputsIncludeThree>
-    <_RaviaIosStampFlavor Condition="'$(RaviaNativeFlavor)' == 'three'">three</_RaviaIosStampFlavor>
-    <_RaviaIosStampFlavor Condition="'$(_RaviaIosStampFlavor)' == ''">default</_RaviaIosStampFlavor>
+    <_RaviaIosStampFlavor>default</_RaviaIosStampFlavor>
     <_RaviaIosSingleSliceStampFile>$(RaviaIosTargetRoot)/.ravia-stamps/ios-$(RaviaIosRid)-$(RaviaIosProfile)-$(_RaviaIosStampFlavor).stamp</_RaviaIosSingleSliceStampFile>
     <_RaviaIosXcframeworkStampFile>$(RaviaIosTargetRoot)/.ravia-stamps/ios-xcframework-$(RaviaIosProfile)-$(_RaviaIosStampFlavor).stamp</_RaviaIosXcframeworkStampFile>
   </PropertyGroup>
@@ -60,7 +52,7 @@
           Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaIosUseXcframework)' != 'true' and Exists('$(_RaviaNativeInputsManifest)')"
           Inputs="@(RaviaNativeRustInputs);$(_RaviaIosSingleSliceStampFile)"
           Outputs="$(RaviaIosStaticLib)">
-    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os ios --rid &quot;$(RaviaIosRid)&quot; --profile &quot;$(RaviaIosProfile)&quot; --crate-type staticlib$(RaviaIosCargoExtraArgs)" EnvironmentVariables="$(RaviaIosCargoEnv)" />
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os ios --rid &quot;$(RaviaIosRid)&quot; --profile &quot;$(RaviaIosProfile)&quot; --crate-type staticlib" />
     <Exec Condition="Exists('$(_RaviaNativeStampScript)')"
           Command="$(RaviaPythonCommand) -B &quot;$(_RaviaNativeStampScript)&quot; --post-build --manifest &quot;$(_RaviaNativeInputsManifest)&quot; --package ravia_native --lib-name ravia_native --target-os ios --rid &quot;$(RaviaIosRid)&quot; --profile &quot;$(RaviaIosProfile)&quot; --flavor &quot;$(_RaviaIosStampFlavor)&quot; --triple &quot;$(RaviaIosRustTriple)&quot; --target-dir &quot;$(RaviaIosTargetRoot)&quot; --stamp-file &quot;$(_RaviaIosSingleSliceStampFile)&quot; --extra-output &quot;$(RaviaIosStaticLib)&quot;" />
   </Target>
@@ -76,7 +68,7 @@
           Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaIosUseXcframework)' == 'true' and Exists('$(_RaviaNativeInputsManifest)')"
           Inputs="@(RaviaNativeRustInputs);$(_RaviaIosXcframeworkStampFile)"
           Outputs="$(RaviaIosXcframework)/Info.plist">
-    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/build-rust-xcframework.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --framework-name ravia_native --kind static --profile &quot;$(RaviaIosProfile)&quot; --output &quot;$(RaviaIosXcframework)&quot;$(RaviaIosCargoExtraArgs)" EnvironmentVariables="$(RaviaIosCargoEnv)" />
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/build-rust-xcframework.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --framework-name ravia_native --kind static --profile &quot;$(RaviaIosProfile)&quot; --output &quot;$(RaviaIosXcframework)&quot;" />
     <Exec Condition="Exists('$(_RaviaNativeStampScript)')"
           Command="$(RaviaPythonCommand) -B &quot;$(_RaviaNativeStampScript)&quot; --post-build --manifest &quot;$(_RaviaNativeInputsManifest)&quot; --package ravia_native --lib-name ravia_native --target-os ios --rid ios-xcframework --profile &quot;$(RaviaIosProfile)&quot; --flavor &quot;$(_RaviaIosStampFlavor)&quot; --triple aarch64-apple-ios --triple aarch64-apple-ios-sim --target-dir &quot;$(RaviaIosTargetRoot)&quot; --stamp-file &quot;$(_RaviaIosXcframeworkStampFile)&quot; --extra-output &quot;$(RaviaIosXcframework)/Info.plist&quot;" />
   </Target>
@@ -87,11 +79,15 @@
       <Kind>Static</Kind>
       <ForceLoad>true</ForceLoad>
       <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>
+      <!-- Unified ravia_native links the C++ Basis Universal transcoder and meshoptimizer. -->
+      <LinkerFlags>-lc++</LinkerFlags>
     </NativeReference>
     <NativeReference Include="$(RaviaIosXcframeworkStaticLib)" Condition="'$(RaviaIosUseXcframework)' == 'true'">
       <Kind>Static</Kind>
       <ForceLoad>true</ForceLoad>
       <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>
+      <!-- Unified ravia_native links the C++ Basis Universal transcoder and meshoptimizer. -->
+      <LinkerFlags>-lc++</LinkerFlags>
     </NativeReference>
   </ItemGroup>
 

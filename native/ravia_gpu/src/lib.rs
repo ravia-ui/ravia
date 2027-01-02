@@ -9,6 +9,7 @@ mod blur_pass;
 mod blur_pool;
 pub mod canvas_clips;
 mod canvas_vector;
+pub mod dynamic_convert;
 mod emit_borders;
 mod emit_m13;
 mod emit_m4b;
@@ -34,8 +35,6 @@ pub mod surface;
 pub use ravia_paint::transform;
 #[cfg(any(test, feature = "test-support"))]
 pub use ravia_paint::transform::pack_opacity_and_rotation;
-#[cfg(feature = "three")]
-pub mod three_producer;
 pub mod video;
 #[cfg(target_vendor = "apple")]
 pub mod video_metal;

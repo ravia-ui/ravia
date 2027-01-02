@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Native engine flavor inspection, reporting, and verification for test reports (DX3 W1).
+"""Native engine flavor inspection, reporting, and verification for test reports (DX3 W1/W5.1).
 
 Every managed test suite declares its expected `native_mode` and `features` in
-`tools/validation/modules.json`. This module derives the expected native flavor
-(`none`, `default`, `three`, or `no-software`), inspects a suite's actual staged
-`libravia_native.{dylib,so,dll}` symbols and MSBuild `ravia-native-asset.stamp`,
-and fails closed on missing libraries, unexpected libraries in ManagedOnly/none
-suites, symbol/stamp conflicts, or flavor mismatches.
+`tools/validation/modules.json`. In the unified W5.1 engine, every native-backed suite uses
+the single unified `default` engine (exporting both Three and software symbols), while
+`ManagedOnly` and `none` suites stage no native binary. This module inspects a suite's actual
+staged `libravia_native.{dylib,so,dll}` symbols and MSBuild `ravia-native-asset.stamp`, and
+fails closed on missing libraries, unexpected libraries in ManagedOnly/none suites, missing
+Three or software symbols, symbol/stamp conflicts, or flavor mismatches.
 """
 
 from pathlib import Path
@@ -19,8 +20,9 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 NATIVE_LIB_NAMES = ("libravia_native.dylib", "libravia_native.so", "ravia_native.dll")
-VALID_FLAVORS = frozenset({"none", "ManagedOnly", "default", "three", "no-software"})
-NATIVE_FLAVORS = frozenset({"default", "three", "no-software"})
+VALID_FLAVORS = frozenset({"none", "ManagedOnly", "default"})
+NATIVE_FLAVORS = frozenset({"default"})
+RETIRED_FEATURES = frozenset({"three", "no-default-features", "no-software", "software-renderer", "mobile-software-renderer"})
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 DEFINED_EXPORT_RE = re.compile(r"^\s*(?:[0-9a-fA-F]+\s+)?([A-TV-Za-tv-z])\s+(\S+)\s*$")
 SOFTWARE_SYMBOL_RE = re.compile(
@@ -62,10 +64,8 @@ def expected_flavor_for_check(check_entry):
         return "none"
     if mode not in ("Source", "Prebuilt"):
         return "unknown"
-    if "three" in features:
-        return "three"
-    if "no-default-features" in features or "no-software" in features:
-        return "no-software"
+    if any(f in RETIRED_FEATURES for f in features):
+        return "unknown"
     if not features or "default" in features:
         return "default"
     return "unknown"
@@ -98,12 +98,10 @@ def expected_suite_modes(manifest):
 
 
 def derive_cargo_flavor(features):
-    """Map Cargo test feature tuples to canonical native flavor names."""
+    """Map Cargo test feature tuples to canonical unified native flavor names."""
     norm = {str(f).strip().lower() for f in (features or ()) if str(f).strip()}
-    if "three" in norm:
-        return "three"
-    if "no-default-features" in norm or "no-software" in norm:
-        return "no-software"
+    if any(f in RETIRED_FEATURES or f.endswith("/three") for f in norm):
+        return "unknown"
     return "default"
 
 
@@ -219,30 +217,22 @@ def parse_native_stamp(stamp_path):
     parts = raw.split("|")
     if len(parts) < 5:
         return {"problems": [f"Malformed native asset stamp {stamp_path}: {raw!r}"]}
-    mode, rid, config, raw_flavor, sw_token = (p.strip() for p in parts[:5])
-    flavor_norm = raw_flavor.lower()
-    if sw_token == "sw=true":
-        sw_enabled = True
-    elif sw_token == "sw=false":
-        sw_enabled = False
-    else:
-        return {"problems": [f"Malformed software flag in native asset stamp {stamp_path}: {sw_token!r}"]}
-    if mode == "ManagedOnly":
-        stamp_flavor = "ManagedOnly"
-    elif flavor_norm == "three":
-        stamp_flavor = "three"
-    elif not sw_enabled:
-        stamp_flavor = "no-software"
-    elif flavor_norm in ("", "default"):
-        stamp_flavor = "default"
-    else:
-        stamp_flavor = "unknown"
+    mode, rid, config, abi_token, ver_token = (p.strip() for p in parts[:5])
+    if mode not in ("ManagedOnly", "Prebuilt", "Source"):
+        return {"problems": [f"Unknown native mode in native asset stamp {stamp_path}: {mode!r}"]}
+    if not abi_token.startswith("abi=") or not ver_token.startswith("v="):
+        return {"problems": [f"Malformed unified native asset stamp {stamp_path}: {raw!r}"]}
+    link_dir = parts[6].strip() if len(parts) > 6 else ""
+    if link_dir and (THREE_TARGET_PATH_RE.search(link_dir) or NOSW_TARGET_PATH_RE.search(link_dir)):
+        return {"problems": [f"Native asset stamp {stamp_path} points at retired target dir: {link_dir!r}"]}
+    stamp_flavor = "ManagedOnly" if mode == "ManagedOnly" else "default"
     return {
         "mode": mode,
         "rid": rid,
         "configuration": config,
-        "raw_flavor": flavor_norm,
-        "sw": sw_enabled,
+        "abi": abi_token,
+        "version": ver_token,
+        "link_dir": link_dir,
         "flavor": stamp_flavor,
         "problems": [],
     }
@@ -367,46 +357,24 @@ def inspect_output_dir(output_dir, obj_dir=None, repo_root=None, symbol_reader=N
         three_exported = any(sym.startswith(THREE_EXPORT_PREFIXES) for sym in defined_exports)
         has_software = bool(SOFTWARE_SYMBOL_RE.search(all_text))
         if three_exported and has_software:
-            binary_flavor = "three"
-            if stamp and stamp["sw"] is False:
-                problems.append(
-                    f"MSBuild stamp claims sw=false, but staged Three library {_rel_or_str(primary, repo_root)} "
-                    "contains ravia_software symbols"
-                )
-        elif three_exported and not has_software:
-            problems.append(
-                f"Staged Three native library {_rel_or_str(primary, repo_root)} contains no ravia_software symbols "
-                "(built with --no-default-features --features three?)"
-            )
-            binary_flavor = "unknown"
-        elif has_software:
             binary_flavor = "default"
-        elif stamp and stamp["sw"] is False:
-            binary_flavor = "no-software"
-            verified_by = "symbols+stamp"
-        elif stamp and stamp["sw"] is True:
-            problems.append(
-                f"MSBuild stamp claims sw=true ({stamp['flavor']!r}), but staged native library "
-                f"{_rel_or_str(primary, repo_root)} contains no ravia_software symbols (possible no-software substitution)"
-            )
-            binary_flavor = "no-software"
-            verified_by = "symbols"
         else:
-            problems.append(
-                f"Cannot confirm default vs no-software flavor for {_rel_or_str(primary, repo_root)} "
-                "(no software symbols found and no matching stamp)"
-            )
+            if not three_exported:
+                problems.append(
+                    f"Staged native library {_rel_or_str(primary, repo_root)} does not export ravia_three_* symbols "
+                    "(expected unified W5.1 engine)"
+                )
+            if not has_software:
+                problems.append(
+                    f"Staged native library {_rel_or_str(primary, repo_root)} contains no ravia_software symbols "
+                    "(expected unified W5.1 engine)"
+                )
             binary_flavor = "unknown"
 
         if stamp:
             if stamp["mode"] == "ManagedOnly":
                 problems.append(
                     f"Native library {_rel_or_str(primary, repo_root)} is staged in a ManagedOnly output directory"
-                )
-            elif stamp["sw"] is False and has_software and not three_exported:
-                problems.append(
-                    f"MSBuild stamp claims sw=false (no-software), but {_rel_or_str(primary, repo_root)} "
-                    "contains ravia_software symbols"
                 )
             elif stamp["flavor"] in VALID_FLAVORS and binary_flavor in VALID_FLAVORS and stamp["flavor"] != binary_flavor:
                 problems.append(
@@ -642,48 +610,30 @@ def verify_cargo_workspace_command(command, log_text, expected_flavor, expected_
         i += 1
     feat_lower = {f.lower() for f in parsed_features}
     pkg_set = set(packages)
-    has_three = any(f == "three" or f.endswith("/three") for f in feat_lower)
-    if no_default and not has_three:
-        observed = "no-software"
-    elif has_three and not no_default:
-        observed = "three"
-    elif has_three and no_default:
+    has_retired = no_default or any(
+        f in RETIRED_FEATURES or f.endswith("/three") or f.endswith("/software-renderer")
+        for f in feat_lower
+    )
+    if has_retired:
         observed = "unknown"
-        problems.append("Cargo workspace command mixes --no-default-features with three feature")
+        problems.append(
+            f"Cargo workspace command uses retired W5.1 feature flags "
+            f"(no_default={no_default}, features={sorted(feat_lower)})"
+        )
     else:
         observed = "default"
 
+    if expected_flavor != "default":
+        problems.append(
+            f"Unsupported expected Cargo workspace flavor {expected_flavor!r}; unified W5.1 engine uses 'default'"
+        )
     exp_feats = {str(f).strip().lower() for f in (expected_features or ()) if str(f).strip()}
-    if "no-default-features" in exp_feats or "no-software" in exp_feats or expected_flavor == "no-software":
-        if not no_default:
-            problems.append("Cargo no-software check is missing --no-default-features")
-        if "ravia_software" in pkg_set:
-            problems.append("Cargo no-software check must not select -p ravia_software")
-    if "default" in exp_feats and no_default:
-        problems.append("Cargo check declares default features but passed --no-default-features")
-    if "three" in exp_feats or expected_flavor == "three":
-        if no_default:
-            problems.append("Cargo three check must not pass --no-default-features")
-        if is_workspace or not pkg_set or "ravia_native" in pkg_set:
-            single_native = (not is_workspace and pkg_set == {"ravia_native"})
-            if "ravia_native/three" not in feat_lower and not (single_native and "three" in feat_lower):
-                problems.append("Cargo three check is missing required package feature 'ravia_native/three'")
-        if is_workspace or not pkg_set or "ravia_gpu" in pkg_set:
-            single_gpu = (not is_workspace and pkg_set == {"ravia_gpu"})
-            if "ravia_gpu/three" not in feat_lower and not (single_gpu and "three" in feat_lower):
-                problems.append("Cargo three check is missing required package feature 'ravia_gpu/three'")
-        if not has_three:
-            problems.append("Cargo three check is missing 'three' feature flag")
-    elif expected_flavor == "default" and has_three:
-        problems.append(f"Cargo default check unexpectedly enabled three features: {sorted(feat_lower)}")
+    if any(f in RETIRED_FEATURES for f in exp_feats):
+        problems.append(f"Cargo workspace check declares retired feature(s): {sorted(exp_feats)}")
 
     target_dir = env_vars.get("CARGO_TARGET_DIR", "")
-    if expected_flavor == "three" and target_dir and "three" not in target_dir:
-        problems.append(f"Cargo three check used non-three CARGO_TARGET_DIR={target_dir!r}")
-    if expected_flavor == "no-software" and target_dir and "no-software" not in target_dir:
-        problems.append(f"Cargo no-software check used unexpected CARGO_TARGET_DIR={target_dir!r}")
-    if expected_flavor == "default" and target_dir and ("three" in target_dir or "no-software" in target_dir):
-        problems.append(f"Cargo default check used non-default CARGO_TARGET_DIR={target_dir!r}")
+    if target_dir and ("three" in target_dir or "no-software" in target_dir):
+        problems.append(f"Cargo default check used retired target dir CARGO_TARGET_DIR={target_dir!r}")
 
     text = log_text or ""
     resolved, artifact_paths, test_bin_artifacts = _parse_cargo_resolved_features(text)
@@ -698,14 +648,9 @@ def verify_cargo_workspace_command(command, log_text, expected_flavor, expected_
         bins_by_crate.setdefault(crate_name, []).append((bin_path, bin_hash))
 
     required_crates = set()
-    if is_workspace or not pkg_set or "ravia_native" in pkg_set:
-        required_crates.add("ravia_native")
-    if is_workspace or not pkg_set or "ravia_gpu" in pkg_set:
-        required_crates.add("ravia_gpu")
-    if (expected_flavor == "three" or observed == "three") and (
-        is_workspace or not pkg_set or "ravia_three" in pkg_set or "ravia_native" in pkg_set
-    ):
-        required_crates.add("ravia_three")
+    for candidate in ("ravia_native", "ravia_gpu", "ravia_three", "ravia_software"):
+        if is_workspace or not pkg_set or candidate in pkg_set:
+            required_crates.add(candidate)
 
     if not resolved:
         problems.append(
@@ -718,139 +663,61 @@ def verify_cargo_workspace_command(command, log_text, expected_flavor, expected_
                 problems.append(f"Cargo workspace check log lacks resolved feature evidence for '{req}'")
 
     is_llvm_cov = "llvm-cov" in inner
-    require_sw = ("default" in exp_feats or not exp_feats)
-    if expected_flavor == "three" or observed == "three":
-        if "ravia_native" in resolved:
-            if "three" not in resolved["ravia_native"]:
-                problems.append("Observed ravia_native build did not resolve feature 'three'")
-            if require_sw and "software-renderer" not in resolved["ravia_native"]:
-                problems.append("Observed ravia_native three build did not resolve feature 'software-renderer'")
-        if "ravia_gpu" in resolved and "three" not in resolved["ravia_gpu"]:
-            problems.append("Observed ravia_gpu build did not resolve feature 'three'")
-        if "three" in target_dir:
-            for req in sorted(c for c in ("ravia_native", "ravia_gpu") if c in resolved):
-                req_paths = artifact_paths.get(req, ())
-                if not req_paths or not all(THREE_TARGET_PATH_RE.search(p) for p in req_paths):
-                    problems.append(
-                        f"Observed '{req}' build artifacts were not placed exclusively under a three target dir"
-                    )
-        if is_llvm_cov:
-            for cov_crate in sorted(c for c in ("ravia_native", "ravia_gpu") if c in required_crates):
-                entries = bins_by_crate.get(cov_crate, ())
-                if not entries:
-                    problems.append(
-                        f"Cargo llvm-cov three check lacks test execution for '{cov_crate}' under a three target dir"
-                    )
-                    continue
-                for p, h in entries:
-                    if not THREE_TARGET_PATH_RE.search(p):
-                        problems.append(
-                            f"Cargo llvm-cov three check executed '{cov_crate}' outside a three target dir ({p})"
-                        )
-                    art = test_bin_artifacts.get((cov_crate, h))
-                    if art is None:
-                        problems.append(
-                            f"Executed '{cov_crate}' test binary ({p}) lacks matching compiled --test artifact evidence for suffix '-{h}'"
-                        )
-                        continue
-                    if not _bin_matches_artifact(p, art, cov_crate, h, cwd=cwd):
-                        problems.append(
-                            f"Executed '{cov_crate}' test binary ({p}) does not match compiled artifact ({art.get('executable') or art['out_dir']})"
-                        )
-                    bfeats = art["features"]
-                    if "three" not in bfeats:
-                        problems.append(
-                            f"Executed '{cov_crate}' test binary ({p}) was compiled without feature 'three'"
-                        )
-                    if cov_crate == "ravia_native" and require_sw and "software-renderer" not in bfeats:
-                        problems.append(
-                            f"Executed 'ravia_native' three test binary ({p}) was compiled without feature 'software-renderer'"
-                        )
-            for crate_name, entries in sorted(bins_by_crate.items()):
-                if crate_name in ("ravia_native", "ravia_gpu"):
-                    continue
-                for p, h in entries:
-                    if not THREE_TARGET_PATH_RE.search(p):
-                        problems.append(
-                            f"Cargo llvm-cov three check executed '{crate_name}' outside a three target dir ({p})"
-                        )
-                    if crate_name in required_crates:
-                        art = test_bin_artifacts.get((crate_name, h))
-                        if art is None:
-                            problems.append(
-                                f"Executed '{crate_name}' test binary ({p}) lacks matching compiled --test artifact evidence for suffix '-{h}'"
-                            )
-                        elif not _bin_matches_artifact(p, art, crate_name, h, cwd=cwd):
-                            problems.append(
-                                f"Executed '{crate_name}' test binary ({p}) does not match compiled artifact ({art.get('executable') or art['out_dir']})"
-                            )
-    elif expected_flavor == "default":
-        if "ravia_native" in resolved:
-            if "three" in resolved["ravia_native"]:
-                problems.append("Observed ravia_native default build unexpectedly resolved feature 'three'")
-            if "software-renderer" not in resolved["ravia_native"]:
-                problems.append("Observed ravia_native default build did not resolve feature 'software-renderer'")
-        if "ravia_gpu" in resolved and "three" in resolved["ravia_gpu"]:
-            problems.append("Observed ravia_gpu default build unexpectedly resolved feature 'three'")
-        for req in sorted(c for c in ("ravia_native", "ravia_gpu") if c in artifact_paths):
-            for p in artifact_paths[req]:
+    if "ravia_native" in resolved:
+        for bad_feat in sorted(RETIRED_FEATURES & resolved["ravia_native"]):
+            problems.append(f"Observed ravia_native unified build unexpectedly resolved retired feature {bad_feat!r}")
+    if "ravia_gpu" in resolved and "three" in resolved["ravia_gpu"]:
+        problems.append("Observed ravia_gpu unified build unexpectedly resolved retired feature 'three'")
+    if "ravia_three" in resolved and "basisu" not in resolved["ravia_three"]:
+        problems.append("Observed ravia_three unified build did not resolve required feature 'basisu'")
+    for req in sorted(c for c in ("ravia_native", "ravia_gpu", "ravia_three", "ravia_software") if c in artifact_paths):
+        for p in artifact_paths[req]:
+            if THREE_TARGET_PATH_RE.search(p) or NOSW_TARGET_PATH_RE.search(p):
+                problems.append(f"Observed '{req}' default build artifact used retired target dir ({p})")
+    if is_llvm_cov:
+        for cov_crate in sorted(required_crates):
+            entries = bins_by_crate.get(cov_crate, ())
+            if not entries:
+                problems.append(
+                    f"Cargo llvm-cov default check lacks test execution for '{cov_crate}'"
+                )
+                continue
+            for p, h in entries:
                 if THREE_TARGET_PATH_RE.search(p) or NOSW_TARGET_PATH_RE.search(p):
-                    problems.append(f"Observed '{req}' default build artifact used non-default target dir ({p})")
-        if is_llvm_cov:
-            for cov_crate in sorted(c for c in ("ravia_native", "ravia_gpu") if c in required_crates):
-                entries = bins_by_crate.get(cov_crate, ())
-                if not entries:
                     problems.append(
-                        f"Cargo llvm-cov default check lacks test execution for '{cov_crate}'"
+                        f"Cargo llvm-cov default check executed '{cov_crate}' under retired target dir ({p})"
+                    )
+                art = test_bin_artifacts.get((cov_crate, h))
+                if art is None:
+                    problems.append(
+                        f"Executed '{cov_crate}' default test binary ({p}) lacks matching compiled --test artifact evidence for suffix '-{h}'"
                     )
                     continue
-                for p, h in entries:
-                    if THREE_TARGET_PATH_RE.search(p) or NOSW_TARGET_PATH_RE.search(p):
-                        problems.append(
-                            f"Cargo llvm-cov default check executed '{cov_crate}' under non-default target dir ({p})"
-                        )
-                    art = test_bin_artifacts.get((cov_crate, h))
-                    if art is None:
-                        problems.append(
-                            f"Executed '{cov_crate}' default test binary ({p}) lacks matching compiled --test artifact evidence for suffix '-{h}'"
-                        )
-                        continue
-                    if not _bin_matches_artifact(p, art, cov_crate, h, cwd=cwd):
-                        problems.append(
-                            f"Executed '{cov_crate}' default test binary ({p}) does not match compiled artifact ({art.get('executable') or art['out_dir']})"
-                        )
-                    bfeats = art["features"]
-                    if "three" in bfeats:
-                        problems.append(
-                            f"Executed '{cov_crate}' default test binary ({p}) unexpectedly enabled feature 'three'"
-                        )
-                    if cov_crate == "ravia_native" and "software-renderer" not in bfeats:
-                        problems.append(
-                            f"Executed 'ravia_native' default test binary ({p}) was compiled without feature 'software-renderer'"
-                        )
-            for crate_name, entries in sorted(bins_by_crate.items()):
-                if crate_name in ("ravia_native", "ravia_gpu"):
-                    continue
-                for p, _h in entries:
-                    if THREE_TARGET_PATH_RE.search(p) or NOSW_TARGET_PATH_RE.search(p):
-                        problems.append(
-                            f"Cargo llvm-cov default check executed '{crate_name}' under non-default target dir ({p})"
-                        )
-    elif expected_flavor == "no-software":
-        if "ravia_software" in resolved or "ravia_software" in bins_by_crate or CARGO_SOFTWARE_LOG_RE.search(text):
-            problems.append("Cargo no-software log compiled or tested ravia_software")
-        if "ravia_native" in resolved:
-            for bad_feat in ("software-renderer", "default", "three"):
-                if bad_feat in resolved["ravia_native"]:
-                    problems.append(f"Observed ravia_native no-software build unexpectedly resolved feature {bad_feat!r}")
-        if "ravia_gpu" in resolved and "three" in resolved["ravia_gpu"]:
-            problems.append("Observed ravia_gpu no-software build unexpectedly resolved feature 'three'")
-        if "no-software" in target_dir:
-            for req in sorted(c for c in ("ravia_native", "ravia_gpu") if c in resolved):
-                req_paths = artifact_paths.get(req, ())
-                if not req_paths or not all(NOSW_TARGET_PATH_RE.search(p) for p in req_paths):
+                if not _bin_matches_artifact(p, art, cov_crate, h, cwd=cwd):
                     problems.append(
-                        f"Observed '{req}' no-software build artifacts were not placed exclusively under a no-software target dir"
+                        f"Executed '{cov_crate}' default test binary ({p}) does not match compiled artifact ({art.get('executable') or art['out_dir']})"
+                    )
+                bfeats = art["features"]
+                if cov_crate == "ravia_native":
+                    for bad_feat in sorted(RETIRED_FEATURES & bfeats):
+                        problems.append(
+                            f"Executed 'ravia_native' unified test binary ({p}) unexpectedly enabled retired feature {bad_feat!r}"
+                        )
+                elif cov_crate == "ravia_gpu" and "three" in bfeats:
+                    problems.append(
+                        f"Executed 'ravia_gpu' unified test binary ({p}) unexpectedly enabled retired feature 'three'"
+                    )
+                elif cov_crate == "ravia_three" and "basisu" not in bfeats:
+                    problems.append(
+                        f"Executed 'ravia_three' unified test binary ({p}) was compiled without feature 'basisu'"
+                    )
+        for crate_name, entries in sorted(bins_by_crate.items()):
+            if crate_name in required_crates:
+                continue
+            for p, _h in entries:
+                if THREE_TARGET_PATH_RE.search(p) or NOSW_TARGET_PATH_RE.search(p):
+                    problems.append(
+                        f"Cargo llvm-cov default check executed '{crate_name}' under retired target dir ({p})"
                     )
 
     if observed != expected_flavor:

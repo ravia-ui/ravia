@@ -25,23 +25,31 @@ public static partial class RaviaApp
         }
     }
 
-    internal sealed class HeadlessRendererStartupProbe : IRendererStartupProbe, IDisposable
+    internal sealed class HeadlessRendererStartupProbe : IRendererStartupProbe, ISoftwareRendererPolicySource, IDisposable
     {
         private readonly uint _width;
         private readonly uint _height;
         private readonly bool _isSoftwareCompiled;
+        private readonly RaviaSoftwareRendererPolicyState _softwarePolicy;
         private RaviaHeadlessRenderer? _headless;
         private RaviaSoftwareRenderer? _software;
         private bool _disposed;
 
-        public HeadlessRendererStartupProbe(uint width, uint height)
+        public HeadlessRendererStartupProbe(
+            uint width,
+            uint height,
+            bool? softwareCompiledOverride = null,
+            RaviaSoftwareRendererPolicyState? softwarePolicyOverride = null)
         {
             _width = Math.Max(1u, width);
             _height = Math.Max(1u, height);
-            _isSoftwareCompiled = QueryIsSoftwareCompiledSafe();
+            _isSoftwareCompiled = softwareCompiledOverride ?? QueryIsSoftwareCompiledSafe();
+            _softwarePolicy = softwarePolicyOverride ?? RaviaSoftwareRendererPolicy.Current;
         }
 
         public bool IsSoftwareCompiled => _isSoftwareCompiled;
+
+        public RaviaSoftwareRendererPolicyState SoftwarePolicy => _softwarePolicy;
 
         public int MaxHardwareAttempts => 1;
 
@@ -74,6 +82,15 @@ public static partial class RaviaApp
                     "Built-in CPU software renderer is not compiled into this build.");
             }
 
+            if (!_softwarePolicy.IsDirectCreationAllowed)
+            {
+                return RaviaStartupProbeOutcome.Fail(
+                    RaviaRendererBackendKind.BuiltInCpu,
+                    RaviaRendererFailureStage.UnsupportedMode,
+                    RaviaStatus.Unsupported,
+                    RaviaSoftwareRendererPolicy.FormatDisabledDetail(_softwarePolicy, forHostAutomaticFallback: false));
+            }
+
             var opts = new RaviaSoftwareRendererOptions
             {
                 Width = physicalWidth,
@@ -91,11 +108,14 @@ public static partial class RaviaApp
                 RaviaRendererFailureStage stage = status == RaviaStatus.Unsupported
                     ? RaviaRendererFailureStage.UnsupportedMode
                     : RaviaRendererFailureStage.SoftwareInit;
+                string detail = status == RaviaStatus.Unsupported && !RaviaSoftwareRendererPolicy.IsAllowed
+                    ? RaviaSoftwareRendererPolicy.FormatDisabledDetail(RaviaSoftwareRendererPolicy.Current, forHostAutomaticFallback: false)
+                    : $"ravia_software_create failed ({status}).";
                 return RaviaStartupProbeOutcome.Fail(
                     RaviaRendererBackendKind.BuiltInCpu,
                     stage,
                     status,
-                    $"ravia_software_create failed ({status}).");
+                    detail);
             }
 
             _software = software;

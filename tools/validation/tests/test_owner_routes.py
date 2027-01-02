@@ -112,7 +112,7 @@ class FrameRouteTests(LiveRoutes):
         self.assertProblem(problems, "Expected scope 'contract'")
 
     def test_lower_layer_and_sibling_suites_fail(self):
-        for suite in ("test.native.geometry", "test.three", "rust.coverage.three"):
+        for suite in ("test.native.geometry", "test.three", "rust.coverage.m6b"):
             with self.subTest(suite=suite):
                 problems = self.judge("frame-validation-private", tamper=lambda plan: plan["checks"].append(
                     {"check": suite, "subject": "", "filter": None, "focus": [], "builds": [], "command": ["make"], "reasons": []}))

@@ -41,4 +41,19 @@ public sealed class LaneDW3aBoundaryAbiAndZeroGcTests
         Assert.Equal(exported, new SortedSet<string>(AppleCameraNativeMethods.EntryPoints, StringComparer.Ordinal));
         Assert.Equal("RaviaCameraApple", AppleCameraNativeMethods.LibraryName);
     }
+
+    [Fact]
+    public void ManagedOnlyBuild_SkipsAppleXcframeworkAndPinsDesktopTfm()
+    {
+        string root = LaneDW3aTestSupport.LocateRepoRoot();
+        string appleCsproj = File.ReadAllText(Path.Combine(root, "src", "Ravia.Camera.Apple", "Ravia.Camera.Apple.csproj"));
+        string appleTargets = File.ReadAllText(Path.Combine(root, "src", "Ravia.Camera.Apple", "buildTransitive", "Ravia.Camera.Apple.targets"));
+        string testsCsproj = File.ReadAllText(Path.Combine(root, "tests", "Ravia.Camera.Tests", "Ravia.Camera.Tests.csproj"));
+
+        Assert.Contains("RaviaSkipAppleNativeBuild", appleCsproj, StringComparison.Ordinal);
+        Assert.Contains("'$(RaviaNativeMode)' == 'ManagedOnly'", appleCsproj, StringComparison.Ordinal);
+        Assert.Contains("'$(RaviaPackCameraNative)' != 'true'", appleCsproj, StringComparison.Ordinal);
+        Assert.Contains("'$(RaviaNativeMode)' != 'ManagedOnly'", appleTargets, StringComparison.Ordinal);
+        Assert.Contains("Ravia.Camera.Apple.csproj\" SetTargetFramework=\"TargetFramework=net11.0\"", testsCsproj, StringComparison.Ordinal);
+    }
 }

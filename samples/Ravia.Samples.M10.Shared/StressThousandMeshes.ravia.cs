@@ -98,7 +98,7 @@ public partial class StressThousandMeshes
 
     private string Status => _renderer.IsAvailable
         ? "WebGPURenderer → native wgpu: 1,000 meshes, one shared BoxGeometry + MeshNormalMaterial, frustum culling, scene targets under the F3 budget."
-        : "Ravia.Three renderer unavailable (default engine): the scene updates but nothing is drawn.";
+        : "Ravia.Three renderer unavailable (native engine missing): the scene updates but nothing is drawn.";
 
     private string BudgetSuffix => _overBudget ? " · over budget (floor)" : _degraded ? " · degraded" : string.Empty;
 

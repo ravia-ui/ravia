@@ -170,6 +170,21 @@ public sealed partial class LaneDW3aBoundaryAbiAndZeroGcTests
         }
     }
 
+    [Fact]
+    public void ManagedOnlyBuild_SkipsAppleXcframeworkAndPinsDesktopTfm()
+    {
+        string root = LaneDW3aTestSupport.LocateRepoRoot();
+        string appleCsproj = File.ReadAllText(Path.Combine(root, "src", "Ravia.Audio.Apple", "Ravia.Audio.Apple.csproj"));
+        string appleTargets = File.ReadAllText(Path.Combine(root, "src", "Ravia.Audio.Apple", "buildTransitive", "Ravia.Audio.Apple.targets"));
+        string testsCsproj = File.ReadAllText(Path.Combine(root, "tests", "Ravia.Audio.Tests", "Ravia.Audio.Tests.csproj"));
+
+        Assert.Contains("RaviaSkipAppleNativeBuild", appleCsproj, StringComparison.Ordinal);
+        Assert.Contains("'$(RaviaNativeMode)' == 'ManagedOnly'", appleCsproj, StringComparison.Ordinal);
+        Assert.Contains("'$(RaviaPackAudioNative)' != 'true'", appleCsproj, StringComparison.Ordinal);
+        Assert.Contains("'$(RaviaNativeMode)' != 'ManagedOnly'", appleTargets, StringComparison.Ordinal);
+        Assert.Contains("Ravia.Audio.Apple.csproj\" SetTargetFramework=\"TargetFramework=net11.0\"", testsCsproj, StringComparison.Ordinal);
+    }
+
     [GeneratedRegex("static let ([a-zA-Z]+) = ([0-9]+)")]
     private static partial Regex SwiftLayoutConstRegex();
 

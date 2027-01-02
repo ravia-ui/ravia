@@ -11,8 +11,6 @@
     <RootNamespace>Ravia.Samples.M10.Android</RootNamespace>
     <ApplicationId>dev.raviaui.samples.m10</ApplicationId>
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
-    <!-- The page's Kind = Three viewport needs the three-flavour engine packaged into the APK. -->
-    <RaviaNativeFlavor>three</RaviaNativeFlavor>
   </PropertyGroup>
 
   <!-- Routes 32 and 33 unpack this CC0 model from the APK on first use (Assets/SciFiHelmet-astc.md, HelmetFile.cs). -->
@@ -21,9 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The adapter uses the same Core host as the activity. Only Core stages the Three engine. -->
-    <ProjectReference Include="../../src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj" AdditionalProperties="RaviaNativeFlavor=three" />
-    <ProjectReference Include="../../src/Ravia.Video.Android/Ravia.Video.Android.csproj" AdditionalProperties="RaviaNativeFlavor=three" />
+    <ProjectReference Include="../../src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj" />
+    <ProjectReference Include="../../src/Ravia.Video.Android/Ravia.Video.Android.csproj" />
     <ProjectReference Include="../Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj" />
   </ItemGroup>
 </Project>

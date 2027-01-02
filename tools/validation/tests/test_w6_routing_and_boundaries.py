@@ -59,14 +59,10 @@ def _w6_fixture_world():
             "</Solution>\n"
         ),
         "Makefile": (
-            "RUST_NOSW_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_paint -p ravia_images "
-            "-p ravia_text -p ravia_gpu -p ravia_native --no-default-features\n"
-            "RUST_THREE_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_paint -p ravia_images "
-            "-p ravia_text -p ravia_gpu -p ravia_software -p ravia_native -p ravia_three --features ravia_native/three,ravia_gpu/three\n"
-            "NATIVE_LAYER_CRATES := ravia_frame ravia_geometry ravia_layout ravia_paint ravia_images ravia_text ravia_gpu ravia_software\n"
+            "NATIVE_LAYER_CRATES := ravia_frame ravia_geometry ravia_layout ravia_paint ravia_images ravia_text ravia_gpu ravia_three ravia_software\n"
             "test-native-layer/ravia_frame|test-native-layer/ravia_geometry|test-native-layer/ravia_layout|"
             "test-native-layer/ravia_paint|test-native-layer/ravia_images|test-native-layer/ravia_text|"
-            "test-native-layer/ravia_gpu|test-native-layer/ravia_software) ;;\n"
+            "test-native-layer/ravia_gpu|test-native-layer/ravia_three|test-native-layer/ravia_software) ;;\n"
         ),
         "native/Cargo.toml": (
             '[workspace]\nmembers = ["ravia_frame", "ravia_geometry", "ravia_gpu", "ravia_images", '
@@ -119,8 +115,12 @@ def _w6_fixture_world():
             '[dependencies]\nravia_frame = { path = "../ravia_frame" }\nravia_geometry = { path = "../ravia_geometry" }\n'
         ),
         "native/ravia_text/src/lib.rs": "pub fn shape() {}\n",
-        "native/ravia_three/Cargo.toml": '[package]\nname = "ravia_three"\nversion = "0.1.0"\n',
-        "native/ravia_three/src/lib.rs": "pub fn render_3d() {}\n",
+        "native/ravia_three/Cargo.toml": (
+            '[package]\nname = "ravia_three"\nversion = "0.1.0"\n'
+            '[features]\ndefault = ["basisu"]\nbasisu = []\n'
+        ),
+        "native/ravia_three/src/lib.rs": "pub mod scene;\npub fn render_3d() {}\n",
+        "native/ravia_three/src/scene.rs": "pub fn sort_scene(n: usize) -> usize { let k = n; k }\n",
         "native/ravia_software/Cargo.toml": (
             '[package]\nname = "ravia_software"\nversion = "0.1.0"\n'
             '[dependencies]\nravia_frame = { path = "../ravia_frame" }\nravia_geometry = { path = "../ravia_geometry" }\n'
@@ -136,18 +136,14 @@ def _w6_fixture_world():
         ),
         "native/ravia_gpu/Cargo.toml": (
             '[package]\nname = "ravia_gpu"\nversion = "0.1.0"\n'
-            '[features]\ndefault = []\nthree = ["dep:ravia_three"]\n'
             '[dependencies]\nravia_frame = { path = "../ravia_frame" }\nravia_geometry = { path = "../ravia_geometry" }\n'
             'ravia_paint = { path = "../ravia_paint" }\nravia_images = { path = "../ravia_images" }\n'
-            'ravia_text = { path = "../ravia_text" }\nravia_three = { path = "../ravia_three", optional = true }\n'
+            'ravia_text = { path = "../ravia_text" }\n'
             'wgpu = "24"\n'
         ),
-        "native/ravia_gpu/src/lib.rs": "pub mod headless;\npub mod platform;\npub mod three_producer;\n",
+        "native/ravia_gpu/src/lib.rs": "pub mod dynamic_convert;\npub mod headless;\npub mod platform;\n",
         "native/ravia_gpu/src/headless.rs": "pub fn submit() -> bool { let ok = true; ok }\n",
-        "native/ravia_gpu/src/three_producer.rs": (
-            '#[cfg(feature = "three")]\n'
-            "pub fn make_producer(id: u64) -> u64 { let claimed = id; claimed }\n"
-        ),
+        "native/ravia_gpu/src/dynamic_convert.rs": "pub fn convert_rgba(id: u64) -> u64 { let out = id; out }\n",
         "native/ravia_gpu/src/platform/mod.rs": (
             "pub mod apple;\npub mod android;\npub mod linux;\npub mod windows;\n"
             "pub fn supported() -> bool { windows::surface::IS_SUPPORTED }\n"
@@ -166,18 +162,16 @@ def _w6_fixture_world():
         "native/ravia_gpu/src/platform/windows/surface.rs": "pub const IS_SUPPORTED: bool = true;\n",
         "native/ravia_native/Cargo.toml": (
             '[package]\nname = "ravia_native"\nversion = "0.1.0"\n'
-            '[features]\ndefault = ["software-renderer"]\n'
-            'software-renderer = ["dep:ravia_software"]\n'
-            'mobile-software-renderer = ["dep:ravia_software"]\n'
-            'three = ["ravia_gpu/three", "dep:ravia_three"]\n'
-            '[dependencies]\nravia_frame = { path = "../ravia_frame" }\nravia_geometry = { path = "../ravia_geometry" }\n'
+            '[dependencies]\ncosmic-text = "0.13"\nminiz_oxide = "0.8"\n'
+            'ravia_frame = { path = "../ravia_frame" }\nravia_geometry = { path = "../ravia_geometry" }\n'
             'ravia_layout = { path = "../ravia_layout" }\nravia_paint = { path = "../ravia_paint" }\n'
             'ravia_images = { path = "../ravia_images" }\nravia_text = { path = "../ravia_text" }\n'
             'ravia_gpu = { path = "../ravia_gpu" }\n'
-            'ravia_software = { path = "../ravia_software", optional = true }\n'
-            'ravia_three = { path = "../ravia_three", optional = true }\n'
+            'ravia_software = { path = "../ravia_software" }\n'
+            'ravia_three = { path = "../ravia_three" }\n'
         ),
-        "native/ravia_native/src/lib.rs": "pub fn facade() {}\n",
+        "native/ravia_native/src/lib.rs": "pub mod three_producer;\npub fn facade() {}\n",
+        "native/ravia_native/src/three_producer.rs": "pub fn make_producer(id: u64) -> u64 { let claimed = id; claimed }\n",
         "src/Ravia/Ravia.csproj": csproj(),
         "src/Ravia/Core.cs": "public class Core {}\n",
         "src/Ravia.Gpu/Ravia.Gpu.csproj": csproj("../Ravia/Ravia.csproj"),
@@ -228,6 +222,7 @@ def _w6_fixture_world():
             "native/ravia_images/Cargo.toml": "test.native.images",
             "native/ravia_text/Cargo.toml": "test.native.text",
             "native/ravia_gpu/Cargo.toml": "test.native.gpu",
+            "native/ravia_three/Cargo.toml": "test.native.three",
             "native/ravia_software/Cargo.toml": "test.native.software",
             "src/Ravia.MapLibre.Web/Ravia.MapLibre.Web.csproj": "test.web",
         },
@@ -240,23 +235,6 @@ def _w6_fixture_world():
                                      "ravia_text", "ravia_three"],
                 "lint_check": "rust.lint.default",
                 "coverage_check": "rust.coverage.default",
-            },
-            "three": {
-                "manifest": "native/Cargo.toml",
-                "features": ["default", "three"],
-                "enabled_packages": ["ravia_frame", "ravia_geometry", "ravia_gpu", "ravia_images",
-                                     "ravia_layout", "ravia_native", "ravia_paint", "ravia_software",
-                                     "ravia_text", "ravia_three"],
-                "lint_check": "rust.lint.three",
-                "coverage_check": "rust.coverage.three",
-            },
-            "no-software": {
-                "manifest": "native/Cargo.toml",
-                "features": ["no-default-features"],
-                "enabled_packages": ["ravia_frame", "ravia_geometry", "ravia_gpu", "ravia_images",
-                                     "ravia_layout", "ravia_native", "ravia_paint", "ravia_text"],
-                "lint_check": "rust.lint.no-software",
-                "coverage_check": None,
             },
         },
         "checks": [
@@ -271,14 +249,11 @@ def _w6_fixture_world():
             {"id": "test.native.images", "suite": True, "command": ["make", "test-native-layer", "CRATE=ravia_images"], "projects": ["native/ravia_images/Cargo.toml"], "features": ["default"]},
             {"id": "test.native.text", "suite": True, "command": ["make", "test-native-layer", "CRATE=ravia_text"], "projects": ["native/ravia_text/Cargo.toml"], "features": ["default"]},
             {"id": "test.native.gpu", "suite": True, "command": ["make", "test-native-layer", "CRATE=ravia_gpu"], "projects": ["native/ravia_gpu/Cargo.toml"], "features": ["default"]},
-            {"id": "test.native.gpu.three", "suite": True, "command": ["make", "test-native-layer", "CRATE=ravia_gpu", "FEATURES=three"], "projects": ["native/ravia_gpu/Cargo.toml#three"], "features": ["three"]},
+            {"id": "test.native.three", "suite": True, "command": ["make", "test-native-layer", "CRATE=ravia_three"], "projects": ["native/ravia_three/Cargo.toml"], "features": ["default"]},
             {"id": "test.native.software", "suite": True, "command": ["make", "test-native-layer", "CRATE=ravia_software"], "projects": ["native/ravia_software/Cargo.toml"], "features": ["default"]},
             {"id": "test.native.consumers", "suite": True, "command": ["make", "test-native-consumers"], "projects": ["native/ravia_native/Cargo.toml"], "on": "groups", "within": "rust.coverage.default", "features": ["default"]},
             {"id": "rust.lint.default", "command": ["cargo", "clippy", "--workspace"], "projects": ["native/ravia_geometry/Cargo.toml", "native/ravia_frame/Cargo.toml", "native/ravia_layout/Cargo.toml", "native/ravia_paint/Cargo.toml", "native/ravia_images/Cargo.toml", "native/ravia_text/Cargo.toml", "native/ravia_gpu/Cargo.toml", "native/ravia_software/Cargo.toml", "native/ravia_native/Cargo.toml", "native/ravia_three/Cargo.toml"]},
-            {"id": "rust.lint.no-software", "command": ["cargo", "clippy", "-p", "ravia_frame", "-p", "ravia_geometry", "-p", "ravia_layout", "-p", "ravia_paint", "-p", "ravia_images", "-p", "ravia_text", "-p", "ravia_gpu", "-p", "ravia_native", "--no-default-features"], "projects": ["native/ravia_frame/Cargo.toml", "native/ravia_geometry/Cargo.toml", "native/ravia_layout/Cargo.toml", "native/ravia_paint/Cargo.toml", "native/ravia_images/Cargo.toml", "native/ravia_text/Cargo.toml", "native/ravia_gpu/Cargo.toml", "native/ravia_native/Cargo.toml"]},
-            {"id": "rust.lint.three", "command": ["cargo", "clippy", "-p", "ravia_frame", "-p", "ravia_geometry", "-p", "ravia_layout", "-p", "ravia_paint", "-p", "ravia_images", "-p", "ravia_text", "-p", "ravia_gpu", "-p", "ravia_software", "-p", "ravia_native", "-p", "ravia_three", "--features", "ravia_native/three"], "projects": ["native/ravia_gpu/Cargo.toml#three", "native/ravia_native/Cargo.toml#three", "native/ravia_three/Cargo.toml"]},
             {"id": "rust.coverage.default", "command": ["cargo", "llvm-cov", "--workspace"], "projects": ["native/ravia_geometry/Cargo.toml", "native/ravia_frame/Cargo.toml", "native/ravia_layout/Cargo.toml", "native/ravia_paint/Cargo.toml", "native/ravia_images/Cargo.toml", "native/ravia_text/Cargo.toml", "native/ravia_gpu/Cargo.toml", "native/ravia_software/Cargo.toml", "native/ravia_native/Cargo.toml", "native/ravia_three/Cargo.toml"]},
-            {"id": "rust.coverage.three", "command": ["cargo", "llvm-cov", "-p", "ravia_frame", "-p", "ravia_geometry", "-p", "ravia_layout", "-p", "ravia_paint", "-p", "ravia_images", "-p", "ravia_text", "-p", "ravia_gpu", "-p", "ravia_software", "-p", "ravia_native", "-p", "ravia_three", "--features", "ravia_native/three"], "projects": ["native/ravia_gpu/Cargo.toml#three", "native/ravia_native/Cargo.toml#three", "native/ravia_three/Cargo.toml"]},
             {"id": "test.engine", "suite": True, "command": ["make", "test-lane", "PROJECT=tests/Ravia.Engine.Tests/Ravia.Engine.Tests.csproj"], "projects": ["tests/Ravia.Engine.Tests/Ravia.Engine.Tests.csproj"]},
             {"id": "test.ravia", "suite": True, "command": ["make", "test-lane", "PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj"], "projects": ["tests/Ravia.Tests/Ravia.Tests.csproj"]},
             {"id": "test.integration", "suite": True, "command": ["make", "test-lane", "PROJECT=tests/Ravia.Integration.Tests/Ravia.Integration.Tests.csproj"], "projects": ["tests/Ravia.Integration.Tests/Ravia.Integration.Tests.csproj"]},
@@ -296,9 +271,7 @@ def _w6_fixture_world():
             {"id": "build.android", "stage": "integration", "command": ["make", "build-android"], "projects": ["src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj"], "framework": "net11.0-android", "rid": "android-arm64"},
             {"id": "aot.mobile-android", "stage": "integration", "command": ["tools/aot-check-mobile.sh", "--android"], "projects": ["src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj"], "framework": "net11.0-android", "rid": "android-arm64"},
             {"id": "rust.mobile", "stage": "integration", "command": ["make", "check-rust-mobile"], "projects": ["native/ravia_native/Cargo.toml"], "rid": "ios-arm64, iossimulator-arm64, android-arm64"},
-            {"id": "rust.software-optout", "stage": "integration", "command": ["make", "check-software-optout"], "projects": ["native/ravia_native/Cargo.toml"]},
             {"id": "native.modes", "stage": "integration", "command": ["make", "check-native-modes"]},
-            {"id": "native.three-flavour", "stage": "integration", "command": ["make", "build-three"]},
             {"id": "package.verify", "stage": "integration", "command": ["make", "verify-nuget"]},
             {"id": "package.verify-three", "stage": "integration", "command": ["tools/verify-nuget-feed.sh", "--include-three"]},
             {"id": "web.e2e", "stage": "integration", "command": ["make", "verify-web"]},
@@ -317,11 +290,11 @@ def _w6_fixture_world():
              "contract_inputs": ["native/ravia_geometry/src/lib.rs"],
              "private_inputs": ["native/ravia_geometry/src/overlay.rs", "native/ravia_geometry/src/snap.rs"],
              "private_checks": ["test.native.geometry"], "checks": ["fmt.rust"],
-             "integration": ["rust.coverage.default", "rust.coverage.three", "rust.software-optout", "native.modes"],
+             "integration": ["rust.coverage.default", "native.modes"],
              "file_routes": [
                  {"id": "geometry-snap", "inputs": ["native/ravia_geometry/src/snap.rs"],
                   "checks": ["test.native.paint", "test.native.gpu", "test.native.software", "test.native.layout"],
-                  "integration": ["rust.coverage.default", "rust.coverage.three", "rust.software-optout", "native.modes", "aot.M0", "aot.M14", "aot.M16"],
+                  "integration": ["rust.coverage.default", "native.modes", "aot.M0", "aot.M14", "aot.M16"],
                   "defer_checks": ["rust.coverage.default"]},
              ],
              "test_groups": [
@@ -338,7 +311,7 @@ def _w6_fixture_world():
              "contract_inputs": ["native/ravia_frame/Cargo.toml", "native/ravia_frame/src/lib.rs", "native/ravia_frame/src/abi.rs"],
              "private_inputs": ["native/ravia_frame/src/abi_validate.rs", "native/ravia_frame/src/direction.rs"],
              "private_checks": ["test.native.frame"], "checks": ["fmt.rust"],
-             "integration": ["rust.coverage.default", "rust.coverage.three", "rust.software-optout", "native.modes"],
+             "integration": ["rust.coverage.default", "native.modes"],
              "file_routes": [
                  {"id": "frame-direction", "inputs": ["native/ravia_frame/src/direction.rs"],
                   "checks": ["test.native.layout", "test.native.gpu", "test.native.software"],
@@ -360,7 +333,7 @@ def _w6_fixture_world():
              "contract_inputs": ["native/ravia_paint/Cargo.toml", "native/ravia_paint/src/lib.rs"],
              "private_inputs": ["native/ravia_paint/src/paint_common.rs", "native/ravia_paint/src/transform.rs"],
              "private_checks": ["test.native.paint"], "checks": ["fmt.rust"],
-             "integration": ["rust.coverage.default", "rust.coverage.three", "rust.software-optout", "native.modes", "aot.M14", "aot.M16"],
+             "integration": ["rust.coverage.default", "native.modes", "aot.M14", "aot.M16"],
              "file_routes": [
                  {"id": "paint-private", "inputs": ["native/ravia_paint/src/paint_common.rs", "native/ravia_paint/src/transform.rs"],
                   "checks": ["test.native.gpu", "test.native.software"]},
@@ -382,23 +355,23 @@ def _w6_fixture_world():
              "contract_inputs": ["native/ravia_software/Cargo.toml", "native/ravia_software/src/lib.rs"],
              "private_inputs": ["native/ravia_software/src/damage.rs"],
              "private_checks": ["test.native.software"], "checks": ["fmt.rust"],
-             "integration": ["rust.coverage.default", "rust.software-optout", "native.modes", "aot.M14", "aot.M16"],
+             "integration": ["rust.coverage.default", "native.modes", "aot.M14", "aot.M16"],
              "test_groups": [
                  {"id": "software-consumers", "kind": "consumer", "check": "test.native.consumers", "filter": "tests_software::|tests_software_w7b::", "inputs": ["native/ravia_software/src/damage.rs"]},
                  {"id": "software-engine", "kind": "consumer", "check": "test.engine", "filter": "FullyQualifiedName~EnginePacketAndLayoutTests", "inputs": ["native/ravia_software/src/damage.rs"]},
                  {"id": "software-ravia", "kind": "consumer", "check": "test.ravia", "filter": "FullyQualifiedName~LaneAW7aSoftwareRendererTests|FullyQualifiedName~LaneAW7bSoftwareCoverageAndAdaptersTests", "inputs": ["native/ravia_software/src/damage.rs"]},
              ]},
             {"id": "native-gpu", "layer": "Layout, Typography, Images, GPU & Software", "owner": "A",
-             "inputs": ["native/ravia_gpu/**"], "projects": ["native/ravia_gpu/Cargo.toml", "native/ravia_gpu/Cargo.toml#three"],
-             "allowed_dependencies": ["native-frame", "native-geometry", "native-paint", "native-images", "native-text", "native-three"],
+             "inputs": ["native/ravia_gpu/**"], "projects": ["native/ravia_gpu/Cargo.toml"],
+             "allowed_dependencies": ["native-frame", "native-geometry", "native-paint", "native-images", "native-text"],
              "contract_inputs": ["native/ravia_gpu/Cargo.toml", "native/ravia_gpu/src/lib.rs", "native/ravia_gpu/src/platform/mod.rs"],
              "private_inputs": [
-                 "native/ravia_gpu/src/headless.rs", "native/ravia_gpu/src/three_producer.rs",
+                 "native/ravia_gpu/src/headless.rs", "native/ravia_gpu/src/dynamic_convert.rs",
                  "native/ravia_gpu/src/platform/apple/macos.rs", "native/ravia_gpu/src/platform/apple/surface.rs",
                  "native/ravia_gpu/src/platform/android/surface.rs",
              ],
              "private_checks": ["test.native.gpu"], "checks": ["fmt.rust"],
-             "integration": ["rust.coverage.default", "rust.coverage.three", "rust.software-optout", "native.modes", "aot.desktop", "aot.mobile-android", "aot.mobile-ios"],
+             "integration": ["rust.coverage.default", "native.modes", "aot.desktop", "aot.mobile-android", "aot.mobile-ios"],
              "file_routes": [
                  {"id": "gpu-platform-macos", "inputs": ["native/ravia_gpu/src/platform/apple/macos.rs"],
                   "platforms": ["macos"], "checks": ["test.macos"],
@@ -409,27 +382,50 @@ def _w6_fixture_world():
                  {"id": "gpu-platform-android", "inputs": ["native/ravia_gpu/src/platform/android/surface.rs"],
                   "platforms": ["android"],
                   "integration": ["build.android", "aot.mobile-android", "rust.mobile"]},
-                 {"id": "gpu-three-producer", "inputs": ["native/ravia_gpu/src/three_producer.rs"],
-                  "quick_checks": ["test.native.gpu.three"],
-                  "checks": ["test.native.gpu.three", "rust.lint.three", "rust.coverage.three", "test.three"],
-                  "integration": ["native.three-flavour", "aot.M10", "aot.mobile-android", "aot.mobile-ios", "package.verify-three"],
-                  "defer_checks": ["test.native.gpu"]},
+                 {"id": "gpu-dynamic-convert", "inputs": ["native/ravia_gpu/src/dynamic_convert.rs"],
+                  "checks": ["test.native.gpu"],
+                  "integration": ["rust.coverage.default", "aot.M10", "package.verify-three"],
+                  "defer_checks": ["rust.coverage.default"]},
              ],
              "test_groups": [
+                 {"id": "gpu-private-consumers", "kind": "consumer", "check": "test.native.consumers", "filter": "tests::headless_", "inputs": ["native/ravia_gpu/src/headless.rs"]},
                  {"id": "gpu-apple-consumers", "kind": "consumer", "check": "test.native.consumers", "filter": "tests_m9_abi::", "inputs": ["native/ravia_gpu/src/platform/apple/macos.rs", "native/ravia_gpu/src/platform/apple/surface.rs"]},
                  {"id": "gpu-apple-ravia", "kind": "consumer", "check": "test.ravia", "filter": "FullyQualifiedName~LaneAM9SurfaceAbiAndPlatformTests", "inputs": ["native/ravia_gpu/src/platform/apple/macos.rs", "native/ravia_gpu/src/platform/apple/surface.rs"]},
                  {"id": "gpu-apple-integration", "kind": "consumer", "check": "test.integration", "filter": "FullyQualifiedName~M9MacOsBaselineTests", "inputs": ["native/ravia_gpu/src/platform/apple/macos.rs", "native/ravia_gpu/src/platform/apple/surface.rs"]},
-                 {"id": "gpu-three-ravia", "kind": "consumer", "check": "test.ravia", "filter": "FullyQualifiedName~ViewportProducerTests", "inputs": ["native/ravia_gpu/src/three_producer.rs"]},
+                 {"id": "gpu-dynamic-consumers", "kind": "consumer", "check": "test.native.consumers", "filter": "ffi_three::tests_dynamic::", "inputs": ["native/ravia_gpu/src/dynamic_convert.rs"]},
              ]},
             {"id": "native-three", "layer": "Layout, Typography, Images, GPU & Software", "owner": "A",
-             "inputs": ["native/ravia_three/**"], "projects": ["native/ravia_three/Cargo.toml"], "checks": ["fmt.rust"]},
+             "inputs": ["native/ravia_three/**"], "projects": ["native/ravia_three/Cargo.toml"],
+             "allowed_dependencies": [],
+             "private_inputs": ["native/ravia_three/src/scene.rs"],
+             "private_checks": ["test.native.three"], "checks": ["fmt.rust"],
+             "integration": ["rust.coverage.default", "aot.M10", "package.verify-three"],
+             "file_routes": [
+                 {"id": "three-scene-private", "inputs": ["native/ravia_three/src/scene.rs"],
+                  "checks": ["test.three"],
+                  "defer_checks": ["rust.coverage.default"]},
+             ],
+             "test_groups": [
+                 {"id": "three-scene-consumers", "kind": "consumer", "check": "test.native.consumers", "filter": "tests_three_producer::", "inputs": ["native/ravia_three/src/scene.rs"]},
+             ]},
             {"id": "native-engine", "layer": "Layout, Typography, Images, GPU & Software", "owner": "A",
              "inputs": ["native/Cargo.toml", "native/ravia_native/**"],
-             "projects": ["native/Cargo.toml", "native/ravia_native/Cargo.toml",
-                          "native/ravia_native/Cargo.toml#mobile-software-renderer",
-                          "native/ravia_native/Cargo.toml#three"],
+             "projects": ["native/Cargo.toml", "native/ravia_native/Cargo.toml"],
              "allowed_dependencies": ["native-frame", "native-geometry", "native-layout", "native-paint", "native-images", "native-text", "native-gpu", "native-software", "native-three"],
+             "private_inputs": ["native/ravia_native/src/three_producer.rs"],
+             "private_checks": ["test.native.consumers"],
              "checks": ["fmt.rust"],
+             "file_routes": [
+                 {"id": "facade-three-producer", "inputs": ["native/ravia_native/src/three_producer.rs"],
+                  "quick_checks": ["test.native.consumers"],
+                  "checks": ["test.three"],
+                  "integration": ["rust.coverage.default", "aot.M10", "aot.mobile-android", "aot.mobile-ios", "package.verify-three"],
+                  "defer_checks": ["rust.coverage.default"]},
+             ],
+             "test_groups": [
+                 {"id": "facade-three-unit", "check": "test.native.consumers", "filter": "tests_three_producer::", "inputs": ["native/ravia_native/src/three_producer.rs"]},
+                 {"id": "facade-three-ravia", "kind": "consumer", "check": "test.ravia", "filter": "FullyQualifiedName~ViewportProducerTests", "inputs": ["native/ravia_native/src/three_producer.rs"]},
+             ],
              "consumers": [{"from": "native/ravia_native/Cargo.toml", "node": "src/Ravia.Gpu/Ravia.Gpu.csproj", "reason": "engine"}]},
             {"id": "engine", "layer": "Ravia UI Runtime", "owner": "B/C", "inputs": ["src/Ravia/**"], "projects": ["src/Ravia/Ravia.csproj"]},
             {"id": "gpu", "layer": "Rendering Contracts", "owner": "A", "inputs": ["src/Ravia.Gpu/**"], "projects": ["src/Ravia.Gpu/Ravia.Gpu.csproj"]},
@@ -505,7 +501,7 @@ class W6RoutingAndPlatformTests(unittest.TestCase):
             affected_ids,
         )
         self.assertNotIn("rust.coverage.default", affected_ids)
-        self.assertLessEqual({"rust.coverage.default", "rust.coverage.three", "aot.M0", "aot.M14", "aot.M16"}, extras_ids)
+        self.assertLessEqual({"rust.coverage.default", "aot.M0", "aot.M14", "aot.M16"}, extras_ids)
         self.assertEqual({"fmt.rust", "test.native.geometry"}, quick_ids)
         self.assertEqual("snap", quick_s.chosen["test.native.geometry"]["filter"])
         self.assertFalse(affected_ids & {"test.maps", "test.maplibre", "test.web", "test.three"})
@@ -609,7 +605,7 @@ class W6RoutingAndPlatformTests(unittest.TestCase):
 
     def test_three_producer_feature_routing_and_web_map_private_route(self):
         files, manifest_data = _w6_fixture_world()
-        three_path = "native/ravia_gpu/src/three_producer.rs"
+        three_path = "native/ravia_native/src/three_producer.rs"
         plan_3, quick_3, _, _, _ = self._plan(
             files, manifest_data,
             {three_path: (files[three_path], files[three_path].replace("claimed", "owned"))},
@@ -617,10 +613,20 @@ class W6RoutingAndPlatformTests(unittest.TestCase):
         aff_3 = {c["check"] for c in plan_3["checks"]}
         ext_3 = {c["check"] for c in plan_3["integration_extras"]}
         q_3 = {c["check"] for c in quick_3.chosen.values()}
-        self.assertEqual({"fmt.rust", "test.native.gpu.three"}, q_3)
-        self.assertLessEqual({"fmt.rust", "test.native.gpu.three", "rust.lint.three", "rust.coverage.three", "test.three", "test.ravia"}, aff_3)
+        self.assertEqual({"fmt.rust", "test.native.consumers"}, q_3)
+        self.assertLessEqual({"fmt.rust", "test.native.consumers", "test.three", "test.ravia"}, aff_3)
         self.assertNotIn("test.native.software", aff_3)
-        self.assertLessEqual({"native.three-flavour", "aot.M10", "package.verify-three"}, ext_3)
+        self.assertLessEqual({"rust.coverage.default", "aot.M10", "package.verify-three"}, ext_3)
+
+        # Independent ravia_three private scene edit runs standalone ravia_three in quick without ravia_gpu/ravia_software.
+        scene_path = "native/ravia_three/src/scene.rs"
+        plan_s, quick_s, _, _, _ = self._plan(
+            files, manifest_data,
+            {scene_path: (files[scene_path], files[scene_path].replace("let k = n; k", "let v = n; v"))},
+        )
+        self.assertEqual({"fmt.rust", "test.native.three"}, {c["check"] for c in quick_s.chosen.values()})
+        self.assertNotIn("test.native.gpu", {c["check"] for c in plan_s["checks"]})
+        self.assertNotIn("test.native.software", {c["check"] for c in plan_s["checks"]})
 
         # Stage 3.4: private Ravia.MapLibre.Web edit selects filtered test.web only, forbids Maps/MapLibre/Ravia/native.
         web_map_path = "src/Ravia.MapLibre.Web/WebMapsAdapterRegistry.cs"
@@ -660,7 +666,7 @@ class W6BoundaryEnforcementTests(unittest.TestCase):
         self.assertEqual([], own_probs)
         self.assertEqual([], dep_probs)
 
-    def test_b1_paint_software_gpu_and_nosoftware_forbidden_cargo_deps_fail(self):
+    def test_b1_paint_software_gpu_three_and_unified_facade_boundaries_fail(self):
         cases = [
             ("native/ravia_paint/Cargo.toml", 'ravia_text = { path = "../ravia_text" }\n', "ravia_paint", "ravia_text"),
             ("native/ravia_paint/Cargo.toml", 'ravia_images = { path = "../ravia_images" }\n', "ravia_paint", "ravia_images"),
@@ -672,23 +678,40 @@ class W6BoundaryEnforcementTests(unittest.TestCase):
             ("native/ravia_software/Cargo.toml", 'ravia_three = { path = "../ravia_three" }\n', "ravia_software", "ravia_three"),
             ("native/ravia_gpu/Cargo.toml", 'ravia_native = { path = "../ravia_native" }\n', "ravia_gpu", "ravia_native"),
             ("native/ravia_gpu/Cargo.toml", 'ravia_software = { path = "../ravia_software" }\n', "ravia_gpu", "ravia_software"),
+            ("native/ravia_gpu/Cargo.toml", 'ravia_three = { path = "../ravia_three" }\n', "ravia_gpu", "ravia_three"),
+            ("native/ravia_three/Cargo.toml", '\n[dependencies]\nravia_gpu = { path = "../ravia_gpu" }\n', "ravia_three", "ravia_gpu"),
+            ("native/ravia_three/Cargo.toml", '\n[dependencies]\nravia_software = { path = "../ravia_software" }\n', "ravia_three", "ravia_software"),
+            ("native/ravia_three/Cargo.toml", '\n[dependencies]\nravia_native = { path = "../ravia_native" }\n', "ravia_three", "ravia_native"),
+            ("native/ravia_three/Cargo.toml", '\n[dev-dependencies]\nravia_gpu = { path = "../ravia_gpu" }\n', "ravia_three", "ravia_gpu"),
+            ("native/ravia_three/Cargo.toml", '\n[dev-dependencies]\nravia_native = { path = "../ravia_native" }\n', "ravia_three", "ravia_native"),
         ]
         for path, extra_dep, src_crate, bad_dep in cases:
-            with self.subTest(src=src_crate, bad=bad_dep):
+            with self.subTest(src=src_crate, bad=bad_dep, dev="[dev-dependencies]" in extra_dep):
                 files, manifest_data = _w6_fixture_world()
                 files[path] = files[path] + extra_dep
                 _, dep_probs = self._check(files, manifest_data)
                 self.assertTrue(any(src_crate in p and bad_dep in p for p in dep_probs), dep_probs)
 
-        # Unconditional ravia_software in ravia_native breaks --no-default-features exclusion.
+        # Marking ravia_software optional or declaring retired features in ravia_native fails unified W5.1 rules.
         files, manifest_data = _w6_fixture_world()
         files["native/ravia_native/Cargo.toml"] = files["native/ravia_native/Cargo.toml"].replace(
-            'ravia_software = { path = "../ravia_software", optional = true }',
             'ravia_software = { path = "../ravia_software" }',
-        ).replace('["dep:ravia_software"]', "[]")
-        own_probs, dep_probs = self._check(files, manifest_data)
-        self.assertTrue(any("no-software" in p and "ravia_software" in p for p in dep_probs), dep_probs)
-        self.assertTrue(any("optional = true" in p and "ravia_software" in p for p in own_probs), own_probs)
+            'ravia_software = { path = "../ravia_software", optional = true }',
+        ) + '\n[features]\nsoftware-renderer = ["dep:ravia_software"]\n'
+        _, dep_probs = self._check(files, manifest_data)
+        self.assertTrue(any("must not mark 'ravia_software' as optional = true" in p for p in dep_probs), dep_probs)
+        self.assertTrue(any("retired feature 'software-renderer'" in p for p in dep_probs), dep_probs)
+
+        # Declaring retired 'three' feature in ravia_gpu or dropping 'basisu' from ravia_three default fails.
+        files_gpu, md_gpu = _w6_fixture_world()
+        files_gpu["native/ravia_gpu/Cargo.toml"] += '\n[features]\nthree = []\n'
+        _, dep_probs_gpu = self._check(files_gpu, md_gpu)
+        self.assertTrue(any("retired feature 'three'" in p for p in dep_probs_gpu), dep_probs_gpu)
+
+        files_th, md_th = _w6_fixture_world()
+        files_th["native/ravia_three/Cargo.toml"] = files_th["native/ravia_three/Cargo.toml"].replace('default = ["basisu"]', "default = []")
+        _, dep_probs_th = self._check(files_th, md_th)
+        self.assertTrue(any("basisu" in p for p in dep_probs_th), dep_probs_th)
 
     def test_portable_platform_mod_rejects_os_sdk_imports_and_link_directives(self):
         for snippet, expected in (
@@ -738,17 +761,18 @@ class W6BoundaryEnforcementTests(unittest.TestCase):
         self.assertTrue(any("Ravia.Web.csproj" in p and "Leak.targets" in p and "Ravia.MapLibre.Web.csproj" in p for p in dep_probs), dep_probs)
 
     def test_package_feature_inventory_catches_makefile_and_cargo_feature_drift(self):
-        # 1. Missing ravia_gpu/three forwarding in ravia_native/Cargo.toml.
+        # 1. Reintroducing retired dual-flavor variant in package_feature_inventory fails.
         files, manifest_data = _w6_fixture_world()
-        files["native/ravia_native/Cargo.toml"] = files["native/ravia_native/Cargo.toml"].replace('"ravia_gpu/three", ', "")
+        manifest_data = copy.deepcopy(manifest_data)
+        manifest_data["package_feature_inventory"]["three"] = dict(manifest_data["package_feature_inventory"]["default"])
         own_probs, _ = self._check(files, manifest_data)
-        self.assertTrue(any("ravia_gpu/three" in p for p in own_probs), own_probs)
+        self.assertTrue(any("obsolete dual-flavor variant 'three'" in p for p in own_probs), own_probs)
 
-        # 2. ravia_software leaked into Makefile RUST_NOSW_ARGS.
+        # 2. Reintroducing retired RUST_NOSW_ARGS in Makefile fails.
         files, manifest_data = _w6_fixture_world()
-        files["Makefile"] = files["Makefile"].replace("--no-default-features", "-p ravia_software --no-default-features")
+        files["Makefile"] = "RUST_NOSW_ARGS := -p ravia_native --no-default-features\n" + files["Makefile"]
         own_probs, _ = self._check(files, manifest_data)
-        self.assertTrue(any("RUST_NOSW_ARGS" in p and "ravia_software" in p for p in own_probs), own_probs)
+        self.assertTrue(any("RUST_NOSW_ARGS" in p for p in own_probs), own_probs)
 
         # 3. NATIVE_LAYER_CRATES drift against case allowlist.
         files, manifest_data = _w6_fixture_world()
@@ -760,7 +784,7 @@ class W6BoundaryEnforcementTests(unittest.TestCase):
         files, manifest_data = _w6_fixture_world()
         manifest_data = copy.deepcopy(manifest_data)
         for ck in manifest_data["checks"]:
-            if ck["id"] == "test.native.gpu.three":
+            if ck["id"] == "test.native.gpu":
                 ck["command"] = ["make", "test-native-layer", "CRATE=ravia_gpu", "FEATURES=bogus"]
                 ck["features"] = ["bogus"]
         own_probs, _ = self._check(files, manifest_data)
@@ -876,11 +900,11 @@ class W6FeatureParserAndRustSurfaceTests(unittest.TestCase):
         self.assertEqual("public_surface", choice.classify_csharp_edit(
             path, priv_cfg_base, priv_cfg_base.replace('feature = "three"', 'feature = "other"'), mod)["scope"])
 
-    def test_mixed_and_public_three_producer_edits_keep_gpu_three_in_quick(self):
+    def test_mixed_and_public_three_producer_edits_keep_consumers_in_quick(self):
         files, manifest_data = _w6_fixture_world()
         headless = "native/ravia_gpu/src/headless.rs"
-        three = "native/ravia_gpu/src/three_producer.rs"
-        # Mixed private edit (headless + three_producer) takes exact union in quick.
+        three = "native/ravia_native/src/three_producer.rs"
+        # Mixed private edit (headless + façade three_producer) takes exact union in quick.
         tree = _mem_tree(files)
         manifest = planner.normalize(manifest_data, ROOT)
         g = graph.build(tree, manifest)
@@ -894,10 +918,10 @@ class W6FeatureParserAndRustSurfaceTests(unittest.TestCase):
             snap.add(p, "unstaged: modified")
         plan_m = planner.compose(snap, g, g, manifest, file_diffs=diffs_mixed)
         quick_m = choice.quick(plan_m, manifest, ROOT)
-        self.assertEqual({"fmt.rust", "test.native.gpu", "test.native.gpu.three"},
+        self.assertEqual({"fmt.rust", "test.native.gpu", "test.native.consumers"},
                          {c["check"] for c in quick_m.chosen.values()})
 
-        # Public surface edit on three_producer still keeps test.native.gpu.three in quick.
+        # Public surface edit on three_producer widens to rust.coverage.default (which subsumes test.native.consumers).
         after_pub = files[three].replace("pub fn make_producer", "pub fn make_producer_v2")
         self.assertNotEqual(files[three], after_pub)
         diffs_pub = {three: (files[three], after_pub)}
@@ -906,10 +930,9 @@ class W6FeatureParserAndRustSurfaceTests(unittest.TestCase):
         plan_p = planner.compose(snap_p, g, g, manifest, file_diffs=diffs_pub)
         self.assertEqual("public_surface", plan_p["edit_classifications"][three]["scope"])
         quick_p = choice.quick(plan_p, manifest, ROOT)
-        self.assertEqual({"fmt.rust", "test.native.gpu", "test.native.gpu.three"},
-                         {c["check"] for c in quick_p.chosen.values()})
+        self.assertIn("rust.coverage.default", {c["check"] for c in quick_p.chosen.values()})
 
-    def test_transitive_forbidden_external_crate_and_target_gated_software_optional(self):
+    def test_transitive_forbidden_external_crate_and_duplicate_local_aliases(self):
         # 1. Transitive wgpu via an intermediate crate in ravia_software fails check_native_crate_boundaries.
         files, manifest_data = _w6_fixture_world()
         files["native/ravia_paint/Cargo.toml"] += 'wgpu = "24"\n'
@@ -919,23 +942,22 @@ class W6FeatureParserAndRustSurfaceTests(unittest.TestCase):
         dep_probs, _ = boundaries.check_forbidden_dependencies(None, manifest, tree, g)
         self.assertTrue(any("ravia_software" in p and "wgpu" in p for p in dep_probs), dep_probs)
 
-        # 2. Non-optional target-gated ravia_software in ravia_native/Cargo.toml fails inventory check.
+        # 2. Missing unconditional ravia_three or ravia_software in ravia_native/Cargo.toml fails boundary check.
         files2, manifest_data2 = _w6_fixture_world()
         files2["native/ravia_native/Cargo.toml"] = files2["native/ravia_native/Cargo.toml"].replace(
-            'ravia_software = { path = "../ravia_software", optional = true }',
-            '[target.\'cfg(not(target_os = "ios"))\'.dependencies]\nravia_software = { path = "../ravia_software" }',
+            'ravia_three = { path = "../ravia_three" }\n', "",
         )
         tree2 = _mem_tree(files2)
         manifest2 = planner.normalize(manifest_data2, ROOT)
         g2 = graph.build(tree2, manifest2)
-        own_probs = boundaries.check_manifest_and_ownership(manifest2, tree2, g2)
-        self.assertTrue(any("optional = true" in p and "ravia_software" in p for p in own_probs), own_probs)
+        dep_probs2, _ = boundaries.check_forbidden_dependencies(None, manifest2, tree2, g2)
+        self.assertTrue(any("unconditional dependency 'ravia_three'" in p for p in dep_probs2), dep_probs2)
 
         # 3. H1 regression: duplicate local package aliases (ravia_software + ravia_software_mobile) fail.
         files3, manifest_data3 = _w6_fixture_world()
         files3["native/ravia_native/Cargo.toml"] += (
             '\n[target.\'cfg(target_os = "ios")\'.dependencies]\n'
-            'ravia_software_mobile = { package = "ravia_software", path = "../ravia_software", optional = true }\n'
+            'ravia_software_mobile = { package = "ravia_software", path = "../ravia_software" }\n'
         )
         tree3 = _mem_tree(files3)
         manifest3 = planner.normalize(manifest_data3, ROOT)
@@ -977,31 +999,31 @@ class W6FeatureParserAndRustSurfaceTests(unittest.TestCase):
         manifest = planner.normalize(manifest_data, ROOT)
         g = graph.build(tree, manifest)
         headless = "native/ravia_gpu/src/headless.rs"
-        three = "native/ravia_gpu/src/three_producer.rs"
+        scene = "native/ravia_three/src/scene.rs"
         base = changes.Baseline(sha="a" * 40, head="b" * 40, branch="w6", source="fixture")
         snap = changes.Snapshot(base, fingerprint="f" * 64)
         snap.add(headless, "unstaged: modified")
-        snap.add(three, "unstaged: modified")
+        snap.add(scene, "unstaged: modified")
         after_headless = files[headless].replace("pub fn submit", "pub fn submit_v2")
         self.assertNotEqual(files[headless], after_headless)
         diffs = {
             headless: (files[headless], after_headless),
-            three: (files[three], files[three].replace("claimed", "owned")),
+            scene: (files[scene], files[scene].replace("let k = n; k", "let v = n; v")),
         }
         plan = planner.compose(snap, g, g, manifest, file_diffs=diffs)
         self.assertEqual("public_surface", plan["edit_classifications"][headless]["scope"])
-        # Keep only fmt.rust and test.native.gpu.three (with empty builds & non-headless reasons) so closest(node) is None.
+        # Keep only fmt.rust and test.native.three (with empty builds & non-headless reasons) so closest(node) is None.
         plan["checks"] = [
             (
                 {**c, "builds": [], "reasons": [r for r in c["reasons"] if not r.startswith(headless)]}
-                if c["check"] == "test.native.gpu.three"
+                if c["check"] == "test.native.three"
                 else c
             )
             for c in plan["checks"]
-            if c["check"] in ("fmt.rust", "test.native.gpu.three")
+            if c["check"] in ("fmt.rust", "test.native.three")
         ]
         quick = choice.quick(plan, manifest, ROOT)
-        self.assertIn("test.native.gpu.three", {c["check"] for c in quick.chosen.values()})
+        self.assertIn("test.native.three", {c["check"] for c in quick.chosen.values()})
         self.assertTrue(
             any(headless in str(u) for u in quick.unchecked),
             f"headless.rs silently dropped: chosen={quick.chosen} unchecked={quick.unchecked}",

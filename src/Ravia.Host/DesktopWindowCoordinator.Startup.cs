@@ -136,10 +136,14 @@ internal sealed partial class DesktopWindowCoordinator
             ? _appConfig!.ResolveFailureReporter(isInteractiveSession: true)
             : _hooks.GetDefaultFailureReporter(true);
         bool softwareCompiled = (_hooks.QueryIsSoftwareCompiled ?? RaviaApp.QueryIsSoftwareCompiledSafe)();
+        RaviaSoftwareRendererPolicyState softwarePolicy = _hooks.QuerySoftwarePolicy is not null
+            ? _hooks.QuerySoftwarePolicy()
+            : RaviaSoftwareRendererPolicy.Current;
 
-        if (!DesktopRendererStartupCoordinator.TryCheckPreWindowSoftwareCompiled(
+        if (!DesktopRendererStartupCoordinator.TryCheckPreWindowSoftwareAllowed(
             in preResolution,
             softwareCompiled,
+            softwarePolicy,
             out RaviaRendererFailureInfo preFailure,
             out RaviaRendererAttemptRecord preAttempt))
         {

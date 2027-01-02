@@ -34,10 +34,7 @@
     <PackageReference Include="Ravia.Host.MacOS" Version="$(RaviaVersion)" />
     <PackageReference Include="Ravia.Native.$(_RaviaDesktopRid)"
                       Version="$(RaviaVersion)"
-                      Condition="'$(RaviaNativeMode)' != 'ManagedOnly' and '$(RaviaNativeFlavor)' != 'three' and '$(_RaviaDesktopRid)' == 'osx-arm64'" />
-    <PackageReference Include="Ravia.Native.Three.$(_RaviaDesktopRid)"
-                      Version="$(RaviaVersion)"
-                      Condition="'$(RaviaNativeMode)' != 'ManagedOnly' and '$(RaviaNativeFlavor)' == 'three' and '$(_RaviaDesktopRid)' == 'osx-arm64'" />
+                      Condition="'$(RaviaNativeMode)' != 'ManagedOnly' and '$(_RaviaDesktopRid)' == 'osx-arm64'" />
   </ItemGroup>
 
   <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.targets" Condition="'$(RaviaRepoRoot)' != ''" />

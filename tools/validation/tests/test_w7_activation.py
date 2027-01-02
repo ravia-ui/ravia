@@ -53,10 +53,12 @@ class W7ManifestParityAndEdgeInputsTests(unittest.TestCase):
         self.assertEqual([], problems)
         self.assertTrue(all(r["ok"] for r in results))
 
-    def test_gpu_three_producer_and_non_apple_platform_routes_defer_default_workspace_coverage(self):
+    def test_three_dynamic_and_non_apple_platform_routes_defer_default_workspace_coverage(self):
         base = changes.Baseline(sha="a" * 40, head="b" * 40, branch="w7-test", source="fixture")
         for path in (
-            "native/ravia_gpu/src/three_producer.rs",
+            "native/ravia_native/src/three_producer.rs",
+            "native/ravia_gpu/src/dynamic_convert.rs",
+            "native/ravia_three/src/scene.rs",
             "native/ravia_gpu/src/platform/android/surface.rs",
             "native/ravia_gpu/src/platform/linux/surface.rs",
             "native/ravia_gpu/src/platform/windows/surface.rs",

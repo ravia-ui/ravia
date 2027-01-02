@@ -104,7 +104,14 @@ internal static partial class DoctorProbes
         return [xcodeTask.Result, packagingResult, simTask.Result, iproxyTask.Result];
     }
 
-    public static DoctorCheckResult ProbeSoftwareRenderer(IDoctorEnvironment env, string target, string? nativeMode = null)
+    public static DoctorCheckResult ProbeSoftwareRenderer(IDoctorEnvironment env, string target, string? nativeMode = null) =>
+        ProbeSoftwareRenderer(env, target, nativeMode, RaviaSoftwareRendererPolicy.Current);
+
+    internal static DoctorCheckResult ProbeSoftwareRenderer(
+        IDoctorEnvironment env,
+        string target,
+        string? nativeMode,
+        RaviaSoftwareRendererPolicyState cliPolicy)
     {
         if (target is "ios" or "android" or "web" or "rust" or "portable" ||
             string.Equals(nativeMode, "managed-only", StringComparison.Ordinal))
@@ -121,6 +128,10 @@ internal static partial class DoctorProbes
                 Summary: reason);
         }
 
+        string cliPolicyLabel = RaviaSoftwareRendererPolicy.FormatPolicyLabel(cliPolicy);
+        const string processScopeDetail =
+            "Reflects this CLI process only; cannot infer another app process's RaviaEnableSoftwareRenderer configuration.";
+
         if (!env.TryQueryNativeRendererCapabilities(out RaviaNativeRendererCapabilities caps, out string? error))
         {
             return new DoctorCheckResult(
@@ -130,8 +141,9 @@ internal static partial class DoctorProbes
                 Status: DoctorCheckStatus.Warn,
                 Required: false,
                 Summary: string.IsNullOrWhiteSpace(error)
-                    ? "Native renderer capability probe unavailable on this host"
-                    : $"Native renderer capability probe unavailable: {error}",
+                    ? $"Native renderer capability probe unavailable on this host (CLI policy: {cliPolicyLabel})"
+                    : $"Native renderer capability probe unavailable: {error} (CLI policy: {cliPolicyLabel})",
+                Detail: processScopeDetail,
                 FixCommand: "Ensure Ravia native runtime assets for this RID are built or installed.");
         }
 
@@ -143,8 +155,22 @@ internal static partial class DoctorProbes
                 Name: "Desktop Built-In CPU Software Renderer",
                 Status: DoctorCheckStatus.Warn,
                 Required: false,
-                Summary: $"Built-in CPU software renderer is disabled in this native build (ABI v{caps.AbiVersion})",
-                FixCommand: "Rebuild without -p:RaviaEnableSoftwareRenderer=false to enable CPU fallback.");
+                Summary: $"Built-in CPU software renderer is not compiled in this CLI process's native binary (ABI v{caps.AbiVersion}; CLI policy: {cliPolicyLabel})",
+                Detail: processScopeDetail,
+                FixCommand: "Use a unified Ravia native library with software support compiled in; per-app software rendering is controlled via RaviaEnableSoftwareRenderer app configuration (no native rebuild).");
+        }
+
+        if (!cliPolicy.IsDirectCreationAllowed)
+        {
+            return new DoctorCheckResult(
+                Id: "desktop.software-renderer",
+                Category: "desktop",
+                Name: "Desktop Built-In CPU Software Renderer",
+                Status: DoctorCheckStatus.Warn,
+                Required: false,
+                Summary: $"ABI v{caps.AbiVersion}, tiny-skia compiled, but disabled by CLI process managed policy ({cliPolicyLabel})",
+                Detail: processScopeDetail,
+                FixCommand: "Remove -p:RaviaEnableSoftwareRenderer=false (or set -p:RaviaEnableSoftwareRenderer=true where supported) in app configuration (no native rebuild required).");
         }
 
         return new DoctorCheckResult(
@@ -155,7 +181,8 @@ internal static partial class DoctorProbes
             Required: false,
             Summary: string.Create(
                 CultureInfo.InvariantCulture,
-                $"ABI v{caps.AbiVersion}, tiny-skia CPU fallback enabled (max {caps.MaxCpuBufferMiB} MiB buffer, {caps.DefaultCpuImageCacheMiB} MiB image cache)"));
+                $"ABI v{caps.AbiVersion}, tiny-skia compiled; CLI policy: {cliPolicyLabel} (max {caps.MaxCpuBufferMiB} MiB buffer, {caps.DefaultCpuImageCacheMiB} MiB image cache)"),
+            Detail: processScopeDetail);
     }
 
     private static DoctorCheckResult MakeNonMacOsResult(

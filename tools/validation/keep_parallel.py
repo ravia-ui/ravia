@@ -16,7 +16,7 @@ import cleanup
 import manifest_schema
 
 # Only checks explicitly allowlisted here may overlap with another check. Everything else
-# (including ci.full, aot.desktop, package.pack*, package.verify*, rust.software-optout,
+# (including ci.full, aot.desktop, package.pack*, package.verify*,
 # web.e2e, web.parity, and any unknown check) defaults to strictly exclusive execution.
 PARALLEL_SAFE_CHECKS = frozenset({
     "android.adapter-consumers",
@@ -33,7 +33,6 @@ PARALLEL_SAFE_CHECKS = frozenset({
     "ide.tests",
     "ide.vscode-bundle",
     "native.modes",
-    "native.three-flavour",
     "rust.mobile",
     "text.shell-syntax",
     "text.whitespace",
@@ -62,7 +61,16 @@ CONFLICT_GROUPS = {
         "ide.rider-bundle",
         "ide.vscode-bundle",
     }),
-    "native-cargo-write": frozenset({"native.three-flavour", "rust.mobile"}),
+    "native-cargo-write": frozenset({
+        "android.source-and-pack",
+        "aot.mobile-android",
+        "aot.mobile-ios",
+        "build.android",
+        "build.android-three",
+        "build.ios",
+        "build.ios-three",
+        "rust.mobile",
+    }),
 }
 
 

@@ -286,9 +286,8 @@ for app in apps:
     expected = set((native / f"{slice_name}.exports").read_text(encoding="utf-8-sig").splitlines())
     output = subprocess.check_output(["xcrun", "dyld_info", "-exports", executable], text=True)
     actual = set(re.findall(r"\s(_ravia_\w+)$", output, re.MULTILINE))
-    assert "_ravia_context_create" in expected and expected <= actual, f"{app} missing exports: {sorted(expected - actual)}"
-    assert ("_ravia_three_renderer_create" in actual) == ("_ravia_three_renderer_create" in expected), app
-    print(f"Verified {app.name} retains {len(expected)} Ravia exports ({slice_name})")
+    assert "_ravia_context_create" in expected and "_ravia_three_renderer_create" in expected and expected <= actual, f"{app} missing exports: {sorted(expected - actual)}"
+    print(f"Verified {app.name} retains {len(expected)} unified Ravia exports ({slice_name})")
 PY
 }
 
@@ -775,7 +774,7 @@ fi
 
 step_three_app() {
 if [ "${INCLUDE_THREE}" -eq 1 ]; then
-  echo "=== 8. Validating opt-in Ravia.Three (three-flavour engine replaces the base engine) ==="
+  echo "=== 8. Validating opt-in Ravia.Three (unified Ravia.Native.*), legacy shim upgrade & mixed-payload guard ==="
   THREE_DIR="${STAGE_DIR}/ThreeApp"
   dotnet new ravia -n ThreeApp --ravia-version "${VERSION}" -o "${THREE_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"
   cp "${STAGE_DIR}/NuGet.Config" "${THREE_DIR}/NuGet.Config"
@@ -789,19 +788,24 @@ assert text.rstrip().endswith("</Project>"), proj
 proj.write_text(text.rstrip()[: -len("</Project>")] + ref + "\n", encoding="utf-8")
 PY
 
-  # 8a: JIT build — exactly one libravia_native.dylib, and it is the three flavour.
+  # 8a: Clean 3D restore & JIT build — uses unified base Ravia.Native.osx-arm64 (zero Ravia.Native.Three.* in assets).
   dotnet build "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -f net11.0 -nr:false -p:NuGetAudit=false
-  python3 - "${THREE_DIR}/ThreeApp/bin/Debug/net11.0" <<'PY'
-import subprocess, sys
+  python3 - "${THREE_DIR}/ThreeApp" <<'PY'
+import json, subprocess, sys
 from pathlib import Path
-dylibs = sorted(Path(sys.argv[1]).rglob("libravia_native.dylib"))
+proj_dir = Path(sys.argv[1])
+assets = json.loads((proj_dir / "obj" / "project.assets.json").read_text(encoding="utf-8"))
+libs = set(assets.get("libraries", {}).keys())
+assert any(k.startswith("Ravia.Native.osx-arm64/") for k in libs), f"Missing unified base Ravia.Native.osx-arm64: {sorted(libs)}"
+assert not any(k.startswith("Ravia.Native.Three.") for k in libs), f"Clean Ravia.Three app should not pull legacy Ravia.Native.Three.*: {sorted(libs)}"
+dylibs = sorted((proj_dir / "bin/Debug/net11.0").rglob("libravia_native.dylib"))
 assert len(dylibs) == 1, f"Expected exactly one libravia_native.dylib, got {dylibs}"
 syms = subprocess.run(["nm", "-gU", str(dylibs[0])], capture_output=True, text=True, check=True).stdout
-assert "ravia_three_renderer_create" in syms, f"{dylibs[0]} is not the three-flavour engine"
-print(f"Verified 8a: single three-flavour {dylibs[0].name} in JIT output")
+assert "ravia_three_renderer_create" in syms and "ravia_software_create" in syms, f"{dylibs[0]} lacks unified Three/software exports"
+print(f"Verified 8a: clean 3D restore uses unified Ravia.Native.osx-arm64 ({dylibs[0].name})")
 PY
 
-  # 8b: NativeAOT — links only the three-flavour static library, no sidecar dylib.
+  # 8b: NativeAOT — links only unified Ravia.Native.osx-arm64/libravia_native.a, no sidecar dylib.
   PUB_THREE="${STAGE_DIR}/pub-three-macos"
   dotnet publish "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -f net11.0 -c Release -nr:false -p:NuGetAudit=false -o "${PUB_THREE}"
   test -x "${PUB_THREE}/ThreeApp"
@@ -813,14 +817,14 @@ PY
   python3 - "${STAGE_DIR}/three-native-items.json" <<'PY'
 import json, sys
 libs = [i["Identity"] for i in json.load(open(sys.argv[1]))["Items"].get("NativeLibrary", []) if i["Identity"].endswith("libravia_native.a")]
-assert len(libs) == 1 and "ravia.native.three.osx-arm64" in libs[0].lower(), f"Expected only the three-flavour static lib, got {libs}"
-print("Verified 8b: NativeAOT links only Ravia.Native.Three.osx-arm64/libravia_native.a")
+assert len(libs) == 1 and "ravia.native.osx-arm64" in libs[0].lower() and "ravia.native.three." not in libs[0].lower(), f"Expected unified base static lib, got {libs}"
+print("Verified 8b: NativeAOT links only unified Ravia.Native.osx-arm64/libravia_native.a")
 PY
 
   if [ "${SKIP_MOBILE}" -eq 0 ]; then
-    # 8c/8d: iOS links only the three-flavour slice; the APK holds one three-flavour libravia_native.so.
+    # 8c/8d: iOS & Android with Ravia.Three resolve unified base Ravia.Native.{ios,android-arm64}.
     dotnet build "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -f net11.0-ios -c Release -nr:false -p:NuGetAudit=false
-    verify_ios_exports "${THREE_DIR}/ThreeApp" ravia.native.three.ios
+    verify_ios_exports "${THREE_DIR}/ThreeApp" ravia.native.ios
     dotnet build "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -f net11.0-android -c Release -nr:false -p:NuGetAudit=false
     dotnet msbuild "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -nologo -nr:false -p:TargetFramework=net11.0-ios -p:Configuration=Release -getItem:NativeReference >"${STAGE_DIR}/three-ios-items.json"
     NDK_NM="$(find "${ANDROID_NDK_HOME:-${HOME}/Library/Android/sdk/ndk}" -name llvm-nm -type f 2>/dev/null | head -n 1 || true)"
@@ -829,11 +833,12 @@ import json, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 proj_dir, ios_items, ndk_nm = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 assets = json.loads((proj_dir / "obj" / "project.assets.json").read_text(encoding="utf-8"))["targets"]
-for key, want, base in (("-ios", "Ravia.Native.Three.ios/", "Ravia.Native.ios/"), ("-android", "Ravia.Native.Three.android-arm64/", "Ravia.Native.android-arm64/")):
+for key, want in (("-ios", "Ravia.Native.ios/"), ("-android", "Ravia.Native.android-arm64/")):
     for t in (k for k in assets if key in k):
         assert any(p.startswith(want) for p in assets[t]), f"{t} missing {want}"
+        assert not any(p.startswith("Ravia.Native.Three.") for p in assets[t]), f"{t} unexpectedly pulled legacy Ravia.Native.Three.*"
 refs = [i["Identity"] for i in json.load(open(ios_items))["Items"].get("NativeReference", []) if i["Identity"].endswith("libravia_native.a")]
-assert len(refs) == 1 and "ravia.native.three.ios" in refs[0].lower(), f"Expected only the three-flavour iOS slice, got {refs}"
+assert len(refs) == 1 and "ravia.native.ios" in refs[0].lower() and "ravia.native.three." not in refs[0].lower(), f"Expected unified base iOS slice, got {refs}"
 and_bin = proj_dir / "bin" / "Release" / "net11.0-android"
 apks = list(and_bin.glob("*.apk")) + list(and_bin.glob("*.aab"))
 assert apks, f"Missing Android .apk/.aab in {and_bin}"
@@ -844,10 +849,46 @@ with zipfile.ZipFile(apks[0]) as zf:
         with tempfile.TemporaryDirectory() as tmp:
             so = zf.extract(sos[0], tmp)
             syms = subprocess.run([ndk_nm, "-gD", so], capture_output=True, text=True, check=True).stdout
-            assert "ravia_three_renderer_create" in syms, "APK libravia_native.so is not the three flavour"
-print("Verified 8c/8d: iOS links only Ravia.Native.Three.ios; APK holds one three-flavour libravia_native.so")
+            assert "ravia_three_renderer_create" in syms and "ravia_software_create" in syms, "APK libravia_native.so lacks unified exports"
+print("Verified 8c/8d: iOS & Android link unified Ravia.Native.{ios,android-arm64} with Three + software exports")
 PY
   fi
+
+  # 8e: Direct legacy Ravia.Native.Three.osx-arm64 compat shim + legacy RaviaNativeFlavor=three restores unified base and publishes NativeAOT.
+  LEGACY_SHIM_DIR="${STAGE_DIR}/LegacyThreeShimApp"
+  mkdir -p "${LEGACY_SHIM_DIR}"
+  cp "${STAGE_DIR}/NuGet.Config" "${LEGACY_SHIM_DIR}/NuGet.Config"
+  cat > "${LEGACY_SHIM_DIR}/LegacyThreeShimApp.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework><LangVersion>15.0</LangVersion>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RaviaNativeFlavor>three</RaviaNativeFlavor><PublishAot Condition="'\$(Configuration)' == 'Release'">true</PublishAot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Ravia.Host" Version="${VERSION}" />
+    <PackageReference Include="Ravia.Three" Version="${VERSION}" />
+    <PackageReference Include="Ravia.Native.Three.osx-arm64" Version="${VERSION}" />
+  </ItemGroup>
+</Project>
+EOF
+  printf 'using Ravia.Gpu;\nConsole.WriteLine("SHIM_CAPS_SW=" + RaviaSoftwareRenderer.QueryNativeCapabilities().IsSoftwareCompiled);\n' > "${LEGACY_SHIM_DIR}/Program.cs"
+  dotnet build "${LEGACY_SHIM_DIR}/LegacyThreeShimApp.csproj" -c Debug -nr:false -p:NuGetAudit=false
+  PUB_SHIM="${STAGE_DIR}/pub-legacy-shim"
+  dotnet publish "${LEGACY_SHIM_DIR}/LegacyThreeShimApp.csproj" -c Release -r osx-arm64 -nr:false -p:NuGetAudit=false -o "${PUB_SHIM}"
+  test -x "${PUB_SHIM}/LegacyThreeShimApp"
+  "${PUB_SHIM}/LegacyThreeShimApp" | grep -q "SHIM_CAPS_SW=True"
+  ! find "${PUB_SHIM}" -name "libravia_native.dylib" | grep -q . || { echo "error: sidecar dylib leaked into LegacyThreeShimApp" >&2; exit 1; }
+  echo "Verified 8e: direct legacy Ravia.Native.Three.osx-arm64 compat shim + RaviaNativeFlavor=three restores unified base and runs NativeAOT"
+
+  # 8f: Verify mixed-payload guard condition via _RaviaNativeThreeOsxPropsImported=true (property-level simulation; no automated test uses a pre-W5 payload-bearing Ravia.Native.Three.osx-arm64 package).
+  MIXED_LOG="${STAGE_DIR}/mixed-legacy-three.log"
+  if dotnet msbuild "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -nologo -nr:false -t:_VerifyNoLegacyNativeThreeOsxPayload -p:TargetFramework=net11.0 -p:_RaviaNativeThreeOsxPropsImported=true >"${MIXED_LOG}" 2>&1; then
+    echo "error: expected mixed legacy Ravia.Native.Three.osx-arm64 payload guard to fail with RAVIA_NATIVE_PACKAGE" >&2
+    exit 1
+  fi
+  grep -q "RAVIA_NATIVE_PACKAGE" "${MIXED_LOG}"
+  echo "Verified 8f: mixed legacy payload guard (_RaviaNativeThreeOsxPropsImported simulation) fails closed with RAVIA_NATIVE_PACKAGE"
 fi
 }
 

@@ -15,11 +15,11 @@ fn is_non_null_aligned<T>(ptr: *const T) -> bool {
 }
 
 /// Attaches a native producer described by raw FFI `(kind, args)`, resolving `PRODUCER_KIND_THREE`
-/// raw C handles inside the façade before passing an owned `Arc<ThreeRendererShared>` to `ravia_gpu`.
+/// raw C handles inside the façade and attaching through `ravia_gpu`'s generic `set_viewport_producer`.
 ///
 /// # Errors
-/// Preserves exact handle validation, disabled-feature (`Unsupported`), failed-attachment detach
-/// cleanup, and exclusive-claim (`InvalidArgument`) semantics.
+/// Preserves exact handle validation, failed-attachment detach cleanup, and exclusive-claim
+/// (`InvalidArgument`) semantics.
 pub fn attach_viewport_producer_raw(
     renderer: &mut SharedRenderer,
     handle: RaviaViewportHandle,
@@ -27,15 +27,7 @@ pub fn attach_viewport_producer_raw(
     args: &RaviaNativeProducerArgs,
 ) -> Result<(), RaviaStatus> {
     if kind == PRODUCER_KIND_THREE {
-        #[cfg(feature = "three")]
-        {
-            // Detach first so re-attaching the same exclusive renderer to this viewport succeeds
-            // and a failed handle resolution leaves the viewport cleanly detached.
-            renderer.set_viewport_producer(handle, None)?;
-            crate::gpu::viewport_producers::validate_producer_args(kind, args)?;
-            let shared = crate::ffi_three::shared_from_handle(args.handle)?;
-            return renderer.attach_three_viewport_producer(handle, args, shared);
-        }
+        return crate::three_producer::attach_handle(renderer, handle, args);
     }
     renderer.attach_viewport_producer(handle, kind, args)
 }

@@ -491,9 +491,9 @@ def detect_forbidden_edges(root, g, hidden):
             add("FE-03", source, target, "native_service_sibling", "A+B", "3.1a/3.1b")
     for rel_three in ("native/ravia_native/src/gpu/three_producer.rs", "native/ravia_gpu/src/three_producer.rs"):
         three_prod = root / rel_three
-        if three_prod.is_file() and "shared_from_handle" in three_prod.read_text(encoding="utf-8", errors="replace"):
-            add("FE-04", rel_three, "native/ravia_native/src/ffi_three",
-                "gpu_to_facade_reverse", "A", "3.2")
+        if three_prod.is_file():
+            add("FE-04", rel_three, "native/ravia_native/src/three_producer.rs",
+                "gpu_to_facade_reverse", "A", "W5.1")
     for rel_sw in ("native/ravia_native/src/software", "native/ravia_software/src"):
         sw_dir = root / rel_sw
         if sw_dir.is_dir() and any("gpu::transform" in p.read_text(encoding="utf-8", errors="replace")
@@ -536,25 +536,24 @@ def inventory_samples(root, g):
         is_android = any("android" in t for t in tfms)
         is_web = "Web" in name
         is_shared = name.endswith(".Shared")
-        is_three = "M10" in name
         has_software_smoke = name in ("Ravia.Samples.M14", "Ravia.Samples.M16")
         if is_shared:
             variants, phases = ["shared-library"], ["restore", "build"]
         elif is_ios:
-            variants = ["three" if is_three else "default", "ios-arm64-aot"]
+            variants = ["default", "ios-arm64-aot"]
             phases = ["restore", "build", "publish-aot", "verify-native-aot"]
         elif is_android:
-            variants = ["three" if is_three else "default", "android-arm64-aot"]
+            variants = ["default", "android-arm64-aot"]
             phases = ["restore", "build", "publish-aot", "verify-native-aot"]
         elif is_web:
             variants = ["browser-wasm", "ManagedOnly"]
             phases = ["restore", "build", "publish", "web-e2e"]
         else:
-            variants = ["three" if is_three else "default"]
+            variants = ["default"]
             if has_software_smoke:
                 variants.append("software")
             if name == "Ravia.Samples.M14":
-                variants.append("no-software")
+                variants.append("software-policy-disabled")
             phases = ["restore", "build"]
             if node in desktop_aot:
                 phases.extend(["publish-aot", "verify-artifact", "warmup-shader-cache", "smoke-check"])

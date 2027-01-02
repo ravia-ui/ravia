@@ -227,7 +227,7 @@ class SharedWaveRustSessionTests(unittest.TestCase):
 class BoundedDagParallelTests(unittest.TestCase):
     def test_exclusivity_and_conflict_groups_fail_closed(self):
         for exc in ("ci.full", "aot.desktop", "package.pack", "package.pack-optional",
-                    "package.verify", "package.verify-three", "rust.software-optout",
+                    "package.verify", "package.verify-three",
                     "web.e2e", "web.parity", "brand.new.unknown.check"):
             self.assertTrue(keep_parallel.is_exclusive(exc), exc)
 
@@ -235,7 +235,7 @@ class BoundedDagParallelTests(unittest.TestCase):
         self.assertTrue(keep_parallel.conflicts_with("aot.mobile-android", "aot.mobile-ios"))
         self.assertTrue(keep_parallel.conflicts_with("ide.rider-bundle", "ide.vscode-bundle"))
         self.assertTrue(keep_parallel.conflicts_with("android.source-and-pack", "aot.mobile-android"))
-        self.assertTrue(keep_parallel.conflicts_with("rust.mobile", "native.three-flavour"))
+        self.assertTrue(keep_parallel.conflicts_with("rust.mobile", "build.android-three"))
 
         # Disjoint parallel-safe checks may overlap freely
         self.assertFalse(keep_parallel.conflicts_with("docs.build", "ide.tests"))

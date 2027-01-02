@@ -2,7 +2,7 @@
 
 [Plan](../dx3.plan.md) · [Parallel assignments](../lanes/dx3.md) · [Proof and gates](../dx3-evidence.md) · [Handoff](../progress.md)
 
-**W0–W4 verified.** Record only demonstrated outcomes. Keep deferred product work and pending verification separate. [Performance register](../performance.md)
+**W0–W4 verified; W5 combined on `main` (20/21 + 5 superseded confirmed; `web.e2e` Run 2 pre-existing flake open; commit awaiting approval).** Record only demonstrated outcomes. Keep deferred product work and pending verification separate. [Performance register](../performance.md)
 
 ## W0 · Establish the baseline
 
@@ -54,20 +54,22 @@
 
 ### W5.1 · Unify the engine
 
-- [ ] Before edits, freeze supported targets, existing exports, package consumers and feature-dependent assertions using [saved evidence](../performance.md#native-build-overlap). Record owners and rollback.
-- [ ] A moves the Three adapter and its tests to the façade. Verify the shared device, queue, encoder and viewport targets, exclusive attachment, release, reset and idle behavior. Keep GPU conversion helpers local.
-- [ ] Coordinator enables `make test-native-layer CRATE=ravia_three` and registers `test.native.three`. D checks [independent renderer execution](../dx3.plan.md#renderer-checks), scene sorting, zero-match rejection, GPU resource reservations and the replacement façade fixture. Reject dependencies in both directions between renderers. Confirm a private Three edit selects no sibling suite for focused feedback.
-- [ ] B verifies unset, true and false for desktop fallback, forced selection, direct creation, capability reporting, GPU startup and mobile policy with Source and Prebuilt apps. No native recompilation for the switch.
-- [ ] C verifies one payload per supported target, clean 2D and Three restores, legacy IDs and selectors, mixed-version diagnostics, C++ linkage, notices, iOS exports and Android alignment. Update CLI, templates and Learn.
-- [ ] Coordinator replaces obsolete gates and output directories with the [new matrix](../dx3.plan.md#unified-engine). D reconciles conditional cases, coverage, actual library identity, M6b and application consumers. Share the combined inputs with W5.2.
+- [x] Before edits, freeze supported targets, existing exports, package consumers and feature-dependent assertions using [saved evidence](../performance.md#native-build-overlap). Record owners and rollback.
+- [x] A moves the Three adapter and its tests to the façade. Verify the shared device, queue, encoder and viewport targets, exclusive attachment, release, reset and idle behavior. Keep GPU conversion helpers local.
+- [x] Coordinator enables `make test-native-layer CRATE=ravia_three` and registers `test.native.three`. D checks [independent renderer execution](../dx3.plan.md#renderer-checks), scene sorting, zero-match rejection, GPU resource reservations and the replacement façade fixture. Reject dependencies in both directions between renderers. Confirm a private Three edit selects no sibling suite for focused feedback.
+- [x] B verifies unset, true and false for desktop fallback, forced selection, direct creation, capability reporting, GPU startup and mobile policy with Source and Prebuilt apps. No native recompilation for the switch.
+- [x] C verifies one payload per supported target, clean 2D and Three restores, legacy IDs and selectors, mixed-version diagnostics, C++ linkage, notices, iOS exports and Android alignment. Update CLI, templates and Learn.
+- [x] Coordinator replaces obsolete gates and output directories with the [new matrix](../dx3.plan.md#unified-engine). D reconciles conditional cases, coverage, actual library identity, M6b and application consumers. Share the combined inputs with W5.2.
 
 ### W5.2 · Incremental builds
 
-- [ ] A verifies managed no-op behavior, private edits and generator invalidation. Account for Audio and Camera startup costs separately from Rust.
-- [ ] B and the coordinator implement [bounded developer reuse](../dx3.plan.md#developer-cache). A repeated focused rendering command after a managed edit performs zero Rust compilation. An unchanged native crate test reuses compatible builds and executes fresh tests.
-- [ ] D verifies invalidation, wrong and incomplete entries, concurrent writers, interruption between cleanup and publication, eviction, zero limit, purge, clean bypass and worktree isolation. A failing test on a cache hit must fail. Confirm affected and integration checks never consume or populate the developer cache.
-- [ ] B verifies crate-local changes, Three, software and `RAVIA_BASISU_FULL_INIT` invalidation, packaging/AOT producer reuse, dynamic restaging and static relinking. Reject stale, incomplete and incompatible artifacts.
-- [ ] C verifies sample-only and shared-input behavior, staging and package isolation. Prove the selected rendering host loads the correct bytes despite a conflicting local copy. D confirms identities, producer counts, actual elapsed gains and retained storage. Document unproven routes. Complete fresh-context review and one approved full W5 integration with all applicable extras.
+- [x] A verifies managed no-op behavior, private edits and generator invalidation. Account for Audio and Camera startup costs separately from Rust.
+- [x] B and the coordinator implement [bounded developer reuse](../dx3.plan.md#developer-cache). A repeated focused rendering command after a managed edit performs zero Rust compilation. An unchanged native crate test reuses compatible builds and executes fresh tests.
+- [x] D verifies invalidation, wrong and incomplete entries, concurrent writers, interruption between cleanup and publication, eviction, zero limit, purge, clean bypass and worktree isolation. A failing test on a cache hit must fail. Confirm affected and integration checks never consume or populate the developer cache.
+- [x] B verifies crate-local changes, Three, software and `RAVIA_BASISU_FULL_INIT` invalidation, packaging/AOT producer reuse, dynamic restaging and static relinking. Reject stale, incomplete and incompatible artifacts.
+- [x] C verifies sample-only and shared-input behavior, staging and package isolation. Prove the selected rendering host loads the correct bytes despite a conflicting local copy. D confirms identities, producer counts, actual elapsed gains and retained storage. Document unproven routes. Complete fresh-context review and one approved full W5 integration with all applicable extras.
+
+**2 January 2027.** W5.1 and W5.2 cleared Verifier D (`W5.1 GO`, `W5.2 Round 2 GO`), Antigravity Fresh-Context Review (`clear`), and Opus 5.6 Cross-Model Review (`3 rounds, clear`). On the combined wave run (`cfc16a92` + Run 3 `56436c4e`, Verifier D keep-list **`CONFIRMED`**), **20 / 21** active checks (+ `5` superseded) passed (`ci.full` `5,989` executed / `5,984` distinct managed cases across 35 suites at `90.10%` C# / `93.51%` & `97.60%` Rust, `768/768` `validation.selftest`, `57/57` `ravia-model`, `0/80` fixtures & `0/238` consumers, `residual=0`; 2 permitted timing-only second attempts on `M2b` and `StyledConsumerApp` reported honestly). One pre-existing check (`web.e2e`, Run 2 Suite A post-boot 1-RAF settle race; passed in Run 1 `99d7097c`, zero W5 Web edits) remains explicitly **OPEN** per user scope decision alongside Linux Source NativeAOT link / platform obligations and `F22`/`F23`. Separate issues `#18–21` untouched; commit, verified-ref decision, push, and worktree removal await separate user approvals. [W5 results](../dx3-evidence.md#w5-results).
 
 ## W6 · Execution and CI
 

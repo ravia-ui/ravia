@@ -7,15 +7,15 @@
     <_RaviaAppNativePropsImported>true</_RaviaAppNativePropsImported>
 
     <RaviaNativeAbiVersion Condition="'$(RaviaNativeAbiVersion)' == ''">1</RaviaNativeAbiVersion>
-    <RaviaEnableSoftwareRenderer Condition="'$(RaviaEnableSoftwareRenderer)' == ''">true</RaviaEnableSoftwareRenderer>
 
-    <!-- Propagate early CLI-specified RaviaNativeMode flags before .csproj / Ravia.Three evaluation. -->
+    <!-- Propagate early CLI-specified RaviaNativeMode flags before .csproj evaluation. -->
     <RaviaExcludeDesktopNativeLib Condition="'$(RaviaNativeMode)' == 'ManagedOnly' or '$(RaviaNativeMode)' == 'Prebuilt'">true</RaviaExcludeDesktopNativeLib>
     <RaviaSkipNativeLib Condition="'$(RaviaNativeMode)' == 'ManagedOnly'">true</RaviaSkipNativeLib>
 
-    <!-- Normalize RaviaNativeFlavor='default' to '' while keeping raw RaviaNativeFlavor for validation. -->
-    <_RaviaNormalizedNativeFlavor Condition="'$(RaviaNativeFlavor)' == '' or $([System.String]::Copy('$(RaviaNativeFlavor)').ToLowerInvariant()) == 'default'"></_RaviaNormalizedNativeFlavor>
-    <_RaviaNormalizedNativeFlavor Condition="'$(RaviaNativeFlavor)' != '' and $([System.String]::Copy('$(RaviaNativeFlavor)').ToLowerInvariant()) != 'default'">$(RaviaNativeFlavor)</_RaviaNormalizedNativeFlavor>
+    <!-- Normalize RaviaNativeFlavor='' / 'default' / 'three' (case-insensitive) to '' (unified native engine) while keeping raw RaviaNativeFlavor for validation. -->
+    <_RaviaLowerNativeFlavor>$([System.String]::Copy('$(RaviaNativeFlavor)').Trim().ToLowerInvariant())</_RaviaLowerNativeFlavor>
+    <_RaviaNormalizedNativeFlavor Condition="'$(_RaviaLowerNativeFlavor)' == '' or '$(_RaviaLowerNativeFlavor)' == 'default' or '$(_RaviaLowerNativeFlavor)' == 'three'"></_RaviaNormalizedNativeFlavor>
+    <_RaviaNormalizedNativeFlavor Condition="'$(_RaviaLowerNativeFlavor)' != '' and '$(_RaviaLowerNativeFlavor)' != 'default' and '$(_RaviaLowerNativeFlavor)' != 'three'">$(RaviaNativeFlavor)</_RaviaNormalizedNativeFlavor>
 
     <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
     <_RaviaIsWebTarget Condition="'$(RaviaTargetPlatform)' == 'browser' or '$(RuntimeIdentifier)' == 'browser-wasm' or '$(UsingMicrosoftNETSdkWebAssembly)' == 'true'">true</_RaviaIsWebTarget>

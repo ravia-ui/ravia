@@ -103,7 +103,7 @@ public partial class Textures
     public int Purges => _purges;
 
     private string Status => Canvas?.State?.Renderer.IsAvailable == false
-        ? "Ravia.Three renderer unavailable (default engine): the scene updates but nothing is drawn."
+        ? "Ravia.Three renderer unavailable (native engine missing): the scene updates but nothing is drawn."
         : _animate
             ? "Animating: FrameLoop.Always; the UV-demo offset scrolls through Texture.Offset (0 B per frame)."
             : "Top: Standard (map + normal + ORM), Phong (specular + bump + emissive), Toon (DataTexture gradient). Bottom: Matcap, UV transform demo, alpha map + alphaTest. FrameLoop.Demand: 0 % CPU when idle.";

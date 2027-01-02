@@ -2,8 +2,16 @@
 
 # Goals that build Rust run once more under tools/validation/cleanup.py, which owns native/target.
 # Gates get a disposable root, builds a kept one. A baseline snapshot disposes of its own copy.
-RUST_GATES := ci lint fmt fmt-check test test-lane test-native-layer test-native-consumers test-macos coverage check check-rust-mobile check-three-flavour check-software-optout check-native-modes check-android-consumers aot-check aot-check-mobile pack verify-nuget verify-web verify-web-parity bench quick affected engine-probe schedule-trial sample-pilot
-RUST_KEEPS := build build-release build-three build-ios build-android build-ios-three build-android-three build-mobile clean clean-temp
+RUST_GATES := ci lint fmt fmt-check test test-lane test-native-layer test-native-consumers test-macos coverage check check-rust-mobile check-native-modes check-android-consumers aot-check aot-check-mobile pack verify-nuget verify-web verify-web-parity bench quick affected engine-probe schedule-trial sample-pilot
+RUST_KEEPS := build build-release build-ios build-android build-ios-three build-android-three build-mobile clean clean-temp
+# Approved standalone workspace library crates runnable via `make test-native-layer CRATE=<crate>`.
+NATIVE_LAYER_CRATES := ravia_frame ravia_geometry ravia_layout ravia_paint ravia_images ravia_text ravia_software ravia_gpu ravia_three
+MANAGED_ONLY_TEST_PROJECTS := tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.csproj tests/Ravia.Runtime.Tests tests/Ravia.Controls.Tests/Ravia.Controls.Tests.csproj tests/Ravia.Controls.Tests tests/Ravia.Navigation.Tests/Ravia.Navigation.Tests.csproj tests/Ravia.Navigation.Tests tests/Ravia.RichText.Tests/Ravia.RichText.Tests.csproj tests/Ravia.RichText.Tests tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj tests/Ravia.Maps.Tests tests/Ravia.MapLibre.Tests/Ravia.MapLibre.Tests.csproj tests/Ravia.MapLibre.Tests tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj tests/Ravia.Portable.Tests tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj tests/Ravia.Rust.Tests tests/Ravia.Sqlite.Tests/Ravia.Sqlite.Tests.csproj tests/Ravia.Sqlite.Tests tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj tests/Ravia.Web.Tests tests/Ravia.Audio.Tests/Ravia.Audio.Tests.csproj tests/Ravia.Audio.Tests tests/Ravia.Billing.Tests/Ravia.Billing.Tests.csproj tests/Ravia.Billing.Tests tests/Ravia.Camera.Tests/Ravia.Camera.Tests.csproj tests/Ravia.Camera.Tests tests/Ravia.PushNotifications.Tests/Ravia.PushNotifications.Tests.csproj tests/Ravia.PushNotifications.Tests tests/Ravia.Video.Tests/Ravia.Video.Tests.csproj tests/Ravia.Video.Tests tests/Ravia.WebView.Tests/Ravia.WebView.Tests.csproj tests/Ravia.WebView.Tests tests/Ravia.Samples.M7d.Web.Tests/Ravia.Samples.M7d.Web.Tests.csproj tests/Ravia.Samples.M7d.Web.Tests
+NO_NATIVE_TEST_PROJECTS := tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj tests/Ravia.Compiler.Tests tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj tests/Ravia.LanguageServer.Tests
+norm_project = $(patsubst ./%,%,$(patsubst %/,%,$(PROJECT)))
+ifeq ($(shell uname -s),Darwin)
+export MACOSX_DEPLOYMENT_TARGET ?= 13.0
+endif
 ifneq ($(OS),Windows_NT)
 ifneq ($(RAVIA_RUN_EXTERNAL),$(CURDIR))
 # The first word of MAKEFLAGS holds the single-letter flags. Under -n, -q and -t nothing may run.
@@ -26,9 +34,46 @@ $(error Run $(rust_keep) and $(rust_gate) separately. They use different Rust ou
 endif
 # A value on the command line reaches every nested Make, where the runner cannot remove it.
 $(foreach name,CARGO_TARGET_DIR RAVIA_CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR CARGO_BUILD_BUILD_DIR,$(if $(findstring command,$(origin $(name))),$(error $(name) cannot be set for this goal. Cleanup would miss that directory)))
+# Opt-in bounded developer cache (DX3 W5.2): strictly top-level single-goal focused commands only.
+dev_cache_args :=
+ifeq ($(rust_mode),gate)
+ifeq ($(words $(MAKECMDGOALS)),1)
+ifeq ($(strip $(CI)),)
+ifeq ($(strip $(RAVIA_DEV_CACHE)),1)
+ifneq ($(strip $(RAVIA_DEV_CACHE_BYPASS)),1)
+ifeq ($(MAKECMDGOALS),test-lane)
+ifneq ($(strip $(norm_project)),)
+ifeq ($(filter $(MANAGED_ONLY_TEST_PROJECTS) $(NO_NATIVE_TEST_PROJECTS),$(norm_project)),)
+ifeq ($(filter ManagedOnly Prebuilt managedonly prebuilt,$(RaviaNativeMode)),)
+ifeq ($(filter Release release,$(CONFIGURATION) $(Configuration)),)
+dev_cache_args := --dev-cache-scope=engine
+endif
+endif
+endif
+endif
+endif
+ifeq ($(MAKECMDGOALS),test-native-layer)
+ifneq ($(filter $(NATIVE_LAYER_CRATES),$(CRATE)),)
+dev_cache_args := --dev-cache-scope=crate --dev-cache-crate="$(CRATE)"
+ifneq ($(strip $(FEATURES)),)
+dev_cache_args += --dev-cache-features="$(FEATURES)"
+endif
+ifneq ($(filter 1 true yes TRUE YES,$(strip $(NO_DEFAULT_FEATURES))),)
+dev_cache_args += --dev-cache-no-default-features
+endif
+endif
+endif
+ifeq ($(MAKECMDGOALS),quick)
+dev_cache_args := --dev-cache-scope=quick
+endif
+endif
+endif
+endif
+endif
+endif
 .PHONY: $(MAKECMDGOALS)
 $(firstword $(MAKECMDGOALS)):
-	@exec python3 -B tools/validation/cleanup.py $(rust_mode) -- $(MAKE) $(MAKECMDGOALS)
+	@exec python3 -B tools/validation/cleanup.py $(rust_mode) $(dev_cache_args) -- $(MAKE) $(MAKECMDGOALS)
 $(filter-out $(firstword $(MAKECMDGOALS)),$(MAKECMDGOALS)): $(firstword $(MAKECMDGOALS))
 	@:
 else
@@ -45,7 +90,6 @@ test_reports = $(if $(TEST_RESULTS),--logger trx --results-directory "$(TEST_RES
 COVERAGE_MIN := 90
 DOCS_PORT ?= 9099
 ifeq ($(shell uname -s),Darwin)
-export MACOSX_DEPLOYMENT_TARGET ?= 13.0
 # Cargo loads host proc macros during the build, before a post-build repair can run.
 # Respect Cargo configuration and explicit overrides, including an empty opt-out.
 ifneq ($(filter ci lint coverage test-native-layer test-native-consumers,$(MAKECMDGOALS)),)
@@ -62,23 +106,12 @@ endif
 DOTNET_SLN := RaviaUi.slnx
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
 M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
-# Explicit package × feature sets (keep synchronized with tools/validation/modules.json):
-#   default     : --workspace (ravia_frame, ravia_geometry, ravia_layout, ravia_paint, ravia_text, ravia_images, ravia_gpu, ravia_software, ravia_native[software-renderer], ravia_three[basisu])
-#   no-software : ravia_frame + ravia_geometry + ravia_layout + ravia_paint + ravia_text + ravia_images + ravia_gpu + ravia_native (--no-default-features)
-#   three       : ravia_frame + ravia_geometry + ravia_layout + ravia_paint + ravia_text + ravia_images + ravia_gpu[three] + ravia_software + ravia_native[default,three] + ravia_three[default]
-RUST_NOSW_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_paint -p ravia_text -p ravia_images -p ravia_gpu -p ravia_native --no-default-features
-RUST_THREE_ARGS := -p ravia_frame -p ravia_geometry -p ravia_layout -p ravia_paint -p ravia_text -p ravia_images -p ravia_gpu -p ravia_software -p ravia_native -p ravia_three --features ravia_native/three,ravia_gpu/three
-# Single-library cdylib/staticlib cross-check (ravia_native links ravia_frame, ravia_geometry, ravia_layout, ravia_paint, ravia_text, ravia_images, ravia_gpu, ravia_software & ravia_three transitively).
-RUST_THREE_LIB_ARGS := -p ravia_native --features three
-RUST_THREE_TARGET := native/target/three
-# Source opt-out software-renderer build (`--no-default-features`), isolated in its own target dir.
-RUST_NOSW_TARGET := native/target/no-software
-# Approved standalone workspace library crates runnable via `make test-native-layer CRATE=<crate>`.
-NATIVE_LAYER_CRATES := ravia_frame ravia_geometry ravia_layout ravia_paint ravia_images ravia_text ravia_software ravia_gpu
+# Unified native workspace (keep synchronized with tools/validation/modules.json):
+#   default : --workspace (ravia_frame, ravia_geometry, ravia_layout, ravia_paint, ravia_text, ravia_images, ravia_gpu, ravia_software, ravia_three[basisu], ravia_native)
 native_test_filters = $(foreach t,$(subst |, ,$(FILTER)),"$(t)")
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj samples/Ravia.Samples.M15/Ravia.Samples.M15.csproj samples/Ravia.Samples.M16/Ravia.Samples.M16.csproj
 
-.PHONY: help build build-release build-three check-three-flavour check-software-optout build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-native-layer test-native-consumers test-portable test-macos test-web-sln check-native-modes check-android-consumers worktree-add worktree-list worktree-remove coverage aot-check aot-check-mobile docs docs-serve model-tool-test pack verify-nuget verify-web verify-web-parity bench ci clean clean-temp disk-usage rust-adopt
+.PHONY: help build build-release build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane test-native-layer test-native-consumers test-portable test-macos test-web-sln check-native-modes check-android-consumers worktree-add worktree-list worktree-remove coverage aot-check aot-check-mobile docs docs-serve model-tool-test pack verify-nuget verify-web verify-web-parity bench ci clean clean-dev-cache clean-temp disk-usage rust-adopt
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -122,33 +155,9 @@ build-release: ## Build C# solution (and Rust native workspace if present) in Re
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
-build-three: ## Build the three-flavour ravia_native (debug + release, --features three) into native/target/three/
-	for profile in debug release; do \
-		RAVIA_CARGO_TARGET_DIR=$(RUST_THREE_TARGET) tools/ravia-cargo-build.sh --manifest $(RUST_MANIFEST) --package ravia_native --lib-name ravia_native --target-os desktop --profile $$profile --crate-type both --extra-args "--features three" || exit 1; \
-	done
-	$(MAKE) check-three-flavour
-
-check-three-flavour: ## Must-fail checks: an unknown RaviaNativeFlavor fails with RAVIA_FLAVOR; the default engine exports no ravia_three_* symbols
-	@mkdir -p artifacts
-	@if dotnet msbuild tests/Ravia.Three.Tests/Ravia.Three.Tests.csproj -nologo -nr:false -t:_ValidateRaviaNativeFlavor -p:RaviaNativeFlavor=foo > artifacts/check-three-flavour.log 2>&1; then \
-		echo "error: RaviaNativeFlavor=foo was accepted"; exit 1; \
-	fi
-	@grep -q "RAVIA_FLAVOR" artifacts/check-three-flavour.log || { cat artifacts/check-three-flavour.log; exit 1; }
-	@echo "Verified RaviaNativeFlavor=foo fails with RAVIA_FLAVOR"
-	tools/ravia-cargo-build.sh --manifest $(RUST_MANIFEST) --package ravia_native --lib-name ravia_native --target-os desktop --profile debug --crate-type both
-	@test -f native/target/debug/libravia_native.a || { echo "error: no default-flavour library to check"; exit 1; }
-	@for lib in native/target/debug/libravia_native.a native/target/release/libravia_native.a; do \
-		if [ -f "$$lib" ] && nm -g "$$lib" 2>/dev/null | grep -q "ravia_three_"; then \
-			echo "error: default-flavour $$lib exports ravia_three_* symbols"; exit 1; \
-		fi; \
-	done
-	@echo "Verified default-flavour engine exports no ravia_three_* symbols"
-
 check: ## Type-check C# and Rust targets without full packaging
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo check --manifest-path $(RUST_MANIFEST) --workspace --all-targets; \
-		env CARGO_TARGET_DIR=$(RUST_NOSW_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_NOSW_ARGS) --all-targets; \
-		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --all-targets; \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet build $(DOTNET_SLN) --no-restore; \
@@ -156,15 +165,10 @@ check: ## Type-check C# and Rust targets without full packaging
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
-check-rust-mobile: ## Cross-check ravia_native & M6b Rust crates for iOS, iOS Simulator, and Android
+check-rust-mobile: ## Cross-check unified ravia_native & M6b Rust crates for iOS, iOS Simulator, and Android
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios-sim
 	env -u CARGO_TARGET_DIR tools/ravia-cargo-build.sh --android-env cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-linux-android
-	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --no-default-features --features mobile-software-renderer --target aarch64-apple-ios
-	env -u CARGO_TARGET_DIR tools/ravia-cargo-build.sh --android-env cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --no-default-features --features mobile-software-renderer --target aarch64-linux-android
-	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_LIB_ARGS) --lib --target aarch64-apple-ios
-	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_LIB_ARGS) --lib --target aarch64-apple-ios-sim
-	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) tools/ravia-cargo-build.sh --android-env cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_LIB_ARGS) --lib --target aarch64-linux-android
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
 		set -e; \
 		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-apple-ios; \
@@ -182,10 +186,10 @@ build-ios: ## Build net11.0-ios host, MauiEssentials bridge, and M2c iOS sample 
 build-android: ## Build net11.0-android host, MauiEssentials bridge, and M2c Android sample (requires maui-mobile workload + NDK)
 	dotnet build samples/Ravia.Samples.M2c.Android/Ravia.Samples.M2c.Android.csproj -c Release -p:RaviaBuildAndroidNativeRust=true
 
-build-ios-three: ## Build the M10 iOS head with the three-flavour engine (requires maui-mobile workload)
+build-ios-three: ## Build the M10 iOS 3D sample head using the unified native engine (requires maui-mobile workload)
 	dotnet build samples/Ravia.Samples.M10.iOS/Ravia.Samples.M10.iOS.csproj -c Release
 
-build-android-three: ## Build the M10 Android head with the three-flavour engine (requires maui-mobile workload + NDK)
+build-android-three: ## Build the M10 Android 3D sample head using the unified native engine (requires maui-mobile workload + NDK)
 	dotnet build samples/Ravia.Samples.M10.Android/Ravia.Samples.M10.Android.csproj -c Release -p:RaviaBuildAndroidNativeRust=true
 
 build-mobile: build-ios build-android ## Build iOS and Android M2c mobile heads (requires maui-mobile workload)
@@ -273,8 +277,6 @@ fmt-check: ## Verify C# and Rust formatting without modifying files
 lint: ## Run strict analyzers / clippy (warnings are errors)
 	@set -e; if [ -n "$(RUST_MANIFEST)" ]; then \
 		$(call dx_time,lint.rust) cargo clippy --manifest-path $(RUST_MANIFEST) --workspace --all-targets -- -D warnings; \
-		$(call dx_time,lint.no-software) env CARGO_TARGET_DIR=$(RUST_NOSW_TARGET) cargo clippy --manifest-path $(RUST_MANIFEST) $(RUST_NOSW_ARGS) --all-targets -- -D warnings; \
-		$(call dx_time,lint.three) env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo clippy --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --all-targets -- -D warnings; \
 	fi
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
 		$(call dx_time,lint.m6b) env -u CARGO_TARGET_DIR cargo clippy --manifest-path $(M6B_RUST_MANIFEST) --all-targets -- -D warnings; \
@@ -288,8 +290,6 @@ lint: ## Run strict analyzers / clippy (warnings are errors)
 test: ## Run all C# and Rust unit/integration tests
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo test --manifest-path $(RUST_MANIFEST) --workspace; \
-		env CARGO_TARGET_DIR=$(RUST_NOSW_TARGET) cargo test --manifest-path $(RUST_MANIFEST) $(RUST_NOSW_ARGS); \
-		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo test --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS); \
 	fi
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
 		env -u CARGO_TARGET_DIR cargo test --manifest-path $(M6B_RUST_MANIFEST); \
@@ -300,8 +300,6 @@ test: ## Run all C# and Rust unit/integration tests
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
-MANAGED_ONLY_TEST_PROJECTS := tests/Ravia.Runtime.Tests/Ravia.Runtime.Tests.csproj tests/Ravia.Runtime.Tests tests/Ravia.Controls.Tests/Ravia.Controls.Tests.csproj tests/Ravia.Controls.Tests tests/Ravia.Navigation.Tests/Ravia.Navigation.Tests.csproj tests/Ravia.Navigation.Tests tests/Ravia.RichText.Tests/Ravia.RichText.Tests.csproj tests/Ravia.RichText.Tests tests/Ravia.Maps.Tests/Ravia.Maps.Tests.csproj tests/Ravia.Maps.Tests tests/Ravia.MapLibre.Tests/Ravia.MapLibre.Tests.csproj tests/Ravia.MapLibre.Tests tests/Ravia.Portable.Tests/Ravia.Portable.Tests.csproj tests/Ravia.Portable.Tests tests/Ravia.Rust.Tests/Ravia.Rust.Tests.csproj tests/Ravia.Rust.Tests tests/Ravia.Sqlite.Tests/Ravia.Sqlite.Tests.csproj tests/Ravia.Sqlite.Tests tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj tests/Ravia.Web.Tests tests/Ravia.Audio.Tests/Ravia.Audio.Tests.csproj tests/Ravia.Audio.Tests tests/Ravia.Billing.Tests/Ravia.Billing.Tests.csproj tests/Ravia.Billing.Tests tests/Ravia.Camera.Tests/Ravia.Camera.Tests.csproj tests/Ravia.Camera.Tests tests/Ravia.PushNotifications.Tests/Ravia.PushNotifications.Tests.csproj tests/Ravia.PushNotifications.Tests tests/Ravia.Video.Tests/Ravia.Video.Tests.csproj tests/Ravia.Video.Tests tests/Ravia.WebView.Tests/Ravia.WebView.Tests.csproj tests/Ravia.WebView.Tests tests/Ravia.Samples.M7d.Web.Tests/Ravia.Samples.M7d.Web.Tests.csproj tests/Ravia.Samples.M7d.Web.Tests
-norm_project = $(patsubst ./%,%,$(patsubst %/,%,$(PROJECT)))
 test_lane_native_args = $(if $(filter $(MANAGED_ONLY_TEST_PROJECTS),$(norm_project)),-p:RaviaNativeMode=ManagedOnly,)
 # A filter that matches no test is an error. The test host decides this for its own run, so old reports cannot count.
 test_lane_settings = -- RunConfiguration.TreatNoTestsAsError=true
@@ -330,7 +328,7 @@ else
 			[ -n "$(strip $(FILTER))" ] || { echo "error: test-native-consumers requires FILTER" >&2; exit 2; } ;; \
 		test-native-layer/) \
 			echo "usage: make test-native-layer CRATE=<crate> (approved: $(NATIVE_LAYER_CRATES))" >&2; exit 2 ;; \
-		test-native-layer/ravia_frame|test-native-layer/ravia_geometry|test-native-layer/ravia_layout|test-native-layer/ravia_paint|test-native-layer/ravia_images|test-native-layer/ravia_text|test-native-layer/ravia_software|test-native-layer/ravia_gpu) ;; \
+		test-native-layer/ravia_frame|test-native-layer/ravia_geometry|test-native-layer/ravia_layout|test-native-layer/ravia_paint|test-native-layer/ravia_images|test-native-layer/ravia_text|test-native-layer/ravia_software|test-native-layer/ravia_gpu|test-native-layer/ravia_three) ;; \
 		*) echo "error: CRATE='$(CRATE)' is not in approved NATIVE_LAYER_CRATES ($(NATIVE_LAYER_CRATES))" >&2; exit 2 ;; \
 	esac
 	@set -eu; \
@@ -399,7 +397,7 @@ worktree-remove: ## Remove a completed parallel agent worktree (LANE=a..e)
 		exit 2; \
 	fi
 	@# A crashed run keeps its scratch outside the worktree. Only this worktree's records can find it.
-	@runner=".worktrees/lane-$(LANE)/tools/validation/cleanup.py"; [ ! -f "$$runner" ] || python3 -B "$$runner" recover
+	@runner=".worktrees/lane-$(LANE)/tools/validation/cleanup.py"; [ ! -f "$$runner" ] || { python3 -B "$$runner" recover && { ! grep -q "purge-dev-cache" "$$runner" || python3 -B "$$runner" purge-dev-cache; }; }
 	git worktree remove ".worktrees/lane-$(LANE)"
 
 # Record that a line ran, not how often. Counting made one test take 211 s instead of 9 s, with the same covered lines.
@@ -413,7 +411,6 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 	@set -e; if [ -n "$(RUST_MANIFEST)" ]; then \
 		command -v cargo-llvm-cov >/dev/null 2>&1 || { echo "error: cargo-llvm-cov not installed (run: cargo install cargo-llvm-cov --locked)"; exit 1; }; \
 		$(call dx_time,coverage.rust) cargo llvm-cov --manifest-path $(RUST_MANIFEST) --workspace --summary-only --fail-under-lines $(COVERAGE_MIN); \
-		$(call dx_time,coverage.three) env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo llvm-cov --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --summary-only --fail-under-lines $(COVERAGE_MIN); \
 	fi
 	@set -e; if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
 		$(call dx_time,coverage.m6b) env -u CARGO_TARGET_DIR cargo llvm-cov --manifest-path $(M6B_RUST_MANIFEST) --summary-only --fail-under-lines $(COVERAGE_MIN); \
@@ -444,53 +441,6 @@ aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 
 aot-check-mobile: ## Publish the phone samples and verify that they are NativeAOT (Android + iPhone, unsigned; needs Xcode and the Android NDK)
 	$(call dx_time,aot.mobile) tools/aot-check-mobile.sh
-
-check-software-optout: ## Verify SW4 source opt-out (-p:RaviaEnableSoftwareRenderer=false): NativeAOT link, 0 software:: symbols, fast-fail & size delta
-	@set -eu; \
-	$(call stamp_desktop_pre,release,no-software,$(RUST_NOSW_TARGET),--no-default-features); \
-	RAVIA_CARGO_TARGET_DIR=$(RUST_NOSW_TARGET) tools/ravia-cargo-build.sh \
-		--manifest $(RUST_MANIFEST) --package ravia_native --lib-name ravia_native \
-		--target-os desktop --profile release --crate-type both --extra-args "--no-default-features"; \
-	$(call stamp_desktop_post,release,no-software,$(RUST_NOSW_TARGET),--no-default-features); \
-	nosw_a="$(RUST_NOSW_TARGET)/release/libravia_native.a"; \
-	test -f "$$nosw_a"; \
-	nm -g "$$nosw_a" 2>/dev/null | grep -q "ravia_software_create" || { echo "error: opt-out $$nosw_a missing exported ravia_software_create stub"; exit 1; }; \
-	if nm "$$nosw_a" 2>/dev/null | grep -qE "14ravia_software|ravia_software::|12ravia_native8software|ravia_native::software::"; then \
-		echo "error: opt-out $$nosw_a unexpectedly contains ravia_software symbols"; exit 1; \
-	fi; \
-	pub_nosw="samples/Ravia.Samples.M14/bin/Release/aot-publish-nosw"; \
-	rm -rf "$$pub_nosw"; \
-	dotnet publish samples/Ravia.Samples.M14/Ravia.Samples.M14.csproj -c Release -p:RaviaEnableSoftwareRenderer=false -o "$$pub_nosw"; \
-	bin="$$pub_nosw/Ravia.Samples.M14"; \
-	test -x "$$bin"; \
-	nosw_log=$$(mktemp "$${TMPDIR:-/tmp}/ravia-nosw-smoke-XXXXXX"); \
-	trap 'rm -f "$$nosw_log"' EXIT; \
-	rc=0; \
-	RAVIA_NO_ERROR_DIALOG=1 "$$bin" --renderer=software --smoke-check > "$$nosw_log" 2>&1 || rc=$$?; \
-	if [ "$$rc" -ne 1 ]; then \
-		echo "error: opt-out M14 --renderer=software expected exit code 1, got $$rc"; cat "$$nosw_log"; exit 1; \
-	fi; \
-	if ! grep -q "UnsupportedMode" "$$nosw_log" || ! grep -q "not compiled into this build" "$$nosw_log"; then \
-		echo "error: opt-out M14 --renderer=software log missing expected UnsupportedMode / IsSoftwareCompiled==false diagnostic"; cat "$$nosw_log"; exit 1; \
-	fi; \
-	rm -f "$$nosw_log"; \
-	"$$bin" --warmup-shader-cache; \
-	"$$bin" --smoke-check; \
-	nosw_lib_bytes=$$(stat -f%z "$$nosw_a" 2>/dev/null || stat -c%s "$$nosw_a"); \
-	nosw_bin_bytes=$$(stat -f%z "$$bin" 2>/dev/null || stat -c%s "$$bin"); \
-	delta_msg=""; \
-	def_a="native/target/release/libravia_native.a"; \
-	def_bin="samples/Ravia.Samples.M14/bin/Release/aot-publish/Ravia.Samples.M14"; \
-	if [ -f "$$def_a" ]; then \
-		def_lib_bytes=$$(stat -f%z "$$def_a" 2>/dev/null || stat -c%s "$$def_a"); \
-		delta_msg=", lib_delta=$$((def_lib_bytes - nosw_lib_bytes)) B"; \
-	fi; \
-	if [ -f "$$def_bin" ]; then \
-		def_bin_bytes=$$(stat -f%z "$$def_bin" 2>/dev/null || stat -c%s "$$def_bin"); \
-		delta_msg="$${delta_msg}, bin_delta=$$((def_bin_bytes - nosw_bin_bytes)) B"; \
-	fi; \
-	echo "Verified SW4 opt-out: libravia_native.a=$${nosw_lib_bytes} B, Ravia.Samples.M14=$${nosw_bin_bytes} B$${delta_msg} (0 software:: symbols, --renderer=software exit 1 UnsupportedMode, GPU smoke PASS)"; \
-	if [ "$${KEEP_AOT_PUBLISH:-0}" != "1" ]; then rm -rf "$$pub_nosw" "samples/Ravia.Samples.M14/bin/Release/net11.0/osx-arm64" "samples/Ravia.Samples.M14/obj/Release/net11.0/osx-arm64"; fi
 
 docs: ## Build Ravia UI Learn site and API reference (DocFX metadata + Astro Starlight)
 	$(call dx_time,docs.restore) dotnet tool restore
@@ -571,22 +521,28 @@ check-boundaries: ## Enforce DX2 manifest ownership, forbidden dependency closur
 
 ci: check-boundaries fmt-check lint model-tool-test coverage ## Run full integration CI quality gates (boundaries, fmt-check, lint, model tests, >= 90% coverage)
 
-clean: ## Remove .NET, Rust, and coverage build artifacts
+clean: ## Remove .NET, Rust, developer-cache, and coverage build artifacts
 	@# Not `cargo clean`: it would remove only the link and leave the kept build behind.
 	rm -rf native/target/* native/target/.[!.]* samples/Ravia.Samples.M6b/rust/target/* samples/Ravia.Samples.M6b/rust/target/.[!.]*
+	python3 -B tools/validation/cleanup.py purge-dev-cache
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet clean $(DOTNET_SLN); \
 	fi
 	rm -rf target TestResults tests/*/TestResults BenchmarkDotNet.Artifacts artifacts/nuget *.profraw *.profdata learn/_site learn/.astro learn/api/*.yml learn/api/.manifest learn/src/content/docs/api learn/obj
 
-clean-temp: ## Remove disposable test results, AOT/mobile caches, llvm-cov/no-software/M6b Cargo caches, Learn build outputs, and packed artifacts (keeps desktop debug/release and three caches warm)
-	rm -rf TestResults tests/*/TestResults samples/*/bin/Release/aot-publish samples/*/bin/Release/aot-publish-nosw samples/*/bin/Release/net11.0/osx-arm64 samples/*/obj/Release/net11.0/osx-arm64 samples/*/bin/Release/net11.0-ios* samples/*/obj/Release/net11.0-ios* samples/*/bin/Release/net11.0-android* samples/*/obj/Release/net11.0-android* native/target/llvm-cov-target native/target/no-software native/target/aarch64-apple-ios native/target/aarch64-apple-ios-sim native/target/aarch64-linux-android native/target/xcframework samples/Ravia.Samples.M6b/rust/target/* learn/_site learn/.astro learn/api learn/src/content/docs/api learn/obj tools/rider-plugin/build artifacts/nuget artifacts/coverage artifacts/previews artifacts/web-e2e artifacts/web-parity *.profraw *.profdata BenchmarkDotNet.Artifacts
+clean-dev-cache: ## Remove this worktree's bounded developer cache (artifacts/rust-developer/)
+	python3 -B tools/validation/cleanup.py purge-dev-cache
 
-disk-usage: ## Show top workspace, Rust target, and /tmp/ravia-* disk consumers
+clean-temp: ## Remove disposable test results, AOT/mobile caches, llvm-cov/no-software/M6b Cargo caches, Learn build outputs, and packed artifacts (keeps desktop debug/release and valid developer cache warm)
+	rm -rf TestResults tests/*/TestResults samples/*/bin/Release/aot-publish samples/*/bin/Release/aot-publish-nosw samples/*/bin/Release/aot-publish-sw-disabled samples/*/bin/Release/net11.0/osx-arm64 samples/*/obj/Release/net11.0/osx-arm64 samples/*/bin/Release/net11.0-ios* samples/*/obj/Release/net11.0-ios* samples/*/bin/Release/net11.0-android* samples/*/obj/Release/net11.0-android* native/target/llvm-cov-target native/target/no-software native/target/aarch64-apple-ios native/target/aarch64-apple-ios-sim native/target/aarch64-linux-android native/target/xcframework samples/Ravia.Samples.M6b/rust/target/* learn/_site learn/.astro learn/api learn/src/content/docs/api learn/obj tools/rider-plugin/build artifacts/nuget artifacts/coverage artifacts/previews artifacts/web-e2e artifacts/web-parity *.profraw *.profdata BenchmarkDotNet.Artifacts
+
+disk-usage: ## Show top workspace, Rust target, developer cache, and /tmp/ravia-* disk consumers
 	@echo "=== Workspace ==="
 	@du -sh . * 2>/dev/null | sort -hr | head -n 12
 	@echo "=== native/target ==="
 	@du -sh native/target/* 2>/dev/null | sort -hr || true
+	@echo "=== artifacts/rust-developer (retained, separate from 0 disposable residual) ==="
+	@python3 -B -c "from pathlib import Path; import sys; sys.path.insert(0, 'tools/validation'); import developer_cache as dc; s = dc.stats(Path('.')); print(f\"{s['retained_bytes'] / 1e6:.2f} MB across {s['entry_count']} entries (engine={s['by_kind']['engine']['entries']}, crate={s['by_kind']['crate']['entries']})\")"
 	@echo "=== /tmp/ravia-* ==="
 	@du -shc /tmp/ravia-* 2>/dev/null | sort -hr | head -n 10 || echo "none"
 

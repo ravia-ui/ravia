@@ -43,9 +43,14 @@ public partial class LaneEShowcasePage : RaviaComponent
     public LaneEShowcasePage()
     {
         RaviaNativeRendererCapabilities caps = RaviaSoftwareRenderer.QueryNativeCapabilities();
+        bool hasPolicySwitch = AppContext.TryGetSwitch("Ravia.EnableSoftwareRenderer", out bool policyEnabled);
+        bool isMobile = OperatingSystem.IsIOS() || OperatingSystem.IsAndroid();
+        string managedPolicy = isMobile
+            ? (hasPolicySwitch && policyEnabled ? "DirectOnly" : "Disabled")
+            : (!hasPolicySwitch || policyEnabled ? "Allowed" : "Disabled");
         _capsSummary = string.Create(
             CultureInfo.InvariantCulture,
-            $"ABI v{caps.AbiVersion} · SoftwareCompiled={caps.IsSoftwareCompiled} · HwProbe={caps.IsHardwareProbeSupported} · SysSwProbe={caps.IsSystemSoftwareProbeSupported} · MaxBuf={caps.MaxCpuBufferMiB} MiB · Cache={caps.DefaultCpuImageCacheMiB} MiB");
+            $"ABI v{caps.AbiVersion} · Compiled={caps.IsSoftwareCompiled} · Policy={managedPolicy} · HwProbe={caps.IsHardwareProbeSupported} · MaxBuf={caps.MaxCpuBufferMiB} MiB · Cache={caps.DefaultCpuImageCacheMiB} MiB");
 
         _budget1xText = FormatResolutionBudget(960u, 620u);
         _budget2xText = FormatResolutionBudget(1920u, 1240u);
@@ -58,7 +63,7 @@ public partial class LaneEShowcasePage : RaviaComponent
         _cliSummary = string.Create(
             CultureInfo.InvariantCulture,
             $"Process Policy: {processResolution.EffectiveMode} (Source={processResolution.Source}, PreferSysSw={processResolution.PreferSystemSoftwareAdapter}) · CLI: ravia run/preview --renderer software");
-        _packagingSummary = "SW3 Release (Apple Silicon): 960x620@1x p95 0.25/0.74/3.56 ms · 2x 12.30 ms · 4K 63.28 MiB · 0 B GC · SW4 AOT delta +113 KiB (mobile omitted)";
+        _packagingSummary = "SW3 Release (Apple Silicon): 960x620@1x p95 0.25/0.74/3.56 ms · 2x 12.30 ms · 4K 63.28 MiB · 0 B GC · Unified engine (managed policy switch)";
 
         RecomputePolicyLabels();
     }

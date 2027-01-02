@@ -77,4 +77,53 @@ public sealed class ModelResolverTests
         Assert.Contains("models/fox.glb", source.ToString());
         Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && d.Location.SourceTree == source);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnrelatedCSharpEdit_KeepsModelResolverStepCached(bool enabled)
+    {
+        var parse = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        SyntaxTree tree1 = CSharpSyntaxTree.ParseText("namespace Demo { public sealed class Helper { public int Value() => 1; } }", parse);
+        var comp1 = RazorParserTests.CreateBaseCompilation(tree1);
+
+        var driverOpts = new GeneratorDriverOptions(
+            disabledOutputs: IncrementalGeneratorOutputKind.None,
+            trackIncrementalGeneratorSteps: true);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [new RaviaRazorGenerator().AsSourceGenerator()],
+            parseOptions: parse,
+            optionsProvider: new Provider(new Options("models/a.glb", enabled)),
+            driverOptions: driverOpts);
+
+        driver = driver.RunGenerators(comp1);
+        SyntaxTree tree2 = CSharpSyntaxTree.ParseText("namespace Demo { public sealed class Helper { public int Value() => 2; } }", parse);
+        var comp2 = comp1.ReplaceSyntaxTree(tree1, tree2);
+        driver = driver.RunGenerators(comp2);
+
+        GeneratorRunResult run2 = driver.GetRunResult().Results.Single();
+        Assert.True(run2.TrackedSteps.TryGetValue("RaviaModelResolver", out var steps), "Tracked step 'RaviaModelResolver' missing.");
+        Assert.NotEmpty(steps);
+        foreach (IncrementalGeneratorRunStep step in steps)
+        {
+            foreach ((_, IncrementalStepRunReason reason) in step.Outputs)
+            {
+                Assert.True(
+                    reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+                    $"Expected Cached or Unchanged on unrelated C# edit, got {reason}.");
+            }
+        }
+
+        // Changing the asset manifest must invalidate and regenerate ModelAssets.g.cs when enabled.
+        if (enabled)
+        {
+            driver = driver.WithUpdatedAnalyzerConfigOptions(new Provider(new Options("models/a.glb|models/b.bin", true)));
+            driver = driver.RunGenerators(comp2);
+            GeneratorRunResult run3 = driver.GetRunResult().Results.Single();
+            Assert.True(run3.TrackedSteps.TryGetValue("RaviaModelResolver", out var steps3));
+            Assert.Contains(steps3.SelectMany(static s => s.Outputs), static o => o.Reason is IncrementalStepRunReason.Modified or IncrementalStepRunReason.New);
+            var generated = run3.GeneratedSources.Single(s => s.HintName == "ModelAssets.g.cs");
+            Assert.Contains("models/b.bin", generated.SourceText.ToString(), StringComparison.Ordinal);
+        }
+    }
 }

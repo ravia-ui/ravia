@@ -27,7 +27,7 @@ internal sealed record AddFeatureSpec(
     string? AndroidUseMethod,
     IReadOnlyList<AddFeaturePermission> Permissions,
     bool IsTestOnly = false,
-    string? RepoNativeFlavor = null,
+    bool WireCoreOnHeads = false,
     string? RepoAnalyzerProjectId = null,
     string? WebPackageId = null,
     string? WebNamespace = null,
@@ -252,7 +252,7 @@ internal static class AddFeatureCatalog
         new(
             Key: "three",
             Aliases: ["3d"],
-            Description: "Real-time wgpu 3D PBR scene graph and <ThreeViewport> component (opt-in three native flavor).",
+            Description: "Real-time wgpu 3D PBR scene graph and <ThreeViewport> component (optional managed 3D package over the unified native engine).",
             CorePackageId: "Ravia.Three",
             ApplePackageId: null,
             AndroidPackageId: null,
@@ -264,7 +264,7 @@ internal static class AddFeatureCatalog
             AndroidUseMethod: null,
             Permissions: [],
             IsTestOnly: false,
-            RepoNativeFlavor: "three",
+            WireCoreOnHeads: true,
             SupportsWeb: false),
         new(
             Key: "testing",

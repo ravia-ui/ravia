@@ -21,10 +21,15 @@ public sealed unsafe class RaviaSoftwareRenderer : ICpuPixelProducer, IRaviaCont
     /// <summary>
     /// Creates a native CPU software renderer configured with <paramref name="options"/>.
     /// Throws <see cref="RaviaNativeException"/> on failure (e.g., <see cref="RaviaStatus.Unsupported"/>
-    /// when built with <c>--no-default-features</c> or on default mobile targets).
+    /// when disabled by managed <c>RaviaEnableSoftwareRenderer</c> policy or when omitted from a custom native build).
     /// </summary>
     public RaviaSoftwareRenderer(in RaviaSoftwareRendererOptions options)
     {
+        if (!RaviaSoftwareRendererPolicy.IsAllowed)
+        {
+            RaviaNativeException.ThrowIfFailed("ravia_software_create", RaviaStatus.Unsupported);
+        }
+
         RaviaSoftwareRendererOptions local = options;
         nint handle = 0;
         RaviaStatus status = NativeMethods.SoftwareCreate(&local, &handle);
@@ -57,12 +62,19 @@ public sealed unsafe class RaviaSoftwareRenderer : ICpuPixelProducer, IRaviaCont
     }
 
     /// <summary>
-    /// Attempts to create a <see cref="RaviaSoftwareRenderer"/> without throwing on expected native errors.
+    /// Attempts to create a <see cref="RaviaSoftwareRenderer"/> without throwing on expected native
+    /// or managed policy errors (0 B managed allocation when rejected).
     /// </summary>
     public static RaviaStatus TryCreate(
         in RaviaSoftwareRendererOptions options,
         out RaviaSoftwareRenderer? renderer)
     {
+        if (!RaviaSoftwareRendererPolicy.IsAllowed)
+        {
+            renderer = null;
+            return RaviaStatus.Unsupported;
+        }
+
         RaviaSoftwareRendererOptions local = options;
         nint handle = 0;
         RaviaStatus status = NativeMethods.SoftwareCreate(&local, &handle);

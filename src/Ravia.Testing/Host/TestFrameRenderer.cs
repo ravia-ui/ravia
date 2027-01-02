@@ -238,6 +238,44 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
             return;
         }
 
+        if (_cpuProducerFactory is null)
+        {
+            RaviaSoftwareRendererPolicyState policy = RaviaSoftwareRendererPolicy.Current;
+            bool isAllowed = fromAutoFallback
+                ? policy.IsHostAutomaticFallbackAllowed
+                : policy.IsDirectCreationAllowed;
+            if (!isAllowed)
+            {
+                if (recordStartupAttempts)
+                {
+                    RecordStartupAttempt(new RaviaRendererAttemptRecord(
+                        AttemptIndex: (uint)_startupAttempts.Count,
+                        BackendKind: RaviaRendererBackendKind.BuiltInCpu,
+                        FailureStage: RaviaRendererFailureStage.UnsupportedMode,
+                        StatusCode: (uint)RaviaStatus.Unsupported,
+                        Succeeded: false));
+                }
+
+                RaviaRendererFailureStage terminalStage = fromAutoFallback
+                    ? RaviaRendererFailureStage.AllBackendsFailed
+                    : RaviaRendererFailureStage.UnsupportedMode;
+                string policyDetail = s_nativeSoftwareCompiled
+                    ? RaviaSoftwareRendererPolicy.FormatDisabledDetail(policy, forHostAutomaticFallback: fromAutoFallback)
+                    : "Built-in CPU software renderer is not compiled into this build (IsSoftwareCompiled == false).";
+                _lastFailureStage = terminalStage;
+                _lastFailure = new RaviaRendererFailureInfo(
+                    RequestedMode: _resolution.RequestedMode,
+                    FailureStage: terminalStage,
+                    StatusCode: (uint)RaviaStatus.Unsupported,
+                    AttemptCount: _startupAttempts.Count,
+                    Summary: fromAutoFallback
+                        ? "GPU initialization failed and built-in CPU fallback is disabled by managed configuration."
+                        : RaviaSoftwareRendererPolicy.FormatDisabledSummary(policy, forHostAutomaticFallback: false),
+                    Detail: $"{policyDetail} (SoftwareCompiled={s_nativeSoftwareCompiled})");
+                throw new RaviaRendererSelectionException(_lastFailure.Value);
+            }
+        }
+
         ICpuPixelProducer? created;
         try
         {
@@ -648,8 +686,9 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
             : RaviaRendererFailureStage.AdapterEnumeration;
         _lastFailureStage = gpuStage;
 
-        if (_resolution.EffectiveMode == RaviaRendererMode.Auto &&
-            (_cpuProducerFactory is not null || s_nativeSoftwareCompiled))
+        bool autoFallbackAllowedByPolicy = _cpuProducerFactory is not null ||
+            (s_nativeSoftwareCompiled && RaviaSoftwareRendererPolicy.IsHostFallbackAllowed);
+        if (_resolution.EffectiveMode == RaviaRendererMode.Auto && autoFallbackAllowedByPolicy)
         {
             if (_headless is not null)
             {
@@ -669,10 +708,14 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
             return;
         }
 
+        bool cpuBlockedByPolicy = _resolution.EffectiveMode == RaviaRendererMode.Auto &&
+            _cpuProducerFactory is null &&
+            s_nativeSoftwareCompiled &&
+            !RaviaSoftwareRendererPolicy.IsHostFallbackAllowed;
         if (recordStartupAttempts &&
             _resolution.EffectiveMode == RaviaRendererMode.Auto &&
             _cpuProducerFactory is null &&
-            !s_nativeSoftwareCompiled)
+            (!s_nativeSoftwareCompiled || !RaviaSoftwareRendererPolicy.IsHostFallbackAllowed))
         {
             RecordStartupAttempt(new RaviaRendererAttemptRecord(
                 AttemptIndex: (uint)_startupAttempts.Count,
@@ -689,12 +732,16 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         _lastFailure = new RaviaRendererFailureInfo(
             RequestedMode: _resolution.RequestedMode,
             FailureStage: terminalStage,
-            StatusCode: (uint)status,
+            StatusCode: cpuBlockedByPolicy ? (uint)RaviaStatus.Unsupported : (uint)status,
             AttemptCount: _startupAttempts.Count,
             Summary: _resolution.EffectiveMode == RaviaRendererMode.HardwareOnly
                 ? "HardwareOnly GPU renderer initialization failed."
-                : "All permitted GPU and CPU renderer backends failed.",
-            Detail: $"EffectiveMode={_resolution.EffectiveMode}, Flags={flags}, Status={status}");
+                : (cpuBlockedByPolicy
+                    ? "All permitted GPU renderers failed and built-in CPU fallback is disabled by managed configuration."
+                    : "All permitted GPU and CPU renderer backends failed."),
+            Detail: cpuBlockedByPolicy
+                ? $"Final stage UnsupportedMode: {RaviaSoftwareRendererPolicy.FormatDisabledDetail(RaviaSoftwareRendererPolicy.Current, forHostAutomaticFallback: true)} (SoftwareCompiled=true, GpuStatus={status})"
+                : $"EffectiveMode={_resolution.EffectiveMode}, Flags={flags}, Status={status}");
         throw new RaviaRendererSelectionException(_lastFailure.Value);
     }
 

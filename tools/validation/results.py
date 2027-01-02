@@ -527,9 +527,11 @@ def read_cargo_package(text, expected_crate=None, expected_features=None, expect
     elif saw_binary_header:
         bin_paths = [sec["bin_path"].replace("\\", "/") for sec in sections if sec["bin_path"]]
         if any("/target/three/" in p for p in bin_paths):
-            evidence.native_flavor = "three"
+            evidence.native_flavor = "unknown"
+            evidence.problems.append("Observed retired '/target/three/' Cargo binary path in unified engine")
         elif any("/target/no-software/" in p for p in bin_paths):
-            evidence.native_flavor = "no-software"
+            evidence.native_flavor = "unknown"
+            evidence.problems.append("Observed retired '/target/no-software/' Cargo binary path in unified engine")
         elif not require_metadata:
             evidence.native_flavor = "default"
     if expected_features is not None:

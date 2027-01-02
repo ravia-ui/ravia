@@ -3,7 +3,7 @@
 from acceptance import AcceptanceFixture, _apply_disposable_edit, edited, swap
 
 W6_NATIVE_SUITES = frozenset({
-    "test.native.paint", "test.native.gpu", "test.native.gpu.three", "test.native.software",
+    "test.native.paint", "test.native.gpu", "test.native.three", "test.native.software",
 })
 
 
@@ -22,19 +22,19 @@ def renderer_fixtures(checks, tree, all_suites):
             required={"fmt.rust", "test.native.paint", "test.native.gpu", "test.native.software",
                       "test.native.consumers", "test.engine", "test.rendering", "test.samples.m14"},
             siblings=all_suites,
-            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"}),
+            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.m6b"}),
             required_scope="private",
             required_quick_checks=frozenset({"fmt.rust", "test.native.paint"}),
-            forbidden_quick_checks=(all_suites - {"test.native.paint"}) | {"rust.coverage.default", "rust.coverage.three"},
-            required_integration_extras=frozenset({"rust.coverage.default", "rust.coverage.three", "rust.software-optout", "native.modes", "aot.M14", "aot.M16"}),
+            forbidden_quick_checks=(all_suites - {"test.native.paint"}) | {"rust.coverage.default"},
+            required_integration_extras=frozenset({"rust.coverage.default", "native.modes", "aot.M14", "aot.M16"}),
         ))
         out.append(edited(
             "paint-public",
             "Public signature change in ravia_paint widens to renderers, coverage, and managed consumers",
             tree, paint_rs, swap("pub const THEME_COLOR_ID_SURFACE: u16 = 2;", "pub const THEME_COLOR_ID_SURFACE: u16 = 3;"),
             required={"fmt.rust", "test.native.paint", "test.native.gpu", "test.native.software",
-                      "rust.lint.default", "rust.lint.no-software", "rust.lint.three",
-                      "rust.coverage.default", "rust.coverage.three", "test.engine", "test.rendering", "test.macos", "test.three"},
+                      "rust.lint.default",
+                      "rust.coverage.default", "test.engine", "test.rendering", "test.macos", "test.three"},
             siblings=frozenset({"test.native.geometry", "rust.lint.m6b", "rust.coverage.m6b", "model.test"}),
             required_scope="public_surface",
         ))
@@ -53,8 +53,8 @@ def renderer_fixtures(checks, tree, all_suites):
             required_scope="private",
             required_quick_checks=frozenset({"fmt.rust", "test.native.geometry"}),
             required_quick_filters={"test.native.geometry": frozenset({"snap"})},
-            forbidden_quick_checks=(all_suites - {"test.native.geometry"}) | {"rust.coverage.default", "rust.coverage.three"},
-            required_integration_extras=frozenset({"rust.coverage.default", "rust.coverage.three", "rust.software-optout", "native.modes", "aot.M0", "aot.M14", "aot.M16"}),
+            forbidden_quick_checks=(all_suites - {"test.native.geometry"}) | {"rust.coverage.default"},
+            required_integration_extras=frozenset({"rust.coverage.default", "native.modes", "aot.M0", "aot.M14", "aot.M16"}),
         ))
 
     # 3. ravia_frame resolve_node_rtl (private vs public)
@@ -67,11 +67,11 @@ def renderer_fixtures(checks, tree, all_suites):
             required={"fmt.rust", "test.native.frame", "test.native.layout", "test.native.gpu", "test.native.software",
                       "test.native.consumers", "test.engine", "test.rendering", "test.integration", "test.samples.m14"},
             siblings=all_suites,
-            also_forbidden=frozenset({"rust.coverage.three", "rust.coverage.m6b"}),
+            also_forbidden=frozenset({"rust.coverage.m6b"}),
             required_scope="private",
             required_quick_checks=frozenset({"fmt.rust", "test.native.frame"}),
-            forbidden_quick_checks=(all_suites - {"test.native.frame"}) | {"rust.coverage.default", "rust.coverage.three"},
-            required_integration_extras=frozenset({"rust.coverage.three", "rust.software-optout", "native.modes"}),
+            forbidden_quick_checks=(all_suites - {"test.native.frame"}) | {"rust.coverage.default"},
+            required_integration_extras=frozenset({"native.modes"}),
         ))
 
     # 4. ravia_software private (zero GPU/wgpu)
@@ -83,14 +83,14 @@ def renderer_fixtures(checks, tree, all_suites):
             tree, sw_rs, note,
             required={"fmt.rust", "test.native.software", "test.native.consumers", "test.engine", "test.rendering", "test.tools", "test.samples.m14"},
             siblings=all_suites,
-            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"}),
+            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.m6b"}),
             required_scope="private",
             required_quick_checks=frozenset({"fmt.rust", "test.native.software"}),
-            forbidden_quick_checks=(all_suites - {"test.native.software"}) | {"rust.coverage.default", "rust.coverage.three"},
-            required_integration_extras=frozenset({"rust.coverage.default", "rust.software-optout", "native.modes", "aot.M14", "aot.M16"}),
+            forbidden_quick_checks=(all_suites - {"test.native.software"}) | {"rust.coverage.default"},
+            required_integration_extras=frozenset({"rust.coverage.default", "native.modes", "aot.M14", "aot.M16"}),
         ))
 
-    # 5. ravia_gpu private, private macOS vs shared Apple, and Three feature route
+    # 5. ravia_gpu private, private macOS vs shared Apple, generic dynamic conversion, ravia_three, and façade Three producer
     gpu_rs = "native/ravia_gpu/src/headless.rs"
     if gpu_rs in tree.files and "test.native.gpu" in checks:
         out.append(edited(
@@ -99,11 +99,11 @@ def renderer_fixtures(checks, tree, all_suites):
             tree, gpu_rs, note,
             required={"fmt.rust", "test.native.gpu", "test.native.consumers", "test.engine", "test.rendering", "test.samples.m14"},
             siblings=all_suites,
-            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"}),
+            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.m6b"}),
             required_scope="private",
             required_quick_checks=frozenset({"fmt.rust", "test.native.gpu"}),
-            forbidden_quick_checks=(all_suites - {"test.native.gpu"}) | {"rust.coverage.default", "rust.coverage.three"},
-            required_integration_extras=frozenset({"rust.coverage.default", "rust.coverage.three", "rust.software-optout", "native.modes", "aot.desktop", "aot.mobile-android", "aot.mobile-ios"}),
+            forbidden_quick_checks=(all_suites - {"test.native.gpu"}) | {"rust.coverage.default"},
+            required_integration_extras=frozenset({"rust.coverage.default", "native.modes", "aot.desktop", "aot.mobile-android", "aot.mobile-ios"}),
         ))
 
     macos_rs = "native/ravia_gpu/src/platform/apple/macos.rs"
@@ -136,20 +136,53 @@ def renderer_fixtures(checks, tree, all_suites):
             forbidden_integration_extras=frozenset({"build.android", "aot.mobile-android"}),
         ))
 
-    three_rs = "native/ravia_gpu/src/three_producer.rs"
-    if three_rs in tree.files and "test.native.gpu.three" in checks:
+    dyn_rs = "native/ravia_gpu/src/dynamic_convert.rs"
+    if dyn_rs in tree.files and "test.native.gpu" in checks:
         out.append(edited(
-            "gpu-three-producer-private",
-            "Private Three producer edit runs ravia_gpu with FEATURES=three without software or sibling suites",
-            tree, three_rs, note,
-            required={"fmt.rust", "test.native.gpu.three", "rust.lint.three", "rust.coverage.three",
-                      "test.three", "test.samples.m10", "test.three.video", "test.rendering"},
+            "gpu-dynamic-convert-private",
+            "Private dynamic conversion edit in ravia_gpu runs ravia_gpu standalone in quick and dynamic FFI + Three.Video consumers in affected",
+            tree, dyn_rs, note,
+            required={"fmt.rust", "test.native.gpu", "test.native.consumers", "test.three.video"},
             siblings=all_suites,
             also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.m6b"}),
             required_scope="private",
-            required_quick_checks=frozenset({"fmt.rust", "test.native.gpu.three"}),
-            forbidden_quick_checks=(all_suites - {"test.native.gpu.three"}) | {"rust.coverage.default"},
-            required_integration_extras=frozenset({"native.three-flavour", "aot.M10", "aot.mobile-android", "aot.mobile-ios", "package.verify-three"}),
+            required_quick_checks=frozenset({"fmt.rust", "test.native.gpu"}),
+            forbidden_quick_checks=(all_suites - {"test.native.gpu"}) | {"rust.coverage.default"},
+            required_affected_filters={"test.native.consumers": frozenset({"ffi_three::tests_dynamic::"})},
+            required_integration_extras=frozenset({"rust.coverage.default", "aot.M10", "aot.mobile-android", "aot.mobile-ios", "package.verify-three"}),
+        ))
+
+    three_scene_rs = "native/ravia_three/src/scene.rs"
+    if three_scene_rs in tree.files and "test.native.three" in checks:
+        out.append(edited(
+            "three-scene-private",
+            "Private ravia_three scene edit runs standalone ravia_three in quick without ravia_gpu or ravia_software, and Three/façade consumers in affected",
+            tree, three_scene_rs, note,
+            required={"fmt.rust", "test.native.three", "test.native.consumers", "test.three", "test.samples.m10"},
+            siblings=all_suites,
+            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.m6b"}),
+            required_scope="private",
+            required_quick_checks=frozenset({"fmt.rust", "test.native.three"}),
+            required_quick_filters={"test.native.three": frozenset({"tests_scene::"})},
+            forbidden_quick_checks=(all_suites - {"test.native.three"}) | {"rust.coverage.default"},
+            required_affected_filters={"test.native.consumers": frozenset({"tests_three_producer::", "ffi_three::tests::"})},
+            required_integration_extras=frozenset({"rust.coverage.default", "aot.M10", "aot.mobile-android", "aot.mobile-ios", "package.pack", "package.pack-optional", "package.verify", "package.verify-three"}),
+        ))
+
+    facade_three_rs = "native/ravia_native/src/three_producer.rs"
+    if facade_three_rs in tree.files and "test.native.consumers" in checks:
+        out.append(edited(
+            "facade-three-producer-private",
+            "Private Three viewport producer edit in ravia_native façade runs façade producer tests in quick and Three/viewport consumers in affected",
+            tree, facade_three_rs, note,
+            required={"fmt.rust", "test.native.consumers", "test.three", "test.samples.m10", "test.three.video", "test.rendering"},
+            siblings=all_suites,
+            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.m6b"}),
+            required_scope="private",
+            required_quick_checks=frozenset({"fmt.rust", "test.native.consumers"}),
+            required_quick_filters={"test.native.consumers": frozenset({"tests_three_producer::", "ffi_three::tests::submit_validates_and_draws_through_the_three_producer"})},
+            forbidden_quick_checks=(all_suites - {"test.native.consumers"}) | {"rust.coverage.default"},
+            required_integration_extras=frozenset({"rust.coverage.default", "aot.M10", "aot.mobile-android", "aot.mobile-ios", "package.verify-three"}),
         ))
 
     return out

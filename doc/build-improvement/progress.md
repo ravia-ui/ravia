@@ -1,48 +1,43 @@
 # Build improvement progress
 
-**2 January 2027 · W0–W4 verified. W5 is not released.** [Roadmap](roadmap.md) · [Plan](dx3.plan.md) · [Schedule](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Measurements](performance.md)
+**2 January 2027 · W0–W4 verified; W5 combined on `main` (20/21 + 5 superseded confirmed; `web.e2e` Run 2 open; commit awaiting approval). W6 is not released.** [Roadmap](roadmap.md) · [Plan](dx3.plan.md) · [Schedule](lanes/dx3.md) · [Checklist](milestones/dx3.md) · [Measurements](performance.md)
 
 ## Current handoff
 
-- **W4 passed its full combined wave run** on trees `092d0d1d` → `6cfa6ea9` (`22 / 22` + `5` superseded, `keep_results.py` `certifiable=True`, `5,966 / 5,966` cases across `35` suites at `90.11%` C# / `93.37%`/`93.46%`/`97.60%` Rust) after clearing Verifier D (`GO`), Fresh-Context Review (`clear`), Opus (`clear`), and Astra (`clear`, 3 rounds, 11/11 findings resolved). Committed on `main` and `refs/ravia/verified-integration` advanced. [Results, accepted timing reruns and limits](dx3-evidence.md#w4-results).
-- Check live Git state before dispatch. Preserve existing unrelated worktrees (`Ravia-UI`, `.worktrees/claude-port`, `.worktrees/lane-f`) and Feeds A/B. Any commit, push, worktree removal, or verified-ref advance requires explicit user approval.
-- **Next wave.** W4 is verified at `d9dc4ade`. [W5.1](dx3.plan.md#unified-engine) unifies the engine. [W5.2](dx3.plan.md#developer-cache) adds reuse between focused developer commands and eliminates duplicate compilation within eligible build runs. Both share **one full W5 integration**. Use [W4 lane costs](performance.md#w4-focused-build-costs) and [native overlap](performance.md#native-build-overlap). The [cleanup exception](rust-cleanup.md#w52-developer-cache) remains inactive until implemented and verified.
-- **Separate post-W4 issue slices (outside DX3 W5):** User approved `18-A`, `20-A` + `21-A` for standalone post-W4 slices and `19-A` for a post-DX3 mobile feature slice (tracked in `artifacts/dx3/w4/issues-18-21-triage.md`; zero edits in W4).
-- Physical devices (incl. Android hardware `MediaPlayer.SeekTo` proof for Video F5), DRM, Windows, Linux, live Billing/FCM credentials, and intermittent F22/F23 remain open. No new baseline campaign.
+- **W5 (W5.1 + W5.2) combined candidate is verified on `main` (uncommitted above `f1cec6f0`; verified ref still at W4 `d9dc4ade`)** across Run 2 (`cfc16a92`, 17 kept checks confirmed by Verifier D `VERDICT: CONFIRMED`) + Run 3 (`56436c4e`, `ci.full` + `validation.selftest` + `text.whitespace`): **20 / 21** active checks (+ `5` superseded) passed (`5,989` executed / `5,984` distinct managed cases across `35` suites at `90.10%` C# / `93.51%` unified Rust & `97.60%` M6b Rust, `768/768` `baseline-test`, `57/57` `ravia-model`, `0/80` fixtures & `0/238` consumers, `residual=0`) after clearing Verifier D (`W5.1 GO`, `W5.2 Round 2 GO`, `Keep-List CONFIRMED`), Antigravity Fresh-Context Review (`clear`), and Opus 5.6 Cross-Model Review (`3 rounds, clear`). [Results, timing retries, payload sizes, and open items](dx3-evidence.md#w5-results).
+- **Open pre-existing failure (kept un-overridden):** `web.e2e` Run 2 (`20270102T145234Z-903550dc`) failed Suite A post-boot `drainAndAssertIdleRaf(page, 350)` (`1` RAF, `htmlNeedsFrame=false, webGpuNeedsFrame=false`; Suite B passed; passed in Run 1 `99d7097c`; zero W5 Web edits). Kept strictly out of W5 scope per user decision; `refs/ravia/verified-integration` remains at W4 `d9dc4ade` pending separate user direction.
+- **Developer cache & build hygiene:** Bounded, content-validated worktree-local `RAVIA_DEV_CACHE=1` reuse (`artifacts/rust-developer/`, `4 GiB` default cap, APFS CoW, complete bypass on `affected`/`ci`/`coverage`/`pack`/`aot-check`/`ManagedOnly`/`none`/`Prebuilt`/`Release`/`CI`) is active and verified (`DataGridTests` `55.31 s → 14.13 s` with `0` Rust compiles; `ravia_three` `39.65 s → 6.89 s`; Audio/Camera `ManagedOnly` `47 s → 10.5 s`).
+- Check live Git state before dispatch. Preserve existing unrelated worktrees (`Ravia-UI`, `.worktrees/claude-port`, `.worktrees/lane-f`) and Feeds A/B. W5 lane worktrees (`lane-dx3-w5-{a,b,c}`) remain until explicitly authorized for removal. Any commit, push, worktree removal, or verified-ref advance requires explicit user approval.
+- **Separate post-W4 issue slices (outside DX3 W5):** User approved `18-A`, `20-A` + `21-A` for standalone post-W4 slices and `19-A` for a post-DX3 mobile feature slice (tracked in `artifacts/dx3/w4/issues-18-21-triage.md`; zero edits in W5).
+- Linux Source NativeAOT link of the unified engine (`LinkStandardCPlusPlusLibrary=true`), Linux/Windows builds, physical devices (incl. Android hardware `MediaPlayer.SeekTo` proof for Video F5), DRM, live Billing/FCM credentials, intermittent `F22`/`F23`, and the Run 2 pre-existing `web.e2e` boot-settle flake remain open. No new baseline campaign.
 
 ## Next-session prompt
 
-Sending this prompt releases DX3 W5 (W5.1 + W5.2 sharing one combined integration run). Separate post-W4 slices for issues #18–21 are not authorized unless explicitly added.
+Sending this prompt releases DX3 W6 after W5 is committed on `main` (and after deciding whether to fix the pre-existing `web.e2e` post-boot settle race and advance `refs/ravia/verified-integration`). Separate post-W4 slices for issues #18–21 are not authorized unless explicitly added.
 
 ```text
-Start DX3 W5 as integration coordinator. I release W5.1 and W5.2 as one wave.
+Start DX3 W6 as integration coordinator. I release W6.
 
-Read AGENTS.md and doc/build-improvement/{progress.md,dx3.plan.md §8,
+Read AGENTS.md and doc/build-improvement/{progress.md,dx3.plan.md,
 lanes/dx3.md,milestones/dx3.md,rust-cleanup.md,performance.md,dx3-evidence.md}.
-Check main, status, worktrees, Feeds A/B and the live verified ref. W4 was
-verified at d9dc4ade. Review the intervening diff and use current main HEAD
-as the task base. Reuse saved W4 measurements. No new baseline campaign.
+Check main, status, worktrees, Feeds A/B and the live verified ref.
+Reuse saved W5 measurements. No new baseline campaign.
 
-Record owners, ABI, targets, consumers, assertions and expected builds with
-verifier D. Split boundaries.py before adding rules. Run A–C in parallel
-in separate worktrees. Keep shared registration with the coordinator.
+Record owners, shared writers, safety bounds and expected outcomes with
+verifier D before starting A–C in separate worktrees. Keep shared
+registration with the coordinator.
 
-W5.1 — A unifies the native engine, moves the Three adapter to the façade
-and enables independent renderer tests. B implements managed software
-permission, keeping GPU default and mobile fallback off. C consolidates
-native payloads and preserves package upgrades. D checks the combined tree.
-
-W5.2 — Use that same tree without an intervening commit or full run.
-A fixes managed invalidation and investigates Audio and Camera startup.
-B implements bounded, validated developer reuse across focused commands,
-native stamps and AOT producer reuse. C verifies staging, samples and package
-isolation. D proves actual compiler counts, loaded bytes, fresh test results,
-invalidation, cleanup and complete cache bypass for affected and full gates.
+A reduces demonstrated duplicate CI work and evaluates the second-group
+barrier. B proves speed, resource safety and exact parity for promoted
+bounded groups while keeping other combinations serial. C optimizes pack
+traversal and isolated Android probes while preserving Feeds A/B, M2c/M10,
+and device/simulator + dev/Release obligations. D verifies exact results,
+safe writes, memory, overlap and speed.
 
 Follow AGENTS.md for lane checks and fresh-context review. Seek approval
-before one full combined W5 run on main. Ask separately before merging,
+before one full combined W6 run on main. Ask separately before merging,
 committing, pushing, moving the verified ref or removing worktrees.
-Keep issues #18–21 separate. Stop after W5.
+Keep issues #18–21 separate. Stop after W6.
 ```
 
 ## DX2 closing record
@@ -58,6 +53,7 @@ Keep issues #18–21 separate. Stop after W5.
 
 ## Session log
 
+- 2027-01-02 · **Combined and verified DX3 W5 (W5.1 + W5.2) on `main` (uncommitted, awaiting approvals).** Split `boundaries.py`, unified `ravia_native` across desktop/iOS/Android (severing `ravia_gpu -> ravia_three` and enabling `test.native.three`), implemented internal managed `Ravia.EnableSoftwareRenderer` permission (0 new public APIs, 0 B GC rejection, mobile fallback always off), consolidated `Ravia.Native.*` payloads with dependency-only `Ravia.Native.Three.*` compat shims, eliminated `31.8 s`/`12.3 s` Audio/Camera Swift builds in `ManagedOnly` runs, fixed 2 Roslyn generator caching bugs, implemented Stamp v2 + bounded worktree-local `RAVIA_DEV_CACHE=1` reuse (`DataGridTests` `55.31 s → 14.13 s`, `ravia_three` `39.65 s → 6.89 s`, `0` Rust compiles, complete gate bypass), and hardened normal-loader identity + conflicting-`bin` staging. Cleared Verifier D (`W5.1 GO`, `W5.2 Round 2 GO`, `Keep-List CONFIRMED`), Fresh-Context (`clear`), and Opus 5.6 (`3 rounds, clear`). Verified `20/21` active checks (+ `5` superseded) across `cfc16a92` + `56436c4e` (`5,989` executed / `5,984` distinct managed cases at `90.10%` C#, `93.51%`/`97.60%` Rust, `768/768` selftest, `residual=0`), leaving unrelated pre-existing Run 2 `web.e2e` boot-settle flake open and issues `#18–21` separate. [Results](dx3-evidence.md#w5-results).
 - 2027-01-02 · **Verified DX3 W4 on `main`.** Three parallel lanes + Verifier D (`GO`) + Fresh-Context (`clear`) + Opus (`clear`) + Astra (`clear`, 3 rounds, 11/11 resolved). Extracted `Ravia.Navigation.Tests`, `Ravia.RichText.Tests`, and `Ravia.Controls.Rendering.Tests` (cutting DataGrid affected cases `2,660 → 153`, Integration `79 → 3`), fixed Video F1–F5 preserving all 27 public types and third-party players, split Maps/MapLibre and Audio/Camera/Billing/WebView/Push modules with lean Android probes, and fixed the pre-existing M10 `ShadowGallery.Start()` counter-reset bug caught in Run 1. Certified `22/22` checks (+ 5 superseded) on `092d0d1d` → `6cfa6ea9` (`5,966/5,966` across 35 suites, `90.11%` C# / `93.37%`/`93.46%`/`97.60%` Rust, `keep_results.py` `certifiable=True`), triaged issues #18–21 separately (`18-A`, `19-A`, `20-A`, `21-A` approved for post-W4 slices), advanced `refs/ravia/verified-integration`, pushed `main`, and cleaned up W4 lane worktrees. [Results](dx3-evidence.md#w4-results).
 - 2027-01-01 · **Verified DX3 W3 on `main`.** Three lanes and an independent verifier. The C#/Rust layout proof runs without hosts and controls, 15 runtime cases left the Portable suite, every dropped Android frame has an exactly-once proof, and a filter without a match fails. No C# product file changed and no project was added. 22 of 22 checks, desktop AOT after an accepted rerun. [Results](dx3-evidence.md#w3-results).
 - 2027-01-01 · **Made the Integration suite faster.** Its groups run in the repository and in two copies at the same time. 12.5 min instead of 17 in `make ci`, and about 10 min expected after faster copying. No test lost. The user replaced the full run with one `make ci`. [Results](dx3-evidence.md#faster-integration-suite).

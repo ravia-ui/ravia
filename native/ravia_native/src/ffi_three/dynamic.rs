@@ -2,7 +2,7 @@
 use super::{ffi_catch, shared_from_handle, AssertUnwindSafe, RaviaStatus, ThreeRendererShared};
 use crate::abi::{validate_frame_packet, FramePacket, ThemePalette};
 use crate::abi_video::RaviaVideoFrameMeta as Meta;
-use crate::gpu::three_producer::{
+use crate::gpu::dynamic_convert::{
     canvas::{self, Canvas},
     video::{Frame, Video},
     Surface,
@@ -121,6 +121,11 @@ static NEXT: AtomicUsize = AtomicUsize::new(1);
 static TOKENS: Mutex<BTreeMap<usize, Weak<AtomicBool>>> = Mutex::new(BTreeMap::new());
 thread_local! {
     static BRIDGES: RefCell<BTreeMap<usize, Bridge>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+#[cfg(test)]
+pub fn thread_bridge_count() -> usize {
+    BRIDGES.with(|cache| cache.borrow().len())
 }
 
 fn with_bridges(

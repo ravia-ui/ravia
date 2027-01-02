@@ -966,7 +966,6 @@ dependencies = [
  "ravia_images",
  "ravia_paint",
  "ravia_text",
- "ravia_three",
  "raw-window-handle",
  "tiny-skia",
  "wgpu",

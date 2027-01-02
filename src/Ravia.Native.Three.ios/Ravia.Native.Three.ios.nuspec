@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>Ravia.Native.Three.ios</id>
+    <version>$version$</version>
+    <authors>Ravia UI Contributors</authors>
+    <license type="expression">Apache-2.0</license>
+    <projectUrl>https://github.com/ravia-ui/ravia</projectUrl>
+    <repository type="git" url="https://github.com/ravia-ui/ravia.git" />
+    <icon>ravia-nuget-icon-128.png</icon>
+    <readme>README.md</readme>
+    <description>Compatibility shim for Ravia.Native.ios. Ravia UI now ships a single unified native engine (2D, Ravia.Three 3D, and software) in Ravia.Native.ios; depend directly on Ravia.Native.ios for new projects.</description>
+    <copyright>Copyright (c) Ravia UI Contributors</copyright>
+    <tags>ravia;ui;gpu;razor;nativeaot;3d;threejs;wgpu;cross-platform;csharp</tags>
+    <dependencies>
+      <group targetFramework="net11.0-ios16.0">
+        <dependency id="Ravia.Native.ios" version="[$version$]" exclude="Build,Analyzers" />
+      </group>
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="$repoRoot$/README.md" target="README.md" />
+    <file src="$repoRoot$/assets/brand/ravia-nuget-icon-128.png" target="ravia-nuget-icon-128.png" />
+  </files>
+</package>

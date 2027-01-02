@@ -73,6 +73,7 @@
     <Compile Include="../SharedData/M6a1ExternalTextureHostTestsSupport.cs" Link="SharedData/M6a1ExternalTextureHostTestsSupport.cs" />
     <Compile Include="../SharedData/M6a2ExternalTextureAhbTestsSupport.cs" Link="SharedData/M6a2ExternalTextureAhbTestsSupport.cs" />
     <Compile Include="../SharedData/M6c1aVisualPolishTestsSupport.cs" Link="SharedData/M6c1aVisualPolishTestsSupport.cs" />
+    <Compile Include="../SharedData/NativeLibraryIdentity.cs" Link="SharedData/NativeLibraryIdentity.cs" />
     <Compile Include="../SharedData/PreWave2AbiSyncTestsSupport.cs" Link="SharedData/PreWave2AbiSyncTestsSupport.cs" />
     <Compile Include="../SharedData/ProceduralMediaFixtures.cs" Link="SharedData/ProceduralMediaFixtures.cs" />
     <Compile Include="../SharedData/RecordingOverlayBackend.cs" Link="SharedData/RecordingOverlayBackend.cs" />

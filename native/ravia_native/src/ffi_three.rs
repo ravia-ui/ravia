@@ -1,4 +1,4 @@
-//! Panic-safe C ABI for `ravia_three` renderer instances (`--features three` builds only).
+//! Panic-safe C ABI for `ravia_three` renderer instances.
 //!
 //! A renderer handle is a `Box<Arc<ThreeRendererShared>>` turned into a raw pointer. Attaching it
 //! to a viewport (`PRODUCER_KIND_THREE`) clones the `Arc`, so destroying the handle while attached
@@ -12,8 +12,8 @@ use ravia_three::abi::{RaviaThreeAbiSizes, RaviaThreeFrameDesc, RaviaThreeInfo};
 use ravia_three::FrameInput;
 
 use crate::abi::{ffi_catch, RaviaStatus};
-use crate::gpu::three_producer::ThreeRendererShared;
 use crate::image_decode::RaviaDecodedImage;
+use crate::three_producer::ThreeRendererShared;
 
 mod animation;
 mod assets;
@@ -25,6 +25,9 @@ mod tests_dynamic;
 #[cfg(test)]
 mod tests_text;
 mod text;
+
+#[cfg(test)]
+pub use dynamic::thread_bridge_count as dynamic_bridge_count;
 
 type RendererBox = Arc<ThreeRendererShared>;
 

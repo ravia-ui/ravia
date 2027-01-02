@@ -66,11 +66,11 @@ def activation_fixtures(manifest, tree, all_suites):
                 }),
             },
             forbidden_affected_checks=(all_suites - mixed_req) | frozenset({
-                "rust.coverage.three", "rust.coverage.m6b", "model.test",
+                "rust.coverage.m6b", "model.test",
             }),
             required_quick_checks=frozenset({"fmt.managed", "fmt.rust", "test.maps", "test.native.geometry"}),
             forbidden_quick_checks=(all_suites - {"test.maps", "test.native.geometry"}) | {
-                "rust.coverage.default", "rust.coverage.three",
+                "rust.coverage.default",
             },
             required_quick_filters={
                 "test.maps": frozenset({"FullyQualifiedName~M5c1MapsProjectionGpxTests.WebMercator"}),
@@ -80,7 +80,7 @@ def activation_fixtures(manifest, tree, all_suites):
                 "test.maps": frozenset({"FullyQualifiedName~M5c1MapsProjectionGpxTests.PolylineSimplifier"}),
             },
             required_integration_extras=frozenset({
-                "aot.M5c2", "web.parity", "rust.coverage.three", "rust.software-optout", "native.modes",
+                "aot.M5c2", "web.parity", "native.modes",
             }),
             required_scope="private",
         ))
@@ -111,12 +111,12 @@ def activation_fixtures(manifest, tree, all_suites):
             lambda s: s + "\n// Disposable W7 private SQLite runtime note.\n",
             required={"fmt.managed", "test.sqlite", "test.macos"},
             siblings=all_suites,
-            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"}),
+            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.m6b"}),
             required_affected_filters={"test.macos": frozenset({"FullyQualifiedName~LaneDW4cSqliteTests"})},
             required_integration_extras=frozenset({"docs.build", "package.pack", "package.verify"}),
             required_scope="private",
             required_quick_checks=frozenset({"fmt.managed", "test.sqlite"}),
-            forbidden_quick_checks=(all_suites - {"test.sqlite"}) | {"rust.coverage.default", "rust.coverage.three"},
+            forbidden_quick_checks=(all_suites - {"test.sqlite"}) | {"rust.coverage.default"},
         ))
 
     return out

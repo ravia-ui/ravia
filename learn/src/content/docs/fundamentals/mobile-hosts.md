@@ -49,7 +49,7 @@ Safe-area tokens compose **additively** with fixed padding (`p-4 pt-safe` resolv
 
 ## Building Mobile Targets (`RaviaUi.slnx`)
 
-All desktop, `net11.0-ios`, and `net11.0-android` projects live in the single unified solution `RaviaUi.slnx`. Cross-check Rust mobile targets anytime with:
+All desktop, `net11.0-ios`, and `net11.0-android` projects live in the single unified solution `RaviaUi.slnx`. Both `Ravia.Native.ios` and `Ravia.Native.android-arm64` ship the unified `ravia_native` engine (including `Ravia.Three` 3D support), while mobile hosts remain strictly GPU-rendered (automatic mobile CPU fallback is always off; explicit direct `RaviaSoftwareRenderer` use requires `<RaviaEnableSoftwareRenderer>true</RaviaEnableSoftwareRenderer>`). Cross-check Rust mobile targets anytime with:
 
 ```bash
 make check-rust-mobile   # aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-linux-android

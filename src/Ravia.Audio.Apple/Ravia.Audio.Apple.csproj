@@ -10,6 +10,7 @@
     <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
     <_RaviaAudioAppleXcframework>$(MSBuildThisFileDirectory)native/build/RaviaAudioApple.xcframework</_RaviaAudioAppleXcframework>
     <RaviaAppleNativeXcframework>$(_RaviaAudioAppleXcframework)</RaviaAppleNativeXcframework>
+    <RaviaSkipAppleNativeBuild Condition="'$(RaviaSkipAppleNativeBuild)' == '' and ('$(RaviaNativeMode)' == 'ManagedOnly' or '$(RaviaSkipNativeLib)' == 'true') and '$(RaviaPackAudioNative)' != 'true'">true</RaviaSkipAppleNativeBuild>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-ios'">

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Ravia.Native.android-arm64</AssemblyName>
     <PackageId>Ravia.Native.android-arm64</PackageId>
-    <Description>Prebuilt Android arm64-v8a (16 KB ELF aligned) native Vulkan GPU/layout engine (libravia_native.so) for Ravia UI.</Description>
+    <Description>Prebuilt unified Android arm64-v8a (16 KB ELF aligned) native Vulkan GPU, layout, Ravia.Three 3D, and software engine (libravia_native.so) for Ravia UI.</Description>
 
     <EnableDefaultItems>false</EnableDefaultItems>
     <IncludeBuildOutput>false</IncludeBuildOutput>
@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Compile Remove="**/*" />
+    <None Include="../Ravia.Three/THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" />
     <None Include="buildTransitive/Ravia.Native.android-arm64.props" Pack="true" PackagePath="buildTransitive/Ravia.Native.android-arm64.props" />
     <None Include="buildTransitive/Ravia.Native.android-arm64.props" Pack="true" PackagePath="build/Ravia.Native.android-arm64.props" />
     <None Include="buildTransitive/Ravia.Native.android-arm64.targets" Pack="true" PackagePath="buildTransitive/Ravia.Native.android-arm64.targets" />

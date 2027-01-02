@@ -1,26 +1,10 @@
 //! Unit tests for `M14.0` software-rendering C-ABI types, checked CPU buffer math,
-//! adapter-selection report entrypoints, and validated `ravia_software_*` stubs.
+//! adapter-selection report entrypoints, and `ravia_software_*` pointer validation.
 
 use std::ffi::c_void;
 use std::ptr;
 
-#[cfg(not(any(
-    all(
-        feature = "software-renderer",
-        not(any(target_os = "ios", target_os = "android"))
-    ),
-    feature = "mobile-software-renderer"
-)))]
-use crate::abi::{FramePacket, RaviaRenderStats};
 use crate::abi::{RaviaImageCacheStats, RaviaStatus, RaviaSurfaceDesc, ThemePalette};
-#[cfg(not(any(
-    all(
-        feature = "software-renderer",
-        not(any(target_os = "ios", target_os = "android"))
-    ),
-    feature = "mobile-software-renderer"
-)))]
-use crate::abi_m14::CPU_PIXEL_FORMAT_RGBA8_PREMUL;
 use crate::abi_m14::{
     is_software_renderer_compiled, RaviaAdapterAttemptInfo, RaviaCpuPixelBufferView,
     RaviaGpuSelectionReport, RaviaNativeRendererCapabilities, RaviaSoftwareRendererOptions,
@@ -37,27 +21,8 @@ use crate::ffi_software::{
     ravia_software_detach_context, ravia_software_get_image_cache_stats, ravia_software_set_theme,
     ravia_surface_create_with_report,
 };
-#[cfg(not(any(
-    all(
-        feature = "software-renderer",
-        not(any(target_os = "ios", target_os = "android"))
-    ),
-    feature = "mobile-software-renderer"
-)))]
-use crate::ffi_software::{
-    ravia_software_destroy, ravia_software_release_pixels, ravia_software_render_frame,
-    ravia_software_resize, ravia_software_set_image_cache_budget, ravia_software_trim_image_cache,
-};
 use crate::gpu::{RaviaHeadless, RaviaSurface};
 use crate::ravia_headless_destroy;
-#[cfg(not(any(
-    all(
-        feature = "software-renderer",
-        not(any(target_os = "ios", target_os = "android"))
-    ),
-    feature = "mobile-software-renderer"
-)))]
-use crate::{ravia_context_create, ravia_context_destroy};
 
 #[test]
 fn m14_capabilities_query_reports_expected_fields_and_null_guard() {
@@ -87,8 +52,8 @@ fn m14_capabilities_query_reports_expected_fields_and_null_guard() {
         caps.flags & NATIVE_RENDERER_CAP_SYSTEM_SOFTWARE_PROBE_SUPPORTED,
         0
     );
-    let sw_flag_set = (caps.flags & NATIVE_RENDERER_CAP_SOFTWARE_COMPILED) != 0;
-    assert_eq!(sw_flag_set, is_software_renderer_compiled());
+    assert!(is_software_renderer_compiled());
+    assert_ne!(caps.flags & NATIVE_RENDERER_CAP_SOFTWARE_COMPILED, 0);
 }
 
 #[test]
@@ -246,237 +211,6 @@ fn m14_headless_report_entrypoint_validates_and_delegates() {
     } else {
         assert_eq!(report.selected_backend_kind, RENDERER_BACKEND_UNKNOWN);
     }
-}
-
-#[cfg(not(any(
-    all(
-        feature = "software-renderer",
-        not(any(target_os = "ios", target_os = "android"))
-    ),
-    feature = "mobile-software-renderer"
-)))]
-#[test]
-fn m14_software_create_resize_render_stubs_validate_cleanly() {
-    let mut ctx = ptr::null_mut();
-    assert_eq!(
-        unsafe { ravia_context_create(&raw mut ctx) },
-        RaviaStatus::Ok
-    );
-
-    let mut renderer: *mut c_void = ptr::null_mut();
-    let opts = RaviaSoftwareRendererOptions {
-        width: 320,
-        height: 240,
-        preferred_format: CPU_PIXEL_FORMAT_RGBA8_PREMUL,
-        flags: 0,
-        max_image_cache_bytes: 0,
-    };
-    assert_eq!(
-        unsafe { ravia_software_create(ptr::null(), &raw mut renderer) },
-        RaviaStatus::NullPointer
-    );
-    assert_eq!(
-        unsafe { ravia_software_create(&raw const opts, ptr::null_mut()) },
-        RaviaStatus::NullPointer
-    );
-    assert_eq!(
-        unsafe { ravia_software_create(&raw const opts, &raw mut renderer) },
-        RaviaStatus::Unsupported
-    );
-    assert!(renderer.is_null());
-
-    let dummy_handle = 0x1000_usize as *mut c_void;
-    let palette = ThemePalette {
-        colors: [[0.0; 4]; 64],
-    };
-    let mut stats = RaviaRenderStats {
-        draw_calls: 0,
-        instance_count: 0,
-        glyph_count: 0,
-        atlas_used_bytes: 0,
-    };
-    let packet = FramePacket::empty();
-
-    assert_eq!(
-        unsafe { ravia_software_resize(ptr::null_mut(), 64, 64) },
-        RaviaStatus::NullPointer
-    );
-    assert_eq!(
-        unsafe { ravia_software_resize(dummy_handle, 0, 64) },
-        RaviaStatus::InvalidArgument
-    );
-    assert_eq!(
-        unsafe { ravia_software_resize(dummy_handle, 16_384, 16_384) },
-        RaviaStatus::BudgetExceeded
-    );
-    assert_eq!(
-        unsafe { ravia_software_resize(dummy_handle, 64, 64) },
-        RaviaStatus::Unsupported
-    );
-    assert_eq!(
-        unsafe { ravia_software_set_theme(ptr::null_mut(), &raw const palette) },
-        RaviaStatus::NullPointer
-    );
-    assert_eq!(
-        unsafe { ravia_software_set_theme(dummy_handle, &raw const palette) },
-        RaviaStatus::Unsupported
-    );
-    assert_eq!(
-        unsafe {
-            ravia_software_render_frame(
-                ptr::null_mut(),
-                ctx,
-                &raw const packet,
-                &raw const palette,
-                &raw mut stats,
-            )
-        },
-        RaviaStatus::NullPointer
-    );
-    assert_eq!(
-        unsafe {
-            ravia_software_render_frame(
-                dummy_handle,
-                ctx,
-                &raw const packet,
-                &raw const palette,
-                &raw mut stats,
-            )
-        },
-        RaviaStatus::Unsupported
-    );
-    assert_eq!(unsafe { ravia_context_destroy(ctx) }, RaviaStatus::Ok);
-}
-
-#[cfg(not(any(
-    all(
-        feature = "software-renderer",
-        not(any(target_os = "ios", target_os = "android"))
-    ),
-    feature = "mobile-software-renderer"
-)))]
-#[test]
-fn m14_software_lease_and_copy_stubs_validate_cleanly() {
-    let dummy_handle = 0x1000_usize as *mut c_void;
-    let mut view = RaviaCpuPixelBufferView {
-        data_ptr: ptr::null(),
-        byte_length: 0,
-        width: 0,
-        height: 0,
-        stride_bytes: 0,
-        pixel_format: 0,
-        color_space: 0,
-        generation: 0,
-    };
-
-    assert_eq!(
-        unsafe { ravia_software_acquire_pixels(ptr::null_mut(), &raw mut view) },
-        RaviaStatus::NullPointer
-    );
-    assert_eq!(
-        unsafe { ravia_software_acquire_pixels(dummy_handle, &raw mut view) },
-        RaviaStatus::Unsupported
-    );
-    assert_eq!(
-        unsafe { ravia_software_release_pixels(ptr::null_mut()) },
-        RaviaStatus::NullPointer
-    );
-    assert_eq!(
-        unsafe { ravia_software_release_pixels(dummy_handle) },
-        RaviaStatus::Unsupported
-    );
-    assert_eq!(
-        unsafe {
-            ravia_software_copy_rgba8(
-                dummy_handle,
-                ptr::null_mut(),
-                16,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
-        },
-        RaviaStatus::NullPointer
-    );
-    assert_eq!(
-        unsafe {
-            ravia_software_copy_rgba8(
-                dummy_handle,
-                ptr::null_mut(),
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
-        },
-        RaviaStatus::Unsupported
-    );
-}
-
-#[cfg(not(any(
-    all(
-        feature = "software-renderer",
-        not(any(target_os = "ios", target_os = "android"))
-    ),
-    feature = "mobile-software-renderer"
-)))]
-#[test]
-fn m14_software_cache_and_lifecycle_stubs_validate_cleanly() {
-    let mut ctx = ptr::null_mut();
-    assert_eq!(
-        unsafe { ravia_context_create(&raw mut ctx) },
-        RaviaStatus::Ok
-    );
-
-    let dummy_handle = 0x1000_usize as *mut c_void;
-    let mut cache_stats = RaviaImageCacheStats {
-        resident_bytes: 0,
-        budget_bytes: 0,
-        atlas_image_count: 0,
-        standalone_image_count: 0,
-        atlas_allocated: 0,
-        reserved: 0,
-    };
-
-    assert_eq!(
-        unsafe { ravia_software_set_image_cache_budget(ptr::null_mut(), 1024) },
-        RaviaStatus::NullPointer
-    );
-    assert_eq!(
-        unsafe { ravia_software_set_image_cache_budget(dummy_handle, 1024) },
-        RaviaStatus::Unsupported
-    );
-    assert_eq!(
-        unsafe { ravia_software_trim_image_cache(ptr::null_mut(), ctx, 1) },
-        RaviaStatus::NullPointer
-    );
-    assert_eq!(
-        unsafe { ravia_software_trim_image_cache(dummy_handle, ctx, 1) },
-        RaviaStatus::Unsupported
-    );
-    assert_eq!(
-        unsafe { ravia_software_get_image_cache_stats(ptr::null_mut(), &raw mut cache_stats) },
-        RaviaStatus::NullPointer
-    );
-    assert_eq!(
-        unsafe { ravia_software_get_image_cache_stats(dummy_handle, &raw mut cache_stats) },
-        RaviaStatus::Unsupported
-    );
-    assert_eq!(
-        unsafe { ravia_software_detach_context(ptr::null_mut(), ptr::null_mut()) },
-        RaviaStatus::Ok
-    );
-    assert_eq!(
-        unsafe { ravia_software_detach_context(dummy_handle, ctx) },
-        RaviaStatus::Unsupported
-    );
-    assert_eq!(
-        unsafe { ravia_software_destroy(ptr::null_mut()) },
-        RaviaStatus::Ok
-    );
-    assert_eq!(
-        unsafe { ravia_software_destroy(dummy_handle) },
-        RaviaStatus::Unsupported
-    );
-    assert_eq!(unsafe { ravia_context_destroy(ctx) }, RaviaStatus::Ok);
 }
 
 #[test]

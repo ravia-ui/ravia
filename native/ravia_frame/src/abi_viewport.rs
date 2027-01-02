@@ -210,7 +210,7 @@ pub const PRODUCER_KIND_NONE: u32 = 0;
 /// Native producer kind: built-in producer clearing color (and depth) to [`RaviaNativeProducerArgs::clear`].
 pub const PRODUCER_KIND_CLEAR: u32 = 1;
 /// Native producer kind: `ravia_three` renderer referenced by [`RaviaNativeProducerArgs::handle`]
-/// (requires a native build with `--features three`).
+/// in the unified `ravia_native` engine.
 pub const PRODUCER_KIND_THREE: u32 = 2;
 
 /// Arguments for attaching a native viewport producer (`32` bytes, align `8`).

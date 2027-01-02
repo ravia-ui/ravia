@@ -59,7 +59,7 @@ def default_acceptance_fixtures(manifest, tree):
             forbidden_affected_checks=frozenset({
                 "test.rendering", "test.portable", "test.maps", "test.maplibre",
                 "test.compiler", "test.language-server", "test.web", "test.three",
-                "test.macos", "rust.coverage.default", "rust.coverage.three",
+                "test.macos", "rust.coverage.default",
                 "test.integration", "test.sqlite", "test.rust", "test.native.frame",
             }),
             required_affected_nodes=frozenset({"samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj"}),
@@ -209,7 +209,7 @@ def default_acceptance_fixtures(manifest, tree):
             required_affected_checks=frozenset({
                 "fmt.managed", "test.portable", "test.rendering", "test.maps",
                 "test.maplibre", "test.web", "test.three", "test.compiler",
-                "rust.coverage.default", "rust.coverage.three",
+                "rust.coverage.default",
                 *(("test.native.frame",) if "test.native.frame" in checks else ()),
                 *(("test.native.layout",) if "test.native.layout" in checks else ()),
                 *(ck for ck in ("test.native.images", "test.native.text", "test.engine") if ck in checks),
@@ -233,7 +233,7 @@ def default_acceptance_fixtures(manifest, tree):
         ctrl_forbidden = frozenset({
             "test.rendering", "test.maps", "test.maplibre", "test.three", "test.macos",
             "test.compiler", "test.language-server", "test.web",
-            "rust.coverage.default", "rust.coverage.three",
+            "rust.coverage.default",
             *(("test.runtime",) if "test.runtime" in checks else ()),
         })
         fixtures.append(AcceptanceFixture(
@@ -298,13 +298,13 @@ def default_acceptance_fixtures(manifest, tree):
             required_affected_filters={"test.rendering": frozenset({"FullyQualifiedName~OverlayPortalTests"})},
             forbidden_affected_checks=frozenset({
                 "test.maps", "test.maplibre", "test.compiler", "test.language-server",
-                "test.three", "test.web", "test.runtime", "test.controls", "rust.coverage.three",
+                "test.three", "test.web", "test.runtime", "test.controls",
                 "test.native.frame",
             }),
-            required_integration_extras=frozenset({"rust.coverage.three", "rust.software-optout", "native.modes"}),
+            required_integration_extras=frozenset({"native.modes"}),
             required_quick_checks=frozenset({"fmt.rust", "test.native.geometry"}),
             forbidden_quick_checks=frozenset({
-                "rust.coverage.default", "rust.coverage.three",
+                "rust.coverage.default",
                 "test.rendering", "test.maps", "test.maplibre", "test.three", "test.web", "test.runtime", "test.controls",
             }),
         ))
@@ -318,7 +318,7 @@ def default_acceptance_fixtures(manifest, tree):
             paths=(overlay_rs,),
             edits={overlay_rs: overlay_pub},
             required_affected_checks=frozenset({
-                "fmt.rust", "test.native.geometry", "rust.coverage.default", "rust.coverage.three", "test.rendering",
+                "fmt.rust", "test.native.geometry", "rust.coverage.default", "test.rendering",
                 *(("test.native.frame",) if "test.native.frame" in checks else ()),
             }),
             required_quick_checks=frozenset({"fmt.rust", "test.native.geometry"}),
@@ -348,7 +348,7 @@ def default_acceptance_fixtures(manifest, tree):
             required_affected_filters=moved,
             forbidden_affected_checks=frozenset({
                 "test.native.geometry", "test.maps", "test.three", "test.language-server",
-                "rust.coverage.default", "rust.coverage.three",
+                "rust.coverage.default",
             }),
             required_quick_checks=frozenset({"fmt.managed", "test.runtime"}),
             forbidden_quick_checks=frozenset({
@@ -381,7 +381,7 @@ SUITES = frozenset({
     "test.native.geometry", "test.native.frame",
     "test.integration", "test.rust", "test.sqlite",
     "test.native.layout", "test.native.paint", "test.native.images", "test.native.text",
-    "test.native.gpu", "test.native.gpu.three", "test.native.software", "test.native.consumers", "test.engine",
+    "test.native.gpu", "test.native.three", "test.native.software", "test.native.consumers", "test.engine",
 })
 
 
@@ -475,40 +475,39 @@ def frame_fixtures(checks, tree):
                swap("    if node_count > MAX_NODES || utf8_count > UTF8_CAPACITY_BYTES {\n",
                     "    let too_large = node_count > MAX_NODES || utf8_count > UTF8_CAPACITY_BYTES;\n    if too_large {\n"),
                required=private | {"test.rendering", "test.engine"}, siblings=SUITES, required_affected_filters=parity,
-               also_forbidden=frozenset({"rust.coverage.three", "rust.coverage.m6b"}), required_scope="private",
-               required_integration_extras=frozenset({"rust.coverage.three", "rust.software-optout", "native.modes"}),
+               also_forbidden=frozenset({"rust.coverage.m6b"}), required_scope="private",
+               required_integration_extras=frozenset({"native.modes"}),
                **quick),
         edited("frame-validation-public",
                "A changed signature of the validator widens to every consumer",
                tree, source + "abi_validate.rs",
                swap("pub const fn ranges_overlap_or_wrap(", "pub const fn ranges_overlap("),
-               required=private | {"rust.coverage.three", "test.rendering", "test.macos", "test.three"},
+               required=private | {"test.rendering", "test.macos", "test.three"},
                siblings=frozenset({"test.native.geometry"}), required_scope="public_surface"),
         edited("frame-contract",
                "A packet contract edit reaches managed and native producers and consumers",
                tree, source + "abi.rs",
                swap("pub const MAX_NODES: usize = 4096;", "pub const MAX_NODES: usize = 8192;"),
-               required=private | {"rust.lint.no-software", "rust.lint.three", "rust.coverage.three", "test.rendering",
+               required=private | {"test.rendering",
                                    "test.runtime", "test.portable", "test.macos", "test.three", "test.web"},
                siblings=frozenset({"test.native.geometry", "rust.lint.m6b", "rust.coverage.m6b", "model.test"}),
                required_scope="contract",
                required_affected_nodes=frozenset({
-                   "native/ravia_native/Cargo.toml", "native/ravia_native/Cargo.toml#three",
+                   "native/ravia_native/Cargo.toml",
                    "src/Ravia/Ravia.csproj", "src/Ravia.Gpu/Ravia.Gpu.csproj"}),
                required_integration_extras=frozenset({
-                   "aot.M0", "aot.M16", "aot.mobile-android", "aot.mobile-ios", "native.modes", "rust.mobile",
-                   "rust.software-optout"})),
+                   "aot.M0", "aot.M16", "aot.mobile-android", "aot.mobile-ios", "native.modes", "rust.mobile"})),
         edited("geometry-contract", "The layout box that the engine fills and Ravia reads reaches both sides",
                tree, geometry, swap("    pub content_height: f32,\n", "    pub content_height: f64,\n"),
                required={"fmt.rust", "test.native.geometry", "test.native.frame", "rust.coverage.default",
-                         "rust.coverage.three", "test.runtime", "test.controls", "test.portable", "test.rendering", "test.web"},
+                         "test.runtime", "test.controls", "test.portable", "test.rendering", "test.web"},
                siblings=frozenset({"rust.lint.m6b", "rust.coverage.m6b", "test.rust", "model.test"}),
                required_affected_nodes=frozenset({"src/Ravia/Ravia.csproj", "native/ravia_frame/Cargo.toml"}),
                required_scope="contract"),
         edited("frame-tests-only", "An edit inside the crate's own tests runs only that crate",
                tree, source + "tests.rs",
                swap("    //Cycle detection (node 0", "    // Cycle detection (node 0"),
-               required=private, siblings=SUITES, also_forbidden=frozenset({"rust.coverage.three"}),
+               required=private, siblings=SUITES, also_forbidden=frozenset({"rust.coverage.m6b"}),
                required_scope="private", **quick),
     ]
 
@@ -567,12 +566,12 @@ def service_fixtures(checks, tree):
             tree, f"native/ravia_{name}/src/{file}", swap(old, new),
             required={"fmt.rust", suite, "test.native.consumers", "test.engine", "test.rendering"} | extra_suites,
             siblings=SUITES, required_scope="private",
-            also_forbidden={"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"},
+            also_forbidden={"rust.coverage.default", "rust.coverage.m6b"},
             required_affected_filters=filters,
             require_unfiltered_quick=frozenset({suite}), require_whole_affected=frozenset({suite}),
             required_quick_checks=frozenset({"fmt.rust", suite}),
-            forbidden_quick_checks=(SUITES - {suite}) | {"rust.coverage.default", "rust.coverage.three"},
-            required_integration_extras=frozenset({"rust.coverage.default", "rust.coverage.three", "native.modes"}),
+            forbidden_quick_checks=(SUITES - {suite}) | {"rust.coverage.default"},
+            required_integration_extras=frozenset({"rust.coverage.default", "native.modes"}),
         ))
     if "android.consumers" in checks:
         focused = _managed_terms("AndroidVideoFrameRulesTests")
@@ -634,22 +633,22 @@ def layout_fixtures(checks, tree):
                    "test.integration": frozenset({"FullyQualifiedName~LaneAW2BidiRtlBordersTests"}),
                    **({"test.engine": frozenset({"FullyQualifiedName~EnginePacketAndLayoutTests"})} if "test.engine" in checks else {}),
                },
-               also_forbidden=frozenset({"rust.coverage.three", "rust.coverage.m6b"}),
+               also_forbidden=frozenset({"rust.coverage.m6b"}),
                required_scope="private",
-               required_integration_extras=frozenset({"rust.coverage.three", "rust.software-optout", "native.modes"}),
+               required_integration_extras=frozenset({"native.modes"}),
                **quick),
         edited("layout-direction-public",
                "Renaming a public solver helper signature widens to engine coverage and consumers",
                tree, source + "direction.rs",
                swap("pub fn compute_node_effective_rtl(", "pub fn compute_effective_rtl("),
-               required=private | {"rust.coverage.three", "test.rendering",
+               required=private | {"test.rendering",
                                    *(("test.engine",) if "test.engine" in checks else ())},
                siblings=frozenset({"test.native.geometry", "test.native.frame"}),
                required_scope="public_surface"),
         edited("layout-metrics-contract",
                "Layout metrics trait contract edit widens to layout, engine coverage, and managed engine consumers",
                tree, source + "metrics.rs", note,
-               required=private | {"rust.lint.no-software", "rust.lint.three", "rust.coverage.three", "test.rendering",
+               required=private | {"test.rendering",
                                    *(("test.engine",) if "test.engine" in checks else ())},
                siblings=frozenset({"test.native.geometry", "test.native.frame", "rust.lint.m6b", "rust.coverage.m6b", "model.test"}),
                required_scope="contract"),
@@ -661,7 +660,7 @@ def layout_fixtures(checks, tree):
             "ExtTextRequest contract edit in ravia_frame widens to frame, layout, engine coverage, and managed engine consumers",
             tree, text_req, note,
             required={"fmt.rust", "test.native.frame", "test.native.layout", "rust.lint.default",
-                      "rust.lint.no-software", "rust.lint.three", "rust.coverage.default", "rust.coverage.three",
+                      "rust.coverage.default",
                       "test.rendering", *(("test.engine",) if "test.engine" in checks else ())},
             siblings=frozenset({"test.native.geometry", "rust.lint.m6b", "rust.coverage.m6b", "model.test"}),
             required_scope="contract",
@@ -673,7 +672,7 @@ def suite_fixtures(checks, tree):
     """The suites that left Ravia.Tests in Step 1.3: integration, Rust bindings and SQLite."""
     if not {"test.integration", "test.rust", "test.sqlite"} <= checks.keys():
         return []
-    engine = frozenset({"rust.coverage.default", "rust.coverage.three"})
+    engine = frozenset({"rust.coverage.default"})
     m4b = frozenset(f"FullyQualifiedName~{name}" for name in (
         "LaneCW1TextAndErrorBoundaryTests", "LaneCW2PickersAndShowcaseTests", "LaneCW3aTreeDrawerMenuTests",
         "LaneCW3bZeroGcAndLintTests", "LaneCW4NavLinkAndUniversalLinksTests", "LaneCW6aFxControlsAndLightSceneTests"))
@@ -776,12 +775,12 @@ def web_map_fixtures(checks, tree):
             tree, reg, lambda s: s + "\n// Disposable Step 3.4 private adapter note.\n",
             required={"fmt.managed", "build.strict", "test.web", "test.samples.m7d.web"},
             siblings=SUITES,
-            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"}),
+            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.m6b"}),
             required_scope="private",
             required_affected_filters={"test.web": quick_terms | consumer_terms,
                                        "test.samples.m7d.web": _managed_terms("LaneDW5bTrimZeroGcAndJsHygieneTests")},
             required_quick_checks=frozenset({"fmt.managed", "test.web"}),
-            forbidden_quick_checks=(SUITES - {"test.web"}) | {"rust.coverage.default", "rust.coverage.three"},
+            forbidden_quick_checks=(SUITES - {"test.web"}) | {"rust.coverage.default"},
             required_quick_filters={"test.web": quick_terms},
             required_integration_extras=frozenset({"web.e2e", "web.parity", "package.verify"}),
         ),

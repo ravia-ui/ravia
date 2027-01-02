@@ -61,7 +61,7 @@ internal static partial class GoldenRender
         using var probe = new WebGPURenderer();
         if (!probe.IsAvailable)
         {
-            reason = "three-flavour engine / GPU adapter unavailable";
+            reason = "unified native engine / GPU adapter unavailable";
             return false;
         }
 

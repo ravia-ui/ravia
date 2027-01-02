@@ -145,8 +145,11 @@ public static class RaviaRendererFailureFormatter
     private static string BuildRemediation(in RaviaRendererFailureInfo failure) => failure.FailureStage switch
     {
         RaviaRendererFailureStage.UnsupportedMode =>
-            "The built-in CPU software renderer is not compiled into this binary (e.g., built with --no-default-features). " +
-            "Rebuild with default software fallback enabled, or launch with --renderer=auto / --renderer=hardware on a GPU-capable host.",
+            IsManagedPolicyDisabledFailure(in failure)
+                ? "The built-in CPU software renderer is compiled into the native library but disabled by managed app configuration (RaviaEnableSoftwareRenderer=false or mobile default). " +
+                  "Remove -p:RaviaEnableSoftwareRenderer=false (or set -p:RaviaEnableSoftwareRenderer=true where supported; no native rebuild required), or launch with --renderer=auto / --renderer=hardware on a GPU-capable host."
+                : "The built-in CPU software renderer is not compiled into this native binary. " +
+                  "Use a unified Ravia native library with software support compiled in, or launch with --renderer=auto / --renderer=hardware on a GPU-capable host.",
 
         RaviaRendererFailureStage.EnvironmentPolicyConflict =>
             "Remove or align the conflicting RAVIA_RENDERER environment variable or --renderer= flag with the application's configured renderer policy.",
@@ -165,8 +168,23 @@ public static class RaviaRendererFailureFormatter
             "Native OS CPU bitmap presenter initialization failed. Verify an active desktop windowing session and display backing surface, or run with --smoke-check for headless verification.",
 
         _ =>
-            "All permitted GPU and built-in CPU renderers failed. Check graphics drivers, active desktop display session, and available memory, or retry with --renderer=software.",
+            IsManagedPolicyDisabledFailure(in failure)
+                ? "All permitted GPU renderers failed and built-in CPU fallback is disabled by managed app configuration (RaviaEnableSoftwareRenderer=false or mobile default). " +
+                  "Check graphics drivers or remove -p:RaviaEnableSoftwareRenderer=false in app configuration (no native rebuild required)."
+                : "All permitted GPU and built-in CPU renderers failed. Check graphics drivers, active desktop display session, and available memory, or retry with --renderer=software.",
     };
+
+    private static bool IsManagedPolicyDisabledFailure(in RaviaRendererFailureInfo failure) =>
+        ContainsPolicyMarker(failure.Summary) || ContainsPolicyMarker(failure.Detail);
+
+    private static bool ContainsPolicyMarker(string? text) =>
+        !string.IsNullOrEmpty(text) &&
+        (text.Contains("RaviaEnableSoftwareRenderer", StringComparison.OrdinalIgnoreCase) ||
+         text.Contains(RaviaSoftwareRendererPolicy.AppContextSwitchName, StringComparison.OrdinalIgnoreCase) ||
+         text.Contains("managed configuration", StringComparison.OrdinalIgnoreCase) ||
+         text.Contains("managed app configuration", StringComparison.OrdinalIgnoreCase) ||
+         text.Contains("disabled by default on mobile", StringComparison.OrdinalIgnoreCase) ||
+         text.Contains("mobile host automatic fallback", StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>

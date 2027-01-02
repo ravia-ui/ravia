@@ -24,7 +24,7 @@
                          Class="flex-1 min-h-[160px] rounded-lg overflow-hidden" />
         </Col>
         <Col Class="flex-1 min-w-[160px] gap-1">
-            <Text Class="text-sm text-primary">@(_three.IsAvailable ? "Ravia.Three producer (three flavour)" : "Ravia.Three producer unavailable (default engine)")</Text>
+            <Text Class="text-sm text-primary">@(_three.IsAvailable ? "Ravia.Three producer" : "Ravia.Three producer unavailable (native engine missing)")</Text>
             <GpuViewport Viewport="@_three" TestId="three-viewport" Class="flex-1 min-h-[160px] rounded-lg overflow-hidden" />
         </Col>
     </Row>

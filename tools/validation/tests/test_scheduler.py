@@ -1740,10 +1740,15 @@ class CoverageAndLiveScheduleTests(Bench):
                     "full_log": (
                         "Running `rustc --crate-name ravia_gpu src/lib.rs --test -C extra-filename=-aaaa1111 "
                         "--out-dir native/target/llvm-cov-target/debug/deps`\n"
-                        "Running `rustc --crate-name ravia_native src/lib.rs --test --cfg 'feature=\"default\"' "
-                        "--cfg 'feature=\"software-renderer\"' -C extra-filename=-bbbb2222 "
+                        "Running `rustc --crate-name ravia_three src/lib.rs --test --cfg 'feature=\"basisu\"' "
+                        "-C extra-filename=-cccc3333 --out-dir native/target/llvm-cov-target/debug/deps`\n"
+                        "Running `rustc --crate-name ravia_software src/lib.rs --test -C extra-filename=-dddd4444 "
                         "--out-dir native/target/llvm-cov-target/debug/deps`\n"
+                        "Running `rustc --crate-name ravia_native src/lib.rs --test "
+                        "-C extra-filename=-bbbb2222 --out-dir native/target/llvm-cov-target/debug/deps`\n"
                         "     Running `native/target/llvm-cov-target/debug/deps/ravia_gpu-aaaa1111`\n"
+                        "     Running `native/target/llvm-cov-target/debug/deps/ravia_three-cccc3333`\n"
+                        "     Running `native/target/llvm-cov-target/debug/deps/ravia_software-dddd4444`\n"
                         "     Running `native/target/llvm-cov-target/debug/deps/ravia_native-bbbb2222`\n"
                         "test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
                     ),

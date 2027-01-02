@@ -16,6 +16,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import signal
@@ -26,15 +27,50 @@ import time
 import tomllib
 import uuid
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import developer_cache
+
 ROOT = Path(__file__).resolve().parents[2]
 LINKS = {"native": "native/target", "m6b": "samples/Ravia.Samples.M6b/rust/target"}
 CARGO_ENV = ("CARGO_TARGET_DIR", "RAVIA_CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR",
              "CARGO_BUILD_BUILD_DIR")
+DEV_CACHE_ENV = ("RAVIA_DEV_CACHE", "RAVIA_DEV_CACHE_GRANT", "RAVIA_DEV_CACHE_SCRATCH",
+                 "RAVIA_DEV_CACHE_STAGED_FILE", "RAVIA_DEV_CACHE_MAX_BYTES", "RAVIA_DEV_CACHE_RID")
+DEV_CACHE_SCOPES = ("none", "engine", "crate", "quick")
 DELIVERABLES = {"pack": "artifacts/nuget"}
 RUN_ID = re.compile(r"[0-9a-f]{8}")
 WATCHED = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 SAMPLE_SECONDS = 10
 GRACE_SECONDS = 10
+
+
+def _host_rid():
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    os_part = "osx" if system == "darwin" else ("win" if system.startswith("win") else "linux")
+    arch_part = "arm64" if machine in ("arm64", "aarch64") else "x64"
+    return f"{os_part}-{arch_part}"
+
+
+def _clear_dir_contents(folder):
+    if not folder.is_dir():
+        return
+    for child in folder.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
+def _read_quick_staged(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False, "unused", []
+    if not isinstance(data, dict):
+        return False, "unused", []
+    return bool(data.get("used")), str(data.get("status") or "unused"), list(data.get("staged") or ())
 
 
 class Stop(Exception):
@@ -380,8 +416,12 @@ def check_cargo_config(root, env):
 
 def supply_macos_wrapper(root, env):
     """Every run compiles from cold, where Xcode can link proc macros that Cargo then fails to load."""
+    if sys.platform != "darwin":
+        return
+    # Keep MACOSX_DEPLOYMENT_TARGET identical between outer cleanup.py cache keys and inner Makefile builds.
+    env.setdefault("MACOSX_DEPLOYMENT_TARGET", "13.0")
     wrapper = root / "tools/ravia-macos-rustc.sh"
-    if sys.platform != "darwin" or not wrapper.exists() or {"RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER"} & env.keys():
+    if not wrapper.exists() or {"RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER"} & env.keys():
         return
     # The script leaves configured wrappers alone. Make has the same rule for commands outside this runner.
     check = subprocess.run([wrapper, "--check-config"], cwd=root, env=env, capture_output=True, text=True)
@@ -484,8 +524,9 @@ def _run_inside_shared(space, command, env=None):
     outer_tmp = space.owned(run_id)[1]
     if not outer_tmp.is_dir():
         raise Stop(f"Shared gate temp directory missing for run {run_id}: {outer_tmp}")
-    for key in CARGO_ENV:
+    for key in (*CARGO_ENV, *DEV_CACHE_ENV):
         env.pop(key, None)
+    env["RAVIA_DEV_CACHE_BYPASS"] = "1"
     supply_macos_wrapper(space.root, env)
     step_tmp = outer_tmp / f"step-{uuid.uuid4().hex[:8]}"
     step_tmp.mkdir(mode=0o700, exist_ok=True)
@@ -532,8 +573,9 @@ def shared_gate_session(root=ROOT, label="keep-results-wave", env=None):
     try:
         space.recover()
         space.check_links()
-        for key in CARGO_ENV:
+        for key in (*CARGO_ENV, *DEV_CACHE_ENV):
             base_env.pop(key, None)
+        base_env["RAVIA_DEV_CACHE_BYPASS"] = "1"
         check_cargo_config(space.root, base_env)
         supply_macos_wrapper(space.root, base_env)
         ident = space.new_id()
@@ -593,7 +635,9 @@ def shared_gate_session(root=ROOT, label="keep-results-wave", env=None):
         handle.close()
 
 
-def run(space, command, keep=False, env=None, shared=False):
+def run(space, command, keep=False, env=None, shared=False, *,
+        dev_cache_scope="none", dev_cache_crate="", dev_cache_features="",
+        dev_cache_no_default_features=False):
     env = dict(os.environ if env is None else env)
     if not shared and env.get("RAVIA_RUN_SHARED") == "1" and space.shared_inside(env.get("RAVIA_RUN_ID")):
         return _run_inside_shared(space, command, env=env)
@@ -610,6 +654,34 @@ def run(space, command, keep=False, env=None, shared=False):
             env.pop(key, None)
         check_cargo_config(space.root, env)
         supply_macos_wrapper(space.root, env)
+        dev_eligible = (
+            dev_cache_scope in ("engine", "crate", "quick")
+            and not keep
+            and not shared
+            and env.get("RAVIA_DEV_CACHE_BYPASS") != "1"
+        )
+        dev_max_bytes = developer_cache.DEFAULT_MAX_BYTES
+        dev_prep = None
+        dev_staged = []
+        dev_used = False
+        dev_status = "bypass"
+        dev_env = dict(env)
+        if dev_eligible:
+            try:
+                dev_max_bytes = developer_cache.max_bytes_from_env(env)
+                if dev_cache_scope != "quick":
+                    for note in developer_cache.recover(space.root):
+                        say(f"dev-cache recover: {note}")
+            except (developer_cache.UnsafeStoreError, ValueError) as exc:
+                raise Stop(str(exc)) from exc
+            except Exception as exc:
+                say(f"dev-cache recover skipped (using disposable build): {exc}")
+                dev_eligible = False
+        for key in DEV_CACHE_ENV:
+            env.pop(key, None)
+            dev_env.pop(key, None)
+        if not dev_eligible:
+            env["RAVIA_DEV_CACHE_BYPASS"] = "1"
         ident = space.new_id()
         paths = space.owned(ident)
         base = space.kept if keep else paths[0]
@@ -617,7 +689,8 @@ def run(space, command, keep=False, env=None, shared=False):
                   "paths": [str(p) for p in paths],
                   "owner": {"pid": os.getpid(), "started": started(os.getpid())}}
         report = {"id": ident, "command": label, "keep": keep, "shared": bool(shared and not keep), "exit": 1,
-                  "peak_bytes": 0, "rust_peak_bytes": 0}
+                  "peak_bytes": 0, "rust_peak_bytes": 0, "dev_cache_status": dev_status}
+        quick_staged_file = paths[1] / "dev-cache-staged.json"
 
         def sample():
             sizes = [disk(p) for p in paths]
@@ -633,6 +706,59 @@ def run(space, command, keep=False, env=None, shared=False):
             for path in paths:
                 path.mkdir(mode=0o700)
             space.point_links(base)
+            scratch_native = base / "native"
+            if dev_eligible:
+                try:
+                    if dev_cache_scope == "engine":
+                        dev_used = True
+                        dev_prep = developer_cache.prepare_engine(
+                            space.root, ident, scratch_native, rid=_host_rid(), profile="debug",
+                            env=dev_env, max_bytes=dev_max_bytes,
+                        )
+                        if dev_prep.get("schema_incompatible"):
+                            say(f"dev-cache disabled ({dev_prep.get('reason')}): run `make clean-dev-cache` to reset")
+                        dev_status = "bypass" if dev_prep.get("bypass") else ("hit" if dev_prep.get("hit") else "miss")
+                        env["RAVIA_DEV_CACHE_BYPASS"] = "1"
+                    elif dev_cache_scope == "crate":
+                        dev_used = True
+                        feats = tuple(p for p in re.split(r"[,\s]+", dev_cache_features.strip()) if p)
+                        dev_prep = developer_cache.prepare_crate(
+                            space.root, ident, scratch_native, crate=dev_cache_crate, profile="debug",
+                            features=feats, no_default_features=bool(dev_cache_no_default_features),
+                            env=dev_env, max_bytes=dev_max_bytes,
+                        )
+                        if dev_prep.get("schema_incompatible"):
+                            say(f"dev-cache disabled ({dev_prep.get('reason')}): run `make clean-dev-cache` to reset")
+                        dev_status = ("bypass" if dev_prep.get("bypass")
+                                      else (dev_prep.get("reason", "hit") if dev_prep.get("hit") else "miss"))
+                        env["RAVIA_DEV_CACHE_BYPASS"] = "1"
+                    elif dev_cache_scope == "quick":
+                        if dev_max_bytes == 0:
+                            dev_used = True
+                            developer_cache.recover(space.root)
+                            developer_cache.enforce_budget(space.root, 0)
+                            dev_status = "bypass"
+                            env["RAVIA_DEV_CACHE_BYPASS"] = "1"
+                        else:
+                            dev_status = "unused"
+                            env.update(
+                                RAVIA_DEV_CACHE_GRANT=f"{ident}:quick",
+                                RAVIA_DEV_CACHE_SCRATCH=str(scratch_native),
+                                RAVIA_DEV_CACHE_STAGED_FILE=str(quick_staged_file),
+                                RAVIA_DEV_CACHE_MAX_BYTES=str(dev_max_bytes),
+                                RAVIA_DEV_CACHE_RID=_host_rid(),
+                            )
+                except developer_cache.UnsafeStoreError as exc:
+                    raise Stop(str(exc)) from exc
+                except Exception as exc:
+                    say(f"dev-cache prepare skipped (treating as miss): {exc}")
+                    try:
+                        _clear_dir_contents(scratch_native)
+                    except OSError as clear_exc:
+                        raise Stop(f"failed to clear partial dev-cache scratch: {clear_exc}") from clear_exc
+                    dev_prep = None
+                    dev_status = "miss"
+                    env["RAVIA_DEV_CACHE_BYPASS"] = "1"
             env.update(RAVIA_RUN_ID=ident, RAVIA_RUN_TMP=str(paths[1]),
                        TMPDIR=f"{paths[1]}/", TMP=str(paths[1]), TEMP=str(paths[1]),
                        # Another worktree must never build on a node that ends with this run.
@@ -664,10 +790,91 @@ def run(space, command, keep=False, env=None, shared=False):
             if process is not None:
                 stop_group(process)
             sample()
+            if dev_eligible:
+                try:
+                    if dev_cache_scope == "quick":
+                        q_used, q_status, q_staged = _read_quick_staged(quick_staged_file)
+                        dev_used = dev_used or q_used
+                        if q_used:
+                            dev_status = q_status
+                        dev_staged.extend(q_staged)
+                    elif code == 0 and not problems and settled(base) == []:
+                        scratch_native = base / "native"
+                        if dev_cache_scope == "engine" and dev_prep is not None:
+                            staged = developer_cache.stage_engine(
+                                space.root, ident, dev_prep, scratch_native, env=dev_env, max_bytes=dev_max_bytes,
+                            )
+                            if staged is not None:
+                                dev_staged.append(staged)
+                        elif dev_cache_scope == "crate" and dev_prep is not None:
+                            staged = developer_cache.stage_crate(
+                                space.root, ident, dev_prep, scratch_native, env=dev_env, max_bytes=dev_max_bytes,
+                            )
+                            if staged is not None:
+                                dev_staged.append(staged)
+                except developer_cache.UnsafeStoreError as exc:
+                    problems.append(f"dev-cache stage: {exc}")
+                    dev_status = "aborted"
+                    for stage_id in [ident, *(item["run_id"] for item in dev_staged if "run_id" in item)]:
+                        try:
+                            developer_cache.abort_staging(space.root, stage_id, None)
+                        except Exception:
+                            pass
+                    dev_staged.clear()
+                except Exception as exc:
+                    say(f"dev-cache stage skipped (preserving command result): {exc}")
+                    dev_status = "aborted"
+                    for stage_id in [ident, *(item["run_id"] for item in dev_staged if "run_id" in item)]:
+                        try:
+                            developer_cache.abort_staging(space.root, stage_id, None)
+                        except Exception:
+                            pass
+                    dev_staged.clear()
             report["rust_built"] = not keep and any(has_files(base / name) for name in LINKS)
             cleaning = time.monotonic()
             problems += finish(space, record, report, base)
             report["cleanup_seconds"] = round(time.monotonic() - cleaning, 2)
+        if dev_eligible:
+            try:
+                if code == 0 and not problems and report.get("residual_bytes") == 0:
+                    published = 0
+                    for item in dev_staged:
+                        pub = developer_cache.commit_publish(
+                            space.root, item["run_id"], item, max_bytes=dev_max_bytes,
+                        )
+                        if pub.get("published"):
+                            published += 1
+                    if published > 0:
+                        dev_status = "published"
+                else:
+                    for item in dev_staged:
+                        developer_cache.abort_staging(space.root, item["run_id"], item)
+                    if dev_staged:
+                        dev_status = "aborted"
+                if dev_used:
+                    report["dev_cache_retained_bytes"] = developer_cache.stats(space.root)["retained_bytes"]
+            except developer_cache.UnsafeStoreError as exc:
+                problems.append(f"dev-cache publish: {exc}")
+                dev_status = "aborted"
+                for item in dev_staged:
+                    try:
+                        developer_cache.abort_staging(space.root, item["run_id"], item)
+                    except Exception:
+                        pass
+            except Exception as exc:
+                say(f"dev-cache publish skipped (preserving command result): {exc}")
+                dev_status = "aborted"
+                for item in dev_staged:
+                    try:
+                        developer_cache.abort_staging(space.root, item["run_id"], item)
+                    except Exception:
+                        pass
+                if dev_used:
+                    try:
+                        report["dev_cache_retained_bytes"] = developer_cache.stats(space.root)["retained_bytes"]
+                    except Exception:
+                        pass
+        report["dev_cache_status"] = dev_status
         if problems:
             code = code or 1
             report["problems"] = problems
@@ -686,9 +893,11 @@ def run(space, command, keep=False, env=None, shared=False):
         reports = space.runs / "reports"
         reports.mkdir(exist_ok=True)
         (reports / f"{ident}.json").write_text(json.dumps(report, indent=2))
+        dev_tail = (f" dev_cache={dev_status} dev_retained={report['dev_cache_retained_bytes'] / 1e9:.2f}GB"
+                    if "dev_cache_retained_bytes" in report else "")
         say(f"{ident} exit={code} peak={report['peak_bytes'] / 1e9:.2f}GB "
             f"rust={report['rust_peak_bytes'] / 1e9:.2f}GB "
-            f"cleanup={report['cleanup_seconds']}s residual={report.get('residual_bytes', '?')}")
+            f"cleanup={report['cleanup_seconds']}s residual={report.get('residual_bytes', '?')}{dev_tail}")
         return code
     except Interrupted as exc:
         return 128 + exc.number
@@ -699,9 +908,17 @@ def run(space, command, keep=False, env=None, shared=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["gate", "keep", "adopt", "recover", "inside"])
+    parser.add_argument("mode", choices=["gate", "keep", "adopt", "recover", "inside", "purge-dev-cache"])
     parser.add_argument("--shared", action="store_true",
                         help="Allow nested cleanup.py calls within this gate run to share its disposable Rust target.")
+    parser.add_argument("--dev-cache-scope", choices=DEV_CACHE_SCOPES, default="none",
+                        help="Eligible focused developer-cache scope (none, engine, crate, quick).")
+    parser.add_argument("--dev-cache-crate", default="",
+                        help="Crate name for --dev-cache-scope=crate.")
+    parser.add_argument("--dev-cache-features", default="",
+                        help="Comma/space-separated features for --dev-cache-scope=crate.")
+    parser.add_argument("--dev-cache-no-default-features", action="store_true",
+                        help="Pass --no-default-features for --dev-cache-scope=crate.")
     parser.add_argument("command", nargs="*")
     args = parser.parse_args(argv)
     space = Workspace()
@@ -709,9 +926,28 @@ def main(argv=None):
         print("yes" if space.inside(os.environ.get("RAVIA_RUN_ID")) else "no")
         return 0
     try:
+        if args.mode == "purge-dev-cache":
+            def _do_purge():
+                try:
+                    developer_cache.recover(space.root)
+                    res = developer_cache.purge(space.root)
+                    say(f"Purged developer cache ({res['removed_entries']} entries, {res['removed_bytes']} bytes)")
+                except developer_cache.UnsafeStoreError as exc:
+                    raise Stop(str(exc)) from exc
+            if space.inside(os.environ.get("RAVIA_RUN_ID")):
+                _do_purge()
+            else:
+                with lock(space, "rust-purge-dev-cache"):
+                    space.recover()
+                    _do_purge()
+            return 0
         if args.mode in ("adopt", "recover"):
             with lock(space, f"rust-{args.mode}"):
                 space.recover()
+                try:
+                    developer_cache.recover(space.root)
+                except developer_cache.UnsafeStoreError as exc:
+                    raise Stop(str(exc)) from exc
                 if args.mode == "adopt":
                     space.adopt()
                     space.check_links()
@@ -721,7 +957,12 @@ def main(argv=None):
             parser.error("a command is required")
         if args.shared and args.mode != "gate":
             parser.error("--shared is only supported with gate mode")
-        return run(space, args.command, keep=args.mode == "keep", shared=args.shared)
+        return run(
+            space, args.command, keep=args.mode == "keep", shared=args.shared,
+            dev_cache_scope=args.dev_cache_scope, dev_cache_crate=args.dev_cache_crate,
+            dev_cache_features=args.dev_cache_features,
+            dev_cache_no_default_features=args.dev_cache_no_default_features,
+        )
     except Stop as exc:
         say(f"STOPPED: {exc}")
         return 1

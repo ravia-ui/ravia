@@ -5,8 +5,7 @@
 
   <!-- Static-evaluation-time in-repo Prebuilt RID package wiring (evaluated during dotnet restore; CPM-compatible). -->
   <PropertyGroup Condition="'$(RaviaNativeMode)' == 'Prebuilt' and '$(RaviaSkipNativeLib)' != 'true' and '$(_RaviaIsDesktopNativeConsumer)' == 'true' and '$(_RaviaCanonRid)' != ''">
-    <_RaviaInRepoPrebuiltPkgId Condition="'$(_RaviaNormalizedNativeFlavor)' != 'three'">Ravia.Native.$(_RaviaCanonRid)</_RaviaInRepoPrebuiltPkgId>
-    <_RaviaInRepoPrebuiltPkgId Condition="'$(_RaviaNormalizedNativeFlavor)' == 'three'">Ravia.Native.Three.$(_RaviaCanonRid)</_RaviaInRepoPrebuiltPkgId>
+    <_RaviaInRepoPrebuiltPkgId>Ravia.Native.$(_RaviaCanonRid)</_RaviaInRepoPrebuiltPkgId>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(_RaviaInRepoPrebuiltPkgId)' != ''">
@@ -39,12 +38,12 @@
                       ReferenceOutputAssembly="false"
                       PrivateAssets="all"
                       SetTargetFramework="TargetFramework=netstandard2.0"
-                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained;RaviaNativeFlavor" />
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained;RaviaNativeFlavor;RaviaNativeMode;RaviaEnableSoftwareRenderer" />
   </ItemGroup>
 
   <!--
     Repo-local iOS app heads (e.g. samples/*.iOS) link the engine their Ravia.Host.iOS reference built, in that
-    reference's flavour. NuGet consumers get it from Ravia.Native(.Three).ios instead.
+    unified producer root. NuGet consumers get it from Ravia.Native.ios instead.
   -->
   <ItemGroup Condition="'$(OutputType)' == 'Exe' and '$(RaviaTargetPlatform)' == 'ios'">
     <DirectPInvoke Include="ravia_native" />

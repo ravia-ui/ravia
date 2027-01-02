@@ -6,8 +6,8 @@
 // Ravia shape (plan F1b B3/B8): Render flushes one packed draw list into the native wgpu renderer
 // (ravia_three_renderer_submit); a <ThreeView> shows it (replaces renderer.domElement). setAnimationLoop runs from the
 // view's demand-driven frame loop (ticks only while a loop is set and the view is mounted: 0 % idle CPU, deviation
-// from r186's endless rAF). Render twice in one frame: the last call wins. Without the three-flavour engine (JIT
-// only) the renderer still updates matrices and Info.Render.Calls but draws nothing (IsAvailable = false).
+// from r186's endless rAF). Render twice in one frame: the last call wins. When the native engine library is
+// unavailable (e.g. ManagedOnly hosts) the renderer still updates matrices and Info.Render.Calls but draws nothing (IsAvailable = false).
 // Not ported: domElement, setViewport/setScissor, clear*, compile*, render targets, XR, readRenderTargetPixels,
 // toneMapping other than None/Linear (planned M10b), autoClearColor/Depth/Stencil split.
 using System.Diagnostics;
@@ -132,8 +132,9 @@ public partial class WebGPURenderer : IDisposable
     internal bool UploadsPending { get; private set; }
 
     /// <summary>
-    /// Whether the native three-flavour engine is loaded (Ravia addition). <see langword="false"/> under JIT with the
-    /// default engine: <see cref="Render"/> then only updates matrices and statistics.
+    /// Whether the native <c>ravia_three</c> renderer in the unified <c>ravia_native</c> engine is loaded (Ravia
+    /// addition). <see langword="false"/> when no native engine library is present (for example in ManagedOnly hosts):
+    /// <see cref="Render"/> then only updates matrices and statistics.
     /// </summary>
     public bool IsAvailable => _native is not null;
 
@@ -158,7 +159,7 @@ public partial class WebGPURenderer : IDisposable
     /// <summary>The view showing this renderer, set while a <see cref="ThreeView"/> is mounted with it.</summary>
     internal ThreeView? View { get; set; }
 
-    /// <summary>The internal native handle owner (<see langword="null"/> without the three-flavour engine).</summary>
+    /// <summary>The internal native handle owner (<see langword="null"/> when the native engine library is unavailable).</summary>
     internal ThreeRenderer? Native => _native;
 
     internal bool DeviceReady { get; private set; }
@@ -526,7 +527,7 @@ public partial class WebGPURenderer : IDisposable
             }
             catch (EntryPointNotFoundException)
             {
-                // Default engine (JIT only): nothing renders, nothing to budget.
+                // Native engine unavailable: nothing renders, nothing to budget.
             }
             catch (DllNotFoundException)
             {

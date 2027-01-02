@@ -95,13 +95,6 @@ impl<'services, 'frame, 'arena> RenderInputs<'services, 'frame, 'arena> {
         }
     }
 
-    #[cfg(any(
-        all(
-            feature = "software-renderer",
-            not(any(target_os = "ios", target_os = "android"))
-        ),
-        feature = "mobile-software-renderer"
-    ))]
     pub(crate) const fn into_software(
         self,
     ) -> crate::software::PreparedRenderFrame<'services, 'frame, 'arena> {

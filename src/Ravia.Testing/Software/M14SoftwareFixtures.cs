@@ -601,12 +601,13 @@ public sealed unsafe class RecordingCpuBitmapPresenter : ICpuBitmapPresenter
 /// Scriptable <see cref="IRendererStartupProbe"/> fixture deterministically reproducing all 7
 /// <c>m14.md</c> §6 startup-selection scenarios without touching real OS GPU drivers.
 /// </summary>
-public sealed class DeterministicRendererProbe : IRendererStartupProbe
+public sealed class DeterministicRendererProbe : IRendererStartupProbe, ISoftwareRendererPolicySource
 {
     private readonly RaviaStartupProbeOutcome[] _hardwareOutcomes;
     private readonly RaviaStartupProbeOutcome _systemSoftwareOutcome;
     private readonly RaviaStartupProbeOutcome _builtInCpuOutcome;
     private readonly RaviaStartupProbeOutcome _presenterOutcome;
+    private readonly RaviaSoftwareRendererPolicyState? _softwarePolicyOverride;
 
     /// <summary>Creates a deterministic probe with explicit outcomes per stage.</summary>
     public DeterministicRendererProbe(
@@ -615,6 +616,23 @@ public sealed class DeterministicRendererProbe : IRendererStartupProbe
         RaviaStartupProbeOutcome builtInCpuOutcome,
         RaviaStartupProbeOutcome presenterOutcome,
         bool isSoftwareCompiled = true)
+        : this(
+            hardwareOutcomes,
+            systemSoftwareOutcome,
+            builtInCpuOutcome,
+            presenterOutcome,
+            isSoftwareCompiled,
+            softwarePolicyOverride: null)
+    {
+    }
+
+    internal DeterministicRendererProbe(
+        RaviaStartupProbeOutcome[] hardwareOutcomes,
+        RaviaStartupProbeOutcome systemSoftwareOutcome,
+        RaviaStartupProbeOutcome builtInCpuOutcome,
+        RaviaStartupProbeOutcome presenterOutcome,
+        bool isSoftwareCompiled,
+        RaviaSoftwareRendererPolicyState? softwarePolicyOverride)
     {
         ArgumentNullException.ThrowIfNull(hardwareOutcomes);
         _hardwareOutcomes = hardwareOutcomes;
@@ -622,6 +640,7 @@ public sealed class DeterministicRendererProbe : IRendererStartupProbe
         _builtInCpuOutcome = builtInCpuOutcome;
         _presenterOutcome = presenterOutcome;
         IsSoftwareCompiled = isSoftwareCompiled;
+        _softwarePolicyOverride = softwarePolicyOverride;
     }
 
     /// <summary>Number of hardware probe calls observed.</summary>
@@ -641,6 +660,9 @@ public sealed class DeterministicRendererProbe : IRendererStartupProbe
 
     /// <inheritdoc />
     public bool IsSoftwareCompiled { get; }
+
+    RaviaSoftwareRendererPolicyState ISoftwareRendererPolicySource.SoftwarePolicy =>
+        _softwarePolicyOverride ?? RaviaSoftwareRendererPolicy.Current;
 
     /// <inheritdoc />
     public int MaxHardwareAttempts => Math.Max(1, _hardwareOutcomes.Length);

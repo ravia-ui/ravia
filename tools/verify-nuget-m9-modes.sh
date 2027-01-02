@@ -146,6 +146,19 @@ Console.WriteLine("SURFACE_DESC_BYTES=" + System.Runtime.InteropServices.Marshal
 EOF
 
 PATH="${NO_RUST_PATH}" dotnet build "${M9_DIRECT}/M9DirectDecoupled.csproj" -c Debug -nr:false -p:NuGetAudit=false
+python3 - "${M9_DIRECT}/bin/Debug/net11.0/M9DirectDecoupled.runtimeconfig.json" <<'PY'
+import json, sys
+cfg = json.loads(open(sys.argv[1], encoding="utf-8").read())
+props = cfg.get("runtimeOptions", {}).get("configProperties", {})
+assert "Ravia.EnableSoftwareRenderer" not in props, f"Unset RaviaEnableSoftwareRenderer must not emit switch: {props}"
+PY
+PATH="${NO_RUST_PATH}" dotnet build "${M9_DIRECT}/M9DirectDecoupled.csproj" -c Debug -nr:false -p:NuGetAudit=false -p:RaviaEnableSoftwareRenderer=false
+python3 - "${M9_DIRECT}/bin/Debug/net11.0/M9DirectDecoupled.runtimeconfig.json" <<'PY'
+import json, sys
+cfg = json.loads(open(sys.argv[1], encoding="utf-8").read())
+props = cfg.get("runtimeOptions", {}).get("configProperties", {})
+assert props.get("Ravia.EnableSoftwareRenderer") is False, f"Expected Ravia.EnableSoftwareRenderer=false, got {props}"
+PY
 PUB_DIRECT="${STAGE_DIR}/pub-m9-direct"
 PATH="${NO_RUST_PATH}" dotnet publish "${M9_DIRECT}/M9DirectDecoupled.csproj" -c Release -r osx-arm64 -nr:false -p:NuGetAudit=false -o "${PUB_DIRECT}"
 test -x "${PUB_DIRECT}/M9DirectDecoupled"

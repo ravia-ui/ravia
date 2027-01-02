@@ -17,6 +17,14 @@
     </ItemGroup>
     <Error Condition="!@(_RaviaIosExports->AnyHaveMetadataValue('Identity', '_ravia_context_create'))"
            Text="Ravia iOS engine does not export ravia_context_create." />
+    <Error Condition="!@(_RaviaIosExports->AnyHaveMetadataValue('Identity', '_ravia_three_renderer_create'))"
+           Text="Unified Ravia iOS engine does not export ravia_three_renderer_create." />
+    <Error Condition="!@(_RaviaIosExports->AnyHaveMetadataValue('Identity', '_ravia_software_create'))"
+           Text="Unified Ravia iOS engine does not export ravia_software_create." />
+    <Error Condition="!@(_RaviaIosExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_malloc')) or !@(_RaviaIosExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_calloc')) or !@(_RaviaIosExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_realloc')) or !@(_RaviaIosExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_free'))"
+           Text="Unified Ravia iOS engine is missing one or more ravia_basisu_{malloc,calloc,realloc,free} exports." />
+    <Error Condition="@(_RaviaIosExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_init')) or @(_RaviaIosExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_state_bytes')) or @(_RaviaIosExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_transcode'))"
+           Text="Unified Ravia iOS engine must not export hidden Basis Universal helper symbols (ravia_basisu_init/state_bytes/transcode)." />
     <ItemGroup>
       <_ProcessedReferenceNativeSymbol Include="@(_RaviaIosExports)" />
     </ItemGroup>
@@ -38,6 +46,14 @@
     </ItemGroup>
     <Error Condition="!@(_RaviaSliceExports->AnyHaveMetadataValue('Identity', '_ravia_context_create'))"
            Text="Ravia iOS package slice %(_RaviaPackSlice.Identity) does not export ravia_context_create." />
+    <Error Condition="!@(_RaviaSliceExports->AnyHaveMetadataValue('Identity', '_ravia_three_renderer_create'))"
+           Text="Unified Ravia iOS package slice %(_RaviaPackSlice.Identity) does not export ravia_three_renderer_create." />
+    <Error Condition="!@(_RaviaSliceExports->AnyHaveMetadataValue('Identity', '_ravia_software_create'))"
+           Text="Unified Ravia iOS package slice %(_RaviaPackSlice.Identity) does not export ravia_software_create." />
+    <Error Condition="!@(_RaviaSliceExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_malloc')) or !@(_RaviaSliceExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_calloc')) or !@(_RaviaSliceExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_realloc')) or !@(_RaviaSliceExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_free'))"
+           Text="Unified Ravia iOS package slice %(_RaviaPackSlice.Identity) is missing one or more ravia_basisu_{malloc,calloc,realloc,free} exports." />
+    <Error Condition="@(_RaviaSliceExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_init')) or @(_RaviaSliceExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_state_bytes')) or @(_RaviaSliceExports->AnyHaveMetadataValue('Identity', '_ravia_basisu_transcode'))"
+           Text="Unified Ravia iOS package slice %(_RaviaPackSlice.Identity) must not export hidden Basis Universal helper symbols (ravia_basisu_init/state_bytes/transcode)." />
     <WriteLinesToFile File="$(IntermediateOutputPath)%(_RaviaPackSlice.Identity).exports"
                       Lines="@(_RaviaSliceExports)" Overwrite="true" WriteOnlyWhenDifferent="true" />
     <ItemGroup>

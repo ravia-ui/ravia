@@ -8,7 +8,7 @@ namespace Ravia.Three.Tests.Rendering;
 /// Must-fail #2/#3 (plan F1b B12): every scene of <c>scenes.json</c> rendered by <see cref="WebGPURenderer"/>
 /// through <see cref="ThreeView"/> (512², dpi 1, 4× MSAA) matches the three.js r186 <c>WebGPURenderer</c> golden.
 /// Reported as <b>skipped</b> off macOS (the goldens come from Chrome WebGPU on Metal); on macOS a missing GPU
-/// adapter or three-flavour engine fails the test instead of passing silently.
+/// adapter or unified native engine fails the test instead of passing silently.
 /// </summary>
 public sealed class GoldenSceneTests(ITestOutputHelper output)
 {

@@ -7,9 +7,8 @@
     <PackageId>Ravia.Host.Android</PackageId>
     <Description>Bare net11.0-android SurfaceView + ANativeWindow Vulkan host for Ravia UI (zero Microsoft.Maui.Controls, zero AppCompat).</Description>
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
-    <!-- A source build can leave an AAR containing JNI libraries. Isolate both pack and flavour. -->
+    <!-- A source build can leave an AAR containing JNI libraries. Isolate pack outputs from source outputs. -->
     <_RaviaAndroidOutputPrefix Condition="'$(RaviaPackNuGet)' == 'true'">pack/</_RaviaAndroidOutputPrefix>
-    <_RaviaAndroidOutputPrefix Condition="'$(RaviaNativeFlavor)' == 'three'">$(_RaviaAndroidOutputPrefix)three/</_RaviaAndroidOutputPrefix>
     <IntermediateOutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">obj/$(_RaviaAndroidOutputPrefix)$(Configuration)/</IntermediateOutputPath>
     <OutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">bin/$(_RaviaAndroidOutputPrefix)$(Configuration)/</OutputPath>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);_PackAndroidSupportAssemblies</TargetsForTfmSpecificBuildOutput>
@@ -27,13 +26,20 @@
         and '$(RaviaPackPushNotificationsNative)' != 'true'">true</_PackingAndroidHost>
   </PropertyGroup>
 
+  <!-- Strip legacy RaviaNativeFlavor from every reference (including Core & Video.Android) so default and legacy consumers share one MSBuild project instance. -->
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <GlobalPropertiesToRemove>RaviaNativeFlavor</GlobalPropertiesToRemove>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+
   <ItemGroup>
-    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
-    <ProjectReference Include="../Ravia/Ravia.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
-    <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
-    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
-    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
-    <ProjectReference Include="../Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" Private="false" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" />
+    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" Private="false" />
 
     <ProjectReference Include="../Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj">
       <PrivateAssets Condition="'$(_PackingAndroidHost)' == 'true'">all</PrivateAssets>

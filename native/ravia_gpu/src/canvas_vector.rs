@@ -46,9 +46,7 @@ pub struct VectorCanvasCache {
     current_frame_id: u64,
     has_theme_dependent_layer: bool,
     scratch_rgba: Vec<u8>,
-    #[cfg(feature = "three")]
     strict: bool,
-    #[cfg(feature = "three")]
     overflow: bool,
 }
 
@@ -62,9 +60,7 @@ impl VectorCanvasCache {
             current_frame_id: 0,
             has_theme_dependent_layer: false,
             scratch_rgba: Vec::new(),
-            #[cfg(feature = "three")]
             strict: false,
-            #[cfg(feature = "three")]
             overflow: false,
         }
     }
@@ -72,10 +68,7 @@ impl VectorCanvasCache {
     /// Marks the beginning of a frame (preserves frame-pinned entries across glyph-atlas re-emits)
     /// and trims any unpinned excess left over from single-frame spikes above `16 MiB`.
     pub fn begin_frame(&mut self, frame_id: u64) {
-        #[cfg(feature = "three")]
-        {
-            self.overflow = false;
-        }
+        self.overflow = false;
         self.current_frame_id = frame_id;
         self.has_theme_dependent_layer = false;
         if self.resident_bytes > MAX_VECTOR_CACHE_BYTES {
@@ -259,7 +252,6 @@ impl VectorCanvasCache {
         let byte_len = (w_px as usize).checked_mul(h_px as usize)?.checked_mul(4)?;
         // The private canvas cannot exceed its separate D10 reservation even if all entries
         // are pinned. A glyph atlas re-emit in the same frame must preserve this failure.
-        #[cfg(feature = "three")]
         if self.strict {
             if self.overflow {
                 return None;
@@ -635,7 +627,6 @@ fn compute_vector_cache_key(
     h
 }
 
-#[cfg(feature = "three")]
 impl VectorCanvasCache {
     pub const fn enforce_private_limit(&mut self) {
         self.strict = true;

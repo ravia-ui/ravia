@@ -19,7 +19,7 @@ fn bindings(
     raw: &Surface,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("three canvas normalize"),
+        label: Some("ravia dynamic canvas normalize"),
         layout: &pipeline.get_bind_group_layout(0),
         entries: &[
             wgpu::BindGroupEntry {
@@ -80,7 +80,7 @@ impl Canvas {
         let raw = Surface::new(device, w, h, 0);
         let pipelines = super::pipelines(device, None, "canvas");
         let options = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("three canvas options"),
+            label: Some("ravia dynamic canvas options"),
             size: 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,

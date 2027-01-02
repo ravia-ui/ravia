@@ -44,6 +44,7 @@ PASSED_ON = {
     "RUSTUP_HOME", "RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET",
     "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "GRADLE_USER_HOME",
     "PNPM_HOME", "COREPACK_HOME", "RAVIA_RUN_ID", "RAVIA_RUN_SHARED", "RAVIA_RUN_TMP", "RAVIA_RUN_EXTERNAL", "RAVIA_TOOLS_DIR",
+    "RAVIA_DEV_CACHE_BYPASS",
     "RAVIA_CHROMIUM_PATH", "MAPLIBRE_NATIVE_C_DIR", "SCCACHE_DIR", "SCCACHE_CACHE_SIZE",
     "RAVIA_NUGET_VERIFY_WORKERS", "RAVIA_ANDROID_VERIFY_WORKERS", "RAVIA_AOT_WORKERS", "BASELINE_WORKERS",
     "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
@@ -172,6 +173,9 @@ class Run:
         self.plan, self.manifest, self.scratch, self.execute = plan, manifest, scratch, execute
         self.run_id = run_id
         self.env = clean_env(os.environ)
+        # Child checks spawned by runner never read/write the developer cache directly.
+        self.env["RAVIA_DEV_CACHE_BYPASS"] = "1"
+        self._dev_cache = self._init_quick_dev_cache(root, mode)
         self.done = {}    # label -> record
         self.stale = False
         self.error = None
@@ -189,6 +193,189 @@ class Run:
         self.first = {name["check"]: {**manifest["checks"][name["check"]], "check": name["check"],
                                       "needed_by": name["needed_by"]} for name in plan["prerequisites"]
                       if chosen.keys() & set(name["needed_by"])}
+
+    @staticmethod
+    def _init_quick_dev_cache(root, mode):
+        """Authorize deferred developer-cache hooks ONLY for `quick` with a valid cleanup.py run grant (W52-GAP-01)."""
+        if mode != "quick" or os.name == "nt" or os.environ.get("RAVIA_DEV_CACHE_BYPASS") == "1":
+            return None
+        cleanup_run_id = os.environ.get("RAVIA_RUN_ID", "")
+        grant = os.environ.get("RAVIA_DEV_CACHE_GRANT", "")
+        scratch_dir = os.environ.get("RAVIA_DEV_CACHE_SCRATCH", "")
+        staged_file = os.environ.get("RAVIA_DEV_CACHE_STAGED_FILE", "")
+        if not cleanup_run_id or grant != f"{cleanup_run_id}:quick" or not scratch_dir or not staged_file:
+            return None
+        import cleanup
+        if not cleanup.Workspace(root).inside(cleanup_run_id):
+            return None
+        try:
+            max_bytes = int(os.environ.get("RAVIA_DEV_CACHE_MAX_BYTES", ""))
+        except ValueError:
+            return None
+        if max_bytes <= 0:
+            return None
+        return {
+            "cleanup_run_id": cleanup_run_id,
+            "scratch_native": Path(scratch_dir),
+            "staged_file": Path(staged_file),
+            "max_bytes": max_bytes,
+            "rid": os.environ.get("RAVIA_DEV_CACHE_RID") or cleanup._host_rid(),
+            "recovered": False,
+            "active_scope": None,
+            "engine_prep": None,
+            "engine_staged": False,
+            "staged": [],
+            "statuses": [],
+            "seq": 0,
+        }
+
+    @staticmethod
+    def _clear_scratch_contents(scratch_dir: Path):
+        if not scratch_dir.is_dir():
+            return
+        for child in scratch_dir.iterdir():
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+
+    def _switch_quick_dev_scope(self, scope):
+        ctx = self._dev_cache
+        if ctx is None:
+            return
+        prev = ctx["active_scope"]
+        if prev is not None and prev != scope:
+            self._clear_scratch_contents(ctx["scratch_native"])
+            if prev == ("engine",):
+                ctx["engine_prep"] = None
+        ctx["active_scope"] = scope
+
+    def _flush_quick_dev_cache(self):
+        ctx = self._dev_cache
+        if ctx is None or not ctx["statuses"]:
+            return
+        if "published" in ctx["statuses"]:
+            status = "published"
+        elif any(s in ("miss", "partial_hit") for s in ctx["statuses"]):
+            status = "partial_hit" if "partial_hit" in ctx["statuses"] else "miss"
+        elif "hit" in ctx["statuses"]:
+            status = "hit"
+        else:
+            status = ctx["statuses"][-1]
+        payload = {"used": True, "status": status, "staged": ctx["staged"]}
+        ctx["staged_file"].write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    def _dev_cache_prepare_for_check(self, check_spec, command, source):
+        ctx = self._dev_cache
+        if ctx is None:
+            return None
+        import developer_cache
+        native_mode = (check_spec.get("native_mode") or "").strip()
+        config = (check_spec.get("configuration") or "").strip()
+        if source == "trx" and native_mode == "Source" and config == "Debug":
+            if any("RaviaNativeMode=Prebuilt" in arg or "RaviaNativeMode=ManagedOnly" in arg for arg in command):
+                return None
+            try:
+                if not ctx["recovered"]:
+                    developer_cache.recover(self.root)
+                    ctx["recovered"] = True
+                self._switch_quick_dev_scope(("engine",))
+                if ctx["engine_prep"] is None:
+                    prep = developer_cache.prepare_engine(
+                        self.root, ctx["cleanup_run_id"], ctx["scratch_native"],
+                        rid=ctx["rid"], profile="debug", env=self.env, max_bytes=ctx["max_bytes"],
+                    )
+                    if prep.get("schema_incompatible"):
+                        say(f"[{self.mode}] dev-cache disabled ({prep.get('reason')}): run `make clean-dev-cache` to reset")
+                    ctx["engine_prep"] = prep
+                    ctx["statuses"].append("bypass" if prep.get("bypass") else ("hit" if prep.get("hit") else "miss"))
+                    self._flush_quick_dev_cache()
+                return ("engine", ctx["engine_prep"])
+            except developer_cache.UnsafeStoreError:
+                raise
+            except Exception as exc:
+                say(f"[{self.mode}] dev-cache prepare skipped (treating as miss): {exc}")
+                self._clear_scratch_contents(ctx["scratch_native"])
+                ctx["engine_prep"] = None
+                ctx["active_scope"] = "other"
+                return None
+        if source == "cargo-package":
+            unwrapped = results._unwrap_command(command)
+            if unwrapped[:2] == ["make", "test-native-layer"]:
+                crate, feats, no_def = "", (), False
+                for tok in unwrapped[2:]:
+                    if tok.startswith("CRATE="):
+                        crate = tok.split("=", 1)[1].strip()
+                    elif tok.startswith("FEATURES="):
+                        feats = tuple(p for p in re.split(r"[,\s]+", tok.split("=", 1)[1].strip()) if p)
+                    elif tok.startswith("NO_DEFAULT_FEATURES="):
+                        no_def = tok.split("=", 1)[1].strip().lower() in ("1", "true", "yes")
+                if crate:
+                    try:
+                        if not ctx["recovered"]:
+                            developer_cache.recover(self.root)
+                            ctx["recovered"] = True
+                        self._switch_quick_dev_scope(("crate", crate, feats, no_def))
+                        prep = developer_cache.prepare_crate(
+                            self.root, ctx["cleanup_run_id"], ctx["scratch_native"],
+                            crate=crate, profile="debug", features=feats, no_default_features=no_def,
+                            env=self.env, max_bytes=ctx["max_bytes"],
+                        )
+                        if prep.get("schema_incompatible"):
+                            say(f"[{self.mode}] dev-cache disabled ({prep.get('reason')}): run `make clean-dev-cache` to reset")
+                        ctx["statuses"].append(
+                            "bypass" if prep.get("bypass") else (prep.get("reason", "hit") if prep.get("hit") else "miss")
+                        )
+                        self._flush_quick_dev_cache()
+                        return ("crate", prep)
+                    except developer_cache.UnsafeStoreError:
+                        raise
+                    except Exception as exc:
+                        say(f"[{self.mode}] dev-cache prepare skipped (treating as miss): {exc}")
+                        self._clear_scratch_contents(ctx["scratch_native"])
+                        ctx["engine_prep"] = None
+                        ctx["active_scope"] = "other"
+                        return None
+        # Mark scratch dirty for any other native-building command so a subsequent crate/engine check clears it first.
+        if source == "cargo-package" or results._unwrap_command(command)[:1] == ["cargo"] or native_mode == "Source":
+            ctx["active_scope"] = "other"
+        return None
+
+    def _dev_cache_stage_for_check(self, prepared, passed):
+        ctx = self._dev_cache
+        if ctx is None or prepared is None or not passed:
+            return
+        import developer_cache
+        kind, prep = prepared
+        stage_id = ""
+        try:
+            if kind == "engine" and not ctx["engine_staged"]:
+                stage_id = f"{ctx['cleanup_run_id']}-eng"
+                staged = developer_cache.stage_engine(
+                    self.root, stage_id, prep, ctx["scratch_native"], env=self.env, max_bytes=ctx["max_bytes"],
+                )
+                if staged is not None:
+                    ctx["staged"].append(staged)
+                    ctx["engine_staged"] = True
+                    self._flush_quick_dev_cache()
+            elif kind == "crate":
+                stage_id = f"{ctx['cleanup_run_id']}-c{ctx['seq']}"
+                ctx["seq"] += 1
+                staged = developer_cache.stage_crate(
+                    self.root, stage_id, prep, ctx["scratch_native"], env=self.env, max_bytes=ctx["max_bytes"],
+                )
+                if staged is not None:
+                    ctx["staged"].append(staged)
+                    self._flush_quick_dev_cache()
+        except developer_cache.UnsafeStoreError:
+            raise
+        except Exception as exc:
+            say(f"[{self.mode}] dev-cache stage skipped (preserving check result): {exc}")
+            if stage_id:
+                try:
+                    developer_cache.abort_staging(self.root, stage_id, None)
+                except Exception:
+                    pass
 
     def needs(self, item):
         """Prerequisites, then checks whose result this one uses."""
@@ -243,6 +430,7 @@ class Run:
                   "native_mode": item.get("native_mode"), "configuration": item.get("configuration"),
                   "expected_native_flavor": expected_flavor}
         self.done[name] = record  # Before it starts, so that an interrupted run still lists it.
+        dev_prepared = self._dev_cache_prepare_for_check(check_spec, command, source)
         began, clock = time.time() - 1, time.monotonic()
         log = folder / "output.log"
         try:
@@ -319,6 +507,7 @@ class Run:
                       native_flavor=observed_flavor_record,
                       tests=evidence.report() if source != "exit code" else None,
                       unplanned_builds=sorted(set(BUILT.findall(text)) - planned) if planned else [])
+        self._dev_cache_stage_for_check(dev_prepared, record["status"] == "passed")
         return record
 
 
@@ -526,8 +715,12 @@ def start(root, mode, base=None, execute=stream, *, schedule=False, workers=2):
                 if "exit" not in item and item["status"] == "failed":
                     item["problems"] = ["Interrupted"]
             return finish("interrupted", 128 + exc.number, summary(run, "interrupted"))
-        except (changes.GitError, OSError) as exc:
-            run.error = str(exc) or repr(exc)
+        except Exception as exc:
+            import developer_cache
+            if isinstance(exc, (changes.GitError, OSError, developer_cache.UnsafeStoreError)):
+                run.error = str(exc) or repr(exc)
+            else:
+                raise
         result, code = verdict(run)
         return finish(result, code, summary(run, result))
 

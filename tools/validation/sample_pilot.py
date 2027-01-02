@@ -49,8 +49,8 @@ class SampleSpec:
     target_framework: str  # "net11.0" | "net11.0-android" | "net11.0-ios"
     configuration: str     # "Release"
     rid: str               # "host" | "android-arm64" | "ios-arm64"
-    variant: str           # "default" | "three" | "software"
-    native_flavor: str     # "default" | "three"
+    variant: str           # "default" | "software"
+    native_flavor: str     # "default"
     selector: str
     shared_libraries: tuple[str, ...]
     generated_code: tuple[str, ...]
@@ -142,14 +142,14 @@ def _desktop(
     concurrency: str = "isolated",
     note: str = "Isolated after shared library + native release build via BuildProjectReferences=false and RaviaExcludeDesktopNativeLib=true",
 ) -> SampleSpec:
-    native_out = (f"native/target/{'three/' if flavor == 'three' else ''}release/libravia_native.a",)
+    native_out = ("native/target/release/libravia_native.a",)
     if bindgen:
         native_out = (*native_out, "samples/Ravia.Samples.M6b/rust/target/release/libravia_m6b_fixture.a")
     return SampleSpec(
         id=sid, assembly_name=f"Ravia.Samples.{sid}",
         project=f"samples/Ravia.Samples.{sid}/Ravia.Samples.{sid}.csproj",
         platform="desktop", target_framework="net11.0", configuration="Release", rid="host",
-        variant="three" if flavor == "three" else "default", native_flavor=flavor,
+        variant="default", native_flavor="default",
         selector=f"aot.{sid}", shared_libraries=libs if libs is not None else (*extra_libs, *_CORE_LIBS),
         generated_code=gen, assets=assets, bindgen=bindgen, native_outputs=native_out,
         child_tools=("dotnet", "cargo", "ilc", "clang", *extra_tools),
@@ -172,16 +172,15 @@ def _desktop_sw(base_id: str) -> SampleSpec:
 
 
 def _mobile(sid: str, plat: str, tfm: str, rid: str, flavor: str, libs: tuple[str, ...], assets: tuple[str, ...] = ()) -> SampleSpec:
-    sub = "three/" if flavor == "three" else ""
     native_out = (
-        f"native/target/{sub}aarch64-linux-android/release/libravia_native.so"
-        if plat == "android" else f"native/target/{sub}aarch64-apple-ios/release/libravia_native.a",
+        "native/target/aarch64-linux-android/release/libravia_native.so"
+        if plat == "android" else "native/target/aarch64-apple-ios/release/libravia_native.a",
     )
     return SampleSpec(
         id=sid, assembly_name=f"Ravia.Samples.{sid}",
         project=f"samples/Ravia.Samples.{sid}/Ravia.Samples.{sid}.csproj",
         platform=plat, target_framework=tfm, configuration="Release", rid=rid,
-        variant=flavor, native_flavor=flavor, selector=f"aot.mobile-{plat}",
+        variant="default", native_flavor="default", selector=f"aot.mobile-{plat}",
         shared_libraries=libs, generated_code=("Ravia.Compiler",), assets=assets, bindgen=False,
         native_outputs=native_out,
         child_tools=("dotnet", "cargo", "android-ndk") if plat == "android" else ("dotnet", "cargo", "xcode", "xcrun"),
@@ -216,7 +215,7 @@ CATALOG: tuple[SampleSpec, ...] = (
              gen=("uniffi-bindgen-cs",), bindgen=True, extra_tools=("uniffi-bindgen-cs", "python3"),
              concurrency="serial", note="M6b builds samples/Ravia.Samples.M6b/rust Cargo crate and UniFFI bindings"),
     _desktop("M10", extra_libs=("samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj",),
-             flavor="three", assets=("Assets/SciFiHelmet-astc.glb",)),
+             assets=("Assets/SciFiHelmet-astc.glb",)),
     _desktop("M14", extra_libs=("src/Ravia.Bridge/Ravia.Bridge.csproj", "src/Ravia.Controls/Ravia.Controls.csproj",
                                 "src/Ravia.Fx/Ravia.Fx.csproj", "src/Ravia.RichText/Ravia.RichText.csproj",
                                 "src/Ravia.Video/Ravia.Video.csproj", "src/Ravia.Maps/Ravia.Maps.csproj"),
@@ -226,14 +225,14 @@ CATALOG: tuple[SampleSpec, ...] = (
                                 "tests/Ravia.M16.FixtureLib/Ravia.M16.FixtureLib.csproj"), sw=True),
     _desktop_sw("M14"),
     _desktop_sw("M16"),
-    _mobile("M10.Android", "android", "net11.0-android", "android-arm64", "three",
+    _mobile("M10.Android", "android", "net11.0-android", "android-arm64", "default",
             ("src/Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj", "src/Ravia.Video.Android/Ravia.Video.Android.csproj",
              "samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj"),
             assets=("SciFiHelmet-astc.glb",)),
     _mobile("M2c.Android", "android", "net11.0-android", "android-arm64", "default",
             ("src/Ravia.Host.Android/Ravia.Host.Android.csproj", "src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj",
              "samples/Ravia.Samples.M2c.Shared/Ravia.Samples.M2c.Shared.csproj")),
-    _mobile("M10.iOS", "ios", "net11.0-ios", "ios-arm64", "three",
+    _mobile("M10.iOS", "ios", "net11.0-ios", "ios-arm64", "default",
             ("src/Ravia.Host.iOS/Ravia.Host.iOS.csproj", "samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj"),
             assets=("SciFiHelmet-astc.glb",)),
     _mobile("M2c.iOS", "ios", "net11.0-ios", "ios-arm64", "default",
@@ -348,7 +347,7 @@ def audit_mobile_release_cleanup(root: Path = ROOT) -> MobileAuditReport:
         if len(owners) > 1:
             hazards.append(f"Shared Release project {rel} is built by multiple mobile heads: {', '.join(sorted(owners))}")
     if "-p:RaviaBuildAndroidNativeRust=true" in script:
-        hazards.append("Android mobile publish invokes Cargo in-place under native/target/ (default and three flavors)")
+        hazards.append("Android mobile publish invokes Cargo in-place under native/target/ (unified engine)")
 
     return MobileAuditReport(False, "serial", heads, clean_scope, tuple(hazards))
 
@@ -621,17 +620,15 @@ def build_desktop_pilot_jobs(
     restore_jobs: dict[str, list[str]] = {}
     flavors = sorted({s.native_flavor for s in samples})
 
-    # 1. Shared native release prerequisite (once per flavor).
+    # 1. Shared native release prerequisite (once for the unified engine).
     if not skip_native_build:
         for flavor in flavors:
             jid = f"sample.native.{flavor}"
             native_jobs[flavor] = jid
-            out_dir = "native/target/three/release" if flavor == "three" else "native/target/release"
-            extra = ("--extra-args", "--features three") if flavor == "three" else ()
-            env_prefix = ("env", "RAVIA_CARGO_TARGET_DIR=native/target/three") if flavor == "three" else ()
-            cmd = (*env_prefix, "bash", "tools/ravia-cargo-build.sh", "--manifest", "native/Cargo.toml",
+            out_dir = "native/target/release"
+            cmd = ("bash", "tools/ravia-cargo-build.sh", "--manifest", "native/Cargo.toml",
                    "--package", "ravia_native", "--lib-name", "ravia_native", "--target-os", "desktop",
-                   "--profile", "release", "--crate-type", "both", *extra)
+                   "--profile", "release", "--crate-type", "both")
             native_inputs = (
                 "native/Cargo.toml",
                 "native/Cargo.lock",
@@ -641,10 +638,13 @@ def build_desktop_pilot_jobs(
                 "native/ravia_layout",
                 "native/ravia_text",
                 "native/ravia_images",
+                "native/ravia_paint",
+                "native/ravia_gpu",
+                "native/ravia_software",
+                "native/ravia_three",
                 "native/third_party",
-                *(("native/ravia_three",) if flavor == "three" else ()),
             )
-            target_root = "native/target/three" if flavor == "three" else "native/target"
+            target_root = "native/target"
             jobs_list.append(model.Job(
                 id=jid, kind="build", command=cmd,
                 inputs=native_inputs,
@@ -884,7 +884,8 @@ def run_pilot(
         if not keep_publish:
             shutil.rmtree(run_abs / "publish", ignore_errors=True)
 
-    env = {**os.environ, "MSBUILDDISABLENODEREUSE": "1"}
+    env = {**os.environ, "MSBUILDDISABLENODEREUSE": "1", "RAVIA_DEV_CACHE": "0", "RAVIA_DEV_CACHE_BYPASS": "1"}
+    env.pop("RAVIA_DEV_CACHE_GRANT", None)
     began = time.monotonic()
     report = live_schedule.submit_jobs(
         root, jobs_list, limits=limits, proven=proven,

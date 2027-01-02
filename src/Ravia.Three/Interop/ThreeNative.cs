@@ -39,9 +39,9 @@ internal enum ThreeNativeStatus : uint
 }
 
 /// <summary>
-/// Zero-GC <c>[LibraryImport("ravia_native")]</c> bindings for the three-flavour engine's renderer exports
-/// (<c>ravia_native</c> built with <c>--features three</c>). The default engine lacks these symbols: under JIT
-/// a call throws <see cref="EntryPointNotFoundException"/>; under NativeAOT and on iOS the link fails.
+/// Zero-GC <c>[LibraryImport("ravia_native")]</c> bindings for the unified native engine's <c>ravia_three</c>
+/// renderer exports. Under <c>ManagedOnly</c> test hosts without a native library, callers degrade gracefully
+/// through <see cref="ThreeRenderer.TryCreate(out ThreeRenderer?)"/>.
 /// </summary>
 internal static partial class ThreeNative
 {

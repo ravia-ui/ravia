@@ -20,11 +20,9 @@ impl Drop for Compiling {
 
 /// Calls [`release_free_pages`] if a pipeline was compiled since the last call, and reports whether it did.
 ///
-/// Runs after every presented frame, so without a compile it only reads two flags.
+/// Runs after every presented frame, so without a compile it only reads one flag.
 pub fn release_after_compile() -> bool {
     let compiled = PIPELINE_COMPILED.swap(false, Ordering::Acquire);
-    #[cfg(feature = "three")]
-    let compiled = ravia_three::take_pipeline_compiled() || compiled;
     if compiled {
         release_free_pages();
     }

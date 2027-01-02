@@ -197,15 +197,17 @@ public sealed partial class RaviaRazorGenerator : IIncrementalGenerator
 
             return options.TryGetValue("build_property._RaviaAssetManifest", out string? raw) ? raw : string.Empty;
         });
-        context.RegisterSourceOutput(context.CompilationProvider.Combine(projectOptions).Combine(resolverManifest),
-            static (spc, pair) =>
-            {
-                if (pair.Right is { } raw)
-                {
-                    var opts = pair.Left.Right;
-                    ModelResolverEmitter.Emit(spc, pair.Left.Left, opts.PackageId, opts.Assets, raw);
-                }
-            });
+        IncrementalValueProvider<ModelResolverModel> modelResolver = context.CompilationProvider
+            .Combine(projectOptions)
+            .Combine(resolverManifest)
+            .Select(static (pair, ct) => ModelResolverEmitter.Build(
+                pair.Left.Left,
+                pair.Left.Right.PackageId,
+                pair.Left.Right.Assets,
+                pair.Right,
+                ct))
+            .WithTrackingName("RaviaModelResolver");
+        context.RegisterSourceOutput(modelResolver, static (spc, model) => ModelResolverEmitter.Emit(spc, model));
 
         // Discover cross-package [assembly: RaviaAssetPackage] manifests + local <RaviaAsset> files.
         IncrementalValueProvider<AssetPackageTable> assetPackages = context.CompilationProvider
@@ -649,8 +651,12 @@ public sealed partial class RaviaRazorGenerator : IIncrementalGenerator
             .Where(static doc => !doc.Pages.IsEmpty)
             .Select(static (doc, _) => PageDocumentSpans.FromDocument(doc));
 
+        IncrementalValueProvider<EquatableArray<PageDocumentSpans>> collectedPageSpans = pageSpans
+            .Collect()
+            .Select(static (arr, _) => ToEquatableArray(arr));
+
         context.RegisterSourceOutput(
-            routeModel.Select(static (m, _) => m.Diagnostics).Combine(pageSpans.Collect()),
+            routeModel.Select(static (m, _) => m.Diagnostics).Combine(collectedPageSpans),
             static (spc, pair) =>
             {
                 EquatableArray<RouteDiagnosticModel> diags = pair.Left;
@@ -659,7 +665,7 @@ public sealed partial class RaviaRazorGenerator : IIncrementalGenerator
                     return;
                 }
 
-                ImmutableArray<PageDocumentSpans> spanDocs = pair.Right;
+                EquatableArray<PageDocumentSpans> spanDocs = pair.Right;
                 for (int i = 0; i < diags.Length; i++)
                 {
                     RouteDiagnosticModel d = diags[i];
@@ -821,7 +827,7 @@ public sealed partial class RaviaRazorGenerator : IIncrementalGenerator
 
     private static Location ResolveRouteDiagnosticLocation(
         RouteDiagnosticModel diag,
-        ImmutableArray<PageDocumentSpans> spanDocs)
+        EquatableArray<PageDocumentSpans> spanDocs)
     {
         if (string.IsNullOrEmpty(diag.FilePath))
         {

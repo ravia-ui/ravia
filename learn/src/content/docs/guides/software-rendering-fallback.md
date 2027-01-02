@@ -1,6 +1,6 @@
 ---
 title: Software Rendering Fallback (Built-In CPU)
-description: Run Ravia UI desktop apps cleanly without a hardware GPU via automatic tiny-skia CPU fallback, RenderCapabilities degradation, headless CPU capture, CLI --renderer controls, diagnostics telemetry, and SW4 binary opt-out.
+description: Run Ravia UI desktop apps cleanly without a hardware GPU via automatic tiny-skia CPU fallback, RenderCapabilities degradation, headless CPU capture, CLI --renderer controls, diagnostics telemetry, and managed RaviaEnableSoftwareRenderer policy.
 ---
 
 Ravia UI's **Milestone 14 (`M14`)** software rendering fallback ensures desktop applications start, render, stay interactive, and preserve **`0 B` steady-state managed GC** and **`0.0%` idle CPU** even on machines without a hardware GPU or working graphics driver (headless VMs, remote-desktop sessions, CI runners, and constrained virtual machines).
@@ -83,22 +83,26 @@ In Debug builds (and trimmed to `0 B` in Release NativeAOT via `RaviaDiagnostics
 
 ---
 
-## 5. Packaging & Opt-Out Policy (`SW4`)
+## 5. Unified Engine & Managed Opt-Out Policy (`RaviaEnableSoftwareRenderer`)
 
-- **Desktop (default enabled):** `Ravia.Native.osx-arm64` (and desktop source builds) include `software-renderer` by default. Because `ravia_native` already shares `tiny-skia` with `<SvgImage>`/`<Canvas>`, the linked Release NativeAOT executable delta is only **`+113.0 KiB` (`+0.94%`)**.
-- **Desktop source opt-out:** Source consumers who want a GPU-only desktop binary can disable the built-in CPU renderer explicitly:
+Ravia UI ships a **single unified `ravia_native` engine** per supported native target (`Ravia.Native.osx-arm64`, `Ravia.Native.ios`, and `Ravia.Native.android-arm64`) containing 2D rendering, `Ravia.Three` 3D rendering, and the built-in `tiny-skia` CPU renderer (superseding the earlier `M10` split-flavor and `SW4` compile-time exclusion policies while keeping `Ravia.Three` and `Ravia.Three.Addons` optional managed packages and preserving hardware GPU as the default plus all runtime memory, `0 B` GC, and `0.0%` idle CPU budgets).
+
+Permission to use the software renderer is controlled at build/publish time by the `RaviaEnableSoftwareRenderer` MSBuild property, which emits `<RuntimeHostConfigurationOption Include="Ravia.EnableSoftwareRenderer" Value="true|false" />` when explicitly set—working identically for both **Prebuilt** and **Source** builds (including NativeAOT) with **zero native recompilation**:
+
+| `RaviaEnableSoftwareRenderer` | Desktop automatic fallback & direct creation | Mobile direct `RaviaSoftwareRenderer` creation | Mobile host automatic fallback |
+|---|---|---|---|
+| **Unset (default)** | Allowed | Disabled | Off |
+| **`true`** | Allowed | Allowed (explicit direct use only) | Off |
+| **`false`** | Disabled (including forced `--renderer=software` → `UnsupportedMode`) | Disabled | Off |
 
 ```bash
-# 1. Build native/ravia_native without software-renderer into native/target/no-software/release
-RAVIA_CARGO_TARGET_DIR=native/target/no-software tools/ravia-cargo-build.sh \
-  --manifest native/Cargo.toml --package ravia_native --lib-name ravia_native \
-  --target-os desktop --profile release --crate-type both --extra-args "--no-default-features"
-
-# 2. Publish GPU-only NativeAOT desktop binary (or run `make check-software-optout` in the repo)
+# Publish a GPU-only desktop NativeAOT binary (works for both Prebuilt and Source apps, zero Cargo rebuild)
 dotnet publish MyApp/MyApp.csproj -c Release -p:RaviaEnableSoftwareRenderer=false
 ```
 
-- **Mobile (`iOS` & `Android`):** Mobile packages omit `ravia_software::` symbols at link time unless `mobile-software-renderer` is explicitly enabled (`0` `ravia_software::` symbols in `Ravia.Native.ios` and `Ravia.Native.android-arm64`), enforced automatically by `tools/pack-nuget.sh`.
+- **Explicit `false` always wins**, including in `Ravia.Three` apps: automatic startup never falls back to CPU, forced `--renderer=software` fails closed with `UnsupportedMode`, and direct `new RaviaSoftwareRenderer(...)` / `RaviaSoftwareRenderer.TryCreate(...)` fail before native creation (`RaviaStatus.Unsupported`).
+- **Truthful capability vs. policy reporting:** `RaviaSoftwareRenderer.QueryNativeCapabilities().IsSoftwareCompiled` truthfully reports compiled engine support (`true` in the unified engine), while startup diagnostics, smoke checks, and `ravia doctor` report the process's managed software-renderer policy separately.
+- **Mobile (`iOS` & `Android`):** Hardware GPU remains the sole mobile host presentation backend (mobile host automatic fallback stays off in all configurations). Direct headless/offscreen CPU rendering on mobile is disabled by default unless `<RaviaEnableSoftwareRenderer>true</RaviaEnableSoftwareRenderer>` is explicitly opted in.
 
 ---
 

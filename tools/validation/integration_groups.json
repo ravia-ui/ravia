@@ -44,16 +44,6 @@
       ],
       "about": "The Release engine that NativeAOT links"
     },
-    "engine-no-software": {
-      "sharing": "exclusive",
-      "paths": [
-        "native/target/no-software/**",
-        "native/target/.ravia-stamps/**",
-        "native/target/.rustc_info.json",
-        "native/target/CACHEDIR.TAG"
-      ],
-      "about": "The engine without the software renderer"
-    },
     "engine-mobile": {
       "sharing": "exclusive",
       "paths": [
@@ -152,11 +142,14 @@
           },
           "fixtures": [],
           "reads": [
+            "native/target",
             "samples/Ravia.Samples.M10",
             "src/Ravia.App",
             "src/Ravia.Camera",
             "src/Ravia.Camera.Apple",
             "src/Ravia.Native.Three.osx-arm64",
+            "src/Ravia.Native.android-arm64",
+            "src/Ravia.Native.ios",
             "src/Ravia.Native.osx-arm64",
             "src/Ravia.Testing",
             "src/Ravia.Three",
@@ -164,7 +157,6 @@
             "tools/verify-nuget-m9-modes.sh"
           ],
           "writes": [
-            "engine-no-software",
             "private-temp",
             "source-debug"
           ]

@@ -1,8 +1,6 @@
 //! `SharedRenderer` delegation methods for offscreen `<GpuViewport>` resources and passes.
 
 use std::ffi::c_void;
-#[cfg(feature = "three")]
-use std::sync::Arc;
 
 use ravia_frame::abi::RaviaStatus;
 use ravia_frame::abi_viewport::{
@@ -12,8 +10,6 @@ use ravia_frame::abi_viewport::{
     RaviaViewportStats,
 };
 
-#[cfg(feature = "three")]
-use super::three_producer::ThreeRendererShared;
 #[cfg(any(test, feature = "test-support"))]
 use super::viewport::ViewportAllocFault;
 use super::viewport::ViewportProducer;
@@ -66,20 +62,6 @@ impl super::SharedRenderer {
         args: &RaviaNativeProducerArgs,
     ) -> Result<(), RaviaStatus> {
         self.viewports.attach_producer(handle, kind, args)
-    }
-
-    /// Claims `shared` exclusively and attaches it as a `PRODUCER_KIND_THREE` viewport producer.
-    ///
-    /// # Errors
-    /// Propagates [`super::viewport::ViewportRegistry::attach_three_producer`] errors.
-    #[cfg(feature = "three")]
-    pub fn attach_three_viewport_producer(
-        &mut self,
-        handle: RaviaViewportHandle,
-        args: &RaviaNativeProducerArgs,
-        shared: Arc<ThreeRendererShared>,
-    ) -> Result<(), RaviaStatus> {
-        self.viewports.attach_three_producer(handle, args, shared)
     }
 
     /// Renders the attached native producer directly into the viewport's offscreen texture.

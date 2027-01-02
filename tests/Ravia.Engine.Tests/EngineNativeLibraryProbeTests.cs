@@ -40,10 +40,10 @@ public sealed unsafe class EngineNativeLibraryProbeTests(ITestOutputHelper outpu
         RaviaNativeRendererCapabilities caps = default;
         Assert.Equal(RaviaStatus.Ok, NativeMethods.RendererQueryCapabilities(&caps));
         bool softwareCompiled = caps.Flags.HasFlag(RaviaNativeRendererCapabilityFlags.SoftwareCompiled);
-        bool threeExported = EngineProbeLibraryLoader.HasExport("ravia_three_context_create");
-        string detectedFlavor = threeExported
-            ? "three"
-            : (softwareCompiled ? "default" : "no-software");
+        bool threeExported = EngineProbeLibraryLoader.HasExport("ravia_three_renderer_create");
+        string detectedFlavor = (threeExported && softwareCompiled)
+            ? "default"
+            : "unknown";
 
         string probeJson = SerializeProbeJson(
             loadedPath,

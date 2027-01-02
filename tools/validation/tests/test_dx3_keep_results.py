@@ -52,7 +52,7 @@ def _manifest_payload():
              "projects": ["tests/A.Tests/A.Tests.csproj"], "tools": [], "native_mode": "ManagedOnly",
              "configuration": "Debug", "covered_by": "ci.full"},
             {"id": "test.b", "suite": True, "command": ["make", "test-lane", "PROJECT=tests/B.Tests/B.Tests.csproj"],
-             "projects": ["tests/B.Tests/B.Tests.csproj"], "tools": [], "native_mode": "Source", "features": ["three"],
+             "projects": ["tests/B.Tests/B.Tests.csproj"], "tools": [], "native_mode": "Source", "features": ["default"],
              "configuration": "Debug", "covered_by": "ci.full"},
             {"id": "scan.render-signature", "stage": "integration",
              "command": ["make", "test-lane", "PROJECT=tests/A.Tests/A.Tests.csproj", "FILTER=FullyQualifiedName~ATests"],
@@ -209,7 +209,7 @@ class KeepResultsTests(unittest.TestCase):
             "native_flavors": {
                 "A.Tests": {"flavor": "ManagedOnly", "mode": "ManagedOnly", "library": None, "sha256": None,
                             "verified_by": "absent+stamp", "problems": []},
-                "B.Tests": {"flavor": "three", "mode": "Source", "library": "libravia_native.dylib",
+                "B.Tests": {"flavor": "default", "mode": "Source", "library": "libravia_native.dylib",
                             "sha256": "a" * 64, "verified_by": "symbols", "problems": []},
             },
         }
@@ -494,14 +494,14 @@ class KeepResultsTests(unittest.TestCase):
         self.assertFalse(ran_zero[0]["evidence_ok"])
         self.assertTrue(Path(self.repo.root, ran_zero[0]["evidence_path"]).is_file())
 
-        # Case 2: exit 0 with substituted default library (when test.b requires three) MUST FAIL!
+        # Case 2: exit 0 with non-unified library (missing ravia_three_* exports) MUST FAIL!
         b_bin = self.repo.root / "tests/B.Tests/bin/Debug/net11.0"
         b_obj = self.repo.root / "tests/B.Tests/obj/Debug/net11.0"
         b_bin.mkdir(parents=True, exist_ok=True)
         b_obj.mkdir(parents=True, exist_ok=True)
         b_dll = b_bin / "B.Tests.dll"
         b_dll.write_bytes(b"MZ")
-        (b_obj / "ravia-native-asset.stamp").write_text("Source|osx-arm64|Debug|three|sw=true|abi=1", encoding="utf-8")
+        (b_obj / "ravia-native-asset.stamp").write_text("Source|osx-arm64|Debug|abi=1|v=0.1.0||", encoding="utf-8")
         (b_bin / "libravia_native.dylib").write_text("default", encoding="utf-8")
 
         def exec_wrong_flavor(cmd, cwd, env, log_file):
@@ -525,7 +525,7 @@ class KeepResultsTests(unittest.TestCase):
                 self.repo.root, ledger_path, log_dir, only=["test.b"], execute_fn=exec_wrong_flavor
             )
         self.assertEqual("failed", ran_bad[0]["status"])
-        self.assertTrue(any("three" in p for p in ran_bad[0]["evidence_problems"]))
+        self.assertTrue(any("ravia_three_" in p for p in ran_bad[0]["evidence_problems"]))
 
     def test_h4_inter_check_tree_drift_aborts_and_partial_only_is_reported(self):
         self.repo.write("Directory.Build.props", "<Project><!-- wave --></Project>")
@@ -1324,20 +1324,18 @@ class KeepResultsTests(unittest.TestCase):
         # H16: `_run_one_with_evidence` preserves `cleanup.py gate --` wrapper on Cargo workspace commands!
         seen_cmds = []
         wrapped_item = {
-            "check": "rust.lint.three", "subject": "", "cwd": ".", "filter": None,
+            "check": "rust.lint.default", "subject": "", "cwd": ".", "filter": None,
             "command": [
                 "python3", "-B", "tools/validation/cleanup.py", "gate", "--",
-                "env", "CARGO_TARGET_DIR=native/target/three", "cargo", "clippy",
-                "--manifest-path", "native/Cargo.toml", "-p", "ravia_native", "-p", "ravia_gpu",
-                "--features", "ravia_native/three,ravia_gpu/three",
+                "cargo", "clippy", "--manifest-path", "native/Cargo.toml", "--workspace", "--all-targets",
             ],
         }
         fake_manifest = {
             "allowed_skips": {},
             "checks": {
-                "rust.lint.three": {
-                    "id": "rust.lint.three", "command": wrapped_item["command"],
-                    "features": ["default", "three"], "projects": ["native/ravia_native/Cargo.toml#three"],
+                "rust.lint.default": {
+                    "id": "rust.lint.default", "command": wrapped_item["command"],
+                    "features": ["default"], "projects": ["native/ravia_native/Cargo.toml"],
                 }
             },
         }
@@ -1345,12 +1343,14 @@ class KeepResultsTests(unittest.TestCase):
         ev_path = self.repo.root / "artifacts/h16.evidence.json"
         h16_clippy_log = "\n".join([
             json.dumps({"reason": "compiler-artifact", "target": {"name": "ravia_gpu", "kind": ["lib"]},
-                        "features": ["three"], "filenames": ["native/target/three/debug/deps/libravia_gpu-1.rmeta"]}),
+                        "features": [], "filenames": ["native/target/debug/deps/libravia_gpu-1.rmeta"]}),
             json.dumps({"reason": "compiler-artifact", "target": {"name": "ravia_three", "kind": ["lib"]},
-                        "features": ["basisu", "default"], "filenames": ["native/target/three/debug/deps/libravia_three-2.rmeta"]}),
+                        "features": ["basisu", "default"], "filenames": ["native/target/debug/deps/libravia_three-2.rmeta"]}),
+            json.dumps({"reason": "compiler-artifact", "target": {"name": "ravia_software", "kind": ["lib"]},
+                        "features": [], "filenames": ["native/target/debug/deps/libravia_software-4.rmeta"]}),
             json.dumps({"reason": "compiler-artifact", "target": {"name": "ravia_native", "kind": ["cdylib"]},
-                        "features": ["default", "software-renderer", "three"],
-                        "filenames": ["native/target/three/debug/deps/libravia_native-3.rmeta"]}),
+                        "features": [],
+                        "filenames": ["native/target/debug/deps/libravia_native-3.rmeta"]}),
             "Finished dev",
         ]) + "\n"
         code, ev = keep_results._run_one_with_evidence(
@@ -1461,9 +1461,9 @@ class KeepResultsTests(unittest.TestCase):
         env_sha = keep_results.environment_sha256(FAKE_ENV)
         for bad_name, nrec in (
             ("missing native_flavor_record", None),
-            ("contradicting flavor", {"flavor": "default", "mode": "Source", "library": "x",
+            ("contradicting flavor", {"flavor": "ManagedOnly", "mode": "Source", "library": "x",
                                       "sha256": "a" * 64, "verified_by": "symbols", "problems": []}),
-            ("missing sha256 on Source", {"flavor": "three", "mode": "Source", "library": "x",
+            ("missing sha256 on Source", {"flavor": "default", "mode": "Source", "library": "x",
                                           "sha256": None, "verified_by": "symbols", "problems": []}),
         ):
             with self.subTest(trx_case=bad_name):
@@ -1473,7 +1473,7 @@ class KeepResultsTests(unittest.TestCase):
                     "run_mode": "integration", "certifiable_run": True, "branch": "main",
                     "verified_sha": self.base_sha, "baseline_sha": self.base_sha, "env_sha256": env_sha,
                     "command": cmd_b, "cwd": ".", "filter": None, "source": "trx", "exit_code": 0,
-                    "ok": True, "problems": [], "executed": 1, "native_flavor": "three",
+                    "ok": True, "problems": [], "executed": 1, "native_flavor": "default",
                     "native_flavor_record": nrec,
                     "tree_before": tree, "tree_after": tree, "log_sha256": rec_b["log_sha256"],
                 }))
@@ -2223,7 +2223,7 @@ class KeepResultsTests(unittest.TestCase):
         dll_p.write_text("dll", encoding="utf-8")
         stamp_p = self.repo.root / "tests/A.Tests/obj/Debug/net11.0/ravia-native-asset.stamp"
         stamp_p.parent.mkdir(parents=True, exist_ok=True)
-        stamp_p.write_text("ManagedOnly|osx-arm64|Debug||sw=false|abi=1\n", encoding="utf-8")
+        stamp_p.write_text("ManagedOnly|osx-arm64|Debug|abi=1|v=0.1.0||\n", encoding="utf-8")
 
         def exec_make_trx(cmd, cwd, env, lf):
             lf.write_text("ran\n", encoding="utf-8")

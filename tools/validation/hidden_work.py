@@ -95,9 +95,14 @@ ALLOWED = {
     **{(NATIVE_MODES, "output", f'string {name} = Path.Combine(fakeRepo, "native", "target", {folders}"debug")'):
        Allowed(1, "A repository that the test creates")
        for name, folders in (("defaultDir", ""), ("threeDir", '"three", '), ("noSwDir", '"no-software", '))},
-    **{(NATIVE_MODES, "output", f'string {name} = Path.Combine(repoRoot, "native", "target", {folders}"debug", libName)'):
-       Allowed(1, "Only reads and compares the engines of the native modes, which the project's own build makes")
-       for name, folders in (("realSwLib", ""), ("realNoSwLib", '"no-software", '))},
+    (NATIVE_MODES, "output", 'string realSwLib = Path.Combine(repoRoot, "native", "target", "debug", libName)'):
+        Allowed(1, "Only reads and compares the unified engine, which the project's own build makes"),
+    ("tests/Ravia.Engine.Tests/SoftwareRendererPolicyTests.cs", "build",
+     'p && string.Equals(Path.GetFileNameWithoutExtension(p), "dotnet", StringComparison.OrdinalIgnoreCase) ? p : "dotnet"'):
+        Allowed(1, "Starts vstest on its own test output with temporary runtimeconfig.json for W5.1 separate-process policy proof, builds nothing"),
+    ("tests/Ravia.Rendering.Tests/SoftwareRendererPolicyHostTests.cs", "build",
+     'p && string.Equals(Path.GetFileNameWithoutExtension(p), "dotnet", StringComparison.OrdinalIgnoreCase) ? p : "dotnet"'):
+        Allowed(1, "Starts vstest on its own test output with temporary runtimeconfig.json for W5.1 separate-process host policy proof, builds nothing"),
 }
 
 # Reviewed files that start a tool -> SHA-256 of their code, from `fingerprint`. Comments and white space do not count.

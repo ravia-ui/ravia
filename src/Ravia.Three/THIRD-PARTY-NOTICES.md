@@ -1,6 +1,6 @@
 # Third-party notices — Ravia.Three
 
-`Ravia.Three` and its native renderer (`ravia_three`, packed in `Ravia.Native.Three.<rid>`) contain ports of parts of [three.js](https://github.com/mrdoob/three.js) **r186**
+`Ravia.Three` and its native renderer (`ravia_three`, packed in the unified `Ravia.Native.<rid>` packages) contain ports of parts of [three.js](https://github.com/mrdoob/three.js) **r186**
 (npm `three@0.186.0`), used under the MIT License reproduced below. Ported files carry a header naming
 their three.js source file.
 
@@ -38,12 +38,12 @@ Ported areas:
   and their parameters → `Renderers/MaterialRecordBuilder.cs`
 - `src/renderers/common/` (Renderer, Info, RenderList painter sorts, Geometries wireframe index, Background, CanvasTarget
   sizing) → `Renderers/` (C#) and `native/ravia_three/src/{renderer,scene,resources}.rs` (Rust, shipped in
-  `Ravia.Native.Three.<rid>`)
+  `Ravia.Native.<rid>`)
 - `src/renderers/webgpu/utils/WebGPUPipelineUtils.js` (blend, cull mode, front face) → `native/ravia_three/src/pipelines.rs`
 - `src/nodes/display/` (RenderOutputNode, ColorSpaceFunctions, ToneMappingFunctions) and `src/materials/nodes/`
   (MeshBasicNodeMaterial, MeshNormalNodeMaterial, NodeMaterial), `src/nodes/accessors/Normal.js`,
   `src/nodes/utils/Packing.js`, and `src/renderers/shaders/ShaderLib/depth.glsl.js` (WebGL `MeshDepthMaterial` output,
-  `DepthPacking.Basic`) → WGSL in `native/ravia_three/src/shaders/` (shipped in `Ravia.Native.Three.<rid>`)
+  `DepthPacking.Basic`) → WGSL in `native/ravia_three/src/shaders/` (shipped in `Ravia.Native.<rid>`)
 - `src/nodes/functions/` (BSDF/*, PhongLightingModel, PhysicalLightingModel, ToonLightingModel), `src/nodes/lighting/`
   (LightUtils, HemisphereLightNode, SpotLightNode), `src/nodes/fog/Fog.js`, `src/materials/nodes/` (MeshLambert/Phong/
   Standard/Physical/Toon/Matcap NodeMaterial) and all of `src/nodes/display/ToneMappingFunctions.js` → `lights.wgsl`,
@@ -71,7 +71,7 @@ F2b (textures) — C# CPU API:
 - The map properties and map scalars of `src/materials/` (MeshBasic/Lambert/Phong/Toon/Matcap/Standard/Physical/
   Depth/Normal Material: declarations, defaults and `copy`) → `Materials/`
 
-F2b (textures) — native renderer (shipped in `Ravia.Native.Three.<rid>`):
+F2b (textures) — native renderer (shipped in `Ravia.Native.<rid>`):
 
 - `src/renderers/webgpu/utils/WebGPUTextureUtils.js` (sampler mapping, anisotropy rule),
   `src/renderers/common/Textures.js` (mip level count) and `src/renderers/webgpu/utils/WebGPUTexturePassUtils.js`

@@ -612,6 +612,47 @@ public static class RaviaRendererSelector
                 detail: detail);
         }
 
+        RaviaSoftwareRendererPolicyState softwarePolicy = probe is ISoftwareRendererPolicySource policySource
+            ? policySource.SoftwarePolicy
+            : RaviaSoftwareRendererPolicy.Current;
+        bool isSoftwareAllowed = wrapFailureAsAllBackendsFailed
+            ? softwarePolicy.IsHostAutomaticFallbackAllowed
+            : softwarePolicy.IsDirectCreationAllowed;
+        if (!isSoftwareAllowed)
+        {
+            RecordAttempt(
+                attemptsBuffer,
+                ref totalAttempts,
+                RaviaRendererBackendKind.BuiltInCpu,
+                RaviaRendererFailureStage.UnsupportedMode,
+                RaviaStatus.Unsupported,
+                succeeded: false,
+                isFallbackAdapter: false);
+
+            RaviaRendererFailureStage terminalStage = wrapFailureAsAllBackendsFailed
+                ? RaviaRendererFailureStage.AllBackendsFailed
+                : RaviaRendererFailureStage.UnsupportedMode;
+            string policyDetail = RaviaSoftwareRendererPolicy.FormatDisabledDetail(
+                softwarePolicy,
+                forHostAutomaticFallback: wrapFailureAsAllBackendsFailed);
+            string summary = wrapFailureAsAllBackendsFailed
+                ? "All permitted GPU renderers failed and built-in CPU fallback is disabled by managed configuration."
+                : RaviaSoftwareRendererPolicy.FormatDisabledSummary(softwarePolicy, forHostAutomaticFallback: false);
+            string detail = wrapFailureAsAllBackendsFailed
+                ? $"Final stage UnsupportedMode: {policyDetail}"
+                : policyDetail;
+
+            return CreateFailureResult(
+                in resolution,
+                softwareCompiled: true,
+                wgpuProbed: wgpuProbed,
+                failureStage: terminalStage,
+                status: RaviaStatus.Unsupported,
+                totalAttempts: totalAttempts,
+                summary: summary,
+                detail: detail);
+        }
+
         RaviaStartupProbeOutcome cpuOutcome = probe.TryCreateBuiltInCpu(
             request.PhysicalWidth,
             request.PhysicalHeight,

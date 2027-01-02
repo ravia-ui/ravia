@@ -1,8 +1,8 @@
 //! `M14` Software Rendering Fallback & Adapter-Selection Report C-ABI entrypoints.
 //!
-//! All symbols remain exported across default, `--no-default-features`, and mobile builds so
-//! C# `NativeAOT` `<DirectPInvoke Include="ravia_native" />` links cleanly everywhere. Pointer,
-//! alignment, and scalar-bound validation always executes before returning [`RaviaStatus::Unsupported`].
+//! All 15 symbols are compiled unconditionally across desktop, iOS, and Android in the unified
+//! `ravia_native` engine. Managed startup policy (`Ravia.EnableSoftwareRenderer`) lives in C#;
+//! native entrypoints validate pointers, alignment, and scalar bounds before executing.
 
 use std::ffi::c_void;
 use std::panic::AssertUnwindSafe;
@@ -19,13 +19,6 @@ use crate::abi_m14::{
 use crate::gpu::adapter_select::write_selection_report;
 use crate::gpu::{RaviaHeadless, RaviaSurface};
 use crate::layout::RaviaContext;
-#[cfg(any(
-    all(
-        feature = "software-renderer",
-        not(any(target_os = "ios", target_os = "android"))
-    ),
-    feature = "mobile-software-renderer"
-))]
 use crate::software::RaviaSoftware;
 use crate::{is_non_null_aligned, is_null_or_aligned};
 
@@ -156,8 +149,7 @@ pub unsafe extern "C" fn ravia_headless_create_with_report(
     }))
 }
 
-/// Creates a built-in CPU software renderer (or returns [`RaviaStatus::Unsupported`] when
-/// compiled without the software renderer feature).
+/// Creates a built-in CPU software renderer.
 ///
 /// # Safety
 /// `options` and `out_renderer` must be valid non-null aligned pointers.
@@ -177,31 +169,12 @@ pub unsafe extern "C" fn ravia_software_create(
         unsafe {
             *out_renderer = std::ptr::null_mut();
         }
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
-        {
-            let sw = RaviaSoftware::create(opts)?;
-            // SAFETY: `out_renderer` verified non-null and aligned above.
-            unsafe {
-                *out_renderer = Box::into_raw(Box::new(sw)).cast::<c_void>();
-            }
-            Ok(())
+        let sw = RaviaSoftware::create(opts)?;
+        // SAFETY: `out_renderer` verified non-null and aligned above.
+        unsafe {
+            *out_renderer = Box::into_raw(Box::new(sw)).cast::<c_void>();
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            Err(RaviaStatus::Unsupported)
-        }
+        Ok(())
     }))
 }
 
@@ -216,37 +189,14 @@ pub unsafe extern "C" fn ravia_software_resize(
     height: u32,
 ) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
-        {
-            let sw_ptr = renderer.cast::<RaviaSoftware>();
-            if !is_non_null_aligned(sw_ptr.cast_const()) {
-                return Err(RaviaStatus::NullPointer);
-            }
-            let _ = checked_cpu_buffer_bytes(width, height)?;
-            // SAFETY: `sw_ptr` verified non-null and aligned above; all scalars validated first.
-            let sw = unsafe { &mut *sw_ptr };
-            sw.resize(width, height)
+        let sw_ptr = renderer.cast::<RaviaSoftware>();
+        if !is_non_null_aligned(sw_ptr.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            if renderer.is_null() {
-                return Err(RaviaStatus::NullPointer);
-            }
-            let _ = checked_cpu_buffer_bytes(width, height)?;
-            Err(RaviaStatus::Unsupported)
-        }
+        let _ = checked_cpu_buffer_bytes(width, height)?;
+        // SAFETY: `sw_ptr` verified non-null and aligned above; all scalars validated first.
+        let sw = unsafe { &mut *sw_ptr };
+        sw.resize(width, height)
     }))
 }
 
@@ -260,37 +210,15 @@ pub unsafe extern "C" fn ravia_software_set_theme(
     palette: *const ThemePalette,
 ) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
-        {
-            let sw_ptr = renderer.cast::<RaviaSoftware>();
-            if !is_non_null_aligned(sw_ptr.cast_const()) || !is_non_null_aligned(palette) {
-                return Err(RaviaStatus::NullPointer);
-            }
-            // SAFETY: Both `sw_ptr` and `palette` verified non-null and aligned above.
-            let sw = unsafe { &mut *sw_ptr };
-            let pal = unsafe { &*palette };
-            sw.set_theme(pal);
-            Ok(())
+        let sw_ptr = renderer.cast::<RaviaSoftware>();
+        if !is_non_null_aligned(sw_ptr.cast_const()) || !is_non_null_aligned(palette) {
+            return Err(RaviaStatus::NullPointer);
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            if renderer.is_null() || !is_non_null_aligned(palette) {
-                return Err(RaviaStatus::NullPointer);
-            }
-            Err(RaviaStatus::Unsupported)
-        }
+        // SAFETY: Both `sw_ptr` and `palette` verified non-null and aligned above.
+        let sw = unsafe { &mut *sw_ptr };
+        let pal = unsafe { &*palette };
+        sw.set_theme(pal);
+        Ok(())
     }))
 }
 
@@ -308,64 +236,36 @@ pub unsafe extern "C" fn ravia_software_render_frame(
     out_stats: *mut RaviaRenderStats,
 ) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
+        let sw_ptr = renderer.cast::<RaviaSoftware>();
+        if !is_non_null_aligned(sw_ptr.cast_const())
+            || !is_non_null_aligned(context.cast_const())
+            || !is_null_or_aligned(palette)
+            || !is_null_or_aligned(out_stats.cast_const())
         {
-            let sw_ptr = renderer.cast::<RaviaSoftware>();
-            if !is_non_null_aligned(sw_ptr.cast_const())
-                || !is_non_null_aligned(context.cast_const())
-                || !is_null_or_aligned(palette)
-                || !is_null_or_aligned(out_stats.cast_const())
-            {
-                return Err(RaviaStatus::NullPointer);
-            }
-            // SAFETY: Validates packet pointers, alignment, tree bounds, and UTF-8 before deref.
-            let mut validated = unsafe { validate_frame_packet(packet)? };
-            // SAFETY: All pointers validated non-null/aligned (or null-checked) above.
-            let sw = unsafe { &mut *sw_ptr };
-            if sw.is_leased() {
-                return Err(RaviaStatus::RenderFailed);
-            }
-            let ctx = unsafe { &mut *context };
-            let pal = if palette.is_null() {
-                None
-            } else {
-                Some(unsafe { &*palette })
-            };
-            let inputs = ctx.prepare_render(&mut validated)?;
-            let stats = sw.render_frame(inputs.into_software(), pal)?;
-            if !out_stats.is_null() {
-                // SAFETY: `out_stats` verified non-null and aligned above.
-                unsafe {
-                    *out_stats = stats;
-                }
-            }
-            Ok(())
+            return Err(RaviaStatus::NullPointer);
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            if renderer.is_null()
-                || !is_non_null_aligned(context.cast_const())
-                || !is_null_or_aligned(palette)
-                || !is_null_or_aligned(out_stats.cast_const())
-            {
-                return Err(RaviaStatus::NullPointer);
-            }
-            // SAFETY: Validates packet pointers, alignment, tree bounds, and UTF-8.
-            let _validated = unsafe { validate_frame_packet(packet)? };
-            Err(RaviaStatus::Unsupported)
+        // SAFETY: Validates packet pointers, alignment, tree bounds, and UTF-8 before deref.
+        let mut validated = unsafe { validate_frame_packet(packet)? };
+        // SAFETY: All pointers validated non-null/aligned (or null-checked) above.
+        let sw = unsafe { &mut *sw_ptr };
+        if sw.is_leased() {
+            return Err(RaviaStatus::RenderFailed);
         }
+        let ctx = unsafe { &mut *context };
+        let pal = if palette.is_null() {
+            None
+        } else {
+            Some(unsafe { &*palette })
+        };
+        let inputs = ctx.prepare_render(&mut validated)?;
+        let stats = sw.render_frame(inputs.into_software(), pal)?;
+        if !out_stats.is_null() {
+            // SAFETY: `out_stats` verified non-null and aligned above.
+            unsafe {
+                *out_stats = stats;
+            }
+        }
+        Ok(())
     }))
 }
 
@@ -379,41 +279,18 @@ pub unsafe extern "C" fn ravia_software_acquire_pixels(
     out_view: *mut RaviaCpuPixelBufferView,
 ) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
+        let sw_ptr = renderer.cast::<RaviaSoftware>();
+        if !is_non_null_aligned(sw_ptr.cast_const()) || !is_non_null_aligned(out_view.cast_const())
         {
-            let sw_ptr = renderer.cast::<RaviaSoftware>();
-            if !is_non_null_aligned(sw_ptr.cast_const())
-                || !is_non_null_aligned(out_view.cast_const())
-            {
-                return Err(RaviaStatus::NullPointer);
-            }
-            // SAFETY: `sw_ptr` and `out_view` verified non-null and aligned above.
-            let sw = unsafe { &mut *sw_ptr };
-            let view = sw.acquire_pixels()?;
-            unsafe {
-                *out_view = view;
-            }
-            Ok(())
+            return Err(RaviaStatus::NullPointer);
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            if renderer.is_null() || !is_non_null_aligned(out_view.cast_const()) {
-                return Err(RaviaStatus::NullPointer);
-            }
-            Err(RaviaStatus::Unsupported)
+        // SAFETY: `sw_ptr` and `out_view` verified non-null and aligned above.
+        let sw = unsafe { &mut *sw_ptr };
+        let view = sw.acquire_pixels()?;
+        unsafe {
+            *out_view = view;
         }
+        Ok(())
     }))
 }
 
@@ -424,36 +301,14 @@ pub unsafe extern "C" fn ravia_software_acquire_pixels(
 #[no_mangle]
 pub unsafe extern "C" fn ravia_software_release_pixels(renderer: *mut c_void) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
-        {
-            let sw_ptr = renderer.cast::<RaviaSoftware>();
-            if !is_non_null_aligned(sw_ptr.cast_const()) {
-                return Err(RaviaStatus::NullPointer);
-            }
-            // SAFETY: `sw_ptr` verified non-null and aligned above.
-            let sw = unsafe { &mut *sw_ptr };
-            sw.release_pixels();
-            Ok(())
+        let sw_ptr = renderer.cast::<RaviaSoftware>();
+        if !is_non_null_aligned(sw_ptr.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            if renderer.is_null() {
-                return Err(RaviaStatus::NullPointer);
-            }
-            Err(RaviaStatus::Unsupported)
-        }
+        // SAFETY: `sw_ptr` verified non-null and aligned above.
+        let sw = unsafe { &mut *sw_ptr };
+        sw.release_pixels();
+        Ok(())
     }))
 }
 
@@ -472,67 +327,39 @@ pub unsafe extern "C" fn ravia_software_copy_rgba8(
     out_height: *mut u32,
 ) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
+        let sw_ptr = renderer.cast::<RaviaSoftware>();
+        if !is_non_null_aligned(sw_ptr.cast_const())
+            || !is_null_or_aligned(out_width.cast_const())
+            || !is_null_or_aligned(out_height.cast_const())
         {
-            let sw_ptr = renderer.cast::<RaviaSoftware>();
-            if !is_non_null_aligned(sw_ptr.cast_const())
-                || !is_null_or_aligned(out_width.cast_const())
-                || !is_null_or_aligned(out_height.cast_const())
-            {
-                return Err(RaviaStatus::NullPointer);
-            }
-            if out_rgba.is_null() && out_rgba_len > 0 {
-                return Err(RaviaStatus::NullPointer);
-            }
-            // SAFETY: All pointers validated above before dereferencing `sw_ptr`.
-            let sw = unsafe { &*sw_ptr };
-            if !out_width.is_null() {
-                // SAFETY: `out_width` verified aligned above.
-                unsafe {
-                    *out_width = sw.width();
-                }
-            }
-            if !out_height.is_null() {
-                // SAFETY: `out_height` verified aligned above.
-                unsafe {
-                    *out_height = sw.height();
-                }
-            }
-            let dst = if out_rgba.is_null() && out_rgba_len == 0 {
-                None
-            } else if out_rgba_len == 0 {
-                Some(&mut [][..])
-            } else {
-                // SAFETY: Caller guarantees `out_rgba` points to `out_rgba_len` writable bytes.
-                Some(unsafe { std::slice::from_raw_parts_mut(out_rgba, out_rgba_len as usize) })
-            };
-            sw.copy_rgba8(dst)
+            return Err(RaviaStatus::NullPointer);
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            if renderer.is_null()
-                || !is_null_or_aligned(out_width.cast_const())
-                || !is_null_or_aligned(out_height.cast_const())
-            {
-                return Err(RaviaStatus::NullPointer);
-            }
-            if out_rgba.is_null() && out_rgba_len > 0 {
-                return Err(RaviaStatus::NullPointer);
-            }
-            Err(RaviaStatus::Unsupported)
+        if out_rgba.is_null() && out_rgba_len > 0 {
+            return Err(RaviaStatus::NullPointer);
         }
+        // SAFETY: All pointers validated above before dereferencing `sw_ptr`.
+        let sw = unsafe { &*sw_ptr };
+        if !out_width.is_null() {
+            // SAFETY: `out_width` verified aligned above.
+            unsafe {
+                *out_width = sw.width();
+            }
+        }
+        if !out_height.is_null() {
+            // SAFETY: `out_height` verified aligned above.
+            unsafe {
+                *out_height = sw.height();
+            }
+        }
+        let dst = if out_rgba.is_null() && out_rgba_len == 0 {
+            None
+        } else if out_rgba_len == 0 {
+            Some(&mut [][..])
+        } else {
+            // SAFETY: Caller guarantees `out_rgba` points to `out_rgba_len` writable bytes.
+            Some(unsafe { std::slice::from_raw_parts_mut(out_rgba, out_rgba_len as usize) })
+        };
+        sw.copy_rgba8(dst)
     }))
 }
 
@@ -546,37 +373,14 @@ pub unsafe extern "C" fn ravia_software_set_image_cache_budget(
     max_bytes: u64,
 ) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
-        {
-            let sw_ptr = renderer.cast::<RaviaSoftware>();
-            if !is_non_null_aligned(sw_ptr.cast_const()) {
-                return Err(RaviaStatus::NullPointer);
-            }
-            // SAFETY: `sw_ptr` verified non-null and aligned above.
-            let sw = unsafe { &mut *sw_ptr };
-            sw.set_image_cache_budget(max_bytes);
-            Ok(())
+        let sw_ptr = renderer.cast::<RaviaSoftware>();
+        if !is_non_null_aligned(sw_ptr.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            let _ = max_bytes;
-            if renderer.is_null() {
-                return Err(RaviaStatus::NullPointer);
-            }
-            Err(RaviaStatus::Unsupported)
-        }
+        // SAFETY: `sw_ptr` verified non-null and aligned above.
+        let sw = unsafe { &mut *sw_ptr };
+        sw.set_image_cache_budget(max_bytes);
+        Ok(())
     }))
 }
 
@@ -591,40 +395,15 @@ pub unsafe extern "C" fn ravia_software_trim_image_cache(
     aggressive: u8,
 ) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
-        {
-            let sw_ptr = renderer.cast::<RaviaSoftware>();
-            if !is_non_null_aligned(sw_ptr.cast_const())
-                || !is_non_null_aligned(context.cast_const())
-            {
-                return Err(RaviaStatus::NullPointer);
-            }
-            // SAFETY: Both `sw_ptr` and `context` verified non-null and aligned above.
-            let sw = unsafe { &mut *sw_ptr };
-            let ctx = unsafe { &mut *context };
-            sw.trim_image_cache(ctx.id(), ctx.image_store_mut(), aggressive != 0);
-            Ok(())
+        let sw_ptr = renderer.cast::<RaviaSoftware>();
+        if !is_non_null_aligned(sw_ptr.cast_const()) || !is_non_null_aligned(context.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            let _ = aggressive;
-            if renderer.is_null() || !is_non_null_aligned(context.cast_const()) {
-                return Err(RaviaStatus::NullPointer);
-            }
-            Err(RaviaStatus::Unsupported)
-        }
+        // SAFETY: Both `sw_ptr` and `context` verified non-null and aligned above.
+        let sw = unsafe { &mut *sw_ptr };
+        let ctx = unsafe { &mut *context };
+        sw.trim_image_cache(ctx.id(), ctx.image_store_mut(), aggressive != 0);
+        Ok(())
     }))
 }
 
@@ -638,41 +417,18 @@ pub unsafe extern "C" fn ravia_software_get_image_cache_stats(
     out_stats: *mut RaviaImageCacheStats,
 ) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
+        let sw_ptr = renderer.cast::<RaviaSoftware>();
+        if !is_non_null_aligned(sw_ptr.cast_const()) || !is_non_null_aligned(out_stats.cast_const())
         {
-            let sw_ptr = renderer.cast::<RaviaSoftware>();
-            if !is_non_null_aligned(sw_ptr.cast_const())
-                || !is_non_null_aligned(out_stats.cast_const())
-            {
-                return Err(RaviaStatus::NullPointer);
-            }
-            // SAFETY: Both `sw_ptr` and `out_stats` verified non-null and aligned above.
-            let sw = unsafe { &*sw_ptr };
-            let stats = sw.image_cache_stats();
-            unsafe {
-                *out_stats = stats;
-            }
-            Ok(())
+            return Err(RaviaStatus::NullPointer);
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            if renderer.is_null() || !is_non_null_aligned(out_stats.cast_const()) {
-                return Err(RaviaStatus::NullPointer);
-            }
-            Err(RaviaStatus::Unsupported)
+        // SAFETY: Both `sw_ptr` and `out_stats` verified non-null and aligned above.
+        let sw = unsafe { &*sw_ptr };
+        let stats = sw.image_cache_stats();
+        unsafe {
+            *out_stats = stats;
         }
+        Ok(())
     }))
 }
 
@@ -687,44 +443,18 @@ pub unsafe extern "C" fn ravia_software_detach_context(
     context: *mut RaviaContext,
 ) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
-        {
-            let sw_ptr = renderer.cast::<RaviaSoftware>();
-            if !is_null_or_aligned(sw_ptr.cast_const()) || !is_null_or_aligned(context.cast_const())
-            {
-                return Err(RaviaStatus::NullPointer);
-            }
-            if sw_ptr.is_null() || context.is_null() {
-                return Ok(());
-            }
-            // SAFETY: Both `sw_ptr` and `context` verified non-null and aligned above.
-            let sw = unsafe { &mut *sw_ptr };
-            let ctx = unsafe { &mut *context };
-            sw.detach_context(ctx.id(), ctx.image_store_mut());
-            Ok(())
+        let sw_ptr = renderer.cast::<RaviaSoftware>();
+        if !is_null_or_aligned(sw_ptr.cast_const()) || !is_null_or_aligned(context.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            if !is_null_or_aligned(context.cast_const()) {
-                return Err(RaviaStatus::NullPointer);
-            }
-            if renderer.is_null() || context.is_null() {
-                return Ok(());
-            }
-            Err(RaviaStatus::Unsupported)
+        if sw_ptr.is_null() || context.is_null() {
+            return Ok(());
         }
+        // SAFETY: Both `sw_ptr` and `context` verified non-null and aligned above.
+        let sw = unsafe { &mut *sw_ptr };
+        let ctx = unsafe { &mut *context };
+        sw.detach_context(ctx.id(), ctx.image_store_mut());
+        Ok(())
     }))
 }
 
@@ -735,42 +465,20 @@ pub unsafe extern "C" fn ravia_software_detach_context(
 #[no_mangle]
 pub unsafe extern "C" fn ravia_software_destroy(renderer: *mut c_void) -> RaviaStatus {
     ffi_catch(AssertUnwindSafe(|| {
-        #[cfg(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        ))]
-        {
-            let sw_ptr = renderer.cast::<RaviaSoftware>();
-            if !is_null_or_aligned(sw_ptr.cast_const()) {
-                return Err(RaviaStatus::NullPointer);
-            }
-            if sw_ptr.is_null() {
-                return Ok(());
-            }
-            // SAFETY: `sw_ptr` verified non-null and aligned above; check lease before dropping.
-            let sw_ref = unsafe { &*sw_ptr };
-            sw_ref.can_destroy()?;
-            // SAFETY: `sw_ptr` was created via `Box::into_raw` in `ravia_software_create` and is unleased.
-            unsafe {
-                drop(Box::from_raw(sw_ptr));
-            }
-            Ok(())
+        let sw_ptr = renderer.cast::<RaviaSoftware>();
+        if !is_null_or_aligned(sw_ptr.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
         }
-        #[cfg(not(any(
-            all(
-                feature = "software-renderer",
-                not(any(target_os = "ios", target_os = "android"))
-            ),
-            feature = "mobile-software-renderer"
-        )))]
-        {
-            if renderer.is_null() {
-                return Ok(());
-            }
-            Err(RaviaStatus::Unsupported)
+        if sw_ptr.is_null() {
+            return Ok(());
         }
+        // SAFETY: `sw_ptr` verified non-null and aligned above; check lease before dropping.
+        let sw_ref = unsafe { &*sw_ptr };
+        sw_ref.can_destroy()?;
+        // SAFETY: `sw_ptr` was created via `Box::into_raw` in `ravia_software_create` and is unleased.
+        unsafe {
+            drop(Box::from_raw(sw_ptr));
+        }
+        Ok(())
     }))
 }

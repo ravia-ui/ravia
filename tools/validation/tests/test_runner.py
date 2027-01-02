@@ -552,12 +552,270 @@ class RunTests(Folder):
                  "VSTestTestCaseFilter": "x", "SCENARIO": "x", "SUITE": "x", "RunAnalyzers": "false", "NoWarn": "x",
                  "RAVIA_WEB_E2E_ALLOW_HTML_ONLY": "1", "RAVIA_TIMINGS": "x", "RUSTFLAGS": "x",
                  "CRATE": "other", "FEATURES": "none", "TARGET": "bogus", "CARGO_TARGET_DIR": "/tmp/bad",
-                 "RAVIA_FLAVOR": "three"}
+                 "RAVIA_FLAVOR": "three", "RAVIA_DEV_CACHE": "1", "RAVIA_DEV_CACHE_GRANT": "0123abcd:quick"}
         kept = {"RAVIA_RUN_ID": "0123abcd", "PATH": "/bin", "TMPDIR": "/tmp", "LC_ALL": "C"}
         self.add_suite()
         with patch.dict(os.environ, {**noise, **kept}, clear=True):
             self.assertEqual(0, self.run_mode())
-        self.assertEqual(kept, self.env)
+        self.assertEqual({**kept, "RAVIA_DEV_CACHE_BYPASS": "1"}, self.env)
+
+    def test_quick_deferred_dev_cache_routing(self):
+        import cleanup
+        import developer_cache
+
+        def make_grant_env():
+            staged_file = self.root / "quick-staged.json"
+            scratch_native = self.root / "scratch-native"
+            return staged_file, {
+                "RAVIA_RUN_ID": "0123abcd",
+                "RAVIA_DEV_CACHE_GRANT": "0123abcd:quick",
+                "RAVIA_DEV_CACHE_SCRATCH": str(scratch_native),
+                "RAVIA_DEV_CACHE_STAGED_FILE": str(staged_file),
+                "RAVIA_DEV_CACHE_MAX_BYTES": str(1024 * 1024),
+                "RAVIA_DEV_CACHE_RID": "osx-arm64",
+            }
+
+        def add_changed_suite_file():
+            path = "tests/A.Tests/OneTests.cs"
+            (self.root / "tests/A.Tests").mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text("class OneTests\n{\n    [Fact]\n    void Works() { }\n}\n")
+            self.plan["changed"] = [{"path": path, "module": None}]
+
+        # 1. ManagedOnly quick run performs ZERO calls to developer_cache.
+        staged_file, grant_env = make_grant_env()
+        add_changed_suite_file()
+        self.add_suite(name="test.managed", native_mode="ManagedOnly", configuration="Debug")
+        with patch.dict(os.environ, grant_env), \
+                patch.object(cleanup.Workspace, "inside", return_value=True), \
+                patch.object(runner.native_flavor, "expected_flavor_for_check", return_value=None), \
+                patch.object(developer_cache, "recover", side_effect=AssertionError("must not recover on ManagedOnly")), \
+                patch.object(developer_cache, "prepare_engine", side_effect=AssertionError("must not prepare on ManagedOnly")):
+            self.assertEqual(0, self.run_mode("quick"))
+        self.assertEqual(1, len(self.calls))
+        self.assertFalse(staged_file.exists())
+
+        # 2. Eligible Source Debug quick run prepares engine and stages on pass.
+        self.setUp()
+        staged_file, grant_env = make_grant_env()
+        add_changed_suite_file()
+        self.add_suite(name="test.src", native_mode="Source", configuration="Debug")
+        calls = []
+        with patch.dict(os.environ, grant_env), \
+                patch.object(cleanup.Workspace, "inside", return_value=True), \
+                patch.object(runner.native_flavor, "expected_flavor_for_check", return_value=None), \
+                patch.object(developer_cache, "recover", side_effect=lambda *_: calls.append("recover") or []), \
+                patch.object(developer_cache, "prepare_engine", side_effect=lambda *a, **kw: calls.append("prepare_engine") or {"hit": False, "bypass": False, "rid": "osx-arm64", "profile": "debug"}), \
+                patch.object(developer_cache, "stage_engine", side_effect=lambda *a, **kw: calls.append("stage_engine") or {"run_id": a[1], "kind": "engine", "key": "k1"}):
+            self.assertEqual(0, self.run_mode("quick"))
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(["recover", "prepare_engine", "stage_engine"], calls)
+        data = json.loads(staged_file.read_text(encoding="utf-8"))
+        self.assertTrue(data["used"])
+        self.assertEqual("k1", data["staged"][0]["key"])
+
+        # 3. Eligible test-native-layer quick run prepares crate and stages on pass.
+        self.setUp()
+        staged_file, grant_env = make_grant_env()
+        self.plan["changed"] = [{"path": "native/ravia_three/src/scene.rs", "module": "native-three"}]
+        self.plan["affected"] = [{"node": "native/ravia_three/Cargo.toml", "path": [{}]}]
+        self.output["make"] = (
+            "[native-layer] crate=ravia_three features=default target=lib\n"
+            "[native-layer-discovered] tests_scene::sort_matches_r186\n"
+            "     Running unittests src/lib.rs (target/debug/deps/ravia_three-0123456789abcdef)\n\n"
+            "running 1 test\n"
+            "test tests_scene::sort_matches_r186 ... ok\n\n"
+            "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+        )
+        self.add("test.native.three", ["make", "test-native-layer", "CRATE=ravia_three"],
+                 projects=["native/ravia_three/Cargo.toml"], builds=["native/ravia_three/Cargo.toml"],
+                 features=["default"], reasons=["native/ravia_three/src/scene.rs belongs to native-three"])
+        crate_calls = []
+        with patch.dict(os.environ, grant_env), \
+                patch.object(cleanup.Workspace, "inside", return_value=True), \
+                patch.object(developer_cache, "recover", side_effect=lambda *_: crate_calls.append("recover") or []), \
+                patch.object(developer_cache, "prepare_crate", side_effect=lambda *a, **kw: crate_calls.append(("prepare_crate", kw["crate"])) or {"hit": False, "bypass": False, "crate": kw["crate"], "profile": "debug"}), \
+                patch.object(developer_cache, "stage_crate", side_effect=lambda *a, **kw: crate_calls.append(("stage_crate", a[2]["crate"])) or {"run_id": a[1], "kind": "crate", "key": "c1"}):
+            self.assertEqual(0, self.run_mode("quick"))
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(["recover", ("prepare_crate", "ravia_three"), ("stage_crate", "ravia_three")], crate_calls)
+        data = json.loads(staged_file.read_text(encoding="utf-8"))
+        self.assertTrue(data["used"])
+        self.assertEqual("c1", data["staged"][0]["key"])
+
+        # 4. Affected mode NEVER uses quick grant even if set in environment.
+        self.setUp()
+        staged_file, grant_env = make_grant_env()
+        self.add_suite(name="test.src", native_mode="Source", configuration="Debug")
+        with patch.dict(os.environ, grant_env), \
+                patch.object(cleanup.Workspace, "inside", return_value=True), \
+                patch.object(runner.native_flavor, "expected_flavor_for_check", return_value=None), \
+                patch.object(developer_cache, "recover", side_effect=AssertionError("affected must bypass")), \
+                patch.object(developer_cache, "prepare_engine", side_effect=AssertionError("affected must bypass")):
+            self.assertEqual(0, self.run_mode("affected"))
+        self.assertEqual(1, len(self.calls))
+        self.assertFalse(staged_file.exists())
+
+    def test_quick_multi_check_clears_scratch_across_distinct_cache_scopes(self):
+        import cleanup
+        import developer_cache
+
+        def make_grant_env():
+            staged_file = self.root / "quick-staged.json"
+            scratch_native = self.root / "scratch-native"
+            scratch_native.mkdir(parents=True, exist_ok=True)
+            return staged_file, scratch_native, {
+                "RAVIA_RUN_ID": "0123abcd",
+                "RAVIA_DEV_CACHE_GRANT": "0123abcd:quick",
+                "RAVIA_DEV_CACHE_SCRATCH": str(scratch_native),
+                "RAVIA_DEV_CACHE_STAGED_FILE": str(staged_file),
+                "RAVIA_DEV_CACHE_MAX_BYTES": str(1024 * 1024),
+                "RAVIA_DEV_CACHE_RID": "osx-arm64",
+            }
+
+        def cargo_log(crate):
+            return (
+                f"[native-layer] crate={crate} features=default target=lib\n"
+                "[native-layer-discovered] tests::smoke\n"
+                f"     Running unittests src/lib.rs (target/debug/deps/{crate}-0123456789abcdef)\n\n"
+                "running 1 test\n"
+                "test tests::smoke ... ok\n\n"
+                "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+            )
+
+        # Case A: crate A then crate B in one quick run clears scratch_native between them.
+        staged_file, scratch_native, grant_env = make_grant_env()
+        self.plan["changed"] = [
+            {"path": "native/ravia_gpu/src/lib.rs", "module": "native-gpu"},
+            {"path": "native/ravia_three/src/scene.rs", "module": "native-three"},
+        ]
+        self.plan["affected"] = [
+            {"node": "native/ravia_gpu/Cargo.toml", "path": [{}]},
+            {"node": "native/ravia_three/Cargo.toml", "path": [{}]},
+        ]
+        self.add("test.native.gpu", ["make", "test-native-layer", "CRATE=ravia_gpu", "NAME=gpu"],
+                 projects=["native/ravia_gpu/Cargo.toml"], builds=["native/ravia_gpu/Cargo.toml"],
+                 features=["default"], reasons=["native/ravia_gpu/src/lib.rs belongs to native-gpu"])
+        self.add("test.native.three", ["make", "test-native-layer", "CRATE=ravia_three", "NAME=three"],
+                 projects=["native/ravia_three/Cargo.toml"], builds=["native/ravia_three/Cargo.toml"],
+                 features=["default"], reasons=["native/ravia_three/src/scene.rs belongs to native-three"])
+        self.output["gpu"] = cargo_log("ravia_gpu")
+        self.output["three"] = cargo_log("ravia_three")
+        observed_before_prepare = []
+
+        def fake_prepare_crate(root, run_id, scratch, *, crate, **kw):
+            observed_before_prepare.append((crate, sorted(p.name for p in Path(scratch).iterdir())))
+            (Path(scratch) / f"artifact-{crate}.bin").write_text(crate)
+            return {"hit": False, "bypass": False, "crate": crate, "profile": "debug"}
+
+        with patch.dict(os.environ, grant_env), \
+                patch.object(cleanup.Workspace, "inside", return_value=True), \
+                patch.object(developer_cache, "recover", return_value=[]), \
+                patch.object(developer_cache, "prepare_crate", side_effect=fake_prepare_crate), \
+                patch.object(developer_cache, "stage_crate",
+                             side_effect=lambda root, sid, prep, *a, **kw: {"run_id": sid, "kind": "crate", "key": prep["crate"]}):
+            self.assertEqual(0, self.run_mode("quick"))
+        self.assertEqual(2, len(observed_before_prepare))
+        # Second crate MUST see an empty scratch_native directory (zero leftover files from first crate!).
+        self.assertEqual([], observed_before_prepare[1][1])
+        self.assertTrue(scratch_native.is_dir())
+
+        # Case B: engine check then crate check clears engine outputs before crate prepare_crate.
+        self.setUp()
+        staged_file, scratch_native, grant_env = make_grant_env()
+        path = "tests/A.Tests/OneTests.cs"
+        (self.root / "tests/A.Tests").mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text("class OneTests\n{\n    [Fact]\n    void Works() { }\n}\n")
+        self.plan["changed"] = [
+            {"path": path, "module": None},
+            {"path": "native/ravia_software/src/lib.rs", "module": "native-software"},
+        ]
+        self.plan["affected"] = [{"node": "native/ravia_software/Cargo.toml", "path": [{}]}]
+        self.add_suite(name="test.src", native_mode="Source", configuration="Debug")
+        self.add("test.native.software", ["make", "test-native-layer", "CRATE=ravia_software", "NAME=sw"],
+                 projects=["native/ravia_software/Cargo.toml"], builds=["native/ravia_software/Cargo.toml"],
+                 features=["default"], reasons=["native/ravia_software/src/lib.rs belongs to native-software"])
+        self.output["sw"] = cargo_log("ravia_software")
+        seen = []
+
+        def fake_prepare_engine(root, run_id, scratch, **kw):
+            seen.append(("engine", sorted(p.name for p in Path(scratch).iterdir())))
+            (Path(scratch) / "engine-marker.bin").write_text("eng")
+            return {"hit": False, "bypass": False, "rid": "osx-arm64", "profile": "debug"}
+
+        def fake_prepare_sw(root, run_id, scratch, *, crate, **kw):
+            seen.append((crate, sorted(p.name for p in Path(scratch).iterdir())))
+            (Path(scratch) / "sw-marker.bin").write_text("sw")
+            return {"hit": False, "bypass": False, "crate": crate, "profile": "debug"}
+
+        with patch.dict(os.environ, grant_env), \
+                patch.object(cleanup.Workspace, "inside", return_value=True), \
+                patch.object(runner.native_flavor, "expected_flavor_for_check", return_value=None), \
+                patch.object(developer_cache, "recover", return_value=[]), \
+                patch.object(developer_cache, "prepare_engine", side_effect=fake_prepare_engine), \
+                patch.object(developer_cache, "stage_engine",
+                             side_effect=lambda root, sid, *a, **kw: {"run_id": sid, "kind": "engine", "key": "eng"}), \
+                patch.object(developer_cache, "prepare_crate", side_effect=fake_prepare_sw), \
+                patch.object(developer_cache, "stage_crate",
+                             side_effect=lambda root, sid, *a, **kw: {"run_id": sid, "kind": "crate", "key": "sw"}):
+            self.assertEqual(0, self.run_mode("quick"))
+        self.assertEqual(2, len(seen))
+        self.assertEqual([], seen[0][1])
+        self.assertEqual([], seen[1][1])
+
+        # Case C: TOMLDecodeError during quick prepare or stage does not crash passing checks (M1).
+        import tomllib
+        self.setUp()
+        staged_file, scratch_native, grant_env = make_grant_env()
+        path = "tests/A.Tests/OneTests.cs"
+        (self.root / "tests/A.Tests").mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text("class OneTests\n{\n    [Fact]\n    void Works() { }\n}\n")
+        self.plan["changed"] = [{"path": path, "module": None}]
+        self.add_suite(name="test.src", native_mode="Source", configuration="Debug")
+        toml_err = tomllib.TOMLDecodeError("half-saved Cargo.toml", "bad =", 0)
+        with patch.dict(os.environ, grant_env), \
+                patch.object(cleanup.Workspace, "inside", return_value=True), \
+                patch.object(runner.native_flavor, "expected_flavor_for_check", return_value=None), \
+                patch.object(developer_cache, "recover", return_value=[]), \
+                patch.object(developer_cache, "prepare_engine", side_effect=toml_err):
+            self.assertEqual(0, self.run_mode("quick"))
+        self.assertEqual(1, len(self.calls))
+
+        self.setUp()
+        staged_file, scratch_native, grant_env = make_grant_env()
+        (self.root / "tests/A.Tests").mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text("class OneTests\n{\n    [Fact]\n    void Works() { }\n}\n")
+        self.plan["changed"] = [{"path": path, "module": None}]
+        self.add_suite(name="test.src", native_mode="Source", configuration="Debug")
+        with patch.dict(os.environ, grant_env), \
+                patch.object(cleanup.Workspace, "inside", return_value=True), \
+                patch.object(runner.native_flavor, "expected_flavor_for_check", return_value=None), \
+                patch.object(developer_cache, "recover", return_value=[]), \
+                patch.object(developer_cache, "prepare_engine",
+                             return_value={"hit": False, "bypass": False, "rid": "osx-arm64", "profile": "debug"}), \
+                patch.object(developer_cache, "stage_engine", side_effect=toml_err):
+            self.assertEqual(0, self.run_mode("quick"))
+        self.assertEqual(1, len(self.calls))
+
+        # Case D (N1): partial restore error clears scratch_native before check executes.
+        self.setUp()
+        staged_file, scratch_native, grant_env = make_grant_env()
+        (self.root / "tests/A.Tests").mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text("class OneTests\n{\n    [Fact]\n    void Works() { }\n}\n")
+        self.plan["changed"] = [{"path": path, "module": None}]
+        self.add_suite(name="test.src", native_mode="Source", configuration="Debug")
+
+        def partial_prep(root, run_id, scratch, **kw):
+            (Path(scratch) / "debug").mkdir(parents=True, exist_ok=True)
+            (Path(scratch) / "debug/partial.bin").write_text("partial")
+            raise OSError("simulated mid-restore failure")
+
+        with patch.dict(os.environ, grant_env), \
+                patch.object(cleanup.Workspace, "inside", return_value=True), \
+                patch.object(runner.native_flavor, "expected_flavor_for_check", return_value=None), \
+                patch.object(developer_cache, "recover", return_value=[]), \
+                patch.object(developer_cache, "prepare_engine", side_effect=partial_prep):
+            self.assertEqual(0, self.run_mode("quick"))
+        self.assertEqual([], list(scratch_native.iterdir()))
 
     def test_native_layer_package_command_passes_and_rejects_negative_controls(self):
         good_log = (

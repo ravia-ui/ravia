@@ -61,10 +61,7 @@
                       Condition="'$(TargetFramework)' == 'net11.0' and $(_RaviaDesktopRid.StartsWith('osx'))" />
     <PackageReference Include="Ravia.Native.$(_RaviaDesktopRid)"
                       Version="$(RaviaVersion)"
-                      Condition="'$(TargetFramework)' == 'net11.0' and '$(_RaviaDesktopRid)' != '' and '$(RaviaNativeMode)' != 'ManagedOnly' and '$(RaviaNativeFlavor)' != 'three'" />
-    <PackageReference Include="Ravia.Native.Three.$(_RaviaDesktopRid)"
-                      Version="$(RaviaVersion)"
-                      Condition="'$(TargetFramework)' == 'net11.0' and '$(_RaviaDesktopRid)' != '' and '$(RaviaNativeMode)' != 'ManagedOnly' and '$(RaviaNativeFlavor)' == 'three'" />
+                      Condition="'$(TargetFramework)' == 'net11.0' and '$(_RaviaDesktopRid)' != '' and '$(RaviaNativeMode)' != 'ManagedOnly'" />
   </ItemGroup>
 
 <!--#if (!desktop-only)-->

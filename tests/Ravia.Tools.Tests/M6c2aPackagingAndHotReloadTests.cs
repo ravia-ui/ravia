@@ -338,19 +338,25 @@ public sealed class M6c2aPackagingAndHotReloadTests
             string pyPath = Path.Combine(tempRoot, "audit.py");
             File.WriteAllText(pyPath, pyAudit, new UTF8Encoding(false));
 
-            // Create minimal nm, llvm-nm, and xcrun shims so the complete Python audit (including SW4 & iOS exports) runs cleanly.
+            // Create minimal nm, llvm-nm, and xcrun shims so the complete Python audit (including unified Three/Basis & software exports) runs cleanly.
             WriteExecutableShim(Path.Combine(binDir, "xcrun"), """
                 #!/usr/bin/env sh
-                echo "0000000000000000 (__TEXT,__text) external _ravia_context_create"
+                echo "0000000000000000 (__TEXT,__text) external _ravia_basisu_calloc"
+                echo "0000000000000001 (__TEXT,__text) external _ravia_basisu_free"
+                echo "0000000000000002 (__TEXT,__text) external _ravia_basisu_malloc"
+                echo "0000000000000003 (__TEXT,__text) external _ravia_basisu_realloc"
+                echo "0000000000000004 (__TEXT,__text) external _ravia_context_create"
+                echo "0000000000000005 (__TEXT,__text) external _ravia_software_create"
+                echo "0000000000000006 (__TEXT,__text) external _ravia_three_renderer_create"
+                echo "0000000000000010 (__TEXT,__text) private external _ravia_basisu_init"
+                echo "0000000000000011 (__TEXT,__text) private external _ravia_basisu_state_bytes"
+                echo "0000000000000012 (__TEXT,__text) private external _ravia_basisu_transcode"
                 """);
             WriteExecutableShim(Path.Combine(binDir, "nm"), """
                 #!/usr/bin/env sh
-                target=""
-                for a in "$@"; do target="$a"; done
                 echo "0000000000000000 T _ravia_software_create"
-                case "$target" in
-                  *osx-arm64*) echo "0000000000000001 T ravia_native::software::render" ;;
-                esac
+                echo "0000000000000001 T _ravia_three_renderer_create"
+                echo "0000000000000002 T ravia_software::render"
                 i=0
                 while [ "$i" -lt 105 ]; do
                   echo "0000000000000010 T _sym_$i"
@@ -360,6 +366,8 @@ public sealed class M6c2aPackagingAndHotReloadTests
             WriteExecutableShim(Path.Combine(binDir, "llvm-nm"), """
                 #!/usr/bin/env sh
                 echo "0000000000000000 T ravia_software_create"
+                echo "0000000000000001 T ravia_three_renderer_create"
+                echo "0000000000000002 T ravia_software::render"
                 i=0
                 while [ "$i" -lt 105 ]; do
                   echo "0000000000000010 T sym_$i"
@@ -507,12 +515,9 @@ public sealed class M6c2aPackagingAndHotReloadTests
 
             WriteExecutableShim(Path.Combine(binDir, "nm"), """
                 #!/usr/bin/env sh
-                target=""
-                for a in "$@"; do target="$a"; done
                 echo "0000000000000000 T _ravia_software_create"
-                case "$target" in
-                  *osx-arm64*) echo "0000000000000001 T ravia_native::software::render" ;;
-                esac
+                echo "0000000000000001 T _ravia_three_renderer_create"
+                echo "0000000000000002 T ravia_software::render"
                 i=0
                 while [ "$i" -lt 105 ]; do
                   echo "0000000000000010 T _sym_$i"
@@ -522,6 +527,8 @@ public sealed class M6c2aPackagingAndHotReloadTests
             WriteExecutableShim(Path.Combine(binDir, "llvm-nm"), """
                 #!/usr/bin/env sh
                 echo "0000000000000000 T ravia_software_create"
+                echo "0000000000000001 T ravia_three_renderer_create"
+                echo "0000000000000002 T ravia_software::render"
                 i=0
                 while [ "$i" -lt 105 ]; do
                   echo "0000000000000010 T sym_$i"
@@ -550,8 +557,17 @@ public sealed class M6c2aPackagingAndHotReloadTests
             // (a) Unexpected hidden ('private external') _ravia_* symbol in Ravia.Native.ios must fail the iOS symbol audit.
             WriteExecutableShim(Path.Combine(binDir, "xcrun"), """
                 #!/usr/bin/env sh
-                echo "0000000000000000 (__TEXT,__text) external _ravia_context_create"
-                echo "0000000000000010 (__TEXT,__text) private external _ravia_unexpected_hidden"
+                echo "0000000000000000 (__TEXT,__text) external _ravia_basisu_calloc"
+                echo "0000000000000001 (__TEXT,__text) external _ravia_basisu_free"
+                echo "0000000000000002 (__TEXT,__text) external _ravia_basisu_malloc"
+                echo "0000000000000003 (__TEXT,__text) external _ravia_basisu_realloc"
+                echo "0000000000000004 (__TEXT,__text) external _ravia_context_create"
+                echo "0000000000000005 (__TEXT,__text) external _ravia_software_create"
+                echo "0000000000000006 (__TEXT,__text) external _ravia_three_renderer_create"
+                echo "0000000000000010 (__TEXT,__text) private external _ravia_basisu_init"
+                echo "0000000000000011 (__TEXT,__text) private external _ravia_basisu_state_bytes"
+                echo "0000000000000012 (__TEXT,__text) private external _ravia_basisu_transcode"
+                echo "0000000000000013 (__TEXT,__text) private external _ravia_unexpected_hidden"
                 """);
 
             (int hiddenExit, string hiddenOutput) = RunPythonAudit(pyPath, outDir, ver, binDir, repoRoot);
@@ -559,17 +575,24 @@ public sealed class M6c2aPackagingAndHotReloadTests
             Assert.Contains("unexpected hidden symbols", hiddenOutput, StringComparison.Ordinal);
             Assert.Contains("_ravia_unexpected_hidden", hiddenOutput, StringComparison.Ordinal);
 
-            // (b) Even the Three-only basisu allowlisted symbol must be rejected on non-Three Ravia.Native.ios.
+            // (b) Missing one of the 3 required allowlisted Basis hidden symbols in unified Ravia.Native.ios must fail.
             WriteExecutableShim(Path.Combine(binDir, "xcrun"), """
                 #!/usr/bin/env sh
-                echo "0000000000000000 (__TEXT,__text) external _ravia_context_create"
+                echo "0000000000000000 (__TEXT,__text) external _ravia_basisu_calloc"
+                echo "0000000000000001 (__TEXT,__text) external _ravia_basisu_free"
+                echo "0000000000000002 (__TEXT,__text) external _ravia_basisu_malloc"
+                echo "0000000000000003 (__TEXT,__text) external _ravia_basisu_realloc"
+                echo "0000000000000004 (__TEXT,__text) external _ravia_context_create"
+                echo "0000000000000005 (__TEXT,__text) external _ravia_software_create"
+                echo "0000000000000006 (__TEXT,__text) external _ravia_three_renderer_create"
                 echo "0000000000000010 (__TEXT,__text) private external _ravia_basisu_init"
+                echo "0000000000000011 (__TEXT,__text) private external _ravia_basisu_state_bytes"
                 """);
 
             (int basisuExit, string basisuOutput) = RunPythonAudit(pyPath, outDir, ver, binDir, repoRoot);
             Assert.NotEqual(0, basisuExit);
             Assert.Contains("unexpected hidden symbols", basisuOutput, StringComparison.Ordinal);
-            Assert.Contains("_ravia_basisu_init", basisuOutput, StringComparison.Ordinal);
+            Assert.Contains("_ravia_basisu_transcode", basisuOutput, StringComparison.Ordinal);
         }
         finally
         {
@@ -661,15 +684,27 @@ public sealed class M6c2aPackagingAndHotReloadTests
             case "Ravia.Native.osx-arm64":
                 WriteEntry(zip, "runtimes/osx-arm64/native/libravia_native.dylib", "stub");
                 WriteEntry(zip, "native/osx-arm64/libravia_native.a", "stub");
-                WriteEntry(zip, "buildTransitive/Ravia.Native.osx-arm64.targets", "<Project />");
+                WriteEntry(zip, "THIRD-PARTY-NOTICES.md", "# Third-Party Notices\n");
+                WriteEntry(zip, "buildTransitive/Ravia.Native.osx-arm64.targets",
+                    "<Project><ItemGroup><LinkerArg Include=\"-lc++\" /></ItemGroup><!-- RAVIA_NATIVE_PACKAGE --></Project>");
                 break;
             case "Ravia.Native.ios":
+                const string iosExports =
+                    "_ravia_basisu_calloc\n" +
+                    "_ravia_basisu_free\n" +
+                    "_ravia_basisu_malloc\n" +
+                    "_ravia_basisu_realloc\n" +
+                    "_ravia_context_create\n" +
+                    "_ravia_software_create\n" +
+                    "_ravia_three_renderer_create\n";
                 WriteEntry(zip, "native/ios/ravia_native.xcframework/Info.plist", "<plist />");
                 WriteEntry(zip, "native/ios/ravia_native.xcframework/ios-arm64/libravia_native.a", "stub");
                 WriteEntry(zip, "native/ios/ravia_native.xcframework/ios-arm64-simulator/libravia_native.a", "stub");
-                WriteEntry(zip, "native/ios/ios-arm64.exports", "_ravia_context_create\n");
-                WriteEntry(zip, "native/ios/ios-arm64-simulator.exports", "_ravia_context_create\n");
-                WriteEntry(zip, "buildTransitive/Ravia.Native.ios.targets", "<Project />");
+                WriteEntry(zip, "native/ios/ios-arm64.exports", iosExports);
+                WriteEntry(zip, "native/ios/ios-arm64-simulator.exports", iosExports);
+                WriteEntry(zip, "THIRD-PARTY-NOTICES.md", "# Third-Party Notices\n");
+                WriteEntry(zip, "buildTransitive/Ravia.Native.ios.targets",
+                    "<Project><ItemGroup><NativeReference Include=\"x\"><LinkerFlags>-lc++</LinkerFlags></NativeReference></ItemGroup><!-- RAVIA_NATIVE_PACKAGE --></Project>");
                 break;
             case "Ravia.Host.Android":
                 foreach (string assembly in new[] { "Ravia.Host.Android", "Ravia.Host.Android.Core", "Ravia.Video.Android" })
@@ -681,7 +716,9 @@ public sealed class M6c2aPackagingAndHotReloadTests
                 break;
             case "Ravia.Native.android-arm64":
                 WriteEntry(zip, "native/android/arm64-v8a/libravia_native.so", "stub");
-                WriteEntry(zip, "buildTransitive/Ravia.Native.android-arm64.targets", "<Project />");
+                WriteEntry(zip, "THIRD-PARTY-NOTICES.md", "# Third-Party Notices\n");
+                WriteEntry(zip, "buildTransitive/Ravia.Native.android-arm64.targets",
+                    "<Project><!-- RAVIA_NATIVE_PACKAGE --></Project>");
                 break;
             case "Ravia.Testing":
                 WriteEntry(zip, "lib/net11.0/Ravia.Testing.dll", "stub");

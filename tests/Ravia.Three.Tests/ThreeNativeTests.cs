@@ -5,7 +5,7 @@ using Xunit;
 namespace Ravia.Three.Tests;
 
 /// <summary>
-/// F0b: the three-flavour engine (<c>RaviaNativeFlavor=three</c>) is loaded and its renderer exports work
+/// F0b: the unified native engine (<c>ravia_native</c>) exports Ravia.Three symbols and its renderer exports work
 /// through the internal <see cref="ThreeRenderer"/> / <see cref="ThreeRendererHandle"/> interop.
 /// </summary>
 public sealed class ThreeNativeTests
@@ -16,8 +16,8 @@ public sealed class ThreeNativeTests
         nint lib = NativeLibrary.Load("ravia_native", typeof(ThreeRenderer).Assembly, null);
         Assert.True(
             NativeLibrary.TryGetExport(lib, "ravia_three_renderer_create", out _),
-            "The loaded libravia_native lacks ravia_three_* exports: it is the default flavour. Run `make build-three` "
-            + "(or build Ravia.Three) so native/target/three/<profile>/ holds the three-flavour engine.");
+            "The loaded unified libravia_native lacks ravia_three_* exports. Rebuild native/ravia_native so "
+            + "native/target/<profile>/ holds the unified engine.");
     }
 
     [Fact]
@@ -34,7 +34,7 @@ public sealed class ThreeNativeTests
         Assert.Throws<ObjectDisposedException>(() => renderer.SetClearColor(0f, 0f, 0f, 1f));
     }
 
-    // Must-fail 2: against the default engine (JIT, e.g. a CLI [RaviaPreview]) TryCreate returns false and never throws.
+    // Must-fail 2: when the native export is missing (e.g. ManagedOnly host / CLI [RaviaPreview]) TryCreate returns false and never throws.
     [Fact]
     public unsafe void TryCreate_ReturnsFalse_WhenEngineLacksThreeExportOrLibraryIsMissing()
     {

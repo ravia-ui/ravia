@@ -3,10 +3,38 @@
     <_RaviaNativeAndroidTargetsImported>true</_RaviaNativeAndroidTargetsImported>
     <_RaviaNativeAndroidTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaNativeAndroidTargetPlatform>
     <_RaviaNativeAndroidSo>$(MSBuildThisFileDirectory)../native/android/arm64-v8a/libravia_native.so</_RaviaNativeAndroidSo>
+    <_RaviaNativeAndroidRawSw>$([System.String]::Copy('$(RaviaEnableSoftwareRenderer)').Trim())</_RaviaNativeAndroidRawSw>
+    <_RaviaNativeAndroidCanonSw Condition="'$(_RaviaNativeAndroidRawSw)' != ''">$(_RaviaNativeAndroidRawSw.ToLowerInvariant())</_RaviaNativeAndroidCanonSw>
   </PropertyGroup>
 
-  <!-- Ravia.Native.Three.android-arm64 replaces this engine when RaviaNativeFlavor=three. -->
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaNativeFlavor)' != 'three' and '$(_RaviaNativeAndroidTargetPlatform)' == 'android' and '$(AndroidApplication)' == 'true' and Exists('$(_RaviaNativeAndroidSo)')">
+  <!-- Support direct Ravia.Host.Android + Ravia.Native.android-arm64 consumers without Ravia.App. -->
+  <ItemGroup Condition="'$(_RaviaAppNativeTargetsImported)' != 'true' and ('$(_RaviaNativeAndroidCanonSw)' == 'true' or '$(_RaviaNativeAndroidCanonSw)' == 'false')">
+    <RuntimeHostConfigurationOption Include="Ravia.EnableSoftwareRenderer" Value="$(_RaviaNativeAndroidCanonSw)" />
+  </ItemGroup>
+
+  <Target Name="_ValidateRaviaNativeAndroidSoftwareRenderer"
+          BeforeTargets="BeforeBuild;ResolveReferences;Publish;IlcCompile;GetCopyToOutputDirectoryItems"
+          Condition="'$(_RaviaAppNativeTargetsImported)' != 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(_RaviaNativeAndroidCanonSw)' != '' and '$(_RaviaNativeAndroidCanonSw)' != 'true' and '$(_RaviaNativeAndroidCanonSw)' != 'false'"
+           Code="RAVIA_NATIVE_MODE"
+           Text="Unknown RaviaEnableSoftwareRenderer '$(RaviaEnableSoftwareRenderer)'. Leave unset for platform default, or set 'true' or 'false'." />
+  </Target>
+
+  <!-- Fail closed if an older payload-bearing Ravia.Native.Three.android-arm64 package is mixed with unified Ravia.Native.android-arm64. -->
+  <Target Name="_VerifyNoLegacyNativeThreeAndroidPayload"
+          BeforeTargets="BeforeBuild;ResolvePackageAssets;ResolveReferences;_CategorizeAndroidLibraries"
+          Condition="'$(RaviaRepoRoot)' == '' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_RaviaLegacyThreeAndroidAssets Include="@(AndroidNativeLibrary)"
+                                      Condition="$([System.String]::Copy('%(FullPath)').IndexOf('ravia.native.three.android-arm64', System.StringComparison.OrdinalIgnoreCase)) &gt;= 0 and '%(Filename)%(Extension)' == 'libravia_native.so'" />
+    </ItemGroup>
+    <Error Condition="'$(_RaviaNativeThreeAndroidPropsImported)' == 'true' or '$(_RaviaNativeThreeAndroidTargetsImported)' == 'true' or '@(_RaviaLegacyThreeAndroidAssets)' != ''"
+           Code="RAVIA_NATIVE_PACKAGE"
+           Text="Incompatible legacy payload-bearing package 'Ravia.Native.Three.android-arm64' detected alongside unified 'Ravia.Native.android-arm64'. The unified 'Ravia.Native.android-arm64' package already includes Ravia.Three; upgrade 'Ravia.Native.Three.android-arm64' to the same version as 'Ravia.Native.android-arm64' (compatibility shim) or remove the direct 'Ravia.Native.Three.android-arm64' PackageReference." />
+  </Target>
+
+  <!-- Unified engine for both default and legacy RaviaNativeFlavor=three Android consumers. -->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeAndroidTargetPlatform)' == 'android' and '$(AndroidApplication)' == 'true' and Exists('$(_RaviaNativeAndroidSo)')">
     <AndroidNativeLibrary Include="$(_RaviaNativeAndroidSo)" Abi="arm64-v8a" />
   </ItemGroup>
 </Project>

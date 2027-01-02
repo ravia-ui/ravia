@@ -13,32 +13,71 @@ internal static class DesktopRendererStartupCoordinator
     private const uint WgpuDeviceTypeCpu = 4u;
 
     /// <summary>
-    /// Validates pre-window <see cref="RaviaRendererMode.SoftwareOnly"/> compilation state so
-    /// uncompiled CPU builds fail cleanly before allocating or flashing a native OS window.
+    /// Validates pre-window <see cref="RaviaRendererMode.SoftwareOnly"/> compilation state and managed
+    /// permission policy so disallowed CPU builds fail cleanly before allocating or flashing a native OS window.
     /// </summary>
     internal static bool TryCheckPreWindowSoftwareCompiled(
         in RaviaRendererResolution preResolution,
         bool isSoftwareCompiled,
         out RaviaRendererFailureInfo failure,
+        out RaviaRendererAttemptRecord attempt) =>
+        TryCheckPreWindowSoftwareAllowed(
+            in preResolution,
+            isSoftwareCompiled,
+            RaviaSoftwareRendererPolicy.Current,
+            out failure,
+            out attempt);
+
+    /// <summary>
+    /// Validates pre-window <see cref="RaviaRendererMode.SoftwareOnly"/> compilation state and an explicit
+    /// <see cref="RaviaSoftwareRendererPolicyState"/>, reporting managed policy separately from compiled support.
+    /// </summary>
+    internal static bool TryCheckPreWindowSoftwareAllowed(
+        in RaviaRendererResolution preResolution,
+        bool isSoftwareCompiled,
+        RaviaSoftwareRendererPolicyState softwarePolicy,
+        out RaviaRendererFailureInfo failure,
         out RaviaRendererAttemptRecord attempt)
     {
-        if (preResolution.EffectiveMode == RaviaRendererMode.SoftwareOnly && !isSoftwareCompiled)
+        if (preResolution.EffectiveMode == RaviaRendererMode.SoftwareOnly)
         {
-            attempt = new RaviaRendererAttemptRecord(
-                AttemptIndex: 0u,
-                BackendKind: RaviaRendererBackendKind.BuiltInCpu,
-                FailureStage: RaviaRendererFailureStage.UnsupportedMode,
-                StatusCode: (uint)RaviaStatus.Unsupported,
-                Succeeded: false,
-                IsFallbackAdapter: false);
-            failure = new RaviaRendererFailureInfo(
-                RequestedMode: preResolution.RequestedMode,
-                FailureStage: RaviaRendererFailureStage.UnsupportedMode,
-                StatusCode: (uint)RaviaStatus.Unsupported,
-                AttemptCount: 1,
-                Summary: "Built-in CPU software renderer is not compiled into this build.",
-                Detail: "Built-in CPU software renderer feature is disabled (IsSoftwareCompiled == false).");
-            return false;
+            if (!isSoftwareCompiled)
+            {
+                attempt = new RaviaRendererAttemptRecord(
+                    AttemptIndex: 0u,
+                    BackendKind: RaviaRendererBackendKind.BuiltInCpu,
+                    FailureStage: RaviaRendererFailureStage.UnsupportedMode,
+                    StatusCode: (uint)RaviaStatus.Unsupported,
+                    Succeeded: false,
+                    IsFallbackAdapter: false);
+                failure = new RaviaRendererFailureInfo(
+                    RequestedMode: preResolution.RequestedMode,
+                    FailureStage: RaviaRendererFailureStage.UnsupportedMode,
+                    StatusCode: (uint)RaviaStatus.Unsupported,
+                    AttemptCount: 1,
+                    Summary: "Built-in CPU software renderer is not compiled into this build.",
+                    Detail: "Built-in CPU software renderer feature is disabled (IsSoftwareCompiled == false).");
+                return false;
+            }
+
+            if (!softwarePolicy.IsDirectCreationAllowed)
+            {
+                attempt = new RaviaRendererAttemptRecord(
+                    AttemptIndex: 0u,
+                    BackendKind: RaviaRendererBackendKind.BuiltInCpu,
+                    FailureStage: RaviaRendererFailureStage.UnsupportedMode,
+                    StatusCode: (uint)RaviaStatus.Unsupported,
+                    Succeeded: false,
+                    IsFallbackAdapter: false);
+                failure = new RaviaRendererFailureInfo(
+                    RequestedMode: preResolution.RequestedMode,
+                    FailureStage: RaviaRendererFailureStage.UnsupportedMode,
+                    StatusCode: (uint)RaviaStatus.Unsupported,
+                    AttemptCount: 1,
+                    Summary: RaviaSoftwareRendererPolicy.FormatDisabledSummary(softwarePolicy, forHostAutomaticFallback: false),
+                    Detail: RaviaSoftwareRendererPolicy.FormatDisabledDetail(softwarePolicy, forHostAutomaticFallback: false));
+                return false;
+            }
         }
 
         attempt = default;
@@ -61,14 +100,46 @@ internal static class DesktopRendererStartupCoordinator
         ulong maxImageCacheBytes,
         out TBackend? backend,
         out RaviaRendererSelectionResult selection)
+        where TBackend : class =>
+        TryRunPrimaryStartupSequence(
+            in preResolution,
+            isSoftwareCompiled,
+            RaviaSoftwareRendererPolicy.Current,
+            failureReporter,
+            createBackend,
+            disposeUnattachedBackend,
+            createProbe,
+            getMetrics,
+            maxImageCacheBytes,
+            out backend,
+            out selection);
+
+    /// <summary>
+    /// Deterministic, unit-testable coordinator for primary startup policy check with an explicit
+    /// <see cref="RaviaSoftwareRendererPolicyState"/>, window creation, selection, pre-report disposal,
+    /// and single-owner failure reporting.
+    /// </summary>
+    internal static bool TryRunPrimaryStartupSequence<TBackend>(
+        in RaviaRendererResolution preResolution,
+        bool isSoftwareCompiled,
+        RaviaSoftwareRendererPolicyState softwarePolicy,
+        IRendererFailureReporter failureReporter,
+        Func<bool, TBackend> createBackend,
+        Action<TBackend> disposeUnattachedBackend,
+        Func<TBackend, IRendererStartupProbe> createProbe,
+        Func<TBackend, ViewportMetrics> getMetrics,
+        ulong maxImageCacheBytes,
+        out TBackend? backend,
+        out RaviaRendererSelectionResult selection)
         where TBackend : class
     {
         backend = null;
         selection = default;
 
-        if (!TryCheckPreWindowSoftwareCompiled(
+        if (!TryCheckPreWindowSoftwareAllowed(
             in preResolution,
             isSoftwareCompiled,
+            softwarePolicy,
             out RaviaRendererFailureInfo preFailure,
             out RaviaRendererAttemptRecord preAttempt))
         {

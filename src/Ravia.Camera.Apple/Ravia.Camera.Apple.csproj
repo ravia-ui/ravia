@@ -10,6 +10,7 @@
     <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
     <_RaviaCameraAppleXcframework>$(MSBuildThisFileDirectory)native/build/RaviaCameraApple.xcframework</_RaviaCameraAppleXcframework>
     <RaviaAppleNativeXcframework>$(_RaviaCameraAppleXcframework)</RaviaAppleNativeXcframework>
+    <RaviaSkipAppleNativeBuild Condition="'$(RaviaSkipAppleNativeBuild)' == '' and ('$(RaviaNativeMode)' == 'ManagedOnly' or '$(RaviaSkipNativeLib)' == 'true') and '$(RaviaPackCameraNative)' != 'true'">true</RaviaSkipAppleNativeBuild>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-ios'">

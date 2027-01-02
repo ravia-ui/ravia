@@ -77,12 +77,10 @@ class Step1NarrowTriggersTests(unittest.TestCase):
             "samples/Ravia.Samples.M10.iOS/Ravia.Samples.M10.iOS.csproj",
             "samples/Ravia.Samples.M2c.iOS/Ravia.Samples.M2c.iOS.csproj",
             "src/Ravia.Host.iOS/Ravia.Host.iOS.csproj",
-            "src/Ravia.Native.Three.ios/Ravia.Native.Three.ios.csproj",
             "src/Ravia.Native.ios/Ravia.Native.ios.csproj",
             "tests/SurfaceTimeoutVerification/iOS/Ravia.Verification.Timeout.iOS.csproj",
         }, {item["node"] for item in plan["affected"]})
         self.assertEqual({
-            ("build.strict", "src/Ravia.Native.Three.ios/Ravia.Native.Three.ios.csproj"),
             ("build.strict", "src/Ravia.Native.ios/Ravia.Native.ios.csproj"),
             ("test.integration", ""),
             ("test.rendering", ""),

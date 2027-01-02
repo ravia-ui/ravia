@@ -2,7 +2,7 @@
 
 [Handoff](../progress.md) · [Plan](../dx3.plan.md) · [Checklist](../milestones/dx3.md) · [Measurements](../performance.md) · [Evidence](../dx3-evidence.md)
 
-**Schedule of record, 2 January 2027.** W0–W4 verified. W5 awaits explicit release. The prior Integration optimization is recorded under W6. A, B and C can work concurrently within a released wave. D independently evaluates the combined result. A smaller team can serialize the assignments.
+**Schedule of record, 2 January 2027.** W0–W4 verified; W5 (W5.1 + W5.2) combined on `main` (20/21 + 5 superseded confirmed, pre-existing `web.e2e` Run 2 flake open; commit/ref decisions pending). W6 awaits explicit release. The prior Integration optimization is recorded under W6. A, B and C can work concurrently within a released wave. D independently evaluates the combined result. A smaller team can serialize the assignments.
 
 | Wave | A | B | C | D checks | Coordinator combination order |
 |---|---|---|---|---|---|

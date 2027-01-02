@@ -11,7 +11,6 @@ mod ffi_m7a;
 pub mod ffi_m8b;
 pub mod ffi_software;
 mod ffi_text;
-#[cfg(feature = "three")]
 mod ffi_three;
 mod ffi_video;
 mod ffi_viewport;
@@ -31,14 +30,8 @@ pub use ravia_geometry::overlay;
 pub use ravia_gpu::platform;
 pub use ravia_layout::direction as layout_direction;
 pub use ravia_paint::paint_common;
-#[cfg(any(
-    all(
-        feature = "software-renderer",
-        not(any(target_os = "ios", target_os = "android"))
-    ),
-    feature = "mobile-software-renderer"
-))]
 pub use ravia_software as software;
+pub mod three_producer;
 
 include!("tests_modules.rs");
 

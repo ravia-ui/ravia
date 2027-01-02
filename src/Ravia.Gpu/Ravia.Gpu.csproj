@@ -13,8 +13,15 @@
     <InternalsVisibleTo Include="Ravia.Host.Windows" />
     <InternalsVisibleTo Include="Ravia.Host.Linux" />
     <InternalsVisibleTo Include="Ravia.Host.Android.Core" />
+    <InternalsVisibleTo Include="Ravia.Host.iOS" />
+    <InternalsVisibleTo Include="Ravia.Testing" />
+    <InternalsVisibleTo Include="Ravia.Cli" />
     <InternalsVisibleTo Include="Ravia.Rendering.Tests" />
     <InternalsVisibleTo Include="Ravia.Engine.Tests" />
     <InternalsVisibleTo Include="Ravia.Samples.M14.Tests" />
+    <InternalsVisibleTo Include="Ravia.Host.MacOS.Tests" />
+    <InternalsVisibleTo Include="Ravia.Tools.Tests" />
+    <InternalsVisibleTo Include="Ravia.Portable.Tests" />
+    <InternalsVisibleTo Include="Ravia.Integration.Tests" />
   </ItemGroup>
 </Project>

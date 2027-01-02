@@ -167,7 +167,7 @@ internal static partial class AddCommand
         }
         else if (ws.IsSplit)
         {
-            bool wireCoreOnHeads = !string.IsNullOrEmpty(feature.RepoNativeFlavor);
+            bool wireCoreOnHeads = feature.WireCoreOnHeads;
 
             ApplyCsprojEdit(
                 ws.CoreProjectPath,
@@ -345,11 +345,6 @@ internal static partial class AddCommand
             if (repoGated && !string.IsNullOrEmpty(feature.RepoAnalyzerProjectId))
             {
                 AddRepoAnalyzerProjectReference(root, ns, feature.RepoAnalyzerProjectId, actions);
-            }
-
-            if (repoGated && !string.IsNullOrEmpty(feature.RepoNativeFlavor))
-            {
-                EnsureProperty(root, ns, "RaviaNativeFlavor", feature.RepoNativeFlavor, actions);
             }
 
             if (string.Equals(feature.Key, "rust", StringComparison.OrdinalIgnoreCase))

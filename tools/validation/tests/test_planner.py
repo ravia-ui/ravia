@@ -155,19 +155,17 @@ class RealRepository(unittest.TestCase):
         self.assertLessEqual({"aot.M5c2", "web.e2e", "web.parity", "docs.build", "package.verify"},
                              self.ids(plan, "integration_extras"))
 
-    def test_three_crate_edit_selects_both_cargo_configurations_and_its_devices(self):
+    def test_three_crate_edit_selects_unified_cargo_configuration_and_its_devices(self):
         plan = self.plan("native/ravia_three/src/scene.rs")
-        self.assertLessEqual({"fmt.rust", "rust.lint.default", "rust.lint.three",
-                              "rust.coverage.default", "rust.coverage.three", "test.three"},
+        self.assertLessEqual({"fmt.rust", "test.native.three", "rust.lint.default",
+                              "rust.coverage.default", "test.three"},
                              self.ids(plan))
-        self.assertFalse({"rust.lint.no-software", "test.web", "test.language-server"} & self.ids(plan))
-        # This class evaluates the M10 project. Tests that only read project files stay out.
-        filters = {item["check"]: item["filter"] for item in plan["checks"] if item["check"] in ("test.ravia", "test.rendering", "test.tools", "test.integration")}
-        self.assertEqual({"test.integration": "FullyQualifiedName~LaneEM9IsolatedBuildsAndNativeModesTests"}, filters)
+        self.assertFalse({"test.web", "test.language-server"} & self.ids(plan))
+        # Unclassified (non-private) ravia_three edit widens through the unified façade to native-backed suites.
+        self.assertLessEqual({"test.ravia", "test.rendering", "test.tools", "test.integration"}, self.ids(plan))
         self.assertLessEqual({"aot.M10", "aot.mobile-android", "aot.mobile-ios", "rust.mobile",
                               "build.android-three", "build.ios-three"},
                              self.ids(plan, "integration_extras"))
-        self.assertNotIn("aot.M1", self.ids(plan, "integration_extras"))
 
     def test_shared_build_inputs_escalate(self):
         for path in ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props",
@@ -435,10 +433,9 @@ class RealRepository(unittest.TestCase):
             with self.subTest(path):
                 plan = self.plan(path)
                 self.assertEqual("affected", plan["mode"])
-                self.assertLessEqual({"test.ravia", "test.rendering", "test.tools", "test.macos", "test.three", "rust.coverage.default",
-                                      "rust.coverage.three"}, self.ids(plan))
+                self.assertLessEqual({"test.ravia", "test.rendering", "test.tools", "test.macos", "test.three", "rust.coverage.default"}, self.ids(plan))
                 self.assertLessEqual({"aot.M1", "aot.M10", "aot.M16", "aot.mobile-android", "aot.mobile-ios",
-                                      "native.modes", "rust.software-optout"},
+                                      "native.modes"},
                                      self.ids(plan, "integration_extras"))
 
     def test_catalog_matches_the_repository(self):
@@ -465,7 +462,8 @@ class RealRepository(unittest.TestCase):
         self.assertEqual({"native/ravia_frame/Cargo.toml", "native/ravia_geometry/Cargo.toml", "native/ravia_images/Cargo.toml",
                           "native/ravia_native/Cargo.toml", "native/ravia_text/Cargo.toml",
                           "native/ravia_layout/Cargo.toml", "native/ravia_paint/Cargo.toml",
-                          "native/ravia_gpu/Cargo.toml", "native/ravia_software/Cargo.toml"}, registered_cargo_suites)
+                          "native/ravia_gpu/Cargo.toml", "native/ravia_three/Cargo.toml",
+                          "native/ravia_software/Cargo.toml"}, registered_cargo_suites)
         files = [path for path in self.tree.files if path.startswith("tests/") and path.endswith(".cs")]
         stems = {Path(path).name.split(".")[0] for path in files}
         for module in self.manifest["modules"]:

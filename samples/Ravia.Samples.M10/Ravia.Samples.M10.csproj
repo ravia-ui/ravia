@@ -5,8 +5,6 @@
     <RootNamespace>Ravia.Samples.M10</RootNamespace>
     <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <!-- Copy (JIT) or statically link (NativeAOT) the three-flavour engine for the Kind = Three viewport. -->
-    <RaviaNativeFlavor>three</RaviaNativeFlavor>
     <OptimizationPreference>Size</OptimizationPreference>
     <EventSourceSupport>false</EventSourceSupport>
     <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
@@ -29,10 +27,5 @@
   <!-- Routes 32 and 33 read this CC0 model from the app folder (Assets/SciFiHelmet-astc.md). -->
   <ItemGroup>
     <None Include="../Ravia.Samples.M10.Shared/Assets/SciFiHelmet-astc.glb" Link="SciFiHelmet-astc.glb" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
-  <!-- In-repo NativeAOT link of the three-flavour archive: the Basis Universal transcoder (F3a-3 3b) is C++ and needs
-       libc++ (the package path adds it in Ravia.Native.Three.osx-arm64.targets). -->
-  <ItemGroup Condition="'$(PublishAot)' == 'true' and $([MSBuild]::IsOSPlatform('OSX'))">
-    <LinkerArg Include="-lc++" />
   </ItemGroup>
 </Project>

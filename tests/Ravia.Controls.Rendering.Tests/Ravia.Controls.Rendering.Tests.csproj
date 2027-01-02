@@ -24,6 +24,7 @@
     <Compile Include="../Shared/LaneCW3bReorderSwipeTests.Scenes.cs" Link="Shared/LaneCW3bReorderSwipeTests.Scenes.cs" />
     <Compile Include="../Shared/LaneCW3bSplitColorTests.Scenes.cs" Link="Shared/LaneCW3bSplitColorTests.Scenes.cs" />
     <Compile Include="../Shared/LaneCW3bViewerTests.Scene.cs" Link="Shared/LaneCW3bViewerTests.Scene.cs" />
+    <Compile Include="../SharedData/NativeLibraryIdentity.cs" Link="SharedData/NativeLibraryIdentity.cs" />
   </ItemGroup>
 
   <ItemGroup>

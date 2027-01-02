@@ -7,7 +7,35 @@
     <_RaviaNativeOsxEffectiveRid Condition="'$(_RaviaNativeOsxEffectiveRid)' == '' and '$(NETCoreSdkPortableRuntimeIdentifier)' != ''">$(NETCoreSdkPortableRuntimeIdentifier)</_RaviaNativeOsxEffectiveRid>
     <_RaviaNativeOsxEffectiveRid Condition="'$(_RaviaNativeOsxEffectiveRid)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">osx-arm64</_RaviaNativeOsxEffectiveRid>
     <_RaviaNativeOsxEffectiveRid Condition="'$(_RaviaNativeOsxEffectiveRid)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">osx-x64</_RaviaNativeOsxEffectiveRid>
+    <_RaviaNativeOsxRawSw>$([System.String]::Copy('$(RaviaEnableSoftwareRenderer)').Trim())</_RaviaNativeOsxRawSw>
+    <_RaviaNativeOsxCanonSw Condition="'$(_RaviaNativeOsxRawSw)' != ''">$(_RaviaNativeOsxRawSw.ToLowerInvariant())</_RaviaNativeOsxCanonSw>
   </PropertyGroup>
+
+  <!-- Support direct decoupled Ravia.Host + Ravia.Native.osx-arm64 consumers without Ravia.App. -->
+  <ItemGroup Condition="'$(_RaviaAppNativeTargetsImported)' != 'true' and ('$(_RaviaNativeOsxCanonSw)' == 'true' or '$(_RaviaNativeOsxCanonSw)' == 'false')">
+    <RuntimeHostConfigurationOption Include="Ravia.EnableSoftwareRenderer" Value="$(_RaviaNativeOsxCanonSw)" />
+  </ItemGroup>
+
+  <Target Name="_ValidateRaviaNativeOsxSoftwareRenderer"
+          BeforeTargets="BeforeBuild;ResolveReferences;Publish;IlcCompile;GetCopyToOutputDirectoryItems"
+          Condition="'$(_RaviaAppNativeTargetsImported)' != 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(_RaviaNativeOsxCanonSw)' != '' and '$(_RaviaNativeOsxCanonSw)' != 'true' and '$(_RaviaNativeOsxCanonSw)' != 'false'"
+           Code="RAVIA_NATIVE_MODE"
+           Text="Unknown RaviaEnableSoftwareRenderer '$(RaviaEnableSoftwareRenderer)'. Leave unset for platform default, or set 'true' or 'false'." />
+  </Target>
+
+  <!-- Fail closed before legacy Ravia.Native.Three.osx-arm64 targets can strip the unified base dylib or inject duplicate static archives. -->
+  <Target Name="_VerifyNoLegacyNativeThreeOsxPayload"
+          BeforeTargets="BeforeBuild;ResolvePackageAssets;ResolveReferences;_RaviaNativeThreeOsxDropBaseRuntimeAsset;IlcCompile;ComputeResolvedFilesToPublishList"
+          Condition="'$(RaviaRepoRoot)' == '' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_RaviaLegacyThreeOsxAssets Include="@(RuntimeTargetsCopyLocalItems);@(NativeCopyLocalItems);@(ReferenceCopyLocalPaths);@(NativeLibrary)"
+                                  Condition="$([System.String]::Copy('%(FullPath)').IndexOf('ravia.native.three.osx-arm64', System.StringComparison.OrdinalIgnoreCase)) &gt;= 0 and ('%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.a')" />
+    </ItemGroup>
+    <Error Condition="'$(_RaviaNativeThreeOsxPropsImported)' == 'true' or '$(_RaviaNativeThreeOsxTargetsImported)' == 'true' or '@(_RaviaLegacyThreeOsxAssets)' != ''"
+           Code="RAVIA_NATIVE_PACKAGE"
+           Text="Incompatible legacy payload-bearing package 'Ravia.Native.Three.osx-arm64' detected alongside unified 'Ravia.Native.osx-arm64'. The unified 'Ravia.Native.osx-arm64' package already includes Ravia.Three; upgrade 'Ravia.Native.Three.osx-arm64' to the same version as 'Ravia.Native.osx-arm64' (compatibility shim) or remove the direct 'Ravia.Native.Three.osx-arm64' PackageReference." />
+  </Target>
 
   <!-- Fail fast if any NuGet consumer (app, test, or library) targets Intel macOS (osx-x64) or another unsupported macOS RID with this arm64-only native package. -->
   <Target Name="_VerifyRaviaNativeOsxArchitecture"
@@ -16,8 +44,8 @@
     <Error Text="Ravia.Native.osx-arm64 supports macOS Apple Silicon (osx-arm64) only; target RuntimeIdentifier '$(_RaviaNativeOsxEffectiveRid)' is not supported by this package." />
   </Target>
 
-  <!-- Static NativeAOT linking on macOS arm64 desktop Exe targets in NuGet mode (Ravia.Native.Three.osx-arm64 replaces it when RaviaNativeFlavor=three). -->
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaNativeFlavor)' != 'three' and '$(_RaviaNativeOsxTargetPlatform)' == '' and '$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and '$(_RaviaNativeOsxEffectiveRid)' == 'osx-arm64' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(_RaviaNativeOsxStaticLib)')">
+  <!-- Static NativeAOT linking of the unified engine on macOS arm64 desktop Exe targets in NuGet mode (for both default and legacy RaviaNativeFlavor=three apps). -->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeOsxTargetPlatform)' == '' and '$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and '$(_RaviaNativeOsxEffectiveRid)' == 'osx-arm64' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(_RaviaNativeOsxStaticLib)')">
     <DirectPInvoke Include="ravia_native" />
     <NativeLibrary Include="$(_RaviaNativeOsxStaticLib)" />
     <LinkerArg Include="-Wl,-framework,Metal" />
@@ -32,6 +60,8 @@
     <LinkerArg Include="-Wl,-framework,Foundation" />
     <LinkerArg Include="-lobjc" />
     <LinkerArg Include="-liconv" />
+    <!-- Unified ravia_native links the C++ Basis Universal transcoder and meshoptimizer. -->
+    <LinkerArg Include="-lc++" />
   </ItemGroup>
 
   <!-- Never ship sidecar libravia_native.dylib alongside a statically linked NativeAOT binary. -->

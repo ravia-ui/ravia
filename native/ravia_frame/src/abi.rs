@@ -173,8 +173,7 @@ pub enum RaviaStatus {
     BudgetExceeded = 14,
     /// Requested pixel format, hardware buffer import, or swapchain alpha mode is unsupported on this device.
     UnsupportedFormat = 15,
-    /// The operation is not supported by this native build (for example a `three`-only producer
-    /// kind without `--features three`) or by the active GPU adapter (for example 4× MSAA).
+    /// The operation is not supported by the active native backend or GPU adapter (for example 4× MSAA).
     Unsupported = 16,
     /// Surface texture acquisition timed out before presentation.
     SurfaceTimeout = 17,

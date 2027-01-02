@@ -35,7 +35,7 @@
     <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" />
-    <ProjectReference Include="../../src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
+    <ProjectReference Include="../../src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" SetTargetFramework="TargetFramework=net11.0" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
   </ItemGroup>
 </Project>

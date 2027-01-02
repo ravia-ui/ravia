@@ -9,16 +9,14 @@
     <IsPackable Condition="'$(RaviaPackWebViewNative)' == 'true'">true</IsPackable>
     <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
-    <!-- Isolate pack and Three-flavour outputs so packing never modifies source build outputs. -->
+    <!-- Isolate pack outputs so packing never modifies source build outputs. -->
     <_RaviaAndroidOutputPrefix Condition="'$(RaviaPackNuGet)' == 'true' or '$(IsPackable)' == 'true'">pack/</_RaviaAndroidOutputPrefix>
-    <_RaviaAndroidOutputPrefix Condition="'$(RaviaNativeFlavor)' == 'three'">$(_RaviaAndroidOutputPrefix)three/</_RaviaAndroidOutputPrefix>
     <IntermediateOutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">obj/$(_RaviaAndroidOutputPrefix)$(Configuration)/</IntermediateOutputPath>
     <OutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">bin/$(_RaviaAndroidOutputPrefix)$(Configuration)/</OutputPath>
     <NuspecOutputPath Condition="'$(_RaviaAndroidOutputPrefix)' != ''">$(IntermediateOutputPath)</NuspecOutputPath>
   </PropertyGroup>
 
-  <!-- Only Core stages the Three engine. Include SDK-added transitive references in this
-       default so a second build cannot clean the shared libraries' default outputs. -->
+  <!-- Strip legacy RaviaNativeFlavor from every reference (including Core and SDK-added transitive references) so default and legacy consumers share one unified MSBuild graph node. -->
   <ItemDefinitionGroup>
     <ProjectReference>
       <GlobalPropertiesToRemove>RaviaNativeFlavor</GlobalPropertiesToRemove>
@@ -29,7 +27,7 @@
     <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <ProjectReference Include="../Ravia.WebView/Ravia.WebView.csproj" />
-    <ProjectReference Include="../Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj" GlobalPropertiesToRemove="">
+    <ProjectReference Include="../Ravia.Host.Android.Core/Ravia.Host.Android.Core.csproj">
       <PrivateAssets Condition="'$(RaviaPackNuGet)' == 'true' or '$(_IsPacking)' == 'true'">all</PrivateAssets>
     </ProjectReference>
   </ItemGroup>

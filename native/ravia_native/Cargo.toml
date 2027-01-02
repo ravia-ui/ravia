@@ -11,29 +11,19 @@ crate-type = ["staticlib", "cdylib"]
 [lints]
 workspace = true
 
-[features]
-# Built-in `tiny-skia` desktop CPU renderer (`M14`); enabled by default on desktop.
-default = ["software-renderer"]
-# Links Ravia's `ravia_software` renderer on desktop targets (omitted on mobile unless `mobile-software-renderer` is enabled).
-software-renderer = ["dep:ravia_software"]
-# Opt-in mobile software renderer (kept off by default pending size/battery trials).
-mobile-software-renderer = ["dep:ravia_software"]
-# Links the opt-in `ravia_three` 3D renderer (`Ravia.Three`); never enabled by default.
-three = ["ravia_gpu/three", "dep:cosmic-text", "dep:ravia_three", "dep:miniz_oxide"]
-
 [dependencies]
 bytemuck = { version = "1.21", features = ["derive"] }
-cosmic-text = { version = "0.13", optional = true }
-miniz_oxide = { version = "=0.8.9", optional = true, default-features = false }
+cosmic-text = "0.13"
+miniz_oxide = { version = "=0.8.9", default-features = false }
 ravia_frame = { path = "../ravia_frame" }
 ravia_geometry = { path = "../ravia_geometry" }
 ravia_gpu = { path = "../ravia_gpu" }
 ravia_images = { path = "../ravia_images" }
 ravia_layout = { path = "../ravia_layout" }
 ravia_paint = { path = "../ravia_paint" }
-ravia_software = { path = "../ravia_software", optional = true }
+ravia_software = { path = "../ravia_software" }
 ravia_text = { path = "../ravia_text" }
-ravia_three = { path = "../ravia_three", optional = true }
+ravia_three = { path = "../ravia_three" }
 wgpu = "24"
 
 [dev-dependencies]

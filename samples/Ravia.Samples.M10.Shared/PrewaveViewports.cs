@@ -63,7 +63,7 @@ public sealed class ClearProducerViewport : IGpuViewport
 
 /// <summary>
 /// Renders through the <c>ravia_three</c> renderer as a <see cref="GpuNativeProducerKind.Three"/> producer
-/// (three-flavour engine). Falls back to a plain grey clear when the loaded engine is the default flavour.
+/// in the unified <c>ravia_native</c> engine. Falls back to a plain grey clear when native rendering is unavailable.
 /// </summary>
 public sealed class ThreeProducerViewport : IGpuViewport, IDisposable
 {
@@ -79,7 +79,7 @@ public sealed class ThreeProducerViewport : IGpuViewport, IDisposable
         }
     }
 
-    /// <summary>Whether the three-flavour engine is loaded and the renderer was created.</summary>
+    /// <summary>Whether the unified native engine's <c>ravia_three</c> renderer is loaded and created.</summary>
     public bool IsAvailable => _renderer is not null;
 
     /// <inheritdoc />

@@ -6,7 +6,7 @@ namespace Ravia.Three.Tests;
 
 /// <summary>
 /// F0b: a <see cref="ThreeRenderer"/> attached as a <see cref="GpuNativeProducerKind.Three"/> producer renders
-/// through <see cref="GpuViewportManager"/> on the headless backend of the three-flavour engine.
+/// through <see cref="GpuViewportManager"/> on the headless backend of the unified native engine.
 /// </summary>
 public sealed class ThreeProducerHeadlessTests
 {

@@ -15,6 +15,8 @@ These are observed wall times. Do not combine overlapping tasks, compare CI with
 | DX3 W2 wave | `68efe736` | 1h29m | [23 checks](dx3-evidence.md#w2-results), includes CI. Subsequent targeted checks on `42fbba9c` are separate |
 | DX3 W3 wave | `a18eb6e4` | 1h31m | [22 checks](dx3-evidence.md#full-run), includes CI and a failed desktop AOT. Its rerun took 5m45s |
 | DX3 W3 CI | `a18eb6e4` | 39m22s | 5,922 cases in 32 suites |
+| DX3 W5 wave | `cfc16a92` + `56436c4e` | 1h13m49s + 39m46s | [21 checks](dx3-evidence.md#w5-full-run) (+5 superseded; retired `rust.software-optout` & `native.three-flavour`). Run 2 (`cfc16a92`, 19/21) caught 2 stale synthetic fixture tests in `Ravia.Tools.Tests` and an unrelated pre-existing `web.e2e` boot-settle race (passed in Run 1 `99d7097c`, kept open). Run 3 (`56436c4e`) passed `ci.full` + `validation.selftest` + `text.whitespace`; Verifier D confirmed 17 kept Run 2 checks (`20/21` + 5 superseded, `web.e2e` open) |
+| DX3 W5 CI | `56436c4e` | 36m27s | 5,989 executed / 5,984 distinct cases in 35 suites (`2,186.6 s`; unified single Rust workspace `571` tests `93.51%` + M6b `6` `97.60%`; `Ravia.Three.Tests` 8m18s, `Ravia.Tools.Tests` 1m42s, `Ravia.Rendering.Tests` 1m32s) |
 | DX3 W4 wave | `092d0d1d` → `6cfa6ea9` | 1h22m + 54m | [22 checks](dx3-evidence.md#w4-full-run) (+5 superseded). Run 1 (`092d0d1d`, 20/22) caught a pre-existing M10 `ShadowGallery` bug and a `rust.software-optout` timing miss; 8-check kept-results rerun on `6cfa6ea9` passed (14 kept, 0 remaining) |
 | DX3 W4 CI | `6cfa6ea9` | 35m59s | 5,966 cases in 35 suites (`2,158.6 s`; `Ravia.Three.Tests` 8m14s, `Ravia.Tools.Tests` 1m38s, `Ravia.Rendering.Tests` 1m26s) |
 | DX3 W2 CI | `68efe736` | 37m46s | 5,764 cases in 32 suites |
@@ -34,6 +36,10 @@ Use these observations to prioritize [W5](dx3.plan.md#unified-engine). On 1 Janu
 | `make aot-check` | 38.43s Rust step | A workspace rebuild followed packing. The enclosing check failed M0 timing. Match producer inputs before attributing the rebuild or claiming savings |
 
 **Size trade-off.** In the local `0.1.0-alpha.6` NuGet files the uncompressed macOS dynamic library grows from 9.19 to 10.65 MiB and the Android library from 11.40 to 13.26 MiB with Three. The [M14 linked desktop sample](../benchmarks/m14-sw3-report.md) grew by 113 KiB with software. These comparisons cannot predict final mobile app size or runtime cost. Record the combined impact from normal W5 validation.
+
+**Observed W5 unified-engine outcomes (`cfc16a92` / `56436c4e`, 2 January 2027, macOS arm64, .NET 11.0.100, rustc 1.95.0, `artifacts/dx3/w5/`):**
+- **Wave gate timings:** `rust.mobile` dropped `250 s` (W3) / `168.5 s` (W4) → **`75.4 s`** (3 unified engine + 3 M6b targets); `package.pack-optional` dropped `468 s` (W3) / `428.9 s` (W4) → **`360.3 s`** (55 `.nupkg`, single unified native payload set + 3 dependency-only `Ravia.Native.Three.*` compat shims); `aot.desktop` dropped `296.4 s` (W4) → **`238.2 s`** (single Release `ravia_native` archive reused across samples + M14 `RaviaEnableSoftwareRenderer=false` smoke); `aot.mobile-android` / `aot.mobile-ios` dropped `295.4 s` / `305.4 s` (W4) → **`168.9 s`** / **`210.4 s`**; `validation.selftest` dropped `170.4 s` (W4, 724 tests) → **`116.3 s`** (`768` tests); `rust.software-optout` (`72.3 s`) and `native.three-flavour` (`164.7 s`) retired.
+- **Measured unified payload sizes (`artifacts/nuget` vs Feed A `artifacts/nuget-previous`):** `Ravia.Native.osx-arm64` `libravia_native.dylib` `9.13 → 10.62 MiB` (`+1.49 MiB`, `4.88 MiB` compressed), `libravia_native.a` `19.14 → 21.65 MiB` (`+2.51 MiB`), `Ravia.Native.ios` `ios-arm64/libravia_native.a` `19.26 → 21.90 MiB` (`+2.64 MiB`), `Ravia.Native.android-arm64` `libravia_native.so` `11.31 → 13.37 MiB` (`+2.06 MiB`, `5.69 MiB` compressed).
 
 The preliminary 4–8 minute wave saving is an estimate only. Do not add concurrent durations, equate a retired check with saved wall time or repeat the W3 baseline. Compare like workloads and actual producer counts at the next required integration.
 
@@ -80,6 +86,17 @@ These are individual `make test-lane` observations from parallel W4 worktrees on
 | `Ravia.Tests`, 7 Audio/Camera cases | B · `test-ravia-audio-camera.log` | 81 s | 956 ms | 47.76 s |
 | `Ravia.Audio.Tests`, 35 cases | B · `test-audio.log` | 47 s | 154 ms | None |
 | `Ravia.Camera.Tests`, 16 cases | B · `test-camera.log` | 47 s | 232 ms | None |
+
+### W5.2 focused feedback & developer cache observations
+
+Verified independently by Verifier D on 2 January 2027 (`artifacts/dx3/w5/lane-d/w5-2-verify.md`, trees `4726b1d9` / `abd8fd41`, default macOS arm64 shell with `MACOSX_DEPLOYMENT_TARGET` unset, `RAVIA_DEV_CACHE=1` opted-in, separate processes, `residual=0`). All affected and full integration gates (`make affected`, `make ci`, `make coverage`, `make pack`, `make verify-nuget*`, `make aot-check*`, `ManagedOnly`, `none`, `Prebuilt`, `Release`, nested commands) unconditionally bypass `artifacts/rust-developer/` (`0` reads/writes).
+
+| Focused workflow | Cold / miss | Warm / hit | Compiles & verification notes |
+|---|---:|---:|---|
+| `make test-lane` `Ravia.Controls.Rendering.Tests` (`DataGridTests`, 6 cases) after private `DataGrid.Render.cs` edit | 55.31 s (`published`, `252.6 MB` retained) | **14.13 s** (`-74.5%`) | **`0` Rust compiles**, `Ravia.dll`/`Ravia.Gpu.dll` SHA-256 unchanged, `6/6` freshly executed; `[native-identity]` SHA-256 matched cached engine (`12.06 s`); live injected failure exited `2` (`9.97 s`, `0` Rust compiles) |
+| `make test-native-layer CRATE=ravia_three FILTER=tests_scene::sort_matches_r186` | 39.65 s (`published`, `251.2 MB` retained) | **6.89 s** (`-82.6%`) | **`0` Rust compiles**, `1/1` freshly executed; unchanged-mtime failing edit triggered `partial_hit` (`21.33 s`) and exited `2`; private `ravia_three` edit left `ravia_gpu` (`8.72 s`) and `ravia_software` (`6.62 s`) at `0` compiles |
+| `make test-lane` `Ravia.Audio.Tests` (`36` cases, `ManagedOnly`) | 10.52 s (vs W4 ~47 s) | 1.90 s–2.64 s no-op (`0` `CoreCompile`) | Eliminated `31.8 s` unconditional Swift `.xcframework` build & 3× multi-TFM eval; `0` Rust, `0` dev-cache touches (`124 ms` test execution) |
+| `make test-lane` `Ravia.Camera.Tests` (`17` cases, `ManagedOnly`) | 10.54 s (vs W4 ~47 s) | 3.72 s no-op (`0` `CoreCompile`) | Eliminated `12.3 s` unconditional Swift `.xcframework` build & 3× multi-TFM eval; `0` Rust, `0` dev-cache touches (`129 ms` test execution) |
 
 Use required [W5.2 checks](dx3.plan.md#developer-cache) to distinguish time spent on restore, managed compilation, generators, native compilation, staging and test startup. Collect elapsed times, hits and misses by reason, actual compiler invocations, selected and executed case identities, loaded hashes, retained bytes and cleanup. Compare like commands across separate processes. A fast cache lookup alone cannot establish faster feedback. Follow the reuse rules below for any missing comparison.
 

@@ -787,23 +787,46 @@ public sealed class LaneEW7bM14CloseoutTests
         Assert.Equal(DoctorCheckStatus.Skipped, iosSkipped.Status);
         Assert.False(iosSkipped.Required);
 
-        // 2. Pass on desktop/all when SoftwareCompiled == true.
+        // 2. Pass on desktop/all when SoftwareCompiled == true and CLI managed policy allows software rendering.
         DoctorCheckResult desktopPass = DoctorProbes.ProbeSoftwareRenderer(compiledEnv, "macos");
         Assert.Equal(DoctorCheckStatus.Pass, desktopPass.Status);
         Assert.Contains("tiny-skia", desktopPass.Summary, StringComparison.Ordinal);
         Assert.Contains("48 MiB", desktopPass.Summary, StringComparison.Ordinal);
+        Assert.Contains("CLI policy:", desktopPass.Summary, StringComparison.Ordinal);
+        Assert.Contains("Reflects this CLI process only", desktopPass.Detail, StringComparison.Ordinal);
+        Assert.Contains("cannot infer another app process", desktopPass.Detail, StringComparison.Ordinal);
 
-        // 3. Warn when native build omitted software-renderer (IsSoftwareCompiled == false).
+        // 2b. Warn when native binary has SoftwareCompiled == true, but CLI managed policy disables it (no native rebuild).
+        RaviaSoftwareRendererPolicyState disabledPolicy = RaviaSoftwareRendererPolicy.Evaluate(
+            hasSwitch: true,
+            switchValue: false,
+            isMobile: false);
+        DoctorCheckResult policyDisabledWarn = DoctorProbes.ProbeSoftwareRenderer(
+            compiledEnv,
+            "macos",
+            nativeMode: null,
+            disabledPolicy);
+        Assert.Equal(DoctorCheckStatus.Warn, policyDisabledWarn.Status);
+        Assert.Contains("compiled", policyDisabledWarn.Summary, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("RaviaEnableSoftwareRenderer=false", policyDisabledWarn.Summary, StringComparison.Ordinal);
+        Assert.Contains("no native rebuild", policyDisabledWarn.FixCommand, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Reflects this CLI process only", policyDisabledWarn.Detail, StringComparison.Ordinal);
+
+        // 3. Warn when native build omitted software-renderer (IsSoftwareCompiled == false), without recommending a Rust rebuild for the app switch.
         var uncompiledEnv = new StubDoctorEnvironment(isMacOs: true, capsResult: (true, default, null));
         DoctorCheckResult uncompiledWarn = DoctorProbes.ProbeSoftwareRenderer(uncompiledEnv, "all");
         Assert.Equal(DoctorCheckStatus.Warn, uncompiledWarn.Status);
-        Assert.Contains("RaviaEnableSoftwareRenderer=false", uncompiledWarn.FixCommand, StringComparison.Ordinal);
+        Assert.Contains("not compiled", uncompiledWarn.Summary, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no native rebuild", uncompiledWarn.FixCommand, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Rebuild without -p:RaviaEnableSoftwareRenderer=false", uncompiledWarn.FixCommand, StringComparison.Ordinal);
+        Assert.Contains("Reflects this CLI process only", uncompiledWarn.Detail, StringComparison.Ordinal);
 
         // 4. Warn when native library probe fails / unavailable.
         var missingEnv = new StubDoctorEnvironment(isMacOs: true, capsResult: (false, default, "libravia_native.dylib not found"));
         DoctorCheckResult missingWarn = DoctorProbes.ProbeSoftwareRenderer(missingEnv, "desktop");
         Assert.Equal(DoctorCheckStatus.Warn, missingWarn.Status);
         Assert.Contains("libravia_native.dylib not found", missingWarn.Summary, StringComparison.Ordinal);
+        Assert.Contains("Reflects this CLI process only", missingWarn.Detail, StringComparison.Ordinal);
 
         // 5. Default interface implementation on IDoctorEnvironment invokes native query cleanly.
         IDoctorEnvironment defaultImplEnv = new DefaultCapsDoctorEnvironment();
@@ -828,18 +851,33 @@ public sealed class LaneEW7bM14CloseoutTests
             appTargets.Descendants("Import"),
             e => (e.Attribute("Project")?.Value ?? string.Empty).EndsWith("Ravia.App.Native.targets", StringComparison.Ordinal));
 
-        XElement threeLinkDir = Assert.Single(
+        // DX3 W5.1 unified engine contract: no separate native/target/three/ or native/target/no-software/ directories.
+        Assert.DoesNotContain(
             nativeTargets.Descendants("RaviaNativeLinkDir"),
             e => e.Value.Contains("native/target/three/", StringComparison.Ordinal));
-        string threeCondition = threeLinkDir.Attribute("Condition")?.Value ?? string.Empty;
-        Assert.Contains("'$(_RaviaNormalizedNativeFlavor)' == 'three'", threeCondition, StringComparison.Ordinal);
-        Assert.Contains("!$([MSBuild]::IsOSPlatform('Windows'))", threeCondition, StringComparison.Ordinal);
-
-        XElement noSoftwareLinkDir = Assert.Single(
+        Assert.DoesNotContain(
             nativeTargets.Descendants("RaviaNativeLinkDir"),
             e => e.Value.Contains("native/target/no-software/", StringComparison.Ordinal));
-        string noSwCondition = noSoftwareLinkDir.Attribute("Condition")?.Value ?? string.Empty;
-        Assert.Contains("'$(_RaviaCanonSw)' == 'false'", noSwCondition, StringComparison.Ordinal);
+
+        // Preserve unset RaviaEnableSoftwareRenderer (never default to true).
+        Assert.DoesNotContain(
+            nativeTargets.Descendants("RaviaEnableSoftwareRenderer"),
+            e => string.Equals(e.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase) &&
+                 (e.Attribute("Condition")?.Value ?? string.Empty).Contains("'$(RaviaEnableSoftwareRenderer)' == ''", StringComparison.Ordinal));
+
+        // Emit RuntimeHostConfigurationOption for Ravia.EnableSoftwareRenderer ONLY when explicitly configured.
+        XElement[] switchOptions = nativeTargets.Descendants("RuntimeHostConfigurationOption")
+            .Where(e => string.Equals(e.Attribute("Include")?.Value, RaviaSoftwareRendererPolicy.AppContextSwitchName, StringComparison.Ordinal))
+            .ToArray();
+        Assert.NotEmpty(switchOptions);
+        foreach (XElement option in switchOptions)
+        {
+            string? ownCondition = option.Attribute("Condition")?.Value;
+            string? parentCondition = option.Parent?.Attribute("Condition")?.Value;
+            Assert.False(
+                string.IsNullOrWhiteSpace(ownCondition) && string.IsNullOrWhiteSpace(parentCondition),
+                "RuntimeHostConfigurationOption for Ravia.EnableSoftwareRenderer must be guarded so unset RaviaEnableSoftwareRenderer emits no switch.");
+        }
     }
 
     private static string FindRepoRoot()

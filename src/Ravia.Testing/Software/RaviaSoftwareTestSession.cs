@@ -475,6 +475,55 @@ public static class RaviaSoftwareTestSession
                 WgpuProbeInvoked: wgpuProbeInvoked);
         }
 
+        RaviaSoftwareRendererPolicyState softwarePolicy = probe is ISoftwareRendererPolicySource policySource
+            ? policySource.SoftwarePolicy
+            : RaviaSoftwareRendererPolicy.Current;
+        bool isSoftwareAllowed = fromAutoFallback
+            ? softwarePolicy.IsHostAutomaticFallbackAllowed
+            : softwarePolicy.IsDirectCreationAllowed;
+        if (!isSoftwareAllowed)
+        {
+            attempts.Add(new RaviaRendererAttemptRecord(
+                AttemptIndex: (uint)attempts.Count,
+                BackendKind: RaviaRendererBackendKind.BuiltInCpu,
+                FailureStage: RaviaRendererFailureStage.UnsupportedMode,
+                StatusCode: (uint)RaviaStatus.Unsupported,
+                Succeeded: false));
+
+            RaviaRendererFailureStage terminalStage = fromAutoFallback
+                ? RaviaRendererFailureStage.AllBackendsFailed
+                : RaviaRendererFailureStage.UnsupportedMode;
+            string policyDetail = RaviaSoftwareRendererPolicy.FormatDisabledDetail(
+                softwarePolicy,
+                forHostAutomaticFallback: fromAutoFallback);
+            var failure = new RaviaRendererFailureInfo(
+                RequestedMode: resolution.RequestedMode,
+                FailureStage: terminalStage,
+                StatusCode: (uint)RaviaStatus.Unsupported,
+                AttemptCount: attempts.Count,
+                Summary: fromAutoFallback
+                    ? "All permitted GPU renderers failed and built-in CPU fallback is disabled by managed configuration."
+                    : RaviaSoftwareRendererPolicy.FormatDisabledSummary(softwarePolicy, forHostAutomaticFallback: false),
+                Detail: fromAutoFallback
+                    ? $"Final stage UnsupportedMode: {policyDetail}"
+                    : policyDetail);
+            return new RendererStartupSimulationResult(
+                Succeeded: false,
+                Resolution: resolution,
+                RendererInfo: new RaviaRendererInfo(
+                    RequestedMode: resolution.RequestedMode,
+                    ActiveBackend: RaviaRendererBackendKind.Unknown,
+                    ActiveCapabilities: RenderCapabilities.None,
+                    SoftwareCompiled: true,
+                    WgpuInitialized: false,
+                    PreferSystemSoftwareAdapter: resolution.PreferSystemSoftwareAdapter,
+                    IgnoredEnvironmentOverride: resolution.IgnoredEnvironmentOverride,
+                    LastFailureStage: terminalStage),
+                Attempts: attempts,
+                Failure: failure,
+                WgpuProbeInvoked: wgpuProbeInvoked);
+        }
+
         RaviaStartupProbeOutcome cpuOut = probe.TryCreateBuiltInCpu(physicalWidth, physicalHeight, maxImageCacheBytes);
         RaviaRendererFailureStage cpuStage = cpuOut.Succeeded
             ? RaviaRendererFailureStage.None

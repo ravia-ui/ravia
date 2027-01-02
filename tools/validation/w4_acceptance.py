@@ -10,7 +10,7 @@ def _terms(names):
 def controls_navigation_richtext_fixtures(checks, tree, suites):
     """Frozen required/forbidden bounds for DataGrid, TreeView, ControlMetrics, Navigation, and RichText."""
     out = []
-    engine = frozenset({"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"})
+    engine = frozenset({"rust.coverage.default", "rust.coverage.m6b"})
 
     dg = "src/Ravia.Controls/DataGrid/DataGrid.Render.cs"
     if dg in tree.files and "test.controls.rendering" in checks:
@@ -262,7 +262,7 @@ def media_fixtures(checks, tree, suites):
             tree, synth, note,
             required={"fmt.managed", "test.video", "test.rendering", "test.three.video"},
             siblings=suites, required_scope="private",
-            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"}),
+            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.m6b"}),
             required_affected_filters={
                 "test.rendering": _terms(
                     "FragmentsAndVideoControlTests LaneDW7bServiceFallbackTests "
@@ -285,7 +285,7 @@ def media_fixtures(checks, tree, suites):
                 "test.ravia", "test.macos", "test.integration",
             },
             siblings=suites, required_scope="private",
-            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.three", "rust.coverage.m6b"}),
+            also_forbidden=frozenset({"rust.coverage.default", "rust.coverage.m6b"}),
             required_affected_filters={
                 "test.integration": _terms("LaneDM9c2ExternalFixtureTests"),
                 "test.ravia": _terms("LaneEM9c3RegistrationAndDiagnosticsTests"),

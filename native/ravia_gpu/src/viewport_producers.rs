@@ -3,17 +3,12 @@
 //! Producers are in-process Rust renderers on the shared `wgpu::Device` (no copy), registered from
 //! C# by a closed set of kinds ([`PRODUCER_KIND_CLEAR`], [`PRODUCER_KIND_THREE`]).
 
-#[cfg(feature = "three")]
-use std::sync::Arc;
-
 use ravia_frame::abi::RaviaStatus;
 use ravia_frame::abi_viewport::{
     RaviaNativeProducerArgs, RaviaViewportHandle, PRODUCER_KIND_CLEAR, PRODUCER_KIND_NONE,
     PRODUCER_KIND_THREE,
 };
 
-#[cfg(feature = "three")]
-use super::three_producer::ThreeRendererShared;
 use super::viewport::ViewportRegistry;
 
 /// Color/depth attachments a producer renders into for one frame.
@@ -146,12 +141,12 @@ pub fn validate_producer_args(
 
 /// Builds the producer for `kind`. Returns `Ok(None)` for [`PRODUCER_KIND_NONE`] (detach).
 ///
-/// Note: [`PRODUCER_KIND_THREE`] requires an owned [`ThreeRendererShared`] resolved by the façade
-/// and is constructed via [`ViewportRegistry::attach_three_producer`] / [`super::three_producer::make`].
+/// Note: [`PRODUCER_KIND_THREE`] requires an owned Three renderer resolved by the façade
+/// (`ravia_native`) and attached via [`ViewportRegistry::set_producer`].
 ///
 /// # Errors
-/// [`RaviaStatus::InvalidArgument`] for unknown kinds or invalid `args`;
-/// [`RaviaStatus::Unsupported`] for [`PRODUCER_KIND_THREE`] in a build without `--features three`.
+/// [`RaviaStatus::InvalidArgument`] for unknown kinds, invalid `args`, or [`PRODUCER_KIND_THREE`]
+/// (which must be constructed by the façade with a resolved renderer handle).
 pub fn make_producer(
     kind: u32,
     args: &RaviaNativeProducerArgs,
@@ -164,14 +159,7 @@ pub fn make_producer(
         }
         PRODUCER_KIND_THREE => {
             validate_producer_args(kind, args)?;
-            #[cfg(feature = "three")]
-            {
-                Err(RaviaStatus::InvalidArgument)
-            }
-            #[cfg(not(feature = "three"))]
-            {
-                Err(RaviaStatus::Unsupported)
-            }
+            Err(RaviaStatus::InvalidArgument)
         }
         _ => Err(RaviaStatus::InvalidArgument),
     }
@@ -209,25 +197,6 @@ impl ViewportRegistry {
         self.set_producer(handle, None)?;
         let producer = make_producer(kind, args)?;
         self.set_producer(handle, producer)
-    }
-
-    /// Detaches any producer from `handle`, validates `args`, claims `shared` exclusively, and
-    /// attaches the resulting Three producer to `handle`.
-    ///
-    /// # Errors
-    /// [`RaviaStatus::InvalidHandle`] for stale handles, or [`RaviaStatus::InvalidArgument`] if
-    /// `args` are invalid or `shared` is already attached to another viewport.
-    #[cfg(feature = "three")]
-    pub fn attach_three_producer(
-        &mut self,
-        handle: RaviaViewportHandle,
-        args: &RaviaNativeProducerArgs,
-        shared: Arc<ThreeRendererShared>,
-    ) -> Result<(), RaviaStatus> {
-        self.set_producer(handle, None)?;
-        validate_producer_args(PRODUCER_KIND_THREE, args)?;
-        let producer = super::three_producer::make(shared)?;
-        self.set_producer(handle, Some(producer))
     }
 
     /// Executes the attached producer directly into the viewport's offscreen target.

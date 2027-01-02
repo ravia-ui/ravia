@@ -24,15 +24,16 @@ internal sealed unsafe class ThreeRenderer : IDisposable
     internal bool IsDisposed => _handle.IsClosed;
 
     /// <summary>
-    /// Creates a renderer. Returns <c>false</c> when the loaded engine isn't the three flavour (JIT only, for
-    /// example a <c>[RaviaPreview]</c> in the CLI): under NativeAOT and on iOS a missing flavour fails the link.
+    /// Creates a renderer. Returns <c>false</c> when the native <c>ravia_native</c> engine library is unavailable
+    /// (for example in <c>ManagedOnly</c> hosts or a <c>[RaviaPreview]</c> in the CLI): under NativeAOT and on iOS
+    /// a missing native library fails the link.
     /// </summary>
     internal static unsafe bool TryCreate([NotNullWhen(true)] out ThreeRenderer? renderer) =>
         TryCreate(&ThreeNative.Create, out renderer);
 
     /// <summary>
-    /// <see cref="TryCreate(out ThreeRenderer?)"/> over an injectable create export, so tests can stand in for the
-    /// default engine (missing export) or a missing library without loading a second native engine.
+    /// <see cref="TryCreate(out ThreeRenderer?)"/> over an injectable create export, so tests can stand in for an
+    /// engine without the export or a missing library without loading a second native engine.
     /// </summary>
     internal static unsafe bool TryCreate(
         delegate*<out nint, ThreeNativeStatus> create,

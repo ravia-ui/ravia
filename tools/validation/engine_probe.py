@@ -67,10 +67,11 @@ CONSUMER_INPUT_PATTERNS = (
     "src/Ravia.Gpu/**",
     "tools/Ravia.Analyzers/**",
     "tests/Ravia.Engine.Tests/**",
+    "tests/SharedData/NativeLibraryIdentity.cs",
 )
 
 IGNORED_DIRS = frozenset({"bin", "obj", "target", ".git", "TestResults", "__pycache__", ".ravia-stamps"})
-VALID_FLAVORS = frozenset({"default", "no-software", "three"})
+VALID_FLAVORS = frozenset({"default"})
 
 
 class ProbePolicyError(RuntimeError):
@@ -128,11 +129,7 @@ def flavor_features(flavor: str) -> tuple[str, ...]:
     norm = flavor.strip().lower()
     if norm not in VALID_FLAVORS:
         raise ProbePolicyError(f"Unsupported native flavor {flavor!r}; expected one of {sorted(VALID_FLAVORS)}")
-    if norm == "default":
-        return ("software-renderer",)
-    if norm == "no-software":
-        return ()
-    return ("software-renderer", "three")
+    return ()
 
 
 def sha256_file(path: Path) -> str:
@@ -222,10 +219,6 @@ def compute_native_stamp_digest(repo_root: Path, flavor: str, profile: str, rid:
         "--list-inputs",
         "--json",
     ]
-    if flavor == "no-software":
-        cmd.append("--no-default-features")
-    elif flavor == "three":
-        cmd.extend(["--features", "three"])
     proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=True)
     payload = json.loads(proc.stdout)
     return str(payload["digest"])
@@ -473,10 +466,6 @@ def build_and_stage_native(
         "--stamp-file",
         str(stamp_file),
     ]
-    if flavor == "no-software":
-        stamp_base.append("--no-default-features")
-    elif flavor == "three":
-        stamp_base.extend(["--features", "three"])
 
     if stamp_script.is_file():
         pre_stamp = subprocess.run(stamp_base, cwd=repo_root, env=env, capture_output=True, text=True, check=False)
@@ -504,10 +493,6 @@ def build_and_stage_native(
         "--stage-cdylib",
         str(staged_lib),
     ]
-    if flavor == "no-software":
-        cmd.extend(["--extra-args", "--no-default-features"])
-    elif flavor == "three":
-        cmd.extend(["--extra-args", "--features three"])
 
     proc = subprocess.run(cmd, cwd=repo_root, env=env, capture_output=True, text=True, check=False)
     if proc.returncode != 0:

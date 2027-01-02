@@ -1,3 +1,4 @@
+using Ravia.Gpu;
 using Ravia.Host;
 
 namespace Ravia.Tests;
@@ -12,9 +13,11 @@ internal static partial class LaneDW7bLiveStartupAndDialogTestsSupport
         Func<RaviaStartupProbeOutcome> systemSoftware,
         Func<uint, uint, ulong, RaviaStartupProbeOutcome> builtInCpu,
         Func<uint, uint, float, RaviaStartupProbeOutcome> presenter,
-        Action? onDispose = null) : IRendererStartupProbe, IDisposable
+        Action? onDispose = null,
+        RaviaSoftwareRendererPolicyState? softwarePolicy = null) : IRendererStartupProbe, ISoftwareRendererPolicySource, IDisposable
     {
         public bool IsSoftwareCompiled => isSoftwareCompiled;
+        public RaviaSoftwareRendererPolicyState SoftwarePolicy => softwarePolicy ?? RaviaSoftwareRendererPolicy.Current;
         public int MaxHardwareAttempts => maxHardwareAttempts;
         public RaviaStartupProbeOutcome TryCreateHardware(int attemptIndex, bool disallowSystemSoftwareAdapter) =>
             hardware(attemptIndex, disallowSystemSoftwareAdapter);

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Ravia.Native.ios</AssemblyName>
     <PackageId>Ravia.Native.ios</PackageId>
-    <Description>Prebuilt iOS device (ios-arm64) and iOS Simulator (iossimulator-arm64) static XCFramework native GPU/layout engine (ravia_native.xcframework) for Ravia UI.</Description>
+    <Description>Prebuilt unified iOS device (ios-arm64) and iOS Simulator (iossimulator-arm64) static XCFramework native GPU, layout, Ravia.Three 3D, and software engine (ravia_native.xcframework) for Ravia UI.</Description>
 
     <EnableDefaultItems>false</EnableDefaultItems>
     <IncludeBuildOutput>false</IncludeBuildOutput>
@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Compile Remove="**/*" />
+    <None Include="../Ravia.Three/THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" />
     <None Include="buildTransitive/Ravia.Native.ios.targets" Pack="true" PackagePath="buildTransitive/Ravia.Native.ios.targets" />
     <None Include="buildTransitive/Ravia.Native.ios.targets" Pack="true" PackagePath="build/Ravia.Native.ios.targets" />
     <None Include="$(_RaviaNativeIosXcframework)/**/*"

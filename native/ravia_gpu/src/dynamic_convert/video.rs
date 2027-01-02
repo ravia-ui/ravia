@@ -38,7 +38,7 @@ impl Video {
         let handle = registry.create_video()?;
         let layout = create_video_bind_group_layout(device);
         let params = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("three conversion params"),
+            label: Some("ravia dynamic conversion params"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -62,7 +62,7 @@ impl Video {
             device,
             Some(
                 &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("three yuv"),
+                    label: Some("ravia dynamic yuv"),
                     bind_group_layouts: &[&params, &layout],
                     push_constant_ranges: &[],
                 }),
@@ -70,7 +70,7 @@ impl Video {
             "video",
         );
         let options = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("three video options"),
+            label: Some("ravia dynamic video options"),
             size: 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -81,7 +81,7 @@ impl Video {
             ..wgpu::SamplerDescriptor::default()
         });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("three conversion params"),
+            label: Some("ravia dynamic conversion params"),
             layout: &params,
             entries: &[
                 wgpu::BindGroupEntry {

@@ -268,12 +268,6 @@ fn producer_ffi_status_codes() {
             RaviaStatus::InvalidArgument
         );
     }
-    #[cfg(not(feature = "three"))]
-    assert_eq!(
-        attach(PRODUCER_KIND_THREE, Some(ok)),
-        RaviaStatus::Unsupported
-    );
-    #[cfg(feature = "three")]
     assert_eq!(
         attach(PRODUCER_KIND_THREE, Some(ok)),
         RaviaStatus::InvalidArgument,
@@ -318,7 +312,6 @@ fn producer_ffi_status_codes() {
     }
 }
 
-#[cfg(feature = "three")]
 mod three {
     use std::ffi::c_void;
 

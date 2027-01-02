@@ -27,9 +27,13 @@ FEED_CONSUMERS = DEFAULT_FEED_CONSUMERS | OPTIONAL_FEED_CONSUMERS
 CI_GATE_FILES = frozenset({
     "Makefile",
     "tools/validation/boundaries.py",
+    "tools/validation/boundaries_consumers.py",
+    "tools/validation/boundaries_native.py",
     "tools/validation/build-tests.proj",
     "tools/validation/cleanup.py",
     "tools/validation/coverage.py",
+    "tools/validation/developer_cache.py",
+    "tools/validation/developer_cache_io.py",
     "tools/validation/integration_groups.json",
     "tools/validation/integration_groups.py",
     "tools/validation/integration_run.py",

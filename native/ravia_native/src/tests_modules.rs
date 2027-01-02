@@ -8,28 +8,12 @@ mod tests_font_fallback;
 mod tests_layout_parity;
 #[cfg(test)]
 mod tests_motion;
-#[cfg(all(
-    test,
-    any(
-        all(
-            feature = "software-renderer",
-            not(any(target_os = "ios", target_os = "android"))
-        ),
-        feature = "mobile-software-renderer"
-    )
-))]
+#[cfg(test)]
 mod tests_software;
-#[cfg(all(
-    test,
-    any(
-        all(
-            feature = "software-renderer",
-            not(any(target_os = "ios", target_os = "android"))
-        ),
-        feature = "mobile-software-renderer"
-    )
-))]
+#[cfg(test)]
 mod tests_software_w7b;
+#[cfg(test)]
+mod tests_three_producer;
 #[cfg(test)]
 mod tests_gpu_alloc;
 #[cfg(test)]

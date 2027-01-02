@@ -35,7 +35,7 @@ public partial class R3fBasic
     public bool Paused => _paused;
 
     private string Status => Canvas?.State?.Renderer.IsAvailable == false
-        ? "Ravia.Three renderer unavailable (default engine): the scene updates but nothing is drawn."
+        ? "Ravia.Three renderer unavailable (native engine missing): the scene updates but nothing is drawn."
         : _paused
             ? "Paused: FrameLoop.Demand, 0 % CPU; each button press renders one frame."
             : "FrameLoop.Always: OnFrame spins both boxes every frame.";

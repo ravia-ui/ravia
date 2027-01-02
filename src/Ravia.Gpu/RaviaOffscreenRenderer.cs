@@ -239,6 +239,31 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
         int priorAttempts,
         bool isFallbackAfterGpuFailure)
     {
+        RaviaSoftwareRendererPolicyState policy = RaviaSoftwareRendererPolicy.Current;
+        bool policyAllows = isFallbackAfterGpuFailure
+            ? policy.IsHostAutomaticFallbackAllowed
+            : policy.IsDirectCreationAllowed;
+        if (!policyAllows)
+        {
+            bool compiled = RaviaSoftwareRenderer.QueryNativeCapabilities().IsSoftwareCompiled;
+            RaviaRendererFailureStage policyTerminalStage = isFallbackAfterGpuFailure
+                ? RaviaRendererFailureStage.AllBackendsFailed
+                : RaviaRendererFailureStage.UnsupportedMode;
+            string policySummary = isFallbackAfterGpuFailure
+                ? "All GPU offscreen backends failed and built-in CPU fallback is disabled by managed configuration."
+                : RaviaSoftwareRendererPolicy.FormatDisabledSummary(policy, forHostAutomaticFallback: false);
+            string policyDetail = compiled
+                ? RaviaSoftwareRendererPolicy.FormatDisabledDetail(policy, forHostAutomaticFallback: isFallbackAfterGpuFailure)
+                : "Built-in CPU software renderer is not compiled into this build (IsSoftwareCompiled == false).";
+            throw new RaviaRendererSelectionException(new RaviaRendererFailureInfo(
+                RequestedMode: options.RendererMode,
+                FailureStage: policyTerminalStage,
+                StatusCode: (uint)RaviaStatus.Unsupported,
+                AttemptCount: priorAttempts + 1,
+                Summary: policySummary,
+                Detail: $"{policyDetail} (softwareCompiled={compiled}, width={options.Width}, height={options.Height})"));
+        }
+
         ulong cpuImageCacheBytes = ResolveCpuImageCacheBytes(options.MaxImageCacheBytes);
         var swOpts = new RaviaSoftwareRendererOptions
         {

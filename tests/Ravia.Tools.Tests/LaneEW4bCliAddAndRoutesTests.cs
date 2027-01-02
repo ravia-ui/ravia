@@ -249,14 +249,17 @@ public sealed class LaneEW4bCliAddAndRoutesTests
         Assert.Contains("Include=\"Ravia.Camera.Android\"", androidXml, StringComparison.Ordinal);
         Assert.Contains("<RaviaPermission Include=\"Camera\"", androidXml, StringComparison.Ordinal);
 
-        // Regression #2b: `ravia add three` in --split mode wires Ravia.Three + <RaviaNativeFlavor>three</RaviaNativeFlavor> onto head .csproj files.
+        // Regression #2b: `ravia add three` in --split mode wires Ravia.Three onto head .csproj files WITHOUT emitting <RaviaNativeFlavor>.
         using var threeOut = new StringWriter();
         using var threeErr = new StringWriter();
         int threeExit = await RaviaCliApp.RunAsync(["add", "three", "--project", iosProj], threeOut, threeErr);
         Assert.Equal(0, threeExit);
-        Assert.Contains("<RaviaNativeFlavor>three</RaviaNativeFlavor>", File.ReadAllText(iosProj), StringComparison.Ordinal);
-        Assert.Contains("<RaviaNativeFlavor>three</RaviaNativeFlavor>", File.ReadAllText(androidProj), StringComparison.Ordinal);
-        Assert.Contains("<RaviaNativeFlavor>three</RaviaNativeFlavor>", File.ReadAllText(desktopProj), StringComparison.Ordinal);
+        foreach (string headProj in new[] { iosProj, androidProj, desktopProj })
+        {
+            string headXml = File.ReadAllText(headProj);
+            Assert.Contains("Include=\"Ravia.Three\"", headXml, StringComparison.Ordinal);
+            Assert.DoesNotContain("<RaviaNativeFlavor>", headXml, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -296,7 +299,7 @@ public sealed class LaneEW4bCliAddAndRoutesTests
             Assert.Contains("--force", stderr.ToString(), StringComparison.Ordinal);
         }
 
-        // three adds Ravia.Three + <RaviaNativeFlavor>three</RaviaNativeFlavor> without App.cs wiring.
+        // three adds Ravia.Three without App.cs wiring and without emitting legacy <RaviaNativeFlavor>.
         {
             using var stdout = new StringWriter();
             using var stderr = new StringWriter();
@@ -304,7 +307,7 @@ public sealed class LaneEW4bCliAddAndRoutesTests
             Assert.Equal(0, exit);
             string xml = File.ReadAllText(csprojPath);
             Assert.Contains("Include=\"Ravia.Three\"", xml, StringComparison.Ordinal);
-            Assert.Contains("<RaviaNativeFlavor>three</RaviaNativeFlavor>", xml, StringComparison.Ordinal);
+            Assert.DoesNotContain("<RaviaNativeFlavor>", xml, StringComparison.Ordinal);
         }
 
         // --list --json exposes exactly the 17 curated packaged features (including M12 web/webgpu & M13 fx).

@@ -155,10 +155,23 @@ def lean(work, only=None):
         targets[name]()
 
 
+def _evaluated_properties(project, prop_names, *extra_args):
+    args = [
+        "dotnet", "msbuild", project, *H.COMMON, *extra_args,
+        *[f"-getProperty:{name}" for name in prop_names],
+    ]
+    raw = H.subprocess.check_output(args, cwd=H.ROOT, text=True)
+    if len(prop_names) == 1:
+        return {prop_names[0]: raw.strip()}
+    return H.json.loads(raw)["Properties"]
+
+
 def verify_three_references():
-    # Inspect the restored graph for Video.Android and all 5 optional adapters.
-    # The SDK adds transitive references that are absent from project XML.
+    # Unified engine (W5.1): NO Android host/adapter project forwards RaviaNativeFlavor (even to Core),
+    # and default vs legacy RaviaNativeFlavor=three evaluations resolve to identical output & producer roots
+    # so simultaneous default and legacy consumers share one MSBuild graph node with zero writer race or stale AAR.
     targets = [
+        (H.HOST, {H.CORE, H.VIDEO_ADAPTER, H.VIDEO, "Ravia.Bridge"}, set()),
         (H.VIDEO_ADAPTER, {H.CORE, H.VIDEO, "Ravia.Bridge"}, {H.HOST}),
         *[(spec.package, {H.CORE, spec.portable, "Ravia", "Ravia.Bridge"}, {H.HOST, H.VIDEO, H.VIDEO_ADAPTER})
           for spec in H.ADAPTERS],
@@ -171,10 +184,37 @@ def verify_three_references():
                   f"Unexpected Android reference graph for {name}: {sorted(names)}")
         for ref in references:
             ref_name = ref["Filename"]
-            removed = ref.get("GlobalPropertiesToRemove", "").split(";")
-            H.require(("RaviaNativeFlavor" in removed) == (ref_name != H.CORE),
-                      f"{name}: only {H.CORE} should inherit RaviaNativeFlavor. Check {ref_name}: {removed}")
-        print(f"Verified Three propagation to {H.CORE} alone for {name}:", sorted(names), flush=True)
+            removed = [p.strip() for p in ref.get("GlobalPropertiesToRemove", "").split(";") if p.strip()]
+            H.require("RaviaNativeFlavor" in removed,
+                      f"{name}: unified engine must strip RaviaNativeFlavor from ALL references (including {H.CORE}). Check {ref_name}: {removed}")
+        default_props = _evaluated_properties(project, ("IntermediateOutputPath", "OutputPath"))
+        three_props = _evaluated_properties(project, ("IntermediateOutputPath", "OutputPath"), "-p:RaviaNativeFlavor=three")
+        H.require(default_props == three_props,
+                  f"{name}: default vs RaviaNativeFlavor=three output paths diverged: {default_props} != {three_props}")
+        H.require("three" not in default_props["IntermediateOutputPath"].lower() and "three" not in default_props["OutputPath"].lower(),
+                  f"{name}: unexpected three/ output partition: {default_props}")
+        print(f"Verified unified flavor-free Android references & outputs for {name}:", sorted(names), flush=True)
+
+    # Verify unified Android Core & iOS producer roots, stamps, and output paths are identical for default vs legacy three.
+    core_proj = H.ROOT / "src" / H.CORE / f"{H.CORE}.csproj"
+    core_keys = ("IntermediateOutputPath", "OutputPath", "RaviaAndroidTargetRoot", "RaviaAndroidSharedLib", "_RaviaAndroidStampFile")
+    core_default = _evaluated_properties(core_proj, core_keys)
+    core_three = _evaluated_properties(core_proj, core_keys, "-p:RaviaNativeFlavor=three")
+    H.require(core_default == core_three,
+              f"{H.CORE}: default vs RaviaNativeFlavor=three producer properties diverged: {core_default} != {core_three}")
+    H.require(all("three" not in v.lower() for v in core_default.values()),
+              f"{H.CORE}: unexpected three/ partition in unified producer: {core_default}")
+    print(f"Verified unified {H.CORE} producer root & stamp identity across default and legacy three", flush=True)
+
+    ios_proj = H.ROOT / "src" / "Ravia.Host.iOS" / "Ravia.Host.iOS.csproj"
+    ios_keys = ("IntermediateOutputPath", "OutputPath", "RaviaIosTargetRoot", "RaviaIosStaticLib", "RaviaIosXcframework", "_RaviaIosSingleSliceStampFile", "_RaviaIosXcframeworkStampFile")
+    ios_default = _evaluated_properties(ios_proj, ios_keys)
+    ios_three = _evaluated_properties(ios_proj, ios_keys, "-p:RaviaNativeFlavor=three")
+    H.require(ios_default == ios_three,
+              f"Ravia.Host.iOS: default vs RaviaNativeFlavor=three producer properties diverged: {ios_default} != {ios_three}")
+    H.require(all("three" not in v.lower() for v in ios_default.values()),
+              f"Ravia.Host.iOS: unexpected three/ partition in unified producer: {ios_default}")
+    print("Verified unified Ravia.Host.iOS producer root & stamp identity across default and legacy three", flush=True)
 
 
 def direct_pack(work):

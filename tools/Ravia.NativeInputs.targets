@@ -1,6 +1,6 @@
 <Project>
   <!--
-    Shared in-repo native Rust input tracking for desktop (default / no-software), Three, iOS, and Android.
+    Shared in-repo native Rust input tracking for the unified native engine across desktop, iOS, and Android.
     Replaces duplicated per-project Rust input lists so adding a new workspace crate under native/
     automatically participates in rebuild tracking without editing four .csproj/.proj files.
     NuGet builds (RaviaPackNuGet=true or absent native/Cargo.toml) skip input enumeration and stamping cleanly.
@@ -41,7 +41,5 @@
                            Exclude="$(_RaviaNativeInputsDir)/target/**/*" />
     <RaviaNativeRustInputs Include="$(_RaviaNativeInputsDir)/third_party/**/*"
                            Exclude="$(_RaviaNativeInputsDir)/third_party/**/target/**/*" />
-    <RaviaNativeRustInputs Remove="$(_RaviaNativeInputsDir)/ravia_three/**/*"
-                           Condition="'$(_RaviaNativeInputsIncludeThree)' != 'true'" />
   </ItemGroup>
 </Project>

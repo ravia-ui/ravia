@@ -63,7 +63,7 @@ public partial class LightsMaterials
     private string FogName => FogNames[_fog];
 
     private string Status => Canvas?.State?.Renderer.IsAvailable == false
-        ? "Ravia.Three renderer unavailable (default engine): the scene updates but nothing is drawn."
+        ? "Ravia.Three renderer unavailable (native engine missing): the scene updates but nothing is drawn."
         : _paused
             ? "Paused: FrameLoop.Demand, 0 % CPU; each button press renders one frame."
             : "Rows: Lambert, Phong, Standard, Standard metal, Physical, Toon. Columns sweep roughness (Standard), shininess (Phong) and clearcoat (Physical).";

@@ -314,9 +314,9 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
             Assert.Contains("RAVIA_NATIVE_MODE", outTransitive, StringComparison.Ordinal);
             Assert.Contains("Ravia.Native.osx-arm64", outTransitive, StringComparison.Ordinal);
 
-            // Negative control #2c: Prebuilt + RaviaNativeFlavor=three with only default Ravia.Native.osx-arm64 resolved fails closed (both JIT and AOT).
-            string threeMismatchProj = Path.Combine(tempDir, "ThreePrebuiltMismatch.proj");
-            File.WriteAllText(threeMismatchProj, $"""
+            // Positive control #2c (W5.1 unified engine): legacy Prebuilt + RaviaNativeFlavor=three accepts unified Ravia.Native.osx-arm64 (both JIT and AOT).
+            string threeUnifiedProj = Path.Combine(tempDir, "ThreePrebuiltUnified.proj");
+            File.WriteAllText(threeUnifiedProj, $"""
                 <Project>
                   <PropertyGroup>
                     <TargetFramework>net11.0</TargetFramework>
@@ -335,18 +335,70 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
                 </Project>
                 """);
             (int rcThreeJit, string outThreeJit) = RunDotNet(
-                ["msbuild", threeMismatchProj, "-nologo", "-nr:false", "-t:_VerifyRaviaPrebuiltNativeAssets", "-p:RaviaNativeMode=Prebuilt", "-p:RaviaNativeFlavor=three", "-p:RuntimeIdentifier=osx-arm64"],
+                ["msbuild", threeUnifiedProj, "-nologo", "-nr:false", "-t:_VerifyRaviaPrebuiltNativeAssets", "-p:RaviaNativeMode=Prebuilt", "-p:RaviaNativeFlavor=three", "-p:RuntimeIdentifier=osx-arm64"],
                 tempDir);
-            Assert.NotEqual(0, rcThreeJit);
-            Assert.Contains("RAVIA_NATIVE_MODE", outThreeJit, StringComparison.Ordinal);
-            Assert.Contains("Ravia.Native.Three.osx-arm64", outThreeJit, StringComparison.Ordinal);
+            Assert.True(rcThreeJit == 0, outThreeJit);
 
             (int rcThreeAot, string outThreeAot) = RunDotNet(
-                ["msbuild", threeMismatchProj, "-nologo", "-nr:false", "-t:_VerifyRaviaPrebuiltNativeAssets", "-p:RaviaNativeMode=Prebuilt", "-p:RaviaNativeFlavor=three", "-p:PublishAot=true", "-p:RuntimeIdentifier=osx-arm64"],
+                ["msbuild", threeUnifiedProj, "-nologo", "-nr:false", "-t:_VerifyRaviaPrebuiltNativeAssets", "-p:RaviaNativeMode=Prebuilt", "-p:RaviaNativeFlavor=three", "-p:PublishAot=true", "-p:RuntimeIdentifier=osx-arm64"],
                 tempDir);
-            Assert.NotEqual(0, rcThreeAot);
-            Assert.Contains("RAVIA_NATIVE_MODE", outThreeAot, StringComparison.Ordinal);
-            Assert.Contains("Ravia.Native.Three.osx-arm64", outThreeAot, StringComparison.Ordinal);
+            Assert.True(rcThreeAot == 0, outThreeAot);
+
+            // Negative control #2d: Prebuilt + RaviaNativeFlavor=three with missing native assets fails closed naming unified Ravia.Native.osx-arm64.
+            (int rcThreeMissing, string outThreeMissing) = RunDotNet(
+                ["msbuild", transitiveProj, "-nologo", "-nr:false", "-t:_VerifyRaviaPrebuiltNativeAssets", "-p:RaviaNativeMode=Prebuilt", "-p:RaviaNativeFlavor=three", "-p:RuntimeIdentifier=osx-arm64"],
+                tempDir);
+            Assert.NotEqual(0, rcThreeMissing);
+            Assert.Contains("RAVIA_NATIVE_MODE", outThreeMissing, StringComparison.Ordinal);
+            Assert.Contains("Ravia.Native.osx-arm64", outThreeMissing, StringComparison.Ordinal);
+            Assert.DoesNotContain("Ravia.Native.Three.osx-arm64", outThreeMissing, StringComparison.Ordinal);
+
+            // Negative control #2e: Mixed old payload-bearing Ravia.Native.Three.* alongside unified Ravia.Native.* fails closed with RAVIA_NATIVE_PACKAGE
+            // BEFORE legacy _RaviaNativeThreeOsxDropBaseRuntimeAsset can drop the base dylib (macOS, iOS, and Android).
+            foreach ((string pkgTargetsRel, string guardTarget, string flagProp, string extraTargetXml) in new[]
+            {
+                (
+                    Path.Combine("src", "Ravia.Native.osx-arm64", "buildTransitive", "Ravia.Native.osx-arm64.targets"),
+                    "_RaviaNativeThreeOsxDropBaseRuntimeAsset",
+                    "_RaviaNativeThreeOsxPropsImported",
+                    """
+                    <Target Name="_RaviaNativeThreeOsxDropBaseRuntimeAsset">
+                      <Message Text="LEGACY_DROP_TARGET_RAN" Importance="high" />
+                    </Target>
+                    """
+                ),
+                (
+                    Path.Combine("src", "Ravia.Native.ios", "buildTransitive", "Ravia.Native.ios.targets"),
+                    "_VerifyNoLegacyNativeThreeIosPayload",
+                    "_RaviaNativeThreeIosPropsImported",
+                    string.Empty
+                ),
+                (
+                    Path.Combine("src", "Ravia.Native.android-arm64", "buildTransitive", "Ravia.Native.android-arm64.targets"),
+                    "_VerifyNoLegacyNativeThreeAndroidPayload",
+                    "_RaviaNativeThreeAndroidPropsImported",
+                    string.Empty
+                ),
+            })
+            {
+                string mixedProj = Path.Combine(tempDir, $"Mixed_{flagProp}.proj");
+                string pkgTargetsAbs = Path.Combine(repoRoot, pkgTargetsRel);
+                File.WriteAllText(mixedProj, $"""
+                    <Project>
+                      <PropertyGroup>
+                        <TargetFramework>net11.0</TargetFramework>
+                        <OutputType>Exe</OutputType>
+                        <{flagProp}>true</{flagProp}>
+                      </PropertyGroup>
+                      <Import Project="{pkgTargetsAbs}" />
+                      {extraTargetXml}
+                    </Project>
+                    """);
+                (int rcMixed, string outMixed) = RunDotNet(["msbuild", mixedProj, "-nologo", "-nr:false", $"-t:{guardTarget}"], tempDir);
+                Assert.NotEqual(0, rcMixed);
+                Assert.Contains("RAVIA_NATIVE_PACKAGE", outMixed, StringComparison.Ordinal);
+                Assert.DoesNotContain("LEGACY_DROP_TARGET_RAN", outMixed, StringComparison.Ordinal);
+            }
         }
         finally
         {
@@ -571,8 +623,8 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
         string tempDir = CreateTempDir("mf5-dirty-cache");
         try
         {
-            // Create synthetic fake repo layout with distinct payloads and adversarial mtimes:
-            // default has OLDER mtime (T1), while three and no-software have NEWER mtimes (T2 > T1).
+            // Create synthetic fake repo layout with the single unified engine directory (native/target/debug).
+            // Sentinel files in retired native/target/three and native/target/no-software prove neither is ever selected.
             string fakeRepo = Path.Combine(tempDir, "fakerepo");
             string defaultDir = Path.Combine(fakeRepo, "native", "target", "debug");
             string threeDir = Path.Combine(fakeRepo, "native", "target", "three", "debug");
@@ -586,17 +638,9 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
                 : "ravia_native.dll";
 
             string defaultLib = Path.Combine(defaultDir, libName);
-            string threeLib = Path.Combine(threeDir, libName);
-            string noSwLib = Path.Combine(noSwDir, libName);
-            File.WriteAllText(defaultLib, "PAYLOAD_DEFAULT_SW_ENABLED");
-            File.WriteAllText(threeLib, "PAYLOAD_THREE_FLAVOR");
-            File.WriteAllText(noSwLib, "PAYLOAD_NO_SOFTWARE");
-
-            DateTime older = new(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-            DateTime newer = new(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
-            File.SetLastWriteTimeUtc(defaultLib, older);
-            File.SetLastWriteTimeUtc(threeLib, newer);
-            File.SetLastWriteTimeUtc(noSwLib, newer);
+            File.WriteAllText(defaultLib, "PAYLOAD_UNIFIED_ENGINE");
+            File.WriteAllText(Path.Combine(threeDir, libName), "RETIRED_THREE_SENTINEL");
+            File.WriteAllText(Path.Combine(noSwDir, libName), "RETIRED_NOSW_SENTINEL");
 
             string outDir = Path.Combine(tempDir, "bin", "Debug", "net11.0") + Path.DirectorySeparatorChar;
             string objDir = Path.Combine(tempDir, "obj", "Debug", "net11.0") + Path.DirectorySeparatorChar;
@@ -636,7 +680,10 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
             string prebuiltRidDir = Path.Combine(outDir, "runtimes", "osx-arm64", "native");
             string prebuiltStagedPath = Path.Combine(prebuiltRidDir, libName);
 
-            // 1. Validate flavor error codes (including 'default' normalization).
+            // 1. Validate flavor & software property validation rules:
+            //    - Unknown RaviaNativeFlavor=foo fails with RAVIA_FLAVOR.
+            //    - Legacy RaviaNativeFlavor=three + RaviaEnableSoftwareRenderer=false is ALLOWED (explicit false wins).
+            //    - Unknown RaviaEnableSoftwareRenderer=maybe fails with RAVIA_NATIVE_MODE.
             (int rcBadFlavor, string outBadFlavor) = RunDotNet(
                 ["msbuild", harnessProj, "-nologo", "-nr:false", "-t:_ValidateRaviaNativeFlavor", "-p:RaviaNativeFlavor=foo"],
                 tempDir);
@@ -644,27 +691,61 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
             Assert.Contains("RAVIA_FLAVOR", outBadFlavor, StringComparison.Ordinal);
 
             (int rcThreeNoSw, string outThreeNoSw) = RunDotNet(
-                ["msbuild", harnessProj, "-nologo", "-nr:false", "-t:_ValidateRaviaNativeFlavor", "-p:RaviaNativeFlavor=three", "-p:RaviaEnableSoftwareRenderer=false"],
+                ["msbuild", harnessProj, "-nologo", "-nr:false", "-t:_ValidateRaviaNativeFlavor;_ValidateRaviaNativeMode", "-p:RaviaNativeFlavor=three", "-p:RaviaEnableSoftwareRenderer=false"],
                 tempDir);
-            Assert.NotEqual(0, rcThreeNoSw);
-            Assert.Contains("RAVIA_FLAVOR", outThreeNoSw, StringComparison.Ordinal);
+            Assert.True(rcThreeNoSw == 0, outThreeNoSw);
 
-            // 2. Toggle normal -> three -> normal (with adversarial older mtime on default!) in the SAME bin/ & obj/.
-            RunSimulateCopy(harnessProj, tempDir, ["-p:RaviaNativeMode=Source", "-p:RaviaNativeFlavor=default"]);
-            Assert.Equal("PAYLOAD_DEFAULT_SW_ENABLED", File.ReadAllText(stagedPath));
+            (int rcBadSw, string outBadSw) = RunDotNet(
+                ["msbuild", harnessProj, "-nologo", "-nr:false", "-t:_ValidateRaviaNativeMode", "-p:RaviaEnableSoftwareRenderer=maybe"],
+                tempDir);
+            Assert.NotEqual(0, rcBadSw);
+            Assert.Contains("RAVIA_NATIVE_MODE", outBadSw, StringComparison.Ordinal);
 
-            RunSimulateCopy(harnessProj, tempDir, ["-p:RaviaNativeMode=Source", "-p:RaviaNativeFlavor=three"]);
-            Assert.Equal("PAYLOAD_THREE_FLAVOR", File.ReadAllText(stagedPath));
+            // 1b. Unset RaviaEnableSoftwareRenderer MUST stay empty and emit NO RuntimeHostConfigurationOption;
+            //     explicit true/false emits Ravia.EnableSoftwareRenderer in Source, Prebuilt, desktop, and mobile.
+            (int rcSwUnset, string outSwUnset) = RunDotNet(
+                ["msbuild", harnessProj, "-nologo", "-nr:false", "-getProperty:RaviaEnableSoftwareRenderer", "-getItem:RuntimeHostConfigurationOption"],
+                tempDir);
+            Assert.True(rcSwUnset == 0, outSwUnset);
+            using (JsonDocument doc = JsonDocument.Parse(outSwUnset))
+            {
+                Assert.Equal(string.Empty, doc.RootElement.GetProperty("Properties").GetProperty("RaviaEnableSoftwareRenderer").GetString());
+                JsonElement opts = doc.RootElement.GetProperty("Items").GetProperty("RuntimeHostConfigurationOption");
+                Assert.DoesNotContain(opts.EnumerateArray(), e => e.GetProperty("Identity").GetString() == "Ravia.EnableSoftwareRenderer");
+            }
 
-            RunSimulateCopy(harnessProj, tempDir, ["-p:RaviaNativeMode=Source"]);
-            Assert.Equal("PAYLOAD_DEFAULT_SW_ENABLED", File.ReadAllText(stagedPath));
+            foreach ((string mode, string tfm, string rawVal, string expectedVal) in new[]
+            {
+                ("Source", "net11.0", "true", "true"),
+                ("Source", "net11.0", "FALSE", "false"),
+                ("Prebuilt", "net11.0", "false", "false"),
+                ("Prebuilt", "net11.0-ios", "true", "true"),
+                ("Source", "net11.0-android", "false", "false"),
+            })
+            {
+                (int rcOpt, string outOpt) = RunDotNet(
+                    ["msbuild", harnessProj, "-nologo", "-nr:false", $"-p:RaviaNativeMode={mode}", $"-p:TargetFramework={tfm}", $"-p:RaviaEnableSoftwareRenderer={rawVal}", "-p:RaviaNativeFlavor=three", "-getItem:RuntimeHostConfigurationOption"],
+                    tempDir);
+                Assert.True(rcOpt == 0, outOpt);
+                using JsonDocument doc = JsonDocument.Parse(outOpt);
+                JsonElement opts = doc.RootElement.GetProperty("Items").GetProperty("RuntimeHostConfigurationOption");
+                JsonElement swOpt = Assert.Single(opts.EnumerateArray(), e => e.GetProperty("Identity").GetString() == "Ravia.EnableSoftwareRenderer");
+                Assert.Equal(expectedVal, swOpt.GetProperty("Value").GetString());
+            }
 
-            // 3. Toggle sw=true -> sw=false -> sw=true in the SAME bin/ & obj/.
-            RunSimulateCopy(harnessProj, tempDir, ["-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=false"]);
-            Assert.Equal("PAYLOAD_NO_SOFTWARE", File.ReadAllText(stagedPath));
-
-            RunSimulateCopy(harnessProj, tempDir, ["-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=true"]);
-            Assert.Equal("PAYLOAD_DEFAULT_SW_ENABLED", File.ReadAllText(stagedPath));
+            // 2. Unified producer: '', 'default', 'three', and RaviaEnableSoftwareRenderer unset/true/false all stage the EXACT same unified engine.
+            foreach (string[] combo in new[]
+            {
+                new[] { "-p:RaviaNativeMode=Source", "-p:RaviaNativeFlavor=default" },
+                new[] { "-p:RaviaNativeMode=Source", "-p:RaviaNativeFlavor=three" },
+                new[] { "-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=false" },
+                new[] { "-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=true" },
+                new[] { "-p:RaviaNativeMode=Source", "-p:RaviaNativeFlavor=three", "-p:RaviaEnableSoftwareRenderer=false" },
+            })
+            {
+                RunSimulateCopy(harnessProj, tempDir, combo);
+                Assert.Equal("PAYLOAD_UNIFIED_ENGINE", File.ReadAllText(stagedPath));
+            }
 
             // 4. Switch Source -> Prebuilt: stale $(OutDir) Source dylib MUST be deleted so it cannot shadow runtimes/<rid>/native/.
             Directory.CreateDirectory(prebuiltRidDir);
@@ -685,27 +766,23 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
             Assert.True(File.Exists(Path.Combine(objDir, "ravia-native-asset.stamp")));
             Assert.Empty(Directory.GetFiles(outDir, "*.stamp", SearchOption.AllDirectories));
 
-            // 7. Real binary nm symbol audit across sw=true <-> sw=false dirty-output transitions on macOS/Linux (never touching native/target/three).
+            // 7. Real binary SHA-256 identity check across unset / sw=true / sw=false / flavor=three on macOS/Linux (single unified engine, zero no-software/three dirs).
             if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
             {
                 string realSwLib = Path.Combine(repoRoot, "native", "target", "debug", libName);
-                string realNoSwLib = Path.Combine(repoRoot, "native", "target", "no-software", "debug", libName);
-                // Always run the build: it is incremental, and a library left by an older source must not be audited.
                 string coalescerProj = Path.Combine(repoRoot, "src", "Ravia.App", "msbuild", "Ravia.Native.SourceBuild.proj");
-                (int rcNoSwBuild, string outNoSwBuild) = RunDotNet(
-                    ["msbuild", coalescerProj, "-nologo", "-nr:false", "-t:BuildRaviaNativeDesktop", "-p:RaviaNativeProfile=debug", "-p:RaviaEnableSoftwareRenderer=false"],
+                (int rcBuild, string outBuild) = RunDotNet(
+                    ["msbuild", coalescerProj, "-nologo", "-nr:false", "-t:BuildRaviaNativeDesktop", "-p:RaviaNativeProfile=debug"],
                     repoRoot,
                     timeoutMs: 180_000);
-                Assert.True(rcNoSwBuild == 0, outNoSwBuild);
-
-                Assert.True(File.Exists(realSwLib), $"Missing real sw=true native library at {realSwLib}");
-                Assert.True(File.Exists(realNoSwLib), $"Missing real sw=false native library at {realNoSwLib}");
+                Assert.True(rcBuild == 0, outBuild);
+                Assert.True(File.Exists(realSwLib), $"Missing real unified native library at {realSwLib}");
 
                 string realOutDir = Path.Combine(tempDir, "real-nm-bin") + Path.DirectorySeparatorChar;
                 string realObjDir = Path.Combine(tempDir, "real-nm-obj") + Path.DirectorySeparatorChar;
                 Directory.CreateDirectory(realOutDir);
                 Directory.CreateDirectory(realObjDir);
-                string realHarness = Path.Combine(tempDir, "RealNmDirtyCache.proj");
+                string realHarness = Path.Combine(tempDir, "RealUnifiedDirtyCache.proj");
                 File.WriteAllText(realHarness, $"""
                     <Project>
                       <PropertyGroup>
@@ -735,21 +812,25 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
                     """);
 
                 string realStaged = Path.Combine(realOutDir, libName);
-                (int rc1, string o1) = RunDotNet(["msbuild", realHarness, "-nologo", "-nr:false", "-t:StageReal", "-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=true"], tempDir);
-                Assert.True(rc1 == 0, o1);
-                Assert.True(HasSoftwareRendererSymbols(realStaged), "Expected sw=true staged dylib to contain ravia_software:: symbols.");
-
-                (int rc2, string o2) = RunDotNet(["msbuild", realHarness, "-nologo", "-nr:false", "-t:StageReal", "-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=false"], tempDir);
-                Assert.True(rc2 == 0, o2);
-                Assert.False(HasSoftwareRendererSymbols(realStaged), "Expected sw=false staged dylib to omit ravia_software:: symbols.");
-
-                (int rc3, string o3) = RunDotNet(["msbuild", realHarness, "-nologo", "-nr:false", "-t:StageReal", "-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=true"], tempDir);
-                Assert.True(rc3 == 0, o3);
-                Assert.True(HasSoftwareRendererSymbols(realStaged), "Expected sw=true re-staged dylib to restore ravia_software:: symbols.");
+                string expectedHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(realSwLib)));
+                foreach (string[] extraArgs in new[]
+                {
+                    new[] { "-p:RaviaNativeMode=Source" },
+                    new[] { "-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=true" },
+                    new[] { "-p:RaviaNativeMode=Source", "-p:RaviaEnableSoftwareRenderer=false" },
+                    new[] { "-p:RaviaNativeMode=Source", "-p:RaviaNativeFlavor=three", "-p:RaviaEnableSoftwareRenderer=false" },
+                })
+                {
+                    var cmd = new List<string> { "msbuild", realHarness, "-nologo", "-nr:false", "-t:StageReal" };
+                    cmd.AddRange(extraArgs);
+                    (int rc, string o) = RunDotNet(cmd, tempDir);
+                    Assert.True(rc == 0, o);
+                    Assert.Equal(expectedHash, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(realStaged))));
+                }
+                Assert.True(HasSoftwareRendererSymbols(realStaged), "Expected unified staged dylib to contain ravia_software:: symbols.");
                 Assert.Single(Directory.GetFiles(realOutDir, libName, SearchOption.AllDirectories));
 
-                // Deliberately leaked software crate symbol check: exported C-ABI stub alone must pass,
-                // while mangled/demangled ravia_software (or legacy ravia_native::software) symbols must fail.
+                // Retain symbol parser unit checks (exported C-ABI stub vs implementation symbols).
                 Assert.False(ContainsSoftwareRendererSymbols("0000000000001000 T _ravia_software_create\n"));
                 Assert.True(ContainsSoftwareRendererSymbols("0000000000002000 t __ZN14ravia_software13RaviaSoftware6create17h0000000000000000E\n"));
                 Assert.True(ContainsSoftwareRendererSymbols("0000000000002000 t ravia_software::RaviaSoftware::create\n"));
@@ -1429,9 +1510,12 @@ public sealed class LaneEM9IsolatedBuildsAndNativeModesTests
             TryDeleteDirectory(tempDir);
         }
 
-        // P2-9: Ravia.App.Native.targets preserves Windows default-engine Source fallback for RaviaNativeFlavor=three.
+        // W5.1: Ravia.App.Native.targets uses one unified native/target/<profile> directory, emits Ravia.EnableSoftwareRenderer, and links -lc++ on macOS AOT.
         string nativeTargetsText = File.ReadAllText(nativeTargetsPath);
-        Assert.Contains("'$(_RaviaNormalizedNativeFlavor)' != 'three' or $([MSBuild]::IsOSPlatform('Windows'))", nativeTargetsText, StringComparison.Ordinal);
+        Assert.DoesNotContain("native/target/three/", nativeTargetsText, StringComparison.Ordinal);
+        Assert.DoesNotContain("native/target/no-software/", nativeTargetsText, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Ravia.EnableSoftwareRenderer\"", nativeTargetsText, StringComparison.Ordinal);
+        Assert.Contains("<LinkerArg Include=\"-lc++\" />", nativeTargetsText, StringComparison.Ordinal);
 
         // P3-1: verify-nuget-m9-modes.sh avoids `strings ... | grep -q` SIGPIPE under set -o pipefail.
         string modesScript = File.ReadAllText(Path.Combine(repoRoot, "tools", "verify-nuget-m9-modes.sh"));

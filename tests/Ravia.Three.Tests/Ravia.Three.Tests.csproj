@@ -3,8 +3,6 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <!-- Load the three-flavour engine (native/target/three/<profile>/) instead of the default one. -->
-    <RaviaNativeFlavor>three</RaviaNativeFlavor>
     <RaviaModelResolver>true</RaviaModelResolver>
   </PropertyGroup>
 

@@ -94,8 +94,7 @@ if [ "${SKIP_RUST_BUILD}" -eq 0 ]; then
 
   echo "=== 3. Building Release ravia_native Android arm64-v8a cdylib (API 28) ==="
   ANDROID_META="$(mktemp "${TMPDIR:-/tmp}/ravia-android-meta-XXXXXX.env")"
-  THREE_ANDROID_META=""
-  trap 'rm -f "${ANDROID_META}" ${THREE_ANDROID_META:+"${THREE_ANDROID_META}"}' EXIT
+  trap 'rm -f "${ANDROID_META}"' EXIT
   "${REPO_ROOT}/tools/ravia-cargo-build.sh" \
     --manifest "${REPO_ROOT}/native/Cargo.toml" \
     --package ravia_native \
@@ -124,56 +123,8 @@ print(f"Verified {len(loads)} Android ELF LOAD segments >= 16 KB alignment")
   fi
 fi
 
-if [ "${SKIP_RUST_BUILD}" -eq 0 ] && [ "${INCLUDE_THREE}" -eq 1 ]; then
-  # The three flavour (ravia_native --features three) builds into its own target dir, never over the default engine.
-  THREE_TARGET="${REPO_ROOT}/native/target/three"
-  echo "=== 5. Building Release three-flavour ravia_native (osx-arm64 both) ==="
-  RAVIA_CARGO_TARGET_DIR="${THREE_TARGET}" "${REPO_ROOT}/tools/ravia-cargo-build.sh" \
-    --manifest "${REPO_ROOT}/native/Cargo.toml" \
-    --package ravia_native \
-    --lib-name ravia_native \
-    --target-os desktop \
-    --profile release \
-    --crate-type both \
-    --extra-args "--features three"
-  verify_macos_dylib "${THREE_TARGET}/release/libravia_native.dylib"
-
-  echo "=== 6. Building Release three-flavour iOS dual-slice static XCFramework ==="
-  RAVIA_CARGO_TARGET_DIR="${THREE_TARGET}" "${REPO_ROOT}/tools/build-rust-xcframework.sh" \
-    --manifest "${REPO_ROOT}/native/Cargo.toml" \
-    --package ravia_native \
-    --lib-name ravia_native \
-    --framework-name ravia_native \
-    --kind static \
-    --profile release \
-    --output "${THREE_TARGET}/xcframework/release/ravia_native.xcframework" \
-    --extra-args "--features three"
-
-  echo "=== 7. Building Release three-flavour Android arm64-v8a cdylib (API 28) ==="
-  THREE_ANDROID_META="$(mktemp "${TMPDIR:-/tmp}/ravia-android-three-meta-XXXXXX.env")"
-  RAVIA_CARGO_TARGET_DIR="${THREE_TARGET}" "${REPO_ROOT}/tools/ravia-cargo-build.sh" \
-    --manifest "${REPO_ROOT}/native/Cargo.toml" \
-    --package ravia_native \
-    --lib-name ravia_native \
-    --target-os android \
-    --profile release \
-    --crate-type cdylib \
-    --android-api 28 \
-    --extra-args "--features three" \
-    --meta-out "${THREE_ANDROID_META}"
-  # shellcheck disable=SC1090
-  source "${THREE_ANDROID_META}"
-  rm -f "${THREE_ANDROID_META}"
-  if [ -n "${NDK_LLVM_BIN:-}" ] && [ -x "${NDK_LLVM_BIN}/llvm-readelf" ]; then
-    python3 -c '
-import subprocess, sys
-out = subprocess.check_output([sys.argv[1], "-l", sys.argv[2]], text=True)
-loads = [ln for ln in out.splitlines() if ln.strip().startswith("LOAD")]
-assert loads and all(int(ln.split()[-1], 16) >= 0x4000 for ln in loads), f"three-flavour ELF LOAD alignment < 16 KB in {sys.argv[2]}"
-print(f"Verified {len(loads)} three-flavour Android ELF LOAD segments >= 16 KB alignment")
-' "${NDK_LLVM_BIN}/llvm-readelf" "${CDYLIB}"
-  fi
-fi
+# Unified engine (DX3 W5.1): Ravia.Native.{osx-arm64,ios,android-arm64} already contain 2D + Three + Basis + software;
+# Ravia.Native.Three.* are empty compatibility shims requiring zero extra Cargo builds.
 
 if [ "${INCLUDE_CAMERA}" -eq 1 ]; then
   echo "=== Building opt-in Ravia.Camera native adapters (Swift XCFramework + Kotlin AAR) ==="
@@ -511,15 +462,19 @@ def get_dep_groups(root):
         groups[tfm] = deps
     return groups
 
-# 1. Ravia.Native.* payloads
+# 1. Unified Ravia.Native.* payloads (sole payload owners; carry THIRD-PARTY-NOTICES.md, -lc++, and mixed-package guards)
 osx_names, _ = load_pkg("Ravia.Native.osx-arm64")
 assert "runtimes/osx-arm64/native/libravia_native.dylib" in osx_names, osx_names
 assert "native/osx-arm64/libravia_native.a" in osx_names, osx_names
 assert "buildTransitive/Ravia.Native.osx-arm64.targets" in osx_names, osx_names
+assert "THIRD-PARTY-NOTICES.md" in osx_names, osx_names
+with zipfile.ZipFile(out_dir / f"Ravia.Native.osx-arm64.{version}.nupkg") as zf:
+    osx_targets_txt = zf.read("buildTransitive/Ravia.Native.osx-arm64.targets").decode("utf-8")
+    assert '<LinkerArg Include="-lc++" />' in osx_targets_txt, "Ravia.Native.osx-arm64.targets missing -lc++"
+    assert "RAVIA_NATIVE_PACKAGE" in osx_targets_txt, "Ravia.Native.osx-arm64.targets missing RAVIA_NATIVE_PACKAGE guard"
 
 def verify_ios_exports(pkg_id):
-    """Match the exact names used by strip to each packaged engine, including the selected flavour."""
-    import subprocess
+    """Match exact external _ravia_* symbols (incl. Three + Basis arena hooks, excl. hidden Basis C++ helpers)."""
     import tempfile
 
     with zipfile.ZipFile(out_dir / f"{pkg_id}.{version}.nupkg") as package, tempfile.TemporaryDirectory() as tmp:
@@ -529,26 +484,36 @@ def verify_ios_exports(pkg_id):
             defined = [line for line in symbols.splitlines() if " external " in line and " private external " not in line]
             expected = sorted({name for name in (line.split()[-1] for line in defined) if name.startswith("_ravia_")})
             hidden = {name for name in (line.split()[-1] for line in symbols.splitlines() if " private external " in line) if name.startswith("_ravia_")}
-            allowed = {f"_ravia_basisu_{name}" for name in ("init", "state_bytes", "transcode")} if pkg_id == "Ravia.Native.Three.ios" else set()
+            allowed = {f"_ravia_basisu_{name}" for name in ("init", "state_bytes", "transcode")}
             assert hidden == allowed, f"{pkg_id} {slice_name}: unexpected hidden symbols {sorted(hidden ^ allowed)}"
             actual = package.read(f"native/ios/{slice_name}.exports").decode("utf-8-sig").splitlines()
             assert actual == expected, f"{pkg_id} export manifest mismatch for {slice_name}"
-            assert "_ravia_context_create" in actual, f"{pkg_id} missing context constructor for {slice_name}"
-            assert ("_ravia_three_renderer_create" in actual) == (pkg_id == "Ravia.Native.Three.ios"), pkg_id
+            for req_sym in ("_ravia_context_create", "_ravia_three_renderer_create", "_ravia_software_create",
+                            "_ravia_basisu_malloc", "_ravia_basisu_calloc", "_ravia_basisu_realloc", "_ravia_basisu_free"):
+                assert req_sym in actual, f"{pkg_id} {slice_name} missing required export {req_sym}"
+            for forbidden_sym in allowed:
+                assert forbidden_sym not in actual, f"{pkg_id} {slice_name} leaked hidden symbol {forbidden_sym}"
 
 verify_ios_exports("Ravia.Native.ios")
-if include_three:
-    verify_ios_exports("Ravia.Native.Three.ios")
 
 ios_names, _ = load_pkg("Ravia.Native.ios")
 assert "native/ios/ravia_native.xcframework/Info.plist" in ios_names, ios_names
 assert "native/ios/ravia_native.xcframework/ios-arm64/libravia_native.a" in ios_names, ios_names
 assert "native/ios/ravia_native.xcframework/ios-arm64-simulator/libravia_native.a" in ios_names, ios_names
 assert "buildTransitive/Ravia.Native.ios.targets" in ios_names, ios_names
+assert "THIRD-PARTY-NOTICES.md" in ios_names, ios_names
+with zipfile.ZipFile(out_dir / f"Ravia.Native.ios.{version}.nupkg") as zf:
+    ios_targets_txt = zf.read("buildTransitive/Ravia.Native.ios.targets").decode("utf-8")
+    assert "<LinkerFlags>-lc++</LinkerFlags>" in ios_targets_txt, "Ravia.Native.ios.targets missing -lc++"
+    assert "RAVIA_NATIVE_PACKAGE" in ios_targets_txt, "Ravia.Native.ios.targets missing RAVIA_NATIVE_PACKAGE guard"
 
 and_names, _ = load_pkg("Ravia.Native.android-arm64")
 assert "native/android/arm64-v8a/libravia_native.so" in and_names, and_names
 assert "buildTransitive/Ravia.Native.android-arm64.targets" in and_names, and_names
+assert "THIRD-PARTY-NOTICES.md" in and_names, and_names
+with zipfile.ZipFile(out_dir / f"Ravia.Native.android-arm64.{version}.nupkg") as zf:
+    and_targets_txt = zf.read("buildTransitive/Ravia.Native.android-arm64.targets").decode("utf-8")
+    assert "RAVIA_NATIVE_PACKAGE" in and_targets_txt, "Ravia.Native.android-arm64.targets missing RAVIA_NATIVE_PACKAGE guard"
 
 # 2. Ravia.Host.iOS & Ravia.Host.Android: zero embedded libravia_native + exact Ravia.Native.* deps
 ios_host_names, ios_host_spec = load_pkg("Ravia.Host.iOS")
@@ -816,24 +781,22 @@ if include_push:
     assert "buildTransitive/Ravia.PushNotifications.Android.targets" in push_android_names, push_android_names
     assert "native/build/outputs/aar/ravia-push-android-release.aar" in push_android_names, push_android_names
 
-# SW4 M14 software-renderer symbol audit (always runs on base desktop & mobile native packages):
-# 1. Exported C-ABI stub ravia_software_create must exist on all targets (NativeAOT <DirectPInvoke> parity).
-# 2. Full-table demangled/mangled ravia_software:: symbols must exist (> 0) on desktop osx-arm64
-#    and be completely omitted (0) on mobile iOS (both slices) and Android arm64-v8a.
-import shutil as _sw4_shutil
-import subprocess as _sw4_subprocess
-import tempfile as _sw4_tempfile
+# Unified native symbol audit (DX3 W5.1): every base native payload (desktop osx-arm64, iOS device + sim,
+# Android arm64-v8a) exports BOTH ravia_software_* AND ravia_three_* symbols plus ravia_software:: impl.
+import shutil as _sym_shutil
+import tempfile as _sym_tempfile
 
-def _audit_sw4_symbols(pkg_id: str, member: str, expect_software_impl: bool) -> None:
-    with zipfile.ZipFile(out_dir / f"{pkg_id}.{version}.nupkg") as zf, _sw4_tempfile.TemporaryDirectory() as tmp:
+def _audit_unified_symbols(pkg_id: str, member: str) -> None:
+    with zipfile.ZipFile(out_dir / f"{pkg_id}.{version}.nupkg") as zf, _sym_tempfile.TemporaryDirectory() as tmp:
         path = Path(zf.extract(member, tmp))
         is_so = member.endswith(".so")
-        nm = (f"{ndk_llvm_bin}/llvm-nm" if ndk_llvm_bin else _sw4_shutil.which("llvm-nm")) if is_so else _sw4_shutil.which("nm")
-        assert nm and Path(nm).exists(), f"Missing nm/llvm-nm tool required for SW4 symbol audit of {pkg_id}:{member} (checked: {nm!r})"
-        exported = _sw4_subprocess.run([nm, "-gD" if is_so else "-g", str(path)], capture_output=True, text=True, check=False).stdout
-        assert "ravia_software_create" in exported, f"{pkg_id}:{member} missing exported ravia_software_create C-ABI symbol"
-        full_syms = _sw4_subprocess.run([nm, str(path)], capture_output=True, text=True, check=False).stdout
-        assert len(full_syms.splitlines()) > 100, f"{pkg_id}:{member} symbol table unexpectedly empty/stripped; cannot audit SW4"
+        nm = (f"{ndk_llvm_bin}/llvm-nm" if ndk_llvm_bin else _sym_shutil.which("llvm-nm")) if is_so else _sym_shutil.which("nm")
+        assert nm and Path(nm).exists(), f"Missing nm/llvm-nm tool required for unified symbol audit of {pkg_id}:{member} (checked: {nm!r})"
+        exported = subprocess.run([nm, "-gD" if is_so else "-g", str(path)], capture_output=True, text=True, check=False).stdout
+        assert "ravia_software_create" in exported, f"{pkg_id}:{member} missing exported ravia_software_create"
+        assert "ravia_three_renderer_create" in exported, f"{pkg_id}:{member} missing exported ravia_three_renderer_create"
+        full_syms = subprocess.run([nm, str(path)], capture_output=True, text=True, check=False).stdout
+        assert len(full_syms.splitlines()) > 100, f"{pkg_id}:{member} symbol table unexpectedly empty/stripped"
         sw_matches = [
             ln
             for ln in full_syms.splitlines()
@@ -844,66 +807,57 @@ def _audit_sw4_symbols(pkg_id: str, member: str, expect_software_impl: bool) -> 
                 or "ravia_native::software::" in ln
             )
         ]
-        if expect_software_impl:
-            assert len(sw_matches) > 0, f"{pkg_id}:{member} missing desktop software:: implementation symbols (SW4)"
-        else:
-            assert len(sw_matches) == 0, f"{pkg_id}:{member} unexpectedly contains {len(sw_matches)} software:: symbols (SW4 mobile omission violated)"
+        assert len(sw_matches) > 0, f"{pkg_id}:{member} missing unified ravia_software:: implementation symbols"
+        if is_so and ndk_llvm_bin and (Path(ndk_llvm_bin) / "llvm-readelf").is_file():
+            readelf = str(Path(ndk_llvm_bin) / "llvm-readelf")
+            dyn = subprocess.check_output([readelf, "-d", str(path)], text=True)
+            assert "libravia_native.so" in dyn, f"{pkg_id}:{member} missing SONAME libravia_native.so"
+            phdrs = subprocess.check_output([readelf, "-l", str(path)], text=True)
+            loads = [ln for ln in phdrs.splitlines() if ln.strip().startswith("LOAD")]
+            assert loads and all(int(ln.split()[-1], 16) >= 0x4000 for ln in loads), f"{pkg_id}:{member} ELF LOAD alignment < 16 KB"
 
-for _pkg_id, _member, _expect_impl in (
-    ("Ravia.Native.osx-arm64", "runtimes/osx-arm64/native/libravia_native.dylib", True),
-    ("Ravia.Native.osx-arm64", "native/osx-arm64/libravia_native.a", True),
-    ("Ravia.Native.ios", "native/ios/ravia_native.xcframework/ios-arm64/libravia_native.a", False),
-    ("Ravia.Native.ios", "native/ios/ravia_native.xcframework/ios-arm64-simulator/libravia_native.a", False),
-    ("Ravia.Native.android-arm64", "native/android/arm64-v8a/libravia_native.so", False),
+for _pkg_id, _member in (
+    ("Ravia.Native.osx-arm64", "runtimes/osx-arm64/native/libravia_native.dylib"),
+    ("Ravia.Native.osx-arm64", "native/osx-arm64/libravia_native.a"),
+    ("Ravia.Native.ios", "native/ios/ravia_native.xcframework/ios-arm64/libravia_native.a"),
+    ("Ravia.Native.ios", "native/ios/ravia_native.xcframework/ios-arm64-simulator/libravia_native.a"),
+    ("Ravia.Native.android-arm64", "native/android/arm64-v8a/libravia_native.so"),
 ):
-    _audit_sw4_symbols(_pkg_id, _member, _expect_impl)
-print("Verified SW4 native symbols: desktop osx-arm64 includes software::; iOS (2 slices) & Android omit software:: while exporting ravia_software_create stubs")
+    _audit_unified_symbols(_pkg_id, _member)
+print("Verified unified base native payloads: desktop, iOS (2 slices), and Android all export ravia_software_* + ravia_three_* + software:: impl")
 
 if include_three:
-    import shutil
-    import subprocess
-    import tempfile
-
-    def exports_three(pkg_id: str, member: str) -> bool:
-        """Whether a packaged native binary defines ravia_three_renderer_create."""
-        with zipfile.ZipFile(out_dir / f"{pkg_id}.{version}.nupkg") as zf, tempfile.TemporaryDirectory() as tmp:
-            path = Path(zf.extract(member, tmp))
-            nm = shutil.which("nm") if not member.endswith(".so") else (f"{ndk_llvm_bin}/llvm-nm" if ndk_llvm_bin else shutil.which("llvm-nm"))
-            if not nm:
-                return None
-            syms = subprocess.run([nm, "-gD" if member.endswith(".so") else "-g", str(path)], capture_output=True, text=True, check=False).stdout
-            return "ravia_three_renderer_create" in syms
-
-    payloads = {
-        "osx-arm64": ["runtimes/osx-arm64/native/libravia_native.dylib", "native/osx-arm64/libravia_native.a"],
-        "ios": [
-            "native/ios/ravia_native.xcframework/ios-arm64/libravia_native.a",
-            "native/ios/ravia_native.xcframework/ios-arm64-simulator/libravia_native.a",
-        ],
-        "android-arm64": ["native/android/arm64-v8a/libravia_native.so"],
+    compat_expected = {
+        "osx-arm64": ("net11.0", "Ravia.Native.osx-arm64"),
+        "ios": ("net11.0-ios16.0", "Ravia.Native.ios"),
+        "android-arm64": ("net11.0-android28.0", "Ravia.Native.android-arm64"),
     }
-    for rid, members in payloads.items():
-        three_names, _ = load_pkg(f"Ravia.Native.Three.{rid}")
-        for props in (f"buildTransitive/Ravia.Native.Three.{rid}.props", f"build/Ravia.Native.Three.{rid}.props"):
-            assert props in three_names, f"Ravia.Native.Three.{rid} missing {props}"
-        for member in members:
-            assert member in three_names, f"Ravia.Native.Three.{rid} missing {member}"
-            three_has = exports_three(f"Ravia.Native.Three.{rid}", member)
-            base_has = exports_three(f"Ravia.Native.{rid}", member)
-            if three_has is None:
-                print(f"WARNING: skipped the three-flavour symbol check for {member}: no nm tool (set ANDROID_NDK_HOME for llvm-nm)", file=sys.stderr)
-                continue
-            assert three_has, f"Ravia.Native.Three.{rid}:{member} lacks ravia_three_renderer_create"
-            assert not base_has, f"Ravia.Native.{rid}:{member} unexpectedly exports ravia_three_renderer_create"
+    for rid, (tfm, base_id) in compat_expected.items():
+        shim_id = f"Ravia.Native.Three.{rid}"
+        shim_names, shim_spec = load_pkg(shim_id)
+        bad_payload = [
+            n for n in shim_names
+            if n.startswith(("runtimes/", "native/", "build/", "buildTransitive/"))
+            or n.endswith((".dylib", ".a", ".so", ".lib", ".dll", ".props", ".targets", ".exports"))
+        ]
+        assert not bad_payload, f"{shim_id} compatibility shim must contain ZERO native payloads or MSBuild props/targets: {bad_payload}"
+        assert not (out_dir / f"{shim_id}.{version}.snupkg").exists(), f"{shim_id} must not emit a .snupkg"
+        shim_groups = get_dep_groups(shim_spec)
+        deps = shim_groups.get(tfm, {})
+        assert list(deps.keys()) == [base_id], f"{shim_id} {tfm} expected sole dep [{base_id}], got {deps}"
+        assert deps[base_id].get("version") == f"[{version}]", f"{shim_id} {tfm} must pin exact [{version}], got {deps[base_id]}"
+        for other_tfm, other_deps in shim_groups.items():
+            if other_tfm != tfm:
+                assert not other_deps, f"{shim_id} unexpected deps on {other_tfm}: {other_deps}"
 
     three_lib_names, three_spec = load_pkg("Ravia.Three")
     for tfm in ("net11.0", "net11.0-ios16.0", "net11.0-android28.0"):
         assert f"lib/{tfm}/Ravia.Three.dll" in three_lib_names, f"Ravia.Three missing lib/{tfm}"
     three_groups = get_dep_groups(three_spec)
     expected_native = {
-        "net11.0": "Ravia.Native.Three.osx-arm64",
-        "net11.0-ios16.0": "Ravia.Native.Three.ios",
-        "net11.0-android28.0": "Ravia.Native.Three.android-arm64",
+        "net11.0": "Ravia.Native.osx-arm64",
+        "net11.0-ios16.0": "Ravia.Native.ios",
+        "net11.0-android28.0": "Ravia.Native.android-arm64",
     }
     for tfm, native_id in expected_native.items():
         deps = three_groups.get(tfm, {})
@@ -947,7 +901,7 @@ build_manifest = {
     "abiVersion": 1,
     "rendererFeatures": {
         "software": True,
-        "three": include_three,
+        "three": True,
     },
     "version": version,
     "packageCount": len(packages_manifest),

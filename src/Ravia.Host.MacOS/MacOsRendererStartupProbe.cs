@@ -67,7 +67,7 @@ internal delegate RaviaStatus MacOsSurfaceCreateWithReportDelegate(
 /// and <see cref="MacOsWindowBackend.CreateCpuBitmapPresenter"/>, retaining <c>A7b</c> native adapter-attempt
 /// details on failure and deterministically disposing any unclaimed handles on partial failure.
 /// </summary>
-internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe
+internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe, ISoftwareRendererPolicySource
 {
     private readonly MacOsWindowBackend? _backend;
     private readonly Func<bool>? _hasMetalLayer;
@@ -76,6 +76,7 @@ internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe
     private readonly WindowOptions _options;
     private readonly ViewportMetrics _initialMetrics;
     private readonly bool _isSoftwareCompiled;
+    private readonly RaviaSoftwareRendererPolicyState _softwarePolicy;
     private readonly int _maxHardwareAttempts;
     private readonly MacOsSurfaceCreateWithReportDelegate? _surfaceFactory;
     private readonly Func<int, bool, RaviaStartupProbeOutcome>? _hardwareAttempt;
@@ -110,7 +111,8 @@ internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe
         ViewportMetrics initialMetrics,
         MacOsSurfaceCreateWithReportDelegate? surfaceFactory,
         Func<uint, uint, float, RaviaStartupProbeOutcome>? presenterOverride = null,
-        bool? softwareCompiledOverride = null)
+        bool? softwareCompiledOverride = null,
+        RaviaSoftwareRendererPolicyState? softwarePolicyOverride = null)
     {
         ArgumentNullException.ThrowIfNull(backend);
         _backend = backend;
@@ -122,6 +124,7 @@ internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe
         _surfaceFactory = surfaceFactory ?? RaviaGpuSurface.TryCreateWithReport;
         _presenterAttempt = presenterOverride;
         _isSoftwareCompiled = softwareCompiledOverride ?? RaviaApp.QueryIsSoftwareCompiledSafe();
+        _softwarePolicy = softwarePolicyOverride ?? RaviaSoftwareRendererPolicy.Current;
         _maxHardwareAttempts = 1;
     }
 
@@ -133,7 +136,8 @@ internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe
         Func<MacOsCpuBitmapPresenter> createCpuPresenter,
         MacOsSurfaceCreateWithReportDelegate? surfaceFactory = null,
         Func<uint, uint, float, RaviaStartupProbeOutcome>? presenterOverride = null,
-        bool? softwareCompiledOverride = null)
+        bool? softwareCompiledOverride = null,
+        RaviaSoftwareRendererPolicyState? softwarePolicyOverride = null)
     {
         ArgumentNullException.ThrowIfNull(hasMetalLayer);
         ArgumentNullException.ThrowIfNull(getNativeSurfaceHandle);
@@ -146,6 +150,7 @@ internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe
         _surfaceFactory = surfaceFactory ?? RaviaGpuSurface.TryCreateWithReport;
         _presenterAttempt = presenterOverride;
         _isSoftwareCompiled = softwareCompiledOverride ?? RaviaApp.QueryIsSoftwareCompiledSafe();
+        _softwarePolicy = softwarePolicyOverride ?? RaviaSoftwareRendererPolicy.Current;
         _maxHardwareAttempts = 1;
     }
 
@@ -156,7 +161,8 @@ internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe
         Func<RaviaStartupProbeOutcome> systemSoftwareAttempt,
         Func<uint, uint, ulong, RaviaStartupProbeOutcome> builtInCpuAttempt,
         Func<uint, uint, float, RaviaStartupProbeOutcome> presenterAttempt,
-        Action? disposeUnclaimed = null)
+        Action? disposeUnclaimed = null,
+        RaviaSoftwareRendererPolicyState? softwarePolicyOverride = null)
     {
         ArgumentNullException.ThrowIfNull(hardwareAttempt);
         ArgumentNullException.ThrowIfNull(systemSoftwareAttempt);
@@ -164,6 +170,7 @@ internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe
         ArgumentNullException.ThrowIfNull(presenterAttempt);
 
         _isSoftwareCompiled = isSoftwareCompiled;
+        _softwarePolicy = softwarePolicyOverride ?? RaviaSoftwareRendererPolicy.Current;
         _maxHardwareAttempts = Math.Clamp(maxHardwareAttempts, 1, RaviaRendererSelector.MaxHardwareAttemptsCap);
         _hardwareAttempt = hardwareAttempt;
         _systemSoftwareAttempt = systemSoftwareAttempt;
@@ -173,6 +180,8 @@ internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe
     }
 
     public bool IsSoftwareCompiled => _isSoftwareCompiled;
+
+    public RaviaSoftwareRendererPolicyState SoftwarePolicy => _softwarePolicy;
 
     public int MaxHardwareAttempts => _maxHardwareAttempts;
 
@@ -254,6 +263,15 @@ internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe
                 "Built-in CPU software renderer is not compiled into this build.");
         }
 
+        if (!_softwarePolicy.IsDirectCreationAllowed)
+        {
+            return RaviaStartupProbeOutcome.Fail(
+                RaviaRendererBackendKind.BuiltInCpu,
+                RaviaRendererFailureStage.UnsupportedMode,
+                RaviaStatus.Unsupported,
+                RaviaSoftwareRendererPolicy.FormatDisabledDetail(_softwarePolicy, forHostAutomaticFallback: false));
+        }
+
         var opts = new RaviaSoftwareRendererOptions
         {
             Width = physicalWidth,
@@ -271,11 +289,14 @@ internal sealed class MacOsRendererStartupProbe : IDesktopRendererStartupProbe
             RaviaRendererFailureStage stage = status == RaviaStatus.Unsupported
                 ? RaviaRendererFailureStage.UnsupportedMode
                 : RaviaRendererFailureStage.SoftwareInit;
+            string detail = status == RaviaStatus.Unsupported && !RaviaSoftwareRendererPolicy.IsAllowed
+                ? RaviaSoftwareRendererPolicy.FormatDisabledDetail(RaviaSoftwareRendererPolicy.Current, forHostAutomaticFallback: false)
+                : $"ravia_software_create failed ({status}).";
             return RaviaStartupProbeOutcome.Fail(
                 RaviaRendererBackendKind.BuiltInCpu,
                 stage,
                 status,
-                $"ravia_software_create failed ({status}).");
+                detail);
         }
 
         _softwareRenderer = software;
